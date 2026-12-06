@@ -43,7 +43,7 @@ import {
   type SyncHealthStatus,
 } from '@/lib/integrations-api';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
-import { useRole } from '@/lib/use-role';
+import { useAccessGate, useModulePermissionAccess } from '@/lib/use-screen-access';
 import { FONT, TYPE_CEILING, capTo, type Palette } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -56,8 +56,8 @@ const PROVIDER = 'quickbooks';
  * shows a hint pointing to the web app.
  *
  * Gating is belt-and-suspenders: the row that links here is already gated, but
- * we re-check `integrations` module + admin role and render an empty state
- * otherwise. The server is the source of truth — a 403 from any call surfaces a
+ * we re-check the `integrations` module + integrations:manage (what this
+ * account saved, never the role) and render an empty state otherwise. The server is the source of truth — a 403 from any call surfaces a
  * friendly inline message regardless of what the client thinks.
  *
  * The look (redesign P5.10): the device mode's palette. A failed read is the
@@ -73,10 +73,16 @@ export default function IntegrationsScreen() {
   // under iOS headings; every field, button and message stays.
   const lg = useGlass();
   const router = useRouter();
-  const { isAdmin, loading: roleLoading } = useRole();
   const enabled = useEnabledModules();
+  // integrations:manage is the permission the web's Integrations page checks.
+  // Not synced yet and unreadable access come first, then the module, then
+  // the permission (use-screen-access.ts, admin-gate-view.ts): a phone that has
+  // not synced holds no modules, and is never told the module is off.
+  const access = useModulePermissionAccess('integrations', 'integrations:manage');
+  const gate = useAccessGate(access, 'refresh');
+  const waiting = gate.view.kind === 'wait';
 
-  const allowed = enabled.has('integrations') && isAdmin;
+  const allowed = gate.view.kind === 'open';
 
   const [loading, setLoading] = React.useState(true);
   const [, setRefreshing] = React.useState(false);
@@ -123,7 +129,7 @@ export default function IntegrationsScreen() {
 
   useFocusEffect(
     React.useCallback(() => {
-      if (roleLoading || !allowed) {
+      if (waiting || !allowed) {
         setLoading(false);
         return;
       }
@@ -134,7 +140,7 @@ export default function IntegrationsScreen() {
         if (!controller.signal.aborted) setLoading(false);
       })();
       return () => controller.abort();
-    }, [load, allowed, roleLoading]),
+    }, [load, allowed, waiting]),
   );
 
   async function refresh() {
@@ -217,8 +223,13 @@ export default function IntegrationsScreen() {
             accessibilityLabel="Back"
             minTap
           />
-          {allowed ? (
-            <IconChip icon={RefreshCcw} onPress={refresh} accessibilityLabel="Refresh" minTap />
+          {allowed || gate.view.kind === 'message' ? (
+            <IconChip
+              icon={RefreshCcw}
+              onPress={allowed ? refresh : gate.retry}
+              accessibilityLabel="Refresh"
+              minTap
+            />
           ) : null}
         </View>
         <View style={lg ? GLASS_LIST.head : styles.head}>
@@ -235,14 +246,28 @@ export default function IntegrationsScreen() {
       </SafeAreaView>
 
       {!allowed ? (
-        <EmptyState
-          title={!enabled.has('integrations') ? 'Integrations isn’t enabled.' : 'Admins only.'}
-          body={
-            !enabled.has('integrations')
-              ? 'The Integrations module is off for this workspace. An owner can enable it from the web app.'
-              : 'Integrations are managed by owners and admins. Ask your org owner if you need access.'
-          }
-        />
+        waiting ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={c.ink} />
+          </View>
+        ) : (
+          <EmptyState
+            title={
+              gate.view.kind === 'message'
+                ? gate.view.title
+                : !enabled.has('integrations')
+                  ? 'Integrations is not enabled.'
+                  : 'No access.'
+            }
+            body={
+              gate.view.kind === 'message'
+                ? gate.view.body
+                : !enabled.has('integrations')
+                  ? 'The Integrations module is off for this workspace. An owner can enable it from the web app.'
+                  : 'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.'
+            }
+          />
+        )
       ) : loading ? (
         <View style={styles.center}>
           <ActivityIndicator color={c.ink} />
@@ -250,7 +275,7 @@ export default function IntegrationsScreen() {
       ) : forbidden ? (
         <EmptyState
           title="Access denied."
-          body="The server rejected this request (the module may be off or your role changed). Reopen this screen after an admin updates access."
+          body="The server rejected this request (the module may be off or your access changed). Reopen this screen after your access is updated."
         />
       ) : (
         <ScrollView

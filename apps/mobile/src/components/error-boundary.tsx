@@ -64,7 +64,10 @@ const SCREEN = palette('dark');
  *
  * Scope note: this catches RENDER-phase throws only. A MODULE-INIT throw (e.g.
  * a build shipped without EXPO_PUBLIC_SUPABASE_* inlined) happens before React
- * mounts and cannot be caught here — supabase.ts is made fail-soft separately.
+ * mounts and cannot be caught here. supabase.ts throws at load on purpose: an
+ * error before the first root view render is what makes expo-updates fall
+ * back to the last phone update that worked (its ErrorRecovery), where a
+ * fail-soft client would launch an app that cannot sign anyone in.
  */
 export class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   state: State = { error: null, glass: false };

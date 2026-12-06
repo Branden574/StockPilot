@@ -18,6 +18,7 @@ import { unstable_cache } from 'next/cache';
 import type { StorefrontCatalogData } from '@/components/orders/storefront/orders-storefront';
 import type { AisleSummary, CatalogItem, StorefrontCharter } from '@/components/orders/v2/types';
 import { heldMembership, orderCatalogLastHideAtOf } from '@/lib/auth/request-context-bundle';
+import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { encodedInValueLength, IN_FILTER_MAX_ENCODED_CHARS } from '@/lib/supabase/in-filter';
 import { createClient } from '@/lib/supabase/server';
@@ -34,7 +35,7 @@ import {
   startEarlyHiddenRead,
   withoutRecentlyHidden,
 } from '@/server/services/lib/order-catalog-hidden';
-import { fetchAllRows } from '@/server/services/lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from '@/server/services/lib/paginate';
 import { SIGN_PATHS_PER_CALL } from '@/server/services/lib/storage-sign-limiter';
 
 import type { Role } from '@stockpilot/core';
@@ -551,6 +552,42 @@ function readUuidPairs(
   });
 }
 
+/**
+ * readUuidPairs over every page of a set-returning scope helper (docket B90,
+ * part 4). A GET RPC is cut at PostgREST's max_rows (1000) like any read, so
+ * one unranged call kept only the first 1000 (organization, category) or
+ * (warehouse, charter) rows of ALL the caller's organizations and warehouses,
+ * and the key silently narrowed. `page` builds one window, already filtered to
+ * what the key uses and ordered, with the RPC's literal name at its call (the
+ * stock-write guard refuses a name it cannot read). Each page goes through
+ * readUuidPairs, so a failed page still throws "catalog scope: <name> failed"
+ * and a page that is not a list "unexpected shape". Past LOOKUP_ROW_CEILING
+ * rows it keeps the first ones (a narrower key, never a wider one) and
+ * reports it once.
+ */
+async function readUuidPairsPaged(
+  label: string,
+  page: (from: number, to: number) => PromiseLike<RpcResult>,
+  first: string,
+  second: string,
+  organizationId: string,
+): Promise<Array<[string, string]>> {
+  const ceiling = LOOKUP_ROW_CEILING;
+  const cap = ceiling + 1;
+  const out: Array<[string, string]> = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const to = Math.min(from + PAGE_SIZE, cap) - 1;
+    const rows = readUuidPairs(label, await page(from, to), first, second);
+    for (const r of rows) out.push(r);
+    if (rows.length < to - from + 1 || out.length >= cap) break;
+  }
+  if (out.length > ceiling) {
+    reportLookupCeiling(`orders_new.catalog_scope.${label}`, { organizationId });
+    return out.slice(0, ceiling);
+  }
+  return out;
+}
+
 function scopeKey(scope: CatalogScope): string {
   if (scope.charterIds === null && scope.categoryIds === null) return FULL_CATALOG_SCOPE_KEY;
   if (scope.charterIds !== null && !scope.generic && scope.charterIds.length === 0) {
@@ -632,28 +669,41 @@ export async function resolveCatalogScopeKey(
   // is a literal at its call: the stock-write guard
   // (inventory-list-invalidation.guard.test.ts) refuses an RPC it cannot name.
   const get = { get: true } as const;
-  const [fullRes, assignedRes, pairsRes, unrestrictedRes, allowedRes] = await Promise.all([
+  // The two helpers that return tables are read page by page, each filtered
+  // to the one warehouse or organization the key uses (B90); the three that
+  // return a set of ids are bounded by a person's warehouses and organizations.
+  const [fullRes, assignedRes, charterPairs, unrestrictedRes, categoryPairs] = await Promise.all([
     supabase.rpc('rls_inv_read_full_warehouse_ids', undefined, get),
     supabase.rpc('rls_inv_read_assigned_warehouse_ids', undefined, get),
-    supabase.rpc('rls_inv_read_warehouse_charter_ids', undefined, get),
+    readUuidPairsPaged(
+      'rls_inv_read_warehouse_charter_ids',
+      (from, to) =>
+        supabase
+          .rpc('rls_inv_read_warehouse_charter_ids', undefined, get)
+          .eq('warehouse_id', warehouseId)
+          .order('charter_id', { ascending: true })
+          .range(from, to),
+      'warehouse_id',
+      'charter_id',
+      viewer.organizationId,
+    ),
     supabase.rpc('rls_cat_unrestricted_org_ids', undefined, get),
-    supabase.rpc('rls_cat_allowed_category_ids', undefined, get),
+    readUuidPairsPaged(
+      'rls_cat_allowed_category_ids',
+      (from, to) =>
+        supabase
+          .rpc('rls_cat_allowed_category_ids', undefined, get)
+          .eq('organization_id', viewer.organizationId)
+          .order('category_id', { ascending: true })
+          .range(from, to),
+      'organization_id',
+      'category_id',
+      viewer.organizationId,
+    ),
   ]);
   const fullWarehouses = readUuidSet('rls_inv_read_full_warehouse_ids', fullRes);
   const assignedWarehouses = readUuidSet('rls_inv_read_assigned_warehouse_ids', assignedRes);
-  const charterPairs = readUuidPairs(
-    'rls_inv_read_warehouse_charter_ids',
-    pairsRes,
-    'warehouse_id',
-    'charter_id',
-  );
   const unrestrictedOrgs = readUuidSet('rls_cat_unrestricted_org_ids', unrestrictedRes);
-  const categoryPairs = readUuidPairs(
-    'rls_cat_allowed_category_ids',
-    allowedRes,
-    'organization_id',
-    'category_id',
-  );
 
   const sortedUnique = (ids: string[]) => [...new Set(ids)].sort();
   const fullWarehouse = fullWarehouses.has(warehouseId);
@@ -710,8 +760,10 @@ export async function resolveCatalogScopeKey(
  * organization's tag for this warehouse (ordersCatalogWarehouseTag); a Show
  * or Hide expires, with `{ expire: 0 }`, the warehouse tags of the records it
  * touched (the organization's tag only when its answer did not name them);
- * the global tag stays for every existing 'max' caller. The value carries `readStartedAt` (taken before the
- * first items read) so loadOrderableCatalog can remove what was hidden after
+ * an order write expires the warehouse tag of its order the same way, and a
+ * grouping or category change the organization's (orders-catalog-expiry.ts).
+ * The global tag stays on the entry, but no caller expires it any more.
+ * The value carries `readStartedAt` (taken before the first items read) so loadOrderableCatalog can remove what was hidden after
  * the entry was read: an expired tag alone does not stop a recompute that
  * read before the hide from being stored as fresh. Read requester catalogs
  * through loadOrderableCatalog, never through this directly.
@@ -994,8 +1046,8 @@ async function loadCatalogItemsUncached(
   if (scope.categoryIds === null) {
     items = await readItems(null);
   } else {
-    // A viewer can hold up to 500 category grants (user-categories.ts), about
-    // 19.5 KB in one `.in()`: past the local gateway's 8 KB and past
+    // A viewer can hold up to 10,000 category grants (LOOKUP_ROW_CEILING,
+    // B90; 500 before), 500 alone about 19.5 KB in one `.in()`: past the local gateway's 8 KB and past
     // production's limit, where the read would fail after ~7 s of retries.
     // So the grants go out in batches sized to leave room for the charter
     // list that shares the URL, and the batches' rows are merged in (name,
@@ -1116,7 +1168,7 @@ async function loadCatalogItemsUncached(
     charterById.set(c.id, { name: c.name, code: c.code ?? null });
   }
 
-  return items.map((it) => ({
+  const rows: CatalogItem[] = items.map((it) => ({
     id: it.id,
     sku: it.sku,
     name: it.name,
@@ -1144,6 +1196,59 @@ async function loadCatalogItemsUncached(
         : null,
     reorderPoint: Number(it.reorder_point) || 0,
   }));
+  warnIfCatalogEntryNearCacheLimit(rows, organizationId, warehouseId);
+  return rows;
+}
+
+/**
+ * Serialized-size warning for one catalog rows entry. Next 16 does not store
+ * an unstable_cache entry over 2 MB (incremental-cache/index.js: in production
+ * it console.warns and skips the write; `next dev` throws instead), and there
+ * is no custom cache handler (next.config.ts). Past that, every visit to Place
+ * an Order reads the whole catalog again, with nothing said by this loader.
+ *
+ * Measured the way Next measures it: the entry's body is the value JSON-encoded
+ * (unstable-cache.js) and then encoded again with the rest of the entry, so
+ * every quote is escaped. JSON.stringify twice over the rows is that body to a
+ * few dozen bytes (the `readStartedAt` and the entry's own fields). 1.5 MB
+ * warns well before the cliff: a row with its names, a charter and a rack is
+ * ~450-600 bytes so measured, so the line is crossed somewhere around 2,700
+ * to 3,500 rows, and the cliff around 3,600 to 4,600.
+ */
+export const CATALOG_ENTRY_WARN_CHARS = 1.5 * 1024 * 1024;
+
+/** One report per warehouse per server instance per hour: past 2 MB every
+ *  request recomputes the entry, and each would report again. */
+const CATALOG_ENTRY_REPORT_INTERVAL_MS = 60 * 60 * 1000;
+const catalogEntryReportedAt = new Map<string, number>();
+
+/**
+ * NEVER SILENT: warns with the warehouse, the row count and the measured size,
+ * and reports it (a warning, through the same reporter as the row ceilings),
+ * at most once an hour per warehouse. Runs in the uncached body, so it runs on
+ * each recompute; the rows are returned whole either way.
+ */
+function warnIfCatalogEntryNearCacheLimit(
+  rows: CatalogItem[],
+  organizationId: string,
+  warehouseId: string,
+): void {
+  const chars = JSON.stringify(JSON.stringify(rows)).length;
+  if (chars <= CATALOG_ENTRY_WARN_CHARS) return;
+  console.warn(
+    `[orders-new] catalog entry for warehouse ${warehouseId}: ${rows.length} rows, ${chars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every visit reads the whole catalog again`,
+  );
+  const key = `${organizationId}:${warehouseId}`;
+  const now = Date.now();
+  const last = catalogEntryReportedAt.get(key);
+  if (last !== undefined && now - last < CATALOG_ENTRY_REPORT_INTERVAL_MS) return;
+  catalogEntryReportedAt.set(key, now);
+  void reportError(new Error('An order catalog entry is near the 2 MB cache limit'), {
+    tag: 'orders_new.catalog_entry_size',
+    level: 'warning',
+    organizationId,
+    extra: { warehouseId, rows: rows.length, chars },
+  });
 }
 
 /**

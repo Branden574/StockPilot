@@ -49,6 +49,29 @@ describe('ConnectionsService.connectZendesk', () => {
     await expect(svc.connectZendesk(input)).rejects.toMatchObject({ code: 'validation_error' });
   });
 
+  it('a credential check Zendesk did not answer in time says so, not that the credentials were rejected', async () => {
+    validateToken.mockRejectedValueOnce(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+    const stub = makeSupabaseStub({ 'org_connections.select': { data: null, error: null } });
+    const svc = new ConnectionsService(makeServiceContext(stub.client, { enabledModules: withZ(), role: 'admin' }));
+    await expect(svc.connectZendesk(input)).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Zendesk did not answer in time. Try again.',
+    });
+    // Nothing is written for a check that got no answer.
+    expect(stub.chainsAll.get('org_connections.insert') ?? []).toHaveLength(0);
+  });
+
+  it('a rejected credential check still reads as rejected credentials', async () => {
+    validateToken.mockRejectedValueOnce(Object.assign(new Error('z'), { status: 401 }));
+    const stub = makeSupabaseStub({ 'org_connections.select': { data: null, error: null } });
+    const svc = new ConnectionsService(makeServiceContext(stub.client, { enabledModules: withZ(), role: 'admin' }));
+    await expect(svc.connectZendesk(input)).rejects.toMatchObject({
+      message: 'Zendesk rejected these credentials. Check the subdomain, agent email, and API token.',
+    });
+  });
+
   it('connects: validates, writes the row, stores the secret, then activates it with the service role', async () => {
     validateToken.mockResolvedValueOnce(undefined);
     const stub = makeSupabaseStub({

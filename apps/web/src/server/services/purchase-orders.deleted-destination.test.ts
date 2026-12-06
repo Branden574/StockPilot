@@ -63,8 +63,13 @@ vi.mock('./inventory', () => ({
   },
 }));
 vi.mock('@/lib/supabase/admin', () => ({
+  // The update notice's recipient lookup: no members, no overrides.
   createAdminClient: () =>
-    makeSupabaseStub({ 'organization_members.select': { data: [], error: null } }).client,
+    makeSupabaseStub({
+      'organization_members.select': { data: [], error: null },
+      'role_permission_overrides.select': { data: [], error: null },
+      'user_permission_overrides.select': { data: [], error: null },
+    }).client,
 }));
 
 import { ServiceError } from './context';

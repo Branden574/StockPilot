@@ -78,6 +78,10 @@
       "schedule": "0 16 * * *"
     },
     {
+      "path": "/api/cron/supplier-risk-reminders",
+      "schedule": "0 17 * * *"
+    },
+    {
       "path": "/api/cron/maintenance-orphan-escalations",
       "schedule": "20 15 * * *"
     },
@@ -88,6 +92,30 @@
     {
       "path": "/api/cron/embeddings-sweep",
       "schedule": "37 * * * *"
+    },
+    {
+      "path": "/api/cron/security-events-retention",
+      "schedule": "35 */6 * * *"
+    },
+    {
+      "path": "/api/cron/security-events-auth-logs",
+      "schedule": "10 * * * *"
+    },
+    {
+      "path": "/api/cron/security-alerts",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/security-summary",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/policy-reminders",
+      "schedule": "0 19 * * *"
+    },
+    {
+      "path": "/api/cron/release-api-key-pauses",
+      "schedule": "*/5 * * * *"
     }
   ],
   "functions": {

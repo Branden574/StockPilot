@@ -18,13 +18,35 @@ import { parseTsx, readSource } from './jsx-touch-audit';
 
 const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 
+/**
+ * Each screen is parsed once per test file. The screens run to thousands of
+ * lines and every `orderScreen().render()` asks for seven of its pieces, so
+ * parsing afresh each time spent about 50 ms of CPU per render; a loop of
+ * renders then ran past vitest's 5 s limit on a loaded CI runner. The tree
+ * is only read, and the source file never changes during a run.
+ */
+const parsed = new Map<string, ts.SourceFile>();
+
 function sourceFile(file: string): ts.SourceFile {
-  return parseTsx(readSource(path.join(MOBILE_ROOT, file)), file);
+  let sf = parsed.get(file);
+  if (!sf) {
+    sf = parseTsx(readSource(path.join(MOBILE_ROOT, file)), file);
+    parsed.set(file, sf);
+  }
+  return sf;
 }
 
+const compiled = new Map<string, string>();
+
+/** Transpiled once per distinct text (the result is a string; `build` still makes fresh closures). */
 function compile(text: string): string {
-  return ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
-    .outputText;
+  let js = compiled.get(text);
+  if (js === undefined) {
+    js = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+      .outputText;
+    compiled.set(text, js);
+  }
+  return js;
 }
 
 function build<T>(js: string, deps: Record<string, unknown>): T {

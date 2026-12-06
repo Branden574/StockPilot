@@ -2,17 +2,29 @@ import 'server-only';
 
 import { z } from 'zod';
 
+import { formatLimit, MAX_PICKED_IDS } from '@stockpilot/core';
+
+import { reportError } from '@/lib/error-reporter';
+import { mapWithConcurrency } from '@/lib/supabase/in-filter';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
+import { throwCodeWriteError } from './lib/duplicate-code';
+import { storedUnderPatchKeys } from './lib/edit-audit';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
+import { postgrestErrorText } from './lib/postgrest-error';
 
 export const createWarehouseSchema = z.object({
   name: z.string().min(1).max(120).trim(),
   code: z.string().min(1).max(32).trim(),
   /** Charters this warehouse services. Replaces old single charterId. */
-  charterIds: z.array(z.string().uuid()).default([]),
+  charterIds: z
+    .array(z.string().uuid())
+    .max(MAX_PICKED_IDS, `Choose at most ${formatLimit(MAX_PICKED_IDS)} charters.`)
+    .default([]),
   contactName: z.string().max(120).optional(),
   contactEmail: z.string().email().max(254).optional().or(z.literal('')),
   contactPhone: z.string().max(40).optional(),
@@ -32,7 +44,32 @@ export const createWarehouseSchema = z.object({
 });
 export type CreateWarehouseInput = z.infer<typeof createWarehouseSchema>;
 
+/**
+ * The most warehouses Admin > Warehouses counts items for, one HEAD count
+ * each (docket B90, part 2). The first ones by name get a count; any past it
+ * show a dash, as a count that could not be read does, reported once. Far
+ * above any organization today; it bounds the requests one page view makes.
+ */
+export const ADMIN_COUNT_MAX_WAREHOUSES = 200;
+
 export const updateWarehouseSchema = createWarehouseSchema.partial();
+
+/**
+ * Each field of an edit and the column it is stored in, for the audit row's
+ * before. The charter list is not a column (warehouse_charters, which records
+ * its own row), so it has no before here.
+ */
+const WAREHOUSE_PATCH_COLUMNS: Readonly<Record<string, string>> = {
+  name: 'name',
+  code: 'code',
+  contactName: 'contact_name',
+  contactEmail: 'contact_email',
+  contactPhone: 'contact_phone',
+  managerUserId: 'manager_user_id',
+  address: 'address',
+  notes: 'notes',
+  status: 'status',
+};
 export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
 
 export interface WarehouseRow {
@@ -48,8 +85,11 @@ export interface WarehouseRow {
   manager_name: string | null;
   status: 'active' | 'inactive' | 'archived';
   notes: string | null;
-  user_count: number;
-  item_count: number;
+  /** Distinct people assigned. Only with `withCounts`; null when not known. */
+  user_count: number | null;
+  /** Active, not deleted items (the warehouse page's Items on hand). Only
+   *  with `withCounts`; null when not known. */
+  item_count: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -117,8 +157,22 @@ export class WarehousesService {
    * (the first by warehouse, then charter), reported once. A warehouse past
    * that point gets a cut list, so the save refuses to remove a link while
    * the organization is at the ceiling (prepareSetForWarehouse).
+   *
+   * COUNTS (docket B90, part 2): only `withCounts` (Admin > Warehouses) reads
+   * them; every other caller gets null counts and pays for no count read.
+   * They were to-many embeds counted here, and PostgREST cuts an embed at
+   * max_rows (1000) with no error, so each cell stopped at 1,000, and Items
+   * counted archived and deleted items, disagreeing with the warehouse page.
+   * Now: Items is an exact HEAD count per warehouse with the warehouse
+   * page's predicate (active, not deleted), at most 4 in flight, for at most
+   * ADMIN_COUNT_MAX_WAREHOUSES warehouses, all within one time limit
+   * (ADMIN_COUNTS_TIME_LIMIT_MS); Users comes
+   * from one paged read of the assignments (readAssignmentUserCounts). A
+   * count that cannot be read is null (reported), never a wrong number.
    */
-  async list(opts: { includeArchived?: boolean } = {}): Promise<WarehouseRow[]> {
+  async list(
+    opts: { includeArchived?: boolean; withCounts?: boolean } = {},
+  ): Promise<WarehouseRow[]> {
     const targetStatus = opts.includeArchived ? 'archived' : 'active';
     type LinkRow = { warehouse_id: string; charter: unknown };
     const [{ data, error }, links] = await Promise.all([
@@ -127,9 +181,7 @@ export class WarehousesService {
         .select(
           `id, name, code, contact_name, contact_email, contact_phone,
            manager_user_id, status, notes, created_at, updated_at,
-           manager:user_profiles!manager_user_id (full_name, email),
-           assignments:user_warehouse_assignments!warehouse_id (user_id),
-           items:inventory_items!warehouse_id (id)`,
+           manager:user_profiles!manager_user_id (full_name, email)`,
         )
         .eq('organization_id', this.ctx.organizationId)
         .eq('status', targetStatus)
@@ -163,14 +215,14 @@ export class WarehousesService {
       chartersByWarehouse.set(link.warehouse_id, list);
     }
 
-    return (data ?? []).map((r) => {
+    const rows = data ?? [];
+    const counts = opts.withCounts
+      ? await this.readCounts(rows.map((r) => r.id as string))
+      : null;
+
+    return rows.map((r) => {
       const mg = (r as { manager?: unknown }).manager;
       const manager = Array.isArray(mg) ? mg[0] : mg;
-      const assignments = (r as { assignments?: unknown }).assignments;
-      const items = (r as { items?: unknown }).items;
-      const userIds = Array.isArray(assignments)
-        ? new Set(assignments.map((a) => (a as { user_id: string }).user_id)).size
-        : 0;
 
       const charters = (chartersByWarehouse.get(r.id as string) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name),
@@ -191,12 +243,83 @@ export class WarehousesService {
           null,
         status: r.status as 'active' | 'inactive' | 'archived',
         notes: (r.notes as string | null) ?? null,
-        user_count: userIds,
-        item_count: Array.isArray(items) ? items.length : 0,
+        user_count: counts?.users ? (counts.users.get(r.id as string) ?? 0) : null,
+        item_count: counts?.items.get(r.id as string) ?? null,
         created_at: r.created_at as string,
         updated_at: r.updated_at as string,
       };
     });
+  }
+
+  /**
+   * The Items and Users counts of list({ withCounts }). Items: one HEAD
+   * `count: 'exact'` per warehouse (no LIMIT applies to a count), at most 4 in
+   * flight, each failing on its own to null. Users: distinct people per
+   * warehouse from every assignment, or null for every cell when that read
+   * fails or passes the ceiling. The page renders either way.
+   */
+  private async readCounts(warehouseIds: string[]): Promise<{
+    items: Map<string, number | null>;
+    users: Map<string, number> | null;
+  }> {
+    // One deadline for every count read of this page view: an aborted read
+    // answers an error, so its count is null and the page still renders.
+    const signal = AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS);
+    const counted = warehouseIds.slice(0, ADMIN_COUNT_MAX_WAREHOUSES);
+    if (warehouseIds.length > counted.length) {
+      void reportError(new Error('Admin warehouse item counts capped'), {
+        tag: 'admin_counts.warehouse_items_capped',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+        extra: { warehouses: warehouseIds.length, counted: counted.length },
+      });
+    }
+    const [itemCounts, users] = await Promise.all([
+      mapWithConcurrency(counted, 4, async (warehouseId) => {
+        const res = await this.ctx.supabase
+          .from('inventory_items')
+          .select('id', { count: 'exact', head: true })
+          .eq('organization_id', this.ctx.organizationId)
+          .eq('warehouse_id', warehouseId)
+          .eq('status', 'active')
+          .is('deleted_at', null)
+          .abortSignal(signal);
+        if (res.error || typeof res.count !== 'number') {
+          // Past the time limit: null, reported once below, not per warehouse.
+          if (signal.aborted) return null;
+          void reportError(new Error('Admin warehouse item count unreadable'), {
+            tag: 'admin_counts.warehouse_items',
+            level: 'warning',
+            organizationId: this.ctx.organizationId,
+            extra: {
+              warehouseId,
+              cause: res.error ? postgrestErrorText(res.error, res) : 'no count',
+            },
+          });
+          return null;
+        }
+        return res.count;
+      }),
+      readAssignmentUserCounts(this.ctx, 'warehouses.list.assignments', signal).catch((e: unknown) => {
+        void reportError(e, {
+          tag: 'admin_counts.warehouse_users',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+        return null;
+      }),
+    ]);
+    if (signal.aborted) {
+      void reportError(new Error('Admin warehouse counts reached their time limit'), {
+        tag: 'admin_counts.time_limit',
+        level: 'warning',
+        organizationId: this.ctx.organizationId,
+      });
+    }
+    return {
+      items: new Map(counted.map((id, i) => [id, itemCounts[i] ?? null])),
+      users: users?.byWarehouse ?? null,
+    };
   }
 
   /**
@@ -297,12 +420,7 @@ export class WarehousesService {
       })
       .select('id')
       .single();
-    if (error) {
-      if (error.code === '23505') {
-        throw new ServiceError('conflict', `A warehouse with code "${input.code}" already exists.`);
-      }
-      throw new ServiceError('internal_error', error.message);
-    }
+    if (error) throwCodeWriteError(error);
     const newId = data.id as string;
 
     if (input.charterIds && input.charterIds.length > 0) {
@@ -334,17 +452,27 @@ export class WarehousesService {
     // S41: the warehouse is read in THIS organization before anything else,
     // and a miss refuses. Everything below names the warehouse by id: the
     // charter list's checks and writes, the row's update and the audit row.
-    await readInActiveOrg(this.ctx, 'warehouses', id, 'Warehouse not found.');
+    // The row's fields are read here too, for the audit row's before: without
+    // it a cleared field read "—" on both sides and the Audit log's drawer did
+    // not list it (B158 d).
+    const prior = await readInActiveOrg<Record<string, unknown>>(
+      this.ctx,
+      'warehouses',
+      id,
+      'Warehouse not found.',
+      'id, name, code, contact_name, contact_email, contact_phone, manager_user_id, address, notes, status',
+    );
+    // A key left out keeps its column; an emptied text field ('') is stored as null.
     const updates: Record<string, unknown> = {};
     if (patch.name !== undefined) updates.name = patch.name;
     if (patch.code !== undefined) updates.code = patch.code;
-    if (patch.contactName !== undefined) updates.contact_name = patch.contactName ?? null;
+    if (patch.contactName !== undefined) updates.contact_name = patch.contactName || null;
     if (patch.contactEmail !== undefined)
       updates.contact_email = patch.contactEmail ? patch.contactEmail.toLowerCase() : null;
-    if (patch.contactPhone !== undefined) updates.contact_phone = patch.contactPhone ?? null;
+    if (patch.contactPhone !== undefined) updates.contact_phone = patch.contactPhone || null;
     if (patch.managerUserId !== undefined) updates.manager_user_id = patch.managerUserId ?? null;
     if (patch.address !== undefined) updates.address = patch.address ?? null;
-    if (patch.notes !== undefined) updates.notes = patch.notes ?? null;
+    if (patch.notes !== undefined) updates.notes = patch.notes || null;
     if (patch.status !== undefined) updates.status = patch.status;
 
     // Charter list reconciliation lives in WarehouseChartersService — calling
@@ -371,7 +499,7 @@ export class WarehousesService {
         .eq('id', id)
         .select('id')
         .maybeSingle();
-      if (error) throw new ServiceError('internal_error', error.message);
+      if (error) throwCodeWriteError(error);
       if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
     }
 
@@ -383,6 +511,7 @@ export class WarehousesService {
         entityType: 'warehouse',
         entityId: id,
         warehouseId: id,
+        before: storedUnderPatchKeys(prior, patch, WAREHOUSE_PATCH_COLUMNS),
         after: patch,
       },
       this.ctx,

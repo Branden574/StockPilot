@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-b158-b90 (2026-12-06): the list limits release (B90) and the web small
+ * fixes release (B158) are published at the top, directly below the Liquid Glass draft, the list
+ * limits release first. The B158 release says nothing about the AI Assistant.
+ */
+const LIMITS_ID = 'web-list-limits-2026-12';
+const FIXES_ID = 'web-small-fixes-b158-2026-12';
+const PPM_ID = 'picking-permissions-and-messages-2026-12';
+const LIMITS_AT = '2026-12-06T02:21:00Z';
+const FIXES_AT = '2026-12-06T02:20:00Z';
+const limits = () => RELEASES.find((r) => r.id === LIMITS_ID)!;
+const fixes = () => RELEASES.find((r) => r.id === FIXES_ID)!;
+
+describe('the web list limits and small fixes releases', () => {
+  it('are published once each, at revision 1, directly below the Liquid Glass draft and above the picking release', () => {
+    expect(RELEASES.filter((r) => r.id === LIMITS_ID)).toHaveLength(1);
+    expect(RELEASES.filter((r) => r.id === FIXES_ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-b84 (2026-12-06; was: RELEASES[1] to RELEASES[3]): the AI Assistant chat on screen release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: RELEASES[2] to RELEASES[4]): the email changes started in StockPilot release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: RELEASES[3] to RELEASES[5]): the phone delete account release is published at the top too, so every position below it moves down by one more.
+    expect(RELEASES[4]?.id).toBe(LIMITS_ID);
+    expect(RELEASES[5]?.id).toBe(FIXES_ID);
+    expect(RELEASES[6]?.id).toBe(PPM_ID);
+    for (const r of [limits(), fixes()]) {
+      expect(r.status).toBe('published');
+      expect(r.revision).toBe(1);
+    }
+  });
+
+  it('are dated whole minutes in the past, the newest below the AI Assistant chat on screen release', () => {
+    expect(limits().publishedAt).toBe(LIMITS_AT);
+    expect(fixes().publishedAt).toBe(FIXES_AT);
+    // Re-pinned by docs/whats-new-b84 (2026-12-06; was: LIMITS_AT): the Liquid Glass placeholder now takes the AI Assistant chat on screen release's minute.
+    // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T04:14:00Z'): the Liquid Glass placeholder now takes the email changes started in StockPilot release's minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T16:23:00Z');
+    expect(Date.parse(LIMITS_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(LIMITS_AT)).toBeGreaterThan(Date.parse(FIXES_AT));
+    expect(Date.parse(FIXES_AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PPM_ID)!.publishedAt),
+    );
+  });
+
+  it('list limits has its three entries', () => {
+    expect(limits().entries.map((e) => [e.id, e.category])).toEqual([
+      ['product-groups-pages', 'improved'],
+      ['admin-warehouse-charter-counts-exact', 'fixed'],
+      ['category-access-past-500', 'fixed'],
+    ]);
+  });
+
+  it('small fixes has its eleven entries', () => {
+    expect(fixes().entries.map((e) => [e.id, e.category])).toEqual([
+      ['audit-supplier-location-edits', 'improved'],
+      ['audit-cleared-field-before', 'fixed'],
+      ['not-found-messages-supplier-location-category', 'improved'],
+      ['schedule-event-emptied-fields-and-warehouses', 'fixed'],
+      ['authenticator-banner-reads-plainly', 'improved'],
+      ['category-no-colour-stays-none', 'fixed'],
+      ['schedule-mark-complete-kit-honest', 'fixed'],
+      ['kit-pages-buttons-by-permission', 'improved'],
+      ['kits-turned-off-message', 'improved'],
+      ['screen-reader-landmark-names', 'improved'],
+      ['account-menu-keyboard-shortcuts', 'new'],
+    ]);
+  });
+
+  it('keep every quoted message exactly, use no angle brackets, and never mention the assistant', () => {
+    const text = fixes()
+      .entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo])
+      .join('\n');
+    for (const quoted of [
+      'Supplier details changed',
+      'Location details changed',
+      'Supplier not found.',
+      'Location not found.',
+      'Category not found.',
+      'An authenticator is required for your account.',
+      'This kit has already been handed out without this event. Completing the event will hand it out again.',
+      'Kits are turned off for this workspace.',
+      'Main sidebar',
+      'Order details',
+      'Rental details',
+      'Keyboard shortcuts',
+    ]) {
+      expect(text, quoted).toContain(quoted);
+    }
+    expect(text).not.toMatch(/assistant/i);
+    for (const r of [limits(), fixes()]) {
+      for (const e of r.entries) {
+        for (const t of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+          expect(t, e.id).not.toMatch(/[<>]/);
+        }
+        expect(e.whatToDo.length, e.id).toBeGreaterThan(8);
+      }
+    }
+  });
+});

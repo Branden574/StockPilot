@@ -104,6 +104,8 @@ import { useRole } from '@/lib/use-role';
 import { useCreateControlOffer } from '@/lib/use-screen-access';
 import { useTheme } from '@/lib/use-theme';
 import { NO_WORKSPACE_LINE, retryWorkspace, useWorkspace } from '@/lib/use-workspace';
+import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
+import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
 import { inventoryViewPredicate } from '@stockpilot/core';
 
 interface BookRow {
@@ -199,6 +201,7 @@ export default function BooksScreen() {
   // sync. (Sourcing orgId from useOrg's .limit(1) while taking the warehouse
   // from the active workspace mismatched on org switch → empty list.)
   const { activeOrgId: orgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
+  const accountInNoWorkspace = useNotInWorkspace();
   const navigation = useNavigation();
   const { c } = useTheme();
   // Liquid Glass (inferred from the iOS Lookup board, as the Items tab): the
@@ -298,6 +301,9 @@ export default function BooksScreen() {
   // read failed asks listFailed, so no count is quoted and the empty list is
   // a list that did not load.
   const noWorkspace = !orgId && !workspaceLoading;
+  // In no workspace at all (not a read that failed): the list says so in
+  // place of "did not load", and the line over it is not shown.
+  const notInWorkspace = noWorkspace && accountInNoWorkspace;
   const listFailed = noWorkspace || loadError !== null;
   // Load token: only the newest load may write state. The load is debounced
   // and pull-to-refresh can overlap it, so an older load finishing late could
@@ -1074,9 +1080,11 @@ export default function BooksScreen() {
 
           {/* A READ that failed is not an empty shelf. */}
           {noWorkspace ? (
-            <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}>
-              {NO_WORKSPACE_LINE}
-            </Body>
+            notInWorkspace ? null : (
+              <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}>
+                {NO_WORKSPACE_LINE}
+              </Body>
+            )
           ) : loadError !== null ? (
             <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}>
               {`Could not load books: ${loadError}. Pull to retry.`}
@@ -1114,7 +1122,11 @@ export default function BooksScreen() {
           ListEmptyComponent={
             /* A failed read leaves no rows. Saying "No books match." under the
                failure notice would contradict it. */
-            listFailed ? (
+            notInWorkspace ? (
+              <View style={styles.empty}>
+                <Body style={{ textAlign: 'center' }}>{NOT_IN_WORKSPACE_COPY}</Body>
+              </View>
+            ) : listFailed ? (
               <View style={styles.empty}>
                 <Display size={18}>Books did not load.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>

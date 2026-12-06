@@ -10,6 +10,12 @@ import {
   HOLD_MODULE_OFF_COPY,
   HOLD_NO_WAREHOUSE_ACCESS_COPY,
   HOLD_NOT_APPLICABLE_COPY,
+  parsePickRackRefusalDetail,
+  parsePickShortInWarehouseDetail,
+  PICK_RACK_REFUSAL_CODES,
+  PICK_SHORT_IN_WAREHOUSE,
+  pickRackRefusalSentence,
+  pickShortInWarehouseSentence,
   HOLD_NOT_APPROVER_COPY,
   HOLD_ORDER_NOT_FOUND_COPY,
   holdAddedAny,
@@ -71,6 +77,8 @@ import {
   type OrderPlaceAnswer,
   type OrderSubmissionStatus,
   type OrderSummary,
+  type PickRackLineChoice,
+  type PickRackOption,
 } from '@stockpilot/core';
 
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess, roleSeesEveryWarehouse, type WarehouseAccess } from '@/lib/auth/warehouse';
@@ -83,6 +91,7 @@ import {
   notifyRequesterBackordered,
   notifyRequesterBackorderShipped,
 } from '@/server/lib/order-handover-notify';
+import { ownAddressVerdict } from '@/server/lib/current-member';
 import { publishOutboxEvent } from '@/server/lib/outbox-events';
 import { requesterEmailOptedOut, resolveRequesterContact } from '@/server/lib/requester-contact';
 
@@ -93,6 +102,7 @@ import {
   assertModuleEnabled,
   assertPermission,
   isModuleEnabled,
+  mfaGateError,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -988,6 +998,19 @@ type OrderEventWrite = {
   eventStatus: string | null;
 };
 
+/**
+ * A public request setting whose update changed no row after the row was read:
+ * the row policy refused it. Only admins and owners may write organizations
+ * and warehouses, while `organization:update` can be granted lower through
+ * permission overrides, so such a member passes the app's check and is
+ * refused by the database. Nothing is saved or audited, and the message box's
+ * auto-save stops sending (public-requests-global-settings.tsx).
+ */
+export const PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change the request page message.';
+export const PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY =
+  'Only owners and admins can change which warehouses take requests.';
+
 export class OrderRequestsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -1358,35 +1381,24 @@ export class OrderRequestsService {
     return { rows, total: total || rows.length };
   }
 
-  async pendingCount(): Promise<number> {
-    const { count, error } = await this.ctx.supabase
-      .from('order_requests')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('status', 'pending_approval');
-    if (error) throw new ServiceError('internal_error', error.message);
-    return count ?? 0;
-  }
-
   /**
    * The pending requests this caller could approve or deny: the Overview's
-   * "N order requests awaiting your approval" (B11). approve() and deny() ask
-   * orders:approve, then write access to the request's warehouse
-   * (requireWarehouseAccess 'write', assertWarehouseAccess's rule), so this
-   * counts by the same two:
+   * "N order requests awaiting your approval" (B11), and the briefing's
+   * approvals line (docket S36). approve() and deny() ask orders:approve,
+   * then write access to the request's warehouse (requireWarehouseAccess
+   * 'write', assertWarehouseAccess's rule), so this counts by the same two:
    *   - without orders:approve, or a viewer (the app refuses every write for a
    *     viewer, whatever their warehouses): none, and nothing is read;
    *   - an owner, admin or manager (every warehouse by role, so no access is
-   *     read), or a member with the all-warehouses flag: the organization's,
-   *     as pendingCount() counts them;
+   *     read), or a member with the all-warehouses flag: every pending request
+   *     in the organization;
    *   - anyone else: those in the warehouses they are assigned to. None when
    *     they have none, or when their access could not be read (that answer
    *     lists no warehouse, and approve() then refuses too).
-   * pendingCount() stays the organization's count, for the Insights page and
-   * the daily briefing. getWarehouseAccess is request-cached, so on the
-   * Overview this shares the read the overdue purchase order count makes. The
-   * Orders module and the MFA step-up are the caller's to ask, as for
-   * pendingCount(). A failed count read throws, as pendingCount()'s does.
+   * The daily briefing's owner-role system context gets the organization's
+   * count. getWarehouseAccess is request-cached, so on the Overview this
+   * shares the read the overdue purchase order count makes. The Orders module
+   * and the MFA step-up are the caller's to ask. A failed count read throws.
    */
   async approvablePendingCount(): Promise<number> {
     if (this.ctx.role === 'viewer' || !can(this.ctx, 'orders:approve')) return 0;
@@ -1434,7 +1446,7 @@ export class OrderRequestsService {
    * Access that could not be read lists no warehouse (getWarehouseAccess), so
    * that caller is counted only what they drive, as the rule then allows. The
    * Orders module is the caller's to ask. A failed count read throws, as
-   * pendingCount()'s does.
+   * approvablePendingCount()'s does.
    */
   async awaitingSignatureCount(): Promise<number> {
     const approves = can(this.ctx, 'orders:approve') && this.ctx.role !== 'viewer';
@@ -2151,6 +2163,9 @@ export class OrderRequestsService {
     lines: Array<{ itemId: string; quantity: number }>,
   ): Promise<{ added: number; merged: number; pickSlipStale: boolean; hold: HoldOutcome | null }> {
     assertModuleEnabled(this.ctx, 'orders');
+    // The authenticator answer first (mfaGateError, as assertPermission gives
+    // it), for the requester and for an approver alike.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     if (lines.length === 0) {
       throw new ServiceError('validation_error', 'Pick at least one item to add.');
     }
@@ -2773,6 +2788,8 @@ export class OrderRequestsService {
     quantity: number,
   ): Promise<{ pickSlipStale: boolean; quantity: number; hold: HoldOutcome | null }> {
     assertModuleEnabled(this.ctx, 'orders');
+    // The authenticator answer first, as in addLines.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     if (!Number.isFinite(quantity) || quantity <= 0) {
       throw new ServiceError(
         'validation_error',
@@ -2969,6 +2986,8 @@ export class OrderRequestsService {
     lineId: string,
   ): Promise<{ pickSlipStale: boolean; removedItemId: string }> {
     assertModuleEnabled(this.ctx, 'orders');
+    // The authenticator answer first, as in addLines.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
 
     const h = await this.loadEditableOrderHeader(orderId, {
       inTransit:
@@ -3992,15 +4011,133 @@ export class OrderRequestsService {
     }
   }
 
-  async completePicking(id: string): Promise<OrderRequestRow> {
+  /**
+   * The pick screen's racks (0495 pick_rack_options): per order line, the
+   * places in the order's warehouse holding its item that the caller may see,
+   * in the order the draw engine takes them, with the automatic split of the
+   * line's owed quantity worked out by the database (what it takes from each
+   * listed place, and one number a line for places not listed). Read-only.
+   */
+  async pickRackOptions(orderId: string): Promise<PickRackOption[]> {
+    assertModuleEnabled(this.ctx, 'orders');
+    await this.requireWarehouseAccess(orderId, 'read');
+    const { data, error } = await this.ctx.supabase.rpc('pick_rack_options', {
+      p_order_id: orderId,
+    });
+    if (error) {
+      if ((error.message ?? '') === 'order_request_not_found')
+        throw new ServiceError('not_found', 'Order request not found');
+      if ((error.message ?? '') === 'module_disabled')
+        throw new ServiceError('module_disabled', 'Orders module is not enabled');
+      throw new ServiceError('internal_error', error.message);
+    }
+    type Row = {
+      line_id: string;
+      item_id: string;
+      location_id: string;
+      location_name: string;
+      location_kind: string | null;
+      parent_name: string | null;
+      quantity: number | string;
+      list_order: number;
+      suggested_for: number | string;
+      suggested_take: number | string;
+      unlisted_take: number | string;
+    };
+    return ((data ?? []) as Row[]).map((r) => ({
+      lineId: r.line_id,
+      itemId: r.item_id,
+      locationId: r.location_id,
+      locationName: r.location_name,
+      locationKind: r.location_kind,
+      parentName: r.parent_name,
+      quantity: Number(r.quantity),
+      listOrder: Number(r.list_order),
+      suggestedFor: Number(r.suggested_for),
+      suggestedTake: Number(r.suggested_take),
+      unlistedTake: Number(r.unlisted_take),
+    }));
+  }
+
+  /**
+   * Complete picking. `racks` (0495) names the racks the picker took a line
+   * from: those lines are drawn from exactly those holdings, every other line
+   * in the automatic order. No racks (or an empty list) is complete_picking
+   * exactly. A refused choice answers its own sentence (core
+   * PICK_RACK_REFUSAL_COPY) with details { reason: the code, lineId,
+   * locationId }, and nothing is drawn. Since 0496 a pick takes stock only
+   * from its order's warehouse (live places there or at organization level):
+   * a line it cannot cover there answers core pickShortInWarehouseSentence
+   * with details { reason: 'pick_short_in_warehouse', itemId, lineId,
+   * available, picking, staging }, and nothing is drawn.
+   */
+  async completePicking(id: string, racks?: readonly PickRackLineChoice[] | null): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
     assertPermission(this.ctx, 'items:update');
     await this.requireWarehouseAccess(id, 'write');
-    const { data, error } = await this.ctx.supabase.rpc('complete_picking', {
-      p_order_id: id,
-    });
+    const chosen = (racks ?? []).filter((l) => l.racks.length > 0);
+    const { data, error } =
+      chosen.length > 0
+        ? await this.ctx.supabase.rpc('complete_picking_with_racks', {
+            p_order_id: id,
+            p_racks: chosen.map((l) => ({
+              line_id: l.lineId,
+              racks: l.racks.map((r) => ({ location_id: r.locationId, quantity: r.quantity })),
+            })),
+          })
+        : await this.ctx.supabase.rpc('complete_picking', {
+            p_order_id: id,
+          });
     if (error) {
       const msg = error.message ?? '';
+      // 0495's refusals: the code is our RAISE text, compared, never answered.
+      const rackCode = PICK_RACK_REFUSAL_CODES.find((c) => c === msg) ?? null;
+      if (rackCode) {
+        const d = parsePickRackRefusalDetail(error.details);
+        // A rack that holds less, or no longer holds the item, is stock that
+        // moved since the screen was read: a conflict. The rest is the
+        // choice itself.
+        throw new ServiceError(
+          rackCode === 'pick_rack_short' || rackCode === 'pick_rack_not_holding' ? 'conflict' : 'validation_error',
+          pickRackRefusalSentence(rackCode, d),
+          { reason: rackCode, lineId: d.lineId, locationId: d.locationId },
+        );
+      }
+      if (msg === PICK_SHORT_IN_WAREHOUSE) {
+        const d = parsePickShortInWarehouseDetail(error.details);
+        // The line and its item's name, so the sentence names the item and
+        // the screen lands on the line (two lines of one item: the first).
+        let lineId: string | null = null;
+        let itemName: string | null = null;
+        if (d.itemId) {
+          try {
+            const { data: ln } = await this.ctx.supabase
+              .from('order_request_lines')
+              .select('id, item:inventory_items!item_id(name)')
+              .eq('order_request_id', id)
+              .eq('item_id', d.itemId)
+              .order('created_at', { ascending: true })
+              .limit(1);
+            const row = ((ln ?? []) as {
+              id: string;
+              item: { name: string } | { name: string }[] | null;
+            }[])[0];
+            const it = row ? (Array.isArray(row.item) ? row.item[0] : row.item) : null;
+            lineId = row?.id ?? null;
+            itemName = it?.name ?? null;
+          } catch {
+            /* the sentence still says what to do without the name */
+          }
+        }
+        throw new ServiceError('conflict', pickShortInWarehouseSentence(d, itemName), {
+          reason: PICK_SHORT_IN_WAREHOUSE,
+          itemId: d.itemId,
+          lineId,
+          available: d.available,
+          picking: d.picking,
+          staging: d.staging,
+        });
+      }
       if (msg.includes('insufficient_placed_stock')) {
         // Name the order's items so the picker knows exactly what to put away.
         let items = '';
@@ -4048,6 +4185,10 @@ export class OrderRequestsService {
         );
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError('validation_error', 'Order is no longer being picked.');
+      // 0499: an order outside the caller's organizations (for example an
+      // "act as" seat that expired after the read above) is not found.
+      if (msg.includes('order_request_not_found'))
+        throw new ServiceError('not_found', 'Order not found.');
       if (msg.includes('not_assigned_picker'))
         throw new ServiceError(
           'forbidden',
@@ -4063,7 +4204,22 @@ export class OrderRequestsService {
     invalidateInventoryListAfterWrite(this.ctx.organizationId, 'order.complete_picking');
     const row = data as OrderRequestRow;
     await audit(
-      { event: 'order.picking_complete', entityType: 'order_request', entityId: id },
+      {
+        event: 'order.picking_complete',
+        entityType: 'order_request',
+        entityId: id,
+        // The racks the picker chose (0495): ids and quantities only.
+        ...(chosen.length > 0
+          ? {
+              extra: {
+                racks: chosen.map((l) => ({
+                  line_id: l.lineId,
+                  racks: l.racks.map((r) => ({ location_id: r.locationId, quantity: r.quantity })),
+                })),
+              },
+            }
+          : {}),
+      },
       this.ctx,
     );
     void broadcastOrderChanged(this.ctx.organizationId, id);
@@ -4271,8 +4427,11 @@ export class OrderRequestsService {
    */
   async confirmPhysicalSignature(id: string, signerName: string): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
-    // No blanket permission assert: the RPC's own gate admits the assigned
-    // delivery driver, who may legitimately lack orders:approve.
+    // The authenticator answer first (mfaGateError, as assertPermission gives
+    // it), for a manager and for the assigned driver alike. No permission is
+    // asserted here: the RPC's own gate admits the assigned delivery driver,
+    // who may legitimately lack orders:approve.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     const trimmed = signerName.trim();
     if (!trimmed) throw new ServiceError('validation_error', 'Signer name is required.');
 
@@ -4348,17 +4507,23 @@ export class OrderRequestsService {
       // A3 unchanged: a requester who deleted their account is never emailed
       // again, not even at the address the order kept. The RPC returns the
       // whole row, so the marker is on it (requesterAccountDeleted reads it
-      // only for a narrow row).
+      // only for a narrow row). Docket S36: a member's own address only while
+      // they are a current member of the order's organization.
       const admin = createAdminClient();
       const requesterGone = await this.requesterAccountDeleted(row);
       const contact = requesterGone
         ? { email: null, name: null }
-        : await resolveRequesterContact(admin, {
-            requester_user_id: row.requester_user_id ?? null,
-            requester_name: row.requester_name ?? null,
-            requester_email: row.requester_email ?? null,
-            requester_deleted_at: row.requester_deleted_at ?? null,
-          });
+        : await resolveRequesterContact(
+            admin,
+            {
+              organization_id: row.organization_id ?? this.ctx.organizationId,
+              requester_user_id: row.requester_user_id ?? null,
+              requester_name: row.requester_name ?? null,
+              requester_email: row.requester_email ?? null,
+              requester_deleted_at: row.requester_deleted_at ?? null,
+            },
+            { tag: 'orders.physical_signature.requester_member_check', orderId: id },
+          );
       const noticeEmail = contact.email;
       const noticeName = contact.name;
       const emailOptedOut = await requesterEmailOptedOut(admin, row.requester_user_id ?? null, {
@@ -4484,10 +4649,10 @@ export class OrderRequestsService {
    */
   async assignPicking(id: string, pickerUserId: string): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
-    // Authorization (orders:approve, has_permission alone since 0390) is
-    // enforced inside the RPC; keep the module and warehouse gates here. No
-    // assertPermission: it would add the MFA step-up, which this action has
-    // never had.
+    // The authenticator answer first (mfaGateError, as assertPermission gives
+    // it). Authorization (orders:approve, has_permission alone since 0390) is
+    // enforced inside the RPC; the module and warehouse gates stay here.
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     await this.requireWarehouseAccess(id, 'write');
     const { data, error } = await this.ctx.supabase.rpc('assign_picking', {
       p_order_id: id,
@@ -4845,8 +5010,8 @@ export class OrderRequestsService {
     // gone that is orders:approve, which assign_order_delivery now asks too.
     // A manager whose orders:approve was revoked therefore cannot make
     // themself the driver and hand the order over as the driver. Both web and
-    // phone already offered Assign delivery to approvers only. can(), not
-    // assertPermission: no new MFA step-up on an action that never had one.
+    // phone already offered Assign delivery to approvers only. can() here:
+    // the assertPermission above has already given the authenticator answer.
     if (!can(this.ctx, 'orders:approve')) {
       throw new ServiceError('forbidden', 'Missing permission: orders:approve');
     }
@@ -4931,6 +5096,8 @@ export class OrderRequestsService {
 
   async markInTransit(id: string): Promise<OrderRequestRow> {
     assertModuleEnabled(this.ctx, 'orders');
+    // The authenticator answer first (mfaGateError, as assertPermission gives it).
+    if (this.ctx.mfaRequired && !this.ctx.mfaSatisfied) throw mfaGateError(this.ctx);
     // Authorization: orders:approve (the effective permission), checked below
     // after the row loads so the validation messages come first, and again by
     // mark_order_in_transit. This used to read "the assigned driver OR a
@@ -5302,11 +5469,44 @@ export class OrderRequestsService {
     assertModuleEnabled(this.ctx, 'public_requests');
     // C1: writes `organizations.public_request_blurb`; RLS requires admin+.
     assertPermission(this.ctx, 'organization:update');
-    const { error } = await this.ctx.supabase
+    // The message it had is read first, to tell whether it changed. The UPDATE asks
+    // for its row back: an update the row policy refused changes no row and
+    // raises no error, so only the returned row proves the message was saved,
+    // and a refused save writes no audit row. The organization was just read,
+    // so no row back is the row policy's admin-and-owner rule.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('organizations')
+      .select('public_request_blurb')
+      .eq('id', this.ctx.organizationId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    const before =
+      (current as { public_request_blurb: string | null } | null)?.public_request_blurb ?? null;
+    const { data: row, error } = await this.ctx.supabase
       .from('organizations')
       .update({ public_request_blurb: blurb })
-      .eq('id', this.ctx.organizationId);
+      .eq('id', this.ctx.organizationId)
+      .select('id')
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    if (!row) throw new ServiceError('forbidden', PUBLIC_REQUEST_MESSAGE_OWNER_ADMIN_ONLY_COPY);
+    if (before === blurb) return;
+    // The message is free text: the row records that it changed and whether
+    // there is one now, never its words (as maintenance_request.resolved
+    // records has_note).
+    await audit(
+      {
+        event: 'organization.updated',
+        entityType: 'organization',
+        entityId: this.ctx.organizationId,
+        extra: {
+          changed_keys: ['public_request_blurb'],
+          had_blurb: before !== null && before !== '',
+          has_blurb: blurb !== null && blurb !== '',
+        },
+      },
+      this.ctx,
+    );
   }
 
   async setWarehousePublicOrderable(warehouseId: string, on: boolean): Promise<void> {
@@ -5316,9 +5516,24 @@ export class OrderRequestsService {
     // let a manager-scoped session through the service gate and then trip
     // an RLS denial — confusing for the user.
     assertPermission(this.ctx, 'organization:update');
+    // The setting the warehouse had is read first, for the audit row; a
+    // warehouse not in this organization is not found and nothing is written.
+    const { data: current, error: readErr } = await this.ctx.supabase
+      .from('warehouses')
+      .select('is_public_orderable')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', warehouseId)
+      .maybeSingle();
+    if (readErr) throw new ServiceError('internal_error', readErr.message);
+    if (!current) throw new ServiceError('not_found', 'Warehouse not found.');
+    const before = Boolean(
+      (current as { is_public_orderable: boolean | null }).is_public_orderable,
+    );
     // The changed row is asked back (S41): a filtered update that matches no
     // row is not an error, so only the returned row proves a warehouse of
-    // this organization changed.
+    // this organization changed, and only then is the change audited. The
+    // warehouse was just read, so no row back is an update the row policy
+    // refused (its admin-and-owner rule): nothing was saved.
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ is_public_orderable: on })
@@ -5327,7 +5542,21 @@ export class OrderRequestsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
+    if (!row) {
+      throw new ServiceError('forbidden', PUBLIC_ORDERABLE_WAREHOUSES_OWNER_ADMIN_ONLY_COPY);
+    }
+    if (before === on) return;
+    await audit(
+      {
+        event: 'warehouse.updated',
+        entityType: 'warehouse',
+        entityId: warehouseId,
+        warehouseId,
+        before: { is_public_orderable: before },
+        after: { is_public_orderable: on },
+      },
+      this.ctx,
+    );
   }
 
   async getPublicSettings(): Promise<{
@@ -5575,6 +5804,14 @@ export class OrderRequestsService {
     return ((data as { requester_deleted_at?: string | null } | null)?.requester_deleted_at ?? null) !== null;
   }
 
+  /**
+   * Who a status email goes to. An address the order recorded (on-behalf-of,
+   * the public request link, a portal buyer), whoever placed the order. A
+   * member's own address (the order kept none: their profile's) only while
+   * they are a current member of the order's organization (docket S36:
+   * readCurrentMember, the rule of 0422 and createNotification); a read that
+   * fails sends nothing and is reported.
+   */
   private async resolveRecipient(
     row: OrderRequestRow,
   ): Promise<{ recipientEmail: string | null; recipientName: string | null }> {
@@ -5585,11 +5822,22 @@ export class OrderRequestsService {
       return { recipientEmail: row.requester_email, recipientName: row.requester_name ?? null };
     }
     if (row.requester_user_id) {
-      const { data } = await this.ctx.supabase
-        .from('user_profiles')
-        .select('email, full_name')
-        .eq('id', row.requester_user_id)
-        .maybeSingle();
+      const [verdict, { data }] = await Promise.all([
+        ownAddressVerdict(
+          createAdminClient(),
+          {
+            organizationId: row.organization_id ?? this.ctx.organizationId,
+            userId: row.requester_user_id,
+          },
+          { tag: 'order-requests.email.requester_member_check', extra: { orderId: row.id } },
+        ),
+        this.ctx.supabase
+          .from('user_profiles')
+          .select('email, full_name')
+          .eq('id', row.requester_user_id)
+          .maybeSingle(),
+      ]);
+      if (verdict !== 'current') return { recipientEmail: null, recipientName: null };
       return {
         recipientEmail: (data?.email as string | null) ?? null,
         recipientName: (data?.full_name as string | null) ?? null,

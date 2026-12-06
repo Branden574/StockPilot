@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session, User } from '@supabase/supabase-js';
+import * as Network from 'expo-network';
 import * as React from 'react';
 import { Alert, AppState, type AppStateStatus } from 'react-native';
 
@@ -9,6 +10,17 @@ import {
   setAccountDisabled,
   setAccountGateState,
 } from './account-disabled-state';
+import {
+  beginDeliberateSignOut,
+  checkDisabledAtSessionRefusal,
+  forgetRefusedUserReadSignOut,
+  forTheSessionProbed,
+  readUserReadSubject,
+  settleRefusalNotice,
+  settleRefusedUserRead,
+  stillTheSessionProbed,
+  subjectOfSession,
+} from './account-disabled-sign-out';
 import {
   accountScopedStorageKeys,
   clearSessionEnded,
@@ -27,6 +39,7 @@ import {
 import { totalPendingCount } from './cycle-count-cache';
 import { cycleCountSync } from './cycle-count-sync';
 import { wipeForSignOut } from './db';
+import { isOfflineState } from './exceptions-api';
 import { codeGateUp, verifiedTotpFactorId } from './mfa-level';
 import {
   createStepUpReconciler,
@@ -52,8 +65,22 @@ import {
   deviceSignOutSteps,
   FALLBACK_UNBIND_TIMEOUT_MS,
   SIGN_OUT_UNBIND_TIMEOUT_MS,
+  unbindThisDevice,
 } from './push-unbind';
 import { hasStoredSession, liveOutboxScope } from './session-scope';
+import {
+  createHoldPushUnbinder,
+  noteHoldSessionUser,
+  readSetUpInputsForHold,
+  SET_UP_RECHECK_INTERVAL_MS,
+  setUpHoldFor,
+  setUpRecheckDue,
+  subscribeSetUpHold,
+  type SetUpHold,
+} from './set-up-hold';
+import { forgetPoliciesState } from './policies-state';
+import { forgetSetUpInputs } from './set-up-inputs';
+import { clearSignInNotice } from './sign-in-notice';
 import {
   endSession,
   runSignOutFlow,
@@ -63,7 +90,7 @@ import {
   type SignOutScope,
   type UnsyncedChoice,
 } from './sign-out-flow';
-import { supabase } from './supabase';
+import { setSessionRefusalCheck, supabase } from './supabase';
 import { isOnline, syncNow } from './sync';
 
 import { ACCOUNT_DISABLED_MESSAGE } from '@stockpilot/core';
@@ -95,10 +122,28 @@ interface AuthState {
    */
   mfaRequired: boolean;
   /**
+   * Whether the authenticator set-up screen takes the app's place
+   * (set-up-hold.ts): 'owed' when the workspace's policy, as read, asks this
+   * account for an authenticator it has not set up; 'unknown' when a check
+   * answered and could not tell; null otherwise, and always null with no
+   * session or while the code is owed (the code screen comes first). RootGate
+   * hands the data hooks nobody while it is not null.
+   */
+  setUpHold: SetUpHold;
+  /**
    * Submit a 6-digit TOTP code to complete the AAL1→AAL2 challenge.
    * Returns an error string on an invalid/expired code.
    */
   verifyMfa: (code: string) => Promise<{ error?: string }>;
+  /**
+   * The passkey-only notice's "Check again": the same user-only read the gate
+   * makes when it comes up (readLiveUser, then reconcileCodeGate), and
+   * nothing else. No workspace, membership or other account read: the
+   * session still owes its second step. 'answered' when the server answered
+   * (the gate is then reconciled with that answer), 'no_answer' when it could
+   * not be read.
+   */
+  recheckCodeGate: () => Promise<'answered' | 'no_answer'>;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
   /**
    * The deliberate sign-out (drawer, Settings). Tries to send unsynced work
@@ -143,7 +188,13 @@ const MFA_NO_AUTHENTICATOR_COPY =
  */
 function readLiveUser(): Promise<User | null> {
   return withTimeout(
-    supabase.auth.getUser().then(({ data, error }) => (error ? null : (data.user ?? null))),
+    readUserReadSubject().then((subject) =>
+      supabase.auth.getUser().then(({ data, error }) => {
+        // A session the Auth server says is gone signs out (docket B159).
+        if (error) void settleRefusedUserRead({ data, error }, subject);
+        return error ? null : (data.user ?? null);
+      }),
+    ),
     PROBE_TIMEOUT_MS,
     null,
   );
@@ -191,6 +242,91 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const stepUpForced = React.useSyncExternalStore(subscribeStepUpForced, stepUpForcedFor);
   const mfaRequired = codeGateUp(session, stepUpForced);
 
+  // AUTHENTICATOR SET-UP (set-up-hold.ts): worked out in render from what the
+  // set-up store keeps and the session's own factor list, like the code gate.
+  // The code screen comes first: nothing is held while the code is owed.
+  const heldBy = React.useSyncExternalStore(subscribeSetUpHold, () => setUpHoldFor(session?.user));
+  const setUpHold: SetUpHold = session && !mfaRequired ? heldBy : null;
+  // The same session's user for the hold's callers outside React (the
+  // snapshot pull, the workspace load, push registration). A layout effect:
+  // it runs before any screen's own effects.
+  React.useLayoutEffect(() => {
+    noteHoldSessionUser(session?.user ?? null);
+  }, [session]);
+
+  // The set-up check's own reads (set-up-inputs.ts readSetUpInputsForHold),
+  // which never wait for the sync: at sign-in and the cold launch (and when
+  // the code is accepted), on every return to the foreground, and when the
+  // connection comes back. A workspace switch reads in set-up-hold.ts, an
+  // authenticator answer from a route in api.ts, Check again on the screen.
+  const setUpReadFor = session && !mfaRequired ? (session.user?.id ?? null) : null;
+  React.useEffect(() => {
+    if (!setUpReadFor) return;
+    void readSetUpInputsForHold(setUpReadFor);
+    const appSub = AppState.addEventListener('change', (state: AppStateStatus) => {
+      if (state === 'active') void readSetUpInputsForHold(setUpReadFor);
+    });
+    // Back online: the rule use-sync.ts applies (isOfflineState). The first
+    // answer counts as coming back, since a launch offline sends none.
+    let wasOffline: boolean | null = null;
+    const netSub = Network.addNetworkStateListener((state) => {
+      const offline = isOfflineState(state);
+      if (!offline && wasOffline !== false) void readSetUpInputsForHold(setUpReadFor);
+      wasOffline = offline;
+    });
+    return () => {
+      appSub.remove();
+      netSub.remove();
+    };
+  }, [setUpReadFor]);
+
+  // Read again on a timer while nothing has answered this run (a read that
+  // failed leaves the app open: set-up-hold.ts) and while the could-not-check
+  // hold is up, until a read answers and can be judged.
+  const recheckDue = React.useSyncExternalStore(subscribeSetUpHold, () =>
+    setUpRecheckDue(session?.user),
+  );
+  const recheckFor = setUpReadFor && recheckDue ? setUpReadFor : null;
+  React.useEffect(() => {
+    if (!recheckFor) return;
+    const timer = setInterval(() => {
+      void readSetUpInputsForHold(recheckFor);
+    }, SET_UP_RECHECK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [recheckFor]);
+
+  // Push while held: RootGate hands the push hook nobody, which stops a new
+  // registration but leaves an earlier one receiving. This phone's token row
+  // is deleted each time the hold comes up, and the delete is tried again at
+  // every change of the hold's inputs (each read, so the return to the
+  // foreground and the connection coming back too) until it answers; on
+  // release the push hook is handed the user again and registers again
+  // (use-push-notifications.ts).
+  const [holdPush] = React.useState(() =>
+    createHoldPushUnbinder(() => unbindThisDevice({ timeoutMs: SIGN_OUT_UNBIND_TIMEOUT_MS })),
+  );
+  const heldUserId = setUpHold ? (session?.user?.id ?? null) : null;
+  React.useEffect(() => {
+    holdPush.update(heldUserId);
+    if (!heldUserId) return;
+    return subscribeSetUpHold(() => holdPush.retry());
+  }, [holdPush, heldUserId]);
+
+  // Released with a session (set up, the policy changed, a switch): the
+  // count outbox gets a pass at once, as when the code gate comes down
+  // below. The other outbox drains when RootGate hands useSync its user.
+  const holdSessionUserId = session?.user?.id ?? null;
+  const holdWasUp = React.useRef(false);
+  React.useEffect(() => {
+    if (setUpHold) {
+      holdWasUp.current = true;
+      return;
+    }
+    if (!holdWasUp.current) return;
+    holdWasUp.current = false;
+    if (holdSessionUserId) void cycleCountSync.forceSync().catch(() => undefined);
+  }, [setUpHold, holdSessionUserId]);
+
   // A user the account gate's probe reads from the server (use-account-gate.ts)
   // is handed here, so an authenticator turned on or removed elsewhere reaches
   // the gate at the next probe. Registered before the hydrate below starts its
@@ -200,6 +336,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void reconcileCodeGate(user);
     });
     return () => setLiveUserHandler(null);
+  }, []);
+
+  // The auth server's refusal of this phone's session (a disable revokes the
+  // account's sessions) is signed out by auth-js itself, the moment it is
+  // answered. Before that, one bounded check says why when the account is
+  // disabled (account-disabled-sign-out.ts checkDisabledAtSessionRefusal,
+  // session-refusal.ts), held pending until the SIGNED_OUT that follows
+  // (settleRefusalNotice in the listener below). Registered before the
+  // hydrate below starts its probe.
+  React.useEffect(() => {
+    setSessionRefusalCheck(checkDisabledAtSessionRefusal);
+    return () => setSessionRefusalCheck(null);
   }, []);
 
   // The two edges of the gate.
@@ -276,16 +424,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           //
           // The user it reads is handed to the code gate's reconcile on the
           // way through (handOverLiveUser, mfa-reconcile.ts).
+          //
+          // Only for this session (`probed`): an answer that lands after it was
+          // replaced by another neither signs that one out nor raises the
+          // disabled gate for it (account-disabled-sign-out.ts
+          // stillTheSessionProbed).
+          const probed = subjectOfSession(s);
           void probeAndSettle(
             getAccountGateState(),
             () => supabase.auth.getUser().then(handOverLiveUser),
             async () => {
+              if (!(await stillTheSessionProbed(probed))) return;
               await supabase.auth.signOut({ scope: 'local' });
             },
-          ).then(({ gate }) => {
-            if (cancelled || !gate) return;
-            setAccountGateState(gate);
-          });
+          )
+            .then((settled) => forTheSessionProbed(probed, settled))
+            .then(({ gate }) => {
+              if (cancelled || !gate) return;
+              setAccountGateState(gate);
+            });
 
           // Refresh this device's memory of who holds a session on it — the
           // sign-in path's user_banned rejection compares a later typed
@@ -324,6 +481,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       setSession(s);
+      // A sentence held pending for a refused session is kept on the
+      // SIGNED_OUT that follows it, or dropped (account-disabled-sign-out.ts).
+      settleRefusalNotice(event, Boolean(s?.user));
+      // A new session: no late answer about the one signed out before it
+      // raises anything (account-disabled-sign-out.ts).
+      forgetRefusedUserReadSignOut(event);
       // When the user signs out (event = SIGNED_OUT), drop locked +
       // the biometricEnabled UI flag so the sign-in screen renders
       // immediately. The actual SecureStore opt-in flag for that
@@ -352,9 +515,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // The session was taken away, so the deliberate sign-out's storage
         // cleanup never ran: the order catalog and the photo map (signed
         // URLs) are removed here; the workspace, prefs and carts stay (L137).
+        // The membership answers, the removed state and the authenticator
+        // inputs held this run are forgotten as a deliberate sign-out forgets
+        // them (set-up-inputs.ts forgetSetUpInputs), so the account that
+        // signs in next, the same one included, starts from "could not
+        // check": no answer read under the ended session decides anything
+        // about the next one.
         const involuntary = isInvoluntarySessionEnd(event, Boolean(s?.user));
         if (involuntary) markSessionEnded();
         if (involuntary) void removeOrderCachesAtRest(AsyncStorage);
+        if (involuntary) void forgetSetUpInputs();
         // Deliberately does NOT clear the account gate. The eviction's own
         // local sign-out fires SIGNED_OUT, so clearing it here would unmount
         // the disabled screen the instant it appeared and hand the user back
@@ -372,6 +542,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // a session restored from refresh-token doesn't briefly expose
       // the app before we prompt.
       if (event === 'SIGNED_IN') {
+        // Signed in again: why the last session ended is no longer news
+        // (sign-in-notice.ts), whichever way this one started.
+        clearSignInNotice();
         const enabled = await isBiometricEnabledForUser(s.user.id);
         setBiometricEnabledState(enabled);
         // Don't lock on a fresh interactive sign-in — they just
@@ -416,20 +589,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(({ data: sess }) => {
           if (!sess.session) return null;
           const current = sess.session.user?.email;
-          return supabase.auth.getUser().then(async ({ data, error }) => {
-            const liveUser = data.user;
-            if (error || !liveUser) return null;
-            const live = liveUser.email;
-            if (current && live && live.toLowerCase() !== current.toLowerCase()) {
-              // The profile cache is keyed by id AND email (use-profile.ts), so
-              // the refreshed session user misses it and refetches on its own.
-              await supabase.auth.refreshSession();
-            }
-            // After the address refresh, which brings the factors too: the
-            // reconcile then finds nothing left to do, or tries again if that
-            // refresh failed.
-            return reconcileCodeGate(liveUser);
-          });
+          return readUserReadSubject().then((subject) =>
+            supabase.auth.getUser().then(async ({ data, error }) => {
+              const liveUser = data.user;
+              // A session the Auth server says is gone signs out (docket B159).
+              if (error) void settleRefusedUserRead({ data, error }, subject);
+              if (error || !liveUser) return null;
+              const live = liveUser.email;
+              if (current && live && live.toLowerCase() !== current.toLowerCase()) {
+                // The profile cache is keyed by id AND email (use-profile.ts), so
+                // the refreshed session user misses it and refetches on its own.
+                await supabase.auth.refreshSession();
+              }
+              // After the address refresh, which brings the factors too: the
+              // reconcile then finds nothing left to do, or tries again if that
+              // refresh failed.
+              return reconcileCodeGate(liveUser);
+            }),
+          );
         })
         .catch(() => {
           // best-effort — an offline device keeps its last known identity
@@ -580,6 +757,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unbindTimeoutMs: SIGN_OUT_UNBIND_TIMEOUT_MS,
       note: sendSignedOutNote,
     });
+    // A deliberate exit: the sign-in screen's sentence goes, and no refused
+    // session held meanwhile keeps one (account-disabled-sign-out.ts).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       // Refresh this device's remembered identity BEFORE the session goes —
       // this is a deliberate exit, but the record must stay current for
@@ -623,6 +803,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // The saved workspace belongs to this account, not the device: the
           // same keys an eviction removes (use-account-gate.ts).
           clearAccountStorage: async () => {
+            // The authenticator policy inputs held this run go first, so
+            // nothing saves them back after the keys are removed.
+            await forgetSetUpInputs();
+            forgetPoliciesState();
             const keys = accountScopedStorageKeys(await AsyncStorage.getAllKeys());
             if (keys.length > 0) await AsyncStorage.multiRemove(keys);
           },
@@ -647,8 +831,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // The backstop: a hold the flow did not release (a throw) never keeps
       // this phone from registering again.
       deviceSteps.release();
+      endDeliberate();
       signingOut.current = false;
     }
+  };
+
+  const recheckCodeGate: AuthState['recheckCodeGate'] = async () => {
+    const live = await readLiveUser();
+    if (!live) return 'no_answer';
+    await reconcileCodeGate(live);
+    return 'answered';
   };
 
   const signOutToFallback: AuthState['signOutToFallback'] = async () => {
@@ -669,6 +861,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: session?.user ?? null,
       unbindTimeoutMs: FALLBACK_UNBIND_TIMEOUT_MS,
     });
+    // Deliberate too (the disabled screen's and the biometric lock's Sign out).
+    const endDeliberate = beginDeliberateSignOut();
     try {
       await deviceSteps.beforeSessionEnds();
       // Local-only sign-out: clears the on-device session so the
@@ -705,6 +899,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     } finally {
       deviceSteps.release();
+      endDeliberate();
     }
   };
 
@@ -737,12 +932,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         biometricEnabled,
         mfaRequired,
         verifyMfa,
+        recheckCodeGate,
         signIn,
         signOut,
         unlock,
         signOutToFallback,
         enableBiometric,
         disableBiometric,
+        setUpHold,
       }}
     >
       {children}

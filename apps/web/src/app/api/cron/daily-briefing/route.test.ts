@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import type { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { makeSupabaseStub } from '@/test/supabase-mock';
+import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
+import { reportError } from '@/lib/error-reporter';
+import { makeSupabaseStub, type MockCall, type QueryResult } from '@/test/supabase-mock';
+
+import { ROLE_PERMISSIONS, type Permission, type Role } from '@stockpilot/core';
 
 /**
  * Daily briefing cron — first tests for this route.
@@ -72,9 +76,22 @@ const gatherMock = vi.fn(async (_ctx: CapturedCtx) => ({
     { key: 'low_stock', label: 'items at or under their reorder point', count: 4 },
   ],
 }));
+const summarizeMock = vi.fn(async (_insights: unknown): Promise<string | null> => null);
 vi.mock('@/server/services/insights', () => ({
   gatherInsightsForCtx: (ctx: CapturedCtx) => gatherMock(ctx),
-  summarizeInsights: vi.fn(async () => null),
+  summarizeInsights: (insights: unknown) => summarizeMock(insights),
+}));
+
+// Each recipient's own permission set (overrides applied). The loader has its
+// own suite; here it answers by role unless a test says otherwise.
+const loadPermissionsMock = vi.fn(
+  async (_client: unknown, _orgId: string, _userId: string, role: Role) =>
+    new Set<Permission>(ROLE_PERMISSIONS[role]),
+);
+vi.mock('@/lib/auth/effective-permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/effective-permissions')>()),
+  loadEffectivePermissions: (client: unknown, orgId: string, userId: string, role: Role) =>
+    loadPermissionsMock(client, orgId, userId, role),
 }));
 
 import { GET } from './route';
@@ -103,6 +120,10 @@ beforeEach(() => {
       { key: 'low_stock', label: 'items at or under their reorder point', count: 4 },
     ],
   });
+  summarizeMock.mockResolvedValue(null);
+  loadPermissionsMock.mockImplementation(
+    async (_client, _orgId, _userId, role) => new Set<Permission>(ROLE_PERMISSIONS[role]),
+  );
 });
 
 describe('GET /api/cron/daily-briefing — cron secret gate', () => {
@@ -143,7 +164,8 @@ describe('GET /api/cron/daily-briefing — system actor predicate', () => {
 
     // The FIRST organization_members chain is buildSystemContext's actor
     // pick (the second is the notification recipient list, which has no
-    // .limit). Assert the whole predicate, arguments included.
+    // .limit, and is pinned under "who is told" below). Assert the whole
+    // predicate, arguments included.
     const chain = stub.chainsAll.get('organization_members.select')?.[0] ?? [];
     const args = stub.chainArgsAll.get('organization_members.select')?.[0] ?? [];
     const at = (method: string) => args[chain.indexOf(method)];
@@ -205,6 +227,331 @@ describe('GET /api/cron/daily-briefing — system actor predicate', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Who is told, and what each recipient reads (docket S36 part a, B72 part 3)
+// ---------------------------------------------------------------------------
+
+/** Two organization_members reads: buildSystemContext's actor pick (it has
+ *  .limit) and the recipient list. `recipients` answers the second. */
+function membersAnswer(recipients: QueryResult) {
+  return (call: MockCall): QueryResult =>
+    call.methods.includes('limit')
+      ? { data: [{ user_id: 'user-owner', role: 'owner' }], error: null }
+      : recipients;
+}
+
+const OWNER_AND_ADMIN: QueryResult = {
+  data: [
+    { user_id: 'user-owner', role: 'owner' },
+    { user_id: 'user-admin', role: 'admin' },
+  ],
+  error: null,
+};
+
+const APPROVALS_AND_LOW_STOCK = {
+  signals: [
+    { key: 'pending_approvals', label: 'orders awaiting approval', count: 3 },
+    { key: 'low_stock', label: 'items at or under their reorder point', count: 4 },
+  ],
+};
+
+/** The org scan (.eq('module_id', 'ai')) finds org-1; its module set is `moduleIds`. */
+function modulesAnswer(moduleIds: string[]) {
+  return (call: MockCall): QueryResult =>
+    call.methods.some((m, i) => m === 'eq' && call.args[i]?.[0] === 'module_id')
+      ? { data: [{ organization_id: 'org-1' }], error: null }
+      : { data: moduleIds.map((module_id) => ({ module_id })), error: null };
+}
+
+const ALL_LINES_MODULES = ['ai', 'orders', 'purchase_orders', 'cycle_counts'];
+
+function briefingStub(recipients: QueryResult = OWNER_AND_ADMIN, moduleIds = ALL_LINES_MODULES) {
+  return makeSupabaseStub({
+    'organization_modules.select': modulesAnswer(moduleIds),
+    'organization_members.select': membersAnswer(recipients),
+    'notifications.select.maybeSingle': { data: null, error: null },
+  });
+}
+
+type NotificationArgs = {
+  userId: string;
+  title: string;
+  body: string;
+  metadata: { signalKeys: string[]; counts: Record<string, number> };
+};
+const sentTo = (userId: string) =>
+  createNotificationMock.mock.calls
+    .map((c) => c[0] as NotificationArgs)
+    .filter((a) => a.userId === userId);
+
+function adminSet(...remove: Permission[]) {
+  return new Set<Permission>(ROLE_PERMISSIONS.admin.filter((k) => !remove.includes(k)));
+}
+
+describe('GET /api/cron/daily-briefing — who is told, and what', () => {
+  it('reads the recipients as accepted owners and admins, never an Act-as seat, with their role', async () => {
+    const stub = briefingStub();
+    adminHolder.client = stub.client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(res.status).toBe(200);
+
+    const chain = stub.chainsAll.get('organization_members.select')?.[1] ?? [];
+    const args = stub.chainArgsAll.get('organization_members.select')?.[1] ?? [];
+    const at = (method: string) => args[chain.indexOf(method)];
+    expect(at('select')).toEqual(['user_id, role']);
+    expect(at('eq')).toEqual(['organization_id', 'org-1']);
+    expect(at('in')).toEqual(['role', ['owner', 'admin']]);
+    expect(at('not')).toEqual(['accepted_at', 'is', null]);
+    expect(at('is')).toEqual(['impersonation_expires_at', null]);
+    expect(chain).not.toContain('limit');
+    // Each recipient's own set, read with the service role.
+    expect(loadPermissionsMock.mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([
+      ['org-1', 'user-owner', 'owner'],
+      ['org-1', 'user-admin', 'admin'],
+    ]);
+  });
+
+  it('an admin whose orders:approve was revoked gets no approvals line, and a title, lines and metadata of their own', async () => {
+    gatherMock.mockResolvedValue(APPROVALS_AND_LOW_STOCK);
+    loadPermissionsMock.mockImplementation(async (_c, _o, _u, role) =>
+      role === 'admin' ? adminSet('orders:approve') : new Set<Permission>(ROLE_PERMISSIONS.owner),
+    );
+    adminHolder.client = briefingStub().client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 2 });
+
+    const [owner] = sentTo('user-owner');
+    expect(owner).toMatchObject({
+      title: 'Morning briefing: 2 things need attention',
+      body: '3 orders awaiting approval · 4 items at or under their reorder point',
+      metadata: {
+        signalKeys: ['pending_approvals', 'low_stock'],
+        counts: { pending_approvals: 3, low_stock: 4 },
+      },
+    });
+    const [admin] = sentTo('user-admin');
+    expect(admin).toMatchObject({
+      title: 'Morning briefing: 1 thing needs attention',
+      body: '4 items at or under their reorder point',
+    });
+    // Exactly their own lines: no approvals key, no approvals count.
+    expect(admin!.metadata).toEqual({ signalKeys: ['low_stock'], counts: { low_stock: 4 } });
+  });
+
+  it('an admin without items:update (the page they would land on) gets nothing', async () => {
+    loadPermissionsMock.mockImplementation(async (_c, _o, _u, role) =>
+      role === 'admin' ? adminSet('items:update') : new Set<Permission>(ROLE_PERMISSIONS.owner),
+    );
+    adminHolder.client = briefingStub().client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 1 });
+    expect(sentTo('user-admin')).toEqual([]);
+    expect(sentTo('user-owner')).toHaveLength(1);
+  });
+
+  it('an admin whose permissions could not be read is skipped and reported once; the owner is still told', async () => {
+    loadPermissionsMock.mockImplementation(async (_c, _o, _u, role) => {
+      if (role === 'admin') throw new PermissionsUnavailableError();
+      return new Set<Permission>(ROLE_PERMISSIONS.owner);
+    });
+    adminHolder.client = briefingStub({
+      data: [
+        { user_id: 'user-owner', role: 'owner' },
+        { user_id: 'user-admin', role: 'admin' },
+        { user_id: 'user-admin-2', role: 'admin' },
+      ],
+      error: null,
+    }).client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 1 });
+    expect(sentTo('user-owner')).toHaveLength(1);
+    expect(sentTo('user-admin')).toEqual([]);
+    expect(sentTo('user-admin-2')).toEqual([]);
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([, c]) => c.tag === 'cron.daily-briefing.overrides');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toMatchObject({
+      level: 'warning',
+      organizationId: 'org-1',
+      extra: { skipped: 2 },
+    });
+  });
+
+  it('a failed recipients read is reported and tells no one (never read as "nobody")', async () => {
+    for (const recipients of [
+      {
+        data: null,
+        error: { message: 'canceling statement due to statement timeout', code: '57014' },
+      },
+      { data: null, error: null },
+    ] as QueryResult[]) {
+      vi.clearAllMocks();
+      adminHolder.client = briefingStub(recipients).client;
+
+      const res = await GET(buildRequest('Bearer test-cron-secret'));
+      expect(res.status).toBe(200);
+      expect(createNotificationMock).not.toHaveBeenCalled();
+      const reports = vi
+        .mocked(reportError)
+        .mock.calls.filter(([, c]) => c.tag === 'cron.daily-briefing.recipients');
+      expect(reports).toHaveLength(1);
+      expect(reports[0]![1]).toMatchObject({ organizationId: 'org-1' });
+    }
+  });
+
+  it('the AI narrative is used only for a recipient who sees every line, and written once', async () => {
+    gatherMock.mockResolvedValue(APPROVALS_AND_LOW_STOCK);
+    summarizeMock.mockResolvedValue('Three orders wait for approval and four items are low.');
+    loadPermissionsMock.mockImplementation(async (_c, _o, _u, role) =>
+      role === 'admin' ? adminSet('orders:approve') : new Set<Permission>(ROLE_PERMISSIONS.owner),
+    );
+    adminHolder.client = briefingStub().client;
+
+    await GET(buildRequest('Bearer test-cron-secret'));
+    expect(sentTo('user-owner')[0]!.body).toBe(
+      'Three orders wait for approval and four items are low.',
+    );
+    // The narrative speaks of approvals this admin cannot act on.
+    expect(sentTo('user-admin')[0]!.body).toBe('4 items at or under their reorder point');
+    expect(summarizeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('two readers who see every line share one narrative, written once', async () => {
+    gatherMock.mockResolvedValue(APPROVALS_AND_LOW_STOCK);
+    summarizeMock.mockResolvedValue('Three orders wait for approval and four items are low.');
+    // The owner and an admin with the admin defaults: both read both lines.
+    adminHolder.client = briefingStub().client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 2 });
+    for (const userId of ['user-owner', 'user-admin']) {
+      expect(sentTo(userId)[0]!.body).toBe(
+        'Three orders wait for approval and four items are low.',
+      );
+    }
+    expect(summarizeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('an admin with no line they can open is sent nothing, while the owner still is', async () => {
+    gatherMock.mockResolvedValue({
+      signals: [{ key: 'pending_approvals', label: 'orders awaiting approval', count: 3 }],
+    });
+    // The only line is approvals, and this admin cannot approve. They can
+    // still open the briefing (items:update), so only the empty-lines rule
+    // keeps "Morning briefing: 0 things need attention" from them.
+    loadPermissionsMock.mockImplementation(async (_c, _o, _u, role) =>
+      role === 'admin' ? adminSet('orders:approve') : new Set<Permission>(ROLE_PERMISSIONS.owner),
+    );
+    adminHolder.client = briefingStub().client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 1 });
+    expect(sentTo('user-admin')).toEqual([]);
+    expect(sentTo('user-owner')).toEqual([
+      expect.objectContaining({ title: 'Morning briefing: 1 thing needs attention' }),
+    ]);
+  });
+
+  it('a line no reader can open (its module is off) does not stop the narrative for the readers who see every other line', async () => {
+    // Open purchase orders are still counted with the module off (the counts
+    // ask no module), and no reader is shown them.
+    gatherMock.mockResolvedValue({
+      signals: [
+        { key: 'pending_approvals', label: 'orders awaiting approval', count: 3 },
+        { key: 'open_pos', label: 'open purchase orders', count: 2 },
+      ],
+    });
+    summarizeMock.mockResolvedValue('Three orders wait for approval.');
+    adminHolder.client = briefingStub(OWNER_AND_ADMIN, ['ai', 'orders', 'cycle_counts']).client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ briefingsSent: 2 });
+    for (const userId of ['user-owner', 'user-admin']) {
+      expect(sentTo(userId)[0]).toMatchObject({
+        title: 'Morning briefing: 1 thing needs attention',
+        body: 'Three orders wait for approval.',
+        metadata: { signalKeys: ['pending_approvals'] },
+      });
+    }
+    // Written once, and only from the lines the organization can open: the
+    // purchase order line never reaches the narrative.
+    expect(summarizeMock).toHaveBeenCalledTimes(1);
+    const told = summarizeMock.mock.calls[0]![0] as { signals: Array<{ key: string }> };
+    expect(told.signals.map((s) => s.key)).toEqual(['pending_approvals']);
+  });
+
+  it('an organization whose module set cannot be read is a failure for the day, reported once, never sent a trimmed briefing', async () => {
+    gatherMock.mockResolvedValue(APPROVALS_AND_LOW_STOCK);
+    vi.clearAllMocks();
+    adminHolder.client = makeSupabaseStub({
+      'organization_modules.select': (call: MockCall): QueryResult =>
+        call.methods.some((m, i) => m === 'eq' && call.args[i]?.[0] === 'module_id')
+          ? { data: [{ organization_id: 'org-1' }], error: null }
+          : {
+              data: null,
+              error: { message: 'canceling statement due to statement timeout', code: '57014' },
+            },
+      'organization_members.select': membersAnswer(OWNER_AND_ADMIN),
+      'notifications.select.maybeSingle': { data: null, error: null },
+    }).client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ orgsProcessed: 0, briefingsSent: 0 });
+    expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(gatherMock).not.toHaveBeenCalled();
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([, c]) => c.tag === 'cron.daily-briefing.context');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toEqual({ tag: 'cron.daily-briefing.context' });
+    expect((reports[0]![0] as Error).message).not.toMatch(/org-1/);
+  });
+
+  it('an organization whose ai module was turned off since the list was read is skipped, not reported', async () => {
+    gatherMock.mockResolvedValue(APPROVALS_AND_LOW_STOCK);
+    vi.clearAllMocks();
+    adminHolder.client = makeSupabaseStub({
+      'organization_modules.select': (call: MockCall): QueryResult =>
+        call.methods.some((m, i) => m === 'eq' && call.args[i]?.[0] === 'module_id')
+          ? { data: [{ organization_id: 'org-1' }], error: null }
+          : { data: [{ module_id: 'orders' }], error: null },
+      'organization_members.select': membersAnswer(OWNER_AND_ADMIN),
+      'notifications.select.maybeSingle': { data: null, error: null },
+    }).client;
+
+    const res = await GET(buildRequest('Bearer test-cron-secret'));
+    expect(await res.json()).toMatchObject({ orgsProcessed: 0, briefingsSent: 0 });
+    expect(createNotificationMock).not.toHaveBeenCalled();
+    expect(gatherMock).not.toHaveBeenCalled();
+    expect(vi.mocked(reportError)).not.toHaveBeenCalled();
+  });
+
+  it('a purchase order line is dropped when the Purchase orders module is off', async () => {
+    gatherMock.mockResolvedValue({
+      signals: [
+        { key: 'overdue_pos', label: 'overdue inbound POs', count: 2 },
+        { key: 'low_stock', label: 'items at or under their reorder point', count: 4 },
+      ],
+    });
+    // Purchase orders is off for this organization.
+    adminHolder.client = briefingStub(OWNER_AND_ADMIN, ['ai', 'orders', 'cycle_counts']).client;
+
+    await GET(buildRequest('Bearer test-cron-secret'));
+    for (const userId of ['user-owner', 'user-admin']) {
+      expect(sentTo(userId)[0]).toMatchObject({
+        title: 'Morning briefing: 1 thing needs attention',
+        metadata: { signalKeys: ['low_stock'] },
+      });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Cross-copy divergence guard
 // ---------------------------------------------------------------------------
 
@@ -258,13 +605,6 @@ function behaviouralSignature(body: string): string {
       .replace(/as\s*\{[^}]*\}/g, 'as <row>')
       .replace(/\s+/g, ' ')
       .trim()
-      // The shared module's ONLY difference (see the header): its result is
-      // branded. The return type names the branded type and the returned
-      // literal passes through brandSystemContext(); both are types and
-      // identity, not the actor predicate, so they normalise to the route
-      // copies' spelling. Anything else that differs still splits the group.
-      .replace(/Promise<SystemServiceContext \| null>/g, 'Promise<ServiceContext | null>')
-      .replace(/return brandSystemContext\((\{.*\})\);/, 'return $1;')
   );
 }
 
@@ -286,23 +626,51 @@ function copiesOf(
   return found;
 }
 
-describe('duplicated cron helpers must not diverge', () => {
-  it('every private buildSystemContext picks the system actor the same way', () => {
-    const copies = copiesOf('buildSystemContext', { includeShared: true });
-    // The shared module is compared too; a guard that silently stopped
-    // finding it would let it drift from every route copy.
-    expect(copies.map((c) => c.file)).toContain(SHARED_MODULE_LABEL);
-    // Guard the guard: if the extraction lands and every copy disappears,
-    // this must fail loudly rather than pass vacuously.
-    expect(copies.length).toBeGreaterThan(0);
+/**
+ * The parts of the shared system context that a "tightening" or a slip would
+ * change: the actor predicate, the system mark, and that a failed read of
+ * either table is a failure (never "no owner", never "no modules").
+ */
+const SYSTEM_CONTEXT_PINS = [
+  // Each read's chain from its table to its organization filter, so neither
+  // read can lose `.eq('organization_id', orgId)` (a set of every tenant's
+  // modules, or an actor from another organization).
+  ".from('organization_members') .select('user_id, role') .eq('organization_id', orgId)",
+  ".in('role', ['owner', 'admin'])",
+  ".not('accepted_at', 'is', null)",
+  ".is('impersonation_expires_at', null)",
+  ".from('organization_modules') .select('module_id') .eq('organization_id', orgId) .eq('enabled', true)",
+  "if (members.error || mods.error) return { ok: false, reason: 'read_failed' };",
+  "if (!actor) return { ok: false, reason: 'no_actor' };",
+  ' isSystem: true,',
+];
 
-    const bySignature = new Map<string, string[]>();
-    for (const c of copies) {
-      bySignature.set(c.signature, [...(bySignature.get(c.signature) ?? []), c.file]);
-    }
-    // A single group == every copy agrees. On failure the message names the
-    // files on each side of the split.
-    expect([...bySignature.values()]).toEqual([copies.map((c) => c.file)]);
+function missingPins(body: string): string[] {
+  const flat = body.replace(/\s+/g, ' ');
+  return SYSTEM_CONTEXT_PINS.filter((pin) => !flat.includes(pin.replace(/\s+/g, ' ')));
+}
+
+describe('duplicated cron helpers must not diverge', () => {
+  it('no route builds its own system context: every one loads the shared one', () => {
+    // Every route copy of buildSystemContext dropped its read errors; they
+    // are gone, and none may come back under either name.
+    expect(copiesOf('buildSystemContext')).toEqual([]);
+    expect(copiesOf('loadSystemContext')).toEqual([]);
+    // Guard the guard: the extraction still finds the shared functions, so
+    // the two lines above cannot pass because the search broke.
+    const shared = readFileSync(SHARED_MODULE, 'utf8');
+    expect(extractFunction(shared, 'loadSystemContext')).not.toBeNull();
+    expect(extractFunction(shared, 'buildSystemContext')).not.toBeNull();
+  });
+
+  it('the shared system context picks the actor the same way and fails on a failed read', () => {
+    const body = extractFunction(readFileSync(SHARED_MODULE, 'utf8'), 'loadSystemContext');
+    expect(body).not.toBeNull();
+    expect(missingPins(body!)).toEqual([]);
+    // buildSystemContext is a wrapper: it reads nothing of its own.
+    const wrapper = extractFunction(readFileSync(SHARED_MODULE, 'utf8'), 'buildSystemContext');
+    expect(wrapper).toMatch(/await loadSystemContext\(admin, orgId\)/);
+    expect(wrapper).not.toMatch(/\.from\(/);
   });
 
   it('every private secretsEqual compares the cron secret the same way', () => {
@@ -318,35 +686,42 @@ describe('duplicated cron helpers must not diverge', () => {
   });
 
   it('no NEW copy of either helper appears (the count only ever ratchets down)', () => {
-    // Pinned at the counts measured when this guard was written. Migrating a
-    // route to a shared import LOWERS these — update them downward freely.
-    // An INCREASE means a 26th copy was pasted in; import the shared module
-    // (server/services/lib/system-context.ts) instead. These count ROUTE
-    // copies only; the shared module is never one of them.
-    expect(copiesOf('buildSystemContext').length).toBeLessThanOrEqual(6);
+    // Pinned at the counts measured when this guard was written, lowered as
+    // routes moved to the shared module. An INCREASE means a copy was pasted
+    // in; import the shared module (server/services/lib/system-context.ts)
+    // instead. These count ROUTE copies only; the shared module is never one
+    // of them.
+    expect(copiesOf('buildSystemContext').length).toBeLessThanOrEqual(0);
     expect(copiesOf('secretsEqual').length).toBeLessThanOrEqual(19);
-    expect(copiesOf('buildSystemContext').map((c) => c.file)).not.toContain(SHARED_MODULE_LABEL);
+    expect(copiesOf('secretsEqual').map((c) => c.file)).not.toContain(SHARED_MODULE_LABEL);
   });
 
-  it('every copy says the system is acting (isSystem), so the audit rows it writes are marked', () => {
-    // B9: the user id these contexts carry is BORROWED from an owner or admin.
-    // isSystem is how audit() knows to stamp metadata.is_system on the rows,
-    // so Last active and the anomaly monitor never count a job as that person.
-    const copies = copiesOf('buildSystemContext', { includeShared: true });
-    expect(copies.length).toBeGreaterThan(1);
-    for (const c of copies) expect(c.signature, c.file).toContain(' isSystem: true,');
-  });
-
-  it('the shared module brands exactly what the route copies build, and nothing more', () => {
-    // Negative pin on the normalisation above: it must erase ONLY the brand.
-    // A shared body that also changed the actor predicate (here: dropping the
-    // impersonation filter) must still split from the route copies.
-    const shared = extractFunction(readFileSync(SHARED_MODULE, 'utf8'), 'buildSystemContext');
-    expect(shared).not.toBeNull();
-    const tampered = shared!.replace(".is('impersonation_expires_at', null)", '');
-    expect(tampered).not.toBe(shared);
-    const routeSignature = copiesOf('buildSystemContext')[0]!.signature;
-    expect(behaviouralSignature(shared!)).toBe(routeSignature);
-    expect(behaviouralSignature(tampered)).not.toBe(routeSignature);
+  it('the pins catch a changed predicate (a pin that cannot fail guards nothing)', () => {
+    // Negative pin: a shared body that dropped the impersonation filter or an
+    // organization filter, or went back to ignoring a read error, must be
+    // caught.
+    const body = extractFunction(readFileSync(SHARED_MODULE, 'utf8'), 'loadSystemContext')!;
+    const noImpersonationFilter = body.replace(".is('impersonation_expires_at', null)", '');
+    expect(noImpersonationFilter).not.toBe(body);
+    expect(missingPins(noImpersonationFilter)).toEqual([".is('impersonation_expires_at', null)"]);
+    const errorsIgnored = body.replace(
+      "if (members.error || mods.error) return { ok: false, reason: 'read_failed' };",
+      '',
+    );
+    expect(errorsIgnored).not.toBe(body);
+    expect(missingPins(errorsIgnored)).toHaveLength(1);
+    const notSystem = body.replace('isSystem: true,', 'isSystem: false,');
+    expect(missingPins(notSystem)).toEqual([' isSystem: true,']);
+    // Either read losing its organization filter.
+    const membersFilter = body.indexOf(".eq('organization_id', orgId)");
+    const modulesFilter = body.indexOf(".eq('organization_id', orgId)", membersFilter + 1);
+    expect(membersFilter).toBeGreaterThan(-1);
+    expect(modulesFilter).toBeGreaterThan(membersFilter);
+    const drop = (at: number) =>
+      body.slice(0, at) + body.slice(at + ".eq('organization_id', orgId)".length);
+    expect(missingPins(drop(membersFilter))).toEqual([SYSTEM_CONTEXT_PINS[0]]);
+    expect(missingPins(drop(modulesFilter))).toEqual([
+      ".from('organization_modules') .select('module_id') .eq('organization_id', orgId) .eq('enabled', true)",
+    ]);
   });
 });

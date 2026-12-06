@@ -11,7 +11,9 @@ import { createHash } from 'node:crypto';
  * Unsalted on purpose: every token is 64 hex chars minted from 32 CSPRNG
  * bytes, so an offline attacker with the digests cannot enumerate the
  * preimage space — a salt/pepper would add operational surface (a secret to
- * rotate) without adding protection for 256-bit random inputs. Same
+ * rotate) without adding protection for 256-bit random inputs. That argument
+ * holds for random tokens only: for an email address (guessable), as in
+ * emailChangeAddressHash, the unsalted digest is for comparison, not secrecy. Same
  * reasoning as 0108's order_requests.confirmation_token_hash, whose
  * createHash('sha256') convention this helper is.
  *

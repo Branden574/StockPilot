@@ -33,6 +33,17 @@ vi.mock('next/link', async () => {
   };
 });
 vi.mock('@/lib/auth/warehouse', () => ({ forcedWarehouseId: vi.fn(async () => null) }));
+// B96: the page asks forcedWarehouseForPage, which answers a staff member with
+// no warehouse, or a failed access read, as a sentence instead of throwing.
+const pageWarehouse = vi.hoisted(() => ({
+  current: { blocked: false, forced: null } as
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string },
+}));
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => pageWarehouse.current),
+}));
+
 vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: true })),
 }));
@@ -63,6 +74,7 @@ vi.mock('@/components/inventory/csv-import', () => ({
 import ImportPage, { metadata } from './page';
 
 beforeEach(() => {
+  pageWarehouse.current = { blocked: false, forced: null };
   vi.clearAllMocks();
   ctxHolder.current = { role: 'manager', permissions: undefined };
 });
@@ -96,5 +108,37 @@ describe('Import items page', () => {
   it('still sends someone without items:import back to the list', async () => {
     ctxHolder.current = { role: 'manager', permissions: new Set(['items:create']) };
     await expect(ImportPage()).rejects.toThrow('redirect:/dashboard/inventory');
+  });
+});
+
+describe('Import items: staff who cannot add here (B96)', () => {
+  it('a staff member with no warehouse sees the no-warehouse sentence and no form', async () => {
+    pageWarehouse.current = {
+      blocked: true,
+      reason: 'none',
+      message:
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+    };
+    render(await ImportPage());
+    expect(
+      screen.getByText(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Import items' })).toBeInTheDocument();
+    expect(screen.queryByTestId('csv-import')).not.toBeInTheDocument();
+  });
+
+  it('a failed access read shows the could-not-check sentence and no form', async () => {
+    pageWarehouse.current = {
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    };
+    render(await ImportPage());
+    expect(
+      screen.getByText("We couldn't check your warehouse access. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('csv-import')).not.toBeInTheDocument();
   });
 });

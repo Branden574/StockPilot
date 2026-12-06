@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-phone-photos (2026-11-30): the phone item photos
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the clearer upload messages release. Its two entries reach whoever can
+ * create or change items, carry no link, and quote the app's sentences as
+ * written.
+ */
+const ID = 'phone-item-photos-2026-11';
+const PO_ID = 'po-import-keeps-number-2026-11';
+const BUNDLE_ID = 'bundle-component-search-2026-11';
+const UPLOAD_MSG_ID = 'upload-messages-2026-11';
+const AT = '2026-11-30T11:23:00Z';
+// Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: AT): the Liquid Glass draft placeholder is now the minute of the bundle component search release, published later, at the top.
+// Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: BUNDLE_AT = '2026-11-30T23:22:00Z'): the Liquid Glass draft placeholder is now the minute of the PO import number release, published at the top.
+// Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+// Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
+const MAINT_AT = '2026-12-06T16:23:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the phone item photos release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer upload messages release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: RELEASES[11] and RELEASES[12]): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_ID)): the PO import number release is published at the top, below the Liquid Glass draft, so it is the newest published release.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[27]?.id).toBe(PO_ID);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[28]?.id).toBe(BUNDLE_ID);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[29]?.id).toBe(ID);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[30]?.id).toBe(UPLOAD_MSG_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute, in the past, after the release below it and before the bundle component search release', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: toBe(AT)): the draft placeholder is now the minute of the bundle component search release.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_AT)): the Liquid Glass placeholder takes the minute of the PO import number release.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+    expect(RELEASES[0]!.publishedAt).toBe(MAINT_AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === UPLOAD_MSG_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for whoever can create or change items, with no link', () => {
+    expect(release().entries.map((e) => e.id)).toEqual([
+      'phone-item-photos',
+      'phone-item-photos-checks',
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.link).toBeUndefined();
+      expect(entry.audience).toEqual({ anyPermission: ['items:create', 'items:update'] });
+    }
+  });
+
+  it('quotes the two app sentences as written and says what happens to a photo that is not saved', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'The photo could not be confirmed as saved. Check the item before adding it again.',
+      'The photo could not be replaced. Try again.',
+      'Add photo',
+      'New item tells you when a photo was not saved',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'upload url', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

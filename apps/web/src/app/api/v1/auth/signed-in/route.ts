@@ -7,6 +7,7 @@ import {
   ACCOUNT_NOTE_LIMIT,
   ACCOUNT_NOTE_WINDOW_MS,
   accountNoteKey,
+  admitUncountedNote,
   reportUncountedNote,
   requestIp,
   SESSION_NOTE_WINDOW_MS,
@@ -14,10 +15,12 @@ import {
   sessionRef,
   verifiedBearerClaims,
 } from '@/lib/auth/session-note';
+import { clientPlaceFromHeaders } from '@/lib/client-ip';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { internalErrorResponse, unreadableRequestResponse } from '@/server/lib/api-error-response';
 import { emitAuthAudit } from '@/server/services/auth-audit';
 import { defer } from '@/server/services/lib/defer';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,9 +55,11 @@ export const dynamic = 'force-dynamic';
  * the device is not noted, so no new-device email or organization event goes
  * out without a count and the device is still new at its next sign-in, and
  * the hold is reported (at most once in five minutes on an instance,
- * lib/auth/session-note.ts). The phone's sign-in itself has already happened at the Auth server, so the
- * row is kept. The note counts new-device alerts per account and per
- * organization (lib/auth/login-device.ts).
+ * lib/auth/session-note.ts). The phone's sign-in itself has already happened
+ * at the Auth server, so the row is kept. Meanwhile the instance counts in
+ * memory (admitUncountedNote): a session's row once, and 30 an hour per
+ * account, past which the answer is the same 429 with no row. The note counts
+ * new-device alerts per account and per organization (lib/auth/login-device.ts).
  *
  * Body: { installId?, device?: { model?, osName?, osVersion?, appVersion? } },
  * each field checked against an allowlist and a length cap. A field that
@@ -139,7 +144,7 @@ const unauthenticated = () => NextResponse.json({ error: 'unauthenticated' }, { 
 export async function POST(req: Request) {
   try {
     const ctx = await withApiContext(req, { allowStepUpPending: true });
-    if (!ctx) return unauthenticated();
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
     const claims = await verifiedBearerClaims(req, ctx);
     if (!claims) return unauthenticated();
     const sessionId = claims.sessionId;
@@ -184,6 +189,22 @@ export async function POST(req: Request) {
             ? 'session'
             : null;
 
+    if (uncounted) {
+      // No count from the limiter: this instance's own bound decides.
+      const admitted = admitUncountedNote('in', ctx.userId, sessionId);
+      if (admitted !== 'write') {
+        reportUncountedNote(uncounted);
+        if (admitted === 'repeat') return NextResponse.json({ ok: true });
+        return NextResponse.json(
+          {
+            error: 'rate_limited',
+            message: 'Too many sign-ins from this account. Try again later.',
+          },
+          { status: 429 },
+        );
+      }
+    }
+
     const device = readDevice(parsed.data.device);
     const label = deviceLabel(device);
     const family = deviceFamily(device);
@@ -218,11 +239,16 @@ export async function POST(req: Request) {
     // sign-in: the device, and the email when it is new on an account that
     // already has a known one. The label goes to the person's own device
     // list and email; the organization's activity gets the family.
+    //
+    // Part 3 (sign-in alerts): the place (Vercel's headers, only on Vercel),
+    // read inside the deferred work, the session this token belongs to (its
+    // verified claims, above) and the client.
     const userId = ctx.userId;
     const email = claims.email;
     const userAgent = req.headers.get('user-agent');
     const ip = requestIp(req);
-    defer(() =>
+    const requestHeaders = req.headers;
+    defer(async () =>
       noteLoginDevice({
         userId,
         email,
@@ -231,6 +257,9 @@ export async function POST(req: Request) {
         deviceKey: installId,
         deviceLabel: label,
         deviceFamily: family,
+        place: clientPlaceFromHeaders(requestHeaders),
+        sessionId,
+        client: 'phone',
       }),
     );
 

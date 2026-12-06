@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 import {
   can,
   canDistributeBundles,
+  canManageBundles,
+  canPostReceipt,
   effectivePermissions,
   FULLY_GRANTABLE_PERMISSIONS,
   hasPermission,
@@ -16,9 +18,12 @@ import {
   PERMISSIONS,
   PLATFORM_MANAGED_PERMISSIONS,
   ROLE_PERMISSIONS,
+  roleCanHandOutKits,
+  roleCanReceivePurchaseOrders,
   withoutPlatformManaged,
   type Permission,
 } from './permissions';
+import type { Role } from './roles';
 
 describe('effectivePermissions', () => {
   it('returns the static defaults when there are no overrides', () => {
@@ -267,6 +272,101 @@ describe('canDistributeBundles', () => {
   it('a manager whose bundles:distribute was revoked is not offered it', () => {
     const revoked = effectivePermissions('manager', [{ permission: 'bundles:distribute', granted: false }]);
     expect(canDistributeBundles({ role: 'manager', permissions: revoked })).toBe(false);
+  });
+});
+
+describe('canManageBundles (B158 t)', () => {
+  // bundles_insert and bundles_update admit manager or above (0140), and
+  // assemble_bundle asks has_org_role(org, 'manager'): New, Edit, Archive and
+  // Assemble are offered to managers and above who hold bundles:manage.
+  it('offers it to owner, admin and manager by default', () => {
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(canManageBundles({ role }), role).toBe(true);
+      expect(canManageBundles({ role, permissions: effectivePermissions(role) }), role).toBe(true);
+    }
+  });
+
+  it('never offers it below manager, even with bundles:manage granted by an override', () => {
+    for (const role of ['staff', 'viewer'] as const) {
+      const granted = effectivePermissions(role, [{ permission: 'bundles:manage', granted: true }]);
+      expect(granted.has('bundles:manage'), role).toBe(true);
+      expect(canManageBundles({ role, permissions: granted }), role).toBe(false);
+    }
+  });
+
+  it('a manager whose bundles:manage was revoked is not offered it', () => {
+    const revoked = effectivePermissions('manager', [{ permission: 'bundles:manage', granted: false }]);
+    expect(canManageBundles({ role: 'manager', permissions: revoked })).toBe(false);
+  });
+});
+
+describe('roleCanHandOutKits', () => {
+  // The role floor of every kit hand-out (distribute_bundle's body and the
+  // bundles_update USING its FOR UPDATE read is filtered by): manager or above.
+  it('is true for owner, admin and manager, and false for staff and viewer', () => {
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(roleCanHandOutKits(role), role).toBe(true);
+    }
+    for (const role of ['staff', 'viewer'] as const) {
+      expect(roleCanHandOutKits(role), role).toBe(false);
+    }
+  });
+
+  it('answers false, without throwing, for a role that is not one of the five', () => {
+    for (const role of ['custom', '', null, undefined] as unknown as Role[]) {
+      expect(roleCanHandOutKits(role), String(role)).toBe(false);
+      expect(canDistributeBundles({ role }), String(role)).toBe(false);
+    }
+  });
+
+  it('is the role half of canDistributeBundles for every role', () => {
+    for (const role of ['owner', 'admin', 'manager', 'staff', 'viewer'] as const) {
+      const granted = effectivePermissions(role, [{ permission: 'bundles:distribute', granted: true }]);
+      expect(canDistributeBundles({ role, permissions: granted }), role).toBe(roleCanHandOutKits(role));
+    }
+  });
+});
+
+describe('canPostReceipt', () => {
+  it('is true by default for owner, admin and manager, and false for staff and viewer', () => {
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(roleCanReceivePurchaseOrders(role), role).toBe(true);
+      expect(canPostReceipt({ role }), role).toBe(true);
+      expect(canPostReceipt({ role, permissions: effectivePermissions(role) }), role).toBe(true);
+    }
+    for (const role of ['staff', 'viewer'] as const) {
+      expect(roleCanReceivePurchaseOrders(role), role).toBe(false);
+      expect(canPostReceipt({ role }), role).toBe(false);
+      expect(canPostReceipt({ role, permissions: effectivePermissions(role) }), role).toBe(false);
+    }
+  });
+
+  it('is false for staff holding stock:adjust and granted purchase_orders:manage', () => {
+    const granted = effectivePermissions('staff', [{ permission: 'purchase_orders:manage', granted: true }]);
+    expect(granted.has('stock:adjust')).toBe(true);
+    expect(canPostReceipt({ role: 'staff', permissions: granted })).toBe(false);
+  });
+
+  it('is false for a manager without stock:adjust', () => {
+    const revoked = effectivePermissions('manager', [], [{ permission: 'stock:adjust', granted: false }]);
+    expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(false);
+  });
+
+  it('is true for a manager without purchase_orders:manage', () => {
+    const revoked = effectivePermissions('manager', [], [{ permission: 'purchase_orders:manage', granted: false }]);
+    expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(true);
+  });
+
+  it('is false for a manager without purchase_orders:read (the database cannot read the order)', () => {
+    const revoked = effectivePermissions('manager', [], [{ permission: 'purchase_orders:read', granted: false }]);
+    expect(canPostReceipt({ role: 'manager', permissions: revoked })).toBe(false);
+  });
+
+  it('answers false, without throwing, for a role that is not one of the five', () => {
+    for (const role of ['custom', '', null, undefined] as unknown as Role[]) {
+      expect(roleCanReceivePurchaseOrders(role), String(role)).toBe(false);
+      expect(canPostReceipt({ role }), String(role)).toBe(false);
+    }
   });
 });
 

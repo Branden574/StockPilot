@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { can, rentalItemsPredicate } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { answerModuleState } from '@/server/lib/api-error-response';
@@ -10,6 +10,7 @@ import { CATALOG_ROW_CEILING } from '@/server/loaders/orders-new-catalog';
 import { isModuleEnabled, ServiceError, type ServiceContext } from '@/server/services/context';
 import { ItemImagesService } from '@/server/services/item-images';
 import { fetchAllRows } from '@/server/services/lib/paginate';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -73,9 +74,11 @@ export const dynamic = 'force-dynamic';
 const PER_USER_PER_MINUTE = 60;
 
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // New rental's own gates, first (see WHO above).
   let rentalsOn: boolean;

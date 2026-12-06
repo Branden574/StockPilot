@@ -88,11 +88,19 @@ describe.each(SHEETS)('%s', (file, sheets, dialogs) => {
     expect(count(code, /\{lg \? <GlassSheetBackdrop \/> : null\}/g)).toBe(sheets);
     // The card's style array ends, the element opens, and the material is
     // the first thing in it.
+    // 2026-12: the Adjust stock card is drawn by the shared AdjustSheetFrame
+    // (components/adjust-sheet-frame.tsx), which puts its `top` slot first in
+    // the card; there the material is the first thing in that slot instead of
+    // a child of an inline card element.
     expect(
       count(
         code,
         /lg && GLASS_SHEET_CARD,[^\]]*\]\} ?(?:[a-zA-Z]+=\{[^}]*\} ?)*> ?\{lg \? <GlassSheetBackdrop \/> : null\}/g,
-      ),
+      ) +
+        count(
+          code,
+          /lg && GLASS_SHEET_CARD, lg && GLASS_SHEET_PADDING, \]\} top=\{ <> \{lg \? <GlassSheetBackdrop \/> : null\}/g,
+        ),
     ).toBe(sheets);
   });
 

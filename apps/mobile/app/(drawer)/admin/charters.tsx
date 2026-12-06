@@ -8,9 +8,10 @@ import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/a
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
+import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useOrg } from '@/lib/use-org';
-import { useRole } from '@/lib/use-role';
+import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -37,7 +38,12 @@ export default function CharterAdmin() {
   // surface of iOS rows; every row, state and message Classic has stays.
   const lg = useGlass();
   const { orgId } = useOrg();
-  const { isAdmin, loading: roleLoading } = useRole();
+  // Opens for the member the side menu offers it to (organization:update,
+  // the permission the web's Admin pages check), never by role
+  // (use-screen-access.ts useAdminGate).
+  const gate = useAdminGate('/admin/charters');
+  const allowed = gate.view.kind === 'open';
+  const waiting = gate.view.kind === 'wait';
   // The rows on screen and the workspace they were read for: a failed read
   // keeps them only when they are this workspace's (never the last
   // workspace's rows under "Could not refresh" after a switch).
@@ -55,7 +61,7 @@ export default function CharterAdmin() {
 
   const load = React.useCallback(async () => {
     const token = guard.current.next();
-    if (!orgId || !isAdmin) {
+    if (!orgId || !allowed) {
       setLoading(false);
       return;
     }
@@ -80,12 +86,12 @@ export default function CharterAdmin() {
     setFailed(false);
     setList({ orgId: forOrg, rows: (read.data ?? []) as CharterRow[] });
     setLoading(false);
-  }, [orgId, isAdmin]);
+  }, [orgId, allowed]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await except the pre-await guard that resolves loading for the unauthorized; the effect synchronizes with the server
-    if (!roleLoading) void load();
-  }, [load, roleLoading]);
+    if (!waiting) void load();
+  }, [load, waiting]);
 
   async function refresh() {
     setRefreshing(true);
@@ -93,17 +99,41 @@ export default function CharterAdmin() {
     setRefreshing(false);
   }
 
-  if (!roleLoading && !isAdmin) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Charters' : 'ADMIN · CHARTERS'}
-        title="Restricted"
-        italic="access."
+        title="Charters"
+        italic="."
         emptyIcon={Building2}
-        emptyTitle="Admin only."
-        emptyBody="Charters are gated to admins and owners."
+        emptyTitle={ADMIN_RESTRICTED_TITLE}
+        emptyBody={ADMIN_NOT_AVAILABLE['/admin/charters']}
+        centerStateHeadings
         data={[]}
         loading={false}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin · Charters' : 'ADMIN · CHARTERS'}
+        title="Charters"
+        italic="."
+        emptyIcon={Building2}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />
@@ -136,7 +166,7 @@ export default function CharterAdmin() {
           : null
       }
       data={rows}
-      loading={loading || roleLoading}
+      loading={loading || waiting}
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(c) => c.id}

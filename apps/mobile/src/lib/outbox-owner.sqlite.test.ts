@@ -219,6 +219,30 @@ describe("counters see the live account's rows only (the critic's correction 4)"
   });
 });
 
+describe("the holding screen's tally: this account's rows sent under one workspace", () => {
+  beforeEach(() => {
+    seed({ id: 1, user: 'u1', org: 'org-a' }); // mine, the held workspace
+    seed({ id: 2, user: 'u1', org: 'org-a', status: 'failed' }); // mine, waiting to retry
+    seed({ id: 3, user: 'u1', org: 'org-b' }); // mine, another workspace
+    seed({ id: 4, user: null, org: null }); // legacy, no workspace of its own
+    seed({ id: 5, user: 'u2', org: 'org-a' }); // another account's
+    seed({ id: 6, user: 'u1', org: 'org-a', status: 'rejected' }); // a record, not waiting
+  });
+
+  it('counts the held workspace only, and rows with none of their own when it is the saved one', async () => {
+    expect(await cache.pendingCountInWorkspace('org-a')).toBe(3);
+    expect(await cache.pendingCountInWorkspace('org-b')).toBe(1);
+    // The badge's tally is every workspace's.
+    expect(await cache.totalPendingCount()).toBe(4);
+  });
+
+  it('rows with no workspace of their own are sent under the saved workspace, so only it counts them', async () => {
+    live.orgId = 'org-b';
+    expect(await cache.pendingCountInWorkspace('org-a')).toBe(2);
+    expect(await cache.pendingCountInWorkspace('org-b')).toBe(2);
+  });
+});
+
 describe('Unsent work: rejected rows are per account', () => {
   it('countRejected / listRejected / clearRejected touch only the live account’s record (and legacy rows)', async () => {
     seed({ id: 1, user: 'u1', status: 'rejected' });
@@ -392,6 +416,29 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
     expect(await queue.countRejected()).toBe(0);
   });
 
+  it('the parked words are true per row: a row sent before is never "not sent", nor "refused" unless it records so (B170 N7)', async () => {
+    const { ACCOUNT_DISABLED_REJECTION } = await import('./drain-failure');
+    const { PARKED_ACCOUNT_DISABLED, PARKED_SENT_NOT_CONFIRMED } =
+      await import('./parked-access-words');
+    // Row 2 was sent twice by a build that did not record the answers.
+    raw.prepare('update pending_actions set attempts = 2 where id = 2').run();
+    await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
+    const lastError = (id: number) =>
+      (
+        raw.prepare('select last_error from pending_actions where id = ?').get(id) as {
+          last_error: string;
+        }
+      ).last_error;
+    expect(lastError(1)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(2)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(3)).toBe(PARKED_ACCOUNT_DISABLED);
+    for (const id of [1, 2, 3]) expect(lastError(id)).not.toMatch(/never sent/i);
+    // Another account's rows are not touched.
+    expect(raw.prepare('select last_error from pending_actions where id = 4').get()).toEqual({
+      last_error: null,
+    });
+  });
+
   it('the fallback wipe (rejection failed) deletes the evicted account\'s unsent rows only', async () => {
     const { wipeForEviction } = await import('./db');
     await wipeForEviction('u1');
@@ -407,6 +454,275 @@ describe("a disabled account's eviction parks ITS work only (D4: another account
     seed({ id: 6, user: 'u2' });
     await wipeForEviction(null);
     expect(statuses().map(([id]) => id)).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+/**
+ * WHAT A ROW RECORDS ABOUT ITS SENDS (docket B170 N7), through the real
+ * statements of both engines: "The server refused this change. Nothing was
+ * changed." only when every send was answered with a refusal; any send that
+ * went out without one, or a row that cannot tell, is "sent but not
+ * confirmed". The eviction's SQL and the drains' rule (sendHistory) agree on
+ * every row.
+ */
+describe('the parked words follow what each send was answered', () => {
+  const sends = () =>
+    raw.prepare('select id, sends_open, sends_refused from pending_actions order by id').all() as {
+      id: number;
+      sends_open: number | null;
+      sends_refused: number | null;
+    }[];
+  const lastError = (id: number) =>
+    (
+      raw.prepare('select last_error from pending_actions where id = ?').get(id) as {
+        last_error: string;
+      }
+    ).last_error;
+  const engine1 = async () =>
+    (await queue.enqueue('distribute_bundle', { bundleId: 'b1', quantity: 1 })).id;
+  const send = (id: number) => queue.markSending(id, { orgId: 'org-a', userId: 'u1' });
+
+  it('both writers record from the first send: a new row starts at 0, 0; a row queued before reads NULL', async () => {
+    const id = await engine1();
+    cacheLine('l1');
+    const count = await cache.updateLocalLine('l1', 7);
+    seed({ id: 50, user: 'u1' });
+    expect(sends()).toEqual([
+      { id, sends_open: 0, sends_refused: 0 },
+      { id: count?.outboxId, sends_open: 0, sends_refused: 0 },
+      { id: 50, sends_open: null, sends_refused: null },
+    ]);
+  });
+
+  it('engine 1: each answer is recorded, and the eviction words each row by it', async () => {
+    const { ACCOUNT_DISABLED_REJECTION } = await import('./drain-failure');
+    const { PARKED_ACCOUNT_DISABLED, PARKED_SENT_NOT_CONFIRMED, PARKED_SERVER_REFUSED } =
+      await import('./parked-access-words');
+    const neverSent = await engine1();
+    const refused = await engine1(); // a 403, then a 429: both refusals
+    await send(refused);
+    await queue.markFailed(refused, 'forbidden', true);
+    await send(refused);
+    await queue.markFailed(refused, 'too many', true);
+    const network = await engine1(); // no answer
+    await send(network);
+    await queue.markFailed(network, 'Network request failed');
+    const serverError = await engine1(); // a 503
+    await send(serverError);
+    await queue.markFailed(serverError, 'unavailable', false);
+    const refusedThenLost = await engine1();
+    await send(refusedThenLost);
+    await queue.markFailed(refusedThenLost, 'forbidden', true);
+    await send(refusedThenLost);
+    await queue.markFailed(refusedThenLost, 'Request timed out.');
+    const lostThenRefused = await engine1();
+    await send(lostThenRefused);
+    await queue.markFailed(lostThenRefused, 'Request timed out.');
+    await send(lostThenRefused);
+    await queue.markFailed(lostThenRefused, 'forbidden', true);
+    const inFlight = await engine1(); // the eviction lands mid-send
+    await send(inFlight);
+    const heldOnly = await engine1(); // the account changed before it left the device
+    await send(heldOnly);
+    await queue.markHeld(heldOnly, true); // as the queue's drain does (sync.ts)
+    const heldThenRefused = await engine1();
+    await send(heldThenRefused);
+    await queue.markHeld(heldThenRefused, true);
+    await send(heldThenRefused);
+    await queue.markFailed(heldThenRefused, 'forbidden', true);
+    // Queued by this build, then sent by an older one after a rollback: that
+    // build bumps the attempt and keeps no counters.
+    const rolledBack = await engine1();
+    raw
+      .prepare(
+        'update pending_actions set attempts = attempts + 1, last_attempt_at = 9 where id = ?',
+      )
+      .run(rolledBack);
+
+    expect(sends().map((r) => [r.id, r.sends_open, r.sends_refused])).toEqual([
+      [neverSent, 0, 0],
+      [refused, 0, 2],
+      [network, 1, 0],
+      [serverError, 1, 0],
+      [refusedThenLost, 1, 1],
+      [lostThenRefused, 1, 1],
+      [inFlight, 1, 0],
+      [heldOnly, 0, 0],
+      [heldThenRefused, 0, 1],
+      [rolledBack, 0, 0],
+    ]);
+    // The attempt the held send counted is taken off with it.
+    const attempts = (id: number) =>
+      (
+        raw.prepare('select attempts from pending_actions where id = ?').get(id) as {
+          attempts: number;
+        }
+      ).attempts;
+    expect([attempts(heldOnly), attempts(heldThenRefused), attempts(rolledBack)]).toEqual([
+      0, 1, 1,
+    ]);
+
+    await queue.rejectAllPending(ACCOUNT_DISABLED_REJECTION, 'u1');
+    expect(lastError(neverSent)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(refused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(network)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(serverError)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(refusedThenLost)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(lostThenRefused)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(inFlight)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(heldOnly)).toBe(PARKED_ACCOUNT_DISABLED);
+    expect(lastError(heldThenRefused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(rolledBack)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it("the count engine's held send counted no attempt, and none is taken off", async () => {
+    cacheLine('l9');
+    const id = (await cache.updateLocalLine('l9', 3))?.outboxId ?? -1;
+    await cache.outboxMarkSending(id, { orgId: 'org-a', userId: 'u1' });
+    await cache.outboxBumpFailure(id, 'Network request failed');
+    await cache.outboxMarkSending(id, { orgId: 'org-a', userId: 'u1' });
+    await queue.markHeld(id); // as cycle-count-sync.ts does
+    expect(
+      raw.prepare('select attempts, sends_open from pending_actions where id = ?').get(id),
+    ).toEqual({ attempts: 1, sends_open: 1 });
+  });
+
+  it('engine 2: a count refused is recorded so; one with no answer, or cut off, is left open', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, PARKED_SERVER_REFUSED } =
+      await import('./parked-access-words');
+    const owner = { orgId: 'org-a', userId: 'u1' };
+    const ids: number[] = [];
+    for (const line of ['l1', 'l2', 'l3']) {
+      cacheLine(line);
+      ids.push((await cache.updateLocalLine(line, 4))?.outboxId ?? -1);
+    }
+    const [refused, lost, cutOff] = ids;
+    await cache.outboxMarkSending(refused, owner);
+    await cache.outboxBumpFailure(refused, 'forbidden', true);
+    await cache.outboxMarkSending(lost, owner);
+    await cache.outboxBumpFailure(lost, 'Network request failed');
+    // The app died mid-send; the next launch puts it back to pending.
+    await cache.outboxMarkSending(cutOff, owner);
+    raw.prepare("update pending_actions set status = 'pending' where id = ?").run(cutOff);
+
+    expect(sends().map((r) => [r.id, r.sends_open, r.sends_refused])).toEqual([
+      [refused, 0, 1],
+      [lost, 1, 0],
+      [cutOff, 1, 0],
+    ]);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(refused)).toBe(PARKED_SERVER_REFUSED);
+    expect(lastError(lost)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(cutOff)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it('a row queued before the counters can never read "refused": NULL stays NULL through every send', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED } = await import('./parked-access-words');
+    seed({ id: 60, user: 'u1', kind: 'receive_po_line' });
+    await send(60);
+    await queue.markFailed(60, 'forbidden', true);
+    expect(sends()).toEqual([{ id: 60, sends_open: null, sends_refused: null }]);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(60)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  /**
+   * After a rollback (point 6 of the second review): a count this build
+   * queued (counters 0 and 0) that an older build then marked in flight. That
+   * build keeps no counters, and its count engine counts no attempt until an
+   * answer, so the in-flight mark is all that shows the send, which may have
+   * been applied.
+   */
+  const olderBuildMarksInFlight = (id: number) =>
+    raw
+      .prepare("update pending_actions set status = 'sending', last_attempt_at = 9 where id = ?")
+      .run(id);
+
+  it('a count at 0 and 0 with no attempt, marked in flight by an older build: sent but not confirmed', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, sendHistory } = await import('./parked-access-words');
+    cacheLine('l7');
+    const id = (await cache.updateLocalLine('l7', 2))?.outboxId ?? -1;
+    olderBuildMarksInFlight(id);
+    const row = raw
+      .prepare('select attempts, sends_open, sends_refused, status from pending_actions where id = ?')
+      .get(id) as { attempts: number; sends_open: number; sends_refused: number; status: string };
+    expect(row).toEqual({ attempts: 0, sends_open: 0, sends_refused: 0, status: 'sending' });
+    expect(
+      sendHistory({
+        attempts: row.attempts,
+        sendsOpen: row.sends_open,
+        sendsRefused: row.sends_refused,
+        status: row.status,
+      }),
+    ).toBe('not-confirmed');
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(id)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it('the startup reclaim keeps that mark as an open send; this build own sends and older rows are left as counted', async () => {
+    const { PARKED_SENT_NOT_CONFIRMED, removedWorkspaceSentence } =
+      await import('./parked-access-words');
+    const owner = { orgId: 'org-a', userId: 'u1' };
+    cacheLine('l8');
+    const older = (await cache.updateLocalLine('l8', 2))?.outboxId ?? -1;
+    olderBuildMarksInFlight(older);
+    cacheLine('l9');
+    const own = (await cache.updateLocalLine('l9', 5))?.outboxId ?? -1;
+    await cache.outboxMarkSending(own, owner); // this build, cut off mid-send
+    seed({ id: 70, user: 'u1', status: 'sending' }); // queued before the counters
+    const neverSent = await engine1();
+
+    await (await import('./db')).initDb();
+
+    expect(
+      raw
+        .prepare('select id, status, sends_open, sends_refused from pending_actions order by id')
+        .all(),
+    ).toEqual([
+      { id: older, status: 'pending', sends_open: 1, sends_refused: 0 },
+      { id: own, status: 'pending', sends_open: 1, sends_refused: 0 },
+      { id: 70, status: 'pending', sends_open: null, sends_refused: null },
+      { id: neverSent, status: 'pending', sends_open: 0, sends_refused: 0 },
+    ]);
+    // The drains' words for it, as for the eviction's.
+    const queued = await cache.outboxQueued();
+    const olderRow = queued.find((r) => r.id === older)!;
+    expect(removedWorkspaceSentence(olderRow, true)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    await queue.rejectAllPending('not sent', 'u1');
+    expect(lastError(older)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(lastError(neverSent)).toBe('not sent');
+  });
+
+  it("the eviction's SQL and the drains' rule choose the same sentence for every row", async () => {
+    const { PARKED_NOT_A_MEMBER, removedWorkspaceSentence } = await import('./parked-access-words');
+    const cases: [number | null, number | null, number, number | null][] = [];
+    for (const open of [null, 0, 1, 2])
+      for (const refusedSends of [null, 0, 1])
+        for (const attempts of [0, 2])
+          for (const lastAttemptAt of [null, 7])
+            cases.push([open, refusedSends, attempts, lastAttemptAt]);
+    cases.forEach(([open, refusedSends, attempts, lastAttemptAt], i) => {
+      seed({ id: 100 + i, user: 'u1', kind: 'receive_po_line' });
+      raw
+        .prepare(
+          `update pending_actions
+              set sends_open = ?, sends_refused = ?, attempts = ?, last_attempt_at = ?
+            where id = ?`,
+        )
+        .run(open, refusedSends, attempts, lastAttemptAt, 100 + i);
+    });
+    const before = await queue.listPending();
+    expect(before).toHaveLength(cases.length);
+    await queue.rejectAllPending('NEVER', 'u1');
+    for (const row of before) {
+      // The drains' sentence for a row never sent waits on the account; with
+      // it known live, it is the "not a member" one where the eviction's is its own.
+      const drains = removedWorkspaceSentence(row, true);
+      expect([row.id, lastError(row.id)]).toEqual([
+        row.id,
+        drains === PARKED_NOT_A_MEMBER ? 'NEVER' : drains,
+      ]);
+    }
   });
 });
 

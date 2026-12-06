@@ -130,7 +130,9 @@ export function lineUnpickedUnits(line: ShortfallLine): number {
 export function lineOwedUnits(
   line: Pick<ShortfallLine, 'quantityRequested' | 'quantityFulfilled'>,
 ): number {
-  return Math.max(0, n(line.quantityRequested) - n(line.quantityFulfilled));
+  // Four decimal places, as the database holds quantities: 1 - 0.7 is
+  // 0.30000000000000004 in floating point, and the RPCs compare exactly.
+  return Math.max(0, Math.round((n(line.quantityRequested) - n(line.quantityFulfilled)) * 10_000) / 10_000);
 }
 
 /**

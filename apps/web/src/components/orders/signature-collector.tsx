@@ -110,7 +110,7 @@ export function SignatureCollector({
     // never refreshes the page tree, so the "Thank you" panel below
     // stays put.
     let res:
-      | { ok: true; data: { id: string; status?: string | null } }
+      | { ok: true; data: { id: string; status?: string | null; signerReceipt?: boolean } }
       | { ok: false; error: { code: string; message: string } };
     try {
       const httpRes = await fetch('/api/orders/sign', {
@@ -134,7 +134,14 @@ export function SignatureCollector({
       toast.error(res.error.message);
       return;
     }
-    setSubmitted(signedOutcome(res.data.status ?? null));
+    const outcome = signedOutcome(res.data.status ?? null);
+    // B98: the receipt is promised only when the route says it sent one to
+    // the signer's address (none goes to a former or deleted requester's own
+    // address). An answer without the field keeps the status's own word.
+    setSubmitted({
+      ...outcome,
+      receiptOnItsWay: outcome.receiptOnItsWay && res.data.signerReceipt !== false,
+    });
   }
 
   if (submitted) {
@@ -208,8 +215,8 @@ export function SignatureCollector({
                   <span className="text-foreground font-medium">
                     {summary.requesterName}
                   </span>
-                  . What you take is recorded on their order, and they&apos;ll
-                  be notified.
+                  . What you take is recorded on their order
+                  {summary.requesterNotified ? <>, and they&apos;ll be notified</> : null}.
                 </span>
               </span>
             </label>

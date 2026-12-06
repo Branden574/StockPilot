@@ -1,5 +1,6 @@
 import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' } as const;
  */
 export async function POST(req: Request): Promise<Response> {
   const ctx = await withApiContext(req);
-  if (!ctx) return Response.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
 
   try {
     const { error } = await ctx.supabase.rpc('touch_member_last_seen', {

@@ -4,11 +4,13 @@ import { z } from 'zod';
 import { can } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
-import { serviceErrorStatus, ServiceError } from '@/server/services/context';
+import { apiReadContext } from '@/server/lib/api-read-context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { ServiceError } from '@/server/services/context';
 import { MaintenanceRequestsService } from '@/server/services/maintenance-requests';
 import { MaintenanceAttachmentsService } from '@/server/services/maintenance-attachments';
 import { MaintenanceShareLinksService, maintenanceShareLinksEnabled } from '@/server/services/maintenance-share-links';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -21,13 +23,11 @@ export const dynamic = 'force-dynamic';
  * one response; each service still owns its own authorization, this route
  * only composes their results.
  *
- * Mig 0330: the share-link token is hashed at rest, so a GET can no longer
- * fold an existing link's URL into emailInput (and an auto-mint here could
- * only rotate — killing whatever URL was already shared — while still
- * displaying nothing). The response carries `shareLink: { expiresAt } |
- * null` STATUS instead (token-free), plus `emailInput.shareUrl: null`; a
- * client that wants a URL calls POST .../share-link explicitly (show-once,
- * rotates) and merges the returned URL into its compose flow itself.
+ * The photos link is never in this read: `emailInput.shareUrl` is always
+ * null and `shareLink` is address-free STATUS (`{ expiresAt, canShow } | null`),
+ * with `shareLinkRevoked` saying a manager revoked the request's link. A
+ * GET makes nothing. The draft's link is asked for by POST .../draft-link
+ * at the moment the person opens the draft or copies its text.
  *
  * getActiveLinkStatus()'s bar (requester+submit, or manage) is narrower
  * than get()'s bar for VIEWING the request (owner OR read_all OR manage).
@@ -36,8 +36,10 @@ export const dynamic = 'force-dynamic';
  * propagating. A non-ServiceError (a real bug) still surfaces normally.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // Uuid-validate at the untrusted edge, before it ever reaches a
@@ -53,10 +55,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const request = await svc.get(id);
     const photos = await new MaintenanceAttachmentsService(ctx).signedViewUrls(id);
 
-    let shareLink: { expiresAt: string } | null = null;
-    if (request.photoCount > 0 && (await maintenanceShareLinksEnabled(ctx))) {
+    let shareLink: { expiresAt: string; canShow: boolean } | null = null;
+    let shareLinkRevoked = false;
+    // The organization's off switch, so the phone can say links are off
+    // instead of offering to make one.
+    const shareLinksEnabled = request.photoCount > 0 ? await maintenanceShareLinksEnabled(ctx) : true;
+    const canManage = can(ctx, 'maintenance_requests:manage');
+    // While links are off a manager still gets the (address-free) state, so
+    // the phone can offer Revoke for a live link.
+    if (request.photoCount > 0 && (shareLinksEnabled || canManage)) {
       try {
-        shareLink = await new MaintenanceShareLinksService(ctx).getActiveLinkStatus(id);
+        const state = await new MaintenanceShareLinksService(ctx).getLinkState(id);
+        shareLink = state.live;
+        shareLinkRevoked = state.revoked;
       } catch (shareErr) {
         if (!(shareErr instanceof ServiceError)) throw shareErr;
       }
@@ -75,14 +86,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       emailInput,
       emailRouting,
       shareLink,
-      canManage: can(ctx, 'maintenance_requests:manage'),
+      shareLinkRevoked,
+      shareLinksEnabled,
+      canManage,
     });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: serviceErrorStatus(e.code) });
-    }
-    void reportError(e, { tag: 'api.v1.maintenance-requests.get' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.maintenance-requests.get');
   }
 }
 
@@ -103,7 +112,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
  */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {
@@ -121,10 +130,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await new MaintenanceRequestsService(ctx).update(id, body);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json({ error: e.code, message: e.message }, { status: serviceErrorStatus(e.code) });
-    }
-    void reportError(e, { tag: 'api.v1.maintenance-requests.update' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.maintenance-requests.update');
   }
 }

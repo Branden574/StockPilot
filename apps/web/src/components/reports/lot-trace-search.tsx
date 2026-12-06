@@ -16,6 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { traceLotAction } from '@/server/actions/lot-trace';
 import type { LotTraceResult } from '@/server/services/lots';
 
@@ -47,7 +48,8 @@ export function LotTraceSearch() {
     } catch (caught) {
       // A redirect (the session ended): the router is already navigating.
       if (isControlFlow(caught)) return;
-      setError(caught instanceof Error ? caught.message : String(caught));
+      // Never the browser's or Next's own words (B107).
+      setError(SERVER_UNREACHABLE_COPY);
       setResult(null);
     } finally {
       setLoading(false);

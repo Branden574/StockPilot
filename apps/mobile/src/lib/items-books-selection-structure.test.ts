@@ -413,8 +413,9 @@ describe.each(TABS)('$name tab: Add to group, the select bar, and the re-reads',
   });
 
   it('the bar shows in select mode and reports its height; the list ends clear of it', () => {
+    // Items keys the bar on the text size (list-screens-live-text-size-structure.test.ts).
     expect(code).toMatch(
-      /<CountSelectBar\s+visible=\{selectMode\}\s+bottomInset=\{tabBarHeight\}\s+onHeight=\{setSelectBarHeight\}\s*\/>/,
+      /<CountSelectBar\s+(?:key=\{`select-bar-\$\{scaleKey\}`\}\s+)?visible=\{selectMode\}\s+bottomInset=\{tabBarHeight\}\s+onHeight=\{setSelectBarHeight\}\s*\/>/,
     );
     const padding = /paddingBottom: (tabBarHeight \+ 24[^,\n]*),/.exec(code)?.[1];
     expect(padding).toBe('tabBarHeight + 24 + (selectMode ? selectBarHeight : 0)');

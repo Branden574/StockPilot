@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { revalidateTag } from 'next/cache';
 import { z } from 'zod';
 
 import { reportError } from '@/lib/error-reporter';
@@ -16,6 +15,7 @@ import {
 } from './context';
 import { audit } from './audit';
 import { fetchAllRowsByIds, writeInIdBatches } from './lib/fetch-by-ids';
+import { forgetPublicCatalog } from './lib/public-catalog-memory';
 
 /**
  * Public request links — admin-side CRUD for the per-link curated public
@@ -28,11 +28,16 @@ import { fetchAllRowsByIds, writeInIdBatches } from './lib/fetch-by-ids';
  * through the SQL predicate `public_link_eligible_items` (service-role RPC);
  * this service only manages the config rows, on the USER-authed client so
  * RLS (org scope + admin-or-`public_links:manage`) re-enforces every write.
+ * The one exception is the organization's own token column, which follows
+ * its General link on a new token or a removal (moveOrganizationToken).
  *
  * Every mutation that can change what a link exposes ends with
- * `revalidateTag('public-catalog-<linkId>', 'max')` so the cached public
- * catalog refreshes immediately (never updateTag — it throws at runtime in
- * this Next config).
+ * `forgetPublicCatalog(linkId)`, which drops the link's catalog kept in this
+ * server instance's memory (lib/public-catalog-memory.ts). Other instances
+ * can serve their kept copy for up to 60 seconds; submit re-checks every line
+ * and refuses what is no longer eligible. The link itself (open or closed,
+ * its token, its display mode) is read on every request, so those changes
+ * show at once everywhere.
  */
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
@@ -120,20 +125,8 @@ export interface EffectiveCatalogCount {
   byWarehouse: Array<{ warehouseId: string; count: number }>;
 }
 
-/** Cache tag for one link's public catalog (all warehouses share it). */
-export function publicCatalogTag(linkId: string): string {
-  return `public-catalog-${linkId}`;
-}
-
-/**
- * Cache tag for the token → link/org resolver (public-catalog.ts). One
- * global tag: link-config mutations are rare admin actions, and dropping
- * every cached resolution costs one indexed re-query per next visit. Without
- * this, a rotated/disabled link keeps RENDERING for up to 60s (submits
- * already fail closed — the POST route reads the links table fresh), and an
- * availability-display change keeps leaking the old mode for up to 60s.
- */
-export const PUBLIC_TOKEN_RESOLVE_TAG = 'public-org-by-token';
+/** A new link address or a removal that found the link already changed. */
+const LINK_CHANGED_COPY = 'Public link not found or already changed.';
 
 // Deliberately NO token/token_hash column: since migration 0330 the DB holds
 // only sha256(token), and even the hash never leaves the service — list/get
@@ -334,7 +327,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(newId), 'max');
+    forgetPublicCatalog(newId);
     return { id: newId };
   }
 
@@ -384,8 +377,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, 'max');
+    forgetPublicCatalog(id);
   }
 
   async setActive(id: string, active: boolean): Promise<void> {
@@ -411,16 +403,15 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, 'max');
+    forgetPublicCatalog(id);
   }
 
   /**
    * Mints a fresh token for the link — the old URL stops resolving
    * immediately. When the link is the org's migrated "General request link"
    * (its token hash matches organizations.public_request_token_hash), the
-   * org column is kept in sync so the legacy fallback + /r/track token
-   * checks keep agreeing with the links table.
+   * org column moves to the new hash first (moveOrganizationToken), so the
+   * organization-level form of the old URL stops resolving with it.
    *
    * The plaintext token is returned ONCE (migration 0330 stores only the
    * hash) — the editor shows it with a copy affordance immediately, and it
@@ -430,64 +421,62 @@ export class PublicLinksService {
     this.gate();
     const before = await this.loadForAudit(id);
     const token = generateToken();
+    const tokenHash = sha256Hex(token);
+
+    // The organization column first, then the link. The link write matches
+    // the hash read above too, so of two changes to the same link only the
+    // first lands and the other is refused without handing out its token.
+    // Should the link write fail or be refused, the column is left holding a
+    // hash whose token was never handed out (or nothing), never one that
+    // was: it is not put back, because by then another change may have
+    // retired the old hash.
+    const organizationTokenMoved = await this.moveOrganizationToken(before.token_hash, tokenHash);
+
     const { data, error } = await this.ctx.supabase
       .from('public_request_links')
-      .update({ token_hash: sha256Hex(token) })
+      .update({ token_hash: tokenHash })
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
+      .eq('token_hash', before.token_hash)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!data) throw new ServiceError('not_found', 'Public link not found');
-
-    // Legacy-column sync (General link only). organizations RLS requires
-    // admin+ for the update; if the caller is a lower-role grantee the org
-    // column write is skipped rather than failing the rotation — the link
-    // table is authoritative for /r/<token> resolution.
-    const { data: orgRow } = await this.ctx.supabase
-      .from('organizations')
-      .select('public_request_token_hash')
-      .eq('id', this.ctx.organizationId)
-      .maybeSingle();
-    if (
-      (orgRow as { public_request_token_hash?: string | null } | null)
-        ?.public_request_token_hash === before.token_hash
-    ) {
-      await this.ctx.supabase
-        .from('organizations')
-        .update({
-          public_request_token_hash: sha256Hex(token),
-          public_request_token_rotated_at: new Date().toISOString(),
-        })
-        .eq('id', this.ctx.organizationId);
-    }
+    if (!data) throw new ServiceError('conflict', LINK_CHANGED_COPY);
 
     await audit(
       {
         event: 'public_link.updated',
         entityType: 'public_request_link',
         entityId: id,
-        extra: { link_id: id, action: 'token_rotated' },
+        extra: {
+          link_id: id,
+          action: 'token_rotated',
+          ...(organizationTokenMoved ? { organization_token: 'moved' } : {}),
+        },
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, 'max');
+    forgetPublicCatalog(id);
     return { token };
   }
 
   async remove(id: string): Promise<void> {
     this.gate();
     const before = await this.loadForAudit(id);
+    // The organization column first, then the link, which must still carry
+    // the hash read above (see rotateToken): a removed link leaves no
+    // organization-level form of its URL behind.
+    const organizationTokenCleared = await this.moveOrganizationToken(before.token_hash, null);
     const { data, error } = await this.ctx.supabase
       .from('public_request_links')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
+      .eq('token_hash', before.token_hash)
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!data) throw new ServiceError('not_found', 'Public link not found');
+    if (!data) throw new ServiceError('conflict', LINK_CHANGED_COPY);
     // Same audit hygiene as update(): never write the token hash to audit.
     const { token_hash: _beforeHash, ...beforeForAudit } = before;
     await audit(
@@ -496,12 +485,15 @@ export class PublicLinksService {
         entityType: 'public_request_link',
         entityId: id,
         before: beforeForAudit,
-        extra: { link_id: id, action: 'deleted' },
+        extra: {
+          link_id: id,
+          action: 'deleted',
+          ...(organizationTokenCleared ? { organization_token: 'cleared' } : {}),
+        },
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(id), 'max');
-    revalidateTag(PUBLIC_TOKEN_RESOLVE_TAG, 'max');
+    forgetPublicCatalog(id);
   }
 
   // ── Catalog entries ───────────────────────────────────────────────────────
@@ -603,7 +595,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(linkId), 'max');
+    forgetPublicCatalog(linkId);
     return { added: ids.length };
   }
 
@@ -653,7 +645,7 @@ export class PublicLinksService {
       },
       this.ctx,
     );
-    revalidateTag(publicCatalogTag(linkId), 'max');
+    forgetPublicCatalog(linkId);
     if (write.error !== null) {
       void reportError(new Error('Removing catalog entries stopped partway'), {
         tag: 'public_links.remove_entries.partial',
@@ -794,6 +786,43 @@ export class PublicLinksService {
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
+
+  /**
+   * organizations.public_request_token_hash is the organization-level form of
+   * a request URL (0044; 0261 copied it onto each organization's "General
+   * request link", so the two carry the same hash). The public page, the
+   * submit route and the tracking reads still accept it. When it equals this
+   * link's hash, it follows the link: moved to `nextHash` on a new token,
+   * cleared (`null`) on removal. Any other value is left alone, so for a link
+   * that is not the General one the organization row does not change.
+   *
+   * One compare-and-set on the link's own hash, scoped to the active
+   * organization. Service-role client because the organizations update
+   * policy asks the admin role, while this link may be managed by a member
+   * granted public_links:manage (gate(), and the link read under RLS in
+   * loadForAudit); on the member's own client the write matched nothing and
+   * the column kept the old hash. A failed write throws before the caller
+   * changes the link, so nothing has changed and the action can be retried.
+   * Answers whether the column was this link's.
+   */
+  private async moveOrganizationToken(linkHash: string, nextHash: string | null): Promise<boolean> {
+    const admin = createAdminClient();
+    const { data: moved, error } = await admin
+      .from('organizations')
+      .update(
+        nextHash === null
+          ? { public_request_token_hash: null }
+          : {
+              public_request_token_hash: nextHash,
+              public_request_token_rotated_at: new Date().toISOString(),
+            },
+      )
+      .eq('id', this.ctx.organizationId)
+      .eq('public_request_token_hash', linkHash)
+      .select('id');
+    if (error) throw new ServiceError('internal_error', error.message);
+    return (moved ?? []).length > 0;
+  }
 
   private async assertLinkInOrg(linkId: string): Promise<void> {
     const { data, error } = await this.ctx.supabase

@@ -27,10 +27,23 @@ export const paginationSchema = z.object({
   limit: z.number().int().min(1).max(200).default(50),
 });
 
+/**
+ * The password rule's own words: the schema's messages, and the list a form
+ * shows under a new-password field (the invite sign-up) so the rule reads the
+ * same before and after a refusal.
+ */
+export const PASSWORD_RULE_MESSAGES = {
+  min: 'At least 8 characters',
+  max: 'Too long',
+  lowercase: 'Include a lowercase letter',
+  uppercase: 'Include an uppercase letter',
+  digit: 'Include a number',
+} as const;
+
 export const passwordSchema = z
   .string()
-  .min(8, 'At least 8 characters')
-  .max(72, 'Too long')
-  .regex(/[a-z]/, 'Include a lowercase letter')
-  .regex(/[A-Z]/, 'Include an uppercase letter')
-  .regex(/[0-9]/, 'Include a number');
+  .min(8, PASSWORD_RULE_MESSAGES.min)
+  .max(72, PASSWORD_RULE_MESSAGES.max)
+  .regex(/[a-z]/, PASSWORD_RULE_MESSAGES.lowercase)
+  .regex(/[A-Z]/, PASSWORD_RULE_MESSAGES.uppercase)
+  .regex(/[0-9]/, PASSWORD_RULE_MESSAGES.digit);

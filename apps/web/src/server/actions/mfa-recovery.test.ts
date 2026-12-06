@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
-import { verifiedSessionAuth, type StubbedCookieSession } from '@/test/verified-session-stub';
+import { liveSessionAuth, verifiedSessionAuth, type StubbedCookieSession } from '@/test/verified-session-stub';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
+// Stage 5 (answers Q6 and Q7 of the passkey plan): a used code also ends the
+// account's other sessions as the held token and emails the account
+// (mfa-recovery.other-sessions.test.ts covers both). Here Auth's sign-out
+// answers, so nothing reaches a network, and no email is sent.
+vi.mock('@/server/security/passkey-auth', () => ({
+  signOutAs: vi.fn(async () => ({ ok: true, status: 204, code: null, body: null })),
+}));
+vi.mock('@/server/security/recovery-code-email', () => ({ sendRecoveryCodeUsedEmail: vi.fn() }));
 
 /** The request's headers: the client address the address bucket is keyed on. */
 const request = vi.hoisted(() => ({ headers: new Headers() }));
@@ -42,6 +50,7 @@ vi.mock('@/lib/supabase/server', () => ({
       auth: Object.assign(
         stubHolder.stub!.client.auth,
         verifiedSessionAuth(() => cookie.session),
+        liveSessionAuth(),
       ),
     }),
   ),
@@ -51,9 +60,13 @@ vi.mock('@/lib/supabase/access-token-client', () => ({
   createAccessTokenClient: vi.fn((_token: string) => stubHolder.stub!.client),
 }));
 
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: vi.fn(() => stubHolder.stub!.client),
-}));
+// 0475 is not live in this file's world: the recovery code's new function
+// does not exist yet, so today's path runs (test/passkey-records.ts;
+// mfa-recovery.passkeys.test.ts covers the function).
+vi.mock('@/lib/supabase/admin', async () => {
+  const { beforePasskeyRecords } = await import('@/test/passkey-records');
+  return { createAdminClient: vi.fn(() => beforePasskeyRecords(stubHolder.stub!.client)) };
+});
 
 vi.mock('@/server/services/auth-audit', () => ({
   emitAuthAudit: vi.fn(async () => {}),

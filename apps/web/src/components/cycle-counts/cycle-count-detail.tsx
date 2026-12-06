@@ -10,6 +10,7 @@ import {
   CYCLE_COUNT_MANAGER_POSTS_COPY,
   countFromText,
   cycleCountCloseGate,
+  formatOrgDateTime,
   offlineCaptureLabel,
   variantLabel,
   type Role,
@@ -20,6 +21,7 @@ import {
   CountLinesNote,
   CountWideProgress,
 } from '@/components/cycle-counts/count-glass-summary';
+import { CountNotes } from '@/components/cycle-counts/count-notes';
 import { CountProgressBar } from '@/components/cycle-counts/count-progress-bar';
 import { CycleCountStatusBadge } from '@/components/cycle-counts/cycle-count-status-badge';
 import { HelpTip } from '@/components/onboarding/help-tip';
@@ -476,6 +478,11 @@ export function CycleCountDetail({
             </div>
           )}
 
+          {/* A finished count's notes in full, and Add a note (append-only). */}
+          {(completed || canceled) && (
+            <CountNotes countId={header.id} notes={header.notes} canAdd={canAdjust} />
+          )}
+
           {/* @container: the count lines fold by this card's width (FOLDED). */}
           <div className="border-border bg-card @container min-w-0 overflow-hidden rounded-lg border">
             {/* Status and who acts next: Cancel and Review & post for a
@@ -615,6 +622,7 @@ export function CycleCountDetail({
                     onSave={(value) => saveCount(l, value)}
                     onClear={() => clearLine(l)}
                     timeZone={timeZone}
+                    showNotes={!open}
                   />
                 ))}
               </TableBody>
@@ -777,6 +785,7 @@ function CountRow({
   onSave,
   onClear,
   timeZone,
+  showNotes = false,
 }: {
   line: CycleCountLineWithItem;
   disabled: boolean;
@@ -794,6 +803,8 @@ function CountRow({
   onClear: () => Promise<boolean>;
   /** Organization timezone for the offline capture label. */
   timeZone?: string;
+  /** A finished count: the reason and the note the counter wrote on this line. */
+  showNotes?: boolean;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [draft, setDraft] = React.useState<string>(
@@ -877,6 +888,27 @@ function CountRow({
         )}
         {capturedText && (
           <div className="text-muted-foreground truncate text-[12px]">{capturedText}</div>
+        )}
+        {/* What the counter wrote on this line, and when it was counted. Only a
+            line that has a reason or a note shows anything extra. */}
+        {showNotes && (line.reason || line.notes) && (
+          <div
+            data-testid="count-line-notes"
+            className="text-muted-foreground mt-1 whitespace-pre-wrap text-[12px] [overflow-wrap:anywhere]"
+          >
+            {line.reason && <div>Reason: {line.reason}</div>}
+            {line.notes && <div>Note: {line.notes}</div>}
+            {line.counted_at && (
+              <div>
+                Counted{' '}
+                {formatOrgDateTime(
+                  line.counted_at,
+                  { dateStyle: 'medium', timeStyle: 'short' },
+                  timeZone,
+                )}
+              </div>
+            )}
+          </div>
         )}
         {/* The Expected and Variance columns' values, here while folded. The
             variance follows the box as it is typed, as its column does. */}

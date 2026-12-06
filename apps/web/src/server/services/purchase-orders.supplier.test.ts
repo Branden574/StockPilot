@@ -57,19 +57,13 @@ vi.mock('./notifications', () => ({
 }));
 
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          in: () => ({
-            not: () => ({
-              is: () => Promise.resolve({ data: [], error: null }),
-            }),
-          }),
-        }),
-      }),
-    }),
-  }),
+  // The update notice's recipient lookup: no members, no overrides.
+  createAdminClient: () =>
+    makeSupabaseStub({
+      'organization_members.select': { data: [], error: null },
+      'role_permission_overrides.select': { data: [], error: null },
+      'user_permission_overrides.select': { data: [], error: null },
+    }).client,
 }));
 
 import { ServiceError } from './context';

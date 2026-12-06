@@ -851,3 +851,55 @@ describe('ExportBuilderDialog — accessibility and small screens', () => {
     release();
   });
 });
+
+// B107: a call that got no answer says so, never the browser's or Next's own
+// words; an export the server answered keeps its words (tested above).
+describe('ExportBuilderDialog — a request that gets no answer', () => {
+  const UNREACHABLE = "We couldn't reach the server. Check your connection and try again.";
+
+  it('says so when the export download gets no answer', async () => {
+    const user = userEvent.setup();
+    downloadSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Export file' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(UNREACHABLE));
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
+  it('says so when saving a team preset gets no answer', async () => {
+    savePresetSpy.mockRejectedValueOnce(
+      new Error('Server Action "x" was not found on the server.'),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(await screen.findByRole('button', { name: 'Save as team preset' }));
+    await user.type(screen.getByRole('textbox', { name: 'Preset name' }), 'Friday count');
+    await user.click(screen.getByRole('button', { name: 'Save preset' }));
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+    expect(screen.queryByText(/Server Action/)).toBeNull();
+  });
+
+  it('says so when deleting a team preset gets no answer', async () => {
+    sharedState.presets = [
+      {
+        id: 'p1',
+        name: 'Warehouse walk',
+        createdBy: 'user-2',
+        createdAt: '2026-08-16T00:00:00Z',
+        config: { itemTypeKind: 'book', fieldKeys: ['name', 'isbn', 'rack'], format: 'pdf' },
+        droppedFieldKeys: [],
+        canDelete: true,
+      },
+    ];
+    deletePresetSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(await screen.findByRole('combobox', { name: /preset/i }));
+    await user.click(screen.getByRole('option', { name: 'Warehouse walk' }));
+    await user.click(screen.getByRole('button', { name: 'Delete preset' }));
+    const buttons = screen.getAllByRole('button', { name: 'Delete preset' });
+    await user.click(buttons[buttons.length - 1]!);
+    expect(await screen.findByText(UNREACHABLE)).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+});

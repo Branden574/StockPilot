@@ -23,7 +23,10 @@ export default async function WarehousesAdminPage({
 
   const [orgRow, warehouses, charters, members] = await Promise.all([
     supabase.from('organizations').select('terminology').eq('id', ctx.organizationId).maybeSingle(),
-    (await WarehousesService.forCurrentUser()).list({ includeArchived: isArchivedView }),
+    (await WarehousesService.forCurrentUser()).list({
+      includeArchived: isArchivedView,
+      withCounts: true,
+    }),
     (await ChartersService.forCurrentUser()).list(),
     supabase
       .from('organization_members')

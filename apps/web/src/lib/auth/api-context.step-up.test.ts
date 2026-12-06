@@ -110,11 +110,14 @@ function table(single: unknown, list: unknown[] = [], error: unknown = null) {
   const q: Record<string, unknown> = {};
   const self = () => q;
   for (const k of ['select', 'eq', 'is', 'not', 'in', 'limit', 'order']) q[k] = self;
-  q.maybeSingle = async () => ({ data: error ? null : single, error });
+  q.maybeSingle = async () => ({ data: error ? null : single, error, status: error ? 500 : 200 });
   q.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve({ data: error ? null : list, error }).then(resolve);
+    Promise.resolve({ data: error ? null : list, error, status: error ? 500 : 200 }).then(resolve);
   return q;
 }
+
+/** A single-row fake that also answers its row as a one-row list (the membership choice reads lists). */
+const row = (r: unknown) => table(r, r ? [r] : []);
 
 function makeClient() {
   return {
@@ -125,12 +128,12 @@ function makeClient() {
     from: (name: string) => {
       world.calls.push(`from:${name}`);
       if (name === 'user_profiles')
-        return table({
+        return row({
           id: USER,
           default_organization_id: ORG,
           disabled_at: world.disabled ? '2026-10-01T00:00:00Z' : null,
         });
-      if (name === 'organization_members') return table({ organization_id: ORG, role: world.role });
+      if (name === 'organization_members') return row({ organization_id: ORG, role: world.role });
       if (name === 'organizations')
         return table(
           { mfa_policy: world.policy, all_modules_comp: false },
@@ -314,22 +317,33 @@ describe("the cookie level is the validated user's own (review round 1)", () => 
   });
 
   it.each([['fast'], ['legacy']] as const)(
-    "an admin with no factor under admins_required: another account's aal2 cannot satisfy the policy (%s)",
+    "an admin with no factor under admins_required: the policy asks for an authenticator, whoever's session the cookie holds (%s)",
     async (path) => {
       if (path === 'legacy') process.env.REQUEST_CONTEXT_RPC = 'off';
       world.policy = 'admins_required';
       world.role = 'admin';
       world.factors = [];
-      world.cookieSub = OTHER;
       world.cookieAal = 'aal2';
-      const ctx = await withApiContext(cookie());
-      expect(ctx?.mfaRequired).toBe(true);
-      expect(ctx?.mfaSatisfied).toBe(false);
-      // The same admin's own aal2 session does satisfy it.
-      world.cookieSub = USER;
-      expect((await withApiContext(cookie()))?.mfaSatisfied).toBe(true);
+      for (const sub of [OTHER, USER]) {
+        world.cookieSub = sub;
+        const ctx = await withApiContext(cookie());
+        expect(ctx?.mfaRequired, sub).toBe(true);
+        expect(ctx?.mfaSatisfied, sub).toBe(false);
+        expect(ctx?.mfaEnrolled, sub).toBe(false);
+      }
     },
   );
+
+  it("an admin with a factor under admins_required: only the admin's own aal2 session satisfies it", async () => {
+    world.policy = 'admins_required';
+    world.role = 'admin';
+    world.factors = VERIFIED;
+    world.cookieAal = 'aal2';
+    world.cookieSub = OTHER;
+    expect(await withApiContext(cookie())).toBeNull();
+    world.cookieSub = USER;
+    expect((await withApiContext(cookie()))?.mfaSatisfied).toBe(true);
+  });
 
   it('the refusal and the label share one level read', async () => {
     world.factors = VERIFIED;

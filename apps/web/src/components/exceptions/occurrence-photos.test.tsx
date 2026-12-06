@@ -314,6 +314,26 @@ describe('OccurrencePhotos: adding', () => {
     expect(finalize.mock.calls[1]).toEqual(finalize.mock.calls[0]);
   });
 
+  it('a finalize the server was too busy to finish keeps its upload: Retry resends that finalize, never a second upload', async () => {
+    start.mockResolvedValue(ticket());
+    finalize.mockResolvedValueOnce({
+      error: {
+        message: 'Something went wrong. Please try again.',
+        reason: 'server_busy',
+        retryable: true,
+      },
+    });
+    renderPanel();
+    await userEvent.upload(fileInput(), jpeg());
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    finalize.mockResolvedValueOnce(RECORDED);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry shelf.jpg' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(finalize.mock.calls[1]).toEqual(finalize.mock.calls[0]);
+  });
+
   it('Dismiss clears a failed row; dismissing a not-confirmed one re-reads (it may be saved)', async () => {
     start.mockResolvedValueOnce({
       error: {

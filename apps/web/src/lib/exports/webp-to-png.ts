@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { pngFitInside } from '@/lib/image-decode';
+import { DecodeBusy, pngFitInside } from '@/lib/image-decode';
 
 import type { EmbeddedImage } from './export-images';
 
@@ -26,9 +26,10 @@ import type { EmbeddedImage } from './export-images';
  * `sharp` is loaded lazily by the decoder, so the module graph of an export
  * that embeds no image never pays for the native binary. Any failure -- a
  * refusal, a corrupt body, an unsupported feature -- resolves to null; the
- * caller records the row as skipped ("unsupported"). Nothing here throws and
- * nothing here logs: the bytes came from a signed URL and the caller must
- * stay URL-free.
+ * caller records the row as skipped ("unsupported"). The one throw is
+ * DecodeBusy (the decoder's one-at-a-time slot was full), which the caller
+ * tries again. Nothing here logs: the bytes came from a signed URL and the
+ * caller must stay URL-free.
  */
 export async function webpToPng(
   bytes: Uint8Array,
@@ -41,7 +42,8 @@ export async function webpToPng(
       data: new Uint8Array(out.buffer, out.byteOffset, out.byteLength),
       extension: 'png',
     };
-  } catch {
+  } catch (e) {
+    if (e instanceof DecodeBusy) throw e;
     return null;
   }
 }

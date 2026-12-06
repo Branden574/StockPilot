@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AccountDisabledScreen } from '@/components/account-disabled-screen';
 import { AppearanceFallbackNotice } from '@/components/appearance-fallback-notice';
+import { AuthLinkLeftoverReset } from '@/components/auth-link-leftover-reset';
 import { BiometricLockScreen } from '@/components/biometric-lock-screen';
 import { ColdLaunchSplash } from '@/components/cold-launch-splash';
 import { AppErrorBoundary } from '@/components/error-boundary';
@@ -20,6 +21,7 @@ import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { ColdLaunchGateProvider } from '@/lib/cold-launch-gate';
 import { cycleCountSync } from '@/lib/cycle-count-sync';
 import { initDb } from '@/lib/db';
+import type { SessionLike } from '@/lib/mfa-level';
 import { pruneRejected } from '@/lib/queue';
 import { useHeldOrderSubmissions } from '@/lib/order-storefront/runtime';
 import { initSentry, Sentry } from '@/lib/sentry';
@@ -170,7 +172,7 @@ function RootLayout() {
         {appearanceReady ? (
           <>
             <StatusBar style={splashVisible || mode === 'dark' ? 'light' : 'dark'} />
-            <ColdLaunchGateProvider splashActive={splashActive}>
+            <ColdLaunchGateProvider splashActive={splashActive} splashOnScreen={splashVisible}>
               <AppErrorBoundary>
                 <RootGate />
               </AppErrorBoundary>
@@ -222,8 +224,32 @@ function AppearanceRoot() {
 // the root. It is a transparent pass-through when Sentry has no DSN.
 export default Sentry.wrap(AppearanceRoot);
 
+/**
+ * Whether a session that owes its second step owes it as a passkey only
+ * (mfa-level.ts passkeyOnlySession). Required when asked, like the set-up
+ * screen in RootGate: asked only for a session that owes its second step.
+ */
+function passkeyOnly(session: SessionLike): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- asked only for a session that owes its second step
+  const { passkeyOnlySession } = require('@/lib/mfa-level') as typeof import('@/lib/mfa-level');
+  return passkeyOnlySession(session);
+}
+
+/**
+ * The policy prompt (components/policy-prompt.tsx), required when the
+ * signed-in shell first draws it, like the set-up screen. Unlike the
+ * set-up screen it is needed on every signed-in launch (its list read starts
+ * at the shell's first draw), so this only keeps the module out of the
+ * startup bundle's first evaluation; it is not off the launch path.
+ */
+function policyPrompt(segments: readonly string[]): React.ReactElement {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded once the signed-in shell is drawn, off the launch path
+  const { PolicyPrompt } = require('@/components/policy-prompt') as typeof import('@/components/policy-prompt');
+  return <PolicyPrompt segments={segments} />;
+}
+
 function RootGate() {
-  const { session, loading, locked, mfaRequired } = useAuth();
+  const { session, loading, locked, mfaRequired, setUpHold } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const { c } = useTheme();
@@ -239,7 +265,15 @@ function RootGate() {
   // The account gate and the session revocation listener further down keep
   // the session itself: a disabled or signed-out account must still reach a
   // phone that is sitting on the code screen.
-  const dataUser = session && !mfaRequired ? session.user : null;
+  //
+  // The same while the authenticator set-up screen holds the app
+  // (`setUpHold`, set-up-hold.ts): the data hooks get nobody, and no
+  // snapshot pull runs, whatever asks for one (sync.ts). The two drains keep
+  // their per-row rule: rows of the held workspace wait (could-not-check
+  // tries them, and a row refused for want of an authenticator stays on the
+  // phone); rows of another workspace are sent as usual. Nothing queued is
+  // dropped.
+  const dataUser = session && !mfaRequired && !setUpHold ? session.user : null;
 
   // Push: no permission prompt, no registration and no tap handler at the
   // code screen. The registration also reads the session's level itself right
@@ -285,6 +319,8 @@ function RootGate() {
     // to navigate: the way back from the auth group runs once the code is
     // accepted and the Stack is mounted again.
     if (session && mfaRequired) return;
+    // The same for the set-up screen; the way back runs once it lets go.
+    if (session && setUpHold) return;
     const inAuthGroup = segments[0] === '(auth)';
     if (!session && !inAuthGroup) {
       // WHERE depends on WHY. An ordinary signed-out launch gets the marketing
@@ -308,7 +344,7 @@ function RootGate() {
       clearSessionEnded();
       router.replace('/');
     }
-  }, [session, loading, mfaRequired, segments, router, accountGate.state]);
+  }, [session, loading, mfaRequired, setUpHold, segments, router, accountGate.state]);
 
   // The account gate outranks every other gate, and deliberately does NOT
   // require a session: a disabled user is rejected AT sign-in, so there is no
@@ -333,12 +369,34 @@ function RootGate() {
   // code is never handed the navigator, at any point of a launch or a
   // sign-in. The code screen replaces the Stack from the render the session
   // arrives in, under the splash on a cold launch.
+  //
+  // An account whose only second step is a passkey (every verified factor a
+  // bridge, mfa-level.ts bridgeOnlyAccount) owes the same step, and the phone
+  // cannot take it yet: a plain screen stands in for the code box, which no
+  // code could pass. The gate is the same one. Required here, not imported
+  // at the top: loaded only for such an account, never on the launch path.
+  if (session && mfaRequired && passkeyOnly(session)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded only for a bridge-only account, off the launch path
+    const { PasskeyOnlyNotice } = require('@/components/passkey-only-notice') as typeof import('@/components/passkey-only-notice');
+    return <PasskeyOnlyNotice />;
+  }
   if (session && mfaRequired) {
     return <MfaChallengeScreen />;
   }
 
   if (!loading && session && locked) {
     return <BiometricLockScreen />;
+  }
+
+  // Authenticator set-up owed in this workspace, or could not be checked
+  // (set-up-hold.ts): the set-up screen replaces the navigator. After the
+  // lock; like the code screen it does not wait for `loading`, so on a cold
+  // launch it is drawn under the splash. Required here, not imported at the
+  // top: it is loaded only when a hold comes up, never on the launch path.
+  if (session && setUpHold) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded only for a held session, off the launch path
+    const { AuthenticatorSetUpScreen } = require('@/components/authenticator-set-up-screen') as typeof import('@/components/authenticator-set-up-screen');
+    return <AuthenticatorSetUpScreen state={setUpHold} />;
   }
 
   return (
@@ -385,7 +443,24 @@ function RootGate() {
         <Stack.Screen name="schedule/new" options={{ presentation: 'card' }} />
         <Stack.Screen name="ai/chat" options={{ presentation: 'card' }} />
         <Stack.Screen name="zendesk/web" options={{ presentation: 'card' }} />
+        {/* Policy sign-off (security tools part 8): policies/index and
+            policies/[id] are not listed here; expo-router adds them with the
+            Stack's defaults (a card pushed over whatever opened them: the
+            side menu, the prompt below, a notice). */}
       </Stack>
+      {/* Beside the Stack only, so it unmounts when a gate above replaces the
+          Stack: it then clears a link's auth-group leftover from the root
+          route (lib/link-leftover.ts, walk F3), and the Stack mounts again on
+          its first screen, as with no link. A link that arrives while the
+          gate is up is kept. Draws nothing. */}
+      <AuthLinkLeftoverReset />
+      {/* The quiet policy prompt (security tools part 8): over the Stack, never
+          in its place, and only here, after every gate above (disabled
+          account, passkey notice, code screen, Face ID lock, authenticator
+          set-up hold), so it never comes before the sign-in checks. Not a
+          lock: dismissible, and the app works under it. Required here, not
+          imported at the top: off the launch path, as the set-up screen is. */}
+      {session && !loading && !mfaRequired && !locked ? policyPrompt(segments) : null}
       {/* Global What's New — one mount above every authed route (drawer, tabs,
           and cold deep-links into pushed card screens). MFA/lock states early-
           return above, so this only renders in the normal authed shell. */}

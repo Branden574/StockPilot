@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { reportError } from '@/lib/error-reporter';
+import { serverBusyResponse } from '@/server/lib/api-error-response';
+import { ServerBusyError } from '@/server/lib/server-busy';
 import { ServiceError, serviceErrorStatus, type ServiceContext } from '@/server/services/context';
 
 /** The sentence for a request the rate limiter refused. Every answer here
@@ -34,6 +36,11 @@ export function exceptionsErrorResponse(
   tag: string,
   ctx: Pick<ServiceContext, 'organizationId'>,
 ): NextResponse {
+  // Nothing was written and the same request may be sent again: 503 with
+  // Retry-After, which the phone reads as "try again" (status >= 500).
+  if (e instanceof ServerBusyError) {
+    return serverBusyResponse(e, tag, { organizationId: ctx.organizationId });
+  }
   if (e instanceof ServiceError) {
     const details = e.code !== 'internal_error' ? e.details : undefined;
     if (e.code === 'internal_error') {

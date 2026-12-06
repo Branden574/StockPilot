@@ -42,6 +42,7 @@ import { Thumb } from '@/components/ui/thumb';
 import { Body, Display, Eyebrow, Mono } from '@/components/ui/text';
 import { accountEpoch } from '@/lib/account-epoch';
 import { useAuth } from '@/lib/auth-context';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { manageFailure, type ManageFailure } from '@/lib/order-catalog-visibility/api';
 import {
   EMPTY_SELECTION,
@@ -239,6 +240,15 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
   const permissions = useEffectivePermissions();
   const { warehouses } = useWorkspace();
   const callScope = React.useMemo(() => ({ orgId: scope.orgId, userId: scope.userId }), [scope]);
+  // A live text-size change left the title, the search line, the rows, the
+  // pager and the selection bar at their old measured size with the text
+  // drawn at the new one, so they clipped until the screen was opened again
+  // (the same stale measurement as docket B10, React Native's). What is laid
+  // out at one size carries this key, so a new size remounts and measures it
+  // afresh. The list keeps its place; the search words, filters, page and
+  // selection are this screen's state, and nothing is read again.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
 
   const store = React.useSyncExternalStore(orderCatalogSelection.subscribe, orderCatalogSelection.getSnapshot);
   const selection = store.scopeKey === scopeKey ? store : EMPTY_SELECTION;
@@ -510,6 +520,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
   const renderItem = React.useCallback(
     ({ item }: ListRenderItemInfo<OrderCatalogManageRow>) => (
       <ManageRow
+        key={`row-${scaleKey}`}
         row={item}
         selected={selection.ids.has(item.id.toLowerCase())}
         disabled={controlsOff}
@@ -519,7 +530,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
         onFamily={openFamily}
       />
     ),
-    [selection.ids, controlsOff, writeBlocked, toggleRow, askRow, openFamily],
+    [selection.ids, controlsOff, writeBlocked, toggleRow, askRow, openFamily, scaleKey],
   );
 
   const paging = answer ? managePaging(answer) : null;
@@ -528,7 +539,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
   const bulkBlocked = blockedFor(count);
 
   const header = (
-    <View style={{ gap: 12, paddingBottom: 8 }}>
+    <View key={`header-${scaleKey}`} style={{ gap: 12, paddingBottom: 8 }}>
       <Display size={30} accessibilityRole="header">
         {ORDER_ITEMS_MANAGE_BUTTON_COPY}
       </Display>
@@ -617,7 +628,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
 
   const footer =
     answer && paging && paging.total > 0 ? (
-      <View style={{ alignItems: 'center', paddingTop: 12 }}>
+      <View key={`footer-${scaleKey}`} style={{ alignItems: 'center', paddingTop: 12 }}>
         <Mono size={11} color={c.ink3} maxFontSizeMultiplier={CHROME_CAP}>
           {orderItemsRangeCopy(paging.rangeStart, paging.rangeEnd, paging.total)}
         </Mono>
@@ -639,7 +650,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
         <ActivityIndicator color={c.ink3} accessibilityLabel={ORDER_ITEMS_MANAGE_BUTTON_COPY} />
       </View>
     ) : view.kind === 'rows' ? null : (
-      <View style={[styles.center, { gap: 12 }]}>
+      <View key={`empty-${scaleKey}`} style={[styles.center, { gap: 12 }]}>
         <Body size={14.5} color={c.ink} accessibilityRole={view.kind === 'empty' ? undefined : 'alert'} style={{ textAlign: 'center' }}>
           {view.message}
         </Body>
@@ -683,6 +694,7 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
 
       {count > 0 ? (
         <View
+          key={`bar-${scaleKey}`}
           onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
           style={[styles.bar, SHADOW.fab, { bottom: insets.bottom + 12, backgroundColor: c.card, borderColor: c.hair2 }]}
         >

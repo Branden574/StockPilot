@@ -6,11 +6,14 @@ import { notFound } from 'next/navigation';
 
 import { env } from '@/lib/env';
 import { SESSION_HEADER_USER_EMAIL } from '@/lib/supabase/middleware';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
 import { stepUpOwed } from '@stockpilot/core';
 
-import { requireSession, type ServerSession } from './session';
+import { loadAccountStatus } from './account-status';
+import { getServerSession, requireSession, type ServerSession } from './session';
+import { carriesBridgeName } from './passkey-bridge-name';
 import { readVerifiedSessionClaimsOf, type VerifiedSessionClaims } from './verified-claims';
 
 /**
@@ -36,7 +39,7 @@ interface VerifiedUser {
   id: string;
   email: string | null;
   /** GoTrue's own list for this user, from the same answer that named it. */
-  factors: ReadonlyArray<{ status?: string | null }>;
+  factors: ReadonlyArray<{ status?: string | null; friendly_name?: string | null }>;
 }
 
 /**
@@ -79,14 +82,57 @@ export const getVerifiedEmail = cache(
  */
 export async function currentUserIsPlatformAdmin(): Promise<boolean> {
   const admin = await verifiedPlatformAdmin();
-  return admin !== null && !(await owesStepUp(admin));
+  return admin !== null && !(await owesStepUp(admin)) && (await holdsNoRecordedBridge(admin));
 }
 
-/** The verified user when its email is on the allowlist, else null. */
+/**
+ * The verified user when its email is on the allowlist, else null.
+ *
+ * Never an account that holds a passkey bridge (plan 2.1 rule 21, review
+ * 9.7): a bridge answer is a fresh `totp` entry and would pass the console's
+ * step-up rule. Refused here when Auth lists a factor carrying the reserved
+ * name (any status); refused by holdsNoRecordedBridge, which each gate asks
+ * LAST (after its step-up check, so a refusal for the step-up reads nothing
+ * more), when our table records a bridge for the account or cannot be read.
+ * A table that does not exist yet (before migration 0475) records no bridge,
+ * and no bridge can exist then: our server makes one only after 0475, and a
+ * bridge is always a reserved-name factor, which the first check refuses on
+ * its own.
+ */
 async function verifiedPlatformAdmin(): Promise<VerifiedUser | null> {
   const user = await getVerifiedUser();
-  return user && isPlatformAdmin(user.email) ? user : null;
+  if (!user || !isPlatformAdmin(user.email)) return null;
+  if (user.factors.some((f) => carriesBridgeName(f))) return null;
+  return user;
 }
+
+/** Rule 21's table half: true only when our table reads and records no bridge for the account. */
+async function holdsNoRecordedBridge(admin: VerifiedUser): Promise<boolean> {
+  return (await consoleBridgeRecord(admin.id)) === 'none';
+}
+
+/**
+ * Whether our table records a passkey bridge for `userId`: 'none', 'recorded'
+ * or 'unreadable'. Read once per render (cache), like getVerifiedUser.
+ */
+const consoleBridgeRecord = cache(
+  async (userId: string): Promise<'none' | 'recorded' | 'unreadable'> => {
+    try {
+      const { data, error } = await createAdminClient()
+        .from('passkey_bridges')
+        .select('factor_id')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) {
+        const code = (error as { code?: unknown }).code;
+        return code === 'PGRST205' || code === '42P01' ? 'none' : 'unreadable';
+      }
+      return data === null ? 'none' : 'recorded';
+    } catch {
+      return 'unreadable';
+    }
+  },
+);
 
 /**
  * LINK-VISIBILITY-ONLY variant of {@link currentUserIsPlatformAdmin} that
@@ -211,6 +257,7 @@ export async function requirePlatformAdmin(): Promise<ServerSession> {
   const admin = await verifiedPlatformAdmin();
   if (!admin) notFound();
   if ((await currentVerifiedClaims(admin.id))?.aal !== 'aal2') notFound();
+  if (!(await holdsNoRecordedBridge(admin))) notFound();
   return session;
 }
 
@@ -220,7 +267,29 @@ export async function requirePlatformAdmin(): Promise<ServerSession> {
  * reason to a clean error.
  */
 export type PlatformAdminCheck =
-  | { ok: true; session: ServerSession }
+  | {
+      ok: true;
+      session: ServerSession;
+      /**
+       * The email Auth verified for this request (auth.getUser()), the one the
+       * allowlist passed. `session.email` is the profile column, which the
+       * account itself can edit: an audit row's actor takes this one.
+       */
+      verifiedEmail: string;
+      /**
+       * The id Auth verified for this request, from the same answer as
+       * verifiedEmail. `session.userId` comes from the request's session read;
+       * a caller that records the actor's id and email as one pair takes this
+       * one (and may refuse when the two differ).
+       */
+      verifiedUserId: string;
+      /**
+       * With requireStepUp only: when the fresh second factor was asserted
+       * (ISO, from the same verified claims). A database function that checks
+       * a step-up's age itself (automatic response's setter) takes this.
+       */
+      stepUpAt?: string;
+    }
   | { ok: false; reason: 'forbidden' | 'aal2_required' };
 
 /**
@@ -236,6 +305,7 @@ export async function checkPlatformAdmin(
   const session = await requireSession();
   const admin = await verifiedPlatformAdmin();
   if (!admin) return { ok: false, reason: 'forbidden' };
+  let stepUpAt: string | undefined;
   if (opts.requireStepUp) {
     // Dangerous actions need a FRESH step-up: AAL2 must be present AND the MFA
     // assertion recent (not just "reached AAL2 at login hours ago"). A stale
@@ -244,8 +314,120 @@ export async function checkPlatformAdmin(
     const claims = await currentVerifiedClaims(admin.id);
     if (claims?.aal !== 'aal2') return { ok: false, reason: 'aal2_required' };
     if (!stepUpIsFresh(claims)) return { ok: false, reason: 'aal2_required' };
+    const nowSec = Math.floor(Date.now() / 1000);
+    const age = mfaAssertionAgeFromAmr(claims.amr, nowSec);
+    if (age !== null) stepUpAt = new Date((nowSec - age) * 1000).toISOString();
   } else if (await owesStepUp(admin)) {
     return { ok: false, reason: 'aal2_required' };
   }
-  return { ok: true, session };
+  if (!(await holdsNoRecordedBridge(admin))) return { ok: false, reason: 'forbidden' };
+  // isPlatformAdmin passed on this email, so it is a non-empty string.
+  return {
+    ok: true,
+    session,
+    verifiedEmail: admin.email ?? '',
+    verifiedUserId: admin.id,
+    ...(stepUpAt !== undefined ? { stepUpAt } : {}),
+  };
+}
+
+/** The one answer checkPlatformConsoleRead() gives every caller it turns away. */
+export const PLATFORM_CONSOLE_READ_REFUSED = Object.freeze({ ok: false } as const);
+
+export type PlatformConsoleReadCheck = { ok: true } | typeof PLATFORM_CONSOLE_READ_REFUSED;
+
+/**
+ * THE CONSOLE'S OWN RULE, FOR A READ THE CONSOLE POLLS. Exactly what
+ * requirePlatformAdmin() asks of a page, for a Server Action that hands
+ * console data to a page that is already open:
+ *   1. a signed-in session,
+ *   2. the VERIFIED auth email on the platform-admin allowlist (and no factor
+ *      that carries the passkey bridge's name),
+ *   3. the session at AAL2 OUTRIGHT, read from verified claims of that same
+ *      account,
+ *   4. no recorded passkey bridge.
+ *
+ * NOT checkPlatformAdmin(): without its fresh step-up that check lets an
+ * allowlisted account that has no authenticator through on its password
+ * alone (owesStepUp owes nothing there), which the console itself never
+ * does. A read behind that check would be a door to console data weaker
+ * than the console.
+ *
+ * ONE ANSWER FOR EVERY FAILURE: the same frozen value whether there is no
+ * session, the email is not on the list, the session has no second step, a
+ * bridge is recorded, or anything could not be read (it never throws and
+ * never redirects: a poll must not move the page). A caller cannot tell which
+ * it was, and neither can whoever sent the request.
+ */
+export async function checkPlatformConsoleRead(): Promise<PlatformConsoleReadCheck> {
+  try {
+    if (!(await getServerSession())) return PLATFORM_CONSOLE_READ_REFUSED;
+    const admin = await verifiedPlatformAdmin();
+    if (!admin) return PLATFORM_CONSOLE_READ_REFUSED;
+    if ((await currentVerifiedClaims(admin.id))?.aal !== 'aal2') {
+      return PLATFORM_CONSOLE_READ_REFUSED;
+    }
+    if (!(await holdsNoRecordedBridge(admin))) return PLATFORM_CONSOLE_READ_REFUSED;
+    return { ok: true };
+  } catch {
+    // A redirect the session load raises (a disabled account), or a read that
+    // failed: refused like everything else.
+    return PLATFORM_CONSOLE_READ_REFUSED;
+  }
+}
+
+/** The one answer checkPlatformAdminInRouteHandler() gives every caller it turns away. */
+export const PLATFORM_ROUTE_ADMIN_REFUSED = Object.freeze({ ok: false } as const);
+
+export type PlatformRouteAdminCheck =
+  | {
+      ok: true;
+      /**
+       * The id Auth verified from this request's own cookie session. A route
+       * compares it with the id its own getUser() read, and acts as it.
+       */
+      verifiedUserId: string;
+    }
+  | typeof PLATFORM_ROUTE_ADMIN_REFUSED;
+
+/**
+ * THE CONSOLE'S ONE-TAP RULE, FOR A ROUTE HANDLER (a cookie route under
+ * /api, such as automatic response's all-off route). What the console asks of
+ * a press that needs no fresh code (checkPlatformConsoleRead's rule), read
+ * ONLY from the request's own cookie session:
+ *   1. the VERIFIED auth user (auth.getUser() on the cookie client), its email
+ *      on the allowlist, and no factor that carries the passkey bridge's name;
+ *   2. that same account's verified claims at aal2 OUTRIGHT (so it owes no
+ *      code, and an account with no authenticator is refused);
+ *   3. the account not disabled, read as the cookie routes read it
+ *      (loadAccountStatus on the cookie client; an unreadable status is
+ *      refused);
+ *   4. no recorded passkey bridge (asked last, as every gate here does).
+ * It returns the verified id, which the caller compares with its own.
+ *
+ * WHY NOT getServerSession(), requireSession() OR checkPlatformAdmin(). They
+ * start from the identity header the proxy sets, and the proxy does not run
+ * on /api (src/proxy.ts's matcher; session.ts says so): there the header is
+ * absent, so they find no session and refuse every admin, or it is whatever
+ * the client sent. This reads no request header at all. A route never takes
+ * an id or an email the page sends.
+ *
+ * ONE ANSWER FOR EVERY FAILURE, never a throw and never a redirect, like
+ * checkPlatformConsoleRead().
+ */
+export async function checkPlatformAdminInRouteHandler(): Promise<PlatformRouteAdminCheck> {
+  try {
+    const admin = await verifiedPlatformAdmin();
+    if (!admin) return PLATFORM_ROUTE_ADMIN_REFUSED;
+    if ((await currentVerifiedClaims(admin.id))?.aal !== 'aal2') {
+      return PLATFORM_ROUTE_ADMIN_REFUSED;
+    }
+    if ((await loadAccountStatus(await createClient(), admin.id)) !== 'active') {
+      return PLATFORM_ROUTE_ADMIN_REFUSED;
+    }
+    if (!(await holdsNoRecordedBridge(admin))) return PLATFORM_ROUTE_ADMIN_REFUSED;
+    return { ok: true, verifiedUserId: admin.id };
+  } catch {
+    return PLATFORM_ROUTE_ADMIN_REFUSED;
+  }
 }

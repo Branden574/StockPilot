@@ -24,7 +24,7 @@ const createMemberReturn = vi.fn();
 vi.mock('@/server/services/returns', () => ({ createMemberReturn: (...a: unknown[]) => createMemberReturn(...a) }));
 const loadMemberReturnSheet = vi.fn();
 const exchangeOptionsForMember = vi.fn();
-vi.mock('@/server/services/returns-requester', () => ({
+vi.mock('@/server/services/returns-requester-cached-photos', () => ({
   loadMemberReturnSheet: (...a: unknown[]) => loadMemberReturnSheet(...a),
   exchangeOptionsForMember: (...a: unknown[]) => exchangeOptionsForMember(...a),
 }));

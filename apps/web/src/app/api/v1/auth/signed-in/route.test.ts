@@ -59,6 +59,7 @@ vi.mock('@/lib/rate-limit', () => ({
   }),
 }));
 
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { resetUncountedNoteReportForTests } from '@/lib/auth/session-note';
 
 import { POST } from './route';
@@ -243,7 +244,36 @@ describe('POST /api/v1/auth/signed-in — the row', () => {
       deviceKey: INSTALL,
       deviceLabel: 'StockPilot app on iPhone 15 Pro (iOS 18.1)',
       deviceFamily: 'StockPilot app on iPhone',
+      // Part 3: the place (none without Vercel's headers), the session the
+      // token belongs to, and the client.
+      place: { country: null, city: null },
+      sessionId: SESSION,
+      client: 'phone',
     });
+  });
+
+  it('part 3: the place comes from Vercel’s headers, read after the response like everything else here', async () => {
+    await POST(
+      req(BODY, {
+        authorization: 'Bearer token-1',
+        'x-vercel-ip-country': 'BR',
+        'x-vercel-ip-city': 'S%C3%A3o%20Paulo',
+      }),
+    );
+    expect(h.noteLoginDevice).not.toHaveBeenCalled();
+    await runAfter();
+    expect(h.noteLoginDevice.mock.calls[0]![0]).toMatchObject({
+      place: { country: 'BR', city: 'São Paulo' },
+      sessionId: SESSION,
+      client: 'phone',
+    });
+  });
+
+  it('part 3: off Vercel the same headers give no place', async () => {
+    vi.stubEnv('VERCEL', '');
+    await POST(req(BODY, { authorization: 'Bearer token-1', 'x-vercel-ip-country': 'BR' }));
+    await runAfter();
+    expect(h.noteLoginDevice.mock.calls[0]![0]).toMatchObject({ place: { country: null, city: null } });
   });
 
   it('off Vercel, x-forwarded-for is not the address: x-real-ip, else none', async () => {
@@ -313,6 +343,45 @@ describe('POST /api/v1/auth/signed-in — the row', () => {
     await POST(req());
     expect(h.emitAuthAudit).toHaveBeenCalledTimes(2);
     expect(h.reportError).toHaveBeenCalledTimes(1);
+  });
+
+  // While the limiter cannot answer, this instance bounds the rows itself
+  // (lib/auth/session-note.ts admitUncountedNote): once per session, and the
+  // account's hourly limit.
+  it.each([
+    ['both buckets', () => (h.storeDown = true)],
+    ['the session bucket', () => (h.downPrefix = 'auth-note:in:')],
+  ])(
+    'while the limiter cannot answer for %s, a second note of the same session writes no row',
+    async (_name, arrange) => {
+      arrange();
+      expect((await POST(req())).status).toBe(200);
+      const res = await POST(req());
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(h.emitAuthAudit).toHaveBeenCalledTimes(1);
+      expect(h.noteLoginDevice).not.toHaveBeenCalled();
+    },
+  );
+
+  it('while the limiter cannot answer, an account gets 30 rows an hour on this instance, then 429 and no row', async () => {
+    h.storeDown = true;
+    for (let i = 0; i < 30; i += 1) {
+      h.readVerifiedTokenClaims.mockResolvedValueOnce(claims({ sessionId: `uncounted-${i}` }));
+      expect((await POST(req())).status).toBe(200);
+    }
+    h.readVerifiedTokenClaims.mockResolvedValueOnce(claims({ sessionId: 'uncounted-31' }));
+    const res = await POST(req());
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe('rate_limited');
+    expect(h.emitAuthAudit).toHaveBeenCalledTimes(30);
+    // Another account is counted on its own.
+    h.withApiContext.mockResolvedValueOnce(ctx({ userId: '33333333-3333-4333-8333-333333333333' }));
+    h.readVerifiedTokenClaims.mockResolvedValueOnce(
+      claims({ userId: '33333333-3333-4333-8333-333333333333', sessionId: 'other-account' }),
+    );
+    expect((await POST(req())).status).toBe(200);
+    expect(h.emitAuthAudit).toHaveBeenCalledTimes(31);
   });
 
   it('a row written with a count carries no limiter_unavailable', async () => {
@@ -518,6 +587,23 @@ describe('POST /api/v1/auth/signed-in — the device’s name: the model in the 
     expect(
       (await note({ model: 'iPhone 15 Pro', osName: 'iOS', osVersion: '18.1.1.1.1.1.1.1' })).label,
     ).toBe('StockPilot app on iPhone 15 Pro (iOS 18.1.1.1.1.1.1.1)');
+  });
+});
+
+describe('POST /api/v1/auth/signed-in — the membership choice could not be read', () => {
+  it('answers the 5xx the phone retries with the try-again sentence, counts nothing and writes nothing', async () => {
+    h.withApiContext.mockRejectedValue(new MembershipUnavailableError());
+    const res = await POST(req());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(h.rateCalls).toEqual([]);
+    expect(h.emitAuthAudit).not.toHaveBeenCalled();
+    await runAfter();
+    expect(h.noteLoginDevice).not.toHaveBeenCalled();
+    expect(h.reportError.mock.calls[0]![1]).toMatchObject({ level: 'warning' });
   });
 });
 

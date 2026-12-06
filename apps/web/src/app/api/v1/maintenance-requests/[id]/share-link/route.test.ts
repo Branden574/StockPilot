@@ -81,7 +81,11 @@ describe('POST /api/v1/maintenance-requests/[id]/share-link', () => {
     expect(body.url).toMatch(/^https:\/\/stockpilotusa\.com\/m\//);
     expect(body.expiresAt).toBe('2027-01-01T00:00:00.000Z');
     expect(body).not.toHaveProperty('token');
-    expect(issueLink).toHaveBeenCalledWith(REQUEST_ID);
+    // The explicit button: a manager's press may turn links back on after a
+    // revoke (the service decides who may).
+    expect(issueLink).toHaveBeenCalledWith(REQUEST_ID, { restoreAfterRevoke: true });
+    // The address is a credential: never cached.
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
   });
 
   it('maps a forbidden ServiceError to 403', async () => {

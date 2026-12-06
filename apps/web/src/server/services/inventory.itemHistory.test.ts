@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ForbiddenError, WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE } from '@/lib/auth/warehouse';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 import { InventoryService } from './inventory';
 
@@ -450,6 +451,40 @@ describe('InventoryService.itemMovementHistory — batching and access', () => {
       makeServiceContext(stub.client, { role: 'staff', organizationId: 'org-test' }),
     );
     await expect(svc.itemMovementHistory({ itemId: ITEM })).rejects.toThrow(/warehouse/i);
+  });
+
+  it('a genuine refusal is a final one: not marked access-unreadable', async () => {
+    const stub = stubFor(INCIDENT_MOVEMENTS, {
+      'inventory_items.select': { data: [{ ...ITEM_ROW, warehouse_id: 'other-wh' }], error: null },
+      'user_warehouse_assignments.select': { data: [], error: null },
+    });
+    const svc = new InventoryService(
+      makeServiceContext(stub.client, { role: 'staff', organizationId: 'org-test' }),
+    );
+    const e = await svc.itemMovementHistory({ itemId: ITEM }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect((e as ForbiddenError).accessUnreadable).toBe(false);
+    expect((e as ForbiddenError).message).toBe('No access to this item’s warehouse.');
+  });
+
+  it('a failed read of the caller’s own access is marked access-unreadable, and says so', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stub = stubFor(INCIDENT_MOVEMENTS, {
+      'user_warehouse_assignments.select': {
+        data: null,
+        error: { message: 'canceling statement due to statement timeout', code: '57014' },
+      },
+    });
+    const svc = new InventoryService(
+      makeServiceContext(stub.client, { role: 'staff', organizationId: 'org-test' }),
+    );
+    const e = await svc.itemMovementHistory({ itemId: ITEM }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ForbiddenError);
+    expect((e as ForbiddenError).accessUnreadable).toBe(true);
+    expect((e as ForbiddenError).message).toBe(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE);
+    // Refused before the ledger is read.
+    expect(stub.fromCalls).not.toContain('stock_movements');
   });
 
   it('still returns the movements when the location lookup fails', async () => {

@@ -40,6 +40,10 @@ export function PublicRequestsGlobalSettings({
   const blurbInitial = React.useRef(initialBlurb ?? '');
   const [savingBlurb, setSavingBlurb] = React.useState(false);
   const [blurbError, setBlurbError] = React.useState<string | null>(null);
+  // A refused save (the member may not change the message) stops the
+  // auto-save: every later keystroke would be refused the same way, so the
+  // box keeps the refusal and sends nothing more until the page is reloaded.
+  const [blurbRefused, setBlurbRefused] = React.useState(false);
 
   const [warehouseState, setWarehouseState] = React.useState<WarehouseRow[]>(warehouses);
   const [togglingWarehouseId, setTogglingWarehouseId] = React.useState<string | null>(null);
@@ -47,6 +51,7 @@ export function PublicRequestsGlobalSettings({
 
   // Debounced auto-save for the blurb, same cadence as the previous controls.
   React.useEffect(() => {
+    if (blurbRefused) return;
     if (blurb === blurbInitial.current) return;
     const t = setTimeout(async () => {
       setSavingBlurb(true);
@@ -57,13 +62,14 @@ export function PublicRequestsGlobalSettings({
       setSavingBlurb(false);
       if (!res.ok) {
         setBlurbError(res.error.message);
+        if (res.error.code === 'forbidden') setBlurbRefused(true);
         return;
       }
       blurbInitial.current = blurb;
       router.refresh();
     }, 800);
     return () => clearTimeout(t);
-  }, [blurb, router]);
+  }, [blurb, blurbRefused, router]);
 
   async function toggleWarehouse(warehouseId: string, on: boolean) {
     setTogglingWarehouseId(warehouseId);
@@ -97,6 +103,7 @@ export function PublicRequestsGlobalSettings({
           id="public-blurb"
           value={blurb}
           onChange={(e) => setBlurb(e.target.value)}
+          readOnly={blurbRefused}
           rows={4}
           maxLength={1000}
           placeholder="Tell visitors who you are and how requests are fulfilled."

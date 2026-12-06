@@ -239,7 +239,7 @@ describe.each([
     const load = screenCallback<() => Promise<void>>(file, 'load', {
       orgId: ORG,
       userId: 'user-a',
-      isAdmin: true,
+      allowed: true,
       supabase: {},
       loadOrgMembers: async () => ({ members: [], profiles: new Map() }),
       joinMemberProfiles,
@@ -255,7 +255,7 @@ describe.each([
     expect(code).toContain(
       'const rows = list !== null && list.orgId === orgId && list.userId === userId ? list.rows : NO_ROWS;',
     );
-    expect(code).toMatch(/\}, \[orgId, userId(, isAdmin)?\]\);/);
+    expect(code).toMatch(/\}, \[orgId, userId(, allowed)?\]\);/);
   });
 });
 
