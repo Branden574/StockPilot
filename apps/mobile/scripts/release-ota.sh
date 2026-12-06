@@ -61,7 +61,8 @@ else
   pnpm dlx eas-cli@20.3.0 update --channel production --environment production --non-interactive --auto
 fi
 
-pnpm dlx @sentry/cli sourcemaps upload \
+# Pinned: @sentry/cli 4.x does not recognise .hbc Hermes bundles as JS, so it refuses the upload.
+pnpm dlx @sentry/cli@3.8.2 sourcemaps upload \
   --org "${SENTRY_ORG:?}" --project "${SENTRY_PROJECT:?}" \
   dist/_expo/static/js
 
