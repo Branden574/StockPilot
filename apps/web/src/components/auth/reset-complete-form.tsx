@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
+import { showPasswordUpdatedToast } from '@/lib/auth/password-updated-toast';
 import { isControlFlow } from '@/lib/control-flow';
 import { purgeInterruptedRuns } from '@/lib/interrupted-run';
 import { completePasswordResetAction } from '@/server/actions/auth';
@@ -170,7 +171,7 @@ export function ResetCompleteForm() {
       setError(res.error.message);
       return null;
     }
-    toast.success('Password updated.');
+    showPasswordUpdatedToast(res.data.emailChangeCancelled);
     router.replace(res.data.next);
     router.refresh();
     return null;

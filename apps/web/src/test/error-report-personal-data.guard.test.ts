@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
  * A report (reportError, and the helpers that pass a context through to it)
  * goes to the server log and, when set, the alerts webhook. Its context
  * names the account through `userIdHash` (accountIdHash in
- * lib/auth/passkey-bridge.ts), never the raw user id, and never an address.
+ * lib/auth/account-id-hash.ts, re-exported by lib/auth/passkey-bridge.ts),
+ * never the raw user id, and never an address.
  *
  * WHAT WAS THERE: revokeAllSessionsForUser reported the raw user id; the
  * platform provision action reported the invited address three times and the
@@ -19,14 +20,20 @@ import { describe, expect, it } from 'vitest';
  * (member checks, notifications, push, releases, an authenticator set-up
  * warning) carried the raw id in `extra`.
  *
+ * SECOND ROUND: the account-status read of every request (lib/auth), account
+ * deletion failures (web and phone), the platform account disable/re-enable
+ * and permission-exception reports, the orphan-account deletes of an org
+ * removal (`uid`) and the recovery-code pause carried the raw id in `extra`.
+ *
  * HOW THIS GUARD WORKS (TypeScript syntax tree, so comments and strings never
  * count):
  *   1. Every non-test file under apps/web/src: a `userIdHash:` property must
  *      be a hash: a call of accountIdHash(...), a createHash(...) chain, a
- *      pass-through of another `.userIdHash`, or null/undefined.
+ *      pass-through of another `.userIdHash`, or null/undefined (also as
+ *      either side of `??` or both branches of `? :`).
  *   2. The files in REPORT_FILES: inside a reportError / unexpectedActionError
  *      / internalErrorResponse call, no `extra` property names an address or
- *      a raw user id (email, userId, newUserId, targetUserId).
+ *      a raw user id (email, userId, newUserId, targetUserId, uid).
  *
  * IF THIS FAILS: report `userIdHash: accountIdHash(id)` instead of the id, and
  * drop an address (say what failed, never to whom).
@@ -44,10 +51,17 @@ const REPORT_FILES = [
   'server/services/push.ts',
   'server/services/releases.ts',
   'server/actions/mfa.ts',
+  // Second round.
+  'lib/auth/account-status.ts',
+  'server/actions/profile.ts',
+  'app/api/v1/account/delete/route.ts',
+  'server/services/platform/account-status.ts',
+  'server/services/platform/permission-exceptions.ts',
+  'server/actions/mfa-recovery.ts',
 ];
 
 const REPORT_CALLS = new Set(['reportError', 'unexpectedActionError', 'internalErrorResponse']);
-const PERSONAL_KEY = /e-?mail|^(new|target)?userid$/i;
+const PERSONAL_KEY = /e-?mail|^(new|target)?userid$|^uid$/i;
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
@@ -85,6 +99,10 @@ function isHashValue(expr: ts.Expression): boolean {
   if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'userIdHash') return true;
   if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
     return isHashValue(expr.left) && isHashValue(expr.right);
+  }
+  // id ? accountIdHash(id) : null
+  if (ts.isConditionalExpression(expr)) {
+    return isHashValue(expr.whenTrue) && isHashValue(expr.whenFalse);
   }
   if (ts.isCallExpression(expr)) {
     if (ts.isIdentifier(expr.expression) && expr.expression.text === 'accountIdHash') return true;

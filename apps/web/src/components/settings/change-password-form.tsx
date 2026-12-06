@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
+import { showPasswordUpdatedToast } from '@/lib/auth/password-updated-toast';
 import { changePasswordAction } from '@/server/actions/auth';
 
 import { changePasswordSchema, type ChangePasswordInput } from '@stockpilot/core';
@@ -32,7 +33,7 @@ export function ChangePasswordForm() {
       toast.error(res.error.message);
       return;
     }
-    toast.success('Password updated.');
+    showPasswordUpdatedToast(res.data.emailChangeCancelled);
     reset({ currentPassword: '', newPassword: '', confirmPassword: '' });
   });
 

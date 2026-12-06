@@ -427,3 +427,41 @@ describe('ResetCompleteForm: the authenticator code (B50)', () => {
     expect(screen.queryByText(/NEXT_REDIRECT/)).toBeNull();
   });
 });
+
+/**
+ * Docket S121 N2 follow-up: a finished reset cancels a pending email change.
+ * When the action says one was cancelled, the confirmation says so under
+ * "Password updated."; otherwise the confirmation is as it was.
+ */
+describe('ResetCompleteForm: a pending email change cancelled by the reset', () => {
+  async function finish() {
+    const user = userEvent.setup();
+    render(<ResetCompleteForm />);
+    await user.type(screen.getByLabelText('New password'), TYPED_VALUE);
+    await user.type(screen.getByLabelText('Confirm password'), TYPED_VALUE);
+    await user.click(screen.getByRole('button', { name: 'Update password' }));
+    await waitFor(() => expect(h.replace).toHaveBeenCalledWith('/signin?reset=success'));
+  }
+
+  it('says "Your pending email change was cancelled." under "Password updated." when one was', async () => {
+    h.complete.mockResolvedValue({
+      ok: true,
+      data: { next: '/signin?reset=success', emailChangeCancelled: true },
+    });
+    await finish();
+    expect(h.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(h.toastSuccess).toHaveBeenCalledWith('Password updated.', {
+      description: 'Your pending email change was cancelled.',
+    });
+  });
+
+  it('says only "Password updated." when nothing was cancelled', async () => {
+    h.complete.mockResolvedValue({
+      ok: true,
+      data: { next: '/signin?reset=success', emailChangeCancelled: false },
+    });
+    await finish();
+    expect(h.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(h.toastSuccess).toHaveBeenCalledWith('Password updated.');
+  });
+});

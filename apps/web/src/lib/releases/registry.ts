@@ -229,7 +229,9 @@ export const RELEASES: Release[] = [
     // started in StockPilot release below is dated 2026-12-06T16:06:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T16:06:00Z'): the phone delete account
     // release below is dated 2026-12-06T16:23:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T16:23:00Z',
+    // Moved again by docs/whats-new-cycle-count-access (2026-12-06; was: '2026-12-06T16:23:00Z'): the cycle counts
+    // following warehouse access release below is dated 2026-12-06T20:02:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T20:02:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -314,6 +316,36 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'cycle-count-access-2026-12',
+    revision: 1,
+    // The cycle-count reads follow warehouse access and the count permission (PR #549, migrations 0512 and 0513,
+    // pushed 2026-12-06 20:01Z). Web and phone, through the server and the database, so no app update.
+    // publishedAt is the whole minute as given.
+    // Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Cycle counts follow warehouse access',
+    summary:
+      'Staff and viewers assigned to certain warehouses now see the cycle counts of those warehouses. Owners, admins, managers and people with access to all warehouses see every count, as before.',
+    publishedAt: '2026-12-06T20:02:00Z',
+    audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+    entries: [
+      {
+        id: 'cycle-count-access',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Cycle counts follow warehouse access',
+        whatChanged:
+          "Staff and viewers assigned to certain warehouses now see the cycle counts of those warehouses, plus counts with no warehouse that are assigned to them or include one of their warehouses. A count shows only the items they can see. The phone, the weekly digest and an item's Physical count card follow the same rule. Owners, admins, managers and people with access to all warehouses see every count, as before.",
+        whyItMatters: 'The cycle counts you see now match the warehouses you are assigned to.',
+        howItAffectsYou:
+          'Owners, admins, managers and people with access to all warehouses see every count, as before. If you are assigned to certain warehouses, counts in other warehouses no longer appear in your list.',
+        whatToDo:
+          'If you need to see a count that is not shown to you, ask someone who manages roles and warehouse assignments in your workspace.',
+        link: { href: '/dashboard/cycle-counts', label: 'Cycle counts' },
       },
     ],
   },

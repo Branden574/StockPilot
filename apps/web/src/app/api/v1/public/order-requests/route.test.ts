@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
@@ -170,9 +172,10 @@ describe('POST /api/v1/public/order-requests — rate limiting', () => {
     expect(ctx.level).toBe('warning');
     const extra = ctx.extra as Record<string, unknown>;
     expect(extra.bucket).toBe('ip');
-    // Non-PII: token is truncated to a prefix, never the full token /
-    // requester email / raw IP.
-    expect(String(extra.tokenPrefix).length).toBeLessThanOrEqual(8);
+    // Non-PII: the first 8 characters of the token's sha256, never the full
+    // token or any part of it / requester email / raw IP.
+    expect(extra.tokenPrefix).toBe(createHash('sha256').update(TOKEN).digest('hex').slice(0, 8));
+    expect(JSON.stringify(ctx)).not.toContain(TOKEN.slice(0, 8));
     expect(JSON.stringify(ctx)).not.toContain('jane@school.edu');
     expect(JSON.stringify(ctx)).not.toContain(TOKEN);
     expect(err).toBeInstanceOf(Error);
