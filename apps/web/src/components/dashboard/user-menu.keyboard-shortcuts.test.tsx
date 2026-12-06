@@ -41,9 +41,11 @@ describe('the account menu: Keyboard shortcuts', () => {
     );
     await user.click(screen.getByRole('button', { name: /^Account menu/ }));
     const item = await screen.findByRole('menuitem', { name: 'Keyboard shortcuts' });
-    // Beside Help & Learning and Support & feedback, the other help items.
+    // With Help & Learning and Support & feedback, the other help items (and
+    // after What's New in a build that shows it).
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent?.trim());
     expect(items.indexOf('Keyboard shortcuts')).toBe(items.indexOf('Support & feedback') + 1);
+    expect(items.indexOf('Help & Learning')).toBe(items.indexOf('Support & feedback') - 1);
     await user.click(item);
     await waitFor(() => expect(h.openShortcuts).toHaveBeenCalledTimes(1));
   });
