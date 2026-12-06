@@ -273,6 +273,19 @@ describe('the attack map', () => {
     expect(alerts.parentElement).toBe(map.parentElement);
     expect(screen.queryByRole('region', { name: 'Security alerts' })).toBeNull();
   });
+
+  it('Maintenance (Make missing thumbnails) is the same button after the alerts, never prefetched', async () => {
+    await renderPage();
+    const alerts = screen.getByRole('link', { name: 'Open alerts' });
+    const maintenance = screen.getByRole('link', { name: 'Maintenance' });
+    expect(maintenance).toHaveAttribute('href', '/platform/maintenance');
+    expect(maintenance).toHaveAttribute('data-prefetch', 'false');
+    expect(maintenance).toHaveAttribute('data-glass-variant', 'outline');
+    expect(
+      alerts.compareDocumentPosition(maintenance) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(maintenance.parentElement).toBe(alerts.parentElement);
+  });
 });
 
 describe('the table', () => {
