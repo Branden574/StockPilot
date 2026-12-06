@@ -31,8 +31,15 @@ const rpc = vi.fn();
 // vi.hoisted: this spy is touched INSIDE a vi.mock factory (which vitest hoists
 // above the module body), so a plain `const` would still be in its temporal
 // dead zone when the factory runs.
-const { verifyPasswordSideChannel, cookieGetAll, cookieSet, revokeAllSessionsForUser } = vi.hoisted(
+const {
+  verifyPasswordSideChannel,
+  cookieGetAll,
+  cookieSet,
+  revokeAllSessionsForUser,
+  cancelEmailChangeAfterPasswordSet,
+} = vi.hoisted(
   () => ({
+    cancelEmailChangeAfterPasswordSet: vi.fn(async (_args: unknown) => 'none'),
     verifyPasswordSideChannel: vi.fn(),
     cookieGetAll: vi.fn((): Array<{ name: string; value: string }> => []),
     cookieSet: vi.fn(),
@@ -80,6 +87,10 @@ vi.mock('@/lib/auth/verify-password', async (importOriginal) => {
   };
 });
 vi.mock('@/server/services/audit', () => ({ audit: vi.fn() }));
+// S121 N2: the pending email change a password change cancels.
+vi.mock('@/server/services/email-change', () => ({
+  cancelEmailChangeAfterPasswordSet: (args: unknown) => cancelEmailChangeAfterPasswordSet(args),
+}));
 // The by-user-id revoke behind a failed global sign-out (auth.ts
 // endSessionsAfterFailedGlobalSignOut).
 vi.mock('@/server/services/platform/sessions', () => ({
@@ -794,5 +805,80 @@ describe('changePasswordAction — current password and plain-word refusals', ()
     });
     expect(JSON.stringify(vi.mocked(reportError).mock.calls)).not.toContain(OLD_VALUE);
     expect(JSON.stringify(vi.mocked(reportError).mock.calls)).not.toContain(NEW_VALUE);
+  });
+});
+
+/**
+ * Docket S121 follow-up N2: a password change cancels a pending email change.
+ * The Auth server clears only its request time and tokens, so the Settings
+ * card offered "Expired, Resend" for an address chosen by whoever knew the
+ * OLD password. The cancel runs after the new password is set, for the
+ * account it was set for; it never undoes or blocks the change.
+ */
+describe('changePasswordAction — a pending email change is cancelled (S121 N2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('cancelled');
+    rpc.mockResolvedValue({ data: [{ id: 'sess-1' }], error: null });
+    getUser.mockResolvedValue({ data: { user: { id: 'u-1', email: 'u@example.com' } } });
+    checkRateLimit.mockResolvedValue({ allowed: true });
+    signInWithPassword.mockResolvedValue({ data: { user: { id: 'u-1' } }, error: null });
+    listFactors.mockResolvedValue({ data: { totp: [] } });
+    getAuthenticatorAssuranceLevel.mockResolvedValue({ data: { currentLevel: 'aal1' } });
+    updateUser.mockResolvedValue({ error: null });
+    signOut.mockResolvedValue({ error: null });
+    getSession.mockResolvedValue({ data: { session: { access_token: STORED_ACCESS } } });
+    getClaims.mockResolvedValue({ data: { claims: VERIFIED_CLAIMS }, error: null });
+    maybeSingle.mockResolvedValue({ data: { disabled_at: null }, error: null });
+  });
+
+  it('after the new password is set, the pending email change of that account is cancelled', async () => {
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u-1',
+      reason: 'password_changed',
+    });
+    expect(updateUser.mock.invocationCallOrder[0]!).toBeLessThan(
+      cancelEmailChangeAfterPasswordSet.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a cancel that failed does not change the answer: the password is changed', async () => {
+    cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
+    const res = await changePasswordAction(INPUT);
+    expect(res).toEqual({ ok: true, data: { ok: true } });
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'user.password.changed' }));
+  });
+
+  it('a refused password change cancels nothing', async () => {
+    updateUser.mockResolvedValue({ error: { message: 'weak', code: 'weak_password' } });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it('a wrong current password cancels nothing', async () => {
+    verifyPasswordSideChannel.mockResolvedValueOnce({
+      ok: false,
+      reason: 'invalid_password',
+      message: 'Password is incorrect.',
+    });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(cancelEmailChangeAfterPasswordSet).not.toHaveBeenCalled();
+  });
+
+  it('an update that answers for another account cancels that account\'s pending change', async () => {
+    updateUser.mockResolvedValue({
+      data: { user: { id: 'u-9', email: 'other@example.com' } },
+      error: null,
+    });
+    expect((await changePasswordAction(INPUT)).ok).toBe(false);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledTimes(1);
+    expect(cancelEmailChangeAfterPasswordSet).toHaveBeenCalledWith({
+      userId: 'u-9',
+      reason: 'password_changed',
+    });
   });
 });

@@ -24,8 +24,17 @@ import { describe, expect, it } from 'vitest';
  *      startedHereFor before its first mint, so it never re-sends a change
  *      the app did not start.
  *
+ *   4. (S121 follow-up N2) every function that sets a password on an existing
+ *      account (updateUser or admin updateUserById with a `password`) calls
+ *      cancelEmailChangeAfterPasswordSet after it: the Auth server clears
+ *      only a pending change's request time and tokens on a password change,
+ *      so a change chosen by whoever knew the old password would otherwise
+ *      survive it. createUser with a password makes a NEW account, which has
+ *      no pending change: its callers are listed below so a new one is seen.
+ *
  * Read on the syntax tree: a comment or a string naming a function is never a
- * call. A new minting path fails here until it does the same.
+ * call. A new minting or password-setting path fails here until it does the
+ * same.
  */
 
 const SRC = path.resolve(__dirname, '..');
@@ -137,5 +146,80 @@ describe('email-change links are minted only for a change the app records as its
     expect(problems).toEqual([]);
     // The guard reads something: today the request and the resend mint.
     expect(minting.sort()).toEqual(['requestEmailChange', 'resendEmailChange']);
+  });
+});
+
+/** Whether a call's argument at `index` is an object literal with a `password` property. */
+function setsPassword(call: ts.CallExpression, index: number): boolean | 'unreadable' {
+  const arg = call.arguments[index];
+  if (!arg) return false;
+  if (!ts.isObjectLiteralExpression(arg)) return 'unreadable';
+  return arg.properties.some(
+    (p) =>
+      (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+      ts.isIdentifier(p.name) &&
+      p.name.text === 'password',
+  );
+}
+
+/** The function declaration, method or named arrow a node is in (its name and node). */
+function enclosingFunction(node: ts.Node): { name: string; node: ts.Node } | null {
+  for (let n: ts.Node | undefined = node.parent; n; n = n.parent) {
+    if (ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) {
+      return { name: n.name?.getText() ?? '(anonymous)', node: n };
+    }
+    if ((ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && ts.isVariableDeclaration(n.parent)) {
+      return { name: n.parent.name.getText(), node: n };
+    }
+  }
+  return null;
+}
+
+describe('a password change cancels a pending email change (S121 N2)', () => {
+  it('4. every function that sets a password on an existing account cancels the pending email change after it', () => {
+    const setters: string[] = [];
+    const creators: string[] = [];
+    const problems: string[] = [];
+    for (const file of sourceFiles(SRC)) {
+      const text = fs.readFileSync(file, 'utf8');
+      if (!/updateUser|updateUserById|createUser/u.test(text)) continue;
+      const rel = path.relative(SRC, file);
+      const sf = parse(file);
+      for (const call of callsIn(sf)) {
+        const name = calleeName(call);
+        const index = name === 'updateUser' ? 0 : name === 'updateUserById' ? 1 : name === 'createUser' ? 0 : -1;
+        if (index < 0) continue;
+        const sets = setsPassword(call, index);
+        if (sets === false) continue;
+        const fn = enclosingFunction(call);
+        const where = `${rel}: ${fn?.name ?? 'top level'}`;
+        if (sets === 'unreadable') {
+          problems.push(`${where}: ${name} with an argument this guard cannot read`);
+          continue;
+        }
+        if (name === 'createUser') {
+          creators.push(where);
+          continue;
+        }
+        setters.push(where);
+        const cancelAfter = fn
+          ? callsIn(fn.node).some(
+              (c) =>
+                calleeName(c) === 'cancelEmailChangeAfterPasswordSet' &&
+                c.getStart(sf) > call.getStart(sf),
+            )
+          : false;
+        if (!cancelAfter) problems.push(`${where}: sets a password and never calls cancelEmailChangeAfterPasswordSet after it`);
+      }
+    }
+    expect(problems).toEqual([]);
+    // The guard reads something: today's three paths that set a password.
+    expect(setters.sort()).toEqual([
+      'server/actions/auth.ts: changePasswordAction',
+      'server/actions/auth.ts: completePasswordResetAction',
+      'server/services/platform/session-tools.ts: forceMemberPasswordReset',
+    ]);
+    // A new account has no pending email change: the invite sign-up only.
+    expect(creators).toEqual(['server/actions/team.ts: acceptInviteWithSignupAction']);
   });
 });

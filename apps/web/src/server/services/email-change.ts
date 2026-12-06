@@ -75,7 +75,9 @@ import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
  * the earlier record back), written again after the mint when GoTrue holds
  * that address (so two requests racing end on what GoTrue holds), refreshed
  * by a Resend (with the same put-back and the same second write), removed by
- * Cancel and by completion. A pending change is the
+ * Cancel and by completion. A new password set through the app cancels the
+ * pending change and removes the record (cancelEmailChangeAfterPasswordSet,
+ * S121 N2). A pending change is the
  * app's (`startedHere`) only when that record names the address GoTrue holds
  * AND GoTrue's request time is empty or falls within a minute after the
  * record's (RECORD_MATCH_*_MS below), so a later direct change to the same
@@ -899,6 +901,8 @@ export async function resendEmailChange(args: {
 export async function cancelEmailChange(args: {
   userId: string;
   source: 'web' | 'mobile';
+  /** Set when a new password cancels the change (cancelEmailChangeAfterPasswordSet); the audit row's reason. */
+  reason?: PasswordSetReason;
 }): Promise<{ cancelled: boolean }> {
   await loadProfileGuard(args.userId);
   const user = await loadAuthUser(args.userId);
@@ -929,8 +933,67 @@ export async function cancelEmailChange(args: {
     from: user.email ?? null,
     to: pending,
     source: args.source,
+    ...(args.reason ? { reason: args.reason } : {}),
   });
   return { cancelled: data === true };
+}
+
+/** Which password-setting path cancels a pending change: the cancel row's `reason`. */
+export type PasswordSetReason = 'password_changed' | 'password_reset' | 'password_reset_forced';
+
+/**
+ * Docket S121 follow-up N2. A new password ends a pending email change. The
+ * Auth server clears only the change's request time and tokens on a password
+ * change ("may mean the user no longer trusts the actions performed by the
+ * previous password") and keeps the pending address, so the Settings card
+ * went on offering Resend for an address chosen by whoever knew the OLD
+ * password. Called by every server path that sets a password on an existing
+ * account (Change password, the reset's last step, the platform's forced
+ * reset; email-change-own-record.guard.test.ts holds that), AFTER the new
+ * password is set, for the account it was set for.
+ *
+ * It is Cancel (cancelEmailChange): the Auth server's pending state cleared,
+ * the record removed, one `user.email.change_cancelled` row with `reason`
+ * naming the path (and the not-started row first, when the app did not
+ * start the change). Nothing pending: nothing is done or written.
+ *
+ * Never throws, and never undoes or blocks the password change: the caller
+ * goes on whatever this answers. A cancel that fails is tried once more (a
+ * second try finds nothing pending when the first one did clear it, so no
+ * row is written twice); when that fails too, the record is removed anyway,
+ * so the change is no longer the app's and Resend sends nothing for it (the
+ * person can still Cancel it), and the failure is reported as an error,
+ * without the account id or an address.
+ */
+export async function cancelEmailChangeAfterPasswordSet(args: {
+  userId: string;
+  reason: PasswordSetReason;
+}): Promise<'cancelled' | 'none' | 'failed'> {
+  let failure: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const now = await pendingAtAuthServer(args.userId);
+      if (now === undefined) throw new Error('the account could not be read');
+      if (now.pending === null) return 'none';
+      await cancelEmailChange({ userId: args.userId, source: 'web', reason: args.reason });
+      return 'cancelled';
+    } catch (e) {
+      // Gone between the read and the cancel: nothing is pending any more.
+      if (e instanceof ServiceError && e.code === 'not_found') return 'none';
+      failure = e;
+    }
+  }
+  await removeOwnRecord(args.userId);
+  void reportError(new Error('a pending email change could not be cancelled after a password change'), {
+    tag: 'email_change.cancel_after_password_failed',
+    level: 'error',
+    userIdHash: createHash('sha256').update(args.userId).digest('hex').slice(0, 16),
+    extra: {
+      reason: args.reason,
+      code: failure instanceof ServiceError ? failure.code : null,
+    },
+  });
+  return 'failed';
 }
 
 /**
