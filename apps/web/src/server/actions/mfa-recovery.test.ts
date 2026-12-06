@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
@@ -489,9 +491,10 @@ describe('consumeMfaRecoveryCodeAction — limits by address and by account', ()
     expect(vi.mocked(reportError).mock.calls[0]![1]).toEqual({
       tag: 'actions.mfa_recovery.password_checks_paused',
       level: 'warning',
-      extra: { userId: 'user-1' },
+      userIdHash: createHash('sha256').update('user-1').digest('hex').slice(0, 16),
     });
     const report = JSON.stringify(vi.mocked(reportError).mock.calls);
+    expect(report).not.toContain('user-1');
     expect(report).not.toContain(PW);
     expect(report).not.toContain('good-code');
     expect(report).not.toContain(HERE);

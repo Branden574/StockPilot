@@ -276,9 +276,11 @@ export async function POST(req: NextRequest) {
     // submissions (or the absence of complaints). `reportError` at
     // `warning` level routes to the same webhook/console sink as the
     // rest of the app. Extras are non-PII: which bucket tripped, the
-    // current count, and a token prefix only (never the full token,
-    // requester email, or raw IP). Best-effort — never let the metric
-    // throw and turn a clean 429 into a 500.
+    // current count, and the first 8 characters of the token's sha256
+    // (the same digest the token bucket is keyed on, so repeated hits on
+    // one link still line up), never the token itself or any part of it,
+    // the requester email, or the raw IP. Best-effort — never let the
+    // metric throw and turn a clean 429 into a 500.
     const trippedBucket = !ipLimit.allowed
       ? 'ip'
       : !emailLimit.allowed
@@ -291,7 +293,8 @@ export async function POST(req: NextRequest) {
         bucket: trippedBucket,
         count: denied.count,
         retryAfterSeconds: retryAfter,
-        tokenPrefix: body.token.slice(0, 8),
+        // Prefix of the HASH, never of the presented credential.
+        tokenPrefix: tokenKey.slice(0, 8),
       },
     });
     return NextResponse.json(

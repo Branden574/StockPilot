@@ -556,7 +556,8 @@ export async function removeOrgAction(
       if (countErr || typeof count !== 'number') {
         await reportError(new Error(countErr?.message ?? 'membership count answered no count'), {
           tag: 'platform-admin.orphan-membership-read',
-          extra: { orgId: parsed.data.orgId, uid: m.user_id },
+          userIdHash: accountIdHash(m.user_id),
+          extra: { orgId: parsed.data.orgId },
         });
         return err(
           'internal_error',
@@ -602,7 +603,7 @@ export async function removeOrgAction(
         failedUsers += 1;
         await reportError(new Error(countErr?.message ?? 'membership count answered no count'), {
           tag: 'platform-admin.orphan-membership-read',
-          extra: { uid },
+          userIdHash: accountIdHash(uid),
         });
         continue;
       }
@@ -613,7 +614,7 @@ export async function removeOrgAction(
         failedUsers += 1;
         await reportError(new Error(orphanAuth.message), {
           tag: 'platform-admin.orphan-user-email',
-          extra: { uid },
+          userIdHash: accountIdHash(uid),
         });
         continue;
       }
@@ -622,7 +623,7 @@ export async function removeOrgAction(
         await reportError(new Error('orphan account kept: platform admin'), {
           tag: 'platform-admin.orphan-platform-admin-kept',
           level: 'info',
-          extra: { uid },
+          userIdHash: accountIdHash(uid),
         });
         continue;
       }
@@ -638,7 +639,8 @@ export async function removeOrgAction(
         await reportError(new Error(delUserErr.message), {
           tag: 'platform-admin.orphan-user-delete',
           ...(settled === 'not_deleted' ? {} : { level: 'warning' as const }),
-          extra: { uid, settled },
+          userIdHash: accountIdHash(uid),
+          extra: { settled },
         });
         if (settled === 'deleted') {
           deletedUsers += 1;
@@ -650,7 +652,7 @@ export async function removeOrgAction(
       await removeAvatarObjects(admin, uid);
     } catch (e) {
       failedUsers += 1;
-      await reportError(e, { tag: 'platform-admin.orphan-user-delete', extra: { uid } });
+      await reportError(e, { tag: 'platform-admin.orphan-user-delete', userIdHash: accountIdHash(uid) });
     }
   }
 
