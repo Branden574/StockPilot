@@ -192,6 +192,19 @@ describe('bundle page header', () => {
     expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
   });
 
+  // B158 (t): the database refuses a kit edit, archive or assembly below
+  // manager (bundles_update, assemble_bundle), whatever override is granted.
+  it('staff granted bundles:manage are not offered Edit, Archive or Assemble more', async () => {
+    ctx.role = 'staff';
+    ctx.permissions = effectivePermissions('staff', [{ permission: 'bundles:manage', granted: true }]);
+    render(await BundleDetailPage({ params: Promise.resolve({ id: BUNDLE_ID }) }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Science Starter Kit' })).toBeTruthy();
+    for (const name of ['Archive', 'Assemble more']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+  });
+
   it('an archived bundle shows Archived, keeps Edit, and offers neither Archive nor Distribute', async () => {
     data.detail.bundle = bundle({ archived_at: '2026-10-02T00:00:00Z' });
     await renderAs('owner');

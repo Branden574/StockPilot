@@ -22,6 +22,7 @@ import {
 import { isSiteLocation, isSystemLocation } from '@/lib/locations/groups';
 
 import { audit } from './audit';
+import { editBeforeAfter } from './lib/edit-audit';
 import { readInActiveOrg } from './lib/in-active-org';
 import { fetchAllRows } from './lib/paginate';
 import {
@@ -582,14 +583,41 @@ export class LocationsService {
     }
     // Left out keeps the notes; emptied ('') stores null.
     if (patch.notes !== undefined) updates.notes = patch.notes || null;
+    // The location as it stands, for the audit row's before (B158 b). A miss
+    // is answered by the update below, which then matches no row.
+    const { data: prior, error: readError } = await this.ctx.supabase
+      .from('locations')
+      .select('id, name, type, parent_id, notes')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
     const { data, error } = await this.ctx.supabase
       .from('locations')
       .update(updates)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('*')
-      .single();
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // A filtered update that matches no row is not an error: only the
+    // returned row proves a location of this organization changed (B158 c).
+    if (!data) throw new ServiceError('not_found', 'Location not found.');
+    // The Audit log words it "Location details changed" and lists each
+    // written field as it was and as it is (lib/audit/format.ts).
+    void audit(
+      {
+        event: 'location.updated',
+        entityType: 'location',
+        entityId: id,
+        ...editBeforeAfter(
+          Object.keys(updates),
+          prior as Record<string, unknown> | null,
+          data as Record<string, unknown>,
+        ),
+      },
+      this.ctx,
+    );
     return data;
   }
 

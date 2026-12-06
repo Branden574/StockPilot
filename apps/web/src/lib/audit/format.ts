@@ -46,9 +46,13 @@ const ENTITY_OVERRIDES: Record<string, string> = {
  * Whole-event labels for events whose generic "Subject · Action" reading is
  * not what the row means. user.category_access.changed is written by the
  * database (0503), one row per category grant given, taken away or moved.
+ * supplier.updated and location.updated are an edit of the record's details
+ * (SuppliersService.update, LocationsService.update; B158 b).
  */
 const EVENT_LABELS: Readonly<Record<string, string>> = {
   'user.category_access.changed': 'Category access changed',
+  'supplier.updated': 'Supplier details changed',
+  'location.updated': 'Location details changed',
 };
 
 function titleCase(s: string): string {

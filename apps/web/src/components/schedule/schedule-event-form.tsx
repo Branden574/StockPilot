@@ -31,7 +31,7 @@ import {
   updateScheduleEventAction,
 } from '@/server/actions/schedule';
 
-import { resolveOrgTimezone } from '@stockpilot/core';
+import { resolveOrgTimezone, type UpdateScheduleEventInput } from '@stockpilot/core';
 
 interface Defaults {
   id?: string;
@@ -104,6 +104,23 @@ interface Props {
 /** Clamp datetime-local input to a sane civilian range. */
 const MIN_LOCAL_DATETIME = '1970-01-01T00:00';
 const MAX_LOCAL_DATETIME = '2100-12-31T23:59';
+
+/**
+ * What Save sends for Location, Requester and Details (B158 e): the text as
+ * typed (trimmed); null for a field the event had and the person emptied,
+ * which the update schema keeps and the service stores as cleared; left out
+ * for a field that was empty and still is, and for every empty field of a new
+ * event. ('' would not do: the shared schema reads it as "left out", so an
+ * emptied field kept its old text.)
+ */
+function editedEventText(
+  value: string,
+  before: string | null | undefined,
+): string | null | undefined {
+  const text = value.trim();
+  if (text) return text;
+  return before ? null : undefined;
+}
 
 const STATUS_OPTIONS: Array<{ value: Defaults['status']; label: string }> = [
   { value: 'scheduled', label: 'Scheduled' },
@@ -212,6 +229,33 @@ export function ScheduleEventForm({
     });
   }, [conflictCandidates, warehouseId, startsAtLocal, endsAtLocal, zone, storedStart, storedEnd]);
 
+  /**
+   * What Save changes sends (B158 p). The event's warehouse and its kit (the
+   * bundle, quantity and "Distribute from warehouse", which the schema takes
+   * all together or not at all) are sent only when they differ from the event
+   * as Edit opened it. They used to be sent on every save, and the server
+   * checks write access to each warehouse it is sent, so a title edit by
+   * someone who may not write the kit's warehouse was refused.
+   */
+  function editPatch(
+    common: Pick<UpdateScheduleEventInput, 'title' | 'startsAt' | 'endsAt' | 'allDay' | 'status'>,
+    kit: { bundleId: string | null; bundleQuantity: number | null; bundleWarehouseId: string | null },
+  ): UpdateScheduleEventInput {
+    const kitChanged =
+      kit.bundleId !== (defaults?.bundleId ?? null) ||
+      kit.bundleQuantity !== (defaults?.bundleQuantity ?? null) ||
+      kit.bundleWarehouseId !== (defaults?.bundleWarehouseId ?? null);
+    const warehouseChanged = (warehouseId || null) !== (defaults?.warehouseId ?? null);
+    return {
+      ...common,
+      locationText: editedEventText(locationText, defaults?.locationText),
+      requesterName: editedEventText(requesterName, defaults?.requesterName),
+      details: editedEventText(details, defaults?.details),
+      ...(warehouseChanged ? { warehouseId: warehouseId || null } : {}),
+      ...(kitChanged ? kit : {}),
+    };
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -256,25 +300,31 @@ export function ScheduleEventForm({
       return;
     }
 
-    const payload = {
+    const common = {
       title: title.trim(),
       startsAt: startsAtIso,
       endsAt: endsAtIso,
       allDay,
-      locationText: locationText.trim() || undefined,
-      warehouseId: warehouseId || null,
-      requesterName: requesterName.trim() || undefined,
-      details: details.trim() || undefined,
       status,
+    };
+    const kit = {
       bundleId: wantsBundle ? bundleId : null,
       bundleQuantity: wantsBundle ? qty : null,
       bundleWarehouseId: wantsBundle ? bundleWarehouseId : null,
     };
 
     try {
-      const res = isEdit && defaults?.id
-        ? await updateScheduleEventAction(defaults.id, payload)
-        : await createScheduleEventAction(payload);
+      const res =
+        isEdit && defaults?.id
+          ? await updateScheduleEventAction(defaults.id, editPatch(common, kit))
+          : await createScheduleEventAction({
+              ...common,
+              locationText: locationText.trim() || undefined,
+              warehouseId: warehouseId || null,
+              requesterName: requesterName.trim() || undefined,
+              details: details.trim() || undefined,
+              ...kit,
+            });
       if (!res.ok) {
         // A completion saved without its kit handed out names the kit: the
         // toast links to its page (kitPageToastOptions).

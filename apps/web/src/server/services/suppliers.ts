@@ -3,6 +3,7 @@ import 'server-only';
 import { z } from 'zod';
 
 import { audit } from './audit';
+import { editBeforeAfter } from './lib/edit-audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
@@ -159,14 +160,41 @@ export class SuppliersService {
     if (patch.phone !== undefined) updates.phone = patch.phone || null;
     if (patch.website !== undefined) updates.website = patch.website || null;
     if (patch.notes !== undefined) updates.notes = patch.notes || null;
+    // The supplier as it stands, for the audit row's before (B158 b). A miss
+    // is answered by the update below, which then matches no row.
+    const { data: prior, error: readError } = await this.ctx.supabase
+      .from('suppliers')
+      .select('id, name, contact_name, email, phone, website, notes')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
     const { data, error } = await this.ctx.supabase
       .from('suppliers')
       .update(updates)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('*')
-      .single();
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // A filtered update that matches no row is not an error: only the
+    // returned row proves a supplier of this organization changed (B158 c).
+    if (!data) throw new ServiceError('not_found', 'Supplier not found.');
+    // The Audit log words it "Supplier details changed" and lists each
+    // written field as it was and as it is (lib/audit/format.ts).
+    void audit(
+      {
+        event: 'supplier.updated',
+        entityType: 'supplier',
+        entityId: id,
+        ...editBeforeAfter(
+          Object.keys(updates),
+          prior as Record<string, unknown> | null,
+          data as Record<string, unknown>,
+        ),
+      },
+      this.ctx,
+    );
     return data;
   }
 

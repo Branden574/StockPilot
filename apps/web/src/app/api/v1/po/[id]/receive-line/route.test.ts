@@ -302,6 +302,24 @@ describe('receive-line: ServiceError mapping', () => {
     expect(res.status).toBe(403);
   });
 
+  // B158 (v): a plan limit is a verdict on the request, answered 409 as
+  // serviceErrorStatus answers it everywhere else. As a 403 with no reason
+  // the phone kept the row and sent it again (drain-failure.ts keeps a 403
+  // that may be the authenticator answer); a 409 is parked with the reason.
+  it('maps plan_limit_exceeded to 409, the status serviceErrorStatus gives it', async () => {
+    postReceipt.mockRejectedValueOnce(
+      new ServiceError('plan_limit_exceeded', 'Your plan does not include this.'),
+    );
+    const res = await post(tables(), {
+      itemId: ITEM,
+      qty: 1,
+      warehouseId: WH,
+      idempotencyKey: KEY,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('plan_limit_exceeded');
+  });
+
   it('still maps conflict (idempotency) to 409', async () => {
     postReceipt.mockRejectedValueOnce(
       new ServiceError('conflict', 'idempotency_conflict'),

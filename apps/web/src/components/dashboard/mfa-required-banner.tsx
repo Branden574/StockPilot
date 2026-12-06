@@ -2,6 +2,8 @@
 
 import { ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import * as React from 'react';
 
 import { AUTHENTICATOR_SET_UP_URL } from '@/lib/auth/authenticator-set-up';
 import { useWarmRoute } from '@/lib/hooks/use-warm-route';
@@ -26,7 +28,29 @@ const ENROLL_PAGE = AUTHENTICATOR_SET_UP_URL;
  * security page on each one (two requests, a full dynamic render). It warms
  * that page when the person comes to it, as the top bar's links do.
  */
+/**
+ * FOLLOWS THE LIVE POLICY (B158 f). The dashboard layout draws this banner,
+ * and a link inside the dashboard draws the new page but not the layout, so a
+ * banner drawn before an admin turned the policy off stayed above every page
+ * the member then opened, until a full page load. When the page changes this
+ * asks for the layout again (router.refresh), which draws the banner from the
+ * policy as it is now: gone once nothing is owed, still there when set-up is
+ * owed (such a member is only let onto the set-up pages). It asks nothing when
+ * it is first drawn, and only while it is shown.
+ */
+function useLayoutFollowsPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const shownOn = React.useRef(pathname);
+  React.useEffect(() => {
+    if (shownOn.current === pathname) return;
+    shownOn.current = pathname;
+    router.refresh();
+  }, [pathname, router]);
+}
+
 export function MfaRequiredBanner() {
+  useLayoutFollowsPage();
   const warmRoute = useWarmRoute();
   const warm = () => warmRoute(ENROLL_PAGE);
   return (
@@ -35,12 +59,7 @@ export function MfaRequiredBanner() {
       className="border-warning/30 bg-warning-wash text-foreground flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-[13.5px] sm:px-8"
     >
       <ShieldAlert className="text-warning size-4 shrink-0" strokeWidth={1.8} aria-hidden />
-      <p className="min-w-0 flex-1">
-        <span className="font-medium">Two-factor authentication is required.</span>{' '}
-        <span className="text-[var(--ed-ink-2)]">
-          Set up your authenticator to fully secure your account.
-        </span>
-      </p>
+      <p className="min-w-0 flex-1 font-medium">An authenticator is required for your account.</p>
       <Link
         href={ENROLL_PAGE}
         prefetch={false}

@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { can } from '@stockpilot/core';
+import { can, canManageBundles } from '@stockpilot/core';
 import { requireOrgContext } from '@/lib/auth/session';
 import { BundlesService } from '@/server/services/bundles';
 import { formatNumber, formatRelative } from '@/lib/utils';
@@ -62,7 +62,9 @@ export default async function BundlesListPage({
   if (!can(ctx, 'bundles:read') && !can(ctx, 'bundles:distribute')) {
     redirect('/dashboard');
   }
-  const canManage = can(ctx, 'bundles:manage');
+  // New, Edit, Archive and Assemble need manager or above as well as
+  // bundles:manage, as the database does (canManageBundles, B158 t).
+  const canManage = canManageBundles(ctx);
   const svc = await BundlesService.forCurrentUser();
   const bundles = await svc.list({ search, includeArchived: isArchivedView });
 
