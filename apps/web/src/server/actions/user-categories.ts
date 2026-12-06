@@ -4,15 +4,27 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 
 import { withContext } from '@/server/services/context';
+import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
 import { ordersCatalogTag } from '@/server/services/lib/order-catalog-hidden';
 import { UserCategoriesService } from '@/server/services/user-categories';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
+/**
+ * A viewer's grants are capped at the shared LOOKUP_ROW_CEILING (10,000), the
+ * most every grant reader reads (docket B90, part 4). The cap was 500, so
+ * Select all past 500 categories failed every save with zod's "Array must
+ * contain at most 500 element(s)". Past the cap the refusal is a sentence.
+ */
 const setSchema = z.object({
   userId: z.string().uuid(),
-  categoryIds: z.array(z.string().uuid()).max(500),
+  categoryIds: z
+    .array(z.string().uuid())
+    .max(
+      LOOKUP_ROW_CEILING,
+      `A viewer can be given at most ${LOOKUP_ROW_CEILING.toLocaleString('en-US')} categories. Untick some and save again.`,
+    ),
 });
 
 /**

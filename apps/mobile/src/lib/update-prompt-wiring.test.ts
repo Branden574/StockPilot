@@ -159,7 +159,7 @@ describe('sheets hold the pop-up', () => {
     const modal = flatCode('src/components/ui/modal.tsx');
     expect(modal).toContain("import { Modal as NativeModal } from 'react-native';");
     expect(modal).toContain(
-      "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); return <NativeModal {...props} />; }",
+      "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); const { splashOnScreen } = useColdLaunchGate(); return <NativeModal {...props} visible={(props.visible ?? true) && !splashOnScreen} />; }",
     );
   });
 

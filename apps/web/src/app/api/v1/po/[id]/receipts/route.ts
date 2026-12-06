@@ -144,9 +144,11 @@ export async function POST(
       // Every code the service can actually raise is mapped. An unmapped one
       // falling through to 500 reads to the phone as "the server is broken,
       // retry" — and a retry loop on a permanent refusal is exactly the
-      // failure mode recurring pattern #28 describes. Mirrors the sibling
-      // receive-line route: a module/plan refusal is an ACCESS answer (403),
-      // not a state conflict.
+      // failure mode recurring pattern #28 describes. A module/plan refusal
+      // is an ACCESS answer (403) here, not a state conflict. (The sibling
+      // receive-line route, which the phone's outbox sends, answers a plan
+      // limit 409 so the outbox parks it: B158 v. The phone sends this route
+      // while online and shows the answer.)
       const status =
         e.code === 'conflict'
           ? 409

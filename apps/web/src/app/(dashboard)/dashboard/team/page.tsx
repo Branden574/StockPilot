@@ -97,8 +97,12 @@ export default async function TeamPage() {
     // Up to LOOKUP_ROW_CEILING (the first by name, then id), reported once.
     // A list cut there is for display only: the dialog's save sends the
     // member's whole grant set, seeded from the grants read below, so a grant
-    // it could not show is kept, and Select all past 500 categories is
-    // refused by the action (user-categories.ts).
+    // it could not show is kept. A web save sends at most LOOKUP_ROW_CEILING
+    // grants (the action's cap, 500 before B90); the phone's per-category
+    // grants have no cap yet (B86), so a viewer can hold more, and the save's
+    // prior read then marks its audit incomplete. Past the ceiling of
+    // categories, Select all ticks only the listed ones (a known edge, B90
+    // notes: disabling it needs approved wording).
     fetchAllRows<{ id: string; name: string }>(
       (from, to) =>
         supabase
@@ -126,7 +130,7 @@ export default async function TeamPage() {
     // is defense in depth (RLS also enforces).
     //
     // Batched and paged: one `.in()` of every viewer fails past ~215 ids
-    // locally and ~395 in production, and a viewer can hold up to 500
+    // locally and ~395 in production, and a viewer can hold up to 10,000
     // grants, so one unpaged read was cut at 1000 rows. Either way the
     // dialog showed a viewer with fewer grants than they have, and saving
     // it would have written that back. A failed batch THROWS (error

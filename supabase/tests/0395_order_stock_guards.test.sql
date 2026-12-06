@@ -497,7 +497,10 @@ $b0$, ''))
   -- 438e676429dda6fb9d2b8faee8d6dd59|a223ae83810149728156b8e299c7425e): its suite's
   -- T7a puts 0395's text back and gets 438e6764; the partial-approval sentence
   -- below is unchanged and still the only text this check removes.
-  'ca103ffa6669cdb7b885099c9a794fb5|4a48545125a614e8e609a04a3ff862dc',
+  -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5|4a48545125a614e8e609a04a3ff862dc):
+  -- the approver audience asks the definer-only twin, two lines tagged -- S53; pointed
+  -- back at the public gate the body is ca103ffa exactly (0508 R3).
+  '28ebc201defa5d57d8ea10ee34c4521e|2c4cfdecd5b25ad2e7b3c0792dae3f7e',
   'R4: _notify_order_request_changes carries 0395''s partial-approval sentence (L86) exactly once: removing it leaves the body with only the later notice-audience changes');
 
 select is(
@@ -834,7 +837,10 @@ $b0$, '')) as m
   -- Re-pinned by the notice audience migration (S36a; was
   -- 7d197c46a1c9d9d5267f0c01be903ede|ff18125ea9142821da9c1a0d2b07c1da): the same
   -- header and options, a body with the notice-audience changes (its suite's T7a).
-  E'_notify_order_request_changes=b6c4574de1b12cbd435aa59f4fba6559|7d3e9769b3a8068f22c2c5c84dda1aee\n'
+  -- Re-pinned by 0508 (S53; _notify_order_request_changes was
+  -- b6c4574de1b12cbd435aa59f4fba6559|7d3e9769b3a8068f22c2c5c84dda1aee): two lines tagged
+  -- -- S53 ask the twin (0508 R3); the header is unchanged.
+  E'_notify_order_request_changes=c8dd18e11e794c9601bc06f5a84a3e4a|64674752fafbaa425b3e9d4a63fa7056\n'
   'adjust_stock=0dbc639017c2f827e2c7a18e5486d975|8f2b54ee153cb1dd8cfccce7ab462b62\n'
   'assemble_bundle=c3e186436c7848163beafe5e85b062c8|9c725f9d2aac44bcd38889450056d67a\n'
   -- Re-pinned by 0416 (was cancel_order_request=6a21252e51fff929fc18573e60b51324|112ba9976a11269694b161bc55d41562

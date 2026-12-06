@@ -22,7 +22,9 @@ import {
 import { isSiteLocation, isSystemLocation } from '@/lib/locations/groups';
 
 import { audit } from './audit';
+import { editBeforeAfter } from './lib/edit-audit';
 import { readInActiveOrg } from './lib/in-active-org';
+import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
 import {
   assertAnyPermission,
@@ -474,22 +476,47 @@ export class LocationsService {
     // One name, one lookup, one insert.
     const name = crateAwareLocationName(input);
     if (input.warehouseId && input.kind) {
-      const { data: candidates, error } = await this.ctx.supabase
-        .from('locations')
-        .select('*')
-        .eq('organization_id', this.ctx.organizationId)
-        .eq('warehouse_id', input.warehouseId)
-        .eq('kind', input.kind)
-        .is('deleted_at', null);
-      if (error) throw new ServiceError('internal_error', error.message);
-      const rows = candidates ?? [];
+      const warehouseId = input.warehouseId;
+      const kind = input.kind;
+      // Every page, ordered by name then id (docket B90): one unranged read
+      // was cut at PostgREST's max_rows (1000) with no error, so a rack past
+      // the cut was missed and a look-alike could be minted beside it. Read
+      // the ceiling plus one row, so "more than the ceiling" is told apart
+      // from "exactly the ceiling".
+      const ceiling = LOOKUP_ROW_CEILING;
+      const rows = await fetchAllRows<Record<string, unknown> & { id: string; name: string }>(
+        (from, to) =>
+          this.ctx.supabase
+            .from('locations')
+            .select('*')
+            .eq('organization_id', this.ctx.organizationId)
+            .eq('warehouse_id', warehouseId)
+            .eq('kind', kind)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to),
+        { cap: ceiling + 1, requireList: 'locations' },
+      );
+      const cut = rows.length > ceiling;
       // Exact trimmed/lowercased match (what migration 0270's unique index
       // keys on) — the fast, common path.
       const target = name.trim().toLowerCase();
-      const existing = rows.find(
-        (loc) => (loc as { name: string }).name.trim().toLowerCase() === target,
-      );
+      const existing = rows.find((loc) => loc.name.trim().toLowerCase() === target);
       if (existing) return existing;
+      // Past the ceiling the rack may lie beyond the rows read, and every
+      // caller decides a write on this answer (create, mint, or the crate
+      // gate's "new destination"). Refuse instead of guessing. A look-alike
+      // match does not stand in: the exact name may be past the cut. No
+      // details, so no client reads it as the new-rack question.
+      if (cut) {
+        reportLookupCeiling('locations.find_rack_or_crate', { warehouseId });
+        const noun = `${kind}s`;
+        throw new ServiceError(
+          'conflict',
+          `This warehouse has more than ${ceiling.toLocaleString('en-US')} ${noun}, too many to check whether ${kind} ${name.trim()} already exists, so nothing was changed. Please contact support.`,
+        );
+      }
       // RACK fallback: canonicalise through the SAME rack-label normalisation
       // the client's new-rack confirmation uses (formatRackLabel(parseRackLabel)).
       // Without this the two disagree: a legacy rack stored as "22 - B" (spaces
@@ -500,9 +527,7 @@ export class LocationsService {
       if (input.kind === 'rack') {
         const canonTarget = formatRackLabel(parseRackLabel(name)).toLowerCase();
         const canonMatch = rows.find(
-          (loc) =>
-            formatRackLabel(parseRackLabel((loc as { name: string }).name)).toLowerCase() ===
-            canonTarget,
+          (loc) => formatRackLabel(parseRackLabel(loc.name)).toLowerCase() === canonTarget,
         );
         if (canonMatch) return canonMatch;
       }
@@ -582,14 +607,41 @@ export class LocationsService {
     }
     // Left out keeps the notes; emptied ('') stores null.
     if (patch.notes !== undefined) updates.notes = patch.notes || null;
+    // The location as it stands, for the audit row's before (B158 b). A miss
+    // is answered by the update below, which then matches no row.
+    const { data: prior, error: readError } = await this.ctx.supabase
+      .from('locations')
+      .select('id, name, type, parent_id, notes')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (readError) throw new ServiceError('internal_error', readError.message);
     const { data, error } = await this.ctx.supabase
       .from('locations')
       .update(updates)
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .select('*')
-      .single();
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // A filtered update that matches no row is not an error: only the
+    // returned row proves a location of this organization changed (B158 c).
+    if (!data) throw new ServiceError('not_found', 'Location not found.');
+    // The Audit log words it "Location details changed" and lists each
+    // written field as it was and as it is (lib/audit/format.ts).
+    void audit(
+      {
+        event: 'location.updated',
+        entityType: 'location',
+        entityId: id,
+        ...editBeforeAfter(
+          Object.keys(updates),
+          prior as Record<string, unknown> | null,
+          data as Record<string, unknown>,
+        ),
+      },
+      this.ctx,
+    );
     return data;
   }
 

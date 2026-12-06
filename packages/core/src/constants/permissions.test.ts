@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   can,
   canDistributeBundles,
+  canManageBundles,
   canPostReceipt,
   effectivePermissions,
   FULLY_GRANTABLE_PERMISSIONS,
@@ -271,6 +272,31 @@ describe('canDistributeBundles', () => {
   it('a manager whose bundles:distribute was revoked is not offered it', () => {
     const revoked = effectivePermissions('manager', [{ permission: 'bundles:distribute', granted: false }]);
     expect(canDistributeBundles({ role: 'manager', permissions: revoked })).toBe(false);
+  });
+});
+
+describe('canManageBundles (B158 t)', () => {
+  // bundles_insert and bundles_update admit manager or above (0140), and
+  // assemble_bundle asks has_org_role(org, 'manager'): New, Edit, Archive and
+  // Assemble are offered to managers and above who hold bundles:manage.
+  it('offers it to owner, admin and manager by default', () => {
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(canManageBundles({ role }), role).toBe(true);
+      expect(canManageBundles({ role, permissions: effectivePermissions(role) }), role).toBe(true);
+    }
+  });
+
+  it('never offers it below manager, even with bundles:manage granted by an override', () => {
+    for (const role of ['staff', 'viewer'] as const) {
+      const granted = effectivePermissions(role, [{ permission: 'bundles:manage', granted: true }]);
+      expect(granted.has('bundles:manage'), role).toBe(true);
+      expect(canManageBundles({ role, permissions: granted }), role).toBe(false);
+    }
+  });
+
+  it('a manager whose bundles:manage was revoked is not offered it', () => {
+    const revoked = effectivePermissions('manager', [{ permission: 'bundles:manage', granted: false }]);
+    expect(canManageBundles({ role: 'manager', permissions: revoked })).toBe(false);
   });
 });
 

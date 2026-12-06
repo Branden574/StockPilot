@@ -34,20 +34,23 @@ function makeCtx(opts: {
     }),
     from(table: string) {
       if (table === 'user_category_assignments') {
-        // The service now reads assignments with two .eq() filters
-        // (user_id + organization_id). Mock that chain shape.
+        // The service reads assignments with two .eq() filters (user_id +
+        // organization_id), paged by id (B90: .order('id').range(from, to)).
+        // Mock that chain shape.
+        const answer = {
+          then: (cb: (v: { data: Array<{ category_id: string }>; error: null }) => void) =>
+            cb({
+              data: (opts.existingAssignments ?? []).map((c, i) => ({
+                id: `a-${i}`,
+                category_id: c,
+              })),
+              error: null,
+            }),
+        };
         return {
           select: () => ({
             eq: () => ({
-              eq: () => ({
-                then: (
-                  cb: (v: { data: Array<{ category_id: string }>; error: null }) => void,
-                ) =>
-                  cb({
-                    data: (opts.existingAssignments ?? []).map((c) => ({ category_id: c })),
-                    error: null,
-                  }),
-              }),
+              eq: () => ({ order: () => ({ range: () => answer }) }),
             }),
           }),
         };

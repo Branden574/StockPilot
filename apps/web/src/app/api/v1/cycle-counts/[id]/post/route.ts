@@ -60,9 +60,11 @@ export async function POST(
     return NextResponse.json({ ok: true, cycleCount: row });
   } catch (e) {
     // A refusal keeps its own status; a warehouse refusal
-    // (assertSessionAccess's ForbiddenError) is a 403, final on the phone, or
-    // a 503 when the access could not be read; anything else is the fixed
-    // sentence, and reported.
+    // (assertSessionAccess's ForbiddenError) is a 403, which the phone's
+    // outbox parks once it has made sure the refusal is not the authenticator
+    // answer (drain-failure.ts; until then it keeps the row), or a 503 when
+    // the access could not be read; anything else is the fixed sentence, and
+    // reported.
     return serviceErrorResponse(e, 'api.v1.cycle_counts.post', {
       organizationId: ctx.organizationId,
     });

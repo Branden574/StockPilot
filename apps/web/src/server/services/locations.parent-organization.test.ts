@@ -99,6 +99,12 @@ describe('LocationsService.update: the parent must belong to the active organiza
     expect(cleared.stub.chainArgs.get('locations.update')?.[0]?.[0]).toMatchObject({
       parent_id: null,
     });
-    expect(cleared.stub.chainsAll.has('locations.select')).toBe(false);
+    // No parent is read: the one read is of the edited location itself, for
+    // the audit row's before (B158 b).
+    const reads = cleared.stub.chainArgsAll.get('locations.select') ?? [];
+    for (const args of reads) {
+      const ids = args.filter((a) => a[0] === 'id').map((a) => a[1]);
+      expect(ids).toEqual([LOC_A_CHILD]);
+    }
   });
 });

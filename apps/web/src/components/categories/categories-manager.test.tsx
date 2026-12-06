@@ -485,6 +485,80 @@ describe('CategoriesManager: a stored colour that is not #rrggbb (docket T14)', 
   });
 });
 
+/**
+ * B158 (g): a category with no colour keeps none when it is edited. The
+ * editor opened on the default colour (#6366f1) and sent it, so saving an
+ * unchanged category gave it a colour.
+ */
+describe('CategoriesManager: a category with no colour (B158 g)', () => {
+  const plain = (over: Parameters<typeof row>[0]) =>
+    row({ parent_id: null, sports_subcategory_key: null, supports_sizes: false, ...over });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(updateCategoryAction).mockResolvedValue({ ok: true, data: { id: 'x' } } as never);
+    vi.mocked(createCategoryAction).mockResolvedValue({ ok: true, data: { id: 'x' } } as never);
+  });
+
+  function renderOne(color: string | null) {
+    render(
+      <CategoriesManager
+        initial={[plain({ id: 'cat-n', name: 'Notebooks', color })]}
+        canManage
+        canManagePublicVisibility={false}
+        sportsEnabled={false}
+        canManageSports={false}
+      />,
+    );
+  }
+
+  it('saving it unchanged sends no colour', async () => {
+    const user = userEvent.setup();
+    renderOne(null);
+    await user.click(screen.getByRole('button', { name: 'Notebooks' }));
+    await user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(updateCategoryAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateCategoryAction).mock.calls[0]![1].color).toBeUndefined();
+  });
+
+  it('a colour picked in the editor is still sent', async () => {
+    const user = userEvent.setup();
+    renderOne(null);
+    await user.click(screen.getByRole('button', { name: 'Notebooks' }));
+    await user.click(await screen.findByRole('button', { name: '#10b981' }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(updateCategoryAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateCategoryAction).mock.calls[0]![1].color).toBe('#10b981');
+  });
+
+  it('a stored colour is kept as it is', async () => {
+    const user = userEvent.setup();
+    renderOne('#f97316');
+    await user.click(screen.getByRole('button', { name: 'Notebooks' }));
+    await user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(updateCategoryAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(updateCategoryAction).mock.calls[0]![1].color).toBe('#f97316');
+  });
+
+  it('a new category still opens on the default colour', async () => {
+    const user = userEvent.setup();
+    render(
+      <CategoriesManager
+        initial={[]}
+        canManage
+        canManagePublicVisibility={false}
+        sportsEnabled={false}
+        canManageSports={false}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /New category/ }));
+    await user.type(await screen.findByLabelText('Name'), 'Paper');
+    await user.click(screen.getByRole('button', { name: 'Create category' }));
+    await waitFor(() => expect(createCategoryAction).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createCategoryAction).mock.calls[0]![0].color).toBe('#6366f1');
+  });
+});
+
 describe('CategoriesManager — the description on edit and create', () => {
   const plainRow = (over: Parameters<typeof row>[0]) =>
     row({ parent_id: null, sports_subcategory_key: null, supports_sizes: false, ...over });

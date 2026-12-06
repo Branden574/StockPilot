@@ -22,7 +22,10 @@ export default async function ChartersAdminPage({
 
   const [orgRow, charters] = await Promise.all([
     supabase.from('organizations').select('terminology').eq('id', ctx.organizationId).maybeSingle(),
-    (await ChartersService.forCurrentUser()).list({ includeArchived: isArchivedView }),
+    (await ChartersService.forCurrentUser()).list({
+      includeArchived: isArchivedView,
+      withCounts: true,
+    }),
   ]);
 
   const term = resolveTerminology(

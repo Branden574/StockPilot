@@ -1045,8 +1045,15 @@ describe('the emptied fields and schedule completion release: the code the words
 
   it('Mark complete sends only the status, for an in progress event, and shows the refusal as written', () => {
     const actions = source(`${WEB}/components/schedule/schedule-status-actions.tsx`);
-    expect(actions).toContain("if (currentStatus === 'in_progress') {");
-    expect(actions).toContain("onClick={() => flip('completed', 'Event marked complete.')}");
+    // B158 (n, q, r): the buttons follow the status a "marked complete, but"
+    // answer saved, and Mark complete may ask first when the kit was already
+    // handed out without the event; both paths still send the status alone.
+    expect(actions).toContain(
+      'const status = saved && saved.from === currentStatus ? saved.to : currentStatus;',
+    );
+    expect(actions).toContain("if (status === 'in_progress') {");
+    expect(actions).toContain(": flip('completed', 'Event marked complete.')");
+    expect(actions).toContain("await flip('completed', 'Event marked complete.');");
     expect(actions).toContain(
       'const res = await updateScheduleEventAction(eventId, { status: next });',
     );
@@ -1061,7 +1068,10 @@ describe('the emptied fields and schedule completion release: the code the words
     const page = source(`${DASHBOARD}/schedule/[id]/page.tsx`);
     expect(page).toContain("const moduleAccess = await checkModuleAccess('schedule');");
     expect(page).toContain("const canManage = can(ctx, 'schedule:manage');");
-    expect(page).toContain('<ScheduleStatusActions eventId={id} currentStatus={event.status} />');
+    // B158 (r) added kitHandedOutWithoutEvent to the same element.
+    expect(page).toMatch(
+      /<ScheduleStatusActions\s+eventId=\{id\}\s+currentStatus=\{event\.status\}\s/,
+    );
     expect(page).toContain("in_progress: 'In progress',");
     expect(page).toContain('be distributed from {bundleWarehouseName ?? ');
     expect(page).toContain('when this event is marked');

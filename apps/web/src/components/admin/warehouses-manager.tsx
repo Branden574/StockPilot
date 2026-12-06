@@ -41,7 +41,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { editedOptionalText } from '@/lib/edited-optional-text';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import {
   archiveWarehouseAction,
   createWarehouseAction,
@@ -61,8 +61,9 @@ interface WarehouseRow {
   manager_name: string | null;
   status: 'active' | 'inactive' | 'archived';
   notes: string | null;
-  user_count: number;
-  item_count: number;
+  /** Null when the count could not be read: the cell shows a dash. */
+  user_count: number | null;
+  item_count: number | null;
 }
 
 interface CharterOption {
@@ -273,8 +274,12 @@ function WarehouseTableRow({
         )}
       </TableCell>
       <TableCell className="text-ink-2">{row.manager_name ?? '—'}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.user_count}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.item_count}</TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.user_count === null ? '—' : formatNumber(row.user_count)}
+      </TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.item_count === null ? '—' : formatNumber(row.item_count)}
+      </TableCell>
       <TableCell className={cn('whitespace-nowrap', STICKY_ACTIONS)}>
         {/* The buttons sit in their own flex box: a flex table cell stops
             being a table cell (its row border and alignment break). */}

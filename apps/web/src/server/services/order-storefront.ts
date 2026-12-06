@@ -297,9 +297,12 @@ export class OrderStorefrontService {
    * and photo URL are never sent (0413, design 5.1).
    *
    * The scope key STARTS WITH the perimeter read instead of after it: it is
-   * the caller's own five helper reads through ctx.supabase (none takes the
-   * warehouse id; the id only picks from their answers), so it reads nothing
-   * the caller could not, and a staff member or viewer saves a round trip.
+   * the caller's own five helper reads through ctx.supabase, so it reads
+   * nothing the caller could not, and a staff member or viewer saves a round
+   * trip. Since B90 the charter helper's paged read is filtered by the
+   * requested warehouse id before the perimeter check: the id is a validated
+   * uuid and the helper answers only for auth.uid(), so the filter can only
+   * narrow the caller's own rows, never reveal another's.
    * Every shared read (the cached rows here; sites, kits and photos in the
    * callers) still waits for the perimeter. A refused warehouse leaves the
    * scope read to finish on its own, its failure swallowed, never unhandled.
