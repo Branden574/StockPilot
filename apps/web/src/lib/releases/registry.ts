@@ -445,7 +445,7 @@ export const RELEASES: Release[] = [
           'On the web, the authenticator banner now reads "An authenticator is required for your account." and stays in step with your workspace\'s setting as you move between pages.',
         whyItMatters: 'The banner says what is needed, and it does not linger after the setting changes.',
         howItAffectsYou: 'Everyone who sees the banner sees the new sentence.',
-        whatToDo: 'If you see the banner, set up an authenticator when it suits you.',
+        whatToDo: 'If you see the banner, choose Enroll now and set up an authenticator.',
       },
       {
         id: 'category-no-colour-stays-none',
