@@ -293,11 +293,7 @@ export class ChartersService {
           event: 'charter.updated',
           entityType: 'charter',
           entityId: id,
-          before: storedUnderPatchKeys(
-            prior,
-            patch,
-            CHARTER_PATCH_COLUMNS,
-          ),
+          before: storedUnderPatchKeys(prior, patch, CHARTER_PATCH_COLUMNS),
           after: patch,
         },
         this.ctx,
