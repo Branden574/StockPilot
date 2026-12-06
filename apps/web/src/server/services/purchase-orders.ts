@@ -2407,6 +2407,17 @@ export class PurchaseOrdersService {
    *
    * Designed to run in EITHER a user context (manual "run now") or the cron's
    * per-org system context. Returns a summary for notifications.
+   *
+   * FAILURES (B106). One supplier's failure never stops the others. Each is
+   * reported and counted as one of two kinds, so the cron can tell the owners
+   * and admins:
+   *   - sendFailed: the purchase order was created (it is in `created`) but
+   *     could not be marked as ordered. It stays a draft, an open purchase
+   *     order, so later runs leave its items out until someone marks it as
+   *     ordered;
+   *   - createFailed: no purchase order was made for that supplier; the next
+   *     run tries its items again.
+   * supplierFailures is the two together.
    */
   async runAutoReorder(settings: AutoReorderSettings): Promise<{
     created: number;
@@ -2415,6 +2426,8 @@ export class PurchaseOrdersService {
     skippedDuplicate: number;
     skippedNoSupplier: number;
     supplierFailures: number;
+    sendFailed: number;
+    createFailed: number;
   }> {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
@@ -2495,10 +2508,14 @@ export class PurchaseOrdersService {
     let created = 0;
     let sent = 0;
     let heldForReview = 0;
-    let supplierFailures = 0;
+    let sendFailed = 0;
+    let createFailed = 0;
 
     let skippedDuplicate = plan.skippedDuplicate;
     for (const group of plan.bySupplier) {
+      // Set once this supplier's draft exists, so the catch can tell a failed
+      // mark as ordered (the draft stays) from a failed create.
+      let createdPoId: string | null = null;
       try {
         // The database re-checks the open set under the per-org reorder lock,
         // so a manual run at the same moment cannot double-draft with this
@@ -2506,6 +2523,7 @@ export class PurchaseOrdersService {
         const po = await this.createReorderDraft(group.supplierId, group.lines);
         skippedDuplicate += po.skippedItemIds.length;
         if (po.id === null) continue; // everything was already on order
+        createdPoId = po.id;
         created++;
         if (settings.mode === 'send') {
           // The total of what was actually drafted (lines left off above are
@@ -2526,8 +2544,22 @@ export class PurchaseOrdersService {
             heldForReview++; // left as a draft for a human
           }
         }
-      } catch {
-        supplierFailures++;
+      } catch (e) {
+        if (createdPoId !== null) {
+          sendFailed++;
+          void reportError(e, {
+            tag: 'auto_reorder.auto_send_failed',
+            organizationId: this.ctx.organizationId,
+            extra: { poId: createdPoId },
+          });
+        } else {
+          createFailed++;
+          void reportError(e, {
+            tag: 'auto_reorder.create_failed',
+            organizationId: this.ctx.organizationId,
+            extra: { supplierId: group.supplierId },
+          });
+        }
       }
     }
 
@@ -2537,7 +2569,9 @@ export class PurchaseOrdersService {
       heldForReview,
       skippedDuplicate,
       skippedNoSupplier: plan.skippedNoSupplier,
-      supplierFailures,
+      supplierFailures: sendFailed + createFailed,
+      sendFailed,
+      createFailed,
     };
   }
 }

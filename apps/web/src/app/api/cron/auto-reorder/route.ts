@@ -97,6 +97,8 @@ export async function GET(req: Request) {
     let orgsProcessed = 0;
     let posCreated = 0;
     let posSent = 0;
+    let posSendFailed = 0;
+    let posCreateFailed = 0;
     let noActor = 0;
     let contextUnread = 0;
     const loadContext = systemContextLoader(admin, 'cron.auto-reorder.context');
@@ -168,8 +170,13 @@ export async function GET(req: Request) {
           orgsProcessed++;
           posCreated += summary.created;
           posSent += summary.sent;
+          posSendFailed += summary.sendFailed;
+          posCreateFailed += summary.createFailed;
 
-          if (summary.created > 0) {
+          // One notice per run, never one per purchase order: when the run
+          // created something, and whenever anything failed even if nothing
+          // was created (B106).
+          if (summary.created > 0 || summary.sendFailed > 0 || summary.createFailed > 0) {
             await notifyAdmins(admin, orgId, summary);
           }
           return { result: 'success', value: null };
@@ -188,6 +195,8 @@ export async function GET(req: Request) {
         orgsProcessed,
         posCreated,
         posSent,
+        posSendFailed,
+        posCreateFailed,
         noActor,
         contextUnread,
         turnedOff,
@@ -205,6 +214,8 @@ export async function GET(req: Request) {
       orgsProcessed,
       posCreated,
       posSent,
+      posSendFailed,
+      posCreateFailed,
       candidates: candidates.length,
       heldByAnotherRun: sweep.heldByAnotherRun,
       leftForNextRun: sweep.leftForNextRun,
@@ -222,7 +233,7 @@ function autoReorderBucket(row: { settings?: unknown } | null | undefined): unkn
     : undefined;
 }
 /**
- * Notify the org's owners/admins that auto-reorder ran. Best-effort. Only the
+ * Notify the org's owners/admins that auto-reorder ran, once per run. Best-effort. Only the
  * accepted owners and admins who still hold purchase_orders:manage and
  * purchase_orders:read with the organization's overrides applied (never an
  * Act-as seat); when their permissions cannot be read, nobody is told and the
@@ -231,7 +242,13 @@ function autoReorderBucket(row: { settings?: unknown } | null | undefined): unkn
 async function notifyAdmins(
   admin: ReturnType<typeof createAdminClient>,
   orgId: string,
-  summary: { created: number; sent: number; heldForReview: number },
+  summary: {
+    created: number;
+    sent: number;
+    heldForReview: number;
+    sendFailed: number;
+    createFailed: number;
+  },
 ): Promise<void> {
   const recipients = await noticeAudience(admin, {
     organizationId: orgId,
@@ -245,9 +262,35 @@ async function notifyAdmins(
   // (B105).
   const sentPart = summary.sent > 0 ? `, ${summary.sent} marked as ordered` : '';
   const heldPart = summary.heldForReview > 0 ? `, ${summary.heldForReview} held for review` : '';
-  const body = `Auto-reorder created ${summary.created} purchase order${
-    summary.created === 1 ? '' : 's'
-  }${sentPart}${heldPart}.`;
+  const parts: string[] = [];
+  if (summary.created > 0) {
+    parts.push(
+      `Auto-reorder created ${summary.created} purchase order${
+        summary.created === 1 ? '' : 's'
+      }${sentPart}${heldPart}.`,
+    );
+  }
+  // A purchase order the run created and could not mark as ordered (B106).
+  // It stays a draft, so later runs leave its items out until someone marks
+  // it as ordered: say so, and where. The words follow the recurring run's
+  // (recurringRunNotice).
+  if (summary.sendFailed > 0) {
+    parts.push(
+      summary.sendFailed === 1
+        ? '1 purchase order was created as a draft, but could not be marked as ordered. Open it in Purchase orders on the web and select Mark as ordered.'
+        : `${summary.sendFailed} purchase orders were created as drafts, but could not be marked as ordered. Open them in Purchase orders on the web and select Mark as ordered.`,
+    );
+  }
+  // A purchase order that could not be created: said even when the run
+  // created nothing. The next run tries those items again.
+  if (summary.createFailed > 0) {
+    parts.push(
+      summary.createFailed === 1
+        ? '1 purchase order could not be created.'
+        : `${summary.createFailed} purchase orders could not be created.`,
+    );
+  }
+  const body = parts.join(' ');
 
   for (const userId of recipients) {
     await createNotification({

@@ -635,6 +635,91 @@ describe('runAutoReorder — open-PO dedupe and failed creates', () => {
   });
 });
 
+/**
+ * B106. In the mode that marks purchase orders as ordered, a purchase order
+ * the run created and then could not mark as ordered was only counted in
+ * supplierFailures, with a failed create: nothing told the two apart, nothing
+ * was reported, and the cron had no number to tell the owners and admins. The
+ * draft stays an open purchase order, so later runs leave its items out until
+ * someone marks it as ordered.
+ */
+describe('runAutoReorder — a failed mark as ordered is told apart from a failed create (B106)', () => {
+  const sendStub = () =>
+    makeSupabaseStub({
+      'inventory_items.select': { data: [belowPar('i-1')], error: null },
+      'suppliers.select': { data: [{ id: 'sup-a', name: 'Supplier A' }], error: null },
+      'purchase_order_items.select': { data: [], error: null },
+      'organization_modules.select': { data: { settings: {} }, error: null },
+      'rpc:next_po_number': { data: 'PO-1', error: null },
+      'rpc:save_purchase_order_draft': {
+        data: { id: 'po-1', stamped: 0, stamp_error: null },
+        error: null,
+      },
+    });
+
+  it('counts the draft it could not mark as ordered in sendFailed and reports it with the purchase order', async () => {
+    const svc = new PurchaseOrdersService(makeServiceContext(sendStub().client));
+    const failure = new ServiceError('internal_error', 'made-up failure');
+    vi.spyOn(svc, 'updateStatus').mockRejectedValue(failure);
+
+    const result = await svc.runAutoReorder({ enabled: true, mode: 'send', maxAutoSendCents: 100000 });
+
+    expect(result).toMatchObject({
+      created: 1,
+      sent: 0,
+      heldForReview: 0,
+      sendFailed: 1,
+      createFailed: 0,
+      supplierFailures: 1,
+    });
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([, context]) => context?.tag?.startsWith('auto_reorder.'));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toEqual([
+      failure,
+      {
+        tag: 'auto_reorder.auto_send_failed',
+        organizationId: expect.any(String),
+        extra: { poId: 'po-1' },
+      },
+    ]);
+  });
+
+  it('counts a purchase order that could not be created in createFailed and reports it', async () => {
+    const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [belowPar('i-1')], error: null },
+      'purchase_order_items.select': { data: [], error: null },
+      'organization_modules.select': { data: { settings: {} }, error: null },
+      'rpc:next_po_number': { data: 'PO-1', error: null },
+      'rpc:save_purchase_order_draft': {
+        data: null,
+        error: { code: '22023', hint: 'po_line_invalid', message: 'Each line needs…' },
+      },
+    });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+
+    const result = await svc.runAutoReorder({ enabled: true, mode: 'send', maxAutoSendCents: 100000 });
+
+    expect(result).toMatchObject({ created: 0, sent: 0, sendFailed: 0, createFailed: 1, supplierFailures: 1 });
+    const tags = vi.mocked(reportError).mock.calls.map(([, context]) => context?.tag);
+    expect(tags).toContain('auto_reorder.create_failed');
+    expect(tags).not.toContain('auto_reorder.auto_send_failed');
+  });
+
+  it('a run with no failure answers 0 for both', async () => {
+    const svc = new PurchaseOrdersService(makeServiceContext(sendStub().client));
+    vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder({ enabled: true, mode: 'send', maxAutoSendCents: 100000 });
+
+    expect(result).toMatchObject({ created: 1, sent: 1, sendFailed: 0, createFailed: 0, supplierFailures: 0 });
+    const tags = vi.mocked(reportError).mock.calls.map(([, context]) => context?.tag);
+    expect(tags).not.toContain('auto_reorder.auto_send_failed');
+    expect(tags).not.toContain('auto_reorder.create_failed');
+  });
+});
+
 describe('runAutoReorder — a run at the same moment (database re-check under the reorder lock)', () => {
   const line = (id: string, cost: number, supplier = 'sup-a') => ({
     id,
