@@ -328,11 +328,14 @@ $$;
 -- p_src (a body or a whole definition) of p_sig with its S47 text taken
 -- out: every tagged line, or, in the guard, the old cancel condition put back
 -- ('all' or 'cancel') and the write rule cut ('all' or 'block').
+-- Re-pinned by 0508 (docket S53): the two gates also carry three whole lines
+-- tagged -- S53 (the caller check, 0508 R2), cut here too so the S47 lines
+-- are measured against the pre-S47 bodies as before.
 create function pg_temp.s47_strip(p_sig text, p_src text, p_part text default 'all') returns text
 language plpgsql immutable as $$
 begin
   if p_sig <> 'public.tg_maintenance_requests_guard()' then
-    return regexp_replace(p_src, E'\n[^\n]*-- S47[^\n]*', '', 'g');
+    return regexp_replace(p_src, E'\n[^\n]*-- S(47|53)[^\n]*', '', 'g');
   end if;
   if p_part in ('all', 'cancel') then
     p_src := replace(p_src, pg_temp.s47_text('cancel'), pg_temp.s47_text('cancel_old'));
@@ -613,8 +616,11 @@ select is(
   -- the guard 6605c360, user_can_access_inventory 8a214b77,
   -- user_can_access_warehouse 76b4170f, user_can_see_item_category e6d071a1.
   'ledger._seal=fc7686f95039a82b840c43372f01f850,my_warehouse_ids=eacc28d3bd2d1ebd09242f61b8a094ad,'
-  'tg_maintenance_requests_guard=276cf27bfc1f122b7604a17b4555b357,user_can_access_inventory=f80f6ad98ba24e160661117f2c146091,'
-  'user_can_access_warehouse=c3e618bb3c05d227e1f61686e5a1848f,user_can_see_item_category=e7ba372ee91b3785afe872c685cc583e',
+  -- Re-pinned by 0508 (S53; user_can_access_inventory was f80f6ad98ba24e160661117f2c146091,
+  -- user_can_access_warehouse c3e618bb3c05d227e1f61686e5a1848f): three lines tagged -- S53
+  -- each; without them each is the S47 body exactly (0508 R2).
+  'tg_maintenance_requests_guard=276cf27bfc1f122b7604a17b4555b357,user_can_access_inventory=b265555a641983bf4a708eb7c4c0a75f,'
+  'user_can_access_warehouse=6b0d95acda0562cdf5d87ab8c1afad44,user_can_see_item_category=e7ba372ee91b3785afe872c685cc583e',
   'R2: the six restated bodies (md5 of prosrc)');
 select is(
   (select string_agg(f.k || '=' || coalesce(md5(obj_description(p.oid, 'pg_proc')), '-'), ',' order by f.k)
@@ -626,8 +632,11 @@ select is(
   -- Re-pinned for 0505 (the four new texts name 0505); user_can_see_item_category
   -- keeps the comment it has had since the draft was written (855d4844).
   'ledger._seal=64df1bfa972a99fb25b29dc5a9d65a19,my_warehouse_ids=4272a860cd5b33d7ee020f2030b67228,'
-  'tg_maintenance_requests_guard=acf996a01784eff52b7e957a19f51f26,user_can_access_inventory=892e1bca15bd5ce0a86f4bfa4a81b5c6,'
-  'user_can_access_warehouse=c4e9ffbd314140544bef6aeb23d06592,user_can_see_item_category=855d484431d536a595efed45d73dd788',
+  -- Re-pinned by 0508 (S53; user_can_access_inventory was 892e1bca15bd5ce0a86f4bfa4a81b5c6,
+  -- user_can_access_warehouse c4e9ffbd314140544bef6aeb23d06592): the two comments say what
+  -- the gates answer since S53 and name the twins (0508 R5).
+  'tg_maintenance_requests_guard=acf996a01784eff52b7e957a19f51f26,user_can_access_inventory=7c34ee9a657292fe68346e24462af102,'
+  'user_can_access_warehouse=61496716f5871caa7a76372cde322caf,user_can_see_item_category=855d484431d536a595efed45d73dd788',
   'R3: comments: the reviewed text on the two helpers, the guard and _seal; my_warehouse_ids and user_can_see_item_category keep theirs');
 select is(
   (select pg_get_triggerdef(t.oid) from pg_trigger t

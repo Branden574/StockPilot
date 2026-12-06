@@ -343,7 +343,10 @@ select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
                                               E'public.has_org_role(v_req.organization_id, ''manager'')\n          or public.has_permission(v_req.organization_id, ''orders:approve'')'))
      from pg_proc p where p.oid = to_regprocedure('public.assign_picking(uuid, uuid)')),
-  'd7dd701430f6e6835d9fbe73cff5df45|7a6652a507225be764b88ec7e9eb84b9',
+  -- Re-pinned by 0508 (S53; was d7dd701430f6e6835d9fbe73cff5df45|7a6652a507225be764b88ec7e9eb84b9):
+  -- the picker check asks the definer-only twin, one line tagged -- S53; pointed back at
+  -- the public gate the body is d7dd7014 exactly (0508 R3), whose role term this checks.
+  '5ed9b12743ea8c600d57d7dec692766d|914b1e078ee1814f5051606dde3ea2bc',
   'R3: assign_picking has 0390''s body (md5 d6e8dc7c), and putting the role term back gives production''s pre-0390 body exactly (44ebd455): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -459,7 +462,9 @@ select is(
   -- each definition is unchanged.
   E'approve_order_request=2e42aaafaef5ce726ef4a492e507b8ad\n'
   'approve_partial=3d134dd6d201a9794b86ffffe66c5d8f\n'
-  'assign_picking=b538d3ac082473f69e5f373b94d15df9\n'
+  -- Re-pinned by 0508 (S53; assign_picking was b538d3ac082473f69e5f373b94d15df9): the
+  -- picker check asks the twin (one line tagged -- S53; 0508 R3); the header is unchanged.
+  'assign_picking=887354017ef47e00a4a3d66c580590fc\n'
   -- Re-pinned by 0395 (was 60198cff2d40c936d4d1cd11e050de14 and, for reopen_picking,
   -- 53b3b2e29c611896d4a99987c0983c18): the bodies carry 0395's blocks; 0395 R11
   -- proves the definitions are otherwise production's.

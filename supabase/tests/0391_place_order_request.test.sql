@@ -920,7 +920,10 @@ select is(
   -- Re-pinned by the notice audience migration (S36a; was 438e676429dda6fb9d2b8faee8d6dd59):
   -- the New order request alert follows orders:approve and warehouse write, and the
   -- requester is pinged only while a member (that suite's T7a); P2 above pins the alert.
-  '_notify_order_request_changes()|ca103ffa6669cdb7b885099c9a794fb5|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
+  -- audience asks the definer-only twin (two lines tagged -- S53; 0508 R3, F3); the
+  -- same people are told.
+  '_notify_order_request_changes()|28ebc201defa5d57d8ea10ee34c4521e|true|{search_path=public}|postgres\n'
   -- Re-pinned by the notice audience migration (S36a; was 679e6193e3dbe5644055e835e8209043):
   -- one added line leaves an Act-as seat out (that suite's T7b); placing an order no
   -- longer calls it.
@@ -956,7 +959,10 @@ select is(
   'tg_order_requests_workflow_guard()|55bceafc13d599f8d77d6a4180c28140|false|{search_path=public}|postgres\n'
   -- Re-pinned by 0505 (was 76b4170f3d393e8a1f293ca3d4895955): the act-as expiry term
   -- (docket S47); place_order_request asks it about the caller, never an expired seat.
-  'user_can_access_warehouse(uuid,uuid,text)|c3e618bb3c05d227e1f61686e5a1848f|true|{search_path=public}|postgres',
+  -- Re-pinned by 0508 (S53; was c3e618bb3c05d227e1f61686e5a1848f): it answers only for
+  -- the caller, an admin or the service role (0508 R2); place_order_request asks about
+  -- the caller.
+  'user_can_access_warehouse(uuid,uuid,text)|6b0d95acda0562cdf5d87ab8c1afad44|true|{search_path=public}|postgres',
   'Z1: the functions place_order_request relies on are the text (production md5 read at build start), SECURITY mode, search_path and owner this build was proven against');
 select is(
   (select md5(string_agg(p.oid::regprocedure::text || '|' || md5(p.prosrc) || '|' || p.prosecdef || '|' || coalesce(p.proconfig::text, '')
@@ -980,7 +986,9 @@ select is(
   -- c2c2081cea37eb5ca075f8845e08a477|8): only the md5 of
   -- _notify_order_request_changes moved (Z1 above); the same rows with its old
   -- md5 (438e6764) put back give the old value.
-  '0c08ac66a8b7832bf06c3edfe9ba9468|8',
+  -- Re-pinned by 0508 (S53; was 0c08ac66a8b7832bf06c3edfe9ba9468|8): only the md5 of
+  -- _notify_order_request_changes moved (Z1 above).
+  '0fb4ebfed62a001568c0a498de6c6e86|8',
   'Z2: the set fingerprint of the first eight (0385 Z1 form, grants included) equals production''s at build start (it moved from the plan''s 5992f083...|8 only by 0390''s cancel_order_request edit)');
 select is(
   (select string_agg(x.relname || '=' || x.v, E'\n' order by x.relname) from (

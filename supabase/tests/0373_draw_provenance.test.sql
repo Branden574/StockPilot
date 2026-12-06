@@ -1659,7 +1659,11 @@ select is(
                        and (select array_agg(a.attname::text order by a.attname) from unnest(c.conkey) k(attnum)
                               join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum)
                            = array['organization_id', 'user_id'])::text,
-  'caller_can_write_location:188634bf8552a0064bfbf1ebfecf814f:s:true:{search_path=public}:postgres:false:false:u,has_org_role:10422b29a6e15acd003d4f11ed28e90c:s:true:{search_path=public}:postgres:false:false:u,is_org_member:76492a6556e9f6a7c33d942aa9726f9f:s:true:{search_path=public}:postgres:false:false:u,user_can_access_warehouse:c3e618bb3c05d227e1f61686e5a1848f:s:true:{search_path=public}:postgres:false:false:u|true',
+  -- Re-pinned by 0508 (S53; user_can_access_warehouse was c3e618bb3c05d227e1f61686e5a1848f):
+  -- three lines tagged -- S53 answer only for the caller, an admin of the warehouse's
+  -- organization or the service role; without them the body is c3e618bb exactly (0508 R2).
+  -- _seal asks about the drawer, who is the caller, so S2-S4 hold unchanged.
+  'caller_can_write_location:188634bf8552a0064bfbf1ebfecf814f:s:true:{search_path=public}:postgres:false:false:u,has_org_role:10422b29a6e15acd003d4f11ed28e90c:s:true:{search_path=public}:postgres:false:false:u,is_org_member:76492a6556e9f6a7c33d942aa9726f9f:s:true:{search_path=public}:postgres:false:false:u,user_can_access_warehouse:6b0d95acda0562cdf5d87ab8c1afad44:s:true:{search_path=public}:postgres:false:false:u|true',
   'S1: the four predicates ledger._seal restates are the text, volatility, SECURITY DEFINER, search_path, owner, STRICT, LEAKPROOF and PARALLEL it was proven against, and organization_members is unique on (organization_id, user_id) (has_org_role''s limit 1 row is the only row). The preflight refuses the same drift at push time. If this fails, re-prove _seal (S2-S4) before updating both pins');
 
 -- Nine locations: WA rack, WA Unplaced, WA Staging, the home Site, the WB
