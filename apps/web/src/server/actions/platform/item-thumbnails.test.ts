@@ -89,7 +89,10 @@ describe('makeMissingThumbnailsAction: the gate', () => {
   it('an account that is not a platform admin is refused, and nothing runs', async () => {
     h.gate.mockResolvedValue({ ok: false, reason: 'forbidden' });
     const res = await makeMissingThumbnailsAction({ dryRun: false, limit: 40 });
-    expect(res).toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Not authorized.' } });
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'forbidden', message: 'Not authorized.' },
+    });
     expect(res.ok === false && res.error.details?.reason).toBeFalsy();
     expect(h.run).not.toHaveBeenCalled();
   });
@@ -151,7 +154,10 @@ describe('makeMissingThumbnailsAction: the input', () => {
       limit: 60,
       afterId: ROW,
     });
-    expect(res).toEqual({ ok: true, data: expect.objectContaining({ processed: 2, remaining: 5 }) });
+    expect(res).toEqual({
+      ok: true,
+      data: expect.objectContaining({ processed: 2, remaining: 5 }),
+    });
   });
 
   it('no organization: every organization (null), from the start', async () => {

@@ -141,10 +141,6 @@ const NOT_READ = /^server\/(?:services|actions)\//;
  * Each line was read: none of them reaches an API caller.
  */
 const ALLOWED: Record<string, { lines: number; why: string }> = {
-  'app/api/admin/backfill-item-thumbs/route.ts': {
-    lines: 3,
-    why: "per-row results for the BACKFILL_ADMIN_SECRET holder, who needs them to diagnose a row (kept by the owner's default, S16 decision 2); the route's own failures answer through the helper",
-  },
   'app/api/v1/mobile/snapshot/route.ts': {
     lines: 1,
     why: "the items read's failure, which goes to dbError: it reports the text and answers only the query's name",
@@ -232,6 +228,10 @@ const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
  * the app's own sentences.
  */
 const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
+  'server/services/platform/item-thumbnails-backfill.ts': {
+    lines: 5,
+    why: "the thumbnail backfill's engine (moved out of app/api/admin/backfill-item-thumbs): per-row results go whole only to the BACKFILL_ADMIN_SECRET holder, who needs them to diagnose a row (kept by the owner's default, S16 decision 2), and a read's failure goes only into the route's internalErrorResponse report; the platform console's run answers counts and fixed sentences, never a row's result or a read's text",
+  },
   'server/services/bundles.ts': {
     lines: 4,
     why: "undoCreate's failure goes only into reportError's extra; the assemble and distribute mappers turn our RAISE codes into app sentences (kitRefusal) and anything else into internal_error",

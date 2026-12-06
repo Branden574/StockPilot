@@ -193,7 +193,9 @@ function fakeAdmin(world: World) {
 
 async function jpeg(): Promise<Uint8Array> {
   return new Uint8Array(
-    await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 1, g: 2, b: 3 } } })
+    await sharp({
+      create: { width: 640, height: 480, channels: 3, background: { r: 1, g: 2, b: 3 } },
+    })
       .jpeg()
       .toBuffer(),
   );
@@ -249,7 +251,10 @@ describe('the candidate read', () => {
       organizationId: ORG_OTHER,
     });
     expect(res.ok && res.rows.map((r) => r.id)).toEqual([ROW_3]);
-    expect(world.reads[0]).toMatchObject({ 'eq:organization_id': ORG_OTHER, 'is:thumb_path': null });
+    expect(world.reads[0]).toMatchObject({
+      'eq:organization_id': ORG_OTHER,
+      'is:thumb_path': null,
+    });
   });
 
   it('after a row id: only the rows after it', async () => {
