@@ -14,7 +14,9 @@ import { statGridRows } from '@/lib/stat-grid';
  * fit the portrait row, and the four cards stacked in one column until the
  * next launch (docket B70). `flex: 1` is a zero POINT basis, which no width
  * can make stale: each row shares out its current width on every layout. An
- * odd last card keeps half the row, as the wrap gave it.
+ * odd last card keeps half the row, under the card above it (an empty spacer
+ * takes the other half). The old wrap grew a lone last card to the full row;
+ * every caller passes four cards today, so nothing on screen changes.
  */
 export function StatGrid({
   gap,

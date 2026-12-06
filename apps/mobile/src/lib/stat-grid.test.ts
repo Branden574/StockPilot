@@ -57,7 +57,7 @@ describe('the stat grid', () => {
     expect(grid).toContain('statGridRows(React.Children.toArray(children))');
     expect(grid).toMatch(/row: \{\s*flexDirection: 'row',\s*\}/);
     expect(grid).toMatch(/cell: \{\s*flex: 1,\s*minWidth: 0,\s*\}/);
-    // An odd last card keeps half the row, as the wrap gave it.
+    // An odd last card keeps half the row (the old wrap grew it to the full row).
     expect(grid).toContain('{row.length === 1 ? <View style={styles.cell} /> : null}');
     expect(grid).not.toContain('flexWrap');
     expect(grid).not.toContain('flexBasis');
