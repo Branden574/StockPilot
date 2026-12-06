@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { Permission } from '@stockpilot/core';
 
 import { sha256Hex } from '@/lib/token-hash';
+import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 import {
@@ -119,14 +120,31 @@ describe('signatureLinkToken (the raw token for a link or a QR)', () => {
   });
 });
 
+/** The order behind `column`, and the lookup function as the database answers it (0516). */
 function signStub(opts: {
   column: string | null;
   side?: string | null;
   sideError?: boolean;
+  /** The row read by id fails. */
   orderError?: boolean;
+  /** The lookup function fails. */
+  lookupError?: boolean;
+  /** What the lookup function answers, in place of the modelled answer. */
+  lookupAnswer?: unknown;
+  /** The column the row read by id finds (a token cleared or replaced since the lookup). */
+  columnAtRead?: string | null;
 }) {
-  const order = { id: ORDER, organization_id: ORG, signature_token: opts.column };
+  const order = {
+    id: ORDER,
+    organization_id: ORG,
+    signature_token: 'columnAtRead' in opts ? opts.columnAtRead : opts.column,
+  };
   return makeSupabaseStub({
+    'rpc:order_for_signature_token': opts.lookupError
+      ? { data: null, error: { message: 'connection reset' } }
+      : 'lookupAnswer' in opts
+        ? { data: opts.lookupAnswer, error: null }
+        : signatureLookupLikeDatabase([{ id: ORDER, signature_token: opts.column }]),
     'order_requests.select': opts.orderError
       ? { data: null, error: { message: 'boom' } }
       : servedLikePostgrest([order]),
@@ -138,19 +156,111 @@ function signStub(opts: {
   });
 }
 
+/** Every value any table read of the stub was filtered by. */
+function filterValues(s: ReturnType<typeof makeSupabaseStub>): unknown[] {
+  return [...s.chainArgsAll.values()].flat(2).flatMap((methodArgs) => methodArgs);
+}
+
 describe('resolveSignatureToken (how a presented token reaches its order)', () => {
   it('link: the raw token of a 0389 mint (its sha256 is the column); the digest is what the frozen RPC compares', async () => {
     const s = signStub({ column: DIGEST, side: RAW });
     const m = await resolveSignatureToken<{ id: string }>(s.client, RAW, 'id, organization_id');
     expect(m).toMatchObject({ via: 'link', columnToken: DIGEST });
     expect(m?.order.id).toBe(ORDER);
-    // Looked up by the hash, first.
-    expect(s.chainArgsAll.get('order_requests.select')?.[0]).toContainEqual(['signature_token', DIGEST]);
   });
 
   it('member: the DIGEST itself (every member reads it) matches the column and a side token hashes to it', async () => {
     const m = await resolveSignatureToken(signStub({ column: DIGEST, side: RAW }).client, DIGEST, 'id');
     expect(m).toMatchObject({ via: 'member', columnToken: DIGEST });
+  });
+
+  // Docket S21 (0516): the presented value is asked about in a POST body
+  // (order_for_signature_token), for a link and for the member path alike,
+  // and the order is then read by its id. Neither the presented value nor
+  // its sha256 is ever a filter of a table read.
+  it('S21: one POST carries the presented value; the order is read by id, and no table read is filtered by the value or its sha256', async () => {
+    for (const presented of [RAW, DIGEST]) {
+      const s = signStub({ column: DIGEST, side: RAW });
+      expect(await resolveSignatureToken(s.client, presented, 'id, organization_id'), presented).not.toBeNull();
+      expect(s.rpcCalls).toEqual([{ name: 'order_for_signature_token', args: { p_token: presented } }]);
+      expect(s.fromCalls).toEqual(['order_requests']);
+      expect(s.chainArgsAll.get('order_requests.select')).toHaveLength(1);
+      expect(s.chainArgsAll.get('order_requests.select')?.[0]).toContainEqual(['id', ORDER]);
+      const filters = filterValues(s);
+      expect(filters).not.toContain(RAW);
+      expect(filters).not.toContain(DIGEST);
+      expect(filters).not.toContain('signature_token');
+    }
+  });
+
+  it('S21: a lookup that fails is no match, and nothing else is asked (never a second lookup by the presented value)', async () => {
+    for (const presented of [RAW, DIGEST]) {
+      const s = signStub({ column: DIGEST, side: RAW, lookupError: true });
+      expect(await resolveSignatureToken(s.client, presented, 'id'), presented).toBeNull();
+      expect(s.rpcCalls).toHaveLength(1);
+      expect(s.fromCalls).toEqual([]);
+    }
+    const thrown = makeSupabaseStub({
+      'rpc:order_for_signature_token': () => {
+        throw new Error('fetch failed');
+      },
+    });
+    expect(await resolveSignatureToken(thrown.client, RAW, 'id')).toBeNull();
+    expect(thrown.fromCalls).toEqual([]);
+  });
+
+  it('S21: an answer that is not {orderId, via: link or member} is no match, and no order is read', async () => {
+    for (const lookupAnswer of [
+      null,
+      'link',
+      [],
+      { orderId: ORDER },
+      { via: 'link' },
+      { orderId: ORDER, via: 'legacy_link' },
+      { orderId: '', via: 'link' },
+      { orderId: 7, via: 'member' },
+    ]) {
+      const s = signStub({ column: DIGEST, lookupAnswer });
+      expect(await resolveSignatureToken(s.client, RAW, 'id'), JSON.stringify(lookupAnswer)).toBeNull();
+      expect(s.fromCalls).toEqual([]);
+    }
+  });
+
+  it('S21: the order is a match only while its column is still the token the lookup matched (cleared or replaced since: no match)', async () => {
+    expect(await resolveSignatureToken(signStub({ column: DIGEST, columnAtRead: null }).client, RAW, 'id')).toBeNull();
+    expect(
+      await resolveSignatureToken(signStub({ column: DIGEST, columnAtRead: sha256Hex(LEGACY) }).client, RAW, 'id'),
+    ).toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: DIGEST, columnAtRead: null }).client, DIGEST, 'id')).toBeNull();
+    // A lookup that says link for a value whose sha256 is not the column is not believed.
+    expect(
+      await resolveSignatureToken(
+        signStub({ column: DIGEST, lookupAnswer: { orderId: ORDER, via: 'link' } }).client,
+        DIGEST,
+        'id',
+      ),
+    ).toBeNull();
+  });
+
+  it('S21: the row holds the columns the caller asked for; the column read for the check is not handed on unless asked for', async () => {
+    const s = signStub({ column: DIGEST });
+    const m = await resolveSignatureToken<{ id: string }>(s.client, RAW, 'id, organization_id');
+    expect(m?.order).toEqual({ id: ORDER, organization_id: ORG });
+    expect(s.chainArgsAll.get('order_requests.select')?.[0]?.[0]).toEqual(['id, organization_id, signature_token']);
+
+    const asked = signStub({ column: DIGEST });
+    const kept = await resolveSignatureToken<{ id: string }>(asked.client, RAW, 'id, signature_token, signature_token_expires_at');
+    expect(kept?.order).toMatchObject({ id: ORDER, signature_token: DIGEST });
+    expect(asked.chainArgsAll.get('order_requests.select')?.[0]?.[0]).toEqual([
+      'id, signature_token, signature_token_expires_at',
+    ]);
+
+    // A longer column name that only starts with it is not the column itself.
+    const longer = signStub({ column: DIGEST });
+    await resolveSignatureToken(longer.client, RAW, 'id, signature_token_expires_at');
+    expect(longer.chainArgsAll.get('order_requests.select')?.[0]?.[0]).toEqual([
+      'id, signature_token_expires_at, signature_token',
+    ]);
   });
 
   it('0392: a value equal to the column is ALWAYS member (a digest), whatever the side table holds: no session-free legacy link is left', async () => {
@@ -180,11 +290,20 @@ describe('resolveSignatureToken (how a presented token reaches its order)', () =
     });
   });
 
-  it('no match: an unknown token, a cleared column, a malformed token or a failed lookup', async () => {
+  it('no match: an unknown token, a cleared column, a malformed token or a failed order read', async () => {
     expect(await resolveSignatureToken(signStub({ column: DIGEST, side: RAW }).client, 'c'.repeat(64), 'id')).toBeNull();
     expect(await resolveSignatureToken(signStub({ column: null, side: RAW }).client, RAW, 'id')).toBeNull();
-    expect(await resolveSignatureToken(signStub({ column: DIGEST }).client, 'not-hex', 'id')).toBeNull();
+    const malformed = signStub({ column: DIGEST });
+    expect(await resolveSignatureToken(malformed.client, 'not-hex', 'id')).toBeNull();
+    // Not 64 hex characters: nothing is asked at all.
+    expect(malformed.rpcCalls).toEqual([]);
     expect(await resolveSignatureToken(signStub({ column: DIGEST, orderError: true }).client, RAW, 'id')).toBeNull();
+  });
+
+  it('S21: no product file looks a signature token up by a query-string filter', () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'order-secrets.ts'), 'utf8');
+    expect(src).not.toMatch(/\.(eq|in|or|filter|match|like|ilike)\(\s*['"`][^'"`]*signature_token/);
+    expect(src).toMatch(/rpc\(\s*'order_for_signature_token'/);
   });
 });
 

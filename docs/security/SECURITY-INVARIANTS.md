@@ -1083,15 +1083,19 @@ actually fire.
     two writers, `RMAService.applyTransition` and the requester create's
     compensating delete).
   - **Accepted residuals after RX-4** (recorded 2026-10-11, RX4-NOTES B2 and
-    B3). (1) The frozen 0359 wrapper `public.process_return_disposition`
-    keeps EXECUTE for `authenticated` (plan 1.5, P30; five suites prove the
-    stock body through it, and 0398 K7 pins the decision): a
-    `returns:manage` holder with write access to the order's warehouse, the
-    person `close_return` admits, can still close a received RMA through it
-    without a decision row, an audit row, a requester notification or the
-    Returns module check. Every stock rule holds on that path (status gate,
-    budget, latch, the planned-rack revalidation, holdings = on hand). Its
-    revoke, with those suites moved to `close_return`, is a later slice.
+    B3). (1) Closed by 0516 (docket S21). The 0359 wrapper
+    `public.process_return_disposition` kept EXECUTE for `authenticated`
+    after RX-4 (plan 1.5, P30); 0516 revokes it, so the wrapper is run by
+    its owner and `service_role` only and `close_return` (SECURITY DEFINER,
+    which runs it as its owner after its own checks and appends the
+    `closed` decision) is the one path a member has to a close. A direct
+    call by a member answers 42501. The suites that proved the stock body
+    through the wrapper now close through `close_return`
+    (`0516_*.test.sql` proves the close for a returns manager and the
+    refusal of a direct call; 0398 K7 pins the grant as revoked). The body
+    `ledger.process_return_disposition` keeps its EXECUTE list: the
+    `ledger` schema is not served by the API, and its stock writes are
+    refused without the flag only the wrapper raises (`ledger_only`).
     (2) Since 0466 no API role writes `idempotency_keys` directly: the
     `trg_zz_idempotency_keys_guard` trigger refuses an insert or update by
     `authenticated` or `anon` (42501 `idempotency_key_through_rpc`) unless
@@ -1531,6 +1535,19 @@ actually fire.
     travels in the request body and never in a PostgREST query string the
     API gateway logs; a token that is not a uuid asks nothing. No product
     file filters on `return_token` (`order-secrets.test.ts`).
+  - **The signature token lookup (docket S21, 0516).**
+    `resolveSignatureToken` (the sign page, the sign route and the phone's
+    scan lookup) calls the service-role SECURITY DEFINER function
+    `order_for_signature_token` with `.rpc()`, a POST, so a presented
+    signature token travels in the request body and never in a PostgREST
+    query string, whether it is a link's raw token or the digest a member's
+    phone posts; its sha256 is never a filter either. The function answers
+    the order's id and how the value matched (`link` or `member`); the order
+    is then read by that id and is a match only while its column is still
+    the token the lookup matched. A lookup that fails is no match: nothing
+    is asked a second way. No product file filters on `signature_token`
+    (`order-secrets.test.ts`); `0516_*.test.sql` proves both paths and that
+    no member role may call the function.
   - **Accepted residuals (RX-3, recorded; the token query string and the
     requester lock set were closed by 0397).** The app's API URLs and its
     own logs are clean (every RX-3 read and write carries the token in the

@@ -86,6 +86,14 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   values (:org_id, :mgr_id, 'manager', now())
   on conflict do nothing;
 
+-- Docket S21 (0516): a member no longer runs process_return_disposition
+-- directly; every return below is closed through close_return, the one path,
+-- which runs the same stock body as its owner after its own checks (the
+-- Returns module among them). Every stock assertion is unchanged.
+insert into public.organization_modules (organization_id, module_id, enabled, tier, settings)
+  values (:org_id, 'returns', true, 'optional', '{}'::jsonb)
+  on conflict (organization_id, module_id) do update set enabled = true;
+
 insert into public.warehouses (id, organization_id, name, code, status)
   values (:wh_id, :org_id, 'Main', 'WH-RET', 'active')
   on conflict (id) do nothing;
@@ -177,7 +185,7 @@ insert into public.return_lines
   values (:ret_restock, :org_id, :line_restock, :item_restock, 3, 'restock');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('a1111111-1111-1111-1111-111111111111'); end $$;
+do $$ begin perform public.close_return('a1111111-1111-1111-1111-111111111111'); end $$;
 
 select is(
   (select quantity_on_hand from public.inventory_items where id = :item_restock),
@@ -226,7 +234,7 @@ insert into public.return_lines
   values (:ret_scrap, :org_id, :line_scrap, :item_scrap, 4, 'scrap');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('a2222222-2222-2222-2222-222222222222'); end $$;
+do $$ begin perform public.close_return('a2222222-2222-2222-2222-222222222222'); end $$;
 
 select is(
   (select quantity_on_hand from public.inventory_items where id = :item_scrap),
@@ -301,7 +309,7 @@ select throws_ok(
 -- Now APPLY the first return (consumes the budget durably), then prove a fresh
 -- return for even 1 unit is still rejected — budget is gone.
 set local role to 'authenticated';
-do $$ begin perform public.process_return_disposition('a3333331-3333-3333-3333-333333333333'); end $$;
+do $$ begin perform public.close_return('a3333331-3333-3333-3333-333333333333'); end $$;
 
 select is(
   (select returned_quantity from public.order_request_lines where id = :line_over),
@@ -365,7 +373,7 @@ insert into public.return_lines
   values (:ret_durable, :org_id, :line_durable, :item_durable, 5, 'restock');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('a5555551-5555-5555-5555-555555555555'); end $$;
+do $$ begin perform public.close_return('a5555551-5555-5555-5555-555555555555'); end $$;
 
 select is(
   (select returned_quantity from public.order_request_lines where id = :line_durable),
@@ -411,8 +419,9 @@ select throws_ok(
 );
 
 -- ═════════════════════════════════════════════════════════════════════
--- INVARIANT 6 — apply-once idempotency: calling process_return_disposition a
--- second time does not double-apply (returned_quantity + on_hand unchanged).
+-- INVARIANT 6 — apply-once idempotency: closing a second time (close_return's
+-- replay, and the stock body asked again) does not double-apply
+-- (returned_quantity + on_hand unchanged).
 -- ═════════════════════════════════════════════════════════════════════
 reset role;
 insert into public.returns (id, organization_id, order_request_id, status)
@@ -422,7 +431,7 @@ insert into public.return_lines
   values (:ret_idem, :org_id, :line_idem, :item_idem, 2, 'restock');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('a6666666-6666-6666-6666-666666666666'); end $$;
+do $$ begin perform public.close_return('a6666666-6666-6666-6666-666666666666'); end $$;
 
 -- First apply: on_hand 100 -> 102, returned_quantity 0 -> 2.
 select is(
@@ -431,14 +440,20 @@ select is(
   'Idempotency: first apply restocks N (100 -> 102)'
 );
 
--- Second call: the return is now 'closed', so the status guard rejects it. The
--- key invariant is that NOTHING moves a second time — assert via the no-change.
+-- Second call: the return is now 'closed'. close_return answers the replay
+-- and moves nothing; the stock body, asked again from where close_return
+-- calls it (as the owner, with the manager's claims: 0516 leaves a member no
+-- direct call), is rejected by its status guard. The key invariant is that
+-- NOTHING moves a second time — assert via the no-change.
+do $$ begin perform public.close_return('a6666666-6666-6666-6666-666666666666'); end $$;
+reset role;
 select throws_ok(
   $$select public.process_return_disposition('a6666666-6666-6666-6666-666666666666')$$,
   'P0001',
   'invalid_status_transition',
   'Second call on a closed return is rejected by the status guard'
 );
+set local role to 'authenticated';
 
 select is(
   (select quantity_on_hand from public.inventory_items where id = :item_idem),
@@ -470,7 +485,7 @@ insert into public.return_lines
   values (:ret_cancel, :org_id, :line_cancel, :item_cancel, 2, 'restock');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('a7777777-7777-7777-7777-777777777777'); end $$;
+do $$ begin perform public.close_return('a7777777-7777-7777-7777-777777777777'); end $$;
 
 select is(
   (select quantity_on_hand from public.inventory_items where id = :item_cancel),

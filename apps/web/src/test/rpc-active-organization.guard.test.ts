@@ -367,6 +367,7 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own account.",
   ],
+  'server/lib/order-secrets.ts::order_for_signature_token': RO('Token lookup.'),
   'server/lib/order-secrets.ts::order_id_for_return_token': RO('Token lookup.'),
   'server/loaders/inventory-list.ts::inventory_trend_buckets': RO(),
   'server/loaders/inventory-list.ts::inventory_value_on_hand': RO(),

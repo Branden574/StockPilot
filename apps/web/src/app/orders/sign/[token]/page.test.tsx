@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Hex } from '@/lib/token-hash';
+import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 /**
@@ -75,6 +76,7 @@ function admin(
   rowOverrides: Record<string, unknown> = {},
 ) {
   return makeSupabaseStub({
+    'rpc:order_for_signature_token': signatureLookupLikeDatabase([{ id: ORDER_ID, signature_token: column }]),
     'order_requests.select': servedLikePostgrest([
       {
         id: ORDER_ID,
@@ -256,6 +258,7 @@ describe('/orders/sign/[token]: a requester who is no longer a member (B98)', ()
     membershipFails?: boolean;
   }) {
     return makeSupabaseStub({
+      'rpc:order_for_signature_token': signatureLookupLikeDatabase([{ id: ORDER_ID, signature_token: DIGEST }]),
       'order_requests.select': servedLikePostgrest([
         {
           id: ORDER_ID,

@@ -90,6 +90,7 @@ import { revalidateTag } from 'next/cache';
 
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sha256Hex } from '@/lib/token-hash';
 import { dispatchEvent } from '@/server/services/integration-events';
 
 import { UPLOAD_EMPTY_MESSAGE } from '@/server/security/upload-checks';
@@ -97,14 +98,22 @@ import { UPLOAD_EMPTY_MESSAGE } from '@/server/security/upload-checks';
 import { POST } from './route';
 
 const TOKEN = 'a'.repeat(64);
+/** The lookup's answer for TOKEN (migration 0516): the order, reached as a link. */
+const SIGNATURE_LOOKUP = {
+  'rpc:order_for_signature_token': { data: { orderId: 'ord-1', via: 'link' }, error: null },
+} as const;
 const SIGNATURE =
   // A real (tiny, made-up) PNG: the upload check (part 6) reads the picture.
   'data:image/png;base64,' + Buffer.from(TINY_PNG).toString('base64');
 
-/** Internal self-submitted order: user id set, email/name columns NULL. */
+/**
+ * Internal self-submitted order: user id set, email/name columns NULL. Its
+ * column holds the sha256 of TOKEN (a link), which the route's lookup checks.
+ */
 const INTERNAL_ORDER = {
   id: 'ord-1',
   organization_id: 'org-1',
+  signature_token: sha256Hex(TOKEN),
   requester_user_id: 'u1',
   requester_name: null,
   requester_email: null,
@@ -175,6 +184,7 @@ function buildAdmin(s: Scenario) {
   };
 
   return makeSupabaseStub({
+    ...SIGNATURE_LOOKUP,
     'order_requests.select.maybeSingle': {
       data: s.warehouseId === undefined ? INTERNAL_ORDER : { ...INTERNAL_ORDER, warehouse_id: s.warehouseId },
       error: null,
@@ -354,6 +364,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it('still works for an EXTERNAL (on-behalf-of) requester whose email column is set', async () => {
     const external = { ...INTERNAL_ORDER, requester_user_id: null, requester_email: 'ext@x.com', requester_name: 'Ext' };
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: external, error: null },
       'order_requests.select.single': { data: { ...external, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [], error: null },
@@ -380,6 +391,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
       requester_deleted_at: '2026-10-04T12:00:00.000Z',
     };
     const admin = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deleted, error: null },
       'order_requests.select.single': { data: { ...deleted, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 2 }], error: null },
@@ -413,6 +425,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
 
   it("no completion receipt to the deleted requester's kept address when it is the signer email", async () => {
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 0 }], error: null },
@@ -427,6 +440,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it("no partial receipt to the deleted requester's kept address when it is the signer email", async () => {
     let lineCall = 0;
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'backordered' }, error: null },
       'order_request_lines.select': (): QueryResult => {
@@ -447,6 +461,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it('another signer on a deleted requester\'s order still gets the partial receipt', async () => {
     let lineCall = 0;
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'backordered' }, error: null },
       'order_request_lines.select': (): QueryResult => {
@@ -966,6 +981,7 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
       requester_name: 'Buyer Example',
     };
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: portal, error: null },
       'order_requests.select.single': { data: { ...portal, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 0 }], error: null },
@@ -1111,7 +1127,8 @@ describe('POST /api/orders/sign — the upload check (part 6)', () => {
     expect(body.ok).toBe(false);
     expect(body.error.code).toBe('validation_error');
     expect(body.error.message).toMatch(/^[A-Z][^<>{}]+\.$/);
-    expect(rpc).not.toHaveBeenCalled();
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
     expectOneRefusal(await record(), { reason, organizationId: 'org-1' }, [TOKEN, 'Bob Signer', 'bob@example.com']);
   });
 
@@ -1136,7 +1153,8 @@ describe('POST /api/orders/sign — the upload check (part 6)', () => {
       ok: false,
       error: { code: 'validation_error', message: UPLOAD_EMPTY_MESSAGE },
     });
-    expect(rpc).not.toHaveBeenCalled();
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
     expect(await record()).not.toHaveBeenCalled();
   });
 
@@ -1146,6 +1164,7 @@ describe('POST /api/orders/sign — the upload check (part 6)', () => {
     const rpc = vi.spyOn(admin, 'rpc');
     adminHolder.client = admin;
     expect((await POST(signWith(HTML_PAGE))).status).toBe(400);
-    expect(rpc).not.toHaveBeenCalled();
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
   });
 });

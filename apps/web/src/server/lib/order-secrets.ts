@@ -45,13 +45,16 @@ interface SelectChain {
   maybeSingle(): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
-/** The admin client's rpc(), for the one lookup that must POST (RX-4). */
+/** The admin client's rpc(), for the lookups that must POST (RX-4, docket S21). */
 interface RpcClient {
   rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 /** A canonical uuid: the shape of every return token (order_request_secrets.return_token is uuid). */
 const RETURN_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `signature_token` named as a column of its own in a select list. */
+const SIGNATURE_TOKEN_COLUMN_RE = /(^|[\s,])signature_token(?=$|[\s,])/;
 
 /**
  * Hand-overs one signed-in member may record per hour through the sign
@@ -165,6 +168,16 @@ export interface SignatureTokenMatch<Row> {
  * Resolve a presented signature token to its order through the admin client.
  * `columns` must include `id`. Null when nothing matches (or a lookup failed:
  * the caller answers its one not-found).
+ *
+ * Docket S21 (migration 0516): the presented value is asked about through the
+ * service-role function order_for_signature_token with .rpc(), a POST, so it
+ * travels in the request body and never in a PostgREST query string the API
+ * gateway logs. That holds for a raw link token and for the digest a member's
+ * phone posts alike, and the value's sha256 is never a filter either. The
+ * function answers the order's id and how the value matched; the order is
+ * then read by that id, and it is a match only while its column is still the
+ * token the lookup matched (a reopen or a new mint in between is no match).
+ * A lookup that fails is no match: nothing is asked a second way.
  */
 export async function resolveSignatureToken<Row extends { id: string }>(
   admin: SecretsClient,
@@ -172,22 +185,41 @@ export async function resolveSignatureToken<Row extends { id: string }>(
   columns: string,
 ): Promise<SignatureTokenMatch<Row> | null> {
   if (!SIGNATURE_TOKEN_RE.test(presented)) return null;
-  const digest = sha256Hex(presented);
 
-  const byDigest = await (admin.from('order_requests') as SelectChain)
-    .select(columns)
-    .eq('signature_token', digest)
-    .maybeSingle();
-  if (!byDigest.error && byDigest.data) {
-    return { via: 'link', order: byDigest.data as Row, columnToken: digest };
+  let found: { orderId: string; via: SignatureTokenVia } | null;
+  try {
+    const { data, error } = await (admin as unknown as RpcClient).rpc('order_for_signature_token', {
+      p_token: presented,
+    });
+    if (error) return null;
+    found = signatureLookupAnswer(data);
+  } catch {
+    return null;
   }
+  if (!found) return null;
 
-  const byColumn = await (admin.from('order_requests') as SelectChain)
-    .select(columns)
-    .eq('signature_token', presented)
+  // What the order's column must hold for this match: the sha256 of a link's
+  // raw token, or the presented value itself on the member path.
+  const columnToken = found.via === 'link' ? sha256Hex(presented) : presented;
+  const callerAskedForColumn = SIGNATURE_TOKEN_COLUMN_RE.test(columns);
+  const byId = await (admin.from('order_requests') as SelectChain)
+    .select(callerAskedForColumn ? columns : `${columns}, signature_token`)
+    .eq('id', found.orderId)
     .maybeSingle();
-  if (byColumn.error || !byColumn.data) return null;
-  return { via: 'member', order: byColumn.data as Row, columnToken: presented };
+  if (byId.error || !byId.data) return null;
+  const { signature_token: column, ...asked } = byId.data as Record<string, unknown>;
+  if (column !== columnToken) return null;
+  const order = callerAskedForColumn ? { ...asked, signature_token: column } : asked;
+  return { via: found.via, order: order as unknown as Row, columnToken };
+}
+
+/** order_for_signature_token's answer, or null for anything else (no match). */
+function signatureLookupAnswer(data: unknown): { orderId: string; via: SignatureTokenVia } | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const { orderId, via } = data as { orderId?: unknown; via?: unknown };
+  if (typeof orderId !== 'string' || orderId.length === 0) return null;
+  if (via !== 'link' && via !== 'member') return null;
+  return { orderId, via };
 }
 
 /**

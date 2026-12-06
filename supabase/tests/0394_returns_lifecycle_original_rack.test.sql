@@ -819,10 +819,13 @@ select is(
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.close_return(%L)', :'rG'))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.plan_return_dispositions(%L, ''[]''::jsonb)', :'rG'))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oX, pg_temp.one(:lX1, 1)::text)))
-  || ',' || pg_temp.attempt('authenticated', :mgrNo, format('select public.process_return_disposition(%L)', :'rG')),
+  -- Docket S21 (0516): a member no longer runs the wrapper directly, so the
+  -- body's own check is asked from where close_return calls it: as the
+  -- owner, with the member's claims.
+  || ',' || pg_temp.attempt('postgres', :mgrNo, format('select public.process_return_disposition(%L)', :'rG')),
   '42501:returns_manage,42501:returns_manage,42501:returns_manage,42501:returns_manage,'
   || '42501:returns_manage,42501:returns_manage,42501:returns_manage,42501:-:forbidden',
-  'B5: a manager whose returns:manage is revoked is refused by every RMA function and by the restated body behind the frozen wrapper (effective permission, not role)');
+  'B5: a manager whose returns:manage is revoked is refused by every RMA function and by the restated body behind the wrapper, asked as close_return asks it (effective permission, not role)');
 select is(
   pg_temp.attempt('authenticated', :mgrNo,
     format($q$insert into public.returns (organization_id, order_request_id, status, source) values (%L, %L, 'requested', 'internal')$q$, :orgA, :oX))
@@ -839,9 +842,9 @@ select is(
   pg_temp.err(pg_temp.try_rpc('authenticated', :stfRmNoWh, format('select public.approve_return(%L, 0, %L::jsonb)', :'rG',
                   pg_temp.dec(:'rGl', 'restock', 'staging')::text))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :stfRmNoWh, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oX, pg_temp.one(:lX1, 1)::text)))
-  || ',' || pg_temp.attempt('authenticated', :stfRmNoWh, format('select public.process_return_disposition(%L)', :'rG')),
+  || ',' || pg_temp.attempt('postgres', :stfRmNoWh, format('select public.process_return_disposition(%L)', :'rG')),
   '42501:warehouse_write,42501:warehouse_write,42501:warehouse_write:forbidden',
-  'B8: the same grant without write access to the order''s warehouse is refused warehouse_write, by the RPCs and by the restated body behind the frozen wrapper (D27)');
+  'B8: the same grant without write access to the order''s warehouse is refused warehouse_write, by the RPCs and by the restated body behind the wrapper, asked as close_return asks it (D27)');
 select is(
   pg_temp.call_as('authenticated', :stfRd, format('select count(*)::text from public.return_decisions where return_id = %L', :'rG')) || ','
   || pg_temp.call_as('authenticated', :stf, format('select count(*)::text from public.return_decisions where return_id = %L', :'rG')) || ','
@@ -1283,11 +1286,11 @@ select pg_temp.snap(:itScr) as "snapScr1" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.close_return(%L)', :'rScr'))::text as "jG4" \gset
 select is(
   ((:'jG4'::jsonb)->>'changed')
-  || ',' || pg_temp.attempt('authenticated', :mgr, format('select public.process_return_disposition(%L)', :'rScr'))
+  || ',' || pg_temp.attempt('postgres', :mgr, format('select public.process_return_disposition(%L)', :'rScr'))
   || ',' || (pg_temp.snap(:itScr) = :'snapScr1')::text
   || ',' || (select trim_scale(returned_quantity)::text from public.order_request_lines where id = :lScr),
   'false,P0001:-:invalid_status_transition,true,1',
-  'G4: a repeated close answers already closed, the frozen wrapper refuses it, nothing moves again');
+  'G4: a repeated close answers already closed, the body behind the wrapper (asked as close_return asks it) refuses it, nothing moves again');
 select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oG,
           pg_temp.one(:lG, 1, 'scrap')::text))->>'returnId') as "rG16" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.approve_return(%L, 0, %L::jsonb, true)', :'rG16',
@@ -1435,16 +1438,18 @@ select is(
   'received,moved_warehouse,not_a_placement,warehouse_inactive,item_deleted',
   'I5: a rack moved to another warehouse, turned into a Site, in a closed warehouse, or a deleted item: each refuses the close with its rule');
 -- Every refusal the close answers carries a hint (desk check F7): the
--- restated body's bare tokens are raised again by close_return; the frozen
--- wrapper an old tab calls keeps today's bare token.
+-- restated body's bare tokens are raised again by close_return; the wrapper
+-- itself (asked as close_return asks it: as the owner, with the member's
+-- claims; docket S21, 0516, leaves a member no direct call) keeps its bare
+-- token.
 select is(
   pg_temp.err(pg_temp.try_rpc('authenticated', :mgr, format('select public.close_return(%L)', :'rN'),
      format('update public.order_request_lines set returned_quantity = quantity_fulfilled where id = %L', :lX1)))
-  || ',' || pg_temp.attempt('authenticated', :mgr, format('select public.process_return_disposition(%L)', :'rN'),
+  || ',' || pg_temp.attempt('postgres', :mgr, format('select public.process_return_disposition(%L)', :'rN'),
      format('update public.order_request_lines set returned_quantity = quantity_fulfilled where id = %L', :lX1))
   || ',' || (select status from public.returns where id = :'rN'),
   'P0001:return_exceeds_fulfilled,P0001:-:return_exceeds_fulfilled,received',
-  'I6: a close the restated body refuses (a forged budget) answers with the hint the app maps; the frozen wrapper keeps its bare token; nothing changed (F7)');
+  'I6: a close the restated body refuses (a forged budget) answers with the hint the app maps; the wrapper itself keeps its bare token; nothing changed (F7)');
 -- oW's pick drew from 51-B in the second warehouse. stfRm writes only the
 -- main warehouse (the order's): it may manage the RMA, not stock that rack.
 select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oW,
@@ -1622,11 +1627,14 @@ select pg_temp.write_as('authenticated', :mgr,
 select (select (approved_at > now() - interval '1 minute')::text from public.returns where id = :kOld) as "tK7" \gset
 select pg_temp.write_as('authenticated', :mgr,
     format($q$update public.returns set status = 'received', received_by = %L, received_at = now() where id = %L and status = 'approved'$q$, :mgr, :kOld)) as "wK7d" \gset
-select pg_temp.call_as('authenticated', :mgr, format('select (public.process_return_disposition(%L)).status', :kOld)) as "wK7e" \gset
+-- Docket S21 (0516): the wrapper is no longer a member's to call (no tab that
+-- called it is left), so the RMA those raw writes made is closed through
+-- close_return, the one path.
+select pg_temp.call_as('authenticated', :mgr, format('select public.close_return(%L)->>''status''', :kOld)) as "wK7e" \gset
 select is(
   :'wK7a' || ',' || :'wK7b' || ',' || :'wK7c' || ',' || :'tK7' || ',' || :'wK7d' || ',' || :'wK7e',
   'ok:1,ok:1,ok:1,true,ok:1,closed',
-  'K7: the old tab''s raw create, approve (its time made now()), receive and wrapper close of a return-only RMA still work');
+  'K7: the old tab''s raw create, approve (its time made now()) and receive of a return-only RMA still work, and close_return closes it');
 select pg_temp.write_as('authenticated', :mgr,
     format($q$insert into public.returns (id, organization_id, order_request_id, return_number, status, source, requested_by) values (%L, %L, %L, 'RMA-OLDTAB-0002', 'requested', 'internal', %L), (%L, %L, %L, 'RMA-OLDTAB-0003', 'requested', 'internal', %L)$q$,
            :kOld2, :orgA, :oX, :mgr, :kOld3, :orgA, :oX, :mgr)) as "wK8a" \gset
@@ -1640,11 +1648,11 @@ select is(
   || ',' || pg_temp.attempt('authenticated', :mgr, format($q$update public.returns set approved_by = %L where id = %L$q$, :own, :kOld3)),
   'ok:2,ok:1,ok:1,42501:return_stamp_forged:return_stamp_forged,42501:return_stamp_forged:return_stamp_forged',
   'K8: the old tab''s deny and cancel work; a stamp naming someone else, or a stamp changed without an edge, is refused');
-select pg_temp.call_as('authenticated', :mgr, format('select (public.process_return_disposition(%L)).status', :'rV')) as "wK9" \gset
+select pg_temp.call_as('authenticated', :mgr, format('select public.close_return(%L)->>''status''', :'rV')) as "wK9" \gset
 select is(
   :'wK9' || '|' || pg_temp.held(:itV, :r41)::text || '|' || pg_temp.held(:itV, :'stA')::text || '|' || pg_temp.balanced(:itV)::text,
   'closed|2|0|true',
-  'K9: an old tab closing through the frozen wrapper honours the planned original rack (41-A +1)');
+  'K9: the close of an RMA approved before this slice honours the planned original rack (41-A +1)');
 -- returns:manage is fully grantable, so the warehouse bounds the raw paths
 -- too (F2): stfRm writes only the main warehouse; rB is the second's.
 select is(
