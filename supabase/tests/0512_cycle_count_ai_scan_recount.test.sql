@@ -1,9 +1,9 @@
--- supabase/tests/0452_cycle_count_ai_scan_recount.test.sql
--- pgTAP proof for migration 0452: a counter recounts or clears a line that
+-- supabase/tests/0512_cycle_count_ai_scan_recount.test.sql
+-- pgTAP proof for migration 0512: a counter recounts or clears a line that
 -- another person recorded from an AI shelf scan, whoever may read that scan.
 --
 -- cycle_count_lines_update's WITH CHECK asks that a line's ai_scan_id names a
--- scan of the same count. Since 0452 it asks cc_ai_scan_in_count (SECURITY
+-- scan of the same count. Since 0512 it asks cc_ai_scan_in_count (SECURITY
 -- DEFINER, inside the caller's organizations only), not the scan table under
 -- the caller's row level security, because scans are read only by their
 -- creator and owners, admins and managers. recordCount and clearCount leave

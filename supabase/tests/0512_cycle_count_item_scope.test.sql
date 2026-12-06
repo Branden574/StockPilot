@@ -1,5 +1,5 @@
--- supabase/tests/0452_cycle_count_item_scope.test.sql
--- pgTAP proof for migration 0452: count lines follow item visibility too
+-- supabase/tests/0512_cycle_count_item_scope.test.sql
+-- pgTAP proof for migration 0512: count lines follow item visibility too
 -- (inventory_items_select, nested as stock movements apply it in 0321), for a
 -- viewer limited by category, a staff member limited by charter and a viewer
 -- with the all-warehouses flag limited by category. The line's summary, lines

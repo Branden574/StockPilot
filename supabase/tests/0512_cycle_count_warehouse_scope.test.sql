@@ -1,5 +1,5 @@
--- supabase/tests/0452_cycle_count_warehouse_scope.test.sql
--- pgTAP proof for migration 0452: cycle counts, count lines, AI shelf scans
+-- supabase/tests/0512_cycle_count_warehouse_scope.test.sql
+-- pgTAP proof for migration 0512: cycle counts, count lines, AI shelf scans
 -- and scan photos follow what the member may see, in the database.
 --
 -- The rule ("mine" = my_warehouse_ids(); "manager" = owner, admin, manager):

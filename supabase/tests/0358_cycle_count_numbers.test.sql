@@ -553,7 +553,7 @@ select is(
   (select min(total_count)::int from public.cycle_counts_page('cc035800-0000-4000-8000-00000000000d', p_text => 'delta')),
   91, 'G21f: the warehouse name is still searched (91 counts have a Delta warehouse)');
 
--- 0452: a Delta South item and a line on count 136 (Delta South, still
+-- 0512: a Delta South item and a line on count 136 (Delta South, still
 -- open), written as the test owner after G21's count 135 got its lines, so
 -- staff D has a South count WITH lines to be refused.
 reset role;

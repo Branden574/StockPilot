@@ -1484,7 +1484,7 @@ PGTAP_TESTS=(
   # grants and comment are 0360's, and its body is 0360's text plus the two
   # marked additions.
   supabase/tests/0493_po_import_approval_follows_purchase_order_access.test.sql
-  # Cycle counts follow what the member may see (0452, docket S48 and S52):
+  # Cycle counts follow what the member may see (0512, docket S48 and S52):
   # counts by warehouse (every warehouse for managers and all-warehouses
   # members), count lines also by item, AI scans for their creator and
   # managers, scan photos for managers by their own token and written only by
@@ -1495,12 +1495,12 @@ PGTAP_TESTS=(
   # count line the caller may read (held equal to a direct read under the
   # line rule for every persona), and its movement counts are read past the
   # caller's movement rule. The lock footprint is
-  # scripts/db-concurrency/0452_migration_lock_footprint.sh.
-  supabase/tests/0452_cycle_count_warehouse_scope.test.sql
-  supabase/tests/0452_cycle_count_item_scope.test.sql
-  supabase/tests/0452_cycle_count_ai_scan_recount.test.sql
-  supabase/tests/0452_cycle_count_edges.test.sql
-  supabase/tests/0452_cycle_count_item_page_parity.test.sql
+  # scripts/db-concurrency/0512_migration_lock_footprint.sh.
+  supabase/tests/0512_cycle_count_warehouse_scope.test.sql
+  supabase/tests/0512_cycle_count_item_scope.test.sql
+  supabase/tests/0512_cycle_count_ai_scan_recount.test.sql
+  supabase/tests/0512_cycle_count_edges.test.sql
+  supabase/tests/0512_cycle_count_item_page_parity.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

@@ -2417,10 +2417,10 @@ it must not.
   come only from a count line the caller may read (`cycle_count_lines_select`'s
   count and warehouse arms written inline, as in `cycle_count_line_progress`;
   held equal to a direct read under the line rule for every persona in
-  [`0452_cycle_count_edges.test.sql`](../../supabase/tests/0452_cycle_count_edges.test.sql)
+  [`0512_cycle_count_edges.test.sql`](../../supabase/tests/0512_cycle_count_edges.test.sql)
   and
-  [`0452_cycle_count_item_page_parity.test.sql`](../../supabase/tests/0452_cycle_count_item_page_parity.test.sql));
-  otherwise those fields are null (0452, S48). `location_holdings_visible(location)` is
+  [`0512_cycle_count_item_page_parity.test.sql`](../../supabase/tests/0512_cycle_count_item_page_parity.test.sql));
+  otherwise those fields are null (0512, S48). `location_holdings_visible(location)` is
   `item_stock_levels_select`'s location clause for one location
   (`SECURITY INVOKER`), held equal to the policy for every persona of its
   pgTAP file, so the location page says "not in your warehouses" instead of

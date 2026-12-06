@@ -1,5 +1,5 @@
--- supabase/tests/0452_cycle_count_edges.test.sql
--- pgTAP proof for migration 0452, second file: the edges of the count rules,
+-- supabase/tests/0512_cycle_count_edges.test.sql
+-- pgTAP proof for migration 0512, second file: the edges of the count rules,
 -- the item page's count facts, and who files an AI scan row.
 --
 -- V. item_verification_summaries gives an item's last count and its open

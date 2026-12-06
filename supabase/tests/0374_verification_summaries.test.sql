@@ -29,7 +29,7 @@
 --    * a member who can read the item but has no warehouse of her own (no
 --      activity_logs:read, my_warehouse_ids empty) reads neither its
 --      movements nor its count line, and gets the item's own facts with no
---      count facts (the count facts follow the count line rule, 0452);
+--      count facts (the count facts follow the count line rule, 0512);
 --    * more than 500 ids is 22023 too_many_items; 500 is fine; duplicates
 --      and nulls in the array give one row per item.
 --    * THE COUNTED LOCATION, recorded by the REAL rebase trigger (0342, v2 in
@@ -148,7 +148,7 @@ insert into public.warehouses (id, organization_id, name, code, status) values
 -- own organization to match and so gives stfX no warehouse at all. stfX can
 -- read an item in warehouse A and none of its movements (no
 -- activity_logs:read): the divergence 0371 names. Her count line is not
--- hers to read either (0452), so S18 pins the item's facts with no count.
+-- hers to read either (0512), so S18 pins the item's facts with no count.
 insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id, is_primary) values
   (:orgA, :stf,  :whA,  true),
   (:orgA, :vwr,  :whA,  true),
@@ -526,7 +526,7 @@ insert into s
 select 'stfX', to_jsonb(v) from public.item_verification_summaries(:orgA, array[:iMatch]::uuid[]) v;
 reset role;
 -- The count's facts come only from a count line the caller may read
--- (the line read rule, 0452, S48). stfX has no warehouse of her own
+-- (the line read rule, 0512, S48). stfX has no warehouse of her own
 -- (my_warehouse_ids is empty), so she reads neither the count nor its line:
 -- her row carries the item's own facts and no count.
 select is(

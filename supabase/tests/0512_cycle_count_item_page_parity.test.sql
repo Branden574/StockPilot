@@ -1,5 +1,5 @@
--- supabase/tests/0452_cycle_count_item_page_parity.test.sql
--- pgTAP proof for migration 0452, third file: the item page's count facts
+-- supabase/tests/0512_cycle_count_item_page_parity.test.sql
+-- pgTAP proof for migration 0512, third file: the item page's count facts
 -- (item_verification_summaries: the last count and the open count holding
 -- the item) equal what each persona reads directly from cycle_count_lines
 -- under the line read rule, for thirteen personas: a manager; staff and a
