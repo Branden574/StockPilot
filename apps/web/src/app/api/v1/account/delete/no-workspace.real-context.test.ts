@@ -78,6 +78,11 @@ vi.mock('@/server/services/audit', () => ({
   audit: vi.fn(async () => undefined),
   insertAuditRowReported: vi.fn(async () => true),
 }));
+// The cookie session's verified claims (a web session at aal1).
+vi.mock('@/lib/auth/verified-claims', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/verified-claims')>()),
+  readVerifiedSessionClaimsOf: async () => ({ aal: 'aal1' }),
+}));
 vi.mock('@/lib/auth/platform-admin', () => ({ isPlatformAdmin: () => false }));
 vi.mock('@/server/services/platform/sessions', () => ({
   revokeAllSessionsForUser: vi.fn(async () => ({ ok: true, sessionIds: [] })),
@@ -257,18 +262,24 @@ function token(aal: 'aal1' | 'aal2' = 'aal1'): string {
   return `${seg({ alg: 'none', typ: 'JWT' })}.${seg({ sub: USER, aal })}.`;
 }
 
-function headers(opts: { aal?: 'aal1' | 'aal2'; org?: string }): Record<string, string> {
+type Ask = { aal?: 'aal1' | 'aal2'; org?: string; cookie?: true };
+
+/** The phone's bearer token, or (cookie) a web session sent from a page of this origin. */
+function headers(opts: Ask): Record<string, string> {
   return {
-    authorization: `Bearer ${token(opts.aal)}`,
+    ...(opts.cookie
+      ? {
+          cookie: 'sb-db-auth-token=example-session',
+          origin: 'https://app.example.test',
+          'sec-fetch-site': 'same-origin',
+        }
+      : { authorization: `Bearer ${token(opts.aal)}` }),
     'content-type': 'application/json',
     ...(opts.org ? { 'x-organization-id': opts.org } : {}),
   };
 }
 
-function askDelete(
-  body: Record<string, string>,
-  opts: { aal?: 'aal1' | 'aal2'; org?: string } = {},
-) {
+function askDelete(body: Record<string, string>, opts: Ask = {}) {
   return deletePOST(
     new NextRequest('https://app.example.test/api/v1/account/delete', {
       method: 'POST',
@@ -278,7 +289,7 @@ function askDelete(
   );
 }
 
-function askCode(opts: { aal?: 'aal1' | 'aal2'; org?: string } = {}) {
+function askCode(opts: Ask = {}) {
   return codePOST(
     new NextRequest('https://app.example.test/api/v1/account/delete/code', {
       method: 'POST',
@@ -564,5 +575,87 @@ describe('only the two deletion routes use the account context', () => {
       'app/api/v1/account/delete/route.ts',
       'lib/auth/api-context.ts',
     ]);
+  });
+});
+
+describe('a web session (cookie) with no organization confirms as the web dialog requires (review S1)', () => {
+  it('the typed word alone: 403 credential_required, the answer the route gives when a password or code is needed; nothing deleted', async () => {
+    const res = await askDelete({ confirm: 'DELETE' }, { cookie: true });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('credential_required');
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('with the correct password: deleted', async () => {
+    const res = await askDelete({ confirm: 'DELETE', password: PASSWORD }, { cookie: true });
+    expect(res.status).toBe(200);
+    expect(deleteUser).toHaveBeenCalledWith(USER);
+  });
+
+  it('with the emailed code: deleted', async () => {
+    const sent = await askCode({ cookie: true });
+    expect(sent.status).toBe(200);
+    const { challenge } = (await sent.json()) as { challenge: string };
+    const code = (refs.sentText[0] ?? '').match(/\n([0-9]{6})\n/)?.[1];
+    expect(code).toMatch(/^[0-9]{6}$/);
+    const res = await askDelete({ confirm: 'DELETE', code: code!, challenge }, { cookie: true });
+    expect(res.status).toBe(200);
+    expect(deleteUser).toHaveBeenCalledWith(USER);
+  });
+
+  it('the phone (bearer) with the typed word alone: still deleted', async () => {
+    const res = await askDelete({ confirm: 'DELETE' });
+    expect(res.status).toBe(200);
+    expect(deleteUser).toHaveBeenCalledWith(USER);
+  });
+
+  it('a member on a web session under an optional policy: the typed word alone deletes, as on main', async () => {
+    refs.memberships = [ORG];
+    const res = await askDelete({ confirm: 'DELETE' }, { cookie: true, org: ORG });
+    expect(res.status).toBe(200);
+    expect(deleteUser).toHaveBeenCalledWith(USER);
+  });
+});
+
+describe('the "any membership" read failing inside the routes (review N1)', () => {
+  it('the delete route answers its retryable 503 check_failed, nothing deleted', async () => {
+    refs.anyReadFails = true;
+    const res = await askDelete({ confirm: 'DELETE', password: PASSWORD });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe('check_failed');
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('the code route answers its retryable 503 send_failed, nothing sent', async () => {
+    refs.anyReadFails = true;
+    const res = await askCode();
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toBe('send_failed');
+    expect(refs.sentText).toEqual([]);
+  });
+});
+
+describe('the log line for a typed word alone counts the no-organization case apart (review N2)', () => {
+  it("answer 'no_organization', via bearer", async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await askDelete({ confirm: 'DELETE' });
+      const line = info.mock.calls.find((c) => String(c[0]).startsWith('[v1/account/delete]'));
+      expect(line?.[1]).toEqual({ via: 'bearer', answer: 'no_organization' });
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("a member keeps 'policy_optional'", async () => {
+    refs.memberships = [ORG];
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      await askDelete({ confirm: 'DELETE' }, { org: ORG });
+      const line = info.mock.calls.find((c) => String(c[0]).startsWith('[v1/account/delete]'));
+      expect(line?.[1]).toEqual({ via: 'bearer', answer: 'policy_optional' });
+    } finally {
+      info.mockRestore();
+    }
   });
 });
