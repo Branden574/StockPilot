@@ -1674,7 +1674,7 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   ],
   'server/services/team.ts#releaseInviteClaim::organization_invites.update': [
     'not_org_data',
-    'Invite acceptance (acceptInviteWithToken): the same invite row, its own claim (accepted_at equal to the claim time) cleared when the membership write failed.',
+    'Invite acceptance (acceptInviteWithToken): the same invite row, its own claim (accepted_at equal to the claim time) cleared when the membership write failed, only while the row is not revoked and not expired; the row is asked back and a miss leaves the invite claimed.',
   ],
   'server/services/team.ts#acceptInviteWithToken::user_profiles.update': [
     'own_row',

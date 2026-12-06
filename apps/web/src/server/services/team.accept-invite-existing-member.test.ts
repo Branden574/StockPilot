@@ -11,7 +11,10 @@
 //   - the invite is claimed (marked used) before the membership is written,
 //     and only while it is still open: a claim that matches no row answers
 //     as a closed invite and writes nothing else, a failed claim refuses, and
-//     a membership write that fails gives the claim back.
+//     a membership write that fails gives the claim back, but only on a row
+//     that is still not revoked and not expired (asked back): otherwise the
+//     invite stays claimed and the answer is the closed-invite one. A give-back
+//     writes accepted_at only. No database text is in any answer.
 //
 // The admin client is mocked via `@/lib/supabase/admin`. setup.ts mocks
 // `@/server/services/audit`: audit() is a no-op spy and insertAuditRowReported
@@ -71,6 +74,8 @@ function stubFor(
   membership: MembershipRead,
   options: {
     claim?: 'row' | 'none' | 'fails';
+    /** What giving the claim back finds: its row, no row (closed meanwhile), or a failed write. */
+    release?: 'row' | 'none' | 'fails';
     memberWriteFails?: boolean;
     signedInEmail?: string;
   } = {},
@@ -82,7 +87,10 @@ function stubFor(
     // clears it.
     'organization_invites.update': (call: MockCall) => {
       const values = call.args[0]?.[0] as Record<string, unknown>;
-      if (values.accepted_at === null) return { data: [{ id: invite.id }], error: null };
+      if (values.accepted_at === null) {
+        if (options.release === 'fails') return { data: null, error: { message: 'release reset' } };
+        return { data: options.release === 'none' ? [] : [{ id: invite.id }], error: null };
+      }
       if (claim === 'fails') return { data: null, error: { message: 'connection reset' } };
       return { data: claim === 'row' ? [{ id: invite.id }] : [], error: null };
     },
@@ -103,7 +111,7 @@ function stubFor(
       return { data: asksOrg && asksUser && membership.row ? [membership.row] : [], error: null };
     },
     'organization_members.insert': options.memberWriteFails
-      ? { data: null, error: { message: 'connection reset' } }
+      ? { data: null, error: { message: 'relation "organization_members" connection reset' } }
       : { data: null, error: null },
     'organization_members.update': { data: null, error: null },
     'warehouses.select': { data: [{ id: WH1 }, { id: WH2 }], error: null },
@@ -210,7 +218,10 @@ describe('acceptInviteWithToken: an owner row, and marking the invite used', () 
       { claim: 'fails' },
     );
 
-    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({ code: 'internal_error' });
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'internal_error',
+      message: 'An internal error occurred. Please try again.',
+    });
     expect(writesTo(stub, 'organization_members')).toEqual([]);
     expect(writesTo(stub, 'audit_logs')).toEqual([]);
   });
@@ -423,17 +434,77 @@ describe('acceptInviteWithToken: the invite is claimed while it is still open', 
     },
   );
 
-  it('gives the claim back when the membership write fails', async () => {
+  it('gives the claim back when the membership write fails: its own claim, on a row still open, asked back', async () => {
     const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true });
 
-    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({ code: 'internal_error' });
+    const outcome = await acceptInviteWithToken('tok', USER).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    // The fixed sentence, never the database's words (kept for the report).
+    expect(outcome).toBeInstanceOf(ServiceError);
+    expect((outcome as ServiceError).code).toBe('internal_error');
+    expect((outcome as ServiceError).message).toBe('An internal error occurred. Please try again.');
+    expect((outcome as ServiceError).message).not.toContain('organization_members');
+    expect((outcome as ServiceError).internalDetail).toContain('connection reset');
+
     const updates = stub.chainArgsAll.get('organization_invites.update') ?? [];
+    const methods = stub.chainsAll.get('organization_invites.update') ?? [];
     expect(updates).toHaveLength(2);
     const claimedAt = (updates[0]?.[0]?.[0] as { accepted_at: string }).accepted_at;
-    expect(updates[1]?.[0]?.[0]).toEqual({ accepted_at: null });
     expect(updates[1]).toContainEqual(['id', 'invite-1']);
     expect(updates[1]).toContainEqual(['accepted_at', claimedAt]);
+    // Only a row that is still not revoked and not expired, and asked back.
+    expect(updates[1]).toContainEqual(['revoked_at', null]);
+    const gtAt = methods[1]!.indexOf('gt');
+    expect(gtAt).toBeGreaterThan(-1);
+    expect(updates[1]?.[gtAt]?.[0]).toBe('expires_at');
+    expect(methods[1]!.at(-1)).toBe('select');
     expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
     expect(writesTo(stub, 'audit_logs')).toEqual([]);
+  });
+
+  it('a give-back writes accepted_at only: it never clears revoked_at or moves the expiry', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true });
+    await acceptInviteWithToken('tok', USER).catch(() => undefined);
+
+    const release = (stub.chainArgsAll.get('organization_invites.update') ?? [])[1]!;
+    expect(release[0]?.[0]).toEqual({ accepted_at: null });
+    expect(Object.keys(release[0]?.[0] as object)).toEqual(['accepted_at']);
+  });
+
+  it('an invite revoked or expired after the claim stays closed when the membership write fails', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true, release: 'none' });
+
+    // The give-back matched no row: the invite stays claimed and the answer
+    // is the closed-invite one.
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Invite has expired',
+    });
+    // The claim, one give-back that matched nothing, and no other write.
+    expect(inviteUpdates(stub)).toEqual([{ accepted_at: expect.any(String) }, { accepted_at: null }]);
+    expect(writesTo(stub, 'organization_invites')).toHaveLength(2);
+    expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
+    expect(writesTo(stub, 'user_profiles')).toEqual([]);
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
+    // The membership failure is still reported.
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'team.invite.accept_membership', organizationId: ORG }),
+    );
+  });
+
+  it('a give-back that cannot be written is reported, and the answer is the fixed sentence', async () => {
+    stubFor(inviteRow(), { row: null }, { memberWriteFails: true, release: 'fails' });
+
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'internal_error',
+      message: 'An internal error occurred. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'team.invite.accept_release_claim', organizationId: ORG }),
+    );
   });
 });

@@ -1322,26 +1322,40 @@ async function claimInvite(
 
 /**
  * Gives a claim back when the membership could not be written, so the link
- * can be pressed again. Only this acceptance's own claim is cleared. A failed
- * write is reported, not thrown: the membership error is the answer.
+ * can be pressed again. Only this acceptance's own claim is cleared
+ * (accepted_at equal to the claim time), only accepted_at is written, and
+ * only on a row that is still not revoked and not expired, asked back
+ * (pattern #2). 'closed': no such row, so the invite stays claimed and is
+ * never reopened by this write. 'failed': the write itself failed (reported);
+ * the invite stays claimed.
+ *
+ * No count bounds the give-backs: one happens only when no membership was
+ * written, and it leaves the invite exactly as it was before the attempt
+ * (same expiry, same token), so the link is no more usable afterwards.
  */
 async function releaseInviteClaim(
   admin: ReturnType<typeof createAdminClient>,
   inviteId: string,
   organizationId: string,
   claimedAt: string,
-): Promise<void> {
+): Promise<'released' | 'closed' | 'failed'> {
   const res = await admin
     .from('organization_invites')
     .update({ accepted_at: null })
     .eq('id', inviteId)
-    .eq('accepted_at', claimedAt);
+    .eq('accepted_at', claimedAt)
+    .is('revoked_at', null)
+    .gt('expires_at', new Date().toISOString())
+    .select('id')
+    .maybeSingle();
   if (res.error) {
     void reportError(
       new Error(`invite claim release failed: ${postgrestErrorText(res.error, res)}`),
       { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
     );
+    return 'failed';
   }
+  return res.data ? 'released' : 'closed';
 }
 
 /**
@@ -1449,7 +1463,18 @@ export async function acceptInviteWithToken(
       { onConflict: 'organization_id,user_id' },
     );
   if (memberErr) {
-    await releaseInviteClaim(admin, invite.id as string, orgId, now);
+    const release = await releaseInviteClaim(admin, invite.id as string, orgId, now);
+    if (release === 'closed') {
+      // Revoked or expired since the claim: it stays claimed, and the answer
+      // is the closed-invite one. The membership failure is still reported.
+      void reportError(
+        new Error(`invite membership write failed: ${postgrestErrorText(memberErr)}`),
+        { tag: 'team.invite.accept_membership', organizationId: orgId, extra: { inviteId: invite.id } },
+      );
+      throw new ServiceError('validation_error', 'Invite has expired');
+    }
+    // internal_error: the person reads ServiceError's fixed sentence; the
+    // database's words stay server-side as internalDetail, for the report.
     throw new ServiceError('internal_error', memberErr.message);
   }
 
