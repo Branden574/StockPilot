@@ -312,9 +312,12 @@ type ApiBundleResolution =
   | null
   /**
    * The bundle answered, and the answer is "no": 401, exactly as the legacy
-   * path would. `disabled` when the no is the account's disable flag.
+   * path would. `disabled` when the no is the account's disable flag;
+   * `noMembership` when the account is active and the membership asked for
+   * (named, default or oldest) was not among its accepted ones
+   * (noteNoMembership).
    */
-  | { ok: false; disabled?: true }
+  | { ok: false; disabled?: true; noMembership?: true }
   | {
       ok: true;
       organizationId: string;
@@ -372,7 +375,7 @@ async function resolveApiContextFromBundle(
         null);
     // A requested organization the caller is not an accepted member of is a
     // refusal, not a fallback — the legacy path returns null for it too.
-    if (!held) return { ok: false };
+    if (!held) return { ok: false, noMembership: true };
     // No organization row means row level security hid it from a member, which
     // should not happen. Hand it to the legacy reads rather than invent a comp
     // flag here. They hold the session to the STRICTEST MFA policy, not
@@ -592,7 +595,11 @@ type ActiveMembership = { organization_id: string; role: Role };
 
 /** The reads pickActiveMembership makes, named in its log line. */
 type MembershipRead =
-  'membership_named' | 'profile_default' | 'membership_default' | 'membership_oldest';
+  | 'membership_named'
+  | 'profile_default'
+  | 'membership_default'
+  | 'membership_oldest'
+  | 'membership_any';
 
 /**
  * The text Postgres reads as the uuid in `X-Organization-Id`, in the spelling
@@ -752,6 +759,12 @@ async function pickActiveMembership(
 }
 
 /**
+ * memberAndStatus's answer for an active account whose membership reads
+ * answered "none": withApiContext still answers null for it, as before.
+ */
+const NO_MEMBERSHIP = Symbol('no-membership');
+
+/**
  * The membership choice and the account status, read in parallel, answered in
  * one order on both API paths. null is the uniform 401 an anonymous caller
  * gets.
@@ -782,7 +795,7 @@ async function memberAndStatus(
   userId: string,
   requestedOrgId: string | null,
   req: Request | undefined,
-): Promise<ActiveMembership | null> {
+): Promise<ActiveMembership | typeof NO_MEMBERSHIP | null> {
   const [picked, status] = await Promise.all([
     pickActiveMembership(supabase, userId, requestedOrgId).then(
       (member) => ({ member }),
@@ -796,7 +809,10 @@ async function memberAndStatus(
   }
   if (!picked.member) {
     if (status === 'disabled') return refusedAsDisabled(req);
-    return null;
+    // An active account with no membership the reads chose: the same null,
+    // told apart for accountContextWithoutMembership (B157). An unreadable
+    // status stays the plain null it was.
+    return status === 'active' ? NO_MEMBERSHIP : null;
   }
   if (accountIsDisabledOrThrow(status)) return refusedAsDisabled(req);
   return picked.member;
@@ -806,6 +822,119 @@ async function memberAndStatus(
 function refusedAsDisabled(req: Request | undefined): null {
   noteApiRefusal(req, 'account_disabled');
   return null;
+}
+
+/**
+ * What withApiContext had verified about a request it answered null only
+ * because the account has no membership it could serve: the user GoTrue
+ * validated (past the cross-site rule and the step-up refusal), with an
+ * active account status, the client bound to that user, and its factors and
+ * session level. Read only by accountContextWithoutMembership (B157).
+ */
+interface NoMembershipSeen {
+  userId: string;
+  supabase: ServiceContext['supabase'];
+  factors: UserFactors;
+  level: SessionLevelReader;
+}
+
+/**
+ * Per request object (a WeakMap: nothing outlives the request). Each
+ * withApiContext call first overwrites its request's entry with null, so a
+ * judgment never carries over to a later one of the same request.
+ */
+const noMembershipSeen = new WeakMap<Request, NoMembershipSeen | null>();
+
+/** The null withApiContext answers when the account has no membership it could serve, noted (B157). */
+function noteNoMembership(req: Request | undefined, seen: NoMembershipSeen): null {
+  if (req) noMembershipSeen.set(req, seen);
+  return null;
+}
+
+/**
+ * The context of the account-deletion routes (B157): a ServiceContext for a
+ * member, exactly as withApiContext builds it, or for an account with no
+ * accepted membership at all, the verified user with no organization
+ * (accountContextWithoutMembership).
+ */
+export interface ApiAccountContext {
+  organizationId: string | null;
+  userId: string;
+  supabase: ServiceContext['supabase'];
+  mfaRequired: boolean;
+  mfaSatisfied: boolean;
+  mfaEnrolled?: boolean;
+}
+
+/**
+ * For the two routes that delete the caller's own account
+ * (/api/v1/account/delete and /api/v1/account/delete/code) only, called right
+ * after withApiContext answered null for the SAME request: the account's own
+ * context when that null was for an account with no accepted membership at
+ * all (invited and never accepted, or removed from its last organization), so
+ * it can still delete itself from the phone, as the website lets it through
+ * /onboarding. That is no parity of confirmation: deleteOwnAccountAction needs
+ * no organization context, but it always requires the password or the emailed
+ * code from an account with no authenticator (aal2 from one with one). Null for
+ * every other null, which the route answers as before (signedOutAnswer reads
+ * the request's marks, which this never sets).
+ *
+ * Everything withApiContext checks before the membership still decided: the
+ * token or cookie session was verified, a cookie write from another origin
+ * was refused, a session that owes its authenticator code was refused, and a
+ * disabled account (or one whose status could not be read) never gets here.
+ * Then one read with the user's own client: any accepted membership at all.
+ * One found (the request named an organization it is not in, or one joined
+ * meanwhile) is null, the 401 it is today. A read that does not answer throws
+ * MembershipUnavailableError, as the membership reads above do.
+ *
+ * The authenticator labels: with no organization, no policy requires an
+ * authenticator of the account, so they are what an organization whose policy
+ * requires none of the member gives (mfaFromPolicy): a verified authenticator
+ * must be satisfied (aal2; a session at aal1 was refused above), and an
+ * account with none is not required one. So the delete route answers such an
+ * account as it answers such a member: with its password or the emailed code
+ * by the web's rule, and with the typed word alone (what the installed
+ * phone's Settings sends) by the policy answer, only for a bearer request,
+ * still subject to the route's last check of the account's factors before
+ * the delete. The route holds a cookie session of such an account to the
+ * web's rule (password or code).
+ */
+export async function accountContextWithoutMembership(
+  req: Request,
+): Promise<ApiAccountContext | null> {
+  const seen = noMembershipSeen.get(req) ?? null;
+  if (!seen) return null;
+  // One use per judgment.
+  noMembershipSeen.set(req, null);
+  const any = await answerOf('membership_any', () =>
+    (seen.supabase as any)
+      .from('organization_members')
+      .select('organization_id')
+      .eq('user_id', seen.userId)
+      .not('accepted_at', 'is', null)
+      .limit(1),
+  );
+  if (any !== null) return null;
+  const mfaEnrolled = userHasVerifiedFactor({ factors: seen.factors });
+  // Required only by an enrolled authenticator (HI-6, as in mfaFromPolicy).
+  let mfaSatisfied = !mfaEnrolled;
+  if (mfaEnrolled) {
+    try {
+      mfaSatisfied = (await seen.level()) === 'aal2';
+    } catch {
+      // Unreadable: not aal2 (fail closed).
+      mfaSatisfied = false;
+    }
+  }
+  return {
+    organizationId: null,
+    userId: seen.userId,
+    supabase: seen.supabase,
+    mfaRequired: mfaEnrolled,
+    mfaSatisfied,
+    mfaEnrolled,
+  };
 }
 
 /**
@@ -944,6 +1073,7 @@ export async function withApiContext(
 ): Promise<ServiceContext | null> {
   // A mark from an earlier judgment of the same request never carries over.
   forgetApiRefusal(req);
+  if (req) noMembershipSeen.set(req, null);
   const bearer = bearerTokenFrom(req);
 
   if (bearer) {
@@ -996,8 +1126,17 @@ export async function withApiContext(
     // One round trip for membership, account status, MFA policy, modules and
     // permissions. Falls through to the reads below whenever it cannot answer.
     const fast = await resolveApiContextFromBundle(supabase, userRes.user.id, requestedOrgId);
+    const seen: NoMembershipSeen = {
+      userId: userRes.user.id,
+      supabase: supabase as unknown as ServiceContext['supabase'],
+      factors: userRes.user.factors,
+      level,
+    };
     if (fast) {
-      if (!fast.ok) return fast.disabled ? refusedAsDisabled(req) : null;
+      if (!fast.ok) {
+        if (fast.disabled) return refusedAsDisabled(req);
+        return fast.noMembership ? noteNoMembership(req, seen) : null;
+      }
       return withPolicyMark(
         holdMembership<ServiceContext>(
           {
@@ -1020,6 +1159,7 @@ export async function withApiContext(
     // user_profiles whenever an org header is present, which is every mobile
     // request. Issuing both at once keeps the added latency off the hot path.
     const member = await memberAndStatus(supabase, userRes.user.id, requestedOrgId, req);
+    if (member === NO_MEMBERSHIP) return noteNoMembership(req, seen);
     if (!member) return null;
     const mfa = await resolveApiMfaState(
       supabase,
@@ -1127,8 +1267,12 @@ export async function withApiContext(
 
   // Same one round trip as the bearer branch above.
   const fast = await resolveApiContextFromBundle(supabase, user.id, requestedOrgId);
+  const seen: NoMembershipSeen = { userId: user.id, supabase, factors: user.factors, level };
   if (fast) {
-    if (!fast.ok) return fast.disabled ? refusedAsDisabled(req) : null;
+    if (!fast.ok) {
+      if (fast.disabled) return refusedAsDisabled(req);
+      return fast.noMembership ? noteNoMembership(req, seen) : null;
+    }
     return withPolicyMark(
       holdMembership<ServiceContext>(
         {
@@ -1149,6 +1293,7 @@ export async function withApiContext(
   // Same parallel reads and the same order of answers as the bearer branch
   // above (memberAndStatus).
   const member = await memberAndStatus(supabase, user.id, requestedOrgId, req);
+  if (member === NO_MEMBERSHIP) return noteNoMembership(req, seen);
   if (!member) return null;
 
   const mfa = await resolveApiMfaState(

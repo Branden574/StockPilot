@@ -408,7 +408,9 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
     expect(layout).toContain(
       'if (coldLaunchHandled) return false; coldLaunchHandled = true; return true;',
     );
-    expect(layout).toContain('<ColdLaunchGateProvider splashActive={splashActive}>');
+    expect(layout).toContain(
+      '<ColdLaunchGateProvider splashActive={splashActive} splashOnScreen={splashVisible}>',
+    );
     expect(layout).toContain(
       '{splashVisible ? ( <ColdLaunchSplash onHandoff={() => setSplashActive(false)} onDone={() => setSplashVisible(false)} /> ) : null}',
     );

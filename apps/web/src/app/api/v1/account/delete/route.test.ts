@@ -17,6 +17,9 @@ import { POST } from './route';
 
 vi.mock('@/lib/auth/api-context', () => ({
   withApiContext: vi.fn(),
+  // No account without a membership in these tests (B157 is
+  // no-workspace.real-context.test.ts): a null context stays the 401.
+  accountContextWithoutMembership: vi.fn(async () => null),
   // The bearer token's own level claim, as the real one reads it (the route
   // calls it only after withApiContext accepted the token).
   aalFromJwt: (token: string) => {

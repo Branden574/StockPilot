@@ -37,6 +37,7 @@ import { Card } from '@/components/ui/card';
 import { Pill } from '@/components/ui/pill';
 import { IconChip, Row } from '@/components/ui/row';
 import { StatCard } from '@/components/ui/stat-card';
+import { StatGrid } from '@/components/ui/stat-grid';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { Thumb } from '@/components/ui/thumb';
 import { SceneBackground } from '@/components/ui/glass/scene-background';
@@ -529,28 +530,16 @@ export default function Home() {
           <React.Fragment key={`content-${scaleKey}`}>
             {/* Liquid Glass draws the figures under the hero card, as grouped tiles. */}
             {lg ? null : figures ? (
-              <View style={styles.statGrid}>
-                <View style={styles.statCol}>
-                  <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard label="VALUE" value={value.value} unit={value.unit} />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard
-                    label="LOW"
-                    value={figures.lowStockCount.toLocaleString()}
-                    unit="SKUs"
-                  />
-                </View>
-                <View style={styles.statCol}>
-                  <StatCard
-                    label="OUT"
-                    value={figures.outOfStockCount.toLocaleString()}
-                    unit="SKUs"
-                  />
-                </View>
-              </View>
+              <StatGrid gap={12} style={styles.statGrid}>
+                <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
+                <StatCard label="VALUE" value={value.value} unit={value.unit} />
+                <StatCard label="LOW" value={figures.lowStockCount.toLocaleString()} unit="SKUs" />
+                <StatCard
+                  label="OUT"
+                  value={figures.outOfStockCount.toLocaleString()}
+                  unit="SKUs"
+                />
+              </StatGrid>
             ) : (
               // Where the four figures sit: said, never four zeros.
               <View style={styles.figuresFailed}>
@@ -852,16 +841,10 @@ const styles = StyleSheet.create({
     paddingTop: 9,
     paddingBottom: 16,
   },
+  // The cards' rows and the 12pt gaps are StatGrid's (B70: no percentage basis).
   statGrid: {
     paddingHorizontal: 20,
     paddingTop: 4,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCol: {
-    flexBasis: '48%',
-    flexGrow: 1,
   },
   figuresFailed: {
     paddingHorizontal: 20,

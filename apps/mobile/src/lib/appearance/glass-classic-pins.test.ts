@@ -46,8 +46,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // in no workspace no longer sees "Your workspace · All synced" under the greeting, over the line
   // that says they are in none; a member with a workspace is unchanged). Before this the pin was
   // 2d593dee...1a35.
+  // Re-pinned with the owner's yes for B70 (Classic is meant to change: the four figures sit in
+  // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
+  // they stay two to a row after landscape and back; the cards, words and gaps are the same).
+  // Before this the pin was 40ef2f75...3eb5.
   'app/(drawer)/(tabs)/index.tsx':
-    '40ef2f7527ad38dab3a50e64a855b5fd06e64e6482ab813952fc581809493eb5',
+    '49a69d6511c1e34a3befa95cf82d40d5e55ee2d24bf56fba5070ad743d969770',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -555,7 +559,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // d0f88aac...3074, the pin it had.
-  'src/screens/reports.tsx': '4f2902e345f20da0112b9f90db15b38c8431d60251379799bd11a85aefede625',
+  // Re-pinned with the owner's yes for B70 (Classic is meant to change: the four figures sit in
+  // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
+  // they stay two to a row after landscape and back). Before this the pin was 4f2902e3...e625.
+  'src/screens/reports.tsx': '34437dbf49e8c4acba1eb2624c51038cd7491f2a15ecb56f7a699a70eac042da',
   'src/screens/suppliers.tsx': 'eb440f4872ee08a3d7639ae4896efb7dc63f23727824b632983fbb3021c46ad6',
   // ---- end native-ops lane ----
   // Stage 4, native-admin lane (admin, AI, notifications, settings, support,
