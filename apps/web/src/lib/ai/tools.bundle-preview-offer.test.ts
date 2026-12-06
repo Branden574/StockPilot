@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { effectivePermissions, type Permission } from '@stockpilot/core';
@@ -5,11 +8,13 @@ import { effectivePermissions, type Permission } from '@stockpilot/core';
 import type { ServiceContext } from '@/server/services/context';
 
 /**
- * B158 (s): previewBundleDistribution ends by sending the person to the kit's
- * page to hand the kits out, which only a manager or above who holds
- * bundles:distribute may do (canDistributeBundles, the kit page's own rule).
- * It is offered to the assistant only for such a member: left out of the tool
- * list otherwise, and refused as an unknown tool if it is asked for anyway.
+ * B158 (s), as the integrator decided after review: previewBundleDistribution
+ * is a dry run that BundlesService.preview gates on items:read, so it is
+ * offered to every member who holds items:read. Only what the answer tells
+ * the model to do next follows who may hand kits out (canDistributeBundles,
+ * the kit page's own rule and the database's): such a member is sent to the
+ * kit's page; anyone else is told to ask a manager. A member without
+ * items:read is not offered it, and a call is refused as an unknown tool.
  * The mocks are tools.export-permission.test.ts's.
  */
 
@@ -33,7 +38,14 @@ vi.mock('@/server/services/suppliers', () => ({ SuppliersService: class {} }));
 vi.mock('@/server/services/warehouses', () => ({ WarehousesService: class {} }));
 vi.mock('@/server/services/order-requests', () => ({ OrderRequestsService: class {} }));
 vi.mock('@/server/services/purchase-orders', () => ({ PurchaseOrdersService: class {} }));
-vi.mock('@/server/services/bundles', () => ({ BundlesService: class {} }));
+const previewMock = vi.fn();
+vi.mock('@/server/services/bundles', () => ({
+  BundlesService: class {
+    preview(...args: unknown[]) {
+      return previewMock(...args);
+    }
+  },
+}));
 vi.mock('@/server/services/books-import', () => ({ BooksImportService: class {} }));
 vi.mock('@/server/services/forecasting', () => ({
   getItemVelocity: vi.fn(),
@@ -69,28 +81,77 @@ function ctxFor(role: Role, revoke: Permission[] = []): ServiceContext {
 
 const names = (ctx: ServiceContext) => toolDeclarations(ctx).map((d) => d.name);
 
-describe('previewBundleDistribution is offered only to a member who may hand kits out', () => {
-  it.each(['owner', 'admin', 'manager'] as const)('a %s is offered it', (role) => {
-    expect(names(ctxFor(role))).toContain('previewBundleDistribution');
-    expect(offeredTool('previewBundleDistribution', ctxFor(role))).toBeDefined();
-  });
+const BUNDLE = '00000000-0000-4000-8000-00000000b001';
+const WAREHOUSE = '00000000-0000-4000-8000-00000000c001';
+const PREVIEW = { canFulfill: true, lines: [] };
 
-  it.each(['staff', 'viewer'] as const)('a %s is not offered it, and a call is unknown', (role) => {
-    const ctx = ctxFor(role);
+async function preview(ctx: ServiceContext) {
+  previewMock.mockResolvedValueOnce(PREVIEW);
+  const tool = offeredTool('previewBundleDistribution', ctx)!;
+  return (await tool.execute(
+    { bundleId: BUNDLE, quantity: 5, warehouseId: WAREHOUSE },
+    ctx,
+  )) as Record<string, unknown>;
+}
+
+describe('previewBundleDistribution is offered to every member who may read items', () => {
+  it.each(['owner', 'admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s is offered it',
+    (role) => {
+      expect(names(ctxFor(role))).toContain('previewBundleDistribution');
+      expect(offeredTool('previewBundleDistribution', ctxFor(role))).toBeDefined();
+    },
+  );
+
+  it('a member without items:read is not offered it, and a call is unknown', () => {
+    const ctx = ctxFor('staff', ['items:read']);
     expect(names(ctx)).not.toContain('previewBundleDistribution');
     expect(offeredTool('previewBundleDistribution', ctx)).toBeUndefined();
     // The rest of the list is unchanged.
     expect(names(ctx)).toContain('listBundles');
   });
 
-  it('a manager whose bundles:distribute was revoked is not offered it', () => {
-    const ctx = ctxFor('manager', ['bundles:distribute']);
-    expect(names(ctx)).not.toContain('previewBundleDistribution');
-    expect(offeredTool('previewBundleDistribution', ctx)).toBeUndefined();
-  });
-
   it('every other tool is offered as before', () => {
     expect(offeredTool('listBundles', ctxFor('staff'))).toBeDefined();
     expect(offeredTool('noSuchTool', ctxFor('owner'))).toBeUndefined();
+  });
+
+  it("its description sends no one to the kit page; the answer's handOut says what to do", () => {
+    const declaration = toolDeclarations(ctxFor('viewer')).find(
+      (d) => d.name === 'previewBundleDistribution',
+    )!;
+    expect(declaration.description).not.toContain('/dashboard/bundles');
+    expect(declaration.description).toContain('handOut');
+  });
+});
+
+describe('the chat instructions say the same', () => {
+  it("the system prompt sends the model to the preview's handOut, not everyone to the kit page", () => {
+    const prompt = readFileSync(join(__dirname, 'chat.ts'), 'utf8');
+    const kits = prompt.slice(prompt.indexOf('- Bundles / kits:'), prompt.indexOf('- Order requests'));
+    expect(kits).toContain('handOut');
+    expect(kits).not.toMatch(/Direct the\s+user to \/dashboard\/bundles/);
+  });
+});
+
+describe('what the preview tells the model to do next follows who may hand kits out', () => {
+  it.each(['owner', 'admin', 'manager'] as const)(
+    'a %s is sent to the kit page to hand the kits out',
+    async (role) => {
+      const out = await preview(ctxFor(role));
+      expect(out).toMatchObject(PREVIEW);
+      expect(out.handOut).toContain(`/dashboard/bundles/${BUNDLE}`);
+    },
+  );
+
+  it.each([
+    ['staff', []],
+    ['viewer', []],
+    ['manager', ['bundles:distribute']],
+  ] as const)('a %s (revoked: %j) gets the preview and is told to ask a manager', async (role, revoke) => {
+    const out = await preview(ctxFor(role, [...revoke]));
+    expect(out).toMatchObject(PREVIEW);
+    expect(String(out.handOut)).not.toContain('/dashboard/bundles');
+    expect(String(out.handOut)).toMatch(/ask a manager/i);
   });
 });
