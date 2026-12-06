@@ -434,7 +434,7 @@ select is(
   'org_webhooks_released,passkeys_switched,password_reset_sent,permission_exception_changed,ticket_updated,'
   'user_disabled,user_password_reset_forced,user_reenabled,user_sessions_ended,user_sign_in_method_removed,'
   'viewed_org',
-  '0485/37: the check accepts the fourteen words 0476 left and the twenty-two this file adds, and nothing else (0508 later adds item_thumbnails_made; its own test pins it)');
+  '0485/37: the check accepts the fourteen words 0476 left and the twenty-two this file adds, and nothing else (0510 later adds item_thumbnails_made; its own test pins it)');
 
 -- Each word inserts (an actor who exists, as 0476's test: since 0393 a null
 -- actor that is not stamped deleted is refused by another check).

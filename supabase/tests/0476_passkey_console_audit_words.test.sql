@@ -30,7 +30,7 @@ select is(
   'org_provisioned,org_signed_out,org_webhooks_paused,org_webhooks_released,passkeys_switched,'
   'password_reset_sent,permission_exception_changed,ticket_updated,user_disabled,user_password_reset_forced,'
   'user_reenabled,user_sessions_ended,user_sign_in_method_removed,viewed_org',
-  '0476/1: the check accepts the twelve words 0413 left plus passkeys_switched and org_passkeys_switched, and nothing else (0485 later adds twenty-two words for the console''s tools and presses and 0508 item_thumbnails_made; their own tests pin them)');
+  '0476/1: the check accepts the twelve words 0413 left plus passkeys_switched and org_passkeys_switched, and nothing else (0485 later adds twenty-two words for the console''s tools and presses and 0510 item_thumbnails_made; their own tests pin them)');
 
 select lives_ok(
   $$insert into public.platform_admin_audit (actor_user_id, actor_email, action, detail)

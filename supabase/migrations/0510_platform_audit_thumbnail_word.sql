@@ -1,4 +1,4 @@
--- 0508_platform_audit_thumbnail_word.sql
+-- 0510_platform_audit_thumbnail_word.sql
 -- ─────────────────────────────────────────────────────────────────────────────
 -- The platform console's word for "Make missing thumbnails" (docket B31). The
 -- console (apps/web server/services/platform/item-thumbnails-backfill.ts)
@@ -42,7 +42,7 @@
 --       'org_lockdown_released', 'member_notified', 'limiter_family_tightened',
 --       'limiter_family_restored', 'held_file_released', 'held_file_removed',
 --       'automatic_response_changed', 'automatic_response_undone'));
---   delete from supabase_migrations.schema_migrations where version = '0508';
+--   delete from supabase_migrations.schema_migrations where version = '0510';
 --   commit;
 -- An older web build never writes the word, so a rollback needs no app
 -- rollback; the console's press then stops with "nothing was done" again.

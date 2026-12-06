@@ -478,7 +478,7 @@ select is(
   'org_provisioned,org_signed_out,org_webhooks_paused,org_webhooks_released,passkeys_switched,'
   'password_reset_sent,permission_exception_changed,ticket_updated,user_disabled,user_password_reset_forced,'
   'user_reenabled,user_sessions_ended,user_sign_in_method_removed,viewed_org',
-  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else (0476 later adds the two passkey switch words and 0485 twenty-two words for the console''s tools and presses, and 0508 item_thumbnails_made; each file''s own test pins its words)');
+  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else (0476 later adds the two passkey switch words and 0485 twenty-two words for the console''s tools and presses, and 0510 item_thumbnails_made; each file''s own test pins its words)');
 
 -- ═══ P. Who holds the capability by default ═══════════════════════════════
 select is(
