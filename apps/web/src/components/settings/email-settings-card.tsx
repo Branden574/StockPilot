@@ -44,6 +44,11 @@ import { changeEmailSchema, type ActionResult, type ChangeEmailInput } from '@st
  * that still works, so it shows as Expired, with the same Resend, another
  * address and Cancel.
  *
+ * A pending change the app did not start (`startedHere` false: the app has no
+ * record of starting it, docket S121) shows its address, says it was not
+ * started in StockPilot and will not be completed, and offers Cancel only:
+ * Resend refuses it on the server anyway.
+ *
  * The change dialog asks for the new address and the current password. If the
  * account has an authenticator enrolled the action answers `aal2_required`
  * and the shared step-up modal asks for a code in place, then the request is
@@ -56,6 +61,8 @@ export interface EmailSettingsCardProps {
   sentAt: string | null;
   expiresAt: string | null;
   expired: boolean;
+  /** The pending change is one the app started (false: Cancel only). */
+  startedHere: boolean;
   justChanged: boolean;
 }
 
@@ -64,11 +71,13 @@ interface PendingState {
   /** Null for a change held without a request time: no live link (expired). */
   sentAt: string | null;
   expiresAt: string | null;
+  /** False for a change the app did not start: it is shown with Cancel only. */
+  startedHere: boolean;
 }
 
 /** The change the account holds, from the server page's props: none without a pending address. */
 function pendingFrom(
-  props: Pick<EmailSettingsCardProps, 'pendingEmail' | 'sentAt' | 'expiresAt'>,
+  props: Pick<EmailSettingsCardProps, 'pendingEmail' | 'sentAt' | 'expiresAt' | 'startedHere'>,
 ): PendingState | null {
   if (!props.pendingEmail) return null;
   const timed = Boolean(props.sentAt && props.expiresAt);
@@ -76,6 +85,7 @@ function pendingFrom(
     pendingEmail: props.pendingEmail,
     sentAt: timed ? props.sentAt : null,
     expiresAt: timed ? props.expiresAt : null,
+    startedHere: props.startedHere,
   };
 }
 
@@ -124,9 +134,10 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
         pendingEmail: props.pendingEmail,
         sentAt: props.sentAt,
         expiresAt: props.expiresAt,
+        startedHere: props.startedHere,
       }),
     );
-  }, [props.pendingEmail, props.sentAt, props.expiresAt, busy]);
+  }, [props.pendingEmail, props.sentAt, props.expiresAt, props.startedHere, busy]);
 
   React.useEffect(() => {
     // First tick is deferred a frame so the server-rendered markup (no time
@@ -164,6 +175,7 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
         pendingEmail: res.data.pendingEmail,
         sentAt: res.data.sentAt,
         expiresAt: res.data.expiresAt,
+        startedHere: true,
       });
       toast.success(`Verification re-sent to ${res.data.pendingEmail}.`);
       router.refresh();
@@ -227,35 +239,43 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Pending:</span>
             <span className="tabular-nums">{pending.pendingEmail}</span>
-            <Badge variant={expired ? 'destructive' : 'secondary'}>
-              {expired ? 'Expired' : 'Pending'}
-            </Badge>
+            {pending.startedHere ? (
+              <Badge variant={expired ? 'destructive' : 'secondary'}>
+                {expired ? 'Expired' : 'Pending'}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-muted-foreground">
-            {expired
-              ? 'The verification links have expired. Resend them to continue.'
-              : `Verification links sent${now && pending.sentAt ? ` ${relativeTime(pending.sentAt, now)}` : ''} to both addresses. Your account keeps using ${props.email} until both are confirmed.`}
+            {!pending.startedHere
+              ? 'This change was not started in StockPilot and will not be completed.'
+              : expired
+                ? 'The verification links have expired. Resend them to continue.'
+                : `Verification links sent${now && pending.sentAt ? ` ${relativeTime(pending.sentAt, now)}` : ''} to both addresses. Your account keeps using ${props.email} until both are confirmed.`}
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={onResend}
-            >
-              {busy === 'resend' ? <Loader2 aria-hidden className="animate-spin" /> : null}
-              Resend verification
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => setDialogOpen(true)}
-            >
-              Use a different address
-            </Button>
+            {pending.startedHere ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={onResend}
+                >
+                  {busy === 'resend' ? <Loader2 aria-hidden className="animate-spin" /> : null}
+                  Resend verification
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => setDialogOpen(true)}
+                >
+                  Use a different address
+                </Button>
+              </>
+            ) : null}
             <Button
               type="button"
               size="sm"
@@ -279,7 +299,7 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
         currentEmail={props.email}
         ensureStepUp={stepUp.ensure}
         onRequested={(p) => {
-          setPending(p);
+          setPending({ ...p, startedHere: true });
           router.refresh();
         }}
       />
@@ -320,7 +340,7 @@ function ChangeEmailDialog(props: {
   onOpenChange: (open: boolean) => void;
   currentEmail: string;
   ensureStepUp: () => Promise<boolean>;
-  onRequested: (p: PendingState) => void;
+  onRequested: (p: Omit<PendingState, 'startedHere'>) => void;
 }) {
   const {
     register,

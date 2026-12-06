@@ -186,12 +186,37 @@ vi.mock('@/server/services/auth-audit', () => ({
 }));
 vi.mock('@/lib/supabase/admin', async () => {
   const f = await import('@/test/step-up-session-fixture');
+  // The profile read, and the app's own record of the change it started
+  // (0511, docket S121): a request or a resend writes it, so the change the
+  // account then holds is the app's.
+  // It holds a SHA-256 digest of the address and the time it was written.
+  let recorded: string | null = null;
+  let recordedAt: string | null = null;
   const chain = {
     select: () => chain,
     eq: () => chain,
     maybeSingle: async () => ({
-      data: { full_name: 'Example Person', disabled_at: null, deleted_at: null },
+      data: {
+        full_name: 'Example Person',
+        disabled_at: null,
+        deleted_at: null,
+        new_email_hash: recorded,
+        requested_at: recordedAt,
+        source: 'web',
+      },
       error: null,
+    }),
+    upsert: async (payload: { new_email_hash: string; requested_at: string }) => {
+      recorded = payload.new_email_hash;
+      recordedAt = payload.requested_at;
+      return { error: null };
+    },
+    delete: () => ({
+      eq: async () => {
+        recorded = null;
+        recordedAt = null;
+        return { error: null };
+      },
     }),
   };
   return {
@@ -406,7 +431,8 @@ describe('everyone else keeps the rules they had', () => {
   it('a member of an organization with an optional policy starts and resends a change', async () => {
     world.policy = 'optional';
     expect((await requestEmailChangeAction(INPUT)).ok).toBe(true);
-    svc.pending = PENDING;
+    // The change the app just started (a resend re-sends only that one).
+    svc.pending = INPUT.newEmail;
     expect((await resendEmailChangeAction()).ok).toBe(true);
   });
 
@@ -433,7 +459,8 @@ describe('everyone else keeps the rules they had', () => {
     world.orgs = [];
     world.policy = 'all_required';
     expect((await requestEmailChangeAction(INPUT)).ok).toBe(true);
-    svc.pending = PENDING;
+    // The change the app just started (a resend re-sends only that one).
+    svc.pending = INPUT.newEmail;
     expect((await resendEmailChangeAction()).ok).toBe(true);
     expect((await cancelEmailChangeAction()).ok).toBe(true);
     expect(svc.passwordChecks).toBe(1);

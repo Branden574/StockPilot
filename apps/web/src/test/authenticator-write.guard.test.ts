@@ -502,17 +502,36 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'own-account',
     reason:
       "The caller's own email change; an enrolled account must be at aal2, and a member who must set up an authenticator first is refused (its own rule).",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+    ],
   },
   'server/actions/email-change.ts#resendEmailChangeAction': {
     kind: 'own-account',
     reason: "Sends the caller's own pending email change again; same rules as requesting it.",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
+    ],
   },
   'server/actions/email-change.ts#cancelEmailChangeAction': {
     kind: 'own-account',
     reason: "Withdraws the caller's own pending email change; returns no data.",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:cancel_pending_email_change'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'email_change_requests.delete',
+      'rate_limit_buckets.delete',
+      'rpc:cancel_pending_email_change',
+    ],
   },
   'server/actions/profile.ts#deleteOwnAccountAction': {
     kind: 'own-account',
@@ -544,40 +563,89 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'own-account',
     reason:
       "The phone's own email change; an enrolled account must be at aal2, and a member who must set up an authenticator first is refused (its own rule).",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+    ],
   },
   'app/api/v1/account/email/resend/route.ts#POST': {
     kind: 'own-account',
     reason:
       "The phone's resend of the caller's own pending email change; same rules as requesting it.",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
+    ],
   },
   'app/api/v1/account/email/cancel/route.ts#POST': {
     kind: 'own-account',
     reason: "The phone's cancel of the caller's own pending email change.",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:cancel_pending_email_change'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'email_change_requests.delete',
+      'rate_limit_buckets.delete',
+      'rpc:cancel_pending_email_change',
+    ],
   },
   'server/services/email-change.ts#requestEmailChange': {
     kind: 'own-account',
     reason:
       'The email change the web and phone entries share, handed the account posture by its caller; it refuses a member who must set up an authenticator first before anything is spent.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+    ],
   },
   'server/services/email-change.ts#resendEmailChange': {
     kind: 'own-account',
     reason:
       'The resend the web and phone entries share, handed the account posture by its caller; same refusals as the request.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'auth.admin.generateLink'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'auth.admin.generateLink',
+      'email_change_requests.delete',
+      'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
+    ],
   },
   'server/services/email-change.ts#cancelEmailChange': {
     kind: 'own-account',
     reason: "Withdraws the caller's own pending email change, for the web and phone entries.",
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:cancel_pending_email_change'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'email_change_requests.delete',
+      'rate_limit_buckets.delete',
+      'rpc:cancel_pending_email_change',
+    ],
   },
   'server/services/email-change.ts#completeEmailChange': {
     kind: 'own-account',
     reason: 'Runs when the emailed link is opened: copies the confirmed address onto the profile.',
-    writes: ['audit_logs.insert', 'audit_logs.upsert', 'user_profiles.update'],
+    writes: [
+      'audit_logs.insert',
+      'audit_logs.upsert',
+      'email_change_requests.delete',
+      'user_profiles.update',
+    ],
+  },
+  'server/services/email-change.ts#getEmailChangeStatus': {
+    kind: 'own-account',
+    reason:
+      "Reads the caller's own pending email change for Settings, Profile and the phone; the one write is a single audit row, at most once per change in 24 days, when the pending change is not one the app started, and the give-back of its once-only claim when that row could not be written (docket S121).",
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rate_limit_buckets.delete'],
   },
   'server/services/email-change.ts#mintEmailChangeLinks': {
     kind: 'own-account',

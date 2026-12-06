@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -142,6 +144,20 @@ vi.mock('@/lib/supabase/admin', () => ({
           return { error: null };
         },
       }),
+      // The app's own record of the change it started (0511, docket S121).
+      upsert: async (payload: Record<string, unknown>) => {
+        h.tables[table] = [
+          ...(h.tables[table] ?? []).filter((r) => r.user_id !== payload.user_id),
+          { ...payload },
+        ];
+        return { error: null };
+      },
+      delete: () => ({
+        eq: async (col: string, v: unknown) => {
+          h.tables[table] = (h.tables[table] ?? []).filter((r) => r[col] !== v);
+          return { error: null };
+        },
+      }),
     }),
   }),
 }));
@@ -169,6 +185,7 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 
 import {
   cancelEmailChange,
+  getEmailChangeStatus,
   reconcileProfileEmail,
   requestEmailChange,
   resendEmailChange,
@@ -304,6 +321,15 @@ function setWorld(world: World, opts: { authEmail?: string; profileEmail?: strin
   h.tables.user_profiles = [profile(world.defaultOrg, opts.profileEmail ?? OLD)];
   h.tables.organization_members = world.members.map((m) => ({ ...m }));
   h.tables.audit_logs = [];
+  // The change the account holds (resend, cancel) is one the app started.
+  h.tables.email_change_requests = [
+    {
+      user_id: USER_ID,
+      new_email_hash: createHash('sha256').update(NEW).digest('hex'),
+      source: 'web',
+      requested_at: new Date().toISOString(),
+    },
+  ];
 }
 
 /** Each audit writer of the service: how to reach it, and the event it writes. */
@@ -360,6 +386,16 @@ const WRITERS: Array<{
       getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
     },
     run: () => cancelEmailChange({ userId: USER_ID, source: 'web' }),
+  },
+  {
+    name: 'a change the app did not start (status meets it)',
+    event: 'user.email.change_not_started_here',
+    arrange: () => {
+      getUserById.mockResolvedValue(
+        authUser({ new_email: 'not-from-the-app@example.net', email_change_sent_at: new Date().toISOString() }),
+      );
+    },
+    run: () => getEmailChangeStatus(USER_ID, 'web'),
   },
   {
     name: 'reconcile (the projection lagged the verified address)',

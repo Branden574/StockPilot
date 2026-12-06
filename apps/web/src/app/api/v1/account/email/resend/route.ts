@@ -10,7 +10,9 @@ export const runtime = 'nodejs';
 /**
  * POST /api/v1/account/email/resend — re-sends both links for the pending
  * address. The same authenticator answers as a request (aal2_required,
- * mfa_required), before anything is spent.
+ * mfa_required), before anything is spent. A pending change the app did not
+ * start is refused with 409 conflict and its sentence (docket S121); nothing
+ * is minted or sent.
  */
 export async function POST(req: NextRequest) {
   // First, before the body or anything else: a context that could not be

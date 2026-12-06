@@ -39,6 +39,7 @@ function card(props: Partial<EmailSettingsCardProps> = {}) {
       sentAt={null}
       expiresAt={null}
       expired={false}
+      startedHere={true}
       justChanged={false}
       {...props}
     />,
@@ -136,6 +137,7 @@ describe('EmailSettingsCard: a change waiting without a request time', () => {
           sentAt={sentAt}
           expiresAt={expiresAt}
           expired={false}
+          startedHere={true}
           justChanged={false}
         />,
       ),
@@ -144,5 +146,49 @@ describe('EmailSettingsCard: a change waiting without a request time', () => {
     await waitFor(() => expect(actions.resendEmailChangeAction).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(within(pendingPanel()).getByText('Pending')).toBeInTheDocument());
     expect(within(pendingPanel()).queryByText('Expired')).toBeNull();
+  });
+});
+
+describe('EmailSettingsCard: a change the app did not start (docket S121)', () => {
+  const NOT_HERE = 'This change was not started in StockPilot and will not be completed.';
+  const sentAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  const expiresAt = new Date(Date.now() + 55 * 60_000).toISOString();
+  const FOREIGN = { pendingEmail: WAITING, sentAt, expiresAt, expired: false, startedHere: false };
+
+  it('names the waiting address and says it was not started in StockPilot and will not be completed', () => {
+    card(FOREIGN);
+    const panel = pendingPanel();
+    expect(within(panel).getByText(WAITING)).toBeInTheDocument();
+    expect(within(panel).getByText(NOT_HERE)).toBeInTheDocument();
+    // Never the words of the app's own links, nor a Pending or Expired mark.
+    expect(panel.textContent).not.toMatch(/Verification links sent/);
+    expect(within(panel).queryByText('Pending')).toBeNull();
+    expect(within(panel).queryByText('Expired')).toBeNull();
+  });
+
+  it('offers Cancel change only: no Resend and no other address', () => {
+    card(FOREIGN);
+    const panel = pendingPanel();
+    expect(within(panel).getByRole('button', { name: 'Cancel change' })).toBeEnabled();
+    expect(within(panel).queryByRole('button', { name: 'Resend verification' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Use a different address' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change email' })).toBeNull();
+  });
+
+  it('the same for one without a request time', () => {
+    card({ ...FOREIGN, sentAt: null, expiresAt: null, expired: true });
+    const panel = pendingPanel();
+    expect(within(panel).getByText(NOT_HERE)).toBeInTheDocument();
+    expect(within(panel).queryByText(EXPIRED_COPY)).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Resend verification' })).toBeNull();
+  });
+
+  it('Cancel change cancels it', async () => {
+    actions.cancelEmailChangeAction.mockResolvedValue({ ok: true, data: { cancelled: true } });
+    const user = userEvent.setup();
+    card(FOREIGN);
+    await user.click(within(pendingPanel()).getByRole('button', { name: 'Cancel change' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel change' }));
+    await waitFor(() => expect(actions.cancelEmailChangeAction).toHaveBeenCalledTimes(1));
   });
 });

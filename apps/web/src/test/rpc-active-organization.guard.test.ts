@@ -1473,6 +1473,14 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Public tracking link: caches the geocode on the charter the token's order delivers to.",
   ],
+  'server/services/email-change.ts#removeOwnRecord::email_change_requests.delete': [
+    'own_row',
+    "The app's own record of the account's email change (keyed by the account), removed when it is cancelled or completed.",
+  ],
+  'server/services/email-change.ts#writeOwnRecord::email_change_requests.upsert': [
+    'own_row',
+    "The app's own record of the account's email change (keyed by the account), written before the links are minted.",
+  ],
   'server/services/email-change.ts#reconcileProfileEmail::user_profiles.update': [
     'own_row',
     'The profile of the account whose verified email changed.',

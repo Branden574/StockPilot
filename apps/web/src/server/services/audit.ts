@@ -394,6 +394,10 @@ export type AuditEvent =
   | 'user.email.change_requested'
   | 'user.email.change_resent'
   | 'user.email.change_cancelled'
+  // A pending change the app did not start (docket S121): written the first
+  // time status, resend or cancel meets it, then at most once more per 24
+  // days while the same change stays pending.
+  | 'user.email.change_not_started_here'
   | 'user.email.changed'
   // Org-level admin actions (replacing prior misuse of warehouse.updated
   // for org logo / MFA policy changes).
