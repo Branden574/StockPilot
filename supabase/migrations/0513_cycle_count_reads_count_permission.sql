@@ -69,7 +69,11 @@
 --      release_cycle_count's release stands and its row goes back only to a
 --      caller who reads the count after it (otherwise null). The three are
 --      0498's bodies with lines tagged '-- S101' added.
---   6. notify pgrst, 'reload schema' (PostgREST learns the new function at
+--   6. The catalog comments that described the old rules are rewritten:
+--      item_verification_summaries (the card asks no count permission, by
+--      design), cycle_counts_page, cycle_count_summary, cycle_count_lines_page,
+--      rls_all_warehouses_org_ids and release_cycle_count (its null row).
+--   7. notify pgrst, 'reload schema' (PostgREST learns the new function at
 --      commit).
 -- Applied as one transaction (the CLI runs each migration file as one). No
 -- row is written, changed or removed; no table, column, view or sequence is
@@ -85,7 +89,8 @@
 -- ms apart holding nothing between attempts (0390, 0420, 0512); after it no
 -- statement takes a new table lock. From the prelude to commit
 -- (milliseconds), count reads and writes, sign-ins, token refreshes and
--- storage reads wait. lock_timeout 900ms bounds anything unforeseen.
+-- storage reads wait. lock_timeout 900ms bounds anything unforeseen
+-- (scripts/db-concurrency/0513_migration_lock_footprint.sh).
 --
 -- ── ERRORS ─────────────────────────────────────────────────────────────────
 -- The push raises 55000 hint cc_perm_preflight (drift or a second run:
@@ -97,7 +102,9 @@
 -- cycle_count_lines_select from 0512_cycle_count_warehouse_scope.sql,
 -- restate cycle_count_line_progress, rls_cc_unheaded_count_ids and
 -- item_verification_summaries from the same file and the three assignment
--- functions from 0498_cycle_count_assignment_member_lookup.sql, and drop
+-- functions from 0498_cycle_count_assignment_member_lookup.sql, put back the
+-- comments of cycle_counts_page and rls_all_warehouses_org_ids (0512) and of
+-- cycle_count_summary and cycle_count_lines_page (0226), and drop
 -- _cc_caller_reads_count and exception_recount_facts (the web reads the
 -- recount facts directly when the function is missing). The migration stays recorded as applied, and the
 -- digest pin test (digest_reader_policies) then fails until the digest's
@@ -1039,6 +1046,63 @@ begin
   return v_count;
 end;
 $function$;
+
+-- ═══ 6. Catalog comments that 0512 or older left describing the old rules ═══
+-- Text only: no body, grant or rule changes here.
+comment on function public.item_verification_summaries(uuid, uuid[]) is
+  'F1-3 (0374), S48: per requested item the caller can read in p_org (is_org_member, caller_can_read_item, same '
+  'org), the item''s countability facts and on-hand, its latest physical count (_latest_count_lines: count, people, '
+  'moments, on-record and counted quantity, counted location with kind, type and archived state, AI assisted) when '
+  'that count''s line is in the caller''s warehouses (cycle_count_lines_select''s count and warehouse arms, stated '
+  'inline), movements_since (via_ledger rows after coalesce(baseline_at, counted_at), excluding the count''s own '
+  'cycle_count movement), outside_ledger_since (via_ledger = false rows in the same window) and the newest '
+  'in-progress count holding the item among the same lines. It does not ask the count permission the table rules '
+  'ask since S93 (cycle_counts:read or stock:adjust): the item page''s Physical count card is for every item reader, '
+  'viewers included, by design. Never-counted items, and items whose count lines are outside the caller''s '
+  'warehouses, get a row with null count fields; unreadable or foreign items get none. At most 500 ids (22023 '
+  'too_many_items). SECURITY DEFINER, gated in its body; counts only, never movement rows. EXECUTE to authenticated.';
+
+comment on function public.cycle_counts_page(uuid, bigint, text, text, uuid, uuid, boolean, timestamptz, uuid[], integer, integer) is
+  'One page of an org''s cycle-count history, newest first (started_at desc, id desc): exact count_number lookup or '
+  'literal notes/warehouse-name search, status/warehouse/assignee/started-from filters, optional warehouse-scope '
+  'narrowing, total_count and effective_page (clamped) from the same filtered set, and per-count line progress for '
+  'the returned page only. SECURITY INVOKER: cycle_counts_select answers only in an organization where the caller '
+  'holds cycle_counts:read or stock:adjust (S93), and there only the counts of the caller''s warehouses (S48: every '
+  'count for owner, admin, manager or an all-warehouses member; a count with no header warehouse when assigned to '
+  'the caller or touching one of their warehouses). p_scope_warehouse_ids only narrows that further (null: no '
+  'narrowing; empty: only the caller''s own null-warehouse assignments). authenticated may execute; anon/public '
+  'revoked.';
+
+comment on function public.cycle_count_summary(uuid) is
+  'Whole-count roll-up for the server-paginated detail page: total / counted / variance_count / net_delta (sum of '
+  'counted minus expected over counted lines). SECURITY INVOKER: cycle_count_lines_select applies (the count''s '
+  'organization, the caller''s warehouses and the item read rules since S48, a count permission since S93), so it '
+  'totals only the lines the caller reads. authenticated may execute; anon/public revoked.';
+
+comment on function public.cycle_count_lines_page(uuid, text, text, text, integer, integer) is
+  'One server-paginated + searched + filtered page of a cycle count''s lines, joined to inventory_items and ordered '
+  'like the on-screen list; full_count is the filtered total for the page controls. p_search matches LITERALLY (\, '
+  '%, _ escaped before the ILIKE pattern, 0227 parity). SECURITY INVOKER: cycle_count_lines_select (the count''s '
+  'organization, the caller''s warehouses and the item read rules since S48, a count permission since S93) and '
+  'inventory_items_select apply. authenticated may execute; anon/public revoked.';
+
+comment on function public.rls_all_warehouses_org_ids() is
+  'S48. The organizations where the caller''s cycle-count reads are not narrowed to warehouses: owner, admin or '
+  'manager, or the 0280 all_warehouses flag (the web''s hasAllAccess); accepted, not an expired Act-as seat, account '
+  'not disabled. The count rules ask a count permission besides (S93). A set for RLS (col IN (SELECT ...), hashed '
+  'once per statement).';
+
+comment on function public.release_cycle_count(uuid, text) is
+  'Releases a cycle count''s assignment: counted lines stay; assigned_to, assignment_claimed_at and '
+  'assignment_claimed_by clear and assignment_version goes up. Needs a non-blank reason and a count in progress. A '
+  'manager of the count''s organization releases any count, assigned or not (has_org_role manager: its owners, '
+  'admins and managers). Anyone else releases only a count assigned to them, and only while they may count in the '
+  'count''s organization (has_permission stock:adjust: an accepted, unexpired membership of an account that is not '
+  'disabled, holding it). Refusals, in this order: 42501 unauthenticated; P0001 release_reason_required; P0002 '
+  'cycle_count_not_found, for an id that does not exist and for a count in an organization the caller is not an '
+  'active member of (is_org_member), with nothing locked; P0001 invalid_status_transition (DETAIL the status); 42501 '
+  'forbidden. Returns the released row, or null to a caller who does not read the count under cycle_counts_select '
+  '(S101; the release stands). The service writes the audit row with the reason.';
 
 -- Make exception_recount_facts visible to PostgREST at commit.
 notify pgrst, 'reload schema';

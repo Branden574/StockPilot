@@ -1492,9 +1492,10 @@ PGTAP_TESTS=(
   # another person recorded from an AI scan; an AI scan row is filed by a
   # manager, or by staff holding stock:adjust on a count assigned to them or
   # to no one; the item page's last count and open count come only from a
-  # count line the caller may read (held equal to a direct read under the
-  # line rule for every persona), and its movement counts are read past the
-  # caller's movement rule. The lock footprint is
+  # count line in the caller's warehouses (0512's line rule; 0513 adds no
+  # count permission to the card, so a viewer's card is not a direct read),
+  # and its movement counts are read past the caller's movement rule. The
+  # lock footprint is
   # scripts/db-concurrency/0512_migration_lock_footprint.sh.
   supabase/tests/0512_cycle_count_warehouse_scope.test.sql
   supabase/tests/0512_cycle_count_item_scope.test.sql
@@ -1506,7 +1507,8 @@ PGTAP_TESTS=(
   # (0513, docket S93): both read rules also ask cycle_counts:read or
   # stock:adjust, as hashed sets once per statement; progress follows; the
   # Exception Center's recount facts come from exception_recount_facts, for
-  # an exception the caller may see and that exception's item only.
+  # an exception the caller may see and that exception's item only. The
+  # lock footprint is scripts/db-concurrency/0513_migration_lock_footprint.sh.
   supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
   # Count reads by helper functions follow the same rules (0513): the
   # functions that hand back a count's id or row answer only what

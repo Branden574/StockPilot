@@ -2414,13 +2414,22 @@ it must not.
   `is_org_member(org)`, `caller_can_read_item` per item, the item in the org),
   returns counts and the count's own facts only, never a movement row, and
   takes at most 500 ids. The item's last count and the open count holding it
-  come only from a count line the caller may read (`cycle_count_lines_select`'s
-  count and warehouse arms written inline, as in `cycle_count_line_progress`;
-  held equal to a direct read under the line rule for every persona in
-  [`0512_cycle_count_edges.test.sql`](../../supabase/tests/0512_cycle_count_edges.test.sql)
-  and
-  [`0512_cycle_count_item_page_parity.test.sql`](../../supabase/tests/0512_cycle_count_item_page_parity.test.sql));
-  otherwise those fields are null (0512, S48). `location_holdings_visible(location)` is
+  come only from a count line in the caller's warehouses
+  (`cycle_count_lines_select`'s count and warehouse arms written inline, as in
+  `cycle_count_line_progress`); otherwise those fields are null (0512, S48).
+  Since 0513 (S93) the count tables' read rules also ask a count permission
+  (`cycle_counts:read` or `stock:adjust`) and the card does not: the
+  Physical count card is for every reader of the item, by design. So for a
+  member who holds a count permission the card equals a direct read under the
+  line rule, and a member without one (a viewer by default) still sees the
+  card's count facts (the count's number, who counted and when, the counted
+  and on-record quantities, the open count holding the item) though a direct
+  read of the count or its lines shows nothing. Pinned for every persona in
+  [`0512_cycle_count_edges.test.sql`](../../supabase/tests/0512_cycle_count_edges.test.sql),
+  [`0512_cycle_count_item_page_parity.test.sql`](../../supabase/tests/0512_cycle_count_item_page_parity.test.sql)
+  (P4: the viewer's card) and
+  [`0513_cycle_count_helpers_follow_count_reads.test.sql`](../../supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql)
+  (K1). `location_holdings_visible(location)` is
   `item_stock_levels_select`'s location clause for one location
   (`SECURITY INVOKER`), held equal to the policy for every persona of its
   pgTAP file, so the location page says "not in your warehouses" instead of
