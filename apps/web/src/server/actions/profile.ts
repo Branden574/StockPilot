@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { z } from 'zod';
 
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { readSessionMemberships, requireOrgContext, requireSession } from '@/lib/auth/session';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
@@ -841,7 +842,8 @@ export async function deleteOwnAccountAction(input: {
         // check) leaves no tombstone and no audit row to undo.
         await reportError(new Error(authErr.message), {
           tag: 'account.delete.auth_delete_failed',
-          extra: { userId: session.userId, source: 'web' },
+          userIdHash: accountIdHash(session.userId),
+          extra: { source: 'web' },
         });
         try {
           // Not silent (pattern #28): revokeAllSessionsForUser reports its own
@@ -859,7 +861,8 @@ export async function deleteOwnAccountAction(input: {
         void reportError(new Error(authErr.message), {
           tag: 'account.delete.auth_delete_error_but_gone',
           level: 'warning',
-          extra: { userId: session.userId, source: 'web', settled },
+          userIdHash: accountIdHash(session.userId),
+          extra: { source: 'web', settled },
         });
       }
       if (settled === 'deleted') {
@@ -944,7 +947,7 @@ async function endThisBrowserSession(
   } catch (signOutErr) {
     void reportError(signOutErr, {
       tag: 'account.delete.local_signout_failed',
-      extra: { userId },
+      userIdHash: accountIdHash(userId),
     });
   }
 

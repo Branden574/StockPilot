@@ -1,7 +1,6 @@
 import 'server-only';
 
-import { createHash } from 'node:crypto';
-
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { carriesBridgeName } from '@/lib/auth/passkey-bridge-name';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -98,12 +97,10 @@ export const FACTOR_CHECK_RETRY = 'Could not check this authenticator just now. 
 const REPORT_WINDOW_MS = 60 * 60_000;
 
 /**
- * The account id in a report: the house hash (sha-256, the first 16 hex
- * characters, as lib/auth/login-device.ts reports an account). Never the id.
+ * The account id in a report (lib/auth/account-id-hash.ts, a leaf module),
+ * re-exported here for the modules that already import it from this one.
  */
-export function accountIdHash(userId: string): string {
-  return createHash('sha256').update(userId).digest('hex').slice(0, 16);
-}
+export { accountIdHash };
 
 const BRIDGES_TABLE = 'passkey_bridges';
 /**
