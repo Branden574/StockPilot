@@ -31,17 +31,20 @@
 #   - SENTRY_ORG and SENTRY_PROJECT must be set (an upload that cannot run
 #     would otherwise stop the script between the two publishes);
 #   - the EAS production environment must not name OTA_LEGACY_RUNTIME or
-#     EXPO_PUBLIC_LIQUID_GLASS: `eas update --environment production` layers its
-#     server variables OVER the local environment, so either would override
-#     this script (names only are read; no value is printed);
+#     EXPO_PUBLIC_LIQUID_GLASS, among its project variables or its account-wide
+#     ones: `eas update --environment production` layers its server variables
+#     OVER the local environment, so either would override this script (names
+#     only are read; no value is printed; an environment with no variables
+#     passes, a listing that fails or cannot be read refuses);
 #   - both runtimes are read from app.config.ts as eas-cli will read them;
 #   - scripts/ota-legacy/native-set.mjs check compares the tree's native
 #     surface (autolinked native modules, config plugins with their options,
 #     the introspected Info.plist and entitlements, scheme, updates) with the
 #     legacy binary's, recorded in scripts/ota-legacy/runtime-<LEGACY_RUNTIME>.json,
 #     and refuses when a shipped JavaScript file changed since that record's
-#     provenThrough commit imports a module whose version differs from the
-#     binary's. Either refusal stops BOTH publishes, so nothing half-ships.
+#     provenThrough commit imports a module on its jsGated list (the native
+#     modules whose version differs from the binary's and whose native API the
+#     JavaScript calls). Either refusal stops BOTH publishes, so nothing half-ships.
 # Flags (every other argument goes to both eas updates):
 #   --skip-legacy-if-refused  when the check refuses, publish for the store
 #                             runtime only; the log says legacy phones will not
@@ -172,13 +175,23 @@ lg_rollout_export
 # shell by `eas update --environment production`: none may set what this script
 # controls. The listing is held in memory only, handed to the check (which
 # reads names only and prints no value) and dropped.
-env_listing=""
+# Both scopes: the project's variables and the account-wide ones (eas update
+# reads the app's variables for the environment; checking both covers either).
 env_ok=1
-env_listing="$(pnpm dlx eas-cli@20.3.0 env:list production --format short)" || env_ok=0
-if [[ "$env_ok" == "1" ]]; then
-  printf '%s\n' "$env_listing" | pnpm exec node scripts/ota-legacy/native-set.mjs eas-env-check || env_ok=0
-fi
-unset env_listing
+for env_scope in project account; do
+  env_listing=""
+  if [[ "$env_scope" == "account" ]]; then
+    env_listing="$(pnpm dlx eas-cli@20.3.0 env:list production --scope account --format short)" || env_ok=0
+  else
+    env_listing="$(pnpm dlx eas-cli@20.3.0 env:list production --format short)" || env_ok=0
+  fi
+  if [[ "$env_ok" == "1" ]]; then
+    printf '%s\n' "$env_listing" | pnpm exec node scripts/ota-legacy/native-set.mjs eas-env-check || env_ok=0
+  fi
+  unset env_listing
+  [[ "$env_ok" == "1" ]] || break
+done
+unset env_scope
 if [[ "$env_ok" != "1" ]]; then
   echo "FATAL: the EAS production environment could not be checked for OTA_LEGACY_RUNTIME and EXPO_PUBLIC_LIQUID_GLASS (above). Nothing was published." >&2
   exit 1
@@ -215,7 +228,7 @@ if [[ -n "$LEGACY_RUNTIME" ]]; then
       if [[ "$native_status" == "3" ]]; then
         why="this tree's native surface differs from the runtime $LEGACY_RUNTIME binary (listed above). Its JavaScript could crash those phones at launch. If every difference is safe on that binary, list it under \"accepted\" in scripts/ota-legacy/runtime-$LEGACY_RUNTIME.json with the reason."
       else
-        why="JavaScript changed since the last proof on the runtime $LEGACY_RUNTIME binary imports modules whose version differs from that binary's (listed above). Prove this tree on that binary (an ota-test update on a build-54 binary, docs/runbooks/mobile-ota.md), then run again with --legacy-proven-at <that commit>."
+        why="JavaScript changed since the last proof on the runtime $LEGACY_RUNTIME binary imports native modules whose version differs from that binary's (jsGated, listed above). Prove this tree on that binary (an ota-test update on a build-54 binary, docs/runbooks/mobile-ota.md), then run again with --legacy-proven-at <that commit>."
       fi
       if [[ "$skip_legacy_if_refused" == "1" ]]; then
         echo "WARNING: $why --skip-legacy-if-refused was given: publishing for runtime $store_runtime only. Phones on runtime $LEGACY_RUNTIME will NOT get this update." >&2

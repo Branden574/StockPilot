@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,13 +10,15 @@ import { STORE_VERSION, resolveAppVersion } from '../../app.config';
 import {
   NATIVE_MISMATCH_EXIT,
   UNPROVEN_JS_EXIT,
-  acceptedModuleChanges,
   changedShippedFiles,
+  collectNativeSet,
   compareNativeSets,
   describeDifference,
   diffNativeSets,
   easEnvNames,
   importedPackages,
+  jsGatedModules,
+  jsProofStatus,
   nativeSurfaceFromConfig,
   pluginEntries,
   pluginName,
@@ -306,6 +308,9 @@ describe('runtime-1.4.0.json: the 1.4.0 App Store binary and the reviewed differ
     });
     expect(record.binary.infoPlist).not.toHaveProperty('CFBundleShortVersionString');
     expect(record.binary.entitlements).toEqual({ 'aps-environment': 'development' });
+    // Collected with no .env file loaded: the Sentry plugin has only its url
+    // (organization and project come from SENTRY_ORG / SENTRY_PROJECT).
+    expect(record.binary.plugins['@sentry/react-native']).toEqual({ url: 'https://sentry.io/' });
     expect(record.binary.config).toMatchObject({ scheme: 'stockpilot', runtimeVersion: { policy: 'appVersion' } });
   });
 
@@ -404,6 +409,120 @@ describe('importedPackages: the packages a source file imports', () => {
   });
 });
 
+describe('jsGated: the modules whose native API the JavaScript calls, version-changed since build 54', () => {
+  const record = readRuntimeRecord('1.4.0');
+  const versionChanges = record.accepted
+    .filter((a) => a.kind === 'module' && a.binary !== null && a.current !== null)
+    .map((a) => a.name)
+    .sort();
+
+  it('classifies every accepted module version change exactly once, each with a reason', () => {
+    const gated = record.jsGated.map((g) => g.name);
+    const notGated = record.jsNotGated.map((g) => g.name);
+    expect([...gated, ...notGated].sort()).toEqual(versionChanges);
+    for (const g of [...record.jsGated, ...record.jsNotGated]) expect(g.reason.trim().length, g.name).toBeGreaterThan(20);
+  });
+
+  it('records the decision: react-native, expo and expo-router are not gated; the expo native modules are', () => {
+    expect(record.jsNotGated.map((g) => g.name).sort()).toEqual(['expo', 'expo-router', 'react-native']);
+    const gated = jsGatedModules(record);
+    for (const name of ['expo-notifications', 'expo-image-picker', 'expo-image-manipulator', 'expo-updates', 'expo-modules-core', 'expo-camera']) {
+      expect(gated.has(name), name).toBe(true);
+    }
+    for (const name of ['react-native', 'expo', 'expo-router', 'react-native-vision-camera']) expect(gated.has(name), name).toBe(false);
+  });
+
+  it('react-native, expo and expo-router imports in a changed file pass (0); an expo-notifications import refuses (4)', () => {
+    const plain = [
+      { file: 'apps/mobile/app/fictional.tsx', text: "import { View } from 'react-native';\nimport { Link } from 'expo-router';\nimport { fetch } from 'expo/fetch';" },
+    ];
+    expect(jsProofStatus(record, plain)).toEqual({ status: 0, unproven: [] });
+    const notifications = [...plain, { file: 'apps/mobile/src/lib/fictional-push.ts', text: "import * as Notifications from 'expo-notifications';" }];
+    expect(jsProofStatus(record, notifications)).toEqual({
+      status: UNPROVEN_JS_EXIT,
+      unproven: [{ file: 'apps/mobile/src/lib/fictional-push.ts', modules: ['expo-notifications'] }],
+    });
+  });
+
+  it('refuses a record whose jsGated list is missing, names an unchanged module, or leaves a version change unclassified', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ota-legacy-record-'));
+    try {
+      const raw = JSON.parse(readFileSync(path.join(MOBILE, 'scripts', 'ota-legacy', 'runtime-1.4.0.json'), 'utf8'));
+      const write = (r: unknown) => writeFileSync(path.join(dir, 'runtime-1.4.0.json'), JSON.stringify(r));
+      write({ ...raw, jsGated: undefined });
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('"jsGated"');
+      write({ ...raw, jsGated: [...raw.jsGated, { name: 'fictional-unchanged-module', reason: 'a fictional entry for this test only' }] });
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('fictional-unchanged-module');
+      write({ ...raw, jsGated: raw.jsGated.filter((g: { name: string }) => g.name !== 'expo-notifications') });
+      expect(() => readRuntimeRecord('1.4.0', dir)).toThrow('expo-notifications');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('collectNativeSet ignores the project\'s .env files (expo config loads them itself)', () => {
+  // A throwaway project beside a fake .env.local (made-up values), using this
+  // app's installed packages. Its config reads SENTRY_ORG / SENTRY_PROJECT the
+  // way app.config.ts does, and an EXPO_PUBLIC_* value into the Info.plist.
+  function project() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ota-legacy-dotenv-'));
+    symlinkSync(path.join(MOBILE, 'node_modules'), path.join(dir, 'node_modules'));
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'fictional-probe', version: '1.0.0', private: true, dependencies: { expo: '*', 'react-native': '*', '@sentry/react-native': '*' } }),
+    );
+    writeFileSync(
+      path.join(dir, 'app.config.js'),
+      [
+        'module.exports = () => ({',
+        "  name: 'fictional-probe', slug: 'fictional-probe', version: '9.9.9',",
+        "  ios: { bundleIdentifier: 'com.example.fictionalprobe', infoPlist: { FictionalPublicValue: process.env.EXPO_PUBLIC_FICTIONAL_VALUE ?? 'unset' } },",
+        "  plugins: [['@sentry/react-native', { organization: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT, url: 'https://sentry.example.test/' }]],",
+        '});',
+        '',
+      ].join('\n'),
+    );
+    // .env.local as on the release Mac, and .env too: expo reads .env.local
+    // only outside NODE_ENV=test (vitest sets it), .env in every mode.
+    for (const name of ['.env.local', '.env']) {
+      writeFileSync(
+        path.join(dir, name),
+        'SENTRY_ORG=fictional-org\nSENTRY_PROJECT=fictional-project\nEXPO_PUBLIC_FICTIONAL_VALUE=from-dotenv\n',
+      );
+    }
+    return dir;
+  }
+
+  it('the fixture bites: plain `expo config` picks up the fake .env.local', () => {
+    const dir = project();
+    try {
+      // Expo's types require NODE_ENV in ProcessEnv; vitest sets it.
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.startsWith('SENTRY_') && !k.startsWith('EXPO_PUBLIC_') && k !== 'EXPO_NO_DOTENV'),
+      );
+      const exp = JSON.parse(
+        execFileSync(path.join(dir, 'node_modules', '.bin', 'expo'), ['config', '--type', 'introspect', '--json'], { cwd: dir, encoding: 'utf8', env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] }),
+      );
+      expect(nativeSurfaceFromConfig(exp).plugins['@sentry/react-native']).toMatchObject({ organization: 'fictional-org' });
+      expect(exp.ios.infoPlist.FictionalPublicValue).toBe('from-dotenv');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('collect: the Sentry plugin keeps only its url, and no EXPO_PUBLIC_* value from .env.local reaches the Info.plist', () => {
+    const dir = project();
+    try {
+      const set = collectNativeSet(dir);
+      expect(set.plugins['@sentry/react-native']).toEqual({ url: 'https://sentry.example.test/' });
+      expect(set.infoPlist.FictionalPublicValue).toBe('unset');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe('unprovenImports: shipped files changed since the proof that import a module whose version differs from the binary', () => {
   const modules = new Set(['expo-camera', 'react-native']);
 
@@ -423,9 +542,9 @@ describe('unprovenImports: shipped files changed since the proof that import a m
     ]);
   });
 
-  it('the record\'s accepted version changes are the modules watched (not removals)', () => {
-    const watched = acceptedModuleChanges(readRuntimeRecord('1.4.0'));
-    expect(watched.has('react-native')).toBe(true);
+  it('the modules watched are the record\'s jsGated list (not removals, not the exempt three)', () => {
+    const watched = jsGatedModules(readRuntimeRecord('1.4.0'));
+    expect(watched.has('react-native')).toBe(false);
     expect(watched.has('expo-camera')).toBe(true);
     expect(watched.has('react-native-vision-camera')).toBe(false);
   });
@@ -497,6 +616,11 @@ describe('easEnvNames: names only from `eas env:list`, never values', () => {
 
   it('reads the names', () => {
     expect(easEnvNames(listing)).toEqual(['EXPO_PUBLIC_FICTIONAL_URL', 'FICTIONAL_TOKEN']);
+  });
+
+  it('a successful empty listing names nothing (no forbidden names), and bold names are read', () => {
+    expect(easEnvNames('Environment: production\nNo variables found for this environment.\n')).toEqual([]);
+    expect(easEnvNames('\u001b[1mEnvironment: production\u001b[22m\n\u001b[1mFICTIONAL_NAME\u001b[22m=x\n')).toEqual(['FICTIONAL_NAME']);
   });
 
   it('refuses an answer it cannot read rather than passing it', () => {

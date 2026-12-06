@@ -56,8 +56,15 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
      two publishes);
    - the EAS `production` environment does not name `OTA_LEGACY_RUNTIME` or
      `EXPO_PUBLIC_LIQUID_GLASS` (`eas update --environment production` layers
-     server variables over your shell; the check reads names only and prints
-     no value);
+     server variables over your shell). It lists both the project's variables
+     (`eas env:list production`) and the account-wide ones
+     (`--scope account`): `eas update` reads the app's variables for the
+     environment (`environmentVariablesIncludingSensitive`), and checking both
+     scopes covers whichever of them that includes. The check reads names
+     only and prints no value. An environment with no variables passes; a
+     listing that fails or cannot be read refuses. Limit: it checks names in
+     the `production` environment as `eas env:list` shows them, so a variable
+     the listing could not show would not be seen;
    - both runtimes. Every update goes to two runtimes until phones on the
      1.4.0 binary have upgraded (owner decision 2026-12-06): the store runtime
      (`STORE_VERSION` in `app.config.ts`, 1.5.0) and `LEGACY_RUNTIME` in the
@@ -71,14 +78,29 @@ What it does (`apps/mobile/scripts/release-ota.sh`):
      associated domains, `updates` and `runtimeVersion`, against the 1.4.0
      binary's in `scripts/ota-legacy/runtime-1.4.0.json` (iOS build 54, commit
      79e126619). A difference not listed under `accepted` there refuses; a
-     native module that binary lacks is never accepted;
+     native module that binary lacks is never accepted. The config is read
+     with `EXPO_NO_DOTENV=1` and without `SENTRY_*` or `EXPO_PUBLIC_*`, so
+     `.env.local` (which `expo config` would otherwise load itself, and which
+     sets `SENTRY_ORG` / `SENTRY_PROJECT` on the release Mac) changes nothing;
    - the JavaScript: the accepted module version differences are proven only
      for the JavaScript that already ran on build 54 (`provenThrough` in the
      same file: the commit of the last production 1.4.0 update checked). A
      shipped file under `apps/mobile/app` or `apps/mobile/src` (tests excluded)
-     changed since then, committed or not, that imports one of those modules
-     refuses, with the list. Re-prove it (below) and pass
-     `--legacy-proven-at <commit>`.
+     changed since then, committed or not, that imports a module on the
+     record's `jsGated` list refuses, with the list. Re-prove it (below) and
+     pass `--legacy-proven-at <commit>`.
+     `jsGated` is the accepted version changes whose native API the app's
+     JavaScript calls directly: the `expo-*` native modules
+     (`expo-notifications`, `expo-image-picker`, `expo-image-manipulator`,
+     `expo-updates`, `expo-modules-core`, `expo-camera` and the rest), each
+     with its reason. `jsNotGated` lists `react-native`, `expo` and
+     `expo-router` (decision 2026-12-06, under the owner's delegation): their
+     JavaScript ships inside the update itself, their native side differs from
+     build 54 only by a patch release in the same minor, and every 1.4.0
+     update since 2026-12-03 ran on build 54 with them. Every accepted module
+     version change must be on exactly one of the two lists, or the check
+     refuses to run; a new accepted module goes on `jsGated` unless there is a
+     reason like those.
    A refusal stops both publishes. `--skip-legacy-if-refused` publishes for
    the store runtime only instead, and says that 1.4.0 phones will not get the
    update.
@@ -121,9 +143,8 @@ safe (the script says which).
 
 ### Re-prove the 1.4.0 leg (`--legacy-proven-at`)
 
-When the check lists changed files that import a module whose version differs
-from build 54's (for example a screen that now uses `expo-camera` in a new
-way), prove that JavaScript on build 54's native code before it reaches 1.4.0
+When the check lists changed files that import a `jsGated` module (for example
+a screen that now uses `expo-camera` in a new way), prove that JavaScript on build 54's native code before it reaches 1.4.0
 phones:
 
 1. A simulator build of commit 79e126619 (build 54's commit) on the `ota-test`

@@ -13,10 +13,16 @@
 //      is never accepted; and
 //   2. no shipped JavaScript file (apps/mobile/app, apps/mobile/src, tests
 //      excluded) changed since the commit the evidence covers ("provenThrough")
-//      imports a module whose version differs from the binary's. The accepted
-//      version differences are proven only for the JavaScript that ran on the
-//      binary; new uses of those modules need a new proof (an ota-test update
-//      on a build-54 binary), named with --proven-at, which changes no file.
+//      imports a module on the record's "jsGated" list: the accepted version
+//      changes whose native API the app's JavaScript calls directly (the expo-*
+//      native modules). Those differences are proven only for the JavaScript
+//      that ran on the binary; new uses need a new proof (an ota-test update on
+//      a build-54 binary), named with --proven-at, which changes no file.
+//      react-native, expo and expo-router are on "jsNotGated" (decision
+//      2026-12-06): their JavaScript ships inside the update itself and their
+//      native differences are patch releases every 1.4.0 update since
+//      2026-12-03 ran on. Every accepted version change is on exactly one of
+//      the two lists, each with a reason, or the record is refused.
 //
 // The native surface, iOS (Android is not released):
 //   - modules:      every Expo module (`expo-modules-autolinking resolve`) and
@@ -33,9 +39,11 @@
 //   - config:       scheme, ios.bundleIdentifier, ios.associatedDomains,
 //                   updates and runtimeVersion.
 // The config is evaluated with no SENTRY_*, EXPO_PUBLIC_*, OTA_LEGACY_RUNTIME or
-// EAS_BUILD in the environment, so the surface does not depend on the shell
-// (the Sentry plugin's organization and project come from the environment and
-// only steer the build's source map upload).
+// EAS_BUILD in the environment and with EXPO_NO_DOTENV=1 (`expo config` would
+// otherwise load the app's .env files itself), so the surface depends on
+// neither the shell nor a local .env.local (the Sentry plugin's organization
+// and project come from the environment and only steer the build's source map
+// upload).
 //
 // Commands:
 //   node scripts/ota-legacy/native-set.mjs collect [appDir]
@@ -43,19 +51,20 @@
 //     as JSON; how runtime-1.4.0.json's "binary" was made.
 //   node scripts/ota-legacy/native-set.mjs check <runtime> [--proven-at <commit>]
 //     exit 0 when both conditions above hold; 3 when the native surface has an
-//     unreviewed difference; 4 when changed JavaScript imports an accepted-
-//     difference module since the proof (each one printed); anything else when
-//     the check itself could not run.
+//     unreviewed difference; 4 when changed JavaScript imports a jsGated module
+//     since the proof (each one printed); anything else when the check itself
+//     could not run.
 //   node scripts/ota-legacy/native-set.mjs runtime
 //     prints the runtime version app.config.ts resolves in this environment
 //     (its `version`, as runtimeVersion.policy is 'appVersion').
 //   node scripts/ota-legacy/native-set.mjs summarize <eas-update-json-file>
 //     prints "<runtime> <group>" for each update group in `eas update --json`.
 //   ... | node scripts/ota-legacy/native-set.mjs eas-env-check
-//     reads `eas env:list production` on stdin and stops when it names
-//     OTA_LEGACY_RUNTIME or EXPO_PUBLIC_LIQUID_GLASS (server variables win over
-//     the shell in `eas update --environment production`). Names only: it
-//     never prints a value.
+//     reads one `eas env:list production` listing (project or account scope) on
+//     stdin and stops when it names OTA_LEGACY_RUNTIME or
+//     EXPO_PUBLIC_LIQUID_GLASS (server variables win over the shell in
+//     `eas update --environment production`). A listing with no variables
+//     passes; one it cannot read refuses. Names only: it never prints a value.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -88,7 +97,8 @@ const FIELD = { module: 'modules', plugin: 'plugins', infoPlist: 'infoPlist', en
  * @typedef {{ modules: Record<string, string>, plugins: Record<string, unknown>, infoPlist: Record<string, unknown>, entitlements: Record<string, unknown>, config: Record<string, unknown> }} NativeSet
  * @typedef {{ kind: 'module' | 'plugin' | 'infoPlist' | 'entitlements' | 'config', name: string, binary: unknown, current: unknown }} NativeDifference
  * @typedef {NativeDifference & { reason: string }} AcceptedDifference
- * @typedef {{ runtime: string, about?: string, binary: NativeSet & { build: string, easBuildId: string, commit: string, builtAt: string }, provenThrough: { commit: string, evidence: string }, accepted: AcceptedDifference[] }} RuntimeRecord
+ * @typedef {{ name: string, reason: string }} GateEntry
+ * @typedef {{ runtime: string, about?: string, binary: NativeSet & { build: string, easBuildId: string, commit: string, builtAt: string }, provenThrough: { commit: string, evidence: string }, accepted: AcceptedDifference[], jsGated: GateEntry[], jsNotGated: GateEntry[] }} RuntimeRecord
  */
 
 /** Sorted copy of an object's keys, so two sets print and compare the same way. */
@@ -235,14 +245,42 @@ export function readRuntimeRecord(runtime, dir = HERE) {
   if (!proven || !/^[0-9a-f]{40}$/.test(proven.commit ?? '') || typeof proven.evidence !== 'string') {
     throw new Error(`${name} has no "provenThrough" { commit, evidence }`);
   }
+  // Every accepted module version change is either gated (new JavaScript that
+  // imports it needs a new proof) or not, by an explicit entry with a reason.
+  const isGateList = (v) =>
+    Array.isArray(v) && v.every((g) => g && typeof g.name === 'string' && typeof g.reason === 'string' && g.reason.trim() !== '');
+  for (const field of ['jsGated', 'jsNotGated']) {
+    if (!isGateList(record[field])) throw new Error(`${name} has no "${field}" list of { name, reason }`);
+  }
+  const changes = new Set(
+    record.accepted.filter((a) => a.kind === 'module' && a.binary !== null && a.current !== null).map((a) => a.name),
+  );
+  const seen = new Set();
+  for (const g of [...record.jsGated, ...record.jsNotGated]) {
+    if (!changes.has(g.name)) throw new Error(`${name}: ${g.name} is gated or exempted but is not an accepted module version change`);
+    if (seen.has(g.name)) throw new Error(`${name}: ${g.name} is listed twice in jsGated/jsNotGated`);
+    seen.add(g.name);
+  }
+  for (const c of changes) {
+    if (!seen.has(c)) throw new Error(`${name}: accepted module version change ${c} is in neither jsGated nor jsNotGated`);
+  }
   return record;
 }
 
-/** The modules whose version in this tree differs from the binary's (accepted version changes). */
-export function acceptedModuleChanges(record) {
-  return new Set(
-    record.accepted.filter((a) => a.kind === 'module' && a.binary !== null && a.current !== null).map((a) => a.name),
-  );
+/** The modules whose new imports need a new proof on the binary (the record's jsGated list). */
+export function jsGatedModules(record) {
+  return new Set(record.jsGated.map((g) => g.name));
+}
+
+/**
+ * Whether changed shipped files may run on the binary: status 0, or
+ * UNPROVEN_JS_EXIT with each file that imports a jsGated module.
+ * @param {RuntimeRecord} record
+ * @param {{ file: string, text: string }[]} files
+ */
+export function jsProofStatus(record, files) {
+  const unproven = unprovenImports(files, jsGatedModules(record));
+  return { status: unproven.length > 0 ? UNPROVEN_JS_EXIT : 0, unproven };
 }
 
 /** The package a bare import specifier names, or null for relative, alias and builtin ones. */
@@ -315,26 +353,39 @@ export function changedShippedFiles(mobileDir, base) {
   return out;
 }
 
-/** The variable names in `eas env:list` output; throws when it shows none. */
+/**
+ * The variable names in one `eas env:list` listing. A listing that says it has
+ * no variables gives []; one with neither names nor that line throws.
+ */
 export function easEnvNames(text) {
   const names = [];
-  for (const line of text.split('\n')) {
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line.trim());
+  let empty = false;
+  for (const raw of text.replace(/\u001b\[[0-9;]*m/g, '').split('\n')) {
+    const line = raw.trim();
+    if (line === 'No variables found for this environment.') empty = true;
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line);
     if (m) names.push(m[1]);
   }
-  if (names.length === 0) {
+  if (names.length === 0 && !empty) {
     throw new Error('eas env:list printed no variable names (its output may have changed); refusing to publish without checking them');
   }
   return names;
 }
 
-/** The environment the config is evaluated in: the shell's, less what would make it vary. */
+/**
+ * The environment the config is evaluated in: the shell's, less what would make
+ * it vary, and with the app's .env files off (`expo config` loads them itself,
+ * and the release Mac's .env.local sets SENTRY_ORG / SENTRY_PROJECT).
+ */
 function configEnv() {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([k]) => !k.startsWith('SENTRY_') && !k.startsWith('EXPO_PUBLIC_') && k !== 'OTA_LEGACY_RUNTIME' && k !== 'EAS_BUILD',
+  return {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([k]) => !k.startsWith('SENTRY_') && !k.startsWith('EXPO_PUBLIC_') && k !== 'OTA_LEGACY_RUNTIME' && k !== 'EAS_BUILD',
+      ),
     ),
-  );
+    EXPO_NO_DOTENV: '1',
+  };
 }
 
 /** The app config of the tree at appDir, as expo evaluates it in this environment. */
@@ -396,16 +447,16 @@ function check(runtime, provenAt) {
     return NATIVE_MISMATCH_EXIT;
   }
   const base = provenAt ?? record.provenThrough.commit;
-  const unproven = unprovenImports(changedShippedFiles(MOBILE, base), acceptedModuleChanges(record));
-  if (unproven.length > 0) {
+  const js = jsProofStatus(record, changedShippedFiles(MOBILE, base));
+  if (js.status !== 0) {
     console.error(
-      `JavaScript changed since ${base} (the last proof on the runtime ${runtime} binary) imports modules whose version differs from that binary's:`,
+      `JavaScript changed since ${base} (the last proof on the runtime ${runtime} binary) imports native modules whose version differs from that binary's (jsGated in runtime-${runtime}.json):`,
     );
-    for (const u of unproven) console.error(`  - ${u.file} imports ${u.modules.join(', ')}`);
-    return UNPROVEN_JS_EXIT;
+    for (const u of js.unproven) console.error(`  - ${u.file} imports ${u.modules.join(', ')}`);
+    return js.status;
   }
   console.log(
-    `Native surface matches the ${runtime} binary (${record.binary.build}), with ${native.accepted.length} reviewed difference(s) from runtime-${runtime}.json; no changed JavaScript since ${base} imports a module whose version differs from it.`,
+    `Native surface matches the ${runtime} binary (${record.binary.build}), with ${native.accepted.length} reviewed difference(s) from runtime-${runtime}.json; no changed JavaScript since ${base} imports a jsGated module (${record.jsGated.length} gated, ${record.jsNotGated.length} exempt).`,
   );
   if (provenAt) {
     console.log(

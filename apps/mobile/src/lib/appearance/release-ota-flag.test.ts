@@ -103,10 +103,13 @@ function run(opts: {
   easBadJsonRuntime?: string;
   /** The stub's Nth source map upload (1-based) fails. */
   sentryFailAt?: number;
-  /** Lines the stub's `eas env:list production` prints after its header. */
+  /** Lines the stub's `eas env:list production` (project scope) prints after its header; none: "No variables found". */
   easEnv?: string[];
-  /** Exit status of the stub's `eas env:list`. */
+  /** Exit status of the stub's project-scope `eas env:list`. */
   easEnvStatus?: number;
+  /** The same for `eas env:list production --scope account` (default: no variables). */
+  easAccountEnv?: string[];
+  easAccountEnvStatus?: number;
   /** OTA_LEGACY_RUNTIME in the caller's environment. */
   callerLegacy?: string;
   /** Changes the copy of release-ota.sh (the real file is never touched). */
@@ -153,8 +156,10 @@ function run(opts: {
       '    exit "$STUB_NATIVE_STATUS" ;;',
       // The real summary and the real env-name check (they read only their input).
       '  "exec node scripts/ota-legacy/native-set.mjs summarize "*|"exec node scripts/ota-legacy/native-set.mjs eas-env-check") shift 2; exec "$STUB_NODE" "$@" ;;',
+      '  *"eas-cli@"*" env:list production --scope account "*)',
+      '    printf \'Environment: production\\n%s\\n\' "${STUB_EAS_ACCOUNT_ENV:-No variables found for this environment.}"; exit "$STUB_EAS_ACCOUNT_ENV_STATUS" ;;',
       '  *"eas-cli@"*" env:list production "*)',
-      '    printf \'Environment: production\\n%s\\n\' "$STUB_EAS_ENV"; exit "$STUB_EAS_ENV_STATUS" ;;',
+      '    printf \'Environment: production\\n%s\\n\' "${STUB_EAS_ENV:-No variables found for this environment.}"; exit "$STUB_EAS_ENV_STATUS" ;;',
       '  *"@sentry/cli@"*)',
       `    n=$(( $(cat '${root}/sentry-count' 2>/dev/null || echo 0) + 1 )); echo "$n" > '${root}/sentry-count'`,
       '    if [[ "$n" == "$STUB_SENTRY_FAIL_AT" ]]; then echo "fictional upload failure" >&2; exit 1; fi',
@@ -185,6 +190,8 @@ function run(opts: {
     STUB_SENTRY_FAIL_AT: String(opts.sentryFailAt ?? 0),
     STUB_EAS_ENV: (opts.easEnv ?? ['EXPO_PUBLIC_SUPABASE_URL=https://dummy.example.test', 'SENTRY_AUTH_TOKEN=dummy-server-secret']).join('\n'),
     STUB_EAS_ENV_STATUS: String(opts.easEnvStatus ?? 0),
+    STUB_EAS_ACCOUNT_ENV: (opts.easAccountEnv ?? []).join('\n'),
+    STUB_EAS_ACCOUNT_ENV_STATUS: String(opts.easAccountEnvStatus ?? 0),
   };
   if (opts.flag !== undefined) env.EXPO_PUBLIC_LIQUID_GLASS = opts.flag;
   if (opts.callerLegacy !== undefined) env.OTA_LEGACY_RUNTIME = opts.callerLegacy;
@@ -404,6 +411,8 @@ function expectTwoRuntimes(r: Run, args: string[]) {
   const before = r.calls.slice(0, firstPublish).map((c) => `${c.args} [${c.legacy}]`);
   expect(before).toEqual([
     'dlx eas-cli@20.3.0 env:list production --format short [<unset>]',
+    'exec node scripts/ota-legacy/native-set.mjs eas-env-check [<unset>]',
+    'dlx eas-cli@20.3.0 env:list production --scope account --format short [<unset>]',
     'exec node scripts/ota-legacy/native-set.mjs eas-env-check [<unset>]',
     'exec node scripts/ota-legacy/native-set.mjs runtime [<unset>]',
     'exec node scripts/ota-legacy/native-set.mjs runtime [1.4.0]',
@@ -757,6 +766,29 @@ describe('pnpm release:ota publishes every update for runtime 1.5.0 and for runt
       expect(r.stdout + r.stderr).not.toContain('dummy-server-secret');
     },
   );
+
+  it.each(['OTA_LEGACY_RUNTIME', 'EXPO_PUBLIC_LIQUID_GLASS'])(
+    'refuses when an account-wide variable named %s is in the production environment, printing no value',
+    (name) => {
+      const r = run({ flag: 'opt-in', easAccountEnv: [`${name}=fictional-account-value`] });
+      expect(r.status).not.toBe(0);
+      expect(r.publishes).toEqual([]);
+      expect(r.stderr).toContain(`the EAS production environment sets ${name}`);
+      expect(r.stdout + r.stderr).not.toContain('fictional-account-value');
+    },
+  );
+
+  it('refuses when the account-wide variables cannot be listed', () => {
+    const r = run({ flag: 'opt-in', easAccountEnvStatus: 1 });
+    expect(r.status).not.toBe(0);
+    expect(r.publishes).toEqual([]);
+  });
+
+  it('a production environment with no variables at all is "no forbidden names", not an error', () => {
+    const r = run({ flag: 'opt-in', easEnv: [], easAccountEnv: [] });
+    expect(r.status, r.stderr).toBe(0);
+    expectTwoRuntimes(r, ['-m', 'Fictional test update']);
+  });
 
   it('refuses when the EAS environment cannot be listed or read', () => {
     const failed = run({ flag: 'opt-in', easEnvStatus: 1 });

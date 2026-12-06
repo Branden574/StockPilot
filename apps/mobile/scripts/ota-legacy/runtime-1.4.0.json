@@ -1,6 +1,6 @@
 {
   "runtime": "1.4.0",
-  "about": "The native surface of the runtime 1.4.0 App Store binary, and the reviewed differences between it and the tree a phone update is published from. Read by scripts/ota-legacy/native-set.mjs check 1.4.0 (pnpm release:ota) before the runtime 1.4.0 publish. The native set is collected by introspection (plugin options, final Info.plist, entitlements, native config fields). provenThrough is the commit whose JavaScript last ran on this binary in production; shipped files changed since then that import a module listed below with a different version need a new proof (--legacy-proven-at). Any difference not listed under accepted refuses that publish; a native module the binary lacks refuses it even if listed. Add an accepted entry only after proving the JavaScript runs on this binary.",
+  "about": "The native surface of the runtime 1.4.0 App Store binary, and the reviewed differences between it and the tree a phone update is published from. Read by scripts/ota-legacy/native-set.mjs check 1.4.0 (pnpm release:ota) before the runtime 1.4.0 publish. The native set is collected by introspection (plugin options, final Info.plist, entitlements, native config fields). provenThrough is the commit whose JavaScript last ran on this binary in production; shipped files changed since then that import a module on jsGated (accepted version changes whose native API app JavaScript calls) need a new proof (--legacy-proven-at); jsNotGated lists, with reasons, the accepted version changes that do not (react-native, expo, expo-router; decision 2026-12-06). Every accepted module version change is on exactly one of the two lists. Any difference not listed under accepted refuses that publish; a native module the binary lacks refuses it even if listed. Add an accepted entry only after proving the JavaScript runs on this binary.",
   "binary": {
     "build": "iOS 1.4.0 build 54",
     "easBuildId": "876b8cf4-3a6a-475c-ab2f-66c66863232e",
@@ -490,6 +490,162 @@
       "binary": null,
       "current": "$(RCT_METRO_PORT)",
       "reason": "Written by @expo/config-plugins 57.0.9 (ios/DevServer.js, withMetroPort) and read only in DEBUG builds by expo's ExpoReactNativeFactory to find the Metro dev server port. Release binaries never read it; the 1.4.0 binary does not need it."
+    }
+  ],
+  "jsGated": [
+    {
+      "name": "@expo/log-box",
+      "reason": "The development error overlay; its native module is used in development builds only, and no app JavaScript imports it. Gated anyway so a first direct import is proven on build 54 (57.0.2 on build 54, 57.0.4 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "@expo/ui",
+      "reason": "Native SwiftUI components; no app file imports it today (57.0.10 on build 54, 57.0.18 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-application",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.2 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-asset",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.10 on build 54, 57.0.17 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-blur",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.2 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-camera",
+      "reason": "The barcode scanner; app JavaScript calls its native API (CameraView, permissions) directly (57.0.3 on build 54, 57.0.5 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-constants",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.10 on build 54, 57.0.18 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-device",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-document-picker",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-eas-client",
+      "reason": "Expo-updates support library (the EAS client id header); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.1 on build 54, 57.0.4 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-file-system",
+      "reason": "Files for uploads, exports and the update cache; app JavaScript calls its native API directly (57.0.2 on build 54, 57.0.7 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-font",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.4 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-glass-effect",
+      "reason": "The Liquid Glass views (GlassView, isLiquidGlassAvailable); app JavaScript calls its native API directly (57.0.1 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-image",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.2 on build 54, 57.0.5 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-image-manipulator",
+      "reason": "Resizing and converting photos before upload; app JavaScript calls its native API directly (57.0.9 on build 54, 57.0.17 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-image-picker",
+      "reason": "Photo library and camera pickers for item photos; app JavaScript calls its native API directly (57.0.9 on build 54, 57.0.17 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-json-utils",
+      "reason": "Expo-updates support library (JSON helpers in native code); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-keep-awake",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-linear-gradient",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-linking",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.5 on build 54, 57.0.10 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-local-authentication",
+      "reason": "Face ID / Touch ID (src/lib/biometric.ts); app JavaScript calls its native API directly (57.0.2 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-manifests",
+      "reason": "Expo-updates support library (reads update manifests in native code); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-modules-core",
+      "reason": "The runtime every Expo native module is called through (requireNativeModule, EventEmitter, NativeModule); every expo-* package calls its native API, though no app file imports it directly today (requireNativeModule, EventEmitter, NativeModule); app JavaScript and every expo-* package call its native API (57.0.10 on build 54, 57.0.18 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-modules-jsi",
+      "reason": "The JSI layer under expo-modules-core (its 57.1.0 came with expo 57.0.22); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.4 on build 54, 57.1.0 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-network",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-notifications",
+      "reason": "Push permission, token and notification handlers (the push-tap routing); app JavaScript calls its native API directly (57.0.10 on build 54, 57.0.18 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-print",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-secure-store",
+      "reason": "The Keychain store for the session and remembered identity; app JavaScript calls its native API directly (57.0.1 on build 54, 57.0.4 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-splash-screen",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.6 on build 54, 57.0.9 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-sqlite",
+      "reason": "The local SQLite database (src/lib/db.ts); app JavaScript calls its native API directly (57.0.1 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-structured-headers",
+      "reason": "Expo-updates support library (parses update response headers in native code); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.0 on build 54, 57.0.1 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-symbols",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.2 on build 54, 57.0.3 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-system-ui",
+      "reason": "Native module whose API app JavaScript calls directly through this package (57.0.2 on build 54, 57.0.4 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-updates",
+      "reason": "CheckForUpdateAsync, fetchUpdateAsync and reloadAsync behind the update prompt and Restart now; app JavaScript calls its native API directly (57.0.13 on build 54, 57.0.22 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    },
+    {
+      "name": "expo-updates-interface",
+      "reason": "Expo-updates support library (the native interface between expo-updates and the dev client); no JavaScript API the app imports. Gated anyway so a first direct import is proven on build 54 (57.0.1 on build 54, 57.0.2 here): changed JavaScript that imports it needs a proof on build 54 (--legacy-proven-at)."
+    }
+  ],
+  "jsNotGated": [
+    {
+      "name": "expo",
+      "reason": "Not gated (decision 2026-12-06, coordinator under the owner's delegation): the expo package (core JS, fetch, modules API wrappers). Its JavaScript ships inside each update itself, so that side always matches the update; the native side differs from build 54 only by a patch release in the same minor (57.0.12 on build 54, 57.0.22 here), and every production 1.4.0 update since 2026-12-03 ran on build 54 with this native difference."
+    },
+    {
+      "name": "expo-router",
+      "reason": "Not gated (decision 2026-12-06, coordinator under the owner's delegation): the router (navigation is JavaScript over react-native-screens, whose version is unchanged). Its JavaScript ships inside each update itself, so that side always matches the update; the native side differs from build 54 only by a patch release in the same minor (57.0.12 on build 54, 57.0.21 here), and every production 1.4.0 update since 2026-12-03 ran on build 54 with this native difference. Gating it would refuse almost any screen change: most files under app/ import it."
+    },
+    {
+      "name": "react-native",
+      "reason": "Not gated (decision 2026-12-06, coordinator under the owner's delegation): React Native core. Its JavaScript ships inside each update itself, so that side always matches the update; the native side differs from build 54 only by a patch release in the same minor (0.86.2 on build 54, 0.86.3 here), and every production 1.4.0 update since 2026-12-03 ran on build 54 with this native difference. Gating it would refuse almost any screen change: most files under app/ import it."
     }
   ]
 }
