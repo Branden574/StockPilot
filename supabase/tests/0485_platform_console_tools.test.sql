@@ -428,13 +428,13 @@ select is(
     where c.conrelid = 'public.platform_admin_audit'::regclass and c.conname = 'platform_admin_audit_action_check'),
   'acted_as_end,acted_as_start,api_key_paused,api_key_released,api_key_revoked_by_platform,'
   'automatic_response_changed,automatic_response_undone,billing_changed,deletion_passphrase_set,'
-  'held_file_released,held_file_removed,limiter_family_restored,limiter_family_tightened,member_notified,'
-  'org_deleted,org_form_closed,org_form_reopened,org_lockdown_released,org_locked_down,org_mfa_required,'
+  'held_file_released,held_file_removed,item_thumbnails_made,limiter_family_restored,limiter_family_tightened,'
+  'member_notified,org_deleted,org_form_closed,org_form_reopened,org_lockdown_released,org_locked_down,org_mfa_required,'
   'org_mfa_requirement_restored,org_passkeys_switched,org_provisioned,org_signed_out,org_webhooks_paused,'
   'org_webhooks_released,passkeys_switched,password_reset_sent,permission_exception_changed,ticket_updated,'
   'user_disabled,user_password_reset_forced,user_reenabled,user_sessions_ended,user_sign_in_method_removed,'
   'viewed_org',
-  '0485/37: the check accepts the fourteen words 0476 left and the twenty-two this file adds, and nothing else');
+  '0485/37: the check accepts the fourteen words 0476 left and the twenty-two this file adds, and nothing else (0508 later adds item_thumbnails_made; its own test pins it)');
 
 -- Each word inserts (an actor who exists, as 0476's test: since 0393 a null
 -- actor that is not stamped deleted is refused by another check).
