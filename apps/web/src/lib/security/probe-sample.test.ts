@@ -83,6 +83,8 @@ const ROW_IDS = [
 const WORDS: Record<string, string> = {
   slug: 'a release note or a report, by its public name',
   kind: 'a probe kind (this route)',
+  missing:
+    'an address under /dashboard, /platform or /onboarding that names no page: app/(unmatched) only answers not found (B17 step 2), and the app gives out no link there',
 };
 
 const UUID = '0f1e2d3c-4b5a-4968-8776-655443322110';

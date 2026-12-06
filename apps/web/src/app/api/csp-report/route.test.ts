@@ -204,6 +204,75 @@ describe('what is kept of a report', () => {
   });
 });
 
+describe('B17 step 2: a block of one of our own files names its path class, never the file', () => {
+  it('a same-origin script names /_next/static, /ingest or other; each class is its own kind', async () => {
+    const body = JSON.stringify([
+      reportToEntry({ blockedURL: `${ORIGIN}/_next/static/chunks/app/layout-0a1b2c3d4e5f.js?dpl=dpl_secretbuild` }),
+      reportToEntry({ blockedURL: `${ORIGIN}/_next/static/chunks/9f8e7d6c.js` }),
+      reportToEntry({ blockedURL: `${ORIGIN}/ingest/static/recorder.js?v=1.2.3&token=abc` }),
+      reportToEntry({ blockedURL: `${ORIGIN}/dashboard/inventory/${ITEM}/script.js?q=acme` }),
+    ]);
+    await POST(post(body, 'application/reports+json'));
+    // Two lines a post: the other kind waits for a later post (point 1).
+    await POST(post(JSON.stringify([reportToEntry({ blockedURL: `${ORIGIN}/assets/x.js` })]), 'application/reports+json'));
+    expect(lines()).toEqual([
+      { directive: 'script-src-elem', blocked: 'stockpilotusa.com', path: '/_next/static', route: '/dashboard/orders/[id]', count: 2 },
+      { directive: 'script-src-elem', blocked: 'stockpilotusa.com', path: '/ingest', route: '/dashboard/orders/[id]', count: 1 },
+      { directive: 'script-src-elem', blocked: 'stockpilotusa.com', path: 'other', route: '/dashboard/orders/[id]', count: 2 },
+    ]);
+    const all = everythingLogged();
+    for (const leak of [ITEM, 'layout-0a1b2c3d4e5f', '9f8e7d6c', 'recorder', 'dpl_secretbuild', 'token=', 'acme', 'script.js', 'x.js', '/assets']) {
+      expect(all, leak).not.toContain(leak);
+    }
+  });
+
+  it('a report-uri report of a same-origin file reads the same way', async () => {
+    await POST(
+      post(
+        kindBodyOf(`${ORIGIN}/_next/static/chunks/webpack-1234abcd.js`, {
+          'document-uri': `${ORIGIN}/dashboard/picking`,
+        }),
+      ),
+    );
+    expect(lines()).toEqual([
+      { directive: 'script-src-elem', blocked: 'stockpilotusa.com', path: '/_next/static', route: '/dashboard/picking', count: 1 },
+    ]);
+    expect(everythingLogged()).not.toContain('webpack-1234abcd');
+  });
+
+  it('another host, a keyword or a scheme names no path class', async () => {
+    const body = JSON.stringify([
+      reportToEntry({ blockedURL: 'https://cdn.example.net/_next/static/chunks/a.js' }),
+      reportToEntry({ blockedURL: 'https://stockpilotusa.com.evil.example/_next/static/a.js' }),
+      reportToEntry({ blockedURL: 'inline' }),
+      reportToEntry({ blockedURL: 'blob:https://stockpilotusa.com/3f2c9a8e' }),
+    ]);
+    await POST(post(body, 'application/reports+json'));
+    await POST(post(body, 'application/reports+json'));
+    for (const line of lines()) expect(line).not.toHaveProperty('path');
+    expect(lines().map((l) => l.blocked)).toEqual([
+      'cdn.example.net',
+      'stockpilotusa.com.evil.example',
+      'inline',
+      'blob',
+    ]);
+  });
+
+  it('the same host on another port is not our origin', async () => {
+    await POST(
+      post(JSON.stringify([reportToEntry({ blockedURL: 'https://stockpilotusa.com:8443/_next/static/a.js' })]), 'application/reports+json'),
+    );
+    expect(lines()).toEqual([
+      { directive: 'script-src-elem', blocked: 'stockpilotusa.com:8443', route: '/dashboard/orders/[id]', count: 1 },
+    ]);
+  });
+});
+
+/** A report-uri report body blocking `blocked`, with other fields overridden, as text. */
+function kindBodyOf(blocked: string, overrides: Record<string, unknown> = {}) {
+  return JSON.stringify(reportUriBody({ 'blocked-uri': blocked, ...overrides }));
+}
+
 /** A report-uri report body from `blocked` (a URL or keyword), as text. */
 function kindBody(blocked: string, overrides: Record<string, unknown> = {}) {
   return JSON.stringify(reportUriBody({ 'blocked-uri': blocked, ...overrides }));

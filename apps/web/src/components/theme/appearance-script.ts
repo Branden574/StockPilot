@@ -44,13 +44,16 @@ export { EXEMPT_PATHS };
  * on screen (removed), as the guard's own 2 s rule does. A classic chooser
  * (no glass) gets no hide, so classic stays byte-identical.
  *
- * It never reads or writes the colour scheme: next-themes' own script, inside
- * <body>, keeps setting the `light`/`dark` class and `color-scheme` from
- * localStorage `theme`, so the two scripts never touch the same thing.
+ * It never reads or writes the colour scheme: the light/dark first-paint
+ * script (theme-script.ts, next to this one in <head>) keeps setting the
+ * `light`/`dark` class and `color-scheme` from localStorage `theme`, so the
+ * two scripts never touch the same thing.
  *
- * CSP: script-src already allows 'unsafe-inline' (next.config.ts), which
- * next-themes relies on with no nonce. If a nonce CSP is ever enforced, this
- * script takes the same nonce next-themes would get; nothing is weakened now.
+ * CSP: the enforced policy allows 'unsafe-inline' (next.config.ts). The
+ * stricter report-only policy allows this script by its sha256
+ * (FIRST_PAINT_SCRIPT_HASHES in lib/security/csp.ts, docket B17 step 2), one
+ * per rollout that emits it: changing the text below fails
+ * app/layout.csp-hashes.test.tsx until that list follows.
  */
 const { webCookie, webFallback } = APPEARANCE_STORAGE_KEYS;
 
