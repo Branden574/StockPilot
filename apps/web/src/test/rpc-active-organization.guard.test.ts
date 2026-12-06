@@ -1668,9 +1668,13 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'read_first:inline',
     "The member is read in the organization first; the warehouses are the organization's own.",
   ],
-  'server/services/team.ts#markInviteUsed::organization_invites.update': [
+  'server/services/team.ts#claimInvite::organization_invites.update': [
     'not_org_data',
-    'Invite acceptance (acceptInviteWithToken): the invite row found by its token, marked used (also when the person is already a member).',
+    'Invite acceptance (acceptInviteWithToken): the invite row found by its token, claimed (marked used) only while still open, before anything else is written (also when the person is already a member); the row is asked back and a miss refuses.',
+  ],
+  'server/services/team.ts#releaseInviteClaim::organization_invites.update': [
+    'not_org_data',
+    'Invite acceptance (acceptInviteWithToken): the same invite row, its own claim (accepted_at equal to the claim time) cleared when the membership write failed.',
   ],
   'server/services/team.ts#acceptInviteWithToken::user_profiles.update': [
     'own_row',
@@ -3540,11 +3544,14 @@ describe('every table write in apps/web/src stays in the active organization and
     // no table and its release writes a key's expiry only for a pause made
     // the earlier way (releaseEarlierPause): 64. The 65th: a finalize giving
     // back its own claim on one upload when the picture decoder was too busy
-    // to take it (releaseRateLimitClaim, a rate limit bucket).
+    // to take it (releaseRateLimitClaim, a rate limit bucket). The 66th: an
+    // invite acceptance giving back its own claim on the invite when the
+    // membership write failed (releaseInviteClaim; the claim itself replaced
+    // the earlier mark-used write, so it is not a new entry).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(65);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(66);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.
