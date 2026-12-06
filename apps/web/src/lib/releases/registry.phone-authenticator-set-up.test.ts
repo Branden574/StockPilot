@@ -966,7 +966,11 @@ describe('the phone authenticator set-up release: the code the words rest on', (
     expect(source('apps/mobile/src/lib/launch-look.ts')).toContain(
       "export const LAST_ICON_LAUNCH_RUNTIME = '1.4.0';",
     );
-    expect(source('apps/mobile/app.config.ts')).toContain("version: '1.4.0',");
+    // Re-pinned by mobile/store-build-1.5.0 (2026-12-06; was: version: '1.4.0'): the store
+    // build is 1.5.0 now, and phones on the 1.4.0 binary still get every update, published
+    // for runtime 1.4.0 by pnpm release:ota, so on a 1.4.0 phone the launch look is unchanged.
+    expect(source('apps/mobile/app.config.ts')).toContain("export const STORE_VERSION = '1.5.0';");
+    expect(source('apps/mobile/scripts/release-ota.sh')).toContain('readonly LEGACY_RUNTIME="1.4.0"');
     for (const role of ROLES) expect(roleCanHandOutKits(role), role).toBe(isManagerOrAbove(role));
     expect(source('apps/mobile/app/po/[id].tsx')).not.toMatch(/revers/i);
   });
