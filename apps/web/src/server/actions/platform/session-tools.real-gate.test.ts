@@ -338,6 +338,8 @@ const ENTRY_POINTS: ReadonlyArray<{
       sessions_remaining: null,
       devices_told: true,
       reset_email_sent: true,
+      // S121 N2: the member had no pending email change.
+      email_change: 'none',
     },
   },
 ];

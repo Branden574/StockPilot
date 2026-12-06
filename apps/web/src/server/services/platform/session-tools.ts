@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { checkPlatformAdmin, isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { cancelEmailChangeAfterPasswordSet } from '@/server/services/email-change';
 import { broadcastEndedSessions } from '@/server/services/sessions';
 
 import { recordPlatformAudit } from './audit';
@@ -613,6 +614,15 @@ export async function forceMemberPasswordReset(raw: unknown): Promise<ForceReset
       : null;
   const sessionsCapped = before?.capped === true && sessionsCount === before.count;
 
+  // A pending email change ends with the old password (docket S121 N2): the
+  // Auth server keeps its address, which whoever knew the old password may
+  // have chosen. Never throws; a failure is reported by the call itself and
+  // changes nothing below; its answer goes into the record.
+  const emailChange = await cancelEmailChangeAfterPasswordSet({
+    userId,
+    reason: 'password_reset_forced',
+  });
+
   // 3. The reset email, to the address read and checked above.
   let resetEmailSent = false;
   try {
@@ -652,6 +662,7 @@ export async function forceMemberPasswordReset(raw: unknown): Promise<ForceReset
       sessions_remaining: sessionsRemaining,
       devices_told: stepEnded,
       reset_email_sent: resetEmailSent,
+      email_change: emailChange,
     },
   });
   return { ok: true, steps, email: authEmail, recorded };
