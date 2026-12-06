@@ -279,13 +279,15 @@ async function postLine(
       // Every code the service can raise is mapped: a lot/serial validation
       // refusal from post_receipt_v2, or receiving switched off for the org,
       // answered as a 500 would read to the caller as "the server is broken,
-      // retry", and the mobile outbox would send it again forever.
+      // retry", and the mobile outbox would send it again forever. A plan
+      // limit is 409, as serviceErrorStatus answers it (B158 v): the phone's
+      // outbox parks a 409 with its reason, where a 403 with no reason is
+      // kept and sent again until the phone has checked it is not the
+      // authenticator answer (drain-failure.ts).
       const status =
-        e.code === 'conflict'
+        e.code === 'conflict' || e.code === 'plan_limit_exceeded'
           ? 409
-          : e.code === 'forbidden' ||
-              e.code === 'module_disabled' ||
-              e.code === 'plan_limit_exceeded'
+          : e.code === 'forbidden' || e.code === 'module_disabled'
             ? 403
             : e.code === 'not_found'
               ? 404
