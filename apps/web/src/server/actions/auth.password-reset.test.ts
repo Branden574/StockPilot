@@ -366,12 +366,16 @@ describe('completePasswordResetAction', () => {
     );
   });
 
-  it('a cancel that failed does not change the answer: the password is reset', async () => {
+  it('a cancel that failed does not change the answer: the password is reset, and its row says so', async () => {
     cancelEmailChangeAfterPasswordSet.mockResolvedValue('failed');
     const res = await completePasswordResetAction(INPUT);
     expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
     expect(auditInsert).toHaveBeenCalledWith(
-      expect.objectContaining({ event: 'user.password.reset_completed', user_id: 'u1' }),
+      expect.objectContaining({
+        event: 'user.password.reset_completed',
+        user_id: 'u1',
+        metadata: expect.objectContaining({ email_change: 'failed' }),
+      }),
     );
   });
 
@@ -392,6 +396,12 @@ describe('completePasswordResetAction', () => {
       userId: 'u9',
       reason: 'password_reset',
     });
+    expect(auditInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: 'u9',
+        metadata: expect.objectContaining({ email_change: 'none' }),
+      }),
+    );
   });
 
   // S31: a refusal B50 does not name answered GoTrue's own text, which the

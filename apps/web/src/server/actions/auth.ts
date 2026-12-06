@@ -492,7 +492,10 @@ async function endSessionsAfterPasswordSetForAnotherAccount(
     await broadcastToChannel(`user:${accountId}:sessions`, 'revoked', { keepId: null });
   }
   // That account's pending email change goes too (S121 N2); never throws.
-  await cancelEmailChangeAfterPasswordSet({ userId: accountId, reason: 'password_changed' });
+  const emailChange = await cancelEmailChangeAfterPasswordSet({
+    userId: accountId,
+    reason: 'password_changed',
+  });
   const { organizationId } = await resolveDefaultOrgAndRole(accountId);
   await emitAuthAudit({
     event: 'user.password.changed',
@@ -501,6 +504,7 @@ async function endSessionsAfterPasswordSetForAnotherAccount(
     extra: {
       email,
       account_changed: true,
+      email_change: emailChange,
       revoke_error: revokeErrorLabel(revokeError),
       database_revoke: databaseRevoke,
     },
@@ -1009,8 +1013,12 @@ export async function completePasswordResetAction(
   // Auth server clears only its request time and tokens on a password change
   // and keeps the address, which whoever knew the old password may have
   // chosen. Set first, then cancelled: the new password stands whatever the
-  // cancel answers (it never throws, retries once, and reports a failure).
-  await cancelEmailChangeAfterPasswordSet({ userId: resetUser.id, reason: 'password_reset' });
+  // cancel answers (it never throws, retries once, and reports a failure);
+  // its answer goes into the reset's row.
+  const emailChange = await cancelEmailChangeAfterPasswordSet({
+    userId: resetUser.id,
+    reason: 'password_reset',
+  });
 
   // Audit the successful recovery-based reset.
   const { organizationId } = await resolveDefaultOrgAndRole(resetUser.id);
@@ -1022,6 +1030,7 @@ export async function completePasswordResetAction(
       email: resetUser.email,
       revoke_error: revokeErrorLabel(revokeError),
       database_revoke: databaseRevoke,
+      email_change: emailChange,
       ...(accountChanged ? { account_changed: true } : {}),
     },
   });
@@ -1300,14 +1309,21 @@ export async function changePasswordAction(
   // and keeps the address, so the Settings card offered Resend for an address
   // whoever knew the old password may have chosen. Set first, then cancelled:
   // the new password stands whatever the cancel answers (it never throws,
-  // retries once, and reports a failure).
-  await cancelEmailChangeAfterPasswordSet({ userId: user.id, reason: 'password_changed' });
+  // retries once, and reports a failure); its answer goes into the row below.
+  const emailChange = await cancelEmailChangeAfterPasswordSet({
+    userId: user.id,
+    reason: 'password_changed',
+  });
 
   await audit({
     event: 'user.password.changed',
     entityType: 'user',
     entityId: user.id,
-    extra: { revoke_error: revokeErrorLabel(othersError), database_revoke: databaseRevoke },
+    extra: {
+      revoke_error: revokeErrorLabel(othersError),
+      database_revoke: databaseRevoke,
+      email_change: emailChange,
+    },
   });
 
   return ok({ ok: true });

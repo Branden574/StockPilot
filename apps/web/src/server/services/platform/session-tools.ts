@@ -617,8 +617,11 @@ export async function forceMemberPasswordReset(raw: unknown): Promise<ForceReset
   // A pending email change ends with the old password (docket S121 N2): the
   // Auth server keeps its address, which whoever knew the old password may
   // have chosen. Never throws; a failure is reported by the call itself and
-  // changes nothing below.
-  await cancelEmailChangeAfterPasswordSet({ userId, reason: 'password_reset_forced' });
+  // changes nothing below; its answer goes into the record.
+  const emailChange = await cancelEmailChangeAfterPasswordSet({
+    userId,
+    reason: 'password_reset_forced',
+  });
 
   // 3. The reset email, to the address read and checked above.
   let resetEmailSent = false;
@@ -659,6 +662,7 @@ export async function forceMemberPasswordReset(raw: unknown): Promise<ForceReset
       sessions_remaining: sessionsRemaining,
       devices_told: stepEnded,
       reset_email_sent: resetEmailSent,
+      email_change: emailChange,
     },
   });
   return { ok: true, steps, email: authEmail, recorded };

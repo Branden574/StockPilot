@@ -319,10 +319,14 @@ describe('mintEmailChangeLinks: the auth server recorded the request (its time i
   });
 
   it('a resend refused that way sends nothing either', async () => {
+    // A pending change with no request time is no longer the app's to re-send
+    // (S121 N2 round 1: only a password change empties it), so Resend refuses
+    // it before anything is minted, rather than failing at the time check.
     getUserById.mockResolvedValue(authUser({ new_email: NEW }));
     await expect(
       resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false, setUpOwed: false }, source: 'web' }),
-    ).rejects.toMatchObject({ code: 'internal_error' });
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(generateLink).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });
 
@@ -591,7 +595,8 @@ describe('getEmailChangeStatus / resend / cancel', () => {
     ['not a time', { email_change_sent_at: 'not a time' }],
   ])('a pending address with a request time that is %s is still reported, as waiting with its links expired', async (_label, fields) => {
     // What the auth server holds after a password change made while a change
-    // is waiting: the pending address, and no request time.
+    // is waiting: the pending address, and no request time. Shown so it can
+    // be cancelled, and not the app's (S121 N2 round 1), so no Resend.
     getUserById.mockResolvedValue(authUser({ new_email: NEW, ...fields }));
     await expect(getEmailChangeStatus(USER_ID, 'web')).resolves.toEqual({
       email: OLD,
@@ -599,7 +604,7 @@ describe('getEmailChangeStatus / resend / cancel', () => {
       sentAt: null,
       expiresAt: null,
       expired: true,
-      startedHere: true,
+      startedHere: false,
     });
   });
 

@@ -31,6 +31,13 @@ import { describe, expect, it } from 'vitest';
  *      so a change chosen by whoever knew the old password would otherwise
  *      survive it. createUser with a password makes a NEW account, which has
  *      no pending change: its callers are listed below so a new one is seen.
+ *      An argument it cannot read (not an object literal, a spread, a key
+ *      that is not a plain name) is reported, never skipped. Its limits: it
+ *      checks that a cancel call comes later in the same function's TEXT,
+ *      not on every return path (the early returns are held by the callers'
+ *      unit tests); it sees calls by name (`x.updateUser(...)`), not
+ *      `x['updateUser'](...)` or a raw request to the Auth server's API
+ *      (none exists today).
  *
  * Read on the syntax tree: a comment or a string naming a function is never a
  * call. A new minting or password-setting path fails here until it does the
@@ -154,12 +161,15 @@ function setsPassword(call: ts.CallExpression, index: number): boolean | 'unread
   const arg = call.arguments[index];
   if (!arg) return false;
   if (!ts.isObjectLiteralExpression(arg)) return 'unreadable';
-  return arg.properties.some(
-    (p) =>
-      (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
-      ts.isIdentifier(p.name) &&
-      p.name.text === 'password',
-  );
+  let sets = false;
+  for (const p of arg.properties) {
+    // A spread, or a key that is not a plain name ('password', ['password'],
+    // [key]), may carry a password this reading cannot see: reported.
+    if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) return 'unreadable';
+    if (!ts.isIdentifier(p.name)) return 'unreadable';
+    if (p.name.text === 'password') sets = true;
+  }
+  return sets;
 }
 
 /** The function declaration, method or named arrow a node is in (its name and node). */
@@ -176,6 +186,21 @@ function enclosingFunction(node: ts.Node): { name: string; node: ts.Node } | nul
 }
 
 describe('a password change cancels a pending email change (S121 N2)', () => {
+  it('4a. a password argument it cannot read is reported, never skipped', () => {
+    const first = (code: string) => {
+      const sf = ts.createSourceFile('x.ts', code, ts.ScriptTarget.Latest, true);
+      return callsIn(sf)[0]!;
+    };
+    expect(setsPassword(first('updateUser({ password: v })'), 0)).toBe(true);
+    expect(setsPassword(first('updateUser({ password })'), 0)).toBe(true);
+    expect(setsPassword(first('updateUserById(id, { ban_duration: d })'), 1)).toBe(false);
+    expect(setsPassword(first('updateUser({ ...changes })'), 0)).toBe('unreadable');
+    expect(setsPassword(first("updateUser({ 'password': v })"), 0)).toBe('unreadable');
+    expect(setsPassword(first("updateUserById(id, { ['password']: v })"), 1)).toBe('unreadable');
+    expect(setsPassword(first('updateUser({ [key]: v })'), 0)).toBe('unreadable');
+    expect(setsPassword(first('updateUser(attrs)'), 0)).toBe('unreadable');
+  });
+
   it('4. every function that sets a password on an existing account cancels the pending email change after it', () => {
     const setters: string[] = [];
     const creators: string[] = [];

@@ -604,7 +604,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'ok' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'ok', email_change: 'none' },
       }),
     );
     expect(reportError).toHaveBeenCalledWith(
@@ -624,7 +624,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
 
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'failed' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'failed', email_change: 'none' },
       }),
     );
   });
@@ -643,7 +643,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(revokeCalls()).toEqual([]);
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
-        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'no_session_id' },
+        extra: { revoke_error: 'AuthRetryableFetchError', database_revoke: 'no_session_id', email_change: 'none' },
       }),
     );
   });
@@ -658,7 +658,7 @@ describe('changePasswordAction — when the sign-out of the other sessions retur
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'user.password.changed',
-        extra: { revoke_error: null, database_revoke: 'not_needed' },
+        extra: { revoke_error: null, database_revoke: 'not_needed', email_change: 'none' },
       }),
     );
   });
@@ -852,6 +852,20 @@ describe('changePasswordAction — a pending email change is cancelled (S121 N2)
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'user.password.changed' }));
   });
 
+  it.each(['cancelled', 'none', 'failed'] as const)(
+    "the password row records the cancel's answer (%s)",
+    async (outcome) => {
+      cancelEmailChangeAfterPasswordSet.mockResolvedValue(outcome);
+      await changePasswordAction(INPUT);
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'user.password.changed',
+          extra: expect.objectContaining({ email_change: outcome }),
+        }),
+      );
+    },
+  );
+
   it('a refused password change cancels nothing', async () => {
     updateUser.mockResolvedValue({ error: { message: 'weak', code: 'weak_password' } });
     expect((await changePasswordAction(INPUT)).ok).toBe(false);
@@ -880,5 +894,11 @@ describe('changePasswordAction — a pending email change is cancelled (S121 N2)
       userId: 'u-9',
       reason: 'password_changed',
     });
+    expect(emitAuthAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'u-9',
+        extra: expect.objectContaining({ email_change: 'cancelled' }),
+      }),
+    );
   });
 });

@@ -760,6 +760,7 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
           sessions_remaining: null,
           devices_told: true,
           reset_email_sent: true,
+          email_change: 'none',
         },
       },
     ]);
@@ -830,10 +831,11 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
     });
   });
 
-  it('a cancel that failed changes nothing in the answer or the record', async () => {
+  it('a cancel that failed changes nothing in the answer, and the record says it failed', async () => {
     h.cancelEmailChange.mockResolvedValue('failed');
     const res = await forceMemberPasswordReset(accountInput());
     expect(res).toMatchObject({ ok: true, steps: { passwordReplaced: true }, recorded: true });
+    expect(auditInserts()[0]!.detail).toMatchObject({ email_change: 'failed' });
   });
 
   it('a password that was not replaced cancels nothing', async () => {
@@ -975,6 +977,7 @@ describe('forceMemberPasswordReset (T3): new password, every session, the reset 
       sessions_remaining: 2,
       devices_told: false,
       reset_email_sent: true,
+      email_change: 'none',
     });
   });
 

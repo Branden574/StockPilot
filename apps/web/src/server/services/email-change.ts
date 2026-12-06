@@ -3,6 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { authServerTime, confirmLinkUrl } from '@/lib/auth/confirm-link';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
 import {
   renderEmailChangeCurrentEmail,
@@ -79,9 +80,14 @@ import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
  * pending change and removes the record (cancelEmailChangeAfterPasswordSet,
  * S121 N2). A pending change is the
  * app's (`startedHere`) only when that record names the address GoTrue holds
- * AND GoTrue's request time is empty or falls within a minute after the
- * record's (RECORD_MATCH_*_MS below), so a later direct change to the same
- * address, or a stale record, is not the app's. There is no exception for
+ * AND GoTrue's request time falls within a minute after the record's
+ * (RECORD_MATCH_*_MS below), so a later direct change to the same address,
+ * or a stale record, is not the app's. An EMPTY request time is never the
+ * app's (S121 N2 round 1): GoTrue empties it only on a password change, and
+ * every change the app mints has one (a request whose mint leaves it empty
+ * fails before sending, assertRequestTimeRecorded), so such a change
+ * outlived a password change and must not be re-sent, even when the cancel
+ * after the password change and the record's removal both failed. There is no exception for
  * a change from before the record existed: with no record, it is not the
  * app's. Status still reports every pending address, so it can always be
  * cancelled; Resend sends links only for a change the app started; and the
@@ -466,14 +472,24 @@ async function settleOwnRecord(userId: string, mine: OwnRecord): Promise<void> {
 
 /**
  * Whether the pending change is the app's own: its record names the pending
- * address (any case), and GoTrue's request time for it is empty (a password
- * change clears it) or falls within RECORD_MATCH_BEFORE_MS before to
- * RECORD_MATCH_AFTER_MS after the record's time. No record: not the app's.
+ * address (any case), and GoTrue's request time for it falls within
+ * RECORD_MATCH_BEFORE_MS before to RECORD_MATCH_AFTER_MS after the record's
+ * time. No record: not the app's. No request time: not the app's (only a
+ * password change empties it, and the app's own mints always stamp one; see
+ * the header), so it is never re-sent. `emptyTime: 'address'` is for the
+ * cancel that runs right after a password change, which emptied the time
+ * itself: there the address alone decides whether the not-started row is
+ * written, so the person's own change is not reported as not started.
  */
-function startedHereFor(record: OwnRecord | null, pending: string, sentAt: string | null): boolean {
+function startedHereFor(
+  record: OwnRecord | null,
+  pending: string,
+  sentAt: string | null,
+  emptyTime: 'not_ours' | 'address' = 'not_ours',
+): boolean {
   if (record === null) return false;
   if (record.hash !== emailChangeAddressHash(pending)) return false;
-  if (sentAt === null) return true;
+  if (sentAt === null) return emptyTime === 'address';
   const asked = new Date(sentAt).getTime();
   const recorded = new Date(record.requestedAt).getTime();
   if (!Number.isFinite(asked) || !Number.isFinite(recorded)) return false;
@@ -904,7 +920,7 @@ export async function cancelEmailChange(args: {
   source: 'web' | 'mobile';
 }): Promise<{ cancelled: boolean }> {
   await loadProfileGuard(args.userId);
-  const done = await cancelPendingChange(args);
+  const done = await cancelPendingChange({ userId: args.userId, source: args.source });
   if (done === 'nothing_pending') throw new ServiceError('not_found', 'No email change is pending.');
   return done;
 }
@@ -936,7 +952,8 @@ async function cancelPendingChange(args: {
     record = undefined;
   }
   const sentAt = authServerTime(user.email_change_sent_at) !== null ? (user.email_change_sent_at as string) : null;
-  if (record !== undefined && !startedHereFor(record, pending, sentAt)) {
+  const emptyTime = args.reason ? 'address' : 'not_ours';
+  if (record !== undefined && !startedHereFor(record, pending, sentAt, emptyTime)) {
     await noteNotStartedHere({ userId: args.userId, from: user.email ?? null, to: pending, sentAt, source: args.source });
   }
 
@@ -966,8 +983,12 @@ export type PasswordSetReason = 'password_changed' | 'password_reset' | 'passwor
  * went on offering Resend for an address chosen by whoever knew the OLD
  * password. Called by every server path that sets a password on an existing
  * account (Change password, the reset's last step, the platform's forced
- * reset; email-change-own-record.guard.test.ts holds that), AFTER the new
- * password is set, for the account it was set for.
+ * reset), AFTER the new password is set, for the account it was set for.
+ * email-change-own-record.guard.test.ts checks that each function that sets
+ * a password through the Auth client has a call to this later in its text;
+ * it does not check every return path (the early returns are held
+ * by the callers' unit tests). Each caller writes the answer into the row it
+ * already writes (`email_change`).
  *
  * It is Cancel (cancelPendingChange, the step cancelEmailChange runs): the
  * Auth server's pending state cleared, the record removed, one
@@ -984,7 +1005,16 @@ export type PasswordSetReason = 'password_changed' | 'password_reset' | 'passwor
  * row is written twice); when that fails too, the record is removed anyway,
  * so the change is no longer the app's and Resend sends nothing for it (the
  * person can still Cancel it), and the failure is reported as an error,
- * without the account id or an address.
+ * without the account id or an address. Should that removal fail too, the
+ * change still cannot be re-sent: its request time is empty (startedHereFor).
+ *
+ * Accepted race: a Resend or a request that passed its checks before the
+ * password was set and mints after this cancel finished re-creates the change
+ * with live links and a record. The window is the moment between its read
+ * and its mint; its session had to be live at its own check, Resend is held
+ * to 3 in 15 minutes, and completing still needs the approval link sent to
+ * the current address. Closing it would need a lock or a "cancelled at"
+ * marker on the record.
  */
 export async function cancelEmailChangeAfterPasswordSet(args: {
   userId: string;
@@ -1005,16 +1035,20 @@ export async function cancelEmailChangeAfterPasswordSet(args: {
       failure = e;
     }
   }
-  await removeOwnRecord(args.userId);
-  void reportError(new Error('a pending email change could not be cancelled after a password change'), {
-    tag: 'email_change.cancel_after_password_failed',
-    level: 'error',
-    userIdHash: createHash('sha256').update(args.userId).digest('hex').slice(0, 16),
-    extra: {
-      reason: args.reason,
-      code: failure instanceof ServiceError ? failure.code : null,
-    },
-  });
+  try {
+    await removeOwnRecord(args.userId);
+    void reportError(new Error('a pending email change could not be cancelled after a password change'), {
+      tag: 'email_change.cancel_after_password_failed',
+      level: 'error',
+      userIdHash: accountIdHash(args.userId),
+      extra: {
+        reason: args.reason,
+        code: failure instanceof ServiceError ? failure.code : null,
+      },
+    });
+  } catch {
+    // Never throws: the password is already set, and the caller goes on.
+  }
   return 'failed';
 }
 
