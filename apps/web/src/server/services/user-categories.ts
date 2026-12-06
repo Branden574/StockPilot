@@ -2,6 +2,8 @@ import { isAtLeast } from '@stockpilot/core';
 
 import { audit } from './audit';
 import { ServiceContext, ServiceError, assertPermission } from './context';
+import { LOOKUP_ROW_CEILING } from './lib/lookup-ceiling';
+import { fetchAllRows } from './lib/paginate';
 
 /**
  * Service for managing per-viewer category visibility grants.
@@ -20,11 +22,39 @@ import { ServiceContext, ServiceError, assertPermission } from './context';
  *   - viewer + null category         → never visible to restricted viewers
  */
 
+/** The most ids each audit list of a Category access save keeps (B90). */
+const AUDIT_ID_LIST_MAX = 1000;
+
 /** set_user_category_access's message for a category of another organization (0462). */
 const CATEGORY_NOT_IN_ORG_MESSAGE = 'A category is not part of this organization.';
 
 export class UserCategoriesService {
   constructor(private readonly ctx: ServiceContext) {}
+
+  /**
+   * Every category grant of one member in this organization, page by page by
+   * id (docket B90, part 4), up to LOOKUP_ROW_CEILING plus one row. Each
+   * reader was one unranged read, cut at PostgREST's max_rows (1000) with no
+   * error. `complete` is false past the ceiling (the ids are then the first
+   * by id, never all). A failed page, or one that is not a list, throws
+   * ServiceError('internal_error') with the cause in internalDetail.
+   */
+  private async readGrants(userId: string): Promise<{ ids: string[]; complete: boolean }> {
+    const ceiling = LOOKUP_ROW_CEILING;
+    const rows = await fetchAllRows<{ id: string; category_id: string }>(
+      (from, to) =>
+        this.ctx.supabase
+          .from('user_category_assignments')
+          .select('id, category_id')
+          .eq('user_id', userId)
+          .eq('organization_id', this.ctx.organizationId)
+          .order('id', { ascending: true })
+          .range(from, to),
+      { cap: ceiling + 1, requireList: 'user_category_assignments' },
+    );
+    const complete = rows.length <= ceiling;
+    return { ids: rows.slice(0, ceiling).map((r) => r.category_id), complete };
+  }
 
   /**
    * Returns the category_ids the given user is allowed to see.
@@ -47,17 +77,24 @@ export class UserCategoriesService {
    * access instead of after it. A failed read THROWS (never "no grants", which
    * would mean unrestricted); callers that treat this filter as
    * defense-in-depth catch it and leave visibility to RLS.
+   *
+   * Every grant, paged (B90). Past LOOKUP_ROW_CEILING grants it THROWS too:
+   * a cut list would narrow the viewer's lists, while RLS, which has every
+   * grant, gives the exact answer when the caller leaves it to RLS.
    */
   async getGrantedCategoryIdsForViewer(userId: string): Promise<Set<string> | null> {
-    const { data: rows, error } = await this.ctx.supabase
-      .from('user_category_assignments')
-      .select('category_id')
-      .eq('user_id', userId)
-      .eq('organization_id', this.ctx.organizationId);
-    if (error) throw new Error(`user_category_assignments read failed: ${error.message}`);
-    const list = ((rows ?? []) as Array<{ category_id: string }>).map((r) => r.category_id);
-    if (list.length === 0) return null; // viewer with no grants = unrestricted
-    return new Set(list);
+    let grants: { ids: string[]; complete: boolean };
+    try {
+      grants = await this.readGrants(userId);
+    } catch (e) {
+      const cause = e instanceof ServiceError ? (e.internalDetail ?? e.message) : String(e);
+      throw new Error(`user_category_assignments read failed: ${cause}`, { cause: e });
+    }
+    if (!grants.complete) {
+      throw new Error('user_category_assignments read failed: more grants than the lookup ceiling');
+    }
+    if (grants.ids.length === 0) return null; // viewer with no grants = unrestricted
+    return new Set(grants.ids);
   }
 
   async getAccessibleCategoryIds(userId: string): Promise<Set<string> | null> {
@@ -82,15 +119,9 @@ export class UserCategoriesService {
     // org-scoped — a user may be a viewer here AND in another org;
     // we MUST only consider grants for THIS org. Mirrors RLS, which
     // matches the (organization_id, category_id) pairs
-    // rls_cat_allowed_category_ids returns.
-    const { data: rows } = await this.ctx.supabase
-      .from('user_category_assignments')
-      .select('category_id')
-      .eq('user_id', userId)
-      .eq('organization_id', this.ctx.organizationId);
-    const list = ((rows ?? []) as Array<{ category_id: string }>).map((r) => r.category_id);
-    if (list.length === 0) return null;    // viewer with no grants = unrestricted
-    return new Set(list);
+    // rls_cat_allowed_category_ids returns. Every grant, paged (B90); a
+    // failed read THROWS instead of reading as "no grants" (unrestricted).
+    return this.getGrantedCategoryIdsForViewer(userId);
   }
 
   /**
@@ -132,19 +163,27 @@ export class UserCategoriesService {
     // Capture the previous set BEFORE replacing so the audit can
     // record the delta — useful when an auditor needs to know which
     // categories were granted vs revoked, not just the final count.
-    const { data: priorRows } = await this.ctx.supabase
-      .from('user_category_assignments')
-      .select('category_id')
-      .eq('user_id', targetUserId)
-      .eq('organization_id', this.ctx.organizationId);
-    const prior = new Set(
-      ((priorRows ?? []) as Array<{ category_id: string }>).map((r) => r.category_id),
-    );
+    //
+    // Every page of it (B90). It was one read, cut at 1000 rows and with its
+    // error ignored: past 1000 grants an unticked grant past the cut made the
+    // sets look equal, the write was skipped and the viewer KEPT the category;
+    // and a failed read was "no grants", so Clear all wrote nothing and still
+    // answered ok. A failed read now throws, and nothing is written.
+    const priorRead = await this.readGrants(targetUserId);
+    const prior = new Set(priorRead.ids);
     const next = new Set(categoryIds);
 
     // No-op short-circuit: identical sets = skip the RPC + audit so
-    // accidental double-clicks don't pollute the audit log.
-    if (prior.size === next.size && [...prior].every((id) => next.has(id))) {
+    // accidental double-clicks don't pollute the audit log. Only when the
+    // prior set is complete: past the ceiling the save cannot tell, so it
+    // writes (the RPC replaces the whole set; it never needs the prior one)
+    // and the audit says the prior set was incomplete. It never refuses there,
+    // which would leave the web unable to reduce or clear such a viewer.
+    if (
+      priorRead.complete &&
+      prior.size === next.size &&
+      [...prior].every((id) => next.has(id))
+    ) {
       return;
     }
 
@@ -175,6 +214,8 @@ export class UserCategoriesService {
     const granted = [...next].filter((id) => !prior.has(id));
     const revoked = [...prior].filter((id) => !next.has(id));
 
+    // Up to 10,000 ids each way: the lists are kept to AUDIT_ID_LIST_MAX ids,
+    // with the full counts and a flag saying they were cut.
     void audit(
       {
         event: 'user.category_access.updated',
@@ -182,8 +223,12 @@ export class UserCategoriesService {
         entityId: targetUserId,
         extra: {
           category_count: categoryIds.length,
-          granted_ids: granted,
-          revoked_ids: revoked,
+          granted_count: granted.length,
+          revoked_count: revoked.length,
+          granted_ids: granted.slice(0, AUDIT_ID_LIST_MAX),
+          revoked_ids: revoked.slice(0, AUDIT_ID_LIST_MAX),
+          ids_truncated: granted.length > AUDIT_ID_LIST_MAX || revoked.length > AUDIT_ID_LIST_MAX,
+          prior_complete: priorRead.complete,
         },
       },
       this.ctx,

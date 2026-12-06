@@ -1266,7 +1266,7 @@ export interface InventoryExportItemRow {
 }
 
 /**
- * A viewer's category grants (up to 500) are a DEFENSIVE filter: RLS already
+ * A viewer's category grants (up to 10,000; B90) are a DEFENSIVE filter: RLS already
  * enforces them. In a URL they stack onto everything else the query carries
  * (the warehouse list, chip filters, an id batch), so they only go in the URL
  * while they are this short (~30 uuids); past that the rows are filtered
@@ -2790,7 +2790,7 @@ export class InventoryService {
     // `.order('id')` keeps every row on exactly one page across the loop
     // (fetchAllRows' documented contract).
     //
-    // Grants too long for the URL (up to 500, see GRANTS_IN_URL_MAX_CHARS) are
+    // Grants too long for the URL (up to 10,000, see GRANTS_IN_URL_MAX_CHARS) are
     // applied to the rows instead, reading category_id only then; RLS already
     // enforces them, so the read returns the same rows either way.
     const grantsAfterRead =
