@@ -5,12 +5,14 @@
 --
 -- S.  Structure: organization_invites has one rule per command, its UPDATE
 --     rule's text is pinned and the other three are unchanged (S1-S3); the
---     pin trigger and its function (S4); delivery_locations has one rule per
+--     pin trigger and its function, and the membership hold it calls (S4,
+--     S9); delivery_locations has one rule per
 --     command, no FOR ALL rule, the SELECT rule unchanged and the three write
 --     rules pinned (S5, S6); the helper's shape and privileges (S7); the
 --     helpers the rules call stay executable by authenticated (S8).
 -- I.  Invites. An admin's Resend renews an open invite (I1); the owner too
---     (I2); the rule asks the admin role, like the table's other rules (I3).
+--     (I2); the rule asks the Invite members permission as well as the
+--     admin role, as the app's Resend does (I3).
 --     A manager, a manager granted members:invite, staff, a viewer, another
 --     organization's admin and anon change nothing (I4-I8). A revoked or an
 --     accepted invite stays as it is (I9, I10); an expired open one is
@@ -24,6 +26,13 @@
 --     and a change of letter case count as changes (I28, I29). An invite whose
 --     charter list names another organization's charter is not renewed (the
 --     INSERT rule's charter list term, 0500); one naming its own is (I30).
+--     An invite is sent in the sender's own name: one that names another
+--     member or no one as its sender is refused, the app's shape passes, and
+--     the service role is not pinned (I31, I32). Sending one holds the
+--     sender's membership row until the insert commits, and a caller with no
+--     membership row in the organization is refused even under a rule that
+--     would admit them (I33; the two-session order is proved in
+--     scripts/db-concurrency/0515_member_release_race.sh).
 -- L.  Live points. A staff member who is not the assigned driver, holding
 --     orders:approve and orders:assign_delivery by grant, moves and creates
 --     nothing (L1, L2). The assigned driver overwrites the earlier driver's
@@ -57,7 +66,7 @@
 -- M.  Mutation: each control swaps one of this file's rules or its trigger
 --     for another text inside an undone block, and the matching case answers
 --     differently (L1, I1, I9, I12, L19). So those cases measure this file's
---     terms, not the fixture.
+--     terms, not the fixture. M6 does the same for I31.
 -- A.  The migration's own preflight and lock prelude, replayed from the
 --     statements the CLI recorded: the preflight refuses a second run,
 --     passes on the earlier state under any search_path, and names a planted
@@ -72,7 +81,7 @@
 
 begin;
 
-select plan(75);
+select plan(80);
 
 \set orgA '\'511a0000-0000-0000-0000-00000000000a\''
 \set orgC '\'511a0000-0000-0000-0000-00000000000c\''
@@ -345,13 +354,17 @@ select is(
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_update'),
   'w|true|authenticated'
-  || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role) AND (accepted_at IS NULL) AND (revoked_at IS NULL))'
-  || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role) AND (accepted_at IS NULL) AND (revoked_at IS NULL)'
+  || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission)'
+  || ' AND (accepted_at IS NULL) AND (revoked_at IS NULL))'
+  || '|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission)'
+  || ' AND (accepted_at IS NULL) AND (revoked_at IS NULL)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
   || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
   || ' AND (NOT (EXISTS ( SELECT 1' || E'\n' || '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n'
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))',
-  'S2: the invite UPDATE rule: an admin, an open invite; WITH CHECK adds the INSERT rule''s three guards');
+  'S2: the invite UPDATE rule: an admin holding members:invite, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
@@ -376,15 +389,20 @@ select is(
           || '|' || has_function_privilege('anon', p.oid, 'execute')::text
           || '|' || has_function_privilege('service_role', p.oid, 'execute')::text
           || '|' || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), false)::text
-     from pg_proc p where p.oid = to_regprocedure('public.tg_organization_invites_update_pin()'))
+     from pg_proc p where p.oid = to_regprocedure('public.tg_organization_invites_pin()'))
   || E'\n' ||
   (select string_agg(t.tgname, ',' order by t.tgname)
      from pg_trigger t where t.tgrelid = 'public.organization_invites'::regclass and not t.tgisinternal
-      and t.tgtype & 16 = 16 and t.tgtype & 2 = 2),
-  'trg_zz_organization_invites_update_pin|CREATE TRIGGER trg_zz_organization_invites_update_pin BEFORE UPDATE ON public.organization_invites FOR EACH ROW EXECUTE FUNCTION tg_organization_invites_update_pin()|O'
+      and t.tgtype & 16 = 16 and t.tgtype & 2 = 2 and t.tgtype & 1 = 1)
+  || E'\n' ||
+  (select string_agg(t.tgname, ',' order by t.tgname)
+     from pg_trigger t where t.tgrelid = 'public.organization_invites'::regclass and not t.tgisinternal
+      and t.tgtype & 4 = 4 and t.tgtype & 2 = 2 and t.tgtype & 1 = 1),
+  'trg_zz_organization_invites_pin|CREATE TRIGGER trg_zz_organization_invites_pin BEFORE INSERT OR UPDATE ON public.organization_invites FOR EACH ROW EXECUTE FUNCTION tg_organization_invites_pin()|O'
   || E'\n' || 'false|search_path=""|postgres|false|false|false|false'
-  || E'\n' || 'trg_zz_organization_invites_update_pin,zzz_deleted_users_upd',
-  'S4: the pin trigger is BEFORE UPDATE per row and enabled; its function is INVOKER, search_path empty, nobody may call it; it fires before 0393''s zzz_deleted_users_upd');
+  || E'\n' || 'trg_zz_organization_invites_pin,zzz_deleted_users_upd'
+  || E'\n' || 'trg_zz_organization_invites_pin,zzz_deleted_users_ins',
+  'S4: the pin trigger is BEFORE INSERT OR UPDATE per row and enabled; its function is INVOKER, search_path empty, nobody may call it; it fires before 0393''s zzz_deleted_users_upd and zzz_deleted_users_ins');
 
 select is(
   pg_temp.rules('public.delivery_locations') || E'\n'
@@ -422,9 +440,25 @@ select is(
   || has_function_privilege('authenticated', 'public.is_org_member(uuid)', 'execute')::text || ','
   || has_function_privilege('authenticated', 'public.module_enabled(uuid,text)', 'execute')::text || ','
   || has_function_privilege('authenticated', 'public.warehouse_in_org(uuid,uuid)', 'execute')::text || ','
-  || has_function_privilege('authenticated', 'public.charter_in_org(uuid,uuid)', 'execute')::text,
-  'true,true,true,true,true',
+  || has_function_privilege('authenticated', 'public.charter_in_org(uuid,uuid)', 'execute')::text || ','
+  || has_function_privilege('authenticated', 'public.has_permission(uuid,text)', 'execute')::text,
+  'true,true,true,true,true,true',
   'S8: authenticated keeps EXECUTE on the helpers the rules call (the rules run as the writer, INV-C1)');
+
+select is(
+  (select l.lanname || '|' || p.provolatile::text || '|' || p.prosecdef::text
+          || '|' || format_type(p.prorettype, null) || '|' || pg_get_function_arguments(p.oid)
+          || '|' || coalesce(array_to_string(p.proconfig, ';'), '-')
+          || '|' || pg_get_userbyid(p.proowner)
+          || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text
+          || '|' || has_function_privilege('anon', p.oid, 'execute')::text
+          || '|' || has_function_privilege('service_role', p.oid, 'execute')::text
+          || '|' || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), false)::text
+     from pg_proc p join pg_language l on l.oid = p.prolang
+    where p.oid = to_regprocedure('public.invite_sender_hold_membership(uuid)'))
+  || ' / ' || pg_temp.ask('authenticated', :p02, format('select public.invite_sender_hold_membership(%L)::text', :orgA)),
+  'plpgsql|v|true|boolean|p_org uuid|search_path=""|postgres|true|false|false|false / ERR:42501',
+  'S9: the membership hold the pin calls is plpgsql, VOLATILE, SECURITY DEFINER, search_path empty, owned by postgres, callable by authenticated (the pin runs as the writer) and refused outside a trigger (42501)');
 
 -- ══ I. Invites ════════════════════════════════════════════════════════════
 select is(
@@ -440,8 +474,8 @@ select is(
 select is(
   pg_temp.try('authenticated', :p03, pg_temp.resend(:orgA, :iOpen),
     format($q$select pg_temp.inv(%L) || ',' || public.has_permission(%L, 'members:invite')::text$q$, :iOpen, :orgA)),
-  '1 / renewed,staff,false',
-  'I3: the rule asks the admin role, like the table''s other rules');
+  '0 / open,staff,false',
+  'I3: an admin for whom members:invite is restricted changes nothing (the rule asks the permission, as the app''s Resend does)');
 
 select is(
   pg_temp.try('authenticated', :p04, pg_temp.resend(:orgA, :iOpen), format('select pg_temp.inv(%L)', :iOpen)),
@@ -647,6 +681,40 @@ select is(
     format('update public.organization_invites set charter_ids = array[%L]::uuid[] where id = %L', :chA, :iOpen)),
   'ERR:42501 / open,staff | 1 / renewed,staff',
   'I30: an invite whose charter list names another organization''s charter is not renewed (42501); one naming its own charter is');
+
+-- An admin's invite insert as TeamService.invite sends it, naming p_sender.
+create function pg_temp.send(p_sender text, p_email text) returns text language sql immutable as $$
+  select format($q$insert into public.organization_invites (organization_id, email, role, token, expires_at, invited_by, warehouse_id)
+                  values ('511a0000-0000-0000-0000-00000000000a', %L, 'staff', %L, now() + interval '7 days', %s,
+                          '511a0000-0000-0000-0000-0000000000a1')$q$, p_email, 's11a-token-' || p_email, p_sender)
+$$;
+
+select is(
+  pg_temp.try('authenticated', :p02, pg_temp.send(quote_literal(:p17), 'invitee9@s11a.test'))
+  || ',' || pg_temp.try('authenticated', :p02, pg_temp.send(quote_literal(:p13), 'invitee10@s11a.test'))
+  || ',' || pg_temp.try('authenticated', :p02, pg_temp.send('null', 'invitee11@s11a.test'))
+  || ',' || pg_temp.try('authenticated', :p02, pg_temp.send(quote_literal(:p02), 'invitee12@s11a.test'),
+              $q$select invited_by::text from public.organization_invites where email = 'invitee12@s11a.test'$q$),
+  'ERR:42501,ERR:42501,ERR:42501,1 / 511a0000-0000-0000-0000-000000000102',
+  'I31: an invite is sent in the caller''s own name: one naming another member, someone outside the organization or no one as its sender is refused (42501); the app''s shape lands');
+
+select is(
+  pg_temp.try('service_role', null, pg_temp.send(quote_literal(:p17), 'invitee13@s11a.test'),
+    $q$select invited_by::text from public.organization_invites where email = 'invitee13@s11a.test'$q$),
+  '1 / 511a0000-0000-0000-0000-000000000117',
+  'I32: the service role is not pinned (it may name any sender)');
+
+select is(
+  pg_temp.try('authenticated', :p13, pg_temp.send(quote_literal(:p13), 'invitee14@s11a.test'), null,
+    $p$drop policy organization_invites_insert on public.organization_invites;
+       create policy s11a_open_insert on public.organization_invites for insert to authenticated with check (true)$p$)
+  || ',' || pg_temp.try('authenticated', :p02, pg_temp.send(quote_literal(:p02), 'invitee15@s11a.test'),
+    $q$select (m.xmax::text <> current_setting('s11a.xmax_before'))::text from public.organization_members m
+        where m.organization_id = '511a0000-0000-0000-0000-00000000000a' and m.user_id = '511a0000-0000-0000-0000-000000000102'$q$,
+    $q$select set_config('s11a.xmax_before', m.xmax::text, true) from public.organization_members m
+        where m.organization_id = '511a0000-0000-0000-0000-00000000000a' and m.user_id = '511a0000-0000-0000-0000-000000000102'$q$),
+  'ERR:42501,1 / true',
+  'I33: a caller with no membership row in the organization is refused even under a rule that would admit them (42501); sending locks the sender''s membership row (its xmax is now this transaction''s)');
 
 -- ══ L. Live points ═════════════════════════════════════════════════════════
 select is(
@@ -858,7 +926,7 @@ select is(
 select is(
   pg_temp.try('authenticated', :p02, pg_temp.resend(:orgA, :iRev),
     format($q$select (expires_at > now() + interval '6 days')::text from public.organization_invites where id = %L$q$, :iRev),
-    $p$drop trigger trg_zz_organization_invites_update_pin on public.organization_invites;
+    $p$drop trigger trg_zz_organization_invites_pin on public.organization_invites;
        drop policy organization_invites_update on public.organization_invites;
        create policy s11a_admin_only_update on public.organization_invites for update to authenticated
          using ((select public.has_org_role(organization_id, 'admin')))
@@ -869,7 +937,7 @@ select is(
 select is(
   pg_temp.try('authenticated', :p02, format($q$update public.organization_invites set role = 'admin' where id = %L$q$, :iOpen),
     format('select pg_temp.inv(%L)', :iOpen),
-    'drop trigger trg_zz_organization_invites_update_pin on public.organization_invites'),
+    'drop trigger trg_zz_organization_invites_pin on public.organization_invites'),
   '1 / open,admin',
   'M4: I12''s answer comes from the pin trigger (without it, it differs)');
 
@@ -888,6 +956,12 @@ select is(
   '1 / 18|19',
   'M5: L19''s answer comes from the order''s organization term (without it, it differs)');
 
+select is(
+  pg_temp.try('authenticated', :p02, pg_temp.send(quote_literal(:p17), 'invitee16@s11a.test'), null,
+    'drop trigger trg_zz_organization_invites_pin on public.organization_invites'),
+  '1',
+  'M6: I31''s answer comes from the pin trigger (without it, it differs)');
+
 -- ══ A. The migration's own preflight and lock prelude ══════════════════════
 -- The statements the CLI recorded for this file that contain p_tag, found by
 -- the file's name so a renumbering does not change this section.
@@ -904,8 +978,9 @@ $$;
 -- The state before this file: no helper, no pin, no invite UPDATE rule, and
 -- 0164's FOR ALL rule.
 create function pg_temp.pre_0514() returns text language sql immutable as $$
-  select $p$drop trigger trg_zz_organization_invites_update_pin on public.organization_invites;
-drop function public.tg_organization_invites_update_pin();
+  select $p$drop trigger trg_zz_organization_invites_pin on public.organization_invites;
+drop function public.tg_organization_invites_pin();
+drop function public.invite_sender_hold_membership(uuid);
 drop policy organization_invites_update on public.organization_invites;
 drop policy delivery_locations_insert on public.delivery_locations;
 drop policy delivery_locations_update on public.delivery_locations;

@@ -1286,21 +1286,59 @@ export class TeamService {
 }
 
 /**
- * Marks an accepted invite used so its link cannot be pressed again. A failed
- * write is reported, not thrown: the person's outcome is the same either way,
- * and the report shows a link that stays pressable.
+ * Claims an invite for this acceptance: marks it used so its link cannot be
+ * pressed again, in one write that matches the invite only while it is still
+ * open (not accepted, not revoked, not expired), with the row asked back
+ * (pattern #2). It runs before anything else is written, so an invite that
+ * was withdrawn or accepted after it was read gives no row, and the
+ * acceptance stops with the closed-invite answer. A failed write refuses too:
+ * nothing has been written yet, so trying again is safe.
  */
-async function markInviteUsed(
+async function claimInvite(
   admin: ReturnType<typeof createAdminClient>,
   inviteId: string,
   organizationId: string,
   now: string,
 ): Promise<void> {
-  const res = await admin.from('organization_invites').update({ accepted_at: now }).eq('id', inviteId);
+  const res = await admin
+    .from('organization_invites')
+    .update({ accepted_at: now })
+    .eq('id', inviteId)
+    .is('accepted_at', null)
+    .is('revoked_at', null)
+    .gt('expires_at', now)
+    .select('id')
+    .maybeSingle();
   if (res.error) {
     void reportError(
       new Error(`invite mark used failed: ${postgrestErrorText(res.error, res)}`),
       { tag: 'team.invite.accept_mark_used', organizationId, extra: { inviteId } },
+    );
+    throw new ServiceError('internal_error', res.error.message);
+  }
+  if (!res.data) throw new ServiceError('validation_error', 'Invite has expired');
+}
+
+/**
+ * Gives a claim back when the membership could not be written, so the link
+ * can be pressed again. Only this acceptance's own claim is cleared. A failed
+ * write is reported, not thrown: the membership error is the answer.
+ */
+async function releaseInviteClaim(
+  admin: ReturnType<typeof createAdminClient>,
+  inviteId: string,
+  organizationId: string,
+  claimedAt: string,
+): Promise<void> {
+  const res = await admin
+    .from('organization_invites')
+    .update({ accepted_at: null })
+    .eq('id', inviteId)
+    .eq('accepted_at', claimedAt);
+  if (res.error) {
+    void reportError(
+      new Error(`invite claim release failed: ${postgrestErrorText(res.error, res)}`),
+      { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
     );
   }
 }
@@ -1375,8 +1413,10 @@ export async function acceptInviteWithToken(
     .eq('user_id', userId)
     .maybeSingle();
   if (existingErr) throw new ServiceError('internal_error', existingErr.message);
+  // The invite is claimed before anything is written (see claimInvite).
+  await claimInvite(admin, invite.id as string, orgId, now);
+
   if (existingMembership?.accepted_at || existingMembership?.role === 'owner') {
-    await markInviteUsed(admin, invite.id as string, orgId, now);
     await insertAuditRowReported({
       organization_id: orgId,
       user_id: userId,
@@ -1407,7 +1447,10 @@ export async function acceptInviteWithToken(
       },
       { onConflict: 'organization_id,user_id' },
     );
-  if (memberErr) throw new ServiceError('internal_error', memberErr.message);
+  if (memberErr) {
+    await releaseInviteClaim(admin, invite.id as string, orgId, now);
+    throw new ServiceError('internal_error', memberErr.message);
+  }
 
   // For warehouse-scoped roles, create the user_warehouse_assignment row.
   // For manager+ roles, the assignment is informational (they have implicit
@@ -1524,9 +1567,6 @@ export async function acceptInviteWithToken(
       { organizationId: orgId, userId } as Parameters<typeof audit>[1],
     );
   }
-
-  // Mark invite accepted.
-  await markInviteUsed(admin, invite.id as string, orgId, now);
 
   // If user has no default org, set this as default.
   const { data: prof2 } = await admin

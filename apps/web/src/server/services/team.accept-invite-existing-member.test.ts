@@ -7,7 +7,11 @@
 //     says the person is already a member;
 //   - a membership row that is not accepted yet is completed as before;
 //   - no membership row: the membership is created as before;
-//   - a failed membership read refuses the acceptance and writes nothing.
+//   - a failed membership read refuses the acceptance and writes nothing;
+//   - the invite is claimed (marked used) before the membership is written,
+//     and only while it is still open: a claim that matches no row answers
+//     as a closed invite and writes nothing else, a failed claim refuses, and
+//     a membership write that fails gives the claim back.
 //
 // The admin client is mocked via `@/lib/supabase/admin`. setup.ts mocks
 // `@/server/services/audit`: audit() is a no-op spy and insertAuditRowReported
@@ -65,13 +69,23 @@ type MembershipRead =
 function stubFor(
   invite: Record<string, unknown>,
   membership: MembershipRead,
-  options: { markUsedFails?: boolean; signedInEmail?: string } = {},
+  options: {
+    claim?: 'row' | 'none' | 'fails';
+    memberWriteFails?: boolean;
+    signedInEmail?: string;
+  } = {},
 ): SupabaseStub {
+  const claim = options.claim ?? 'row';
   const stub = makeSupabaseStub({
     'organization_invites.select': { data: [invite], error: null },
-    'organization_invites.update': options.markUsedFails
-      ? { data: null, error: { message: 'connection reset' } }
-      : { data: null, error: null },
+    // The claim sets accepted_at and asks the row back; giving a claim back
+    // clears it.
+    'organization_invites.update': (call: MockCall) => {
+      const values = call.args[0]?.[0] as Record<string, unknown>;
+      if (values.accepted_at === null) return { data: [{ id: invite.id }], error: null };
+      if (claim === 'fails') return { data: null, error: { message: 'connection reset' } };
+      return { data: claim === 'row' ? [{ id: invite.id }] : [], error: null };
+    },
     // Serves the email match and the default-organization read. No default
     // organization yet, so the path that sets one is reachable.
     'user_profiles.select': {
@@ -88,7 +102,9 @@ function stubFor(
       const asksUser = filters.some(([c, v]) => c === 'user_id' && v === USER);
       return { data: asksOrg && asksUser && membership.row ? [membership.row] : [], error: null };
     },
-    'organization_members.insert': { data: null, error: null },
+    'organization_members.insert': options.memberWriteFails
+      ? { data: null, error: { message: 'connection reset' } }
+      : { data: null, error: null },
     'organization_members.update': { data: null, error: null },
     'warehouses.select': { data: [{ id: WH1 }, { id: WH2 }], error: null },
     'user_warehouse_assignments.select': { data: null, error: null },
@@ -187,38 +203,26 @@ describe('acceptInviteWithToken: an owner row, and marking the invite used', () 
     });
   });
 
-  it('reports an invite it could not mark used, and still answers already a member', async () => {
+  it('refuses when the claim cannot be written, and writes nothing else', async () => {
     const stub = stubFor(
       inviteRow(),
       { row: { id: 'member-1', role: 'admin', accepted_at: '2026-01-02T03:04:05.000Z' } },
-      { markUsedFails: true },
+      { claim: 'fails' },
     );
 
-    const result = await acceptInviteWithToken('tok', USER);
-
-    expect(result).toEqual({ organizationId: ORG, alreadyMember: true });
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({ code: 'internal_error' });
     expect(writesTo(stub, 'organization_members')).toEqual([]);
-    expect(reportError).toHaveBeenCalledTimes(1);
-    expect(reportError).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({
-        tag: 'team.invite.accept_mark_used',
-        organizationId: ORG,
-        extra: { inviteId: 'invite-1' },
-      }),
-    );
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
   });
 
-  it('reports an invite it could not mark used after creating the membership', async () => {
-    stubFor(inviteRow(), { row: null }, { markUsedFails: true });
+  it('refuses before creating a membership when the claim cannot be written', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { claim: 'fails' });
 
-    const result = await acceptInviteWithToken('tok', USER);
-
-    expect(result).toEqual({ organizationId: ORG, alreadyMember: false });
-    expect(reportError).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ tag: 'team.invite.accept_mark_used' }),
-    );
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(writesTo(stub, 'organization_members')).toEqual([]);
+    expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
+    expect(writesTo(stub, 'user_profiles')).toEqual([]);
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
   });
 
   it('marks nothing used for a signed-in person whose address is not the invite\'s', async () => {
@@ -360,5 +364,76 @@ describe('acceptInviteWithToken: a revoked invite (S11-A)', () => {
       alreadyMember: false,
     });
     expect(writesTo(stub, 'organization_members').length).toBeGreaterThan(0);
+  });
+});
+
+describe('acceptInviteWithToken: the invite is claimed while it is still open', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('claims only an open invite (not accepted, not revoked, not expired) and asks the row back', async () => {
+    const stub = stubFor(inviteRow(), { row: null });
+    await acceptInviteWithToken('tok', USER);
+
+    const claim = (stub.chainArgsAll.get('organization_invites.update') ?? [])[0]!;
+    const methods = (stub.chainsAll.get('organization_invites.update') ?? [])[0]!;
+    expect(claim[0]?.[0]).toEqual({ accepted_at: expect.any(String) });
+    expect(claim).toContainEqual(['id', 'invite-1']);
+    expect(claim).toContainEqual(['accepted_at', null]);
+    expect(claim).toContainEqual(['revoked_at', null]);
+    const gtAt = methods.indexOf('gt');
+    expect(gtAt).toBeGreaterThan(-1);
+    expect(claim[gtAt]?.[0]).toBe('expires_at');
+    // The row is asked back (the stub does not record maybeSingle itself).
+    expect(methods.at(-1)).toBe('select');
+  });
+
+  it('claims the invite before the membership is written', async () => {
+    const stub = stubFor(inviteRow(), { row: null });
+    await acceptInviteWithToken('tok', USER);
+
+    const firstClaim = stub.fromCalls.findIndex(
+      (t, i) =>
+        t === 'organization_invites' &&
+        stub.fromCalls.slice(0, i).filter((x) => x === 'organization_invites').length === 1,
+    );
+    const membershipWrite = stub.fromCalls.lastIndexOf('organization_members');
+    expect(firstClaim).toBeGreaterThan(-1);
+    expect(firstClaim).toBeLessThan(membershipWrite);
+    // One claim, nothing given back.
+    expect(inviteUpdates(stub)).toEqual([{ accepted_at: expect.any(String) }]);
+  });
+
+  it.each([
+    ['a new member', null],
+    ['an existing member', { id: 'member-1', role: 'admin', accepted_at: '2026-01-02T03:04:05.000Z' }],
+  ])(
+    'answers as a closed invite when the claim matches no row (%s), and writes nothing else',
+    async (_label, row) => {
+      const stub = stubFor(inviteRow(), { row }, { claim: 'none' });
+
+      await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+        code: 'validation_error',
+        message: 'Invite has expired',
+      });
+      expect(writesTo(stub, 'organization_members')).toEqual([]);
+      expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
+      expect(writesTo(stub, 'user_profiles')).toEqual([]);
+      expect(writesTo(stub, 'audit_logs')).toEqual([]);
+      expect(vi.mocked(audit)).not.toHaveBeenCalled();
+    },
+  );
+
+  it('gives the claim back when the membership write fails', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true });
+
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({ code: 'internal_error' });
+    const updates = stub.chainArgsAll.get('organization_invites.update') ?? [];
+    expect(updates).toHaveLength(2);
+    const claimedAt = (updates[0]?.[0]?.[0] as { accepted_at: string }).accepted_at;
+    expect(updates[1]?.[0]?.[0]).toEqual({ accepted_at: null });
+    expect(updates[1]).toContainEqual(['id', 'invite-1']);
+    expect(updates[1]).toContainEqual(['accepted_at', claimedAt]);
+    expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
   });
 });

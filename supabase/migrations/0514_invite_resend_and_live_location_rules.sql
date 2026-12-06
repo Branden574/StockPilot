@@ -18,16 +18,28 @@
 --    writes expires_at with the admin's own client, and organization_invites
 --    had SELECT, INSERT and DELETE rules only. It now has an UPDATE rule:
 --      USING      an admin of the invite's organization (the role the table's
---                 other three rules ask), and the invite is neither accepted
---                 nor revoked
---      WITH CHECK the same three terms, and the INSERT rule's three guards
+--                 other three rules ask) who holds members:invite (the
+--                 permission the app's Resend asks, has_permission), and the
+--                 invite is neither accepted nor revoked
+--      WITH CHECK the same four terms, and the INSERT rule's three guards
 --                 (warehouse_in_org, 0203; charter_in_org, 0204; every
 --                 charter_ids element through charter_in_org, 0500).
 --    A revoked invite stays revoked and expired (0393 revokes the open
 --    invites of a deleted account; the revoked_at term keeps an UPDATE from
 --    renewing one).
---    The trigger trg_zz_organization_invites_update_pin (BEFORE UPDATE, per
---    row) pins what an UPDATE from an API member role may change: when
+--    The trigger trg_zz_organization_invites_pin (BEFORE INSERT OR UPDATE,
+--    per row) pins what an API member role may write. On INSERT, when
+--    current_user is authenticated or anon, the invite names the caller as
+--    its sender (invited_by = auth.uid(), as TeamService.invite sends it;
+--    otherwise 42501), and the caller's own membership row in the
+--    organization is locked FOR KEY SHARE until the insert commits (through
+--    public.invite_sender_hold_membership, SECURITY DEFINER; no row: 42501).
+--    Removing a member deletes that row, which waits for the lock, so an
+--    invite insert and its sender's removal never overlap: the insert either
+--    commits first and the removal's later statements see the invite, or it
+--    waits for the removal and then finds no membership row. The service
+--    role is not pinned. On UPDATE it pins what an API member role may
+--    change: when
 --    current_user is authenticated or anon, only expires_at may differ
 --    (otherwise 42501; the row is compared with its expiry put back, column
 --    by column in stored form, *=, so a value that compares equal but is
@@ -65,14 +77,15 @@
 --    path changes.
 --
 --   0. Preflight: refuse (55000, hint s11a_preflight, nothing applied) unless
---      the helpers the rules call are the bodies this file was written
---      against (md5 of prosrc), SECURITY DEFINER, owned by postgres and
+--      the helpers the rules call (has_permission among them) are the bodies
+--      this file was written against (md5 of prosrc), SECURITY DEFINER, owned by postgres and
 --      executable by authenticated (INV-C1: the rules run as the writer);
 --      unless each table's rules are exactly the ones this file replaces or
 --      keeps; and unless every name this file creates is free.
 --   1. The lock prelude (LOCKS below).
---   2. The helper, the trigger function, the invite rule and trigger, and
---      the three live point rules, in one transaction. Every column of a
+--   2. The helper, the membership hold, the trigger function, the invite
+--      rule and trigger, and the three live point rules, in one
+--      transaction. Every column of a
 --      rule's own table is qualified (pattern 25); rules are dropped and
 --      created, never altered (pattern 24).
 --
@@ -86,6 +99,8 @@
 -- are read while the file runs, ACCESS SHARE (only a schema change conflicts
 -- with it): public.organization_members, when the SQL helper's body is
 -- checked, and public.order_requests, when the live point rules are parsed.
+-- The membership hold and the pin are plpgsql, so creating them reads no
+-- table (a plpgsql body is parsed for syntax only).
 -- The preflight reads catalogs and deparses rules in a block that is always
 -- undone, so it ends holding no table lock. So the prelude takes all of
 -- those tables at once, NOWAIT, retrying up to 40 times with a 50 to 150 ms
@@ -135,7 +150,8 @@ begin
         ('public.is_org_member(uuid)',          '76492a6556e9f6a7c33d942aa9726f9f'),
         ('public.module_enabled(uuid,text)',    'df3260cbcd15f986798e5377d1e95dce'),
         ('public.warehouse_in_org(uuid,uuid)',  'f2be5534bb6d64be28a9ee2dacc3d46d'),
-        ('public.charter_in_org(uuid,uuid)',    'f2ac9dee2f52aa361065e07494deb83e')
+        ('public.charter_in_org(uuid,uuid)',    'f2ac9dee2f52aa361065e07494deb83e'),
+        ('public.has_permission(uuid,text)',    'cc0accdad7e2fdf4f88aa82aa887e85f')
       ) v(sig, want)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop
@@ -149,11 +165,12 @@ begin
 
   -- Every name this file creates is free (a second run stops here).
   if to_regprocedure('public.rls_orgs_with_module(text)') is not null
-     or to_regprocedure('public.tg_organization_invites_update_pin()') is not null
+     or to_regprocedure('public.invite_sender_hold_membership(uuid)') is not null
+     or to_regprocedure('public.tg_organization_invites_pin()') is not null
      or exists (select 1 from pg_trigger t
                  where t.tgrelid = 'public.organization_invites'::regclass
-                   and t.tgname = 'trg_zz_organization_invites_update_pin') then
-    v_bad := v_bad || ' the helper, the pin function or the pin trigger already exists;';
+                   and t.tgname = 'trg_zz_organization_invites_pin') then
+    v_bad := v_bad || ' the helper, the membership hold, the pin function or the pin trigger already exists;';
   end if;
 
   -- Each table's rules are exactly the ones this file keeps or replaces.
@@ -287,8 +304,43 @@ comment on function public.rls_orgs_with_module(text) is
 revoke all on function public.rls_orgs_with_module(text) from public, anon, service_role;
 grant execute on function public.rls_orgs_with_module(text) to authenticated;
 
--- ═══ 2b. The invite pin ═════════════════════════════════════════════════════
-create function public.tg_organization_invites_update_pin()
+-- ═══ 2b. The invite pin and the membership hold it calls ═══════════════════
+-- Locks the caller's own membership row in p_org FOR KEY SHARE for the rest
+-- of the transaction and answers whether there is one. SECURITY DEFINER so
+-- the lock needs no UPDATE right or UPDATE rule on organization_members for
+-- the caller; it reads only the caller's own row. Called by the pin trigger
+-- below; refused anywhere else (42501), so it is no request of its own.
+create function public.invite_sender_hold_membership(p_org uuid)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  if pg_trigger_depth() < 1 then
+    raise exception 'invite_sender_hold_membership_trigger_only'
+      using errcode = '42501',
+            detail = 'Called by the invite trigger only.';
+  end if;
+  perform 1
+     from public.organization_members m
+    where m.organization_id = p_org
+      and m.user_id = (select auth.uid())
+      for key share;
+  return found;
+end;
+$$;
+
+comment on function public.invite_sender_hold_membership(uuid) is
+  'S11-A: called by trg_zz_organization_invites_pin on an API member role''s invite INSERT. Locks the caller''s own '
+  'membership row in the organization FOR KEY SHARE until the transaction ends and answers whether it exists, so '
+  'removing the sender waits for the insert (or the insert finds the row gone). Refused outside a trigger.';
+
+revoke all on function public.invite_sender_hold_membership(uuid) from public, anon, service_role;
+grant execute on function public.invite_sender_hold_membership(uuid) to authenticated;
+
+create function public.tg_organization_invites_pin()
 returns trigger
 language plpgsql
 security invoker
@@ -297,48 +349,69 @@ as $$
 declare
   v_rest public.organization_invites;
 begin
-  if current_user in ('authenticated', 'anon') then
-    -- The new row with the old expiry put back must be the old row, compared
-    -- in stored form (*=): every column, a null against a value, and a
-    -- citext or jsonb value that compares equal but is written differently.
-    v_rest := new;
-    v_rest.expires_at := old.expires_at;
-    if not (v_rest *= old) then
-      raise exception 'invite_update_expiry_only'
+  if current_user not in ('authenticated', 'anon') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    -- An invite is sent in the sender's own name, and the sender's
+    -- membership row is held until the insert commits.
+    if new.invited_by is distinct from (select auth.uid()) then
+      raise exception 'invite_sender_is_caller'
         using errcode = '42501',
-              detail = 'An invite''s expiry is the only thing that can change.';
+              detail = 'An invite names the person sending it.';
     end if;
-    if new.expires_at <= now() or new.expires_at > now() + interval '7 days 1 hour' then
-      raise exception 'invite_expiry_out_of_range'
-        using errcode = '22023',
-              detail = 'An invite expires after now and at most 7 days from now.';
+    if not public.invite_sender_hold_membership(new.organization_id) then
+      raise exception 'invite_sender_not_member'
+        using errcode = '42501',
+              detail = 'Only a member of the workspace sends its invites.';
     end if;
+    return new;
+  end if;
+  -- UPDATE: the new row with the old expiry put back must be the old row,
+  -- compared in stored form (*=): every column, a null against a value, and
+  -- a citext or jsonb value that compares equal but is written differently.
+  v_rest := new;
+  v_rest.expires_at := old.expires_at;
+  if not (v_rest *= old) then
+    raise exception 'invite_update_expiry_only'
+      using errcode = '42501',
+            detail = 'An invite''s expiry is the only thing that can change.';
+  end if;
+  if new.expires_at <= now() or new.expires_at > now() + interval '7 days 1 hour' then
+    raise exception 'invite_expiry_out_of_range'
+      using errcode = '22023',
+            detail = 'An invite expires after now and at most 7 days from now.';
   end if;
   return new;
 end;
 $$;
 
-comment on function public.tg_organization_invites_update_pin() is
-  'BEFORE UPDATE trigger on organization_invites (S11-A): when current_user is authenticated or anon, only '
-  'expires_at may change (42501), and only to a time after now() and no later than now() + 7 days 1 hour (22023). '
-  'Keyed on current_user, so writers running as the table owner (0393''s account-deletion trigger, the invited_by '
-  'foreign key action, SECURITY DEFINER functions) and the service role are not pinned.';
+comment on function public.tg_organization_invites_pin() is
+  'BEFORE INSERT OR UPDATE trigger on organization_invites (S11-A). When current_user is authenticated or anon: an '
+  'INSERT names the caller as invited_by and holds the caller''s membership row (invite_sender_hold_membership), '
+  'otherwise 42501; an UPDATE may change only expires_at (42501), and only to a time after now() and no later than '
+  'now() + 7 days 1 hour (22023). Keyed on current_user, so writers running as the table owner (0393''s '
+  'account-deletion trigger, the invited_by foreign key action, SECURITY DEFINER functions) and the service role are '
+  'not pinned.';
 
-revoke all on function public.tg_organization_invites_update_pin() from public, anon, authenticated, service_role;
+revoke all on function public.tg_organization_invites_pin() from public, anon, authenticated, service_role;
 
 -- ═══ 2c. The invite UPDATE rule and the pin trigger ═════════════════════════
 create policy organization_invites_update on public.organization_invites
   for update to authenticated
   using (
-    -- CONJUNCT 1 of 3: an admin of the invite's organization, the role the
+    -- CONJUNCT 1 of 4: an admin of the invite's organization, the role the
     -- table's SELECT, INSERT and DELETE rules ask.
     ( select public.has_org_role(organization_invites.organization_id, 'admin') )
-    -- CONJUNCTS 2 and 3: the invite is still open.
+    -- CONJUNCT 2 of 4: who holds members:invite, as the app's Resend asks.
+    and ( select public.has_permission(organization_invites.organization_id, 'members:invite') )
+    -- CONJUNCTS 3 and 4: the invite is still open.
     and organization_invites.accepted_at is null
     and organization_invites.revoked_at is null
   )
   with check (
     ( select public.has_org_role(organization_invites.organization_id, 'admin') )
+    and ( select public.has_permission(organization_invites.organization_id, 'members:invite') )
     and organization_invites.accepted_at is null
     and organization_invites.revoked_at is null
     -- The INSERT rule's guards (0203, 0204, and 0500's charter list term),
@@ -353,12 +426,12 @@ create policy organization_invites_update on public.organization_invites
   );
 
 comment on policy organization_invites_update on public.organization_invites is
-  'S11-A: an admin of the organization renews an open invite (Resend). Not accepted, not revoked. The trigger '
-  'trg_zz_organization_invites_update_pin limits what an API member role may change to expires_at.';
+  'S11-A: an admin of the organization who holds members:invite renews an open invite (Resend). Not accepted, not '
+  'revoked. The trigger trg_zz_organization_invites_pin limits what an API member role may change to expires_at.';
 
-create trigger trg_zz_organization_invites_update_pin
-  before update on public.organization_invites
-  for each row execute function public.tg_organization_invites_update_pin();
+create trigger trg_zz_organization_invites_pin
+  before insert or update on public.organization_invites
+  for each row execute function public.tg_organization_invites_pin();
 
 -- ═══ 2d. The live point rules ═══════════════════════════════════════════════
 drop policy if exists delivery_locations_write on public.delivery_locations;
