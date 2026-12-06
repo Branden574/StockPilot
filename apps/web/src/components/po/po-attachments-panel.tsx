@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { createClient } from '@/lib/supabase/client';
 import { addPoAttachmentAction, deletePoAttachmentAction } from '@/server/actions/po-attachments';
 import type { PoAttachment } from '@/server/services/po-attachments';
@@ -124,11 +125,15 @@ export function PoAttachmentsList({
 }) {
   const router = useRouter();
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  // B54: the file whose Delete was pressed and is being asked about. The file
+  // is removed only from the question's own button.
+  const [askingId, setAskingId] = React.useState<string | null>(null);
 
   async function onDelete(id: string) {
     setDeletingId(id);
     const r = await deletePoAttachmentAction({ attachmentId: id, purchaseOrderId });
     setDeletingId(null);
+    setAskingId(null);
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -182,7 +187,7 @@ export function PoAttachmentsList({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => onDelete(a.id)}
+                  onClick={() => setAskingId(a.id)}
                   disabled={deletingId === a.id}
                   className="text-muted-foreground hover:text-destructive"
                   aria-label={`Delete ${a.fileName ?? 'file'}`}
@@ -198,6 +203,20 @@ export function PoAttachmentsList({
           </li>
         ))}
       </ul>
+      <DestructiveConfirm
+        open={askingId !== null}
+        onOpenChange={(open) => {
+          if (!open) setAskingId(null);
+        }}
+        title="Delete this file?"
+        description="The file is removed from this purchase order."
+        confirmLabel="Delete"
+        cancelLabel="Keep file"
+        pending={deletingId !== null}
+        onConfirm={() => {
+          if (askingId !== null) return onDelete(askingId);
+        }}
+      />
     </DetailSection>
   );
 }

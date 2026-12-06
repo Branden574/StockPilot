@@ -7,6 +7,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { capture } from '@/lib/analytics';
 import { updatePoStatusAction } from '@/server/actions/purchase-orders';
 
@@ -20,6 +21,11 @@ import { updatePoStatusAction } from '@/server/actions/purchase-orders';
  * Edit and Cancel PO, `commit` draws Mark as ordered, and the default `all`
  * draws the three in their old order. Each button keeps its own busy state,
  * as before.
+ *
+ * B54: Mark as ordered and Cancel PO ask first (neither can be taken back
+ * from this page: an ordered purchase order is no longer edited, a cancelled
+ * one is not reopened). The status is posted only from the question's own
+ * button; a refusal closes the question so its message is not left behind it.
  */
 export function PoActions({
   poId,
@@ -32,11 +38,13 @@ export function PoActions({
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [asking, setAsking] = React.useState<'ordered' | 'cancelled' | null>(null);
 
   async function setStatus(next: 'draft' | 'ordered' | 'cancelled') {
     setBusy(next);
     const res = await updatePoStatusAction(poId, next);
     setBusy(null);
+    setAsking(null);
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -65,7 +73,7 @@ export function PoActions({
         <Button
           variant="default"
           disabled={busy === 'ordered'}
-          onClick={() => setStatus('ordered')}
+          onClick={() => setAsking('ordered')}
         >
           <Send className="h-4 w-4" /> Mark as ordered
         </Button>
@@ -74,10 +82,35 @@ export function PoActions({
         <Button
           variant="outline"
           disabled={busy === 'cancelled'}
-          onClick={() => setStatus('cancelled')}
+          onClick={() => setAsking('cancelled')}
         >
           <X className="h-4 w-4" /> Cancel PO
         </Button>
+      )}
+      {commit && (
+        <DestructiveConfirm
+          open={asking === 'ordered'}
+          onOpenChange={(open) => setAsking(open ? 'ordered' : null)}
+          tone="primary"
+          title="Mark this purchase order as ordered?"
+          description="It leaves draft and can no longer be edited."
+          confirmLabel="Mark as ordered"
+          cancelLabel="Keep as draft"
+          pending={busy === 'ordered'}
+          onConfirm={() => setStatus('ordered')}
+        />
+      )}
+      {secondary && (
+        <DestructiveConfirm
+          open={asking === 'cancelled'}
+          onOpenChange={(open) => setAsking(open ? 'cancelled' : null)}
+          title="Cancel this purchase order?"
+          description="A cancelled purchase order cannot be reopened."
+          confirmLabel="Cancel PO"
+          cancelLabel="Keep PO"
+          pending={busy === 'cancelled'}
+          onConfirm={() => setStatus('cancelled')}
+        />
       )}
     </>
   );
