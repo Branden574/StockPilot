@@ -70,10 +70,9 @@ describe('setUserCategoryAccessAction', () => {
 
 /**
  * The 500 cap (docket B90, part 4): Select all past 500 categories failed
- * every save with zod's "Array must contain at most 500 element(s)". A viewer
- * can now be given up to VIEWER_CATEGORY_GRANTS_MAX (the shared
- * LOOKUP_ROW_CEILING, 10,000) categories, and past that the refusal is a plain
- * sentence, not zod's text.
+ * every save with zod's "Array must contain at most 500 element(s)". A save
+ * can now send up to LOOKUP_ROW_CEILING (10,000) categories, and past that the
+ * refusal is a plain sentence, not zod's text.
  */
 describe('setUserCategoryAccessAction past 500 categories', () => {
   const ids = (n: number) =>

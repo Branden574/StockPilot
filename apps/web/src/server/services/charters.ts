@@ -177,9 +177,9 @@ export class ChartersService {
    * Each column is null as a whole when its read fails or reaches its
    * ceiling (listPairs stops at LOOKUP_ROW_CEILING links and reports it; at
    * that many a charter's count may be short). No read fans out per charter:
-   * two paged reads, each bounded by the ceiling; the assignments read also
-   * stops at ADMIN_COUNTS_TIME_LIMIT_MS. listPairs is shared with other pages
-   * and keeps its own behaviour.
+   * two paged reads, each bounded by the ceiling, and both stop at one shared
+   * ADMIN_COUNTS_TIME_LIMIT_MS limit (a stopped read is a null column, a
+   * dash). Other callers of listPairs pass no signal and are unchanged.
    */
   private async readCounts(): Promise<{
     warehouses: Map<string, number> | null;
@@ -189,15 +189,12 @@ export class ChartersService {
       void reportError(e, { tag, level: 'warning', organizationId: this.ctx.organizationId });
       return null;
     };
+    const signal = AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS);
     const [pairs, users] = await Promise.all([
       new WarehouseChartersService(this.ctx)
-        .listPairs()
+        .listPairs({ signal })
         .catch(report('admin_counts.charter_warehouses')),
-      readAssignmentUserCounts(
-        this.ctx,
-        'charters.list.assignments',
-        AbortSignal.timeout(ADMIN_COUNTS_TIME_LIMIT_MS),
-      ).catch(
+      readAssignmentUserCounts(this.ctx, 'charters.list.assignments', signal).catch(
         report('admin_counts.charter_users'),
       ),
     ]);

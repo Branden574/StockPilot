@@ -3,7 +3,7 @@ import { isAtLeast } from '@stockpilot/core';
 import { audit } from './audit';
 import { ServiceContext, ServiceError, assertPermission } from './context';
 import { LOOKUP_ROW_CEILING } from './lib/lookup-ceiling';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
 
 /**
  * Service for managing per-viewer category visibility grants.
@@ -36,10 +36,16 @@ export class UserCategoriesService {
    * id (docket B90, part 4), up to LOOKUP_ROW_CEILING plus one row. Each
    * reader was one unranged read, cut at PostgREST's max_rows (1000) with no
    * error. `complete` is false past the ceiling (the ids are then the first
-   * by id, never all). A failed page, or one that is not a list, throws
-   * ServiceError('internal_error') with the cause in internalDetail.
+   * by id, never all). `onePage` is true when the whole answer came in ONE
+   * request (fewer than PAGE_SIZE rows): one statement is one snapshot. Past
+   * one page, a grant removed between pages shifts the offsets and can skip a
+   * row, so a multi-page answer is never exact. A failed page, or one that is
+   * not a list, throws ServiceError('internal_error') with the cause in
+   * internalDetail.
    */
-  private async readGrants(userId: string): Promise<{ ids: string[]; complete: boolean }> {
+  private async readGrants(
+    userId: string,
+  ): Promise<{ ids: string[]; complete: boolean; onePage: boolean }> {
     const ceiling = LOOKUP_ROW_CEILING;
     const rows = await fetchAllRows<{ id: string; category_id: string }>(
       (from, to) =>
@@ -53,7 +59,11 @@ export class UserCategoriesService {
       { cap: ceiling + 1, requireList: 'user_category_assignments' },
     );
     const complete = rows.length <= ceiling;
-    return { ids: rows.slice(0, ceiling).map((r) => r.category_id), complete };
+    return {
+      ids: rows.slice(0, ceiling).map((r) => r.category_id),
+      complete,
+      onePage: rows.length < PAGE_SIZE,
+    };
   }
 
   /**
@@ -174,13 +184,17 @@ export class UserCategoriesService {
     const next = new Set(categoryIds);
 
     // No-op short-circuit: identical sets = skip the RPC + audit so
-    // accidental double-clicks don't pollute the audit log. Only when the
-    // prior set is complete: past the ceiling the save cannot tell, so it
-    // writes (the RPC replaces the whole set; it never needs the prior one)
-    // and the audit says the prior set was incomplete. It never refuses there,
-    // which would leave the web unable to reduce or clear such a viewer.
+    // accidental double-clicks don't pollute the audit log. ONLY when the
+    // prior set came in one page, one snapshot (review 1, S1): past one page
+    // a grant removed by someone else between the pages can make the save
+    // miss a grant it is revoking and see "no difference", and the viewer
+    // would keep it. Then the save always writes: the RPC replaces the whole
+    // set (it never needs the prior one) and since 0503 changes only what
+    // differs, with the table trigger logging only real changes. Past the
+    // ceiling the audit also says the prior set was incomplete. It never
+    // refuses, which would leave the web unable to reduce or clear a viewer.
     if (
-      priorRead.complete &&
+      priorRead.onePage &&
       prior.size === next.size &&
       [...prior].every((id) => next.has(id))
     ) {
@@ -213,6 +227,10 @@ export class UserCategoriesService {
 
     const granted = [...next].filter((id) => !prior.has(id));
     const revoked = [...prior].filter((id) => !next.has(id));
+
+    // A write that changed nothing this save can see (the multi-page case
+    // above) adds no app-level audit row; the table trigger has the truth.
+    if (granted.length === 0 && revoked.length === 0 && priorRead.complete) return;
 
     // Up to 10,000 ids each way: the lists are kept to AUDIT_ID_LIST_MAX ids,
     // with the full counts and a flag saying they were cut.

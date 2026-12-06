@@ -97,8 +97,10 @@ export default async function TeamPage() {
     // Up to LOOKUP_ROW_CEILING (the first by name, then id), reported once.
     // A list cut there is for display only: the dialog's save sends the
     // member's whole grant set, seeded from the grants read below, so a grant
-    // it could not show is kept. A viewer can hold up to LOOKUP_ROW_CEILING
-    // grants (the action's cap, 500 before B90); past the ceiling of
+    // it could not show is kept. A web save sends at most LOOKUP_ROW_CEILING
+    // grants (the action's cap, 500 before B90); the phone's per-category
+    // grants have no cap yet (B86), so a viewer can hold more, and the save's
+    // prior read then marks its audit incomplete. Past the ceiling of
     // categories, Select all ticks only the listed ones (a known edge, B90
     // notes: disabling it needs approved wording).
     fetchAllRows<{ id: string; name: string }>(
