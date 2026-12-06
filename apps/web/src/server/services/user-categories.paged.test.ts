@@ -87,8 +87,23 @@ describe('setUserCategoryAccess reads every prior grant', () => {
     expect(auditExtra()).toMatchObject({ revoked_count: 1, granted_count: 0, prior_complete: true });
   });
 
-  it('writes nothing for 1001 grants saved unchanged', async () => {
+  it('1001 grants saved unchanged: writes (the read took two pages) but adds no audit row', async () => {
+    // Past one page the prior read is not one snapshot, so the save never
+    // trusts it to skip the write (review 1, S1). The RPC replaces the set
+    // and 0503's trigger logs only real changes; the app's own audit row is
+    // skipped because nothing was granted or revoked.
     const all = grants(1001);
+    const { stub, svc } = svcFor(all);
+    await svc.setUserCategoryAccess(
+      VIEWER,
+      all.map((g) => g.category_id),
+    );
+    expect(stub.rpcCalls.filter((c) => c.name === 'set_user_category_access')).toHaveLength(1);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a set saved unchanged when the prior read fit in one page', async () => {
+    const all = grants(999);
     const { stub, svc } = svcFor(all);
     await svc.setUserCategoryAccess(
       VIEWER,
@@ -96,6 +111,32 @@ describe('setUserCategoryAccess reads every prior grant', () => {
     );
     expect(stub.rpcCalls.filter((c) => c.name === 'set_user_category_access')).toHaveLength(0);
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('still revokes when another change between the two pages makes the sets look equal', async () => {
+    // 1500 grants. The admin unticks X (row 1000 by id). Between the save's
+    // first and second page, another admin revokes Y (row 200): page 2 then
+    // starts one row later and skips X, so the prior set read lacks X and
+    // equals the new set. The save must still write.
+    let rows = grants(1500);
+    const x = rows[1000]!.category_id;
+    const y = rows[200]!.id;
+    let pagesRead = 0;
+    const { stub, svc } = svcFor([], {
+      'user_category_assignments.select': (call: MockCall) => {
+        const answer = servedLikePostgrest(rows)(call);
+        pagesRead += 1;
+        if (pagesRead === 1) rows = rows.filter((r) => r.id !== y);
+        return answer;
+      },
+    });
+    const next = grants(1500)
+      .map((g) => g.category_id)
+      .filter((c) => c !== x);
+    await svc.setUserCategoryAccess(VIEWER, next);
+    const calls = stub.rpcCalls.filter((c) => c.name === 'set_user_category_access');
+    expect(calls).toHaveLength(1);
+    expect((calls[0]!.args as { p_category_ids: string[] }).p_category_ids).not.toContain(x);
   });
 
   it('pages the prior read by id, filtered to the viewer and the organization on every page', async () => {

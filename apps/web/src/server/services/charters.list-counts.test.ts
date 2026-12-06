@@ -174,8 +174,13 @@ describe('ChartersService.list withCounts is bounded in time', () => {
       const stub = stubFor();
       const list = await svcFor(stub).list({ withCounts: true });
       expect(list.map((c) => c.user_count)).toEqual([null, null]);
-      for (const methods of stub.chainsAll.get('user_warehouse_assignments.select') ?? []) {
-        expect(methods).toContain('abortSignal');
+      // The warehouse links read too (review 1, S2): one limit for both.
+      expect(list.map((c) => c.warehouse_count)).toEqual([null, null]);
+      expect(spy).toHaveBeenCalledTimes(1);
+      for (const key of ['user_warehouse_assignments.select', 'warehouse_charters.select']) {
+        const chains = stub.chainsAll.get(key) ?? [];
+        expect(chains.length).toBeGreaterThan(0);
+        for (const methods of chains) expect(methods).toContain('abortSignal');
       }
     } finally {
       spy.mockRestore();
