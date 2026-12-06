@@ -269,6 +269,56 @@ describe('countedLikePostgrest', () => {
     expect(data).toHaveLength(1000);
   });
 
+  it('answers a counted read with its window and the total before the window', async () => {
+    const stub = makeSupabaseStub({ 'items.select': countedLikePostgrest(rows) });
+    const res = await stub.client
+      .from('items')
+      .select('id', { count: 'exact' })
+      .eq('org', 'o1')
+      .order('id')
+      .range(900, 999);
+    const total = rows.filter((r) => r.org === 'o1').length;
+    expect(res.count).toBe(total);
+    expect(res.data).toHaveLength(100);
+    expect(res.error).toBeNull();
+  });
+
+  it('refuses a counted window that starts past the total with PGRST103, as PostgREST does', async () => {
+    const stub = makeSupabaseStub({ 'items.select': countedLikePostgrest(rows) });
+    const past = await stub.client
+      .from('items')
+      .select('id', { count: 'exact' })
+      .order('id')
+      .range(1600, 1699);
+    expect(past.data).toBeNull();
+    expect(past.error?.code).toBe('PGRST103');
+  });
+
+  it('answers a counted window that starts exactly at the total with no rows and the count', async () => {
+    const stub = makeSupabaseStub({ 'items.select': countedLikePostgrest(rows) });
+    const at = await stub.client
+      .from('items')
+      .select('id', { count: 'exact' })
+      .order('id')
+      .range(1500, 1599);
+    expect(at).toEqual({ data: [], error: null, count: 1500 });
+  });
+
+  it('evaluates an ilike term of an .or(), case ignored', async () => {
+    const named = [
+      { id: 'a', name: 'Alpha Cleats', brand: null },
+      { id: 'b', name: 'Beta', brand: 'ALPHA co' },
+      { id: 'c', name: 'Gamma', brand: 'Other' },
+    ];
+    const stub = makeSupabaseStub({ 'items.select': countedLikePostgrest(named) });
+    const { data } = await stub.client
+      .from('items')
+      .select('id')
+      .or('name.ilike.%alpha%,brand.ilike.%alpha%')
+      .order('id');
+    expect((data as Array<{ id: string }>).map((r) => r.id)).toEqual(['a', 'b']);
+  });
+
   it('throws on a method it cannot count', () => {
     const stub = makeSupabaseStub({ 'items.select': countedLikePostgrest(rows) });
     expect(() =>

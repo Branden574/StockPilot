@@ -42,7 +42,7 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { editedOptionalText } from '@/lib/edited-optional-text';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import {
   archiveCharterAction,
   createCharterAction,
@@ -70,8 +70,9 @@ interface CharterRow {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
-  warehouse_count: number;
-  user_count: number;
+  /** Null when the count could not be read: the cell shows a dash. */
+  warehouse_count: number | null;
+  user_count: number | null;
 }
 
 interface FormValues {
@@ -275,8 +276,12 @@ function CharterTableRow({
       <TableCell className="text-muted-foreground font-mono text-[12.5px]">
         {row.code ?? '—'}
       </TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.warehouse_count}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.user_count}</TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.warehouse_count === null ? '—' : formatNumber(row.warehouse_count)}
+      </TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.user_count === null ? '—' : formatNumber(row.user_count)}
+      </TableCell>
       <TableCell className="text-ink-2 w-[280px] max-w-[280px] text-[13px]">
         {isAddressEmpty(row.address) ? (
           <Badge variant="warning" className="gap-1">
