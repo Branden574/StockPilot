@@ -32,13 +32,18 @@
 --    current_user is authenticated or anon, the invite names the caller as
 --    its sender (invited_by = auth.uid(), as TeamService.invite sends it;
 --    otherwise 42501), and the caller's own membership row in the
---    organization is locked FOR KEY SHARE until the insert commits (through
+--    organization is locked FOR SHARE until the insert commits (through
 --    public.invite_sender_hold_membership, SECURITY DEFINER; no row: 42501).
---    Removing a member deletes that row, which waits for the lock, so an
---    invite insert and its sender's removal never overlap: the insert either
---    commits first and the removal's later statements see the invite, or it
---    waits for the removal and then finds no membership row. The service
---    role is not pinned. On UPDATE it pins what an API member role may
+--    Removing a member deletes that row, and deleting an account first locks
+--    its membership rows FOR NO KEY UPDATE (0393); both wait for the lock,
+--    so an invite insert and its sender's removal or account deletion never
+--    overlap: the insert either commits first and the later statements that
+--    withdraw the sender's invites see it, or it waits and then finds no
+--    membership row. FOR SHARE, not FOR KEY SHARE, because the weaker lock
+--    does not conflict with 0393's FOR NO KEY UPDATE. The cost: a change to
+--    the sender's own membership row (role, flags) and an open invite insert
+--    by that person wait for each other, for the length of one statement.
+--    The service role is not pinned. On UPDATE it pins what an API member role may
 --    change: when
 --    current_user is authenticated or anon, only expires_at may differ
 --    (otherwise 42501; the row is compared with its expiry put back, column
@@ -332,8 +337,8 @@ revoke all on function public.rls_orgs_with_module(text) from public, anon, serv
 grant execute on function public.rls_orgs_with_module(text) to authenticated;
 
 -- ═══ 2b. The invite pin and the membership hold it calls ═══════════════════
--- Locks the caller's own membership row in p_org FOR KEY SHARE for the rest
--- of the transaction and answers whether there is one. SECURITY DEFINER so
+-- Locks the caller's own membership row in p_org FOR SHARE for the rest of
+-- the transaction and answers whether there is one. SECURITY DEFINER so
 -- the lock needs no UPDATE right or UPDATE rule on organization_members for
 -- the caller; it reads only the caller's own row. Called by the pin trigger
 -- below; refused anywhere else (42501), so it is no request of its own.
@@ -354,15 +359,16 @@ begin
      from public.organization_members m
     where m.organization_id = p_org
       and m.user_id = (select auth.uid())
-      for key share;
+      for share;
   return found;
 end;
 $$;
 
 comment on function public.invite_sender_hold_membership(uuid) is
   'S11-A: called by trg_zz_organization_invites_pin on an API member role''s invite INSERT. Locks the caller''s own '
-  'membership row in the organization FOR KEY SHARE until the transaction ends and answers whether it exists, so '
-  'removing the sender waits for the insert (or the insert finds the row gone). Refused outside a trigger.';
+  'membership row in the organization FOR SHARE until the transaction ends and answers whether it exists, so '
+  'removing the sender or deleting their account waits for the insert (or the insert finds the row gone). Refused '
+  'outside a trigger.';
 
 revoke all on function public.invite_sender_hold_membership(uuid) from public, anon, service_role;
 grant execute on function public.invite_sender_hold_membership(uuid) to authenticated;
