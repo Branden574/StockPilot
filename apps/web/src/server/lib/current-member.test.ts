@@ -5,6 +5,8 @@ import { makeSupabaseStub, servedLikePostgrest, type QueryResult } from '@/test/
 const reportErrorMock = vi.hoisted(() => vi.fn(async (_err: unknown, _ctx: unknown) => {}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: reportErrorMock }));
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
+
 import { ownAddressVerdict, readCurrentMember } from './current-member';
 
 /**
@@ -187,7 +189,8 @@ describe("ownAddressVerdict (an email to a member's own address)", () => {
     expect(reportErrorMock.mock.calls[0]![1]).toEqual({
       tag: 'orders.test.requester_member_check',
       level: 'warning',
-      extra: { orderId: 'ord-1', organizationId: ORG, userId: 'user-1' },
+      extra: { orderId: 'ord-1', organizationId: ORG },
+      userIdHash: accountIdHash('user-1'),
     });
   });
 

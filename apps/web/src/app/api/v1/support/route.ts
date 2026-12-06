@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { isValidStoragePath, supportAttachmentPathShape } from '@/lib/storage-path';
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest) {
     void reportError(e, {
       tag: 'support-tickets.api-create',
       organizationId: ctx.organizationId,
-      userIdHash: ctx.userId,
+      userIdHash: accountIdHash(ctx.userId),
     });
     return NextResponse.json(
       { error: 'internal_error', message: 'Could not submit your request. Please try again.' },

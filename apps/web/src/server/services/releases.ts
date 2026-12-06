@@ -10,6 +10,7 @@ import {
   type ReleaseViewer,
 } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import {
   buildReleaseList,
@@ -96,7 +97,7 @@ async function loadState(ctx: ServiceContext): Promise<LoadedState> {
     await reportError(err instanceof Error ? err : new Error(String(err)), {
       tag: 'releases.load-state',
       level: 'warning',
-      extra: { userId: ctx.userId },
+      userIdHash: accountIdHash(ctx.userId),
     });
     return { rows: [], baselineIso: null, available: false };
   }
@@ -186,7 +187,8 @@ export async function recordReleaseState(
     await reportError(err instanceof Error ? err : new Error(String(err)), {
       tag: 'releases.record-state',
       level: 'warning',
-      extra: { userId: ctx.userId, action: action.action, targets: targets.length },
+      userIdHash: accountIdHash(ctx.userId),
+      extra: { action: action.action, targets: targets.length },
     });
     return { ok: false };
   }

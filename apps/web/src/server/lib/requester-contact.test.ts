@@ -11,6 +11,8 @@ import {
 const reportErrorMock = vi.hoisted(() => vi.fn(async (_err: unknown, _ctx: unknown) => {}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: reportErrorMock }));
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
+
 import { requesterEmailOptedOut, resolveRequesterContact } from './requester-contact';
 
 /**
@@ -236,11 +238,8 @@ describe("resolveRequesterContact: a member's own address follows the current-me
     expect(reportErrorMock.mock.calls[0]![1]).toEqual(
       expect.objectContaining({
         tag: 'orders.test.requester_member_check',
-        extra: expect.objectContaining({
-          orderId: 'ord-1',
-          organizationId: ORG,
-          userId: 'user-req',
-        }),
+        extra: { orderId: 'ord-1', organizationId: ORG },
+        userIdHash: accountIdHash('user-req'),
       }),
     );
   });
@@ -320,12 +319,14 @@ describe('resolveRequesterContact: an own address that cannot be read (S36)', ()
       message: (err as Error).message,
       tag: (ctx as { tag: string }).tag,
       extra: (ctx as { extra?: Record<string, unknown> }).extra,
+      userIdHash: (ctx as { userIdHash?: string | null }).userIdHash,
     }));
   }
 
   const ADDRESS_READ_REPORT = {
     tag: 'orders.test.requester_member_check',
-    extra: { orderId: 'ord-1', organizationId: ORG, userId: 'user-req' },
+    extra: { orderId: 'ord-1', organizationId: ORG },
+    userIdHash: accountIdHash('user-req'),
   };
 
   it('a former member whose address read fails: no address, the withheld one flagged unknown, the failed read reported', async () => {
