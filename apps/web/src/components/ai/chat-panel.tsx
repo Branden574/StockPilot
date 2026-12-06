@@ -12,6 +12,11 @@ import {
   ASSISTANT_ISBN_LIMIT,
   ASSISTANT_ISBN_LIST_TOO_LONG,
 } from '@/lib/books/assistant-isbn-limit';
+import {
+  fileNotSentMessage,
+  fileReadTookTooLongMessage,
+  isGatewayTimeoutStatus,
+} from '@/lib/books/isbn-file-read-errors';
 import { cn } from '@/lib/utils';
 
 interface ChatTurn {
@@ -419,10 +424,18 @@ export function ChatPanel() {
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const res = await fetch('/api/books/extract-isbns-ai', {
-        method: 'POST',
-        body: fd,
-      });
+      let res: Response;
+      try {
+        res = await fetch('/api/books/extract-isbns-ai', {
+          method: 'POST',
+          body: fd,
+        });
+      } catch {
+        // No answer at all (a dropped connection): our sentence, not the
+        // browser's "Failed to fetch".
+        toast.error(fileNotSentMessage(file.name));
+        return;
+      }
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         isbns?: string[];
@@ -431,7 +444,10 @@ export function ChatPanel() {
       };
       if (!res.ok || !json.ok) {
         toast.error(
-          json.message ?? `Couldn't read "${file.name}" (${res.status}). Try a different file.`,
+          json.message ??
+            (isGatewayTimeoutStatus(res.status)
+              ? fileReadTookTooLongMessage(file.name)
+              : `Couldn't read "${file.name}" (${res.status}). Try a different file.`),
         );
         return;
       }

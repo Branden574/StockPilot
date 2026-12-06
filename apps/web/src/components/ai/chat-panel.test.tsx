@@ -1450,14 +1450,41 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
         { status: 422, message: 'This file type is not supported.' },
         'This file type is not supported.',
       ],
+      // A gateway that gave up (502, 503, 504) with no message of ours: the
+      // read took too long, not a bad file.
       [
-        'refused with no message',
+        'timed out (504) with no message',
         { status: 504 },
-        'Couldn\'t read "isbn-list.csv" (504). Try a different file.',
+        'Reading "isbn-list.csv" took too long. Try again in a moment.',
       ],
-      // Today the browser's own words for a dropped connection are shown as
-      // they are, not the "Check your network" sentence.
-      ['not answered', 'no answer', 'Failed to fetch'],
+      [
+        'timed out (503) with no message',
+        { status: 503 },
+        'Reading "isbn-list.csv" took too long. Try again in a moment.',
+      ],
+      [
+        'timed out (502) with no message',
+        { status: 502 },
+        'Reading "isbn-list.csv" took too long. Try again in a moment.',
+      ],
+      // A message of our own still wins on those statuses.
+      [
+        'refused (503) with a message',
+        { status: 503, message: 'The AI reader is busy.' },
+        'The AI reader is busy.',
+      ],
+      // Any other status with no message keeps the sentence it had.
+      [
+        'refused (500) with no message',
+        { status: 500 },
+        'Couldn\'t read "isbn-list.csv" (500). Try a different file.',
+      ],
+      // A dropped connection: our sentence, not the browser's "Failed to fetch".
+      [
+        'not answered',
+        'no answer',
+        'Couldn\'t read "isbn-list.csv". Check your connection and try again.',
+      ],
     ] as const)(
       'a file read %s: one error toast, nothing sent, the chat kept, the composer back (U9)',
       async (_, extractAnswer, said) => {
