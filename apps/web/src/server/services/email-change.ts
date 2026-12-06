@@ -77,7 +77,7 @@ import { resolveDefaultOrgAndRole } from '@/server/services/auth-audit';
  * status, resend or cancel meets one it did not start, one
  * `user.email.change_not_started_here` audit row is written (once per
  * change). A change the app started before it kept records is still its own
- * (EMAIL_CHANGE_RECORDS_SINCE below).
+ * while its links could still be live (EMAIL_CHANGE_RECORDS_SINCE below).
  *
  * ═══ THE EXISTENCE ORACLE (SP-101) — KNOWN, MEASURED, KEPT ═══
  *
@@ -119,18 +119,27 @@ export const EMAIL_CHANGE_LINK_TTL_MS = 60 * 60 * 1000;
 export const EMAIL_CHANGE_RETURN_PATH = '/dashboard/settings/profile';
 
 /**
- * When the app began keeping its own record of the changes it starts (the
- * release of this code, after migration 0511). GoTrue keeps a pending address
- * until it is cancelled, completed or replaced, so a change the app started
- * before then has no record. Such a change still counts as started here when
- * GoTrue holds a readable request time for it that is older than this
- * instant, and there is no record at all; a Resend on it then writes its
- * record. GoTrue stamps that time itself when a change is asked for, a change
- * with no request time never gets the pass, and a record for another address
- * wins over it. RELEASE STEP: set to the instant this code
- * goes live (never later), so no change started after it can take the pass.
+ * When the app began keeping its own record of the changes it starts. GoTrue
+ * keeps a pending address until it is cancelled, completed or replaced, so a
+ * change the app started before then has no record. Such a change still
+ * counts as started here only when there is no record at all, GoTrue holds a
+ * readable request time for it that is older than this instant, AND its links
+ * could still be live (that time plus EMAIL_CHANGE_LINK_TTL_MS is not past);
+ * a Resend inside that window writes its record. So the pass closes for good
+ * one link lifetime after this instant. GoTrue stamps that time itself when a
+ * change is asked for; a change with no request time never gets the pass, and
+ * a record for another address wins over it.
+ *
+ * This instant must never be later than the moment this code goes live, or a
+ * change started straight at the Auth server after go-live could take the
+ * pass. It is written as the time the value was set, and code cannot go live
+ * before it is written, so it is never later than the release; a test
+ * (email-change.own-record.test.ts) refuses a value in the future. Moving it
+ * later at merge is allowed, never past the moment of the merge; leaving it
+ * earlier only means a change the old code started in between shows as not
+ * started here (it can still be cancelled and started again).
  */
-export const EMAIL_CHANGE_RECORDS_SINCE = '2026-12-06T00:00:00.000Z';
+export const EMAIL_CHANGE_RECORDS_SINCE = '2026-12-06T04:45:00.000Z';
 
 /** Resend's answer for a pending change the app did not start (conflict). */
 export const RESEND_NOT_STARTED_HERE_MESSAGE =
@@ -306,7 +315,8 @@ async function writeAudit(
 /**
  * The address of the change the app last started for this account, or null
  * when it holds no record. A read that fails is reported and answered with a
- * generic internal error: nothing that depends on it may go on unchecked.
+ * generic internal error: nothing that mints or sends may go on unchecked
+ * (status and cancel catch it and go on without the record).
  */
 async function readOwnRecord(userId: string): Promise<string | null> {
   const { data, error } = await createAdminClient()
@@ -357,12 +367,18 @@ async function removeOwnRecord(userId: string): Promise<void> {
 /**
  * Whether the pending change is the app's own: its record names the pending
  * address (any case), or (no record at all) GoTrue's request time for it is
- * readable and older than EMAIL_CHANGE_RECORDS_SINCE.
+ * readable, older than EMAIL_CHANGE_RECORDS_SINCE, and its links could still
+ * be live (that time plus the link lifetime is not past).
  */
 function startedHereFor(record: string | null, pending: string, sentAt: string | null): boolean {
   if (record !== null) return record.trim().toLowerCase() === pending.trim().toLowerCase();
   if (sentAt === null) return false;
-  return new Date(sentAt).getTime() < new Date(EMAIL_CHANGE_RECORDS_SINCE).getTime();
+  const asked = new Date(sentAt).getTime();
+  if (!Number.isFinite(asked)) return false;
+  return (
+    asked < new Date(EMAIL_CHANGE_RECORDS_SINCE).getTime() &&
+    Date.now() <= asked + EMAIL_CHANGE_LINK_TTL_MS
+  );
 }
 
 /**
@@ -563,11 +579,23 @@ export async function getEmailChangeStatus(
       ? (user.email_change_sent_at as string)
       : null;
   const expiresAt = sentAt ? isoPlus(sentAt, EMAIL_CHANGE_LINK_TTL_MS) : null;
+  // A record that cannot be read (reported by readOwnRecord) must not hide
+  // the pending change or its Cancel: it is shown as not started here, which
+  // offers Cancel only, and no audit row is written, since whose it is was
+  // not learned. Resend reads the record again and fails closed.
   let startedHere = false;
   if (pendingEmail) {
-    startedHere = startedHereFor(await readOwnRecord(userId), pendingEmail, sentAt);
-    if (!startedHere) {
-      await noteNotStartedHere({ userId, from: user.email ?? null, to: pendingEmail, sentAt, source });
+    let record: string | null | undefined;
+    try {
+      record = await readOwnRecord(userId);
+    } catch {
+      record = undefined;
+    }
+    if (record !== undefined) {
+      startedHere = startedHereFor(record, pendingEmail, sentAt);
+      if (!startedHere) {
+        await noteNotStartedHere({ userId, from: user.email ?? null, to: pendingEmail, sentAt, source });
+      }
     }
   }
   return {
@@ -692,7 +720,8 @@ export async function requestEmailChange(args: RequestEmailChangeArgs): Promise<
  * GoTrue. The target comes from GoTrue's own state, never from the caller,
  * so a resend can never redirect the change. Previous links stop working.
  * A member who must set up an authenticator first is refused before anything
- * else, as for a request. Only a change the app started is re-sent: any
+ * else, as for a request, and so is a session that has not stepped up: it
+ * learns nothing and writes no limiter or audit row. Only a change the app started is re-sent: any
  * other is refused with `conflict` (RESEND_NOT_STARTED_HERE_MESSAGE) before
  * anything is minted or sent, and its one audit row is written.
  */
@@ -702,6 +731,11 @@ export async function resendEmailChange(args: {
   source: 'web' | 'mobile';
 }): Promise<{ pendingEmail: string; sentAt: string; expiresAt: string }> {
   refuseUntilAuthenticatorSetUp(args.mfa);
+  if (args.mfa.enrolled && !args.mfa.aal2) {
+    throw new ServiceError('forbidden', 'Re-authenticate with MFA before resending.', {
+      reason: 'aal2_required',
+    });
+  }
   const guard = await loadProfileGuard(args.userId);
   const user = await loadAuthUser(args.userId);
   const pending = user.new_email?.trim() ? user.new_email : null;
@@ -718,12 +752,6 @@ export async function resendEmailChange(args: {
   if (!startedHereFor(await readOwnRecord(args.userId), pending, sentAt)) {
     await noteNotStartedHere({ userId: args.userId, from: user.email, to: pending, sentAt, source: args.source });
     throw new ServiceError('conflict', RESEND_NOT_STARTED_HERE_MESSAGE);
-  }
-
-  if (args.mfa.enrolled && !args.mfa.aal2) {
-    throw new ServiceError('forbidden', 'Re-authenticate with MFA before resending.', {
-      reason: 'aal2_required',
-    });
   }
 
   // Refreshes the record (and writes it for a change from before records).

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The app's own record of the email changes it starts (docket S121, plan
@@ -18,12 +18,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     mints and sends nothing;
  *   * a change the app started before it kept records (its request time set
  *     and older than EMAIL_CHANGE_RECORDS_SINCE, no record at all) is still
- *     the app's: no audit row, and a Resend writes its record; a change with
- *     no request time, or with a record for another address, never gets that
- *     pass;
+ *     the app's only while its links could still be live (the link lifetime
+ *     from its request time): no audit row, and a Resend writes its record;
+ *     past that lifetime, or with no request time, or with a record for
+ *     another address, it never gets that pass;
+ *   * EMAIL_CHANGE_RECORDS_SINCE is a real instant and never in the future
+ *     (code cannot go live before it is written, so it is never later than
+ *     the release);
  *   * cancel and completion remove the record; cancel works for either kind;
- *   * a record that cannot be read fails closed: status and resend answer an
- *     internal error and nothing is sent.
+ *   * a record that cannot be read: status still shows the pending change
+ *     (startedHere false, reported, no audit row) so it can be cancelled;
+ *     resend answers an internal error and nothing is sent;
+ *   * Resend asks a session that has not stepped up to do so before anything
+ *     else: no record read, no limiter row, no audit row.
  */
 
 const generateLink = vi.fn();
@@ -135,9 +142,21 @@ const NEW = 'new@example.com';
 const OTHER = 'someone-else@example.net';
 const MFA = { enrolled: false, aal2: false, setUpOwed: false };
 const RECENT = () => new Date(Date.now() - 5 * 60_000).toISOString();
-const BEFORE_RECORDS = new Date(
-  new Date(EMAIL_CHANGE_RECORDS_SINCE ?? '2026-12-01T00:00:00Z').getTime() - 24 * 3600_000,
-).toISOString();
+const SINCE_MS = new Date(EMAIL_CHANGE_RECORDS_SINCE ?? '2026-12-01T00:00:00Z').getTime();
+/** Asked for 10 minutes before records began. */
+const BEFORE_RECORDS = new Date(SINCE_MS - 10 * 60_000).toISOString();
+/** Asked for a day before records began: its links died long ago. */
+const LONG_BEFORE_RECORDS = new Date(SINCE_MS - 24 * 3600_000).toISOString();
+/** Only Date is faked: the clock reads `ms`. */
+function clockAt(ms: number) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(ms);
+}
+afterEach(() => {
+  vi.useRealTimers();
+});
+/** Every test runs three hours after records began unless it sets its own clock. */
+const DEFAULT_CLOCK = () => clockAt(SINCE_MS + 3 * 3600_000);
 
 function authUser(overrides: Record<string, unknown> = {}) {
   return { data: { user: { id: USER_ID, email: OLD, ...overrides } }, error: null };
@@ -164,6 +183,7 @@ const notStartedRows = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  DEFAULT_CLOCK();
   for (const k of Object.keys(records)) delete records[k];
   Object.assign(recordFault, { read: false, write: false, remove: false });
   calls.length = 0;
@@ -308,28 +328,64 @@ describe('status: startedHere', () => {
     expect(notStartedRows()).toEqual([]);
   });
 
-  it('a record that cannot be read fails closed: an internal error, and no audit row', async () => {
-    holds(OTHER);
+  it('a record that cannot be read: the pending change is still shown (startedHere false), reported, no audit row', async () => {
+    holds(NEW);
+    records[USER_ID] = { new_email: NEW, source: 'web' };
     recordFault.read = true;
-    await expect(getEmailChangeStatus(USER_ID, 'web')).rejects.toMatchObject({
-      code: 'internal_error',
-    });
+    const s = await getEmailChangeStatus(USER_ID, 'web');
+    expect(s).toMatchObject({ pendingEmail: NEW, startedHere: false });
     expect(notStartedRows()).toEqual([]);
+    expect(vi.mocked(reporter.reportError)).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'email_change.record_read_failed' }),
+    );
   });
 });
 
 describe('the rule for a change started before the app kept records', () => {
-  it("a change with its request time before records began and no record is the app's: no audit row", async () => {
+  it('EMAIL_CHANGE_RECORDS_SINCE is a real instant and is not in the future', () => {
+    vi.useRealTimers();
+    expect(EMAIL_CHANGE_RECORDS_SINCE).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
+    expect(Number.isFinite(SINCE_MS)).toBe(true);
+    expect(SINCE_MS).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("asked for before records began, no record, links still live: the app's, no audit row", async () => {
+    clockAt(SINCE_MS + 20 * 60_000);
     holds(NEW, BEFORE_RECORDS);
     expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
     expect(notStartedRows()).toEqual([]);
   });
 
-  it('a Resend on it writes its record, then mints and sends', async () => {
+  it('a Resend on it while its links are live writes its record, then mints and sends', async () => {
+    clockAt(SINCE_MS + 20 * 60_000);
     holds(NEW, BEFORE_RECORDS);
     await resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' });
     expect(records[USER_ID]).toEqual({ new_email: NEW, source: 'web' });
     expect(sendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('past the link lifetime the pass is gone: not started here, one audit row', async () => {
+    clockAt(SINCE_MS + 2 * 3600_000);
+    holds(NEW, BEFORE_RECORDS);
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+    expect(notStartedRows()).toHaveLength(1);
+  });
+
+  it('asked for long before records began: never the pass, whatever the clock', async () => {
+    holds(NEW, LONG_BEFORE_RECORDS);
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+  });
+
+  it('a Resend on one past its link lifetime is refused: nothing written, minted or sent', async () => {
+    clockAt(SINCE_MS + 2 * 3600_000);
+    holds(NEW, BEFORE_RECORDS);
+    await expect(
+      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
+    ).rejects.toMatchObject({ code: 'conflict', message: RESEND_NOT_STARTED_HERE_MESSAGE });
+    expect(calls.filter((c) => c.op === 'upsert')).toEqual([]);
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it('a change with no request time never gets the pass', async () => {
@@ -338,6 +394,7 @@ describe('the rule for a change started before the app kept records', () => {
   });
 
   it('a record for another address wins over the pass', async () => {
+    clockAt(SINCE_MS + 20 * 60_000);
     holds(OTHER, BEFORE_RECORDS);
     records[USER_ID] = { new_email: NEW, source: 'web' };
     expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
@@ -396,6 +453,28 @@ describe('Resend refuses a change the app did not start', () => {
     expect(records[USER_ID]?.new_email).toBe(NEW);
     expect(auditEvents()).toEqual(['user.email.change_resent']);
   });
+
+  it.each([
+    ['a change the app did not start', OTHER],
+    ['nothing pending', null],
+  ])(
+    'a session that has not stepped up is asked to first (%s): no record read, no limiter, no audit row',
+    async (_label, pending) => {
+      holds(pending);
+      await expect(
+        resendEmailChange({
+          userId: USER_ID,
+          mfa: { enrolled: true, aal2: false, setUpOwed: false },
+          source: 'web',
+        }),
+      ).rejects.toMatchObject({ code: 'forbidden', details: { reason: 'aal2_required' } });
+      expect(calls.filter((c) => c.table === 'email_change_requests')).toEqual([]);
+      expect(checkRateLimit).not.toHaveBeenCalled();
+      expect(auditEvents()).toEqual([]);
+      expect(generateLink).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it('a record that cannot be read: an internal error, nothing minted or sent', async () => {
     holds(NEW);
