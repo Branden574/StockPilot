@@ -101,7 +101,7 @@ function stubFor(overrides: Record<string, unknown> = {}) {
     'charters.select': servedLikePostgrest(charters()),
     'warehouse_charters.select': servedLikePostgrest(links()),
     'user_warehouse_assignments.select': servedLikePostgrest(assignments()),
-    ...(overrides as never),
+    ...(overrides as Record<string, never>),
   });
 }
 

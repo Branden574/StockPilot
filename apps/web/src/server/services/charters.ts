@@ -2,12 +2,16 @@ import 'server-only';
 
 import { z } from 'zod';
 
+import { reportError } from '@/lib/error-reporter';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
+import { WarehouseChartersService } from './warehouse-charters';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -55,8 +59,10 @@ export interface CharterRow {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
-  warehouse_count: number;
-  user_count: number;
+  /** Warehouses linked. Only with `withCounts`; null when not known. */
+  warehouse_count: number | null;
+  /** Distinct people assigned. Only with `withCounts`; null when not known. */
+  user_count: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -112,8 +118,18 @@ export class ChartersService {
    * Admin > Warehouses and the Charters page (B47). One request still answers
    * an organization under 1000 charters. It stops at LOOKUP_ROW_CEILING rows
    * (the first by name, then id), reported once.
+   *
+   * COUNTS (docket B90, part 2): only `withCounts` (Admin > Charters) reads
+   * them; every other caller gets null counts and pays for no count read.
+   * They were to-many embeds counted here, cut at max_rows (1000) like any
+   * PostgREST response. Warehouses now comes from every link (listPairs) and
+   * Users from every assignment (readAssignmentUserCounts). A read that fails
+   * or reaches its ceiling makes that column's cells null (reported); the
+   * page still renders.
    */
-  async list(opts: { includeArchived?: boolean } = {}): Promise<CharterRow[]> {
+  async list(
+    opts: { includeArchived?: boolean; withCounts?: boolean } = {},
+  ): Promise<CharterRow[]> {
     const targetStatus = opts.includeArchived ? 'archived' : 'active';
     const rows = await fetchAllRows(
       (from, to) =>
@@ -121,9 +137,7 @@ export class ChartersService {
           .from('charters')
           .select(
             `id, name, code, description, notes, status, created_at, updated_at,
-             address, contact_name, contact_email, contact_phone,
-             warehouses:warehouse_charters!charter_id (warehouse_id),
-             users:user_warehouse_assignments!charter_id (user_id)`,
+             address, contact_name, contact_email, contact_phone`,
           )
           .eq('organization_id', this.ctx.organizationId)
           .eq('status', targetStatus)
@@ -136,9 +150,9 @@ export class ChartersService {
       reportLookupCeiling('charters.list', { organizationId: this.ctx.organizationId });
     }
 
+    const counts = opts.withCounts ? await this.readCounts() : null;
+
     return rows.map((r) => {
-      const warehouses = (r as { warehouses?: unknown }).warehouses;
-      const users = (r as { users?: unknown }).users;
       return {
         id: r.id as string,
         name: r.name as string,
@@ -150,14 +164,47 @@ export class ChartersService {
         contact_name: (r.contact_name as string | null) ?? null,
         contact_email: (r.contact_email as string | null) ?? null,
         contact_phone: (r.contact_phone as string | null) ?? null,
-        warehouse_count: Array.isArray(warehouses) ? warehouses.length : 0,
-        user_count: Array.isArray(users)
-          ? new Set(users.map((u) => (u as { user_id: string }).user_id)).size
-          : 0,
+        warehouse_count: counts?.warehouses ? (counts.warehouses.get(r.id as string) ?? 0) : null,
+        user_count: counts?.users ? (counts.users.get(r.id as string) ?? 0) : null,
         created_at: r.created_at as string,
         updated_at: r.updated_at as string,
       };
     });
+  }
+
+  /**
+   * The Warehouses and Users counts of list({ withCounts }), per charter.
+   * Each column is null as a whole when its read fails or reaches its
+   * ceiling (listPairs stops at LOOKUP_ROW_CEILING links and reports it; at
+   * that many a charter's count may be short).
+   */
+  private async readCounts(): Promise<{
+    warehouses: Map<string, number> | null;
+    users: Map<string, number> | null;
+  }> {
+    const report = (tag: string) => (e: unknown) => {
+      void reportError(e, { tag, level: 'warning', organizationId: this.ctx.organizationId });
+      return null;
+    };
+    const [pairs, users] = await Promise.all([
+      new WarehouseChartersService(this.ctx)
+        .listPairs()
+        .catch(report('admin_counts.charter_warehouses')),
+      readAssignmentUserCounts(this.ctx, 'charters.list.assignments').catch(
+        report('admin_counts.charter_users'),
+      ),
+    ]);
+    let warehouses: Map<string, number> | null = null;
+    if (pairs && pairs.length < LOOKUP_ROW_CEILING) {
+      const sets = new Map<string, Set<string>>();
+      for (const p of pairs) {
+        const set = sets.get(p.charter_id) ?? new Set<string>();
+        set.add(p.warehouse_id);
+        sets.set(p.charter_id, set);
+      }
+      warehouses = new Map([...sets].map(([k, v]) => [k, v.size] as const));
+    }
+    return { warehouses, users: users?.byCharter ?? null };
   }
 
   /**

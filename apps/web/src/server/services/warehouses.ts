@@ -4,12 +4,17 @@ import { z } from 'zod';
 
 import { formatLimit, MAX_PICKED_IDS } from '@stockpilot/core';
 
+import { reportError } from '@/lib/error-reporter';
+import { mapWithConcurrency } from '@/lib/supabase/in-filter';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import { fetchAllRows } from './lib/paginate';
+import { postgrestErrorText } from './lib/postgrest-error';
 
 export const createWarehouseSchema = z.object({
   name: z.string().min(1).max(120).trim(),
@@ -54,8 +59,11 @@ export interface WarehouseRow {
   manager_name: string | null;
   status: 'active' | 'inactive' | 'archived';
   notes: string | null;
-  user_count: number;
-  item_count: number;
+  /** Distinct people assigned. Only with `withCounts`; null when not known. */
+  user_count: number | null;
+  /** Active, not deleted items (the warehouse page's Items on hand). Only
+   *  with `withCounts`; null when not known. */
+  item_count: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -123,8 +131,20 @@ export class WarehousesService {
    * (the first by warehouse, then charter), reported once. A warehouse past
    * that point gets a cut list, so the save refuses to remove a link while
    * the organization is at the ceiling (prepareSetForWarehouse).
+   *
+   * COUNTS (docket B90, part 2): only `withCounts` (Admin > Warehouses) reads
+   * them; every other caller gets null counts and pays for no count read.
+   * They were to-many embeds counted here, and PostgREST cuts an embed at
+   * max_rows (1000) with no error, so each cell stopped at 1,000, and Items
+   * counted archived and deleted items, disagreeing with the warehouse page.
+   * Now: Items is an exact HEAD count per warehouse with the warehouse
+   * page's predicate (active, not deleted), at most 4 in flight; Users comes
+   * from one paged read of the assignments (readAssignmentUserCounts). A
+   * count that cannot be read is null (reported), never a wrong number.
    */
-  async list(opts: { includeArchived?: boolean } = {}): Promise<WarehouseRow[]> {
+  async list(
+    opts: { includeArchived?: boolean; withCounts?: boolean } = {},
+  ): Promise<WarehouseRow[]> {
     const targetStatus = opts.includeArchived ? 'archived' : 'active';
     type LinkRow = { warehouse_id: string; charter: unknown };
     const [{ data, error }, links] = await Promise.all([
@@ -133,9 +153,7 @@ export class WarehousesService {
         .select(
           `id, name, code, contact_name, contact_email, contact_phone,
            manager_user_id, status, notes, created_at, updated_at,
-           manager:user_profiles!manager_user_id (full_name, email),
-           assignments:user_warehouse_assignments!warehouse_id (user_id),
-           items:inventory_items!warehouse_id (id)`,
+           manager:user_profiles!manager_user_id (full_name, email)`,
         )
         .eq('organization_id', this.ctx.organizationId)
         .eq('status', targetStatus)
@@ -169,14 +187,14 @@ export class WarehousesService {
       chartersByWarehouse.set(link.warehouse_id, list);
     }
 
-    return (data ?? []).map((r) => {
+    const rows = data ?? [];
+    const counts = opts.withCounts
+      ? await this.readCounts(rows.map((r) => r.id as string))
+      : null;
+
+    return rows.map((r) => {
       const mg = (r as { manager?: unknown }).manager;
       const manager = Array.isArray(mg) ? mg[0] : mg;
-      const assignments = (r as { assignments?: unknown }).assignments;
-      const items = (r as { items?: unknown }).items;
-      const userIds = Array.isArray(assignments)
-        ? new Set(assignments.map((a) => (a as { user_id: string }).user_id)).size
-        : 0;
 
       const charters = (chartersByWarehouse.get(r.id as string) ?? []).sort((a, b) =>
         a.name.localeCompare(b.name),
@@ -197,12 +215,61 @@ export class WarehousesService {
           null,
         status: r.status as 'active' | 'inactive' | 'archived',
         notes: (r.notes as string | null) ?? null,
-        user_count: userIds,
-        item_count: Array.isArray(items) ? items.length : 0,
+        user_count: counts?.users ? (counts.users.get(r.id as string) ?? 0) : null,
+        item_count: counts?.items.get(r.id as string) ?? null,
         created_at: r.created_at as string,
         updated_at: r.updated_at as string,
       };
     });
+  }
+
+  /**
+   * The Items and Users counts of list({ withCounts }). Items: one HEAD
+   * `count: 'exact'` per warehouse (no LIMIT applies to a count), at most 4 in
+   * flight, each failing on its own to null. Users: distinct people per
+   * warehouse from every assignment, or null for every cell when that read
+   * fails or passes the ceiling. The page renders either way.
+   */
+  private async readCounts(warehouseIds: string[]): Promise<{
+    items: Map<string, number | null>;
+    users: Map<string, number> | null;
+  }> {
+    const [itemCounts, users] = await Promise.all([
+      mapWithConcurrency(warehouseIds, 4, async (warehouseId) => {
+        const res = await this.ctx.supabase
+          .from('inventory_items')
+          .select('id', { count: 'exact', head: true })
+          .eq('organization_id', this.ctx.organizationId)
+          .eq('warehouse_id', warehouseId)
+          .eq('status', 'active')
+          .is('deleted_at', null);
+        if (res.error || typeof res.count !== 'number') {
+          void reportError(new Error('Admin warehouse item count unreadable'), {
+            tag: 'admin_counts.warehouse_items',
+            level: 'warning',
+            organizationId: this.ctx.organizationId,
+            extra: {
+              warehouseId,
+              cause: res.error ? postgrestErrorText(res.error, res) : 'no count',
+            },
+          });
+          return null;
+        }
+        return res.count;
+      }),
+      readAssignmentUserCounts(this.ctx, 'warehouses.list.assignments').catch((e: unknown) => {
+        void reportError(e, {
+          tag: 'admin_counts.warehouse_users',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+        return null;
+      }),
+    ]);
+    return {
+      items: new Map(warehouseIds.map((id, i) => [id, itemCounts[i] ?? null])),
+      users: users?.byWarehouse ?? null,
+    };
   }
 
   /**
