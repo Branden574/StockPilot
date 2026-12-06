@@ -172,7 +172,7 @@ function RootLayout() {
         {appearanceReady ? (
           <>
             <StatusBar style={splashVisible || mode === 'dark' ? 'light' : 'dark'} />
-            <ColdLaunchGateProvider splashActive={splashActive}>
+            <ColdLaunchGateProvider splashActive={splashActive} splashOnScreen={splashVisible}>
               <AppErrorBoundary>
                 <RootGate />
               </AppErrorBoundary>

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Defs, Mask, Path, Rect } from 'react-native-svg';
 
+import { lockupReveal } from '@/lib/cold-launch-reveal';
 import { FONT, palette } from '@/lib/theme';
 
 /**
@@ -265,13 +266,15 @@ export function ColdLaunchSplash({ onHandoff, onDone }: ColdLaunchSplashProps) {
 
   // The curtain hides the not-yet-revealed remainder and slides right exactly
   // with the beam, so the wipe and the beam can never drift apart — they are
-  // driven by the same value.
+  // driven by the same value. Its geometry (lib/cold-launch-reveal.ts) keeps
+  // it over everything right of the beam's edge for the whole sweep.
+  const reveal = lockupReveal(lockW, span);
   const curtainStyle = {
     transform: [
       {
         translateX: beamV.interpolate({
           inputRange: [0, 1],
-          outputRange: [(lockW - span) / 2, span + (lockW - span) / 2],
+          outputRange: [reveal.from, reveal.to],
           extrapolate: 'clamp' as const,
         }),
       },
@@ -331,7 +334,7 @@ export function ColdLaunchSplash({ onHandoff, onDone }: ColdLaunchSplashProps) {
             {!reduceMotion && lockW > 0 ? (
               <Animated.View
                 pointerEvents="none"
-                style={[styles.curtain, { width: lockW }, curtainStyle]}
+                style={[styles.curtain, { width: reveal.width }, curtainStyle]}
               />
             ) : null}
           </Animated.View>
