@@ -677,9 +677,14 @@ describe('the delete account release: the code the words rest on', () => {
     expect(onboarding).toContain('<DeleteAccountButton confirmWith={confirmWith} />');
   });
 
-  it('the phone app still sends only the typed word', () => {
+  // "Nothing changes in the phone app yet" was true when this release was
+  // published (2026-11-16). Since fix/phone-delete-password-or-code, Settings on
+  // the phone opens the same delete sheet, which asks for the password or an
+  // emailed code; that change has its own phone release. This pin now holds the
+  // new state, so the two releases cannot drift apart.
+  it('the phone app now opens the delete sheet from Settings (announced by its own phone release)', () => {
     const settings = source('apps/mobile/app/(drawer)/settings.tsx');
-    expect(settings).toContain("body: { confirm: 'DELETE' },");
-    expect(settings).not.toContain('Email me a code instead');
+    expect(settings).toContain("from '@/components/delete-account-confirm-sheet'");
+    expect(settings).not.toContain("body: { confirm: 'DELETE' },");
   });
 });
