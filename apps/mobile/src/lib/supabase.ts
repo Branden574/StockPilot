@@ -18,6 +18,10 @@ import { writeTrackingFetch } from './update-prompt-holds';
 
 import type { Database } from '@stockpilot/core';
 
+// Thrown at module load on purpose, before React draws anything: an error
+// before the first root view render makes expo-updates fall back to the last
+// phone update that worked (see error-boundary.tsx's scope note). Never make
+// this fail-soft.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const anon = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 if (!url || !anon) {

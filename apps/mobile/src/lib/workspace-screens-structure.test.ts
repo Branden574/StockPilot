@@ -369,7 +369,7 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // Mutation caught: the tiles drawn from a null summary (zeros again), or
   // the failure shown without the alert role.
   it('the tiles render only from read figures; otherwise the failure, as an alert', () => {
-    expect(classic).toMatch(/\{figures \? \(\s*<View style=\{styles\.statGrid\}>/);
+    expect(classic).toMatch(/\{figures \? \(\s*<StatGrid gap=\{12\} style=\{styles\.statGrid\}>/);
     expect(code).toMatch(
       /<Body size=\{14\.5\} accessibilityRole="alert">\s*\{FIGURES_LOAD_ERROR\}\s*<\/Body>/,
     );

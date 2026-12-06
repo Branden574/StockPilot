@@ -7,6 +7,7 @@ import { TYPE_CEILING, capTo } from '../../../../lib/theme';
 import { useTheme } from '../../../../lib/use-theme';
 import { Card } from '../../card';
 import { StatCard } from '../../stat-card';
+import { StatGrid } from '../../stat-grid';
 import { Body } from '../../text';
 import { GlassButtonLook, GlassStatusCapsule, GlassSubline, GlassTile } from '../parts';
 
@@ -94,20 +95,12 @@ export function GlassHomeFigures({
     );
   }
   return (
-    <View style={styles.grid}>
-      <View style={styles.cell}>
-        <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
-      </View>
-      <View style={styles.cell}>
-        <StatCard label="VALUE" value={value.value} unit={value.unit} />
-      </View>
-      <View style={styles.cell}>
-        <StatCard label="LOW" value={figures.lowStockCount.toLocaleString()} unit="SKUs" />
-      </View>
-      <View style={styles.cell}>
-        <StatCard label="OUT" value={figures.outOfStockCount.toLocaleString()} unit="SKUs" />
-      </View>
-    </View>
+    <StatGrid gap={10}>
+      <StatCard label="ITEMS" value={figures.itemCount.toLocaleString()} unit="SKUs" />
+      <StatCard label="VALUE" value={value.value} unit={value.unit} />
+      <StatCard label="LOW" value={figures.lowStockCount.toLocaleString()} unit="SKUs" />
+      <StatCard label="OUT" value={figures.outOfStockCount.toLocaleString()} unit="SKUs" />
+    </StatGrid>
   );
 }
 
@@ -201,8 +194,6 @@ const styles = StyleSheet.create({
   heroTitles: { flex: 1, minWidth: 0 },
   heroEyebrow: { fontSize: 12, lineHeight: 16, letterSpacing: 12 * 0.02 },
   heroTitle: { fontSize: 19, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  cell: { flexBasis: '47%', flexGrow: 1 },
   row: {
     minHeight: 56,
     paddingVertical: 10,
