@@ -18,13 +18,16 @@
 --     user_id       the account; primary key; ON DELETE CASCADE from
 --                   auth.users, so deleting an account deletes its row (as
 --                   user_appearance, 0418);
---     new_email     the address the app's change goes to, as the app sent it
---                   (1 to 320 characters; the app compares it with the Auth
---                   server's pending address case-insensitively);
---     requested_at  when the app last started or re-sent the change;
+--     new_email_hash  the SHA-256 (64 lower-case hex characters) of the
+--                   address the app's change goes to, trimmed and lower-cased.
+--                   The app only compares it with the Auth server's pending
+--                   address, so the address itself is not kept here;
+--     requested_at  when the app last started or re-sent the change (the
+--                   app also compares the Auth server's request time with it);
 --     source        'web' or 'mobile', the surface that asked.
---   The server upserts the row right before it mints the change's links,
---   and deletes it when the change is cancelled or completed.
+--   The server upserts the row right before it mints the change's links (and
+--   puts the earlier row back if the mint fails), and deletes it when the
+--   change is cancelled or completed.
 --
 -- WHO CAN READ AND WRITE
 --   Row security on, NO policy. PUBLIC, anon and authenticated hold nothing;
@@ -63,8 +66,31 @@
 --
 -- ROLLBACK (kept with the rollout kit, the owner's call; only needed if the
 -- web release that uses it is reverted, and a table nobody reads harms
--- nothing):
+-- nothing). Never the bare drop: dropping a table whose foreign key points at
+-- auth.users removes that key's triggers on auth.users, which takes ACCESS
+-- EXCLUSIVE there for an instant; unbounded, it would queue behind any open
+-- Auth transaction and every sign-in would queue behind it. So, as one
+-- transaction:
+--   begin;
+--   set local lock_timeout = '900ms';
+--   do $ecr_revert_lock$
+--   declare v_try integer := 0;
+--   begin
+--     loop
+--       v_try := v_try + 1;
+--       begin
+--         lock table only auth.users in access exclusive mode nowait;
+--         exit;
+--       exception when lock_not_available then
+--         if v_try >= 40 then raise; end if;
+--       end;
+--       perform pg_sleep(0.05 + random() * 0.1);
+--     end loop;
+--   end
+--   $ecr_revert_lock$;
 --   drop table public.email_change_requests;
+--   commit;
+-- After 40 busy attempts it raises 55P03 and drops nothing: run it again.
 -- ─────────────────────────────────────────────────────────────────────────────
 
 set lock_timeout = '900ms';
@@ -112,20 +138,21 @@ $ecr_lock$;
 
 -- ═══ 1. The table ═══════════════════════════════════════════════════════════
 create table public.email_change_requests (
-  user_id      uuid        primary key references auth.users(id) on delete cascade,
-  new_email    text        not null,
-  requested_at timestamptz not null default now(),
-  source       text        not null,
-  constraint email_change_requests_new_email_length
-    check (char_length(new_email) between 1 and 320),
+  user_id        uuid        primary key references auth.users(id) on delete cascade,
+  new_email_hash text        not null,
+  requested_at   timestamptz not null default now(),
+  source         text        not null,
+  constraint email_change_requests_new_email_hash_shape
+    check (new_email_hash ~ '^[0-9a-f]{64}$'),
   constraint email_change_requests_source_known
     check (source in ('web', 'mobile'))
 );
 
 comment on table public.email_change_requests is
   'The app''s own record of the sign-in email change it started for an account (one row per account; 0511, docket '
-  'S121). Written by the server right before it mints the change''s links, deleted when the change is cancelled or '
-  'completed. A pending change at the Auth server with no matching row was not started in the app. Service role only.';
+  'S121). Holds a SHA-256 digest of the new address, never the address. Written by the server right before it mints '
+  'the change''s links, deleted when the change is cancelled or completed. A pending change at the Auth server with no '
+  'matching row was not started in the app. Service role only.';
 
 alter table public.email_change_requests enable row level security;
 
@@ -144,7 +171,7 @@ begin
     from pg_attribute a
    where a.attrelid = 'public.email_change_requests'::regclass and a.attnum > 0 and not a.attisdropped;
   if v_txt is distinct from
-       'user_id:uuid:true,new_email:text:true,requested_at:timestamp with time zone:true,source:text:true' then
+       'user_id:uuid:true,new_email_hash:text:true,requested_at:timestamp with time zone:true,source:text:true' then
     v_bad := v_bad || format(' the columns are not this file''s (%s);', coalesce(v_txt, 'none'));
   end if;
 
