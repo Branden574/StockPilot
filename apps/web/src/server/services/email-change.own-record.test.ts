@@ -1,47 +1,57 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The app's own record of the email changes it starts (docket S121, plan
  * AUTH-1116 row W1, table public.email_change_requests from migration 0511).
  *
  * What these tests prove:
- *   * a request writes the record (the address, lower-cased, and the surface)
- *     before any link is minted, and a record that cannot be written stops
- *     the request before anything is minted or sent;
- *   * status says `startedHere` only when the record names the address the
- *     account holds as pending (any case); another address or no record is a
- *     change the app did not start;
+ *   * a request writes the record before any link is minted: a SHA-256 digest
+ *     of the address (trimmed, lower-cased), never the address itself, the
+ *     surface and the time; a record that cannot be written stops the
+ *     request before anything is minted or sent;
+ *   * a request whose mint fails puts the record back as it was (the earlier
+ *     record, or no row), unless the Auth server already holds the new
+ *     address; and two requests racing end with a record that names what the
+ *     Auth server holds;
+ *   * a session that has not stepped up is asked to before a request or a
+ *     Resend spends any limiter, reads or writes the record, or writes an
+ *     audit row;
+ *   * status says `startedHere` only when the record names the pending
+ *     address (any case) AND the Auth server's request time is empty or falls
+ *     within a minute after the record's time (so a later direct change to
+ *     the same address, or a stale record, is not the app's); another
+ *     address, or no record at all, is a change the app did not start: there
+ *     is no exception for changes from before the record existed;
  *   * the first time status, resend or cancel meets such a change, one
- *     `user.email.change_not_started_here` audit row is written, once per
- *     change (the gate is closed: a limiter that cannot count writes none);
+ *     `user.email.change_not_started_here` audit row is written; its once-only
+ *     gate is keyed on the account, the Auth server's request time and the
+ *     address digest, held for 24 days (under the limiter's 32-bit window),
+ *     and given back when the row could not be written;
  *   * Resend refuses such a change with `conflict` and its sentence, and
  *     mints and sends nothing;
- *   * a change the app started before it kept records (its request time set
- *     and older than EMAIL_CHANGE_RECORDS_SINCE, no record at all) is still
- *     the app's only while its links could still be live (the link lifetime
- *     from its request time): no audit row, and a Resend writes its record;
- *     past that lifetime, or with no request time, or with a record for
- *     another address, it never gets that pass;
- *   * EMAIL_CHANGE_RECORDS_SINCE is a real instant and never in the future
- *     (code cannot go live before it is written, so it is never later than
- *     the release);
  *   * cancel and completion remove the record; cancel works for either kind;
  *   * a record that cannot be read: status still shows the pending change
  *     (startedHere false, reported, no audit row) so it can be cancelled;
- *     resend answers an internal error and nothing is sent;
- *   * Resend asks a session that has not stepped up to do so before anything
- *     else: no record read, no limiter row, no audit row.
+ *     request and resend answer an internal error and nothing is sent.
  */
 
 const generateLink = vi.fn();
 const getUserById = vi.fn();
 const rpc = vi.fn();
 const checkRateLimit = vi.fn();
+const releaseRateLimitClaim = vi.fn();
 const verifyPasswordSideChannel = vi.fn();
 const sendEmail = vi.fn();
 
-const records: Record<string, { new_email: string; source: string } | undefined> = {};
-const recordFault = { read: false, write: false, remove: false };
+interface Row {
+  new_email_hash: string;
+  source: string;
+  requested_at: string;
+}
+const records: Record<string, Row | undefined> = {};
+const fault = { read: false, write: false, remove: false, audit: false };
 const calls: { op: string; table: string; payload?: unknown; at: number }[] = [];
 let tick = 0;
 const profile = {
@@ -51,28 +61,43 @@ const profile = {
   deleted_at: null,
 };
 
+/** The Auth server's state for the one account: what it holds as pending, and when it stamped it. */
+const auth: { email: string; pending: string | null; sentAt: string | null } = {
+  email: 'old@example.com',
+  pending: null,
+  sentAt: null,
+};
+/** Which of the two link mints the Auth server refuses. */
+const mintFault = { current: false, next: false };
+/** Called before a mint for this address goes on (the race test holds one here). */
+const beforeMint: Record<string, (() => Promise<void>) | undefined> = {};
+
 function fromStub(table: string) {
   if (table === 'email_change_requests') {
     return {
-      select: () => ({
+      select: (cols: string) => ({
         eq: (_col: string, userId: string) => ({
           maybeSingle: async () => {
-            calls.push({ op: 'select', table, at: ++tick });
-            if (recordFault.read) return { data: null, error: { message: 'boom' } };
+            calls.push({ op: 'select', table, payload: cols, at: ++tick });
+            if (fault.read) return { data: null, error: { message: 'boom' } };
             return { data: records[userId] ?? null, error: null };
           },
         }),
       }),
-      upsert: async (payload: { user_id: string; new_email: string; source: string }) => {
+      upsert: async (payload: Row & { user_id: string }) => {
         calls.push({ op: 'upsert', table, payload, at: ++tick });
-        if (recordFault.write) return { error: { message: 'boom' } };
-        records[payload.user_id] = { new_email: payload.new_email, source: payload.source };
+        if (fault.write) return { error: { message: 'boom' } };
+        records[payload.user_id] = {
+          new_email_hash: payload.new_email_hash,
+          source: payload.source,
+          requested_at: payload.requested_at,
+        };
         return { error: null };
       },
       delete: () => ({
         eq: async (_col: string, userId: string) => {
           calls.push({ op: 'delete', table, payload: userId, at: ++tick });
-          if (recordFault.remove) return { error: { message: 'boom' } };
+          if (fault.remove) return { error: { message: 'boom' } };
           delete records[userId];
           return { error: null };
         },
@@ -92,6 +117,8 @@ function fromStub(table: string) {
     update: () => ({ eq: async () => ({ error: null }) }),
     insert: async (payload: unknown) => {
       calls.push({ op: 'insert', table, payload, at: ++tick });
+      if (table === 'audit_logs' && fault.audit)
+        return { error: { message: 'boom', code: '42501' } };
       return { error: null };
     },
   };
@@ -106,6 +133,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: (...args: unknown[]) => checkRateLimit(...args),
+  releaseRateLimitClaim: (...args: unknown[]) => releaseRateLimitClaim(...args),
 }));
 vi.mock('@/lib/auth/verify-password', () => ({
   verifyPasswordSideChannel: (...args: unknown[]) => verifyPasswordSideChannel(...args),
@@ -126,10 +154,11 @@ vi.mock('@/server/services/auth-audit', () => ({
 
 import * as reporter from '@/lib/error-reporter';
 
+import * as service from './email-change';
 import {
   cancelEmailChange,
   completeEmailChange,
-  EMAIL_CHANGE_RECORDS_SINCE,
+  emailChangeAddressHash,
   getEmailChangeStatus,
   requestEmailChange,
   RESEND_NOT_STARTED_HERE_MESSAGE,
@@ -140,35 +169,27 @@ const USER_ID = '55555555-5555-4555-8555-555555555555';
 const OLD = 'old@example.com';
 const NEW = 'new@example.com';
 const OTHER = 'someone-else@example.net';
+const THIRD = 'third@example.org';
 const MFA = { enrolled: false, aal2: false, setUpOwed: false };
-const RECENT = () => new Date(Date.now() - 5 * 60_000).toISOString();
-const SINCE_MS = new Date(EMAIL_CHANGE_RECORDS_SINCE ?? '2026-12-01T00:00:00Z').getTime();
-/** Asked for 10 minutes before records began. */
-const BEFORE_RECORDS = new Date(SINCE_MS - 10 * 60_000).toISOString();
-/** Asked for a day before records began: its links died long ago. */
-const LONG_BEFORE_RECORDS = new Date(SINCE_MS - 24 * 3600_000).toISOString();
-/** Only Date is faked: the clock reads `ms`. */
-function clockAt(ms: number) {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(ms);
-}
-afterEach(() => {
-  vi.useRealTimers();
-});
-/** Every test runs three hours after records began unless it sets its own clock. */
-const DEFAULT_CLOCK = () => clockAt(SINCE_MS + 3 * 3600_000);
+const AAL1 = { enrolled: true, aal2: false, setUpOwed: false };
+const digest = (a: string) => createHash('sha256').update(a.trim().toLowerCase()).digest('hex');
+const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+const GATE_MS = 24 * 24 * 3600_000;
 
-function authUser(overrides: Record<string, unknown> = {}) {
-  return { data: { user: { id: USER_ID, email: OLD, ...overrides } }, error: null };
+/** The Auth server holds `pending` (or nothing), stamped at `sentAt`. */
+function holds(pending: string | null, sentAt: string | null = minutesAgo(5)) {
+  auth.pending = pending;
+  auth.sentAt = pending ? sentAt : null;
 }
-
-/** The account holds `pending` (or nothing), with this request time. */
-function holds(pending: string | null, sentAt: string | null = RECENT()) {
-  getUserById.mockImplementation(async () =>
-    generateLink.mock.calls.length >= 2
-      ? authUser({ new_email: pending ?? NEW, email_change_sent_at: new Date().toISOString() })
-      : authUser(pending ? { new_email: pending, email_change_sent_at: sentAt } : {}),
-  );
+/** The app's record of a change to `address`, written at `requestedAt`. */
+function recordFor(address: string, requestedAt: string, source = 'web'): Row {
+  return { new_email_hash: digest(address), source, requested_at: requestedAt };
+}
+/** The account holds an app-started change to `address`: record and Auth server agree. */
+function ownChange(address: string) {
+  const at = minutesAgo(5);
+  holds(address, at);
+  records[USER_ID] = recordFor(address, at);
 }
 
 const auditEvents = () =>
@@ -180,25 +201,59 @@ const notStartedRows = () =>
     .filter((c) => c.op === 'insert' && c.table === 'audit_logs')
     .map((c) => c.payload as { event: string; metadata: Record<string, unknown> })
     .filter((p) => p.event === 'user.email.change_not_started_here');
+const limiterKeys = () => checkRateLimit.mock.calls.map((c) => String(c[0]));
+const ask = (newEmail: string, extra: Partial<Parameters<typeof requestEmailChange>[0]> = {}) =>
+  requestEmailChange({
+    userId: USER_ID,
+    newEmail,
+    currentPassword: 'test-only-current-password',
+    mfa: MFA,
+    source: 'web',
+    ...extra,
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  DEFAULT_CLOCK();
   for (const k of Object.keys(records)) delete records[k];
-  Object.assign(recordFault, { read: false, write: false, remove: false });
+  for (const k of Object.keys(beforeMint)) delete beforeMint[k];
+  Object.assign(fault, { read: false, write: false, remove: false, audit: false });
+  Object.assign(mintFault, { current: false, next: false });
+  Object.assign(auth, { email: OLD, pending: null, sentAt: null });
   calls.length = 0;
   tick = 0;
-  holds(null);
+  getUserById.mockImplementation(async () => ({
+    data: {
+      user: {
+        id: USER_ID,
+        email: auth.email,
+        ...(auth.pending ? { new_email: auth.pending, email_change_sent_at: auth.sentAt } : {}),
+      },
+    },
+    error: null,
+  }));
   checkRateLimit.mockResolvedValue({ allowed: true });
+  releaseRateLimitClaim.mockResolvedValue(true);
   verifyPasswordSideChannel.mockResolvedValue({ ok: true });
   sendEmail.mockResolvedValue({ ok: true, id: 'msg' });
   rpc.mockImplementation(async (name: string) => {
     if (name === 'auth_user_exists_by_email') return { data: false, error: null };
-    if (name === 'cancel_pending_email_change') return { data: true, error: null };
+    if (name === 'cancel_pending_email_change') {
+      auth.pending = null;
+      auth.sentAt = null;
+      return { data: true, error: null };
+    }
     return { data: null, error: { message: `unexpected rpc ${name}` } };
   });
-  generateLink.mockImplementation(async (params: { type: string }) => {
-    calls.push({ op: 'generateLink', table: params.type, at: ++tick });
+  // The Auth server: each mint of a change names its address and stamps the time.
+  generateLink.mockImplementation(async (params: { type: string; newEmail: string }) => {
+    await beforeMint[params.newEmail]?.();
+    calls.push({ op: 'generateLink', table: params.type, payload: params.newEmail, at: ++tick });
+    const refused =
+      (params.type === 'email_change_current' && mintFault.current) ||
+      (params.type === 'email_change_new' && mintFault.next);
+    if (refused) return { data: null, error: { message: 'Auth server refused the link' } };
+    auth.pending = params.newEmail;
+    auth.sentAt = new Date().toISOString();
     return {
       data: { properties: { hashed_token: 'cd'.repeat(28), email_otp: '12345678' } },
       error: null,
@@ -207,34 +262,33 @@ beforeEach(() => {
 });
 
 describe("a request writes the app's own record before anything is minted", () => {
-  it('records the address (lower-cased) and the surface, then mints and sends', async () => {
-    await requestEmailChange({
-      userId: USER_ID,
-      newEmail: '  New@Example.com ',
-      currentPassword: 'test-only-current-password',
-      mfa: MFA,
+  it('records a digest of the address (trimmed, lower-cased), the surface and the time, then mints and sends', async () => {
+    await ask('  New@Example.com ', { source: 'mobile' });
+    const upsert = calls.find((c) => c.op === 'upsert');
+    const payload = upsert?.payload as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      user_id: USER_ID,
+      new_email_hash: digest(NEW),
       source: 'mobile',
     });
-    const upsert = calls.find((c) => c.op === 'upsert');
-    expect(upsert?.payload).toMatchObject({ user_id: USER_ID, new_email: NEW, source: 'mobile' });
+    expect(Number.isFinite(Date.parse(String(payload.requested_at)))).toBe(true);
+    // The address itself is never stored.
+    expect(JSON.stringify(payload)).not.toMatch(/example\.com/i);
     const firstMint = calls.find((c) => c.op === 'generateLink');
     expect(upsert!.at).toBeLessThan(firstMint!.at);
-    expect(records[USER_ID]).toEqual({ new_email: NEW, source: 'mobile' });
+    expect(records[USER_ID]?.new_email_hash).toBe(digest(NEW));
     expect(sendEmail).toHaveBeenCalledTimes(2);
   });
 
+  it('the digest is the plain SHA-256 of the trimmed, lower-cased address', () => {
+    expect(emailChangeAddressHash('  New@Example.COM ')).toBe(digest(NEW));
+    expect(emailChangeAddressHash(NEW)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('a record that cannot be written stops the request: nothing minted or sent, no "sent" row, one report', async () => {
-    recordFault.write = true;
-    await expect(
-      requestEmailChange({
-        userId: USER_ID,
-        newEmail: NEW,
-        currentPassword: 'x',
-        mfa: MFA,
-        source: 'web',
-      }),
-      // An internal error's public words are the generic ones (ServiceError).
-    ).rejects.toMatchObject({
+    fault.write = true;
+    // An internal error's public words are the generic ones (ServiceError).
+    await expect(ask(NEW)).rejects.toMatchObject({
       code: 'internal_error',
       message: 'An internal error occurred. Please try again.',
     });
@@ -247,34 +301,160 @@ describe("a request writes the app's own record before anything is minted", () =
     );
   });
 
+  it('a record that cannot be read stops the request before anything is written, minted or sent', async () => {
+    fault.read = true;
+    await expect(ask(NEW)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(calls.filter((c) => c.op === 'upsert')).toEqual([]);
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
   it('a refused request (wrong password) writes no record', async () => {
     verifyPasswordSideChannel.mockResolvedValue({ ok: false, reason: 'invalid_password' });
-    await expect(
-      requestEmailChange({
-        userId: USER_ID,
-        newEmail: NEW,
-        currentPassword: 'x',
-        mfa: MFA,
-        source: 'web',
-      }),
-    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ask(NEW)).rejects.toMatchObject({ code: 'forbidden' });
     expect(calls.filter((c) => c.op === 'upsert')).toEqual([]);
+  });
+
+  it('a session that has not stepped up, asking three times, spends no limiter and touches no record', async () => {
+    for (let i = 0; i < 3; i++) {
+      await expect(ask(NEW, { mfa: AAL1 })).rejects.toMatchObject({
+        code: 'forbidden',
+        details: { reason: 'aal2_required' },
+      });
+    }
+    expect(limiterKeys().filter((k) => k.startsWith('emailchange:'))).toEqual([]);
+    expect(limiterKeys().filter((k) => k.startsWith('emailchange-target:'))).toEqual([]);
+    expect(checkRateLimit).not.toHaveBeenCalled();
+    expect(verifyPasswordSideChannel).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.table === 'email_change_requests')).toEqual([]);
+    expect(generateLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('a request whose mint fails puts the record back', () => {
+  it("the person's own earlier change stays theirs: the earlier record comes back exactly, no false audit row", async () => {
+    ownChange(NEW);
+    const before = { ...records[USER_ID]! };
+    mintFault.current = true;
+    await expect(ask(THIRD)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(auth.pending).toBe(NEW);
+    expect(records[USER_ID]).toEqual(before);
+    expect(sendEmail).not.toHaveBeenCalled();
+
+    const s = await getEmailChangeStatus(USER_ID, 'web');
+    expect(s).toMatchObject({ pendingEmail: NEW, startedHere: true });
+    expect(notStartedRows()).toEqual([]);
+  });
+
+  it('with no earlier record, the row is removed again', async () => {
+    mintFault.current = true;
+    await expect(ask(NEW)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(records[USER_ID]).toBeUndefined();
+    expect(calls.filter((c) => c.op === 'delete')).toHaveLength(1);
+  });
+
+  it('when the Auth server already holds the new address (the second mint failed), the new record stays', async () => {
+    ownChange(OTHER);
+    mintFault.next = true;
+    await expect(ask(NEW)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(auth.pending).toBe(NEW);
+    expect(records[USER_ID]?.new_email_hash).toBe(digest(NEW));
+  });
+
+  it('a put-back that itself fails is reported, and the mint error is the answer', async () => {
+    ownChange(NEW);
+    mintFault.current = true;
+    const original = getUserById.getMockImplementation()!;
+    let reads = 0;
+    getUserById.mockImplementation(async (...a: unknown[]) => {
+      reads += 1;
+      // The request's own read, then the put-back's read fails.
+      if (reads >= 2) return { data: { user: null }, error: { message: 'down' } };
+      return original(...a);
+    });
+    await expect(ask(THIRD)).rejects.toMatchObject({ code: 'internal_error' });
+    expect(vi.mocked(reporter.reportError)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tag: 'email_change.record_restore_failed' }),
+    );
+  });
+});
+
+describe('two requests of the same person racing', () => {
+  it('end with a record that names the address the Auth server holds', async () => {
+    // A writes its record for NEW, then waits at its mint; B (OTHER) runs to
+    // the end; then A mints. The Auth server ends holding NEW.
+    let releaseA!: () => void;
+    let reachedA!: () => void;
+    const aWaiting = new Promise<void>((r) => {
+      reachedA = r;
+    });
+    const aGo = new Promise<void>((r) => {
+      releaseA = r;
+    });
+    let held = false;
+    beforeMint[NEW] = async () => {
+      if (held) return;
+      held = true;
+      reachedA();
+      await aGo;
+    };
+    const a = ask(NEW);
+    await aWaiting;
+    await ask(OTHER);
+    expect(auth.pending).toBe(OTHER);
+    releaseA();
+    await a;
+
+    expect(auth.pending).toBe(NEW);
+    expect(records[USER_ID]?.new_email_hash).toBe(digest(NEW));
+    const s = await getEmailChangeStatus(USER_ID, 'web');
+    expect(s).toMatchObject({ pendingEmail: NEW, startedHere: true });
+    expect(notStartedRows()).toEqual([]);
+  });
+
+  it('the other order: the later mint wins, and so does its record', async () => {
+    let releaseA!: () => void;
+    let reachedA!: () => void;
+    const aWaiting = new Promise<void>((r) => {
+      reachedA = r;
+    });
+    const aGo = new Promise<void>((r) => {
+      releaseA = r;
+    });
+    // A is held AFTER its mint (at its first mail), so B's mint is the later one.
+    let held = false;
+    sendEmail.mockImplementation(async () => {
+      if (!held) {
+        held = true;
+        reachedA();
+        await aGo;
+      }
+      return { ok: true, id: 'msg' };
+    });
+    const a = ask(NEW);
+    await aWaiting;
+    await ask(OTHER);
+    releaseA();
+    await a;
+    expect(auth.pending).toBe(OTHER);
+    expect(records[USER_ID]?.new_email_hash).toBe(digest(OTHER));
   });
 });
 
 describe('status: startedHere', () => {
-  it('true when the record names the pending address, in any case; no audit row', async () => {
-    holds('New@Example.com');
-    records[USER_ID] = { new_email: NEW, source: 'web' };
+  it('true when the record names the pending address, in any case, and the times agree; no audit row', async () => {
+    ownChange(NEW);
+    auth.pending = 'New@Example.com';
     const s = await getEmailChangeStatus(USER_ID, 'web');
     expect(s).toMatchObject({ pendingEmail: 'New@Example.com', startedHere: true });
     expect(notStartedRows()).toEqual([]);
   });
 
   it('false when the record names another address, with one audit row naming both addresses and the request time', async () => {
-    const sentAt = RECENT();
+    const sentAt = minutesAgo(5);
     holds(OTHER, sentAt);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
+    records[USER_ID] = recordFor(NEW, sentAt);
     const s = await getEmailChangeStatus(USER_ID, 'mobile');
     expect(s).toMatchObject({ pendingEmail: OTHER, startedHere: false });
     expect(notStartedRows()).toHaveLength(1);
@@ -286,38 +466,49 @@ describe('status: startedHere', () => {
     });
   });
 
-  it('false when there is no record, for a change asked for after records began', async () => {
-    holds(OTHER);
+  it.each([
+    ['five minutes ago', 5],
+    ['a day ago', 24 * 60],
+    ['a month ago', 30 * 24 * 60],
+  ])(
+    'false when there is no record, whenever the change was asked for (%s): no exception for older changes',
+    async (_l, mins) => {
+      holds(NEW, minutesAgo(mins));
+      expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+      expect(notStartedRows()).toHaveLength(1);
+    },
+  );
+
+  it('there is no pre-record cut-off any more', () => {
+    expect('EMAIL_CHANGE_RECORDS_SINCE' in service).toBe(false);
+  });
+
+  it('false when the record names the same address but the Auth server stamped it more than a minute later (a later change to the same address)', async () => {
+    holds(NEW, minutesAgo(5));
+    records[USER_ID] = recordFor(NEW, minutesAgo(30));
     expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
     expect(notStartedRows()).toHaveLength(1);
   });
 
-  it('the audit row is written once per change: the gate is keyed on the account, the request time and the address', async () => {
-    const sentAt = RECENT();
-    holds(OTHER, sentAt);
-    await getEmailChangeStatus(USER_ID, 'web');
-    const gate = checkRateLimit.mock.calls.find((c) =>
-      String(c[0]).startsWith('emailchange-notstarted:'),
-    );
-    expect(gate).toBeDefined();
-    expect(gate![0]).toContain(USER_ID);
-    expect(gate![0]).toContain(sentAt);
-    expect(gate![0]).not.toContain(OTHER);
-    expect(gate!.slice(1)).toEqual([1, 24 * 3600_000, 'closed']);
-
-    // The gate has been used: a second look writes nothing.
-    checkRateLimit.mockResolvedValue({ allowed: false });
-    await getEmailChangeStatus(USER_ID, 'web');
-    expect(notStartedRows()).toHaveLength(1);
+  it('false when the Auth server stamped the change well before the record (a stale record)', async () => {
+    holds(NEW, minutesAgo(30));
+    records[USER_ID] = recordFor(NEW, minutesAgo(5));
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
   });
 
-  it('a change with no request time is keyed by "none", never by an empty time', async () => {
-    holds(OTHER, null);
-    await getEmailChangeStatus(USER_ID, 'web');
-    const gate = checkRateLimit.mock.calls.find((c) =>
-      String(c[0]).startsWith('emailchange-notstarted:'),
-    );
-    expect(gate![0]).toContain(':none:');
+  it('true within the minute after the record, and a few seconds before it (clocks of two machines)', async () => {
+    const t = Date.now() - 5 * 60_000;
+    holds(NEW, new Date(t + 50_000).toISOString());
+    records[USER_ID] = recordFor(NEW, new Date(t).toISOString());
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
+    holds(NEW, new Date(t - 3_000).toISOString());
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
+  });
+
+  it('true when the Auth server holds no request time (a password change clears it): the address decides', async () => {
+    holds(NEW, null);
+    records[USER_ID] = recordFor(NEW, minutesAgo(90));
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
   });
 
   it('nothing pending: startedHere is false, and the record is not read', async () => {
@@ -329,9 +520,8 @@ describe('status: startedHere', () => {
   });
 
   it('a record that cannot be read: the pending change is still shown (startedHere false), reported, no audit row', async () => {
-    holds(NEW);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
-    recordFault.read = true;
+    ownChange(NEW);
+    fault.read = true;
     const s = await getEmailChangeStatus(USER_ID, 'web');
     expect(s).toMatchObject({ pendingEmail: NEW, startedHere: false });
     expect(notStartedRows()).toEqual([]);
@@ -342,74 +532,65 @@ describe('status: startedHere', () => {
   });
 });
 
-describe('the rule for a change started before the app kept records', () => {
-  it('EMAIL_CHANGE_RECORDS_SINCE is a real instant and is not in the future', () => {
-    vi.useRealTimers();
-    expect(EMAIL_CHANGE_RECORDS_SINCE).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/);
-    expect(Number.isFinite(SINCE_MS)).toBe(true);
-    expect(SINCE_MS).toBeLessThanOrEqual(Date.now());
-  });
+describe('the one audit row for a change the app did not start', () => {
+  it('its gate is keyed on the account, the request time and the address digest; held 24 days, closed', async () => {
+    const sentAt = minutesAgo(5);
+    holds(OTHER, sentAt);
+    await getEmailChangeStatus(USER_ID, 'web');
+    const gate = checkRateLimit.mock.calls.find((c) =>
+      String(c[0]).startsWith('emailchange-notstarted:'),
+    );
+    expect(gate![0]).toBe(
+      `emailchange-notstarted:${USER_ID}:${sentAt}:${digest(OTHER).slice(0, 32)}`,
+    );
+    expect(gate!.slice(1)).toEqual([1, GATE_MS, 'closed']);
+    // The limiter's window is a 32-bit count of milliseconds.
+    expect(GATE_MS).toBeLessThanOrEqual(2_147_483_647);
 
-  it("asked for before records began, no record, links still live: the app's, no audit row", async () => {
-    clockAt(SINCE_MS + 20 * 60_000);
-    holds(NEW, BEFORE_RECORDS);
-    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
-    expect(notStartedRows()).toEqual([]);
-  });
-
-  it('a Resend on it while its links are live writes its record, then mints and sends', async () => {
-    clockAt(SINCE_MS + 20 * 60_000);
-    holds(NEW, BEFORE_RECORDS);
-    await resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' });
-    expect(records[USER_ID]).toEqual({ new_email: NEW, source: 'web' });
-    expect(sendEmail).toHaveBeenCalledTimes(2);
-  });
-
-  it('past the link lifetime the pass is gone: not started here, one audit row', async () => {
-    clockAt(SINCE_MS + 2 * 3600_000);
-    holds(NEW, BEFORE_RECORDS);
-    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+    // The gate is held: a second look writes nothing.
+    checkRateLimit.mockResolvedValue({ allowed: false });
+    await getEmailChangeStatus(USER_ID, 'web');
     expect(notStartedRows()).toHaveLength(1);
+    expect(releaseRateLimitClaim).not.toHaveBeenCalled();
   });
 
-  it('asked for long before records began: never the pass, whatever the clock', async () => {
-    holds(NEW, LONG_BEFORE_RECORDS);
-    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+  it('a change with no request time is keyed by "none", never by an empty time', async () => {
+    holds(OTHER, null);
+    await getEmailChangeStatus(USER_ID, 'web');
+    const gate = checkRateLimit.mock.calls.find((c) =>
+      String(c[0]).startsWith('emailchange-notstarted:'),
+    );
+    expect(gate![0]).toContain(':none:');
   });
 
-  it('a Resend on one past its link lifetime is refused: nothing written, minted or sent', async () => {
-    clockAt(SINCE_MS + 2 * 3600_000);
-    holds(NEW, BEFORE_RECORDS);
-    await expect(
-      resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
-    ).rejects.toMatchObject({ code: 'conflict', message: RESEND_NOT_STARTED_HERE_MESSAGE });
-    expect(calls.filter((c) => c.op === 'upsert')).toEqual([]);
-    expect(generateLink).not.toHaveBeenCalled();
-    expect(sendEmail).not.toHaveBeenCalled();
+  it('a row that could not be written gives the claim back, so the next look tries again', async () => {
+    const sentAt = minutesAgo(5);
+    holds(OTHER, sentAt);
+    fault.audit = true;
+    await getEmailChangeStatus(USER_ID, 'web');
+    expect(releaseRateLimitClaim).toHaveBeenCalledWith(
+      `emailchange-notstarted:${USER_ID}:${sentAt}:${digest(OTHER).slice(0, 32)}`,
+    );
   });
 
-  it('a change with no request time never gets the pass', async () => {
-    holds(NEW, null);
-    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
-  });
-
-  it('a record for another address wins over the pass', async () => {
-    clockAt(SINCE_MS + 20 * 60_000);
-    holds(OTHER, BEFORE_RECORDS);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
-    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(false);
+  it('a limiter that cannot count writes no row and gives nothing back', async () => {
+    holds(OTHER);
+    checkRateLimit.mockResolvedValue({ allowed: false, failed: true });
+    await getEmailChangeStatus(USER_ID, 'web');
+    expect(notStartedRows()).toEqual([]);
+    expect(releaseRateLimitClaim).not.toHaveBeenCalled();
   });
 });
 
 describe('Resend refuses a change the app did not start', () => {
   it.each([
     ['no record', undefined],
-    ['a record for another address', { new_email: NEW, source: 'web' }],
+    ['a record for another address', 'other'],
   ])(
     '%s: conflict with its sentence; nothing minted or sent; one audit row',
-    async (_label, record) => {
+    async (_label, kind) => {
       holds(OTHER);
-      if (record) records[USER_ID] = record;
+      if (kind) records[USER_ID] = recordFor(NEW, auth.sentAt!);
       await expect(
         resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'mobile' }),
       ).rejects.toMatchObject({
@@ -428,13 +609,17 @@ describe('Resend refuses a change the app did not start', () => {
     holds(OTHER);
     await expect(
       resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
-    ).rejects.toMatchObject({ code: 'conflict' });
+    ).rejects.toMatchObject({
+      code: 'conflict',
+    });
     checkRateLimit.mockImplementation(async (key: string) => ({
       allowed: !key.startsWith('emailchange-notstarted:'),
     }));
     await expect(
       resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
-    ).rejects.toMatchObject({ code: 'conflict' });
+    ).rejects.toMatchObject({
+      code: 'conflict',
+    });
     expect(notStartedRows()).toHaveLength(1);
   });
 
@@ -444,14 +629,16 @@ describe('Resend refuses a change the app did not start', () => {
     );
   });
 
-  it('a change the app started is re-sent, and its record kept for that address', async () => {
-    holds(NEW);
-    records[USER_ID] = { new_email: NEW, source: 'mobile' };
-    const r = await resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' });
+  it('a change the app started is re-sent; its record is refreshed for the same address, and stays its own', async () => {
+    ownChange(NEW);
+    const before = records[USER_ID]!.requested_at;
+    const r = await resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'mobile' });
     expect(r.pendingEmail).toBe(NEW);
     expect(sendEmail).toHaveBeenCalledTimes(2);
-    expect(records[USER_ID]?.new_email).toBe(NEW);
+    expect(records[USER_ID]).toMatchObject({ new_email_hash: digest(NEW), source: 'mobile' });
+    expect(Date.parse(records[USER_ID]!.requested_at)).toBeGreaterThan(Date.parse(before));
     expect(auditEvents()).toEqual(['user.email.change_resent']);
+    expect((await getEmailChangeStatus(USER_ID, 'web')).startedHere).toBe(true);
   });
 
   it.each([
@@ -462,12 +649,11 @@ describe('Resend refuses a change the app did not start', () => {
     async (_label, pending) => {
       holds(pending);
       await expect(
-        resendEmailChange({
-          userId: USER_ID,
-          mfa: { enrolled: true, aal2: false, setUpOwed: false },
-          source: 'web',
-        }),
-      ).rejects.toMatchObject({ code: 'forbidden', details: { reason: 'aal2_required' } });
+        resendEmailChange({ userId: USER_ID, mfa: AAL1, source: 'web' }),
+      ).rejects.toMatchObject({
+        code: 'forbidden',
+        details: { reason: 'aal2_required' },
+      });
       expect(calls.filter((c) => c.table === 'email_change_requests')).toEqual([]);
       expect(checkRateLimit).not.toHaveBeenCalled();
       expect(auditEvents()).toEqual([]);
@@ -477,9 +663,8 @@ describe('Resend refuses a change the app did not start', () => {
   );
 
   it('a record that cannot be read: an internal error, nothing minted or sent', async () => {
-    holds(NEW);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
-    recordFault.read = true;
+    ownChange(NEW);
+    fault.read = true;
     await expect(
       resendEmailChange({ userId: USER_ID, mfa: MFA, source: 'web' }),
     ).rejects.toMatchObject({
@@ -492,8 +677,7 @@ describe('Resend refuses a change the app did not start', () => {
 
 describe('cancel and completion remove the record', () => {
   it('cancel of a change the app started removes its record', async () => {
-    holds(NEW);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
+    ownChange(NEW);
     await expect(cancelEmailChange({ userId: USER_ID, source: 'web' })).resolves.toEqual({
       cancelled: true,
     });
@@ -503,7 +687,7 @@ describe('cancel and completion remove the record', () => {
 
   it('cancel of a change the app did not start still cancels it, and writes the one audit row', async () => {
     holds(OTHER);
-    records[USER_ID] = { new_email: NEW, source: 'web' };
+    records[USER_ID] = recordFor(NEW, auth.sentAt!);
     await expect(cancelEmailChange({ userId: USER_ID, source: 'mobile' })).resolves.toEqual({
       cancelled: true,
     });
@@ -517,8 +701,8 @@ describe('cancel and completion remove the record', () => {
 
   it('cancel still cancels when the record cannot be read or removed (reported, not refused)', async () => {
     holds(OTHER);
-    recordFault.read = true;
-    recordFault.remove = true;
+    fault.read = true;
+    fault.remove = true;
     await expect(cancelEmailChange({ userId: USER_ID, source: 'web' })).resolves.toEqual({
       cancelled: true,
     });
@@ -526,8 +710,8 @@ describe('cancel and completion remove the record', () => {
   });
 
   it('completion removes the record', async () => {
-    getUserById.mockResolvedValue(authUser({ email: NEW }));
-    records[USER_ID] = { new_email: NEW, source: 'web' };
+    auth.email = NEW;
+    records[USER_ID] = recordFor(NEW, minutesAgo(5));
     await completeEmailChange({ userId: USER_ID });
     expect(records[USER_ID]).toBeUndefined();
   });

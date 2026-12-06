@@ -506,6 +506,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.generateLink',
+      'email_change_requests.delete',
       'email_change_requests.upsert',
     ],
   },
@@ -517,6 +518,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.upsert',
       'auth.admin.generateLink',
       'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
     ],
   },
   'server/actions/email-change.ts#cancelEmailChangeAction': {
@@ -526,6 +528,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'email_change_requests.delete',
+      'rate_limit_buckets.delete',
       'rpc:cancel_pending_email_change',
     ],
   },
@@ -563,6 +566,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.generateLink',
+      'email_change_requests.delete',
       'email_change_requests.upsert',
     ],
   },
@@ -575,6 +579,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.upsert',
       'auth.admin.generateLink',
       'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
     ],
   },
   'app/api/v1/account/email/cancel/route.ts#POST': {
@@ -584,6 +589,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'email_change_requests.delete',
+      'rate_limit_buckets.delete',
       'rpc:cancel_pending_email_change',
     ],
   },
@@ -595,6 +601,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'auth.admin.generateLink',
+      'email_change_requests.delete',
       'email_change_requests.upsert',
     ],
   },
@@ -607,6 +614,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.upsert',
       'auth.admin.generateLink',
       'email_change_requests.upsert',
+      'rate_limit_buckets.delete',
     ],
   },
   'server/services/email-change.ts#cancelEmailChange': {
@@ -616,6 +624,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'audit_logs.insert',
       'audit_logs.upsert',
       'email_change_requests.delete',
+      'rate_limit_buckets.delete',
       'rpc:cancel_pending_email_change',
     ],
   },
@@ -632,8 +641,8 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/email-change.ts#getEmailChangeStatus': {
     kind: 'own-account',
     reason:
-      "Reads the caller's own pending email change for Settings, Profile and the phone; the one write is a single audit row, once per change, when the pending change is not one the app started (docket S121).",
-    writes: ['audit_logs.insert', 'audit_logs.upsert'],
+      "Reads the caller's own pending email change for Settings, Profile and the phone; the one write is a single audit row, at most once per change in 24 days, when the pending change is not one the app started, and the give-back of its once-only claim when that row could not be written (docket S121).",
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rate_limit_buckets.delete'],
   },
   'server/services/email-change.ts#mintEmailChangeLinks': {
     kind: 'own-account',

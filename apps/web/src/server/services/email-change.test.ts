@@ -34,7 +34,12 @@ const inserts: { table: string; payload: Record<string, unknown> }[] = [];
 // The app's own record of the change it started (0511, docket S121); its
 // behaviour is proved in email-change.own-record.test.ts. Here a request or a
 // resend writes it, and the change pending in the auth server is the app's.
-const ownRecord: { new_email: string | null } = { new_email: null };
+// It stores a SHA-256 digest of the address and the time it was written.
+const ownRecord: { new_email_hash: string | null; requested_at: string | null } = {
+  new_email_hash: null,
+  requested_at: null,
+};
+const addressDigest = (a: string) => createHash('sha256').update(a.trim().toLowerCase()).digest('hex');
 
 function fromStub(table: string) {
   if (table === 'email_change_requests') {
@@ -42,18 +47,22 @@ function fromStub(table: string) {
       select: () => ({
         eq: () => ({
           maybeSingle: async () => ({
-            data: ownRecord.new_email ? { new_email: ownRecord.new_email } : null,
+            data: ownRecord.new_email_hash
+              ? { new_email_hash: ownRecord.new_email_hash, source: 'web', requested_at: ownRecord.requested_at }
+              : null,
             error: null,
           }),
         }),
       }),
-      upsert: async (payload: { new_email: string }) => {
-        ownRecord.new_email = payload.new_email;
+      upsert: async (payload: { new_email_hash: string; requested_at: string }) => {
+        ownRecord.new_email_hash = payload.new_email_hash;
+        ownRecord.requested_at = payload.requested_at;
         return { error: null };
       },
       delete: () => ({
         eq: async () => {
-          ownRecord.new_email = null;
+          ownRecord.new_email_hash = null;
+          ownRecord.requested_at = null;
           return { error: null };
         },
       }),
@@ -152,7 +161,8 @@ beforeEach(() => {
   updates.length = 0;
   inserts.length = 0;
   // Every change these tests hold was started by the app.
-  ownRecord.new_email = NEW;
+  ownRecord.new_email_hash = addressDigest(NEW);
+  ownRecord.requested_at = new Date().toISOString();
 
   tables.user_profiles = {
     email: OLD,

@@ -100,18 +100,27 @@ vi.mock('@/lib/supabase/admin', async () => {
   // The profile read, and the app's own record of the change it started
   // (0511, docket S121): a request or a resend writes it, so the change the
   // account then holds is the app's.
+  // It holds a SHA-256 digest of the address and the time it was written.
   let recorded: string | null = null;
+  // The address the Auth server holds once the app has minted a change.
+  let mintedAddress: string | null = null;
+  let recordedAt: string | null = null;
   const chain = {
     select: () => chain,
     eq: () => chain,
-    maybeSingle: async () => ({ data: { ...profileRow, new_email: recorded }, error: null }),
-    upsert: async (payload: { new_email: string }) => {
-      recorded = payload.new_email;
+    maybeSingle: async () => ({
+      data: { ...profileRow, new_email_hash: recorded, requested_at: recordedAt, source: 'web' },
+      error: null,
+    }),
+    upsert: async (payload: { new_email_hash: string; requested_at: string }) => {
+      recorded = payload.new_email_hash;
+      recordedAt = payload.requested_at;
       return { error: null };
     },
     delete: () => ({
       eq: async () => {
         recorded = null;
+        recordedAt = null;
         return { error: null };
       },
     }),
@@ -137,14 +146,15 @@ vi.mock('@/lib/supabase/admin', async () => {
                 id: userId,
                 email: f.FIXTURE_EMAIL,
                 // The change the app last started, else one waiting already.
-                new_email: recorded ?? PENDING_EMAIL,
+                new_email: mintedAddress ?? PENDING_EMAIL,
                 email_change_sent_at: new Date().toISOString(),
               },
             },
             error: null,
           }),
-          generateLink: async (args: { type: string; email: string }) => {
+          generateLink: async (args: { type: string; email: string; newEmail?: string }) => {
             state.minted.push({ type: args.type, email: args.email });
+            if (args.newEmail) mintedAddress = args.newEmail;
             return {
               // GoTrue's hashed token is a sha224 in hex: 56 characters.
               data: { properties: { hashed_token: 'ef'.repeat(28), email_otp: '000000' } },

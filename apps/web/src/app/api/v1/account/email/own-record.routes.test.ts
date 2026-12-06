@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -20,8 +22,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   ctx: null as Record<string, unknown> | null,
   pending: null as string | null,
+  /** The address the record was written for (the table holds only its digest). */
   record: null as string | null,
+  recordHash: null as string | null,
+  recordAt: null as string | null,
 }));
+const digest = (a: string) => createHash('sha256').update(a.trim().toLowerCase()).digest('hex');
 
 const checkRateLimit = vi.fn();
 const sendEmail = vi.fn();
@@ -68,7 +74,17 @@ vi.mock('@/lib/supabase/admin', () => ({
         eq: () => chain,
         maybeSingle: async () =>
           table === 'email_change_requests'
-            ? { data: state.record ? { new_email: state.record } : null, error: null }
+            ? {
+                data:
+                  state.recordHash || state.record
+                    ? {
+                        new_email_hash: state.recordHash ?? digest(state.record!),
+                        requested_at: state.recordAt ?? new Date().toISOString(),
+                        source: 'web',
+                      }
+                    : null,
+                error: null,
+              }
             : {
                 data: {
                   email: 'person@example.test',
@@ -78,13 +94,16 @@ vi.mock('@/lib/supabase/admin', () => ({
                 },
                 error: null,
               },
-        upsert: async (p: { new_email: string }) => {
-          state.record = p.new_email;
+        upsert: async (p: { new_email_hash: string; requested_at: string }) => {
+          state.recordHash = p.new_email_hash;
+          state.recordAt = p.requested_at;
           return { error: null };
         },
         delete: () => ({
           eq: async () => {
             state.record = null;
+            state.recordHash = null;
+            state.recordAt = null;
             return { error: null };
           },
         }),
@@ -148,6 +167,8 @@ beforeEach(() => {
   };
   state.pending = 'elsewhere@example.test';
   state.record = null;
+  state.recordHash = null;
+  state.recordAt = null;
   checkRateLimit.mockResolvedValue({ allowed: true, remaining: 2, resetAt: Date.now() + 1 });
   sendEmail.mockResolvedValue({ ok: true, id: 'msg' });
   rpc.mockImplementation(async (name: string) =>

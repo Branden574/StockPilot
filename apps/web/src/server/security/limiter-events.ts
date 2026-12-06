@@ -140,10 +140,11 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'emailchange:': SIGNED_IN,
   'emailchange-target:': SIGNED_IN,
   'emailchange-resend:': SIGNED_IN,
-  // Once per pending email change the app did not start (docket S121): its
-  // first use writes the audit row, which is the record; a refusal only means
-  // that row was written already.
-  'emailchange-notstarted:': 'A once-only gate for an audit row already written, not a limit on a request.',
+  // The gate of the one audit row per pending email change the app did not
+  // start (docket S121), held 24 days: its first use writes the row, which is
+  // the record; a refusal only means that row was written already.
+  'emailchange-notstarted:':
+    'A gate on an audit row (one per change, its request time and address, in 24 days; given back when the row was not written), not a limit on a request.',
   'owner-transfer:': SIGNED_IN,
   'account-delete:': SIGNED_IN,
   'account-delete-password:': SIGNED_IN,

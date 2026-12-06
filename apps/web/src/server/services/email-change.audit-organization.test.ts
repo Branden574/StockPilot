@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -320,7 +322,14 @@ function setWorld(world: World, opts: { authEmail?: string; profileEmail?: strin
   h.tables.organization_members = world.members.map((m) => ({ ...m }));
   h.tables.audit_logs = [];
   // The change the account holds (resend, cancel) is one the app started.
-  h.tables.email_change_requests = [{ user_id: USER_ID, new_email: NEW }];
+  h.tables.email_change_requests = [
+    {
+      user_id: USER_ID,
+      new_email_hash: createHash('sha256').update(NEW).digest('hex'),
+      source: 'web',
+      requested_at: new Date().toISOString(),
+    },
+  ];
 }
 
 /** Each audit writer of the service: how to reach it, and the event it writes. */
