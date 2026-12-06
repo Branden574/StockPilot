@@ -223,7 +223,9 @@ export const RELEASES: Release[] = [
     // clearer messages release below is dated 2026-12-05T22:00:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-b158-b90 (2026-12-06; was: '2026-12-05T22:00:00Z'): the list limits release below is
     // dated 2026-12-06T02:21:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T02:21:00Z',
+    // Moved again by docs/whats-new-b84 (2026-12-06; was: '2026-12-06T02:21:00Z'): the AI Assistant chat on screen
+    // release below is dated 2026-12-06T04:14:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-06T04:14:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -308,6 +310,35 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'ai-assistant-chat-on-screen-2026-11',
+    revision: 1,
+    // #448 (squash 24a218249), live on production. From the reviewed draft of that change (B84).
+    // Who is told: who can open the AI Assistant, as the earlier AI Assistant entries
+    // (items:update with the ai module).
+    status: 'published',
+    title: 'AI Assistant: your next message goes to the chat on screen',
+    summary:
+      'On the web, if you choose New chat or open another chat in the AI Assistant while an answer is still arriving, your next message now goes to the chat on screen, and the rest of that answer stays in the chat you asked it in.',
+    publishedAt: '2026-12-06T04:14:00Z',
+    entries: [
+      {
+        id: 'ai-assistant-next-message-chat-on-screen',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title:
+          'Changing chats while an answer arrives no longer sends your next message to the old chat',
+        whatChanged:
+          'In the AI Assistant on the web, when you choose New chat or open another chat while an answer is still arriving, the rest of that answer now stays in the chat you asked it in, and your next message goes to the chat on screen. A file you attach is sent only in the chat you attached it in, and while a file is being read, nothing else can be sent until it is done.',
+        whyItMatters:
+          "Your next message could be saved in the earlier chat and answered as part of it while the screen showed another chat, and the rest of an answer, or a Confirm button, could appear under another chat's last reply.",
+        howItAffectsYou:
+          'The answer you left is saved in its own chat, under Last 30 days, and the message box opens again once it has finished. If you change chats while a file is being read, nothing is sent, and a message asks you to attach it again. If you ask a question, attach a file, choose New chat or open another chat while a chat is still opening, that chat no longer replaces your screen. Deleting a chat no longer empties a chat you opened while it was being deleted, or leaves the deleted chat on screen. Messages saved before this change stay in the chats they were saved in.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
       },
     ],
   },
