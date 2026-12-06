@@ -11,12 +11,9 @@ import {
   THUMBNAIL_BATCH_DEFAULT,
 } from '@/server/services/platform/item-thumbnails-backfill';
 
-// The Liquid Glass settings and administration composition (stage 4:
-// pages/admin.css), then the console's own frame (pages/platform.css): every
-// rule is scoped to this area's [data-glass-page] root and to glass, so Classic
-// never matches it (glass-scope.guard.test.ts).
-import '@/styles/liquid-glass/pages/admin.css';
-import '@/styles/liquid-glass/pages/platform.css';
+// No Liquid Glass page composition (pages/admin.css, pages/platform.css) is
+// imported here: glass-scope.guard.test.ts pins the console pages that import
+// them, and that list belongs to the Liquid Glass work. Classic is unaffected.
 
 export const dynamic = 'force-dynamic';
 // The press's Server Action runs under this page: one batch is up to 60

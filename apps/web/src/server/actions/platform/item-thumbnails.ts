@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { checkPlatformAdmin, checkPlatformConsoleRead } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
-import { unexpectedActionError } from '@/server/lib/action-error-result';
+import { actionErrorResult } from '@/server/lib/action-error-result';
 import {
   readMissingThumbnailCounts,
   runPlatformThumbnailBatch,
@@ -117,7 +117,7 @@ export async function makeMissingThumbnailsAction(
       lastId: run.lastId,
     });
   } catch (e) {
-    return unexpectedActionError(e, 'actions.platform.item-thumbnails.run', {
+    return actionErrorResult(e, 'actions.platform.item-thumbnails.run', {
       message: UNEXPECTED,
     });
   }
@@ -134,7 +134,7 @@ export async function readMissingThumbnailsAction(
   try {
     return ok(await readMissingThumbnailCounts(parsed.data.organizationId));
   } catch (e) {
-    return unexpectedActionError(e, 'actions.platform.item-thumbnails.count', {
+    return actionErrorResult(e, 'actions.platform.item-thumbnails.count', {
       message: COUNT_UNREADABLE,
     });
   }
