@@ -284,8 +284,9 @@ export async function updateSession(request: NextRequest) {
   // On the signed-in routes (isReportOnlyCspPath: /dashboard, /platform,
   // /onboarding, every page of which `next build` lists as rendered per
   // request, and which reach this line only with a verified session; an
-  // address there that matches no page gets the prebuilt not-found page,
-  // whose scripts carry no nonce and so report), the stricter
+  // address there that matches no page is answered by app/(unmatched)'s
+  // catch-all, which renders the not-found page per request, so its scripts
+  // carry the nonce too: B17 step 2), the stricter
   // candidate goes out as Content-Security-Policy-Report-Only: a browser
   // runs the page as before and reports to /api/csp-report what the
   // candidate would have blocked. The same policy, with the same nonce, goes

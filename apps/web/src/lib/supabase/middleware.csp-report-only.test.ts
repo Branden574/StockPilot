@@ -127,6 +127,35 @@ describe('the report-only candidate on the signed-in routes', () => {
     expect(headers['x-nonce']).toBe(responseNonce);
   });
 
+  it('B17 step 2: the header is the stricter policy word for word (the first-paint hashes in script-src), nonce aside', async () => {
+    signedIn();
+    const res = await updateSession(req('/dashboard/orders'));
+    const header = res.headers.get('Content-Security-Policy-Report-Only')!;
+    const nonce = nonceIn(header)!;
+    // This test runs outside a production build (NODE_ENV test), so
+    // script-src has 'unsafe-eval' as development does; the production text
+    // is pinned in lib/security/csp.test.ts.
+    expect(header.replace(`'nonce-${nonce}'`, "'nonce-<n>'")).toBe(
+      [
+        "default-src 'self'",
+        "base-uri 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+        "img-src 'self' data: blob: https://test.supabase.co https://images.unsplash.com https://avatars.githubusercontent.com https://q.stripe.com https://www.googletagmanager.com https://tile.openstreetmap.org https://api.maptiler.com https://books.google.com https://books.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.loc.gov https://tile.loc.gov",
+        "media-src 'self' blob: data: https://test.supabase.co",
+        "font-src 'self' data:",
+        "style-src 'self' 'unsafe-inline'",
+        "script-src 'self' 'nonce-<n>' 'sha256-zYkgG8HbLY7a9PKdKIwxQEkyEE6g9VzJwBoMkktZSV4=' 'sha256-Lc6CZObrw3TLMUOB1FMO9ujFUNEhv8eSCqYQl0zXzAo=' 'sha256-8qTsECUjqSHubefWD8IkBCgAcc8NrnRQejn+SBSEkKM=' 'strict-dynamic' 'unsafe-eval' https://js.stripe.com https://*.vercel-scripts.com https://va.vercel-scripts.com",
+        "connect-src 'self' https://test.supabase.co wss://test.supabase.co https://api.resend.com https://api.stripe.com https://*.vercel-insights.com https://generativelanguage.googleapis.com https://tile.openstreetmap.org https://api.maptiler.com",
+        "frame-src 'self' https://js.stripe.com",
+        "worker-src 'self' blob:",
+        'report-uri /api/csp-report',
+        'report-to csp-report-only',
+      ].join('; '),
+    );
+  });
+
   it('a new nonce for every request', async () => {
     signedIn();
     const a = nonceIn((await updateSession(req('/dashboard'))).headers.get('Content-Security-Policy-Report-Only'));

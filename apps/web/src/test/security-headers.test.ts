@@ -349,10 +349,13 @@ describe('SECURITY.md and the ASVS mapping say what this CSP does not stop (B17)
       expect(text, name).toMatch(/Public, prerendered and cached pages get no new header/);
       expect(text, name).toContain('`/api/csp-report`');
       expect(text, name).not.toMatch(/nonce policy is planned/);
-      // Not every response under those routes is rendered per request: an
-      // address that matches no page gets the prebuilt not-found page.
+      // An address under those routes that matches no page used to get the
+      // prebuilt not-found page (no nonce on its scripts). Since B17 step 2 a
+      // catch-all renders it for the request (app/(unmatched)); both
+      // documents say so, and neither says the old answer any more.
       expect(text, name).not.toMatch(/every page of which is rendered per request|`\/onboarding`, all rendered per request/);
-      expect(text, name).toMatch(/prebuilt not-found page/);
+      expect(text, name).not.toMatch(/answered with the prebuilt not-found page/);
+      expect(text, name).toMatch(/catch-all that renders the not-found page for the request/);
       expect(text, name).toMatch(/reports are a guide, not proof/);
       expect(text, name).not.toMatch(/strict CSP is (?:now )?enforced|enforces a nonce/i);
     }

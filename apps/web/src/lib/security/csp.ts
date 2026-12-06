@@ -16,10 +16,11 @@
  *   (`isReportOnlyCspPath`). A browser enforces nothing of it: it reports
  *   what the policy would have blocked to /api/csp-report and runs the page
  *   as before. It is the enforced policy with three changes:
- *     - script-src: a per-request nonce and 'strict-dynamic' in place of
- *       'unsafe-inline' and 'unsafe-eval' (development keeps 'unsafe-eval',
- *       which React needs there to rebuild server error stacks; production
- *       never has it);
+ *     - script-src: a per-request nonce, the sha256 of each first-paint
+ *       script (FIRST_PAINT_SCRIPT_HASHES, step 2) and 'strict-dynamic' in
+ *       place of 'unsafe-inline' and 'unsafe-eval' (development keeps
+ *       'unsafe-eval', which React needs there to rebuild server error
+ *       stacks; production never has it);
  *     - no upgrade-insecure-requests (a browser ignores it in a report-only
  *       policy and says so in the console; the enforced policy still sends it);
  *     - report-uri and report-to, naming /api/csp-report.
@@ -106,10 +107,13 @@ export const CSP_REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"
  * The routes that get the report-only candidate: the ones the proxy refuses
  * without a verified session (PROTECTED_PREFIXES in lib/supabase/middleware.ts),
  * every page of which `next build` lists as rendered per request (ƒ). An
- * address under them that matches no page is answered with the prebuilt
- * not-found page: it gets the header too, its scripts carry no nonce, and so
- * it reports them. Public, prerendered and cached pages are not here and get
- * nothing new.
+ * address under them that matches no page is answered by that prefix's
+ * catch-all in app/(unmatched)/ (step 2), which renders the root not-found
+ * page for the request, so its scripts carry the nonce too. Before it, such
+ * an address got Next's prebuilt not-found page, whose scripts carry no
+ * nonce: every one of its script files was reported (the 17 same-origin
+ * reports on /dashboard/picking, a path with no page). Public, prerendered
+ * and cached pages are not here and get nothing new.
  */
 export const REPORT_ONLY_CSP_PREFIXES = ['/dashboard', '/platform', '/onboarding'] as const;
 
@@ -121,6 +125,32 @@ export function isReportOnlyCspPath(pathname: string): boolean {
 /** script-src of the enforced policy. Kept apart so the candidate can say what it replaces. */
 const ENFORCED_SCRIPT_SRC =
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com https://*.vercel-scripts.com https://va.vercel-scripts.com";
+
+/**
+ * The sha256 of each inline first-paint script the root layout renders
+ * (app/layout.tsx), in the candidate's script-src (docket B17 step 2). The
+ * root layout cannot read the request's nonce without making every public page
+ * dynamic, so these scripts are allowed by their text instead:
+ *   - the light/dark script (components/theme/theme-script.ts), every rollout;
+ *   - the Liquid Glass script (components/theme/appearance-script.ts), as the
+ *     `opt-in` and as the `default` rollout write it (the build has one of the
+ *     two, or none under `off`).
+ * Fixed text, so fixed hashes: this module imports nothing (next.config.ts
+ * imports it). app/layout.csp-hashes.test.tsx computes each hash from the
+ * text the layout renders and fails if the list here is missing one or keeps a
+ * stale one. A hash allows only that exact text, so an unused one is harmless.
+ * Never in the ENFORCED policy: a hash there would make browsers ignore its
+ * 'unsafe-inline', which every page's other inline scripts (Next's own on a
+ * prerendered page, with no nonce) still need.
+ */
+export const FIRST_PAINT_SCRIPT_HASHES = [
+  // components/theme/theme-script.ts THEME_FIRST_PAINT_SCRIPT
+  "'sha256-zYkgG8HbLY7a9PKdKIwxQEkyEE6g9VzJwBoMkktZSV4='",
+  // components/theme/appearance-script.ts appearanceScript('opt-in')
+  "'sha256-Lc6CZObrw3TLMUOB1FMO9ujFUNEhv8eSCqYQl0zXzAo='",
+  // components/theme/appearance-script.ts appearanceScript('default')
+  "'sha256-8qTsECUjqSHubefWD8IkBCgAcc8NrnRQejn+SBSEkKM='",
+] as const;
 
 /** The script hosts the enforced policy names, kept in the candidate for browsers that do not know 'strict-dynamic'. */
 const SCRIPT_HOSTS = 'https://js.stripe.com https://*.vercel-scripts.com https://va.vercel-scripts.com';
@@ -209,7 +239,7 @@ export function reportOnlyPolicyFor(
   production: boolean,
 ): (nonce: string) => string {
   const SLOT = '\u0000nonce\u0000';
-  const scriptSrc = `script-src 'self' 'nonce-${SLOT}' 'strict-dynamic'${production ? '' : " 'unsafe-eval'"} ${SCRIPT_HOSTS}`;
+  const scriptSrc = `script-src 'self' 'nonce-${SLOT}' ${FIRST_PAINT_SCRIPT_HASHES.join(' ')} 'strict-dynamic'${production ? '' : " 'unsafe-eval'"} ${SCRIPT_HOSTS}`;
   const [before, after] = [
     ...directives(supabase, scriptSrc),
     `report-uri ${CSP_REPORT_PATH}`,

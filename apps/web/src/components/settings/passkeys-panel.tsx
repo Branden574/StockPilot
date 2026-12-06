@@ -374,6 +374,7 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
             </div>
             <DialogFooter>
               <Button asChild variant="outline">
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a full page load, as before; the rule matches every /dashboard address since app/(unmatched) has a catch-all there (B17) */}
                 <a href="/dashboard/settings/security?enroll=1">{PASSKEYS_PANEL_WORDS.phoneAppFirst}</a>
               </Button>
               <Button onClick={() => setStep('before')} disabled={typed.trim().toLowerCase() !== 'i understand'}>

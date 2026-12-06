@@ -7,6 +7,7 @@ import {
   CSP_REPORT_PATH,
   CSP_REPORTING_ENDPOINTS,
   enforcedContentSecurityPolicy,
+  FIRST_PAINT_SCRIPT_HASHES,
   isReportOnlyCspPath,
   newCspNonce,
   reportOnlyContentSecurityPolicy,
@@ -83,15 +84,60 @@ describe('the enforced policy is byte for byte the one sent before B17', () => {
   });
 });
 
+/**
+ * B17 step 2: the report-only candidate written out word for word, as the
+ * proxy sends it from a production build for the production project, with
+ * this nonce. Written out, not built, so any change to the stricter policy
+ * (a directive, a host, a hash, the order) fails here and is a deliberate edit.
+ * The hashes are the first-paint scripts' (app/layout.csp-hashes.test.tsx
+ * computes them from the scripts' text).
+ */
+const PINNED_REPORT_ONLY_PRODUCTION =
+  "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; " +
+  "img-src 'self' data: blob: https://xizpqmhhslgzbuqtjubv.supabase.co https://images.unsplash.com https://avatars.githubusercontent.com https://q.stripe.com https://www.googletagmanager.com https://tile.openstreetmap.org https://api.maptiler.com https://books.google.com https://books.googleusercontent.com https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.loc.gov https://tile.loc.gov; " +
+  "media-src 'self' blob: data: https://xizpqmhhslgzbuqtjubv.supabase.co; " +
+  "font-src 'self' data:; " +
+  "style-src 'self' 'unsafe-inline'; " +
+  "script-src 'self' 'nonce-AAECAwQFBgcICQoLDA0ODw' " +
+  "'sha256-zYkgG8HbLY7a9PKdKIwxQEkyEE6g9VzJwBoMkktZSV4=' " +
+  "'sha256-Lc6CZObrw3TLMUOB1FMO9ujFUNEhv8eSCqYQl0zXzAo=' " +
+  "'sha256-8qTsECUjqSHubefWD8IkBCgAcc8NrnRQejn+SBSEkKM=' " +
+  "'strict-dynamic' https://js.stripe.com https://*.vercel-scripts.com https://va.vercel-scripts.com; " +
+  "connect-src 'self' https://xizpqmhhslgzbuqtjubv.supabase.co wss://xizpqmhhslgzbuqtjubv.supabase.co https://api.resend.com https://api.stripe.com https://*.vercel-insights.com https://generativelanguage.googleapis.com https://tile.openstreetmap.org https://api.maptiler.com; " +
+  "frame-src 'self' https://js.stripe.com; " +
+  "worker-src 'self' blob:; " +
+  'report-uri /api/csp-report; ' +
+  'report-to csp-report-only';
+
+describe('B17 step 2: the report-only candidate, pinned word for word', () => {
+  it('production build, production project', () => {
+    expect(reportOnlyContentSecurityPolicy(PROD, true, 'AAECAwQFBgcICQoLDA0ODw')).toBe(PINNED_REPORT_ONLY_PRODUCTION);
+  });
+
+  it("development differs only by 'unsafe-eval' after 'strict-dynamic'", () => {
+    expect(reportOnlyContentSecurityPolicy(PROD, false, 'AAECAwQFBgcICQoLDA0ODw')).toBe(
+      PINNED_REPORT_ONLY_PRODUCTION.replace("'strict-dynamic'", "'strict-dynamic' 'unsafe-eval'"),
+    );
+  });
+
+  it('the enforced policy has no hash and no nonce: they would switch off its unsafe-inline', () => {
+    for (const production of [true, false]) {
+      const enforced = enforcedContentSecurityPolicy(PROD, production);
+      expect(enforced).not.toMatch(/'sha256-|'nonce-|'strict-dynamic'/);
+    }
+  });
+});
+
 describe('the report-only candidate', () => {
   const NONCE = 'AAECAwQFBgcICQoLDA0ODw';
 
-  it('script-src: the nonce and strict-dynamic, no unsafe-inline and no unsafe-eval (production)', () => {
+  it('script-src: the nonce, the first-paint hashes and strict-dynamic, no unsafe-inline and no unsafe-eval (production)', () => {
     const scriptSrc = parse(reportOnlyContentSecurityPolicy(PROD, true, NONCE)).get('script-src')!;
     expect(scriptSrc.split(/\s+/)).toEqual([
       'script-src',
       "'self'",
       `'nonce-${NONCE}'`,
+      ...FIRST_PAINT_SCRIPT_HASHES,
       "'strict-dynamic'",
       'https://js.stripe.com',
       'https://*.vercel-scripts.com',

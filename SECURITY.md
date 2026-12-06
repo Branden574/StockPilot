@@ -67,21 +67,23 @@ Tracked across migrations 0040–0048 and the security commits in May
   the page or opening a window to an address carrying the data: no
   directive in this policy governs navigation.
 - A stricter Content Security Policy in report-only, which enforces
-  nothing (docket B17, step 1). On page loads of the signed-in routes
-  only (`/dashboard`, `/platform` and `/onboarding`, reached with a
+  nothing (docket B17, steps 1 and 2). On page loads of the signed-in
+  routes only (`/dashboard`, `/platform` and `/onboarding`, reached with a
   verified session), the proxy (`apps/web/src/lib/supabase/middleware.ts`)
   adds a `Content-Security-Policy-Report-Only` header whose `script-src`
-  is a new nonce for each request with `'strict-dynamic'`, and has no
-  `'unsafe-inline'` or `'unsafe-eval'`; its other directives are the
-  enforced policy's. Every page under those routes is rendered per
-  request, and Next.js puts the same nonce on the scripts it writes. One
-  exception: an address under them that matches no page is answered with
-  the prebuilt not-found page, which still gets the header but whose
-  scripts carry no nonce, so it reports them. Browsers run those pages as
+  is a new nonce for each request, the sha256 hashes of the root layout's
+  two first-paint scripts (light/dark theme and Liquid Glass), and
+  `'strict-dynamic'`, and has no `'unsafe-inline'` or `'unsafe-eval'`;
+  its other directives are the enforced policy's. Every page under those
+  routes is rendered per request, and Next.js puts the same nonce on the
+  scripts it writes; an address under them that matches no page is
+  answered by a catch-all that renders the not-found page for the request,
+  so its scripts carry the nonce too. Browsers run those pages as
   before and report what the candidate would have blocked to
   `/api/csp-report`, a first-party endpoint that keeps only the
-  directive, the blocked host, the route pattern and a count, as log
-  lines in the host's runtime logs (no table). Anyone can post to it, so
+  directive, the blocked host (for one of the site's own files, only its
+  path class: `/_next/static`, `/ingest` or other), the route pattern and
+  a count, as log lines in the host's runtime logs (no table). Anyone can post to it, so
   the reports are a guide, not proof. Public, prerendered and cached
   pages get no new header and keep the enforced policy alone. Enforcing
   the candidate on the signed-in routes is the next step, after the

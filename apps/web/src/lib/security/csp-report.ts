@@ -3,7 +3,8 @@ import { toRouteTemplate } from '@/lib/perf/route-template';
 /**
  * What /api/csp-report keeps of a browser's Content Security Policy report
  * (docket B17, step 1): the directive, the blocked host, the route pattern
- * and a count. Nothing else of a report is read past its shape: never the
+ * and a count; and, since step 2, for a block of one of our own files, its
+ * coarse path class (`/_next/static`, `/ingest` or `other`). Nothing else of a report is read past its shape: never the
  * page's full address or query, never an id in its path, never the blocked
  * address's path or query, never the script sample, the source file, the
  * referrer or the policy text (which carries the page's nonce).
@@ -47,9 +48,19 @@ export interface CspReportLine {
   directive: string;
   /** What was blocked: a host (`js.example.com`, with its port when it has one), a keyword (`inline`, `eval`) or a scheme (`data`, `chrome-extension`). */
   blocked: string;
+  /**
+   * Only when what was blocked is one of our own files (the page's own
+   * origin: same scheme, host and port): its path class, `/_next/static`,
+   * `/ingest` or `other` (pathClassOf). Never the file's name or query.
+   * Absent for another host, a keyword or a scheme.
+   */
+  path?: SameOriginPathClass;
   /** The page's route pattern, e.g. `/dashboard/inventory/[id]`. */
   route: string;
 }
+
+/** What is kept of the path of a blocked file of our own (B17 step 2). */
+export type SameOriginPathClass = '/_next/static' | '/ingest' | 'other';
 
 /** A directive name has this shape (`script-src-elem`, `worker-src`); anything else is `unknown`. */
 const DIRECTIVE_RE = /^[a-z][a-z-]{0,39}$/;
@@ -106,6 +117,44 @@ export function blockedOf(raw: unknown): string {
   return SCHEME_RE.test(scheme) ? scheme : 'unknown';
 }
 
+/**
+ * The path class of a blocked address when it is on the page's own origin
+ * (same scheme, host and port as `rawDocument`), else null. Next.js's build
+ * files are `/_next/static/...`, PostHog's scripts come through `/ingest/...`
+ * (app/ingest/[...path]/route.ts), anything else is `other`. Only the class
+ * is returned: the file's name, the rest of its path and its query never are.
+ */
+export function pathClassOf(rawBlocked: unknown, rawDocument: unknown): SameOriginPathClass | null {
+  const blocked = str(rawBlocked, 4096)?.trim();
+  const doc = str(rawDocument, 4096)?.trim();
+  if (!blocked || !doc) return null;
+  let b: URL;
+  let d: URL;
+  try {
+    b = new URL(blocked);
+    d = new URL(doc);
+  } catch {
+    return null;
+  }
+  if (b.protocol !== 'http:' && b.protocol !== 'https:') return null;
+  if (b.origin !== d.origin) return null;
+  const path = b.pathname;
+  if (path.startsWith('/_next/static/')) return '/_next/static';
+  if (path === '/ingest' || path.startsWith('/ingest/')) return '/ingest';
+  return 'other';
+}
+
+/** One kept report: `path` set only for a block on the page's own origin. */
+function lineOf(directive: unknown, blocked: unknown, documentUrl: unknown): CspReportLine {
+  const path = pathClassOf(blocked, documentUrl);
+  return {
+    directive: directiveOf(directive),
+    blocked: blockedOf(blocked),
+    ...(path === null ? {} : { path }),
+    route: routeOf(documentUrl),
+  };
+}
+
 /** The most segments, and characters, of a logged route pattern. */
 export const ROUTE_SEGMENTS = 8;
 export const ROUTE_LENGTH = 200;
@@ -155,11 +204,11 @@ export function cspReportsOf(body: unknown): CspReportLine[] {
   const single = asRecord(asRecord(body)?.['csp-report']);
   if (single !== null) {
     return [
-      {
-        directive: directiveOf(single['effective-directive'] ?? single['violated-directive']),
-        blocked: blockedOf(single['blocked-uri']),
-        route: routeOf(single['document-uri']),
-      },
+      lineOf(
+        single['effective-directive'] ?? single['violated-directive'],
+        single['blocked-uri'],
+        single['document-uri'],
+      ),
     ];
   }
   if (!Array.isArray(body)) return [];
@@ -169,11 +218,9 @@ export function cspReportsOf(body: unknown): CspReportLine[] {
     if (report === null || report.type !== 'csp-violation') continue;
     const inner = asRecord(report.body);
     if (inner === null) continue;
-    lines.push({
-      directive: directiveOf(inner.effectiveDirective ?? inner.violatedDirective),
-      blocked: blockedOf(inner.blockedURL),
-      route: routeOf(inner.documentURL ?? report.url),
-    });
+    lines.push(
+      lineOf(inner.effectiveDirective ?? inner.violatedDirective, inner.blockedURL, inner.documentURL ?? report.url),
+    );
   }
   return lines;
 }
@@ -253,7 +300,7 @@ let callsThisMinute = 0;
 let coolOffUntil = Number.NEGATIVE_INFINITY;
 
 function keyOf(line: CspReportLine): string {
-  return `${line.directive}\u0000${line.blocked}\u0000${line.route}`;
+  return `${line.directive}\u0000${line.blocked}\u0000${line.path ?? ''}\u0000${line.route}`;
 }
 
 /** The kind of `line`, counted once more and moved to the most recently seen end. */
