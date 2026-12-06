@@ -31,6 +31,14 @@ describe('audit labels', () => {
     expect(formatAuditEvent('user.category_access.updated')).toBe('User Category Access · Updated');
   });
 
+  it('words a supplier or location edit as its details changed (B158 b)', () => {
+    expect(formatAuditEvent('supplier.updated')).toBe('Supplier details changed');
+    expect(formatAuditEvent('location.updated')).toBe('Location details changed');
+    // Their other rows keep the generic reading.
+    expect(formatAuditEvent('supplier.archived')).toBe('Supplier · Archived');
+    expect(formatAuditEvent('location.restored')).toBe('Location · Restored');
+  });
+
   it('keeps the existing labels', () => {
     expect(formatAuditEvent('purchase_order.status_changed')).toBe(
       'Purchase Order · Status Changed',
