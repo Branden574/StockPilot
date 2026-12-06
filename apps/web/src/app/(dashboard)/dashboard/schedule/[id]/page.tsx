@@ -238,7 +238,13 @@ export default async function ScheduleEventDetailPage({
               <Button asChild variant="outline">
                 <Link href={`/dashboard/schedule/${id}/edit`}>Edit</Link>
               </Button>
-              <ScheduleStatusActions eventId={id} currentStatus={event.status} />
+              <ScheduleStatusActions
+                eventId={id}
+                currentStatus={event.status}
+                // B158 (r): completing hands the kit out again; with Bundles
+                // off it hands nothing out, so there is nothing to ask.
+                kitHandedOutWithoutEvent={event.kitHandedOutWithoutEvent === true && !bundlesOff}
+              />
             </>
           ) : undefined
         }
