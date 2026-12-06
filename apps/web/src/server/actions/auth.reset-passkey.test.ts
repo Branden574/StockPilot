@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SoftAuthenticator } from '@/test/fixtures/soft-authenticator';
 import { world } from '@/test/passkey-world';
 
+/** A finished reset that cancelled no pending email change. */
+const RESET_DONE = {
+  ok: true,
+  data: { next: '/signin?reset=success', emailChangeCancelled: false },
+};
+
 /**
  * Stage 5: the password reset's second step for a passkey holder (plan 2.6 A
  * and B with purpose `password_reset`, 3.1 #4, 3.2 j). The reset is a path
@@ -222,7 +228,7 @@ describe('S6, a member whose only second step is a passkey', () => {
 
     const res = await resetWithPasskey(soft);
 
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual(RESET_DONE);
     expect(world.calls.passwordSets).toEqual([userId]);
     // The bridge was answered as the link session, which was written once.
     expect(world.calls.setSession).toBe(1);
@@ -333,7 +339,7 @@ describe('a member with an authenticator app and a passkey', () => {
     const { userId, soft } = await bothMember();
     openLink(userId);
     const res = await resetWithPasskey(soft);
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual(RESET_DONE);
     expect(world.calls.passwordSets).toEqual([userId]);
     expect(checkMfaCode).not.toHaveBeenCalled();
   });
@@ -869,7 +875,7 @@ describe('dark: with passkeys not usable (decision A), the reset is stage 2’s,
     openLink(userId);
     world.addAllowed = 'organization_off';
     const res = await resetWithPasskey(soft);
-    expect(res).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+    expect(res).toEqual(RESET_DONE);
   });
 
   it('an account with no reserved-name factor causes no passkey read at all', async () => {
@@ -1300,7 +1306,7 @@ describe('the review of stage 5', () => {
         world.calls.fns.length = 0;
         world.calls.auth.length = 0;
         const again = await completePasswordResetAction(PASSWORDS);
-        expect(again).toEqual({ ok: true, data: { next: '/signin?reset=success' } });
+        expect(again).toEqual(RESET_DONE);
         expect(fnNames()).not.toContain('issue_passkey_challenge');
         expect(fnNames()).not.toContain('take_passkey_challenge');
         expect(verifyCalls()).toEqual([]);
