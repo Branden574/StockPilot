@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
   beginConnectAction,
@@ -176,13 +178,23 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
   function handleSaveMapping(e: React.FormEvent) {
     e.preventDefault();
     startSaveMapping(async () => {
-      const res = await saveAccountMappingAction({
-        provider: 'quickbooks',
-        billExpense,
-        inventoryAsset,
-        valuationOffset,
-        returnCredit,
-      });
+      let res: Awaited<ReturnType<typeof saveAccountMappingAction>>;
+      try {
+        res = await saveAccountMappingAction({
+          provider: 'quickbooks',
+          billExpense,
+          inventoryAsset,
+          valuationOffset,
+          returnCredit,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The four account ids are set to what is typed,
+        // so saving them again changes nothing more. The form keeps them.
+        toast.error(requestFailedMessage(e, 'save the account mapping'));
+        return;
+      }
       if (res.ok) {
         toast.success('Account mapping saved.');
       } else {
@@ -421,7 +433,19 @@ function DeadLetterRow({ row }: { row: FailedSyncRow }) {
 
   function handleReplay() {
     startReplay(async () => {
-      const res = await replaySyncAction({ id: row.id });
+      let res: Awaited<ReturnType<typeof replaySyncAction>>;
+      try {
+        res = await replaySyncAction({ id: row.id });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, and the export may be queued already. The row
+        // keeps the status the server last gave: it is not marked re-queued
+        // on a guess, and a second Replay of a queued export is refused as
+        // not found, so the person is told to look first.
+        toast.error(requestUnconfirmedMessage(e, 'the export was re-queued', 'the failed exports'));
+        return;
+      }
       if (res.ok) {
         setReplayed(true);
         toast.success('Export re-queued. It will retry on the next sync.');

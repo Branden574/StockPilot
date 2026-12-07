@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestUnconfirmedMessage } from '@/lib/request-failure';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import {
   createIntegrationEndpointAction,
@@ -137,21 +137,53 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
   }
 
   async function test(id: string) {
-    const res = await testIntegrationEndpointAction(id);
+    let res: Awaited<ReturnType<typeof testIntegrationEndpointAction>>;
+    try {
+      res = await testIntegrationEndpointAction(id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the test may have been delivered: pressing
+      // again would post a second test message to the destination.
+      toast.error(requestUnconfirmedMessage(e, 'the test was sent', 'the destination'));
+      return;
+    }
     if (!res.ok) return toast.error(res.error.message);
     if (res.data.ok) toast.success('Test delivered — check the destination.');
     else toast.error(`Test failed: ${res.data.error ?? `HTTP ${res.data.status}`}`);
   }
 
   async function toggleEnabled(ep: PanelEndpoint) {
-    const res = await setIntegrationEndpointEnabledAction(ep.id, !ep.enabled);
+    const enable = !ep.enabled;
+    let res: Awaited<ReturnType<typeof setIntegrationEndpointEnabledAction>>;
+    try {
+      res = await setIntegrationEndpointEnabledAction(ep.id, enable);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The call names the state to set (on or off), so
+      // sending it again changes nothing more. The row is drawn from the
+      // server's list and is not flipped here.
+      toast.error(requestFailedMessage(e, enable ? 'enable the endpoint' : 'disable the endpoint'));
+      return;
+    }
     if (!res.ok) return toast.error(res.error.message);
     router.refresh();
   }
 
   async function remove(id: string) {
     if (!window.confirm('Delete this endpoint? Events will stop being delivered to it.')) return;
-    const res = await deleteIntegrationEndpointAction(id);
+    let res: Awaited<ReturnType<typeof deleteIntegrationEndpointAction>>;
+    try {
+      res = await deleteIntegrationEndpointAction(id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An endpoint is deleted by its id, so deleting it
+      // again removes nothing else: the server answers that it is not found.
+      toast.error(requestFailedMessage(e, 'delete the endpoint'));
+      return;
+    }
     if (!res.ok) return toast.error(res.error.message);
     toast.success('Endpoint deleted.');
     router.refresh();

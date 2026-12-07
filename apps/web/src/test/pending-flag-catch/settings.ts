@@ -5,21 +5,15 @@ const S = 'components/settings';
 /** Why a sign-in or security screen under Settings was left as it is. */
 const SECURITY = 'security path: needs the security reviewer';
 
-/** Why a call the slice's list did not name was left as it is. */
-const NOT_IN_SLICE_5 =
-  'not in slice 5 (the scanner did not list it: it has no busy state of its own); a later slice';
-
 const security = (file: string, ...actions: string[]): UnconvertedSite[] =>
   actions.map((action) => ({ file: `${S}/${file}`, action, waitsFor: SECURITY }));
 
-const later = (file: string, ...actions: string[]): UnconvertedSite[] =>
-  actions.map((action) => ({ file: `${S}/${file}`, action, waitsFor: NOT_IN_SLICE_5 }));
-
 /**
  * Settings (components/settings): slice 5 converted the calls its list named
- * that are not on a sign-in or security screen. Not yet a whole area: the
- * security screens and the calls with no busy state of their own are listed
- * under `unconverted`, each with why it waits.
+ * that are not on a sign-in or security screen, and slice 8 the calls the
+ * scanner did not list (they have no busy state of their own). Not yet a
+ * whole area: the security screens and the calls that handle a credential
+ * are listed under `unconverted`, each with why it waits.
  */
 export const settings: AreaSites = {
   area: 'Settings',
@@ -72,6 +66,26 @@ export const settings: AreaSites = {
     },
     { file: `${S}/restore-snapshot-button.tsx`, action: 'restoreFromPointAction' },
     { file: `${S}/webhooks-panel.tsx`, action: 'createIntegrationEndpointAction' },
+
+    // Slice 8: the calls the scanner did not list. None has a busy state of
+    // its own to clear: a React transition (or the form library) ends its own
+    // pending flag, and the webhook row buttons have none.
+    // Save changes; Reset to default was already in this shape (B54).
+    { file: `${S}/dashboard-customizer.tsx`, action: 'setDashboardLayoutAction', busy: 'none' },
+    { file: `${S}/industry-packs.tsx`, action: 'applyIndustryPackAction', busy: 'none' },
+    { file: `${S}/integrations-panel.tsx`, action: 'saveAccountMappingAction', busy: 'none' },
+    { file: `${S}/integrations-panel.tsx`, action: 'replaySyncAction', busy: 'none' },
+    // Save changes; Reset to default was already in this shape (B54).
+    { file: `${S}/nav-customizer.tsx`, action: 'setNavOverridesAction', busy: 'none' },
+    { file: `${S}/sage-intacct-card.tsx`, action: 'saveIntacctSettingsAction', busy: 'none' },
+    { file: `${S}/terminology-editor.tsx`, action: 'updateTerminologyAction', busy: 'none' },
+    { file: `${S}/webhooks-panel.tsx`, action: 'testIntegrationEndpointAction', busy: 'none' },
+    {
+      file: `${S}/webhooks-panel.tsx`,
+      action: 'setIntegrationEndpointEnabledAction',
+      busy: 'none',
+    },
+    { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction', busy: 'none' },
 
     // In the shape before this slice (their own PRs), listed so it stays.
     { file: `${S}/restore-button.tsx`, action: 'restoreDeletedAction' },
@@ -130,32 +144,25 @@ export const settings: AreaSites = {
       'reportSignInAlertAction',
     ),
 
-    // Not in the slice's list.
-    ...later('dashboard-customizer.tsx', 'setDashboardLayoutAction'),
-    ...later('industry-packs.tsx', 'applyIndustryPackAction'),
-    ...later(
+    // Calls that handle a stored credential: left exactly as they are.
+    // QuickBooks: Connect starts the OAuth hand-off (it stores the state the
+    // callback checks); Disconnect destroys the stored token. EasyPost:
+    // Connect takes the API key and the webhook signing secret; Disconnect
+    // destroys the stored key.
+    ...security(
       'integrations-panel.tsx',
       'beginConnectAction',
       'disconnectAction',
-      'saveAccountMappingAction',
-      'replaySyncAction',
       'connectEasyPostAction',
       'disconnectEasyPostAction',
     ),
-    ...later('nav-customizer.tsx', 'setNavOverridesAction'),
-    ...later(
+    // Sage Intacct: Connect and Disconnect as above; the import reads with
+    // the stored token and, near its expiry, rotates and stores a new pair.
+    ...security(
       'sage-intacct-card.tsx',
       'beginConnectAction',
       'disconnectAction',
-      'saveIntacctSettingsAction',
       'importFromIntacctAction',
-    ),
-    ...later('terminology-editor.tsx', 'updateTerminologyAction'),
-    ...later(
-      'webhooks-panel.tsx',
-      'testIntegrationEndpointAction',
-      'setIntegrationEndpointEnabledAction',
-      'deleteIntegrationEndpointAction',
     ),
   ],
   ownShape: [
