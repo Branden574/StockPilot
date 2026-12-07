@@ -255,20 +255,20 @@ describe('Settings > Webhooks when a row button gets no answer', () => {
     await saidAsToast(unconfirmed('the test was sent', 'the destination'));
   });
 
-  it('Disable says so and the button works again', async () => {
+  it('Disable says the endpoint may have been disabled, and the button works again', async () => {
     rejects(setIntegrationEndpointEnabledAction);
     render(<WebhooksPanel endpoints={[endpoint()]} />);
     await click('Disable');
-    await saidAsToast(retry('disable the endpoint'));
+    await saidAsToast(unconfirmed('the endpoint was disabled', 'the list of endpoints'));
     expect(setIntegrationEndpointEnabledAction).toHaveBeenCalledWith('ep-1', false);
     expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
   });
 
-  it('Enable says so', async () => {
+  it('Enable says the endpoint may have been enabled', async () => {
     rejects(setIntegrationEndpointEnabledAction);
     render(<WebhooksPanel endpoints={[endpoint({ enabled: false })]} />);
     await click('Enable');
-    await saidAsToast(retry('enable the endpoint'));
+    await saidAsToast(unconfirmed('the endpoint was enabled', 'the list of endpoints'));
     expect(setIntegrationEndpointEnabledAction).toHaveBeenCalledWith('ep-1', true);
   });
 

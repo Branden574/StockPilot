@@ -161,10 +161,17 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back. The call names the state to set (on or off), so
-      // sending it again changes nothing more. The row is drawn from the
-      // server's list and is not flipped here.
-      toast.error(requestFailedMessage(e, enable ? 'enable the endpoint' : 'disable the endpoint'));
+      // No answer came back, and the change may have gone through. The row
+      // is drawn from the server's list and still shows the state from when
+      // the page loaded, so the person is told to look before trusting it:
+      // an endpoint believed off may be receiving events.
+      toast.error(
+        requestUnconfirmedMessage(
+          e,
+          enable ? 'the endpoint was enabled' : 'the endpoint was disabled',
+          'the list of endpoints',
+        ),
+      );
       return;
     }
     if (!res.ok) return toast.error(res.error.message);
