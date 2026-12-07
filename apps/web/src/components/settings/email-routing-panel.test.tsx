@@ -38,6 +38,8 @@ vi.mock('@/components/auth/step-up-modal', () => ({
 
 import { EmailRoutingPanel } from './email-routing-panel';
 
+import { offline } from '@/test/rejected-request';
+
 const UNSET: OrgEmailRoutingReadState = { state: 'unset' };
 const VALID: OrgEmailRoutingReadState = {
   state: 'valid',
@@ -282,5 +284,48 @@ describe('EmailRoutingPanel — clear routing', () => {
   it('an INVALID stored value can be cleared too — the recovery path from a bad out-of-band write', () => {
     renderPanel({ state: 'invalid', reason: 'whatever the guard said' }, UNSET);
     expect(screen.getByRole('button', { name: 'Clear routing' })).toBeInTheDocument();
+  });
+});
+
+// B40: Save routing and Confirm clear set `busy`, awaited the action with no
+// catch and cleared it only when it answered. A call that got no answer left
+// both buttons disabled for good with no message.
+describe('EmailRoutingPanel when the request gets no answer', () => {
+  it('Save routing says so under the card, and works again', async () => {
+    const user = userEvent.setup();
+    actionMock.mockRejectedValueOnce(offline());
+    renderPanel(VALID, UNSET);
+    await user.click(screen.getAllByRole('button', { name: 'Save routing' })[0]!);
+    expect(
+      await screen.findByText(
+        "We couldn't save the email routing. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button', { name: 'Save routing' })[0]!).toBeEnabled();
+    // The addresses typed are still there for the retry.
+    expect(
+      screen.getByLabelText('To address (required)', { selector: '#delivery-request-to' }),
+    ).toHaveValue('intake@acme-tenant.invalid');
+  });
+
+  it('Confirm clear says so, keeps the addresses, and Clear routing works again', async () => {
+    const user = userEvent.setup();
+    actionMock.mockRejectedValueOnce(offline());
+    renderPanel(VALID, UNSET);
+    await user.click(screen.getByRole('button', { name: 'Clear routing' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm clear' }));
+    expect(
+      await screen.findByText(
+        "We couldn't clear the email routing. Check your connection and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Clear routing' })).toBeEnabled();
+    expect(
+      screen.getByLabelText('To address (required)', { selector: '#delivery-request-to' }),
+    ).toHaveValue('intake@acme-tenant.invalid');
   });
 });

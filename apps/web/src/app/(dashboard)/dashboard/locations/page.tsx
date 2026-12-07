@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
 import { LocationsManager } from '@/components/locations/locations-manager';
 import { requireOrgContext } from '@/lib/auth/session';
@@ -35,6 +36,10 @@ export default async function LocationsPage({ searchParams }: LocationsPageProps
   // entry, as the sidebar and the crumb do (PLAN rule 10): a lookup of the
   // request-cached org row the dashboard layout already read, so nothing new
   // is read; a failed lookup keeps the page's own word.
+  // The page asks what its sidebar entry asks (locations:read), before any
+  // location is read. The context is the request-cached one the dashboard
+  // layout already read.
+  if (!can(await requireOrgContext(), 'locations:read')) redirect('/dashboard');
   const [ctx, svc, warehouseFilter, title] = await Promise.all([
     requireOrgContext(),
     LocationsService.forCurrentUser(),

@@ -37,6 +37,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Textarea } from '@/components/ui/textarea';
 import {
   addPublicLinkEntriesAction,
@@ -175,8 +177,21 @@ export function PublicLinkEditor({
   async function performRotate() {
     setRotating(true);
     setHeaderError(null);
-    const res = await rotatePublicLinkTokenAction({ id: link.id });
-    setRotating(false);
+    let res: Awaited<ReturnType<typeof rotatePublicLinkTokenAction>>;
+    try {
+      res = await rotatePublicLinkTokenAction({ id: link.id });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. If the URL was regenerated, the new one was
+      // never shown to anyone, so regenerating again only replaces it
+      // (rotateToken, server/services/public-links.ts). The confirm stays
+      // open for the retry.
+      setHeaderError(requestFailedMessage(e, 'regenerate the URL'));
+      return;
+    } finally {
+      setRotating(false);
+    }
     if (!res.ok) {
       setHeaderError(res.error.message);
       return;
@@ -190,8 +205,19 @@ export function PublicLinkEditor({
   async function performDelete() {
     setDeleting(true);
     setHeaderError(null);
-    const res = await deletePublicLinkAction({ id: link.id });
-    setDeleting(false);
+    let res: Awaited<ReturnType<typeof deletePublicLinkAction>>;
+    try {
+      res = await deletePublicLinkAction({ id: link.id });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A link that was deleted cannot be deleted a
+      // second time: the server answers that it is gone.
+      setHeaderError(requestFailedMessage(e, 'delete the link'));
+      return;
+    } finally {
+      setDeleting(false);
+    }
     if (!res.ok) {
       setHeaderError(res.error.message);
       return;
@@ -234,22 +260,33 @@ export function PublicLinkEditor({
       return;
     }
     setSaving(true);
-    const res = await updatePublicLinkAction({
-      id: link.id,
-      name: name.trim(),
-      purpose: purpose.trim() ? purpose.trim() : null,
-      instructions: instructions.trim() ? instructions.trim() : null,
-      active,
-      expiresAt: localInputToIso(expiresAt),
-      availableFrom: localInputToIso(availableFrom),
-      availableUntil: localInputToIso(availableUntil),
-      availabilityDisplay,
-      booksEnabled,
-      itemsEnabled,
-      includePublicPool,
-      defaultMaxQty: qty,
-    });
-    setSaving(false);
+    let res: Awaited<ReturnType<typeof updatePublicLinkAction>>;
+    try {
+      res = await updatePublicLinkAction({
+        id: link.id,
+        name: name.trim(),
+        purpose: purpose.trim() ? purpose.trim() : null,
+        instructions: instructions.trim() ? instructions.trim() : null,
+        active,
+        expiresAt: localInputToIso(expiresAt),
+        availableFrom: localInputToIso(availableFrom),
+        availableUntil: localInputToIso(availableUntil),
+        availabilityDisplay,
+        booksEnabled,
+        itemsEnabled,
+        includePublicPool,
+        defaultMaxQty: qty,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The settings are set to what is on screen, so
+      // saving them again changes nothing more.
+      setSaveError(requestFailedMessage(e, 'save the settings'));
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!res.ok) {
       setSaveError(res.error.message);
       return;
@@ -267,8 +304,18 @@ export function PublicLinkEditor({
   const refreshEffective = React.useCallback(async () => {
     setEffectiveLoading(true);
     setEffectiveError(null);
-    const res = await getPublicLinkEffectiveCountAction({ linkId: link.id });
-    setEffectiveLoading(false);
+    let res: Awaited<ReturnType<typeof getPublicLinkEffectiveCountAction>>;
+    try {
+      res = await getPublicLinkEffectiveCountAction({ linkId: link.id });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // A read: asking again changes nothing.
+      setEffectiveError(requestFailedMessage(e, 'load the item count'));
+      return;
+    } finally {
+      setEffectiveLoading(false);
+    }
     if (!res.ok) {
       setEffectiveError(res.error.message);
       return;
@@ -315,19 +362,29 @@ export function PublicLinkEditor({
           : sortKey === 'created-desc'
             ? (['created', 'desc'] as const)
             : (['name', 'asc'] as const);
-    const res = await searchPublicLinkCandidatesAction({
-      linkId: link.id,
-      search: search || undefined,
-      categoryId: categoryFilter === 'all' ? undefined : categoryFilter,
-      itemType: typeFilter === 'all' ? undefined : typeFilter,
-      warehouseId: warehouseFilter === 'all' ? undefined : warehouseFilter,
-      onLinkOnly: membershipFilter === 'on' ? true : undefined,
-      page,
-      pageSize: PAGE_SIZE,
-      sort,
-      sortDir,
-    });
-    setListLoading(false);
+    let res: Awaited<ReturnType<typeof searchPublicLinkCandidatesAction>>;
+    try {
+      res = await searchPublicLinkCandidatesAction({
+        linkId: link.id,
+        search: search || undefined,
+        categoryId: categoryFilter === 'all' ? undefined : categoryFilter,
+        itemType: typeFilter === 'all' ? undefined : typeFilter,
+        warehouseId: warehouseFilter === 'all' ? undefined : warehouseFilter,
+        onLinkOnly: membershipFilter === 'on' ? true : undefined,
+        page,
+        pageSize: PAGE_SIZE,
+        sort,
+        sortDir,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // A read: asking again changes nothing.
+      setListError(requestFailedMessage(e, 'load the items'));
+      return;
+    } finally {
+      setListLoading(false);
+    }
     if (!res.ok) {
       setListError(res.error.message);
       return;
@@ -405,12 +462,25 @@ export function PublicLinkEditor({
     }
     setBulkPending(true);
     setBulkError(null);
-    const res = await addPublicLinkEntriesAction({
-      linkId: link.id,
-      itemIds: [...selected],
-      maxQtyPerRequest: qty,
-    });
-    setBulkPending(false);
+    let res: Awaited<ReturnType<typeof addPublicLinkEntriesAction>>;
+    try {
+      res = await addPublicLinkEntriesAction({
+        linkId: link.id,
+        itemIds: [...selected],
+        maxQtyPerRequest: qty,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An item already on the link is not added a
+      // second time (addEntries upserts on link and item,
+      // server/services/public-links.ts), so adding again is safe. The
+      // dialog and the selection stay.
+      setBulkError(requestFailedMessage(e, 'add the items'));
+      return;
+    } finally {
+      setBulkPending(false);
+    }
     if (!res.ok) {
       setBulkError(res.error.message);
       return;
@@ -423,11 +493,23 @@ export function PublicLinkEditor({
   async function confirmBulkRemove() {
     setBulkPending(true);
     setBulkError(null);
-    const res = await removePublicLinkEntriesAction({
-      linkId: link.id,
-      itemIds: [...selected],
-    });
-    setBulkPending(false);
+    let res: Awaited<ReturnType<typeof removePublicLinkEntriesAction>>;
+    try {
+      res = await removePublicLinkEntriesAction({
+        linkId: link.id,
+        itemIds: [...selected],
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Removing an item that is already off the link
+      // changes nothing, so removing again is safe. The dialog and the
+      // selection stay.
+      setBulkError(requestFailedMessage(e, 'remove the items'));
+      return;
+    } finally {
+      setBulkPending(false);
+    }
     if (!res.ok) {
       setBulkError(res.error.message);
       return;
@@ -477,12 +559,23 @@ export function PublicLinkEditor({
     }
     setCapPendingId(row.id);
     setCapError(null);
-    const res = await setPublicLinkEntryMaxQtyAction({
-      linkId: link.id,
-      itemId: row.id,
-      maxQtyPerRequest: next,
-    });
-    setCapPendingId(null);
+    let res: Awaited<ReturnType<typeof setPublicLinkEntryMaxQtyAction>>;
+    try {
+      res = await setPublicLinkEntryMaxQtyAction({
+        linkId: link.id,
+        itemId: row.id,
+        maxQtyPerRequest: next,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The limit is set to the number typed, so saving
+      // it again changes nothing more. The typed number stays in the box.
+      setCapError(requestFailedMessage(e, 'save the quantity limit'));
+      return;
+    } finally {
+      setCapPendingId(null);
+    }
     if (!res.ok) {
       setCapError(res.error.message);
       return;

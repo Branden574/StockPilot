@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import { renameOrganizationAction } from '@/server/actions/organization';
 
@@ -19,8 +21,19 @@ export function OrgNameEditor({ current }: { current: string }) {
   async function save() {
     if (!dirty) return;
     setBusy(true);
-    const r = await renameOrganizationAction({ name: name.trim() });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof renameOrganizationAction>>;
+    try {
+      r = await renameOrganizationAction({ name: name.trim() });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The name is set to what was typed, so saving it
+      // again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the name'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -41,7 +54,7 @@ export function OrgNameEditor({ current }: { current: string }) {
           placeholder="Your organization"
         />
         <p className="text-muted-foreground text-[12px]">
-          Shown in the sidebar header and on every email sent from your workspace.
+          Shown in the sidebar header and on every email sent from your organization.
         </p>
       </div>
       <div className="flex justify-end">

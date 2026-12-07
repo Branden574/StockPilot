@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { BookOpen } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = { title: 'Books' };
@@ -172,17 +173,24 @@ export default async function BooksPage({
     { enabled: priceTrackingEnabled },
     { enabled: sportsEnabled },
     { enabled: cycleCountsEnabled },
+    { enabled: purchaseOrdersEnabled },
     params,
   ] = await Promise.all([
     checkModuleAccess('books'),
     checkModuleAccess('price_tracking'),
     checkModuleAccess('sports'),
     checkModuleAccess('cycle_counts'),
+    checkModuleAccess('purchase_orders'),
     searchParams,
   ]);
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="books" access={moduleAccess} />;
   }
+  // The page asks what its sidebar entry asks (items:read) before any rack,
+  // saved view or book is read: a member without it is sent to the dashboard.
+  // The context is request-cached, and the service context started above is
+  // already on its way, so the question adds no round trip.
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
 
   const lifecycleStatus =
     params.status === 'archived' ||
@@ -211,7 +219,13 @@ export default async function BooksPage({
     requireOrgContext(),
     effectiveNavLabel('/dashboard/books', 'Books'),
     InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: 'books' })),
-    booksTableSection({ params, lifecycleStatus, sportsEnabled, cycleCountsEnabled }),
+    booksTableSection({
+      params,
+      lifecycleStatus,
+      sportsEnabled,
+      cycleCountsEnabled,
+      purchaseOrdersEnabled,
+    }),
   ]);
 
   const canCreate = can(sessionCtx, 'items:create');
@@ -332,6 +346,7 @@ async function booksTableSection({
   lifecycleStatus,
   sportsEnabled,
   cycleCountsEnabled,
+  purchaseOrdersEnabled,
 }: {
   params: BooksSearchParams;
   lifecycleStatus: 'archived' | 'discontinued' | 'all' | 'active';
@@ -339,6 +354,8 @@ async function booksTableSection({
   sportsEnabled: boolean;
   /** The Cycle Counts module is on (the bulk bar's Cycle count, B42). */
   cycleCountsEnabled: boolean;
+  /** The Purchase orders module is on (the bulk bar's Create draft POs, B11). */
+  purchaseOrdersEnabled: boolean;
 }): Promise<ReactNode> {
   const page = Math.max(1, Number(params.page) || 1);
   // Saved views are strictly per-user — they never enter the shared
@@ -384,6 +401,14 @@ async function booksTableSection({
   const canUnlinkFamilies = canUngroup && can(sessionCtx, 'sports:manage') && sportsEnabled;
   // Export (B68): only with items:export, which the export, its sample and export.csv check.
   const canExport = can(sessionCtx, 'items:export');
+  // The bulk bar's Create draft POs (B11 part 4): what drafting asks
+  // (PurchaseOrdersService.createDraftsFromItems), the Purchase orders module
+  // with purchase_orders:manage and purchase_orders:read. The bar's edit
+  // actions take canUngroup below: the same items:update.
+  const canDraftPos =
+    purchaseOrdersEnabled &&
+    can(sessionCtx, 'purchase_orders:manage') &&
+    can(sessionCtx, 'purchase_orders:read');
   // The bulk "Cycle count" shortcut (B42): only for someone who can start a
   // count, by the server's floors (core countStartAllowed: a manager with
   // cycle_counts:assign and stock:adjust, the module on). It had no gate, so
@@ -514,6 +539,8 @@ async function booksTableSection({
         canUnlinkFamilies={canUnlinkFamilies}
         canRenameGroups={canRenameGroups}
         canExport={canExport}
+        canEditItems={canUngroup}
+        canDraftPos={canDraftPos}
         canStartCount={canStartCount}
         categories={lookups.categories.map((c) => ({ id: c.id, name: c.name }))}
         locations={lookups.locations}
@@ -800,6 +827,8 @@ async function booksTableSection({
       canUnlinkFamilies={canUnlinkFamilies}
       canRenameGroups={canRenameGroups}
       canExport={canExport}
+      canEditItems={canUngroup}
+      canDraftPos={canDraftPos}
       canStartCount={canStartCount}
       categories={data.categories.map((c) => ({ id: c.id, name: c.name }))}
       locations={data.locations}
@@ -898,7 +927,7 @@ function booksEmptyState({
       description={
         canCreate
           ? 'Add your first book — title, ISBN, author, quantity. Books roll up into the same dashboard totals as regular items.'
-          : 'No books have been added to this workspace yet.'
+          : 'No books have been added to this organization yet.'
       }
       cta={canCreate ? { label: 'Add your first book', href: '/dashboard/books/new' } : undefined}
     />

@@ -51,10 +51,10 @@ function browserZoneIs(zone: string) {
 async function submitWith(timezone: string) {
   const user = userEvent.setup();
   render(<CreateOrganizationForm />);
-  await user.type(screen.getByLabelText('Workspace name'), 'Example Workspace');
+  await user.type(screen.getByLabelText('Organization name'), 'Example Workspace');
   await user.clear(zoneBox());
   await user.type(zoneBox(), timezone);
-  await user.click(screen.getByRole('button', { name: 'Create workspace' }));
+  await user.click(screen.getByRole('button', { name: 'Create organization' }));
 }
 
 describe('CreateOrganizationForm: the time zone', () => {

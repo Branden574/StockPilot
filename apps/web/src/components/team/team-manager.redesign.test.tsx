@@ -135,12 +135,12 @@ async function openMenuFor(name: string) {
 
 describe('Team page header and cards', () => {
   it('renders one h1, "Team" by default, with the subline the page passes', () => {
-    renderTeam('admin', { subline: 'Invite, assign roles, and manage workspace access.' });
+    renderTeam('admin', { subline: 'Invite, assign roles, and manage organization access.' });
     const h1s = screen.getAllByRole('heading', { level: 1 });
     expect(h1s).toHaveLength(1);
     expect(h1s[0]).toHaveTextContent('Team');
     expect(
-      screen.getByText('Invite, assign roles, and manage workspace access.'),
+      screen.getByText('Invite, assign roles, and manage organization access.'),
     ).toBeInTheDocument();
   });
 

@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { kitPageToastOptions } from '@/components/schedule/kit-page-toast';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { updateScheduleEventAction } from '@/server/actions/schedule';
 
 type Status = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
@@ -58,6 +60,15 @@ function savedStatusOf(details: Record<string, unknown> | undefined): Status | n
   return details?.savedStatus === 'completed' ? 'completed' : null;
 }
 
+/** What each button did, for "We couldn't confirm that ...": named as the
+ *  button and its success message name it. */
+const STATUS_CHANGE: Record<Status, string> = {
+  scheduled: 'the event was reopened',
+  in_progress: 'the event was started',
+  completed: 'the event was marked complete',
+  cancelled: 'the event was cancelled',
+};
+
 export function ScheduleStatusActions({
   eventId,
   currentStatus,
@@ -97,6 +108,12 @@ export function ScheduleStatusActions({
       if (res.data.notice) toast.success(label, { description: res.data.notice });
       else toast.success(label);
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the status may have changed (completing can
+      // hand out the event's kit): look before pressing again.
+      toast.error(requestUnconfirmedMessage(e, STATUS_CHANGE[next], 'the event'));
     } finally {
       setBusy(null);
     }

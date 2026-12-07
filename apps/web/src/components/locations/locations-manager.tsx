@@ -6,6 +6,7 @@ import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import { isControlFlow } from '@/lib/control-flow';
 import { editedOptionalText } from '@/lib/edited-optional-text';
 import { isSystemLocation, locationGroup, type LocationGroup } from '@/lib/locations/groups';
 import { PageHeader } from '@/components/patterns/page-header';
@@ -40,6 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   archiveLocationAction,
   createLocationAction,
@@ -170,8 +172,22 @@ export function LocationsManager({
     const acknowledgeStock = archiveRefusal?.holdsStock === true;
     setArchiveRefusal(null);
     setArchiveBusy(true);
-    const res = await archiveLocationAction(archiveTarget.id, { acknowledgeStock });
-    setArchiveBusy(false);
+    let res: Awaited<ReturnType<typeof archiveLocationAction>>;
+    try {
+      res = await archiveLocationAction(archiveTarget.id, { acknowledgeStock });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving again changes nothing more, so the
+      // press is safe to repeat. The stock is not acknowledged for the next
+      // press: the guard's words are no longer on screen.
+      const message = requestFailedMessage(e, `archive "${archiveTarget.name}"`);
+      setArchiveRefusal({ message, holdsStock: false });
+      toast.error(message);
+      return;
+    } finally {
+      setArchiveBusy(false);
+    }
     if (!res.ok) {
       // The guard's own words, verbatim: they name the units and the items,
       // which is precisely what the decision turns on. Not a toast as well,
@@ -194,8 +210,21 @@ export function LocationsManager({
     if (!restoreTarget) return;
     setRestoreError(null);
     setRestoreBusy(true);
-    const res = await restoreLocationAction(restoreTarget.id);
-    setRestoreBusy(false);
+    let res: Awaited<ReturnType<typeof restoreLocationAction>>;
+    try {
+      res = await restoreLocationAction(restoreTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Restoring again changes nothing more, so the
+      // press is safe to repeat.
+      const message = requestFailedMessage(e, `restore "${restoreTarget.name}"`);
+      setRestoreError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setRestoreBusy(false);
+    }
     if (!res.ok) {
       setRestoreError(res.error.message);
       toast.error(res.error.message);
@@ -437,9 +466,23 @@ function LocationDialog({
         'warehouse' | 'room' | 'shelf' | 'bin' | 'vehicle' | 'jobsite' | 'other' | undefined,
       notes: editedOptionalText(values.notes, editing?.notes),
     };
-    const res = editing
-      ? await updateLocationAction(editing.id, payload)
-      : await createLocationAction(payload);
+    let res: Awaited<ReturnType<typeof updateLocationAction | typeof createLocationAction>>;
+    try {
+      res = editing
+        ? await updateLocationAction(editing.id, payload)
+        : await createLocationAction(payload);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An edit saved again writes the same values; a
+      // create may have gone through, so the person is told to look first.
+      toast.error(
+        editing
+          ? requestFailedMessage(e, 'save the location')
+          : requestUnconfirmedMessage(e, 'the location was created', 'the list of locations'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

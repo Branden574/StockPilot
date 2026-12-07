@@ -164,3 +164,24 @@ describe('EditableMovementNote — the table editor fits its column', () => {
     expect(screen.getByRole('textbox', { name: /movement note/i })).toHaveClass('w-48');
   });
 });
+
+// B40: Save set `saving`, awaited the action with no catch and cleared it only
+// when it answered. A save that got no answer (offline, a server failure, a
+// deploy) left the editor disabled for good with no message.
+describe('EditableMovementNote when the save gets no answer', () => {
+  it('says to try again under the field, keeps the text, and Save works again', async () => {
+    mockEdit.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<EditableMovementNote movementId={MOVEMENT_ID} note={null} canEdit />);
+    fireEvent.click(screen.getByRole('button', { name: /add note/i }));
+    const input = screen.getByRole('textbox', { name: /movement note/i }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'found in back' } });
+    fireEvent.click(screen.getByRole('button', { name: /save note/i }));
+
+    const sentence = "We couldn't save the note. Check your connection and try again.";
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    const { toast } = await import('sonner');
+    expect(toast.error).toHaveBeenCalledWith(sentence);
+    expect(input.value).toBe('found in back');
+    await waitFor(() => expect(screen.getByRole('button', { name: /save note/i })).toBeEnabled());
+  });
+});

@@ -57,7 +57,7 @@ export function DemoScenarios() {
       }
     >
       <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
-        This workspace is sample data — try anything, break nothing. Five guided scenarios:
+        This organization is sample data — try anything, break nothing. Five guided scenarios:
       </p>
       <div className="@container mt-3">
         <div className="@min-[520px]:grid-cols-2 @min-[960px]:grid-cols-5 grid gap-2">

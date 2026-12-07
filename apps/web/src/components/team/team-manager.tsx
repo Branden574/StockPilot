@@ -51,6 +51,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   getMemberOpenWorkAction,
   inviteMemberAction,
@@ -64,7 +66,6 @@ import {
   transferOwnershipAction,
   updateMemberRoleAction,
 } from '@/server/actions/team';
-import { isControlFlow } from '@/lib/control-flow';
 import { formatRelative } from '@/lib/utils';
 import type { MemberOpenWorkResult } from '@/server/services/team';
 
@@ -356,7 +357,18 @@ function MemberRow({
     : (assignedWarehouseName ?? '—');
 
   async function changeRole(role: Role) {
-    const res = await updateMemberRoleAction({ memberId: member.id, role });
+    let res: Awaited<ReturnType<typeof updateMemberRoleAction>>;
+    try {
+      res = await updateMemberRoleAction({ memberId: member.id, role });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Choosing the same role again is safe: when the
+      // member already has it, the server changes and records nothing
+      // (server/services/team.ts updateMemberRole).
+      toast.error(requestFailedMessage(e, 'change the role'));
+      return;
+    }
     if (!res.ok) toast.error(res.error.message);
     else {
       toast.success('Role updated.');
@@ -366,7 +378,25 @@ function MemberRow({
 
   async function toggleDriver() {
     const next = !member.isDriver;
-    const res = await setMemberDriverAction({ memberId: member.id, isDriver: next });
+    let res: Awaited<ReturnType<typeof setMemberDriverAction>>;
+    try {
+      res = await setMemberDriverAction({ memberId: member.id, isDriver: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The same press sends the same value again
+      // (server/services/team.ts setDeliveryDriver sets it), so it is safe to
+      // repeat.
+      toast.error(
+        requestFailedMessage(
+          e,
+          next
+            ? `mark ${displayName} as a delivery driver`
+            : `remove ${displayName} as a delivery driver`,
+        ),
+      );
+      return;
+    }
     if (!res.ok) toast.error(res.error.message);
     else {
       toast.success(
@@ -398,15 +428,30 @@ function MemberRow({
   async function confirmRemove() {
     setRemoveError(null);
     setRemoveBusy(true);
-    const res = await removeMemberAction(member.id);
-    setRemoveBusy(false);
+    let res: Awaited<ReturnType<typeof removeMemberAction>>;
+    try {
+      res = await removeMemberAction(member.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the member may have been removed and their
+      // open work released. A second Remove would only answer that they were
+      // already removed (server/services/team.ts removeMember), but the
+      // person is told to look first: this changes who has access.
+      const message = requestUnconfirmedMessage(e, 'the member was removed', 'the Team page');
+      setRemoveError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setRemoveBusy(false);
+    }
     if (!res.ok) {
       setRemoveError(res.error.message);
       toast.error(res.error.message);
       return;
     }
     setRemoveOpen(false);
-    toast.success(`"${displayName}" removed from the workspace.`);
+    toast.success(`"${displayName}" removed from the organization.`);
     router.refresh();
   }
 
@@ -432,11 +477,23 @@ function MemberRow({
       return;
     }
     setTransferBusy(true);
-    const res = await transferOwnershipAction({
-      targetMemberId: member.id,
-      password: transferPassword,
-    });
-    setTransferBusy(false);
+    let res: Awaited<ReturnType<typeof transferOwnershipAction>>;
+    try {
+      res = await transferOwnershipAction({
+        targetMemberId: member.id,
+        password: transferPassword,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and ownership may have moved. A second try
+      // from the former owner would be refused (the action asks for the owner
+      // role), so the person is told to look first.
+      toast.error(requestUnconfirmedMessage(e, 'ownership was transferred', 'the Team page'));
+      return;
+    } finally {
+      setTransferBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -445,7 +502,7 @@ function MemberRow({
     setTransferPassword('');
     setTransferAck(false);
     toast.success(
-      `Ownership transferred to ${displayName}. You are now an admin in this workspace.`,
+      `Ownership transferred to ${displayName}. You are now an admin in this organization.`,
     );
     router.refresh();
   }
@@ -665,10 +722,10 @@ function MemberRow({
             <DialogHeader>
               <DialogTitle>Transfer ownership to {displayName}?</DialogTitle>
               <DialogDescription>
-                {displayName} will become the new owner of this workspace. You'll be demoted to{' '}
+                {displayName} will become the new owner of this organization. You'll be demoted to{' '}
                 <strong>admin</strong> and lose owner-only permissions (billing, ownership transfer,
-                deleting the workspace). This action is reversible only if the new owner transfers
-                it back.
+                deleting the organization). This action is reversible only if the new owner
+                transfers it back.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -690,7 +747,7 @@ function MemberRow({
               >
                 <span>
                   I understand I will be demoted to admin and {displayName} will control billing,
-                  role policy, and ownership of this workspace going forward.
+                  role policy, and ownership of this organization going forward.
                 </span>
               </Checkbox>
             </div>
@@ -731,8 +788,20 @@ function InviteRow({ invite }: { invite: PendingInvite }) {
 
   async function resend() {
     setResending(true);
-    const res = await resendInviteAction(invite.id);
-    setResending(false);
+    let res: Awaited<ReturnType<typeof resendInviteAction>>;
+    try {
+      res = await resendInviteAction(invite.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the email may have gone out: a second
+      // Resend would send the person the reminder again and renew the expiry
+      // again (server/services/team.ts resendInvite).
+      toast.error(requestUnconfirmedMessage(e, 'the invite was resent', 'Pending invites'));
+      return;
+    } finally {
+      setResending(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -745,8 +814,21 @@ function InviteRow({ invite }: { invite: PendingInvite }) {
 
   async function confirmRevoke() {
     setRevokeBusy(true);
-    const res = await revokeInviteAction(invite.id);
-    setRevokeBusy(false);
+    let res: Awaited<ReturnType<typeof revokeInviteAction>>;
+    try {
+      res = await revokeInviteAction(invite.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the invite may have been revoked. A second
+      // try would only answer that it is not there (server/services/team.ts
+      // revokeInvite), but the person is told to look first: this changes who
+      // can join.
+      toast.error(requestUnconfirmedMessage(e, 'the invite was revoked', 'Pending invites'));
+      return;
+    } finally {
+      setRevokeBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -965,8 +1047,21 @@ function MemberChartersDialog({
 
   async function save() {
     setBusy(true);
-    const res = await setMemberChartersAction({ userId, warehouseId, charterIds: selected });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof setMemberChartersAction>>;
+    try {
+      res = await setMemberChartersAction({ userId, warehouseId, charterIds: selected });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving the same ticks again leaves the member
+      // with exactly those (server/services/team.ts
+      // setMemberCharterAssignments removes and adds only the difference), so
+      // it is safe to repeat.
+      toast.error(requestFailedMessage(e, `save the ${charterSingular.toLowerCase()} access`));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -1070,12 +1165,25 @@ function MemberWarehouseAccessDialog({
       return;
     }
     setBusy(true);
-    const res = await setMemberWarehouseAccessAction({
-      userId,
-      allWarehouses: mode === 'all',
-      warehouseId: mode === 'one' ? warehouseId : null,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof setMemberWarehouseAccessAction>>;
+    try {
+      res = await setMemberWarehouseAccessAction({
+        userId,
+        allWarehouses: mode === 'all',
+        warehouseId: mode === 'one' ? warehouseId : null,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving the same choice again leaves the member
+      // with the same access (server/services/team.ts
+      // setMemberWarehouseAccess adds only what is missing), so it is safe to
+      // repeat.
+      toast.error(requestFailedMessage(e, `save the ${whLower} access`));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -1268,16 +1376,28 @@ function InviteDialog({
       );
       return;
     }
-    const res = await inviteMemberAction({
-      email: values.email,
-      role: values.role,
-      // All-warehouse invites carry no charter scoping (charters are
-      // warehouse-scoped) — the checklist is already cleared in the UI.
-      charterIds: submitAll ? [] : values.charterIds,
-      warehouseId: submitAll ? null : values.warehouseId || null,
-      allWarehouses: submitAll,
-      message: values.message || undefined,
-    });
+    let res: Awaited<ReturnType<typeof inviteMemberAction>>;
+    try {
+      res = await inviteMemberAction({
+        email: values.email,
+        role: values.role,
+        // All-warehouse invites carry no charter scoping (charters are
+        // warehouse-scoped) — the checklist is already cleared in the UI.
+        charterIds: submitAll ? [] : values.charterIds,
+        warehouseId: submitAll ? null : values.warehouseId || null,
+        allWarehouses: submitAll,
+        message: values.message || undefined,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the invite may have been made and sent. A
+      // second Send invite would be refused while that one is open
+      // (server/services/team.ts invite), so the person is told where it
+      // would show.
+      toast.error(requestUnconfirmedMessage(e, 'the invite was sent', 'Pending invites'));
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -1295,7 +1415,7 @@ function InviteDialog({
         <DialogHeader>
           <DialogTitle>Invite a member</DialogTitle>
           <DialogDescription>
-            They&apos;ll get an email with a link to accept and join your workspace.
+            They&apos;ll get an email with a link to accept and join your organization.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>

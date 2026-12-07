@@ -23,7 +23,18 @@ const h = vi.hoisted(() => ({
   warehouseFilter: null as string | null,
 }));
 
+const redirected = vi.hoisted(() => {
+  class Redirected extends Error {
+    constructor(readonly to: string) {
+      super(`redirect ${to}`);
+    }
+  }
+  return { Redirected };
+});
 vi.mock('next/navigation', () => ({
+  redirect: (to: string) => {
+    throw new redirected.Redirected(to);
+  },
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/dashboard/locations',
   useSearchParams: () => new URLSearchParams(),
@@ -70,6 +81,8 @@ vi.mock('@/server/actions/locations', () => ({
   restoreLocationAction: vi.fn(),
   updateLocationAction: vi.fn(),
 }));
+
+import { effectivePermissions } from '@stockpilot/core';
 
 import LocationsPage, { metadata } from './page';
 
@@ -168,4 +181,44 @@ describe('Locations page', () => {
     expect(screen.getByRole('link', { name: 'North DC Building' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'South DC Building' })).not.toBeInTheDocument();
   });
+});
+
+// The page asks what its sidebar entry asks (locations:read).
+describe('Locations page: only for a member who holds locations:read', () => {
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s without it is sent to the dashboard, and no list is read',
+    async (role) => {
+      h.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-3',
+        role,
+        permissions: effectivePermissions(
+          role,
+          [],
+          [{ permission: 'locations:read', granted: false }],
+        ),
+      };
+      const err = await LocationsPage({ searchParams: Promise.resolve({}) }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(redirected.Redirected);
+      expect((err as { to: string }).to).toBe('/dashboard');
+      expect(h.list).not.toHaveBeenCalled();
+      expect(h.effectiveNavLabel).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of their role opens it',
+    async (role) => {
+      h.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-3',
+        role,
+        permissions: effectivePermissions(role, [], []),
+      };
+      await expect(LocationsPage({ searchParams: Promise.resolve({}) })).resolves.toBeTruthy();
+    },
+  );
 });

@@ -18,7 +18,14 @@ vi.mock('@/server/actions/order-attachments', () => ({
   deleteOrderAttachmentAction: vi.fn(async () => ({ ok: true, data: null })),
 }));
 
-import { deleteOrderAttachmentAction } from '@/server/actions/order-attachments';
+import { toast } from 'sonner';
+
+import { createClient } from '@/lib/supabase/client';
+import {
+  addOrderAttachmentAction,
+  deleteOrderAttachmentAction,
+} from '@/server/actions/order-attachments';
+import { offline } from '@/test/rejected-request';
 
 import { OrderAttachmentsPanel } from './order-attachments-panel';
 
@@ -142,5 +149,58 @@ describe('OrderAttachmentsPanel — the redesigned proof of delivery card (P4.B1
     renderPanel({ attachments: [attachment('a1')] });
     expect(screen.getByText('Items dropped off')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete attachment' })).toBeNull();
+  });
+});
+
+// B40: Add and Delete set a busy flag, awaited their actions with no catch and
+// cleared the flag only when they answered. A call that got no answer left
+// Add or the tile spinning for good with no message.
+describe('OrderAttachmentsPanel when a request gets no answer', () => {
+  it('a delete closes the question, says so, and the tile control works again', async () => {
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(deleteOrderAttachmentAction).mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderPanel({ canManage: true, attachments: [attachment('a1')] });
+    await user.click(screen.getByRole('button', { name: 'Delete attachment' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+    );
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        "We couldn't delete the attachment. Check your connection and try again.",
+      ),
+    );
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Delete attachment' })).toBeEnabled(),
+    );
+  });
+
+  it("an add says to check the order's proof of delivery, keeps the uploaded file, and Add works again", async () => {
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
+    const remove = vi.fn(async () => ({ error: null }));
+    vi.mocked(createClient).mockReturnValue({
+      storage: { from: () => ({ upload: vi.fn(async () => ({ error: null })), remove }) },
+    } as unknown as ReturnType<typeof createClient>);
+    vi.mocked(addOrderAttachmentAction).mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    const { container } = renderPanel({ canAttach: true, canManage: true });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, [
+      new File(['%PDF-1.4'], 'slip-one.pdf', { type: 'application/pdf' }),
+      new File(['%PDF-1.4'], 'slip-two.pdf', { type: 'application/pdf' }),
+    ]);
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        "We couldn't confirm that the attachment was added. Check the order's proof of delivery before trying again.",
+      ),
+    );
+    // The record may exist, so its file is kept; the rest are not sent.
+    expect(remove).not.toHaveBeenCalled();
+    expect(vi.mocked(addOrderAttachmentAction)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled());
   });
 });

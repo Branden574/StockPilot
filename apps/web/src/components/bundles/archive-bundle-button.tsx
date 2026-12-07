@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { archiveBundleAction } from '@/server/actions/bundles';
 
 export function ArchiveBundleButton({
@@ -22,8 +24,19 @@ export function ArchiveBundleButton({
 
   async function confirmArchive() {
     setBusy(true);
-    const res = await archiveBundleAction(bundleId);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof archiveBundleAction>>;
+    try {
+      res = await archiveBundleAction(bundleId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: archiving sets the same
+      // flags whatever they held (BundlesService.archive).
+      toast.error(requestFailedMessage(e, 'archive the bundle'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import {
   Select,
   SelectContent,
@@ -102,6 +104,12 @@ export function OrderStatusesEditor({ initialConfig }: { initialConfig: unknown 
         return;
       }
       toast.success('Order status labels saved.');
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The labels are set to what is on screen, so
+      // saving them again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the order status labels'));
     } finally {
       setPending(false);
     }
@@ -117,6 +125,12 @@ export function OrderStatusesEditor({ initialConfig }: { initialConfig: unknown 
       }
       setRows(seed(null));
       toast.success('Order statuses reset to defaults.');
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Resetting statuses that are already reset
+      // changes nothing.
+      toast.error(requestFailedMessage(e, 'reset the order statuses'));
     } finally {
       setPending(false);
     }

@@ -148,7 +148,11 @@ beforeEach(() => {
 describe('cycle count page header', () => {
   it('links back to the list beside the reference, which is the page heading', async () => {
     await renderPage();
-    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    // B7: the top bar's region is already named "Breadcrumb" (topbar.tsx), so
+    // this one has its own name; two regions of one name read as one place
+    // to a screen reader. Owner-approved name, 2026-12-07.
+    const crumbs = screen.getByRole('navigation', { name: 'Cycle count path' });
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
     expect(within(crumbs).getByRole('link', { name: '← Back to cycle counts' })).toHaveAttribute(
       'href',
       '/dashboard/cycle-counts',

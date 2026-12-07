@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { archiveProcedureAction } from '@/server/actions/procedures';
 
 interface ArchiveButtonProps {
@@ -34,6 +36,13 @@ export function ArchiveButton({ procedureId }: ArchiveButtonProps) {
       toast.success('Procedure archived.');
       router.push('/dashboard/procedures');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: an archived procedure
+      // answers "Procedure not found or already archived"
+      // (ProceduresService.archive).
+      toast.error(requestFailedMessage(e, 'archive the procedure'));
     } finally {
       setBusy(false);
       setOpen(false);

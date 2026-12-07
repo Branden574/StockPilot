@@ -82,7 +82,7 @@ export default async function DashboardSupportPage() {
         className="mt-3"
         aside={
           <DetailSectionMeta>
-            Your latest tickets from this workspace and where they stand.
+            Your latest tickets from this organization and where they stand.
           </DetailSectionMeta>
         }
       >

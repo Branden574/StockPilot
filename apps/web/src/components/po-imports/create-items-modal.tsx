@@ -32,6 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn, formatCurrency, formatNumber } from '@/lib/utils';
 import {
   createItemsFromPoLinesAction,
@@ -252,6 +254,13 @@ export function CreateItemsModal({
         }
         setDuplicates(r.data.matches);
       })
+      .catch((e: unknown) => {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back (B40). As with a refused scan: go on without
+        // the duplicate hints.
+        console.warn('duplicate scan got no answer');
+      })
       .finally(() => setScanning(false));
   }, [open, lines, poImportId]);
 
@@ -279,6 +288,14 @@ export function CreateItemsModal({
           return;
         }
         setLiveResolutions(r.data);
+      })
+      .catch((e: unknown) => {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back (B40). As with a refused read: the verdicts the
+        // page came with stay, and the create call resolves each line again
+        // on the server.
+        console.warn('line verdict resolve got no answer');
       })
       .finally(() => {
         if (!cancelled) setResolving(false);
@@ -340,44 +357,58 @@ export function CreateItemsModal({
       return;
     }
     setBusy(true);
-    const r = await createItemsFromPoLinesAction({
-      poImportId,
-      lineIds: lines.map((l) => l.id),
-      vendorId,
-      warehouseId,
-      charterId: charterId ?? null,
-      locationId: locationId ?? null,
-      itemType: itemType ?? 'product',
-      categoryId: categoryId || null,
-      groupDecisions: Object.keys(groupChoices).length > 0 ? groupChoices : undefined,
-      variantOverrides: Object.fromEntries(
-        Object.entries(variants)
-          .map(([id, v]) => [
+    let r: Awaited<ReturnType<typeof createItemsFromPoLinesAction>>;
+    try {
+      r = await createItemsFromPoLinesAction({
+        poImportId,
+        lineIds: lines.map((l) => l.id),
+        vendorId,
+        warehouseId,
+        charterId: charterId ?? null,
+        locationId: locationId ?? null,
+        itemType: itemType ?? 'product',
+        categoryId: categoryId || null,
+        groupDecisions: Object.keys(groupChoices).length > 0 ? groupChoices : undefined,
+        variantOverrides: Object.fromEntries(
+          Object.entries(variants)
+            .map(([id, v]) => [
+              id,
+              {
+                size: v.size?.trim() || null,
+                sizeSystem: v.sizeSystem || null,
+                jerseyNumber: v.jerseyNumber?.trim() || null,
+              },
+            ])
+            // Only send lines the reviewer actually touched, so an untouched
+            // line keeps whatever the document said.
+            .filter(([, v]) => {
+              const o = v as Record<string, string | null>;
+              return o.size != null || o.sizeSystem != null || o.jerseyNumber != null;
+            }),
+        ),
+        nameOverrides: Object.fromEntries(Object.entries(names).map(([id, n]) => [id, n.trim()])),
+        decisions: Object.fromEntries(
+          Object.entries(decisions).map(([id, d]) => [
             id,
-            {
-              size: v.size?.trim() || null,
-              sizeSystem: v.sizeSystem || null,
-              jerseyNumber: v.jerseyNumber?.trim() || null,
-            },
-          ])
-          // Only send lines the reviewer actually touched, so an untouched
-          // line keeps whatever the document said.
-          .filter(([, v]) => {
-            const o = v as Record<string, string | null>;
-            return o.size != null || o.sizeSystem != null || o.jerseyNumber != null;
-          }),
-      ),
-      nameOverrides: Object.fromEntries(Object.entries(names).map(([id, n]) => [id, n.trim()])),
-      decisions: Object.fromEntries(
-        Object.entries(decisions).map(([id, d]) => [
-          id,
-          d.mode === 'use_existing'
-            ? { mode: 'use_existing' as const, itemId: d.itemId }
-            : { mode: d.mode },
-        ]),
-      ),
-    });
-    setBusy(false);
+            d.mode === 'use_existing'
+              ? { mode: 'use_existing' as const, itemId: d.itemId }
+              : { mode: d.mode },
+          ]),
+        ),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and some or all of the items may have been
+      // created. A line that already has its item is passed over on a second
+      // try (server/services/po-imports-lines.ts), but a first try that is
+      // still running has not marked its later lines yet, so the person looks
+      // at the import first. The window stays open and can be closed.
+      toast.error(requestUnconfirmedMessage(e, 'the items were created', "the import's lines"));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

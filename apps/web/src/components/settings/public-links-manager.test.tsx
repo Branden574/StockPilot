@@ -31,6 +31,10 @@ vi.mock('@/server/actions/public-links', () => ({
 
 import { PublicLinksManager } from './public-links-manager';
 
+import { act, fireEvent } from '@testing-library/react';
+
+import { offline } from '@/test/rejected-request';
+
 const T0 = Date.parse('2026-10-06T03:00:00.000Z');
 // Evenings in Los Angeles: Nov 30 and Oct 5 there, Dec 1 and Oct 6 in UTC.
 const EXPIRES_AT = '2026-12-01T02:30:00.000Z';
@@ -99,5 +103,68 @@ describe('PublicLinksManager hydrates with the server in UTC and the browser in 
     } finally {
       run.unmount();
     }
+  });
+});
+
+// B40: Enable/Disable, Duplicate and Create link each set a busy state,
+// awaited the action with no catch and cleared it only when it answered. A
+// call that got no answer left the button spinning for good with no message.
+describe('PublicLinksManager when a request gets no answer', () => {
+  async function actions() {
+    return vi.mocked(await import('@/server/actions/public-links'));
+  }
+
+  it('Enable says so and works again', async () => {
+    const { setPublicLinkActiveAction } = await actions();
+    setPublicLinkActiveAction.mockRejectedValueOnce(offline());
+    render(
+      <PublicLinksManager
+        appUrl="https://stockpilotusa.com"
+        links={[{ ...LINK, active: false }]}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    });
+    expect(
+      await screen.findByText("We couldn't enable the link. Check your connection and try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeEnabled();
+  });
+
+  it('Duplicate may have made the copy: it says to check the list first', async () => {
+    const { duplicatePublicLinkAction } = await actions();
+    duplicatePublicLinkAction.mockRejectedValueOnce(offline());
+    render(<PublicLinksManager appUrl="https://stockpilotusa.com" links={[LINK]} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    });
+    expect(
+      await screen.findByText(
+        "We couldn't confirm that the link was duplicated. Check the list of links before trying again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeEnabled();
+  });
+
+  it('Create link may have made the link: it says to check the list first, and keeps the name', async () => {
+    const { createPublicLinkAction } = await actions();
+    createPublicLinkAction.mockRejectedValueOnce(offline());
+    render(<PublicLinksManager appUrl="https://stockpilotusa.com" links={[LINK]} />);
+    fireEvent.click(screen.getByRole('button', { name: /New link/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Link name'), {
+      target: { value: 'Spring book fair' },
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create link' }));
+    });
+    expect(
+      await within(dialog).findByText(
+        "We couldn't confirm that the link was created. Check the list of links before trying again.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Link name')).toHaveValue('Spring book fair');
+    expect(within(dialog).getByRole('button', { name: 'Create link' })).toBeEnabled();
   });
 });

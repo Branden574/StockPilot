@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -169,5 +169,51 @@ describe('MaintenanceRequestActions — Archive confirm copy (Task 7 Step 1 test
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('requests that are already resolved');
+  });
+});
+
+// B40: Archive and Cancel request set `pending`, awaited the action with no
+// catch and cleared it only when it answered. A call that got no answer
+// (offline, a server failure, a deploy) left the buttons disabled for good
+// with no message.
+describe('MaintenanceRequestActions when the request gets no answer', () => {
+  it('Archive says to try again, and the button works again', async () => {
+    const { toast } = await import('sonner');
+    archive.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(
+      <MaintenanceRequestActions {...BASE_PROPS} showArchive={true} showCancel={false} showResolve={false} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Archive/ }));
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't archive the request. Check your connection and try again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled());
+  });
+
+  it('Cancel request says to check the request before trying again, and the button works again', async () => {
+    const { toast } = await import('sonner');
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+    cancel.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(
+      <MaintenanceRequestActions {...BASE_PROPS} showArchive={false} showCancel={true} showResolve={false} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Cancel request/ }));
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the request was cancelled. Check the request before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel request' })).toBeEnabled(),
+    );
   });
 });

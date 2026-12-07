@@ -19,7 +19,7 @@ import type { MemberOpenWork, MemberOpenWorkResult } from '@/server/services/tea
  * dialog says only that they lose access.
  */
 function loseAccess(name: string): string {
-  return `${name} will lose access to this workspace immediately. Their activity history stays on the record. You can re-invite them later.`;
+  return `${name} will lose access to this organization immediately. Their activity history stays on the record. You can re-invite them later.`;
 }
 
 export const REMOVE_MEMBER_COPY = {

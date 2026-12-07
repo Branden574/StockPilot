@@ -443,6 +443,16 @@ export interface InventoryTableProps {
    *  answer (B68). Shows Export in the toolbar and in the bulk bar. Page
    *  passes can(ctx, 'items:export'). Default false → hidden. */
   canExport?: boolean;
+  /** Viewer holds items:update, which the bulk update asks (B11 part 4).
+   *  Shows the bulk bar's Set category, Set supplier, Add tags, Remove tags,
+   *  Set location, Set rack, Archive and Restore. Page passes
+   *  can(ctx, 'items:update'). Default false → hidden. */
+  canEditItems?: boolean;
+  /** Viewer can draft purchase orders from a selection (B11 part 4): the
+   *  purchase orders module is on and they hold purchase_orders:manage and
+   *  purchase_orders:read. Shows the bulk bar's Create draft POs. Default
+   *  false → hidden. */
+  canDraftPos?: boolean;
   /** Viewer can start a cycle count (core countStartAllowed: a manager with
    *  cycle_counts:assign and stock:adjust, the module on). Enables the bulk
    *  'Cycle count' shortcut (B42). Default false → hidden. */
@@ -815,6 +825,8 @@ export function InventoryTable({
   canSetPublicVisibility = false,
   canStartOrder = false,
   canExport = false,
+  canEditItems = false,
+  canDraftPos = false,
   canStartCount = false,
   canUngroup = false,
   canUnlinkFamilies = false,
@@ -2394,13 +2406,16 @@ export function InventoryTable({
 
   /**
    * A row's group chip ("In group X", or "Same SKU as records in X" with Add to
-   * group). `wrapAction` (the table): Add to group may drop under the chip
-   * instead of widening the Item column; a Grid card passes nothing.
+   * group). `wrap` (the table): the chip's words wrap inside the Item column
+   * and Add to group may drop under the chip, instead of widening the column
+   * (R9: a long group name scrolled the table sideways at 1440); a Grid card
+   * passes nothing and keeps the chip on one line, cut off at its end, with
+   * Add to group inside the card (under the chip when they do not fit).
    */
   function rowChip(
     entry: Extract<RenderEntry, { kind: 'row' }>,
     item: Item,
-    { wrapAction = false }: { wrapAction?: boolean } = {},
+    { wrap = false }: { wrap?: boolean } = {},
   ) {
     const chip = entry.chip;
     if (!chip) return null;
@@ -2414,7 +2429,7 @@ export function InventoryTable({
             ? () => setGroupAction({ kind: 'add', ids: [item.id], groupId: chip.groupId })
             : undefined
         }
-        wrapAction={wrapAction}
+        wrap={wrap}
       />
     );
   }
@@ -3243,6 +3258,8 @@ export function InventoryTable({
             tags={tags}
             canSetPublicVisibility={canSetPublicVisibility}
             canExport={canExport}
+            canEditItems={canEditItems}
+            canDraftPos={canDraftPos}
             // Books tab and Items tab share this table (see the onCycleCount
             // itemType inference below) — thread the same signal into the
             // bulk Export dialog so a books bulk-selection gets ISBN/Author/
@@ -3613,7 +3630,7 @@ export function InventoryTable({
                             />
                           }
                           name={itemLink(item, ITEM_NAME_LINK)}
-                          chip={entry.nested ? null : rowChip(entry, item, { wrapAction: true })}
+                          chip={entry.nested ? null : rowChip(entry, item, { wrap: true })}
                           chipAction={!entry.nested && rowChipHasAction(entry)}
                           sku={item.sku}
                           wrapSku
@@ -5152,9 +5169,9 @@ function columnTd(label: string, books: boolean): string {
  * the thumb for the name, so a name of up to about 44 characters takes two
  * lines at most there; Books, with two more columns, has a 208 px floor
  * (about 138 px, some 40 characters in two lines). The column grows past the
- * floor when the screen has room. The name and the SKU (wrapSku) wrap inside
- * the column; what cannot break (a size badge, a chip, an action) can still
- * make it wider.
+ * floor when the screen has room. The name, the SKU (wrapSku) and a row's
+ * group chip wrap inside the column; what cannot break (a size badge, an
+ * action) can still make it wider.
  */
 function itemTd(books: boolean): string {
   return cn(books ? 'min-w-[208px]' : 'min-w-[220px]', columnTd('Item', books));
@@ -6331,26 +6348,33 @@ function DisplayGroupChipView({
   name,
   recordName,
   onAddToGroup,
-  wrapAction = false,
+  wrap = false,
 }: {
   chip: DisplayGroupChip;
   name: string;
   /** The row's record: each chip's button names it (P11). */
   recordName: string;
   onAddToGroup?: () => void;
-  /** The table: Add to group may wrap under the chip (each stays whole). */
-  wrapAction?: boolean;
+  /** The table: the chip's words wrap inside the column, and Add to group
+   *  (which stays whole) may drop under the chip. A Grid card passes nothing:
+   *  the chip is one line, cut off at the card's width, and Add to group
+   *  drops under it the same way. */
+  wrap?: boolean;
 }) {
   return (
     <MetaChip
-      className={wrapAction && onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
+      wrap={wrap}
+      // With Add to group the row may break before the action, in the table
+      // and in a Grid card alike: the action stays whole and drops under the
+      // chip when the two do not fit side by side.
+      className={onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
       action={
         onAddToGroup ? (
           <button
             type="button"
             onClick={onAddToGroup}
             aria-label={GROUP_COPY.addToGroupFor(name, recordName)}
-            className={cn(touchTargetClass, chipActionClass, wrapAction && 'whitespace-nowrap')}
+            className={cn(touchTargetClass, chipActionClass, 'whitespace-nowrap')}
           >
             {GROUP_COPY.addToGroup}
           </button>

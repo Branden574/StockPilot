@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { restoreProcedureAction } from '@/server/actions/procedures';
 
 /**
@@ -29,6 +31,13 @@ export function RestoreButton({ procedureId, title }: { procedureId: string; tit
       }
       toast.success('Procedure restored.');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: a restored procedure
+      // answers "Procedure not found or not archived"
+      // (ProceduresService.restore).
+      toast.error(requestFailedMessage(e, 'restore the procedure'));
     } finally {
       setBusy(false);
       setOpen(false);

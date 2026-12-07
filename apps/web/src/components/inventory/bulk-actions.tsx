@@ -147,6 +147,17 @@ interface BulkActionsProps {
       through InventoryTable. Default false → hidden: the export would be
       refused. */
   canExport?: boolean;
+  /** Shows Set category, Set supplier, Add tags, Remove tags, Set location,
+      Set rack, Archive and Restore (B11 part 4): the viewer holds
+      items:update, the one permission the bulk update asks before any of
+      them. Pages pass can(ctx, 'items:update') through InventoryTable.
+      Default false → hidden: each would be refused. */
+  canEditItems?: boolean;
+  /** Shows Create draft POs (B11 part 4): the purchase orders module is on
+      and the viewer holds purchase_orders:manage and purchase_orders:read,
+      which drafting asks. Pages pass it through InventoryTable. Default
+      false → hidden: it would be refused. */
+  canDraftPos?: boolean;
   /** Threaded straight to ExportBuilderDialog's itemType. inventory-table.tsx
       (the only caller with a Books tab) passes 'book' when showBookFields is
       true; every other caller defaults to 'all'. Without this the Books page's
@@ -238,6 +249,8 @@ export function BulkActions({
   canStartCount = false,
   canSetPublicVisibility = false,
   canExport = false,
+  canEditItems = false,
+  canDraftPos = false,
   itemType = 'all',
   ungroupItemIds = [],
   ungroupShownUnder,
@@ -358,6 +371,11 @@ export function BulkActions({
   // unmounts it below. Close it too, during render (React's "adjusting state
   // when a prop changes" pattern), or a later grant would bring it back open.
   if (!canExport && exportOpen) setExportOpen(false);
+  // The same for an edit dialog (Set, tags, Archive, Restore) when
+  // items:update goes. Set public visibility has its own permission.
+  if (!canEditItems && dialog !== null && dialog.kind !== 'set_public_visibility') {
+    setDialog(null);
+  }
 
   async function createDraftPos() {
     setDraftBusy(true);
@@ -721,25 +739,29 @@ export function BulkActions({
           </Button>
         ) : null}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'set_category' })}
-        >
-          <FolderTree aria-hidden strokeWidth={1.6} /> Set category
-        </Button>
+        {canEditItems ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'set_category' })}
+            >
+              <FolderTree aria-hidden strokeWidth={1.6} /> Set category
+            </Button>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'set_supplier' })}
-        >
-          <Truck aria-hidden strokeWidth={1.6} /> Set supplier
-        </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'set_supplier' })}
+            >
+              <Truck aria-hidden strokeWidth={1.6} /> Set supplier
+            </Button>
+          </>
+        ) : null}
 
         {canSetPublicVisibility && (
           <Button
@@ -753,63 +775,69 @@ export function BulkActions({
           </Button>
         )}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'add_tags' })}
-        >
-          <TagsIcon aria-hidden strokeWidth={1.6} /> Add tags
-        </Button>
+        {canEditItems ? (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'add_tags' })}
+            >
+              <TagsIcon aria-hidden strokeWidth={1.6} /> Add tags
+            </Button>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'remove_tags' })}
-        >
-          <TagsIcon aria-hidden strokeWidth={1.6} /> Remove tags
-        </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'remove_tags' })}
+            >
+              <TagsIcon aria-hidden strokeWidth={1.6} /> Remove tags
+            </Button>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'set_location' })}
-        >
-          <MapPin aria-hidden strokeWidth={1.6} /> Set location
-        </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'set_location' })}
+            >
+              <MapPin aria-hidden strokeWidth={1.6} /> Set location
+            </Button>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={() => setDialog({ kind: 'set_rack' })}
-        >
-          <Layers aria-hidden strokeWidth={1.6} /> Set rack
-        </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION}
+              onClick={() => setDialog({ kind: 'set_rack' })}
+            >
+              <Layers aria-hidden strokeWidth={1.6} /> Set rack
+            </Button>
+          </>
+        ) : null}
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={ACTION}
-          onClick={createDraftPos}
-          disabled={draftBusy}
-        >
-          {draftBusy ? (
-            <Loader2 aria-hidden className="animate-spin" />
-          ) : (
-            <ClipboardList aria-hidden strokeWidth={1.6} />
-          )}{' '}
-          Create draft POs
-        </Button>
+        {canDraftPos ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={ACTION}
+            onClick={createDraftPos}
+            disabled={draftBusy}
+          >
+            {draftBusy ? (
+              <Loader2 aria-hidden className="animate-spin" />
+            ) : (
+              <ClipboardList aria-hidden strokeWidth={1.6} />
+            )}{' '}
+            Create draft POs
+          </Button>
+        ) : null}
 
-        {hasArchivedSelection ? (
+        {!canEditItems ? null : hasArchivedSelection ? (
           <Button
             type="button"
             variant="ghost"

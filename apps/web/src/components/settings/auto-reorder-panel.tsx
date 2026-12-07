@@ -9,6 +9,8 @@ import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import {
   setAutoReorderSettingsAction,
@@ -78,8 +80,19 @@ export function AutoReorderPanel({ initial, entitled }: Props) {
       return;
     }
     setBusy(true);
-    const r = await setAutoReorderSettingsAction(payload);
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setAutoReorderSettingsAction>>;
+    try {
+      r = await setAutoReorderSettingsAction(payload);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The settings are set to what is on screen, so
+      // saving them again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the settings'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

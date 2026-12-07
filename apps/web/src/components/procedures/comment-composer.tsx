@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createProcedureCommentAction } from '@/server/actions/procedures';
 
 interface CommentComposerProps {
@@ -53,6 +55,12 @@ export function CommentComposer({
       setBody('');
       router.refresh();
       onPosted?.();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the comment may have been posted: a second
+      // send would post it twice. The text stays in the box.
+      toast.error(requestUnconfirmedMessage(e, 'the comment was posted', 'the discussion'));
     } finally {
       setBusy(false);
     }

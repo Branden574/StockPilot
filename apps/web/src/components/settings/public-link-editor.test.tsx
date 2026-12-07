@@ -35,6 +35,8 @@ import type { PublicLinkCandidateRow, PublicLinkRow } from '@/server/services/pu
 
 import { PublicLinkEditor } from './public-link-editor';
 
+import { offline } from '@/test/rejected-request';
+
 const link: PublicLinkRow = {
   id: '11111111-1111-4111-8111-111111111111',
   name: 'Spring drive',
@@ -148,5 +150,111 @@ describe('PublicLinkEditor select names', () => {
     for (const box of screen.getAllByRole('combobox')) {
       expect(box).toHaveAccessibleName();
     }
+  });
+});
+
+// B40: every request of the editor set a busy state, awaited the action with
+// no catch and cleared it only when it answered. A call that got no answer
+// left its button, dialog or row spinning for good with no message.
+describe('PublicLinkEditor when a request gets no answer', () => {
+  const retry = (what: string) => `We couldn't ${what}. Check your connection and try again.`;
+  async function actions() {
+    return vi.mocked(await import('@/server/actions/public-links'));
+  }
+
+  it('Regenerate URL says so, and the confirm works again', async () => {
+    const user = userEvent.setup();
+    (await actions()).rotatePublicLinkTokenAction.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Regenerate URL' }));
+    const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
+    await user.click(within(dialog).getByRole('button', { name: 'Regenerate URL' }));
+    expect(await screen.findByText(retry('regenerate the URL'))).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Regenerate URL' })).toBeEnabled(),
+    );
+  });
+
+  it('Delete link says so, and goes nowhere', async () => {
+    const user = userEvent.setup();
+    (await actions()).deletePublicLinkAction.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Delete link' }));
+    const dialog = await screen.findByRole('alertdialog').catch(() => screen.findByRole('dialog'));
+    await user.click(within(dialog).getByRole('button', { name: 'Delete link' }));
+    expect(await screen.findByText(retry('delete the link'))).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Delete link' })).toBeEnabled(),
+    );
+  });
+
+  it('Save settings says so under the form, and works again', async () => {
+    const user = userEvent.setup();
+    (await actions()).updatePublicLinkAction.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText(retry('save the settings'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled();
+  });
+
+  it('the count read after a save says so when it gets no answer', async () => {
+    const user = userEvent.setup();
+    (await actions()).updatePublicLinkAction.mockResolvedValueOnce({
+      ok: true,
+      data: null,
+    } as never);
+    effectiveCount.mockReset();
+    effectiveCount.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText(retry('load the item count'))).toBeInTheDocument();
+  });
+
+  it('the item list says so when its read gets no answer, and is not left loading', async () => {
+    const user = userEvent.setup();
+    searchCandidates.mockReset();
+    searchCandidates.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.type(screen.getByLabelText('Search items by name or SKU'), 'te');
+    expect(
+      await screen.findByText(retry('load the items'), {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('tr.opacity-60')).toBeNull();
+  });
+
+  it('Add to link says so in the dialog, and keeps the dialog and the selection', async () => {
+    const user = userEvent.setup();
+    (await actions()).addPublicLinkEntriesAction.mockRejectedValueOnce(offline());
+    renderEditor();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all items on this page' }));
+    await user.click(screen.getByRole('button', { name: 'Add to link' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /^Add 2 items$/ }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(retry('add the items'));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /^Add 2 items$/ })).toBeEnabled();
+  });
+
+  it('Remove from link says so in the dialog, and keeps the dialog and the selection', async () => {
+    const user = userEvent.setup();
+    removeEntries.mockRejectedValueOnce(offline());
+    renderEditor();
+    const dialog = await removeAll(user);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(retry('remove the items'));
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: /^Remove 2 items$/ })).toBeEnabled();
+  });
+
+  it('a quantity limit says so, and keeps the number typed', async () => {
+    const user = userEvent.setup();
+    (await actions()).setPublicLinkEntryMaxQtyAction.mockRejectedValueOnce(offline());
+    renderEditor();
+    const box = screen.getByRole('spinbutton', { name: 'Max quantity per request for Tent' });
+    await user.type(box, '3');
+    await user.tab();
+    expect(await screen.findByText(retry('save the quantity limit'))).toBeInTheDocument();
+    expect(
+      screen.getByRole('spinbutton', { name: 'Max quantity per request for Tent' }),
+    ).toHaveValue(3);
   });
 });

@@ -6,6 +6,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { acceptInviteAction } from '@/server/actions/team';
 
 import { INVITE_ALREADY_MEMBER_TOAST } from './invite-copy';
@@ -16,8 +18,20 @@ export function AcceptInviteButton({ token }: { token: string }) {
 
   async function accept() {
     setSubmitting(true);
-    const res = await acceptInviteAction({ token });
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof acceptInviteAction>>;
+    try {
+      res = await acceptInviteAction({ token });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: an invite is accepted once,
+      // and a second try answers "Invite already accepted"
+      // (acceptInviteWithToken).
+      toast.error(requestFailedMessage(e, 'accept the invite'));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

@@ -12,6 +12,7 @@ import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { setNavOverridesAction } from '@/server/actions/nav-settings';
@@ -282,7 +283,18 @@ export function NavCustomizer({ baseSections, initialOverrides }: NavCustomizerP
     const overrides = buildOverrides() ?? { v: 1 };
     const listed = baseSections.flatMap((s) => s.items.map((it) => it.href));
     startTransition(async () => {
-      const res = await setNavOverridesAction(overrides, listed);
+      let res: Awaited<ReturnType<typeof setNavOverridesAction>>;
+      try {
+        res = await setNavOverridesAction(overrides, listed);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The server sets the listed links to what is on
+        // screen and keeps the rest, so saving again changes nothing more.
+        // The editor keeps the menu as arranged.
+        toast.error(requestFailedMessage(e, 'save the navigation'));
+        return;
+      }
       if (res.ok) {
         toast.success('Navigation saved.');
       } else {

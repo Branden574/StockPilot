@@ -25,6 +25,8 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { BUNDLE_NO_REQUIRED_COMPONENT, componentsHaveRequired } from '@/lib/bundles/component-set';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { generateSku } from '@/lib/utils';
 import { createBundleAction, updateBundleAction } from '@/server/actions/bundles';
 
@@ -139,6 +141,18 @@ export function BundleForm({ initial }: { initial?: InitialBundle }) {
         router.push(`/dashboard/bundles/${res.data.id}`);
         router.refresh();
       }
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Save changes is safe to send again: the bundle's
+      // fields and its component set are SET to what the form holds
+      // (BundlesService.update). A create may have gone through, and a second
+      // one would make a second bundle.
+      toast.error(
+        isEdit
+          ? requestFailedMessage(e, 'save the bundle')
+          : requestUnconfirmedMessage(e, 'the bundle was created', 'the list of bundles'),
+      );
     } finally {
       setSubmitting(false);
     }

@@ -46,6 +46,7 @@ export * from './inventory/crate-on-rack';
 export * from './inventory/new-rack-confirmation';
 export * from './inventory/group-by-sku';
 export * from './inventory/grouping-contract';
+export * from './inventory/grouping-radio-names';
 export * from './inventory/display-units';
 export * from './inventory/movement-history';
 export * from './inventory/movement-note-sentinel';

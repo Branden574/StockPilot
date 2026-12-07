@@ -13,6 +13,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { setPoDestinationWarehouseAction } from '@/server/actions/purchase-orders';
 
@@ -62,8 +64,21 @@ export function PoSetDestination({
       return;
     }
     setBusy(true);
-    const r = await setPoDestinationWarehouseAction({ poId, warehouseId });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setPoDestinationWarehouseAction>>;
+    try {
+      r = await setPoDestinationWarehouseAction({ poId, warehouseId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Setting it again is safe: the purchase order is
+      // pointed at the warehouse's one site location, and a location the
+      // first try made for it is found and used again
+      // (setPoDestinationWarehouseAction, the `existing` read).
+      toast.error(requestFailedMessage(e, 'set the destination'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

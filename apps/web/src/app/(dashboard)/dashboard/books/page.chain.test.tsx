@@ -644,7 +644,7 @@ describe('Books page: a filter that leaves nothing is the table, with its filter
     expect(m.tableProps).not.toHaveBeenCalled();
     expect(m.emptyStateProps.mock.calls[0]![0]).toMatchObject({
       title: 'No books yet',
-      description: 'No books have been added to this workspace yet.',
+      description: 'No books have been added to this organization yet.',
       cta: undefined,
     });
   });
@@ -1098,6 +1098,60 @@ describe('Books page: Cycle count in the bulk bar only for someone who can start
 });
 
 /**
+ * B11 part 4, the bulk bar: the edit actions answer only items:update, and
+ * Create draft POs only purchase_orders:manage and purchase_orders:read with
+ * the Purchase orders module on. The page says so to the table.
+ */
+describe('Books page: the bulk bar edit actions and Create draft POs follow the member', () => {
+  it('a manager gets both (the instant table)', async () => {
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('a manager gets both (over the cap, the live list)', async () => {
+    m.loadInventoryDataset.mockImplementation(() => logged('dataset', async () => null));
+    render(await callPage());
+    expect(m.inventoryList).toHaveBeenCalled();
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('staff (items:update, no purchase_orders:manage) get the edit actions only', async () => {
+    h.role = 'staff';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+
+  it('a viewer gets neither', async () => {
+    h.role = 'viewer';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: false,
+      canDraftPos: false,
+    });
+  });
+
+  it('a manager whose organization turned Purchase orders off gets no Create draft POs', async () => {
+    m.checkModuleAccess.mockImplementation((id: string) =>
+      logged(`module:${id}`, async () => ({ enabled: id !== 'purchase_orders', canManage: true })),
+    );
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+});
+
+/**
  * CLASSIC PARITY (Liquid Glass stage 3, items lane; IMPLEMENTATION-PLAN.md
  * 4.6 and 4.7 item 3). The page's own markup (its frame, header and notices;
  * the table is mocked here and has its own parity file in
@@ -1195,5 +1249,76 @@ describe('Books page: the table receives reduced rows and a packed dataset', () 
     expectReduced(
       (m.tableProps.mock.calls[0]![0] as { items: Array<Record<string, unknown>> }).items,
     );
+  });
+});
+
+/**
+ * The page asks what its sidebar entry asks (items:read) before it starts a
+ * read: a member without it is sent to the dashboard, and no rack, saved view
+ * or book is read for them.
+ */
+describe('Books page: only for a member who holds items:read', () => {
+  function signedInAs(role: 'manager' | 'staff' | 'viewer', granted?: boolean) {
+    h.role = role;
+    const permissions = effectivePermissions(
+      role,
+      [],
+      granted === undefined ? [] : [{ permission: 'items:read', granted }],
+    );
+    const ctx = { organizationId: 'org-1', userId: 'u-1', role, permissions };
+    m.requireOrgContext.mockImplementation(() => logged('ctx', async () => ctx));
+    m.withContext.mockImplementation(() => logged('withContext', async () => ctx));
+  }
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s without it is sent to the dashboard, and nothing is read',
+    async (role) => {
+      signedInAs(role, false);
+      const views: Array<Record<string, string>> = [
+        {},
+        { q: 'chrome' },
+        { status: 'archived' },
+        { page: '2' },
+      ];
+      for (const params of views) {
+        const err = (await callPage(params).then(
+          () => null,
+          (e: unknown) => e,
+        )) as { digest?: string } | null;
+        expect(err?.digest).toMatch(/^NEXT_REDIRECT;[^;]*;\/dashboard;/);
+      }
+      await flush();
+      expect(m.listDistinctRacks).not.toHaveBeenCalled();
+      expect(m.savedViewsList).not.toHaveBeenCalled();
+      expect(m.loadInventoryList).not.toHaveBeenCalled();
+      expect(m.loadInventoryDataset).not.toHaveBeenCalled();
+      expect(m.loadInventoryLookups).not.toHaveBeenCalled();
+      expect(m.inventoryList).not.toHaveBeenCalled();
+      expect(m.listPlanRows).not.toHaveBeenCalled();
+      expect(m.tableProps).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of their role gets the list',
+    async (role) => {
+      signedInAs(role);
+      render(await callPage());
+      expect(m.tableProps).toHaveBeenCalled();
+    },
+  );
+
+  it('the racks read still starts beside the table, not after the question', async () => {
+    signedInAs('manager');
+    const racks = deferred<string[]>();
+    h.racksGate = racks.promise;
+    const page = callPage();
+    await flush();
+    expect(events).toContain('racks:start');
+    expect(events).not.toContain('racks:end');
+    expect(events).toEqual(expect.arrayContaining(['savedViews:start', 'dataset:start']));
+    racks.resolve(['1-A']);
+    render(await page);
   });
 });
