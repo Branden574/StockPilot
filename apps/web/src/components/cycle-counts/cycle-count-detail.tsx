@@ -54,6 +54,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn, formatNumber } from '@/lib/utils';
 import {
   assignCycleCountAction,
@@ -331,12 +333,26 @@ export function CycleCountDetail({
     }
     setLineError((prev) => (prev?.id === line.id ? null : prev));
     setBusyLine(line.id);
-    const r = await recordCycleCountLineAction({
-      cycleCountId: header.id,
-      lineId: line.id,
-      countedQuantity: value,
-    });
-    setBusyLine(null);
+    let r: Awaited<ReturnType<typeof recordCycleCountLineAction>>;
+    try {
+      r = await recordCycleCountLineAction({
+        cycleCountId: header.id,
+        lineId: line.id,
+        countedQuantity: value,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return false;
+      // No answer came back. Safe to send again: the line is SET to the
+      // number given (CycleCountsService.recordCount), and no stock moves
+      // until the count is posted. The box goes back to the saved value.
+      const message = requestFailedMessage(e, 'save the count');
+      toast.error(message);
+      setLineError({ id: line.id, message });
+      return false;
+    } finally {
+      setBusyLine(null);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       setLineError({ id: line.id, message: r.error.message });
@@ -354,11 +370,24 @@ export function CycleCountDetail({
   async function clearLine(line: CycleCountLineWithItem): Promise<boolean> {
     setLineError((prev) => (prev?.id === line.id ? null : prev));
     setBusyLine(line.id);
-    const r = await clearCycleCountLineAction({
-      cycleCountId: header.id,
-      lineId: line.id,
-    });
-    setBusyLine(null);
+    let r: Awaited<ReturnType<typeof clearCycleCountLineAction>>;
+    try {
+      r = await clearCycleCountLineAction({
+        cycleCountId: header.id,
+        lineId: line.id,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return false;
+      // No answer came back. Safe to send again: the line is set back to
+      // uncounted (CycleCountsService.clearCount), the same whatever it held.
+      const message = requestFailedMessage(e, 'clear the count');
+      toast.error(message);
+      setLineError({ id: line.id, message });
+      return false;
+    } finally {
+      setBusyLine(null);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       setLineError({ id: line.id, message: r.error.message });
@@ -372,8 +401,21 @@ export function CycleCountDetail({
   async function confirmCancel() {
     setCancelBusy(true);
     setCancelError(null);
-    const r = await cancelCycleCountAction(header.id);
-    setCancelBusy(false);
+    let r: Awaited<ReturnType<typeof cancelCycleCountAction>>;
+    try {
+      r = await cancelCycleCountAction(header.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the count may have been cancelled. Said in
+      // the open question too: a toast alone would sit behind it.
+      const message = requestUnconfirmedMessage(e, 'the count was cancelled', 'the count');
+      toast.error(message);
+      setCancelError(message);
+      return;
+    } finally {
+      setCancelBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       setCancelError(r.error.message);
@@ -387,8 +429,21 @@ export function CycleCountDetail({
   async function post() {
     setPostBusy(true);
     setPostError(null);
-    const r = await postCycleCountAction(header.id);
-    setPostBusy(false);
+    let r: Awaited<ReturnType<typeof postCycleCountAction>>;
+    try {
+      r = await postCycleCountAction(header.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the count may have been posted and its
+      // adjustments applied. Said in the open review too.
+      const message = requestUnconfirmedMessage(e, 'the count was posted', 'the count');
+      toast.error(message);
+      setPostError(message);
+      return;
+    } finally {
+      setPostBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       setPostError(r.error.message);
@@ -1035,15 +1090,30 @@ function AssigneePicker({
     const nextId = next === UNASSIGNED ? null : next;
     if (nextId === currentAssignedTo) return;
     setBusy(true);
-    const res = await assignCycleCountAction({
-      id: cycleCountId,
-      assignedTo: nextId,
-      // Optimistic-concurrency: the page rendered with the current
-      // assignee, so pass it as expected. If a teammate changed it
-      // between page load and our click, we'll get a clean error.
-      expectedAssignee: currentAssignedTo,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof assignCycleCountAction>>;
+    try {
+      res = await assignCycleCountAction({
+        id: cycleCountId,
+        assignedTo: nextId,
+        // Optimistic-concurrency: the page rendered with the current
+        // assignee, so pass it as expected. If a teammate changed it
+        // between page load and our click, we'll get a clean error.
+        expectedAssignee: currentAssignedTo,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the count may have been assigned (and the
+      // person told).
+      toast.error(
+        nextId
+          ? requestUnconfirmedMessage(e, 'the count was assigned', 'the count')
+          : requestUnconfirmedMessage(e, 'the count was unassigned', 'the count'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

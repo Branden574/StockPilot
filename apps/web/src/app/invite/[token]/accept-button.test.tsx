@@ -51,3 +51,25 @@ describe('AcceptInviteButton', () => {
     expect(h.info).not.toHaveBeenCalled();
   });
 });
+
+// B40: Accept invite set `submitting`, awaited the action with no catch and
+// cleared it only when it answered. A call that got no answer (offline, a
+// server failure, a deploy) left the button spinning for good with no message.
+describe('AcceptInviteButton when the request gets no answer', () => {
+  it('says to try again, stays on the page, and the button works again', async () => {
+    const { acceptInviteAction } = await import('@/server/actions/team');
+    vi.mocked(acceptInviteAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<AcceptInviteButton token="invite-ref-0001" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept invite' }));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "We couldn't accept the invite. Check your connection and try again.",
+      ),
+    );
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.replace).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Accept invite' })).toBeEnabled(),
+    );
+  });
+});

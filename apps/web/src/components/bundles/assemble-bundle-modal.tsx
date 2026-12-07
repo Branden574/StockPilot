@@ -25,6 +25,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { assembleBundleAction } from '@/server/actions/bundles';
 
 interface Props {
@@ -66,13 +68,24 @@ export function AssembleBundleModal({
       return;
     }
     setBusy(true);
-    const res = await assembleBundleAction({
-      id: bundleId,
-      quantity: qty,
-      warehouseId,
-      notes: notes.trim() || null,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof assembleBundleAction>>;
+    try {
+      res = await assembleBundleAction({
+        id: bundleId,
+        quantity: qty,
+        warehouseId,
+        notes: notes.trim() || null,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the stock may have moved: a second send
+      // would assemble the kits twice. The dialog stays open as typed.
+      toast.error(requestUnconfirmedMessage(e, 'the kits were assembled', "the bundle's stock"));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

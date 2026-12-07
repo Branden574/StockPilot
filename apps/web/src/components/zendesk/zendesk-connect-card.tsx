@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { connectZendeskAction, disconnectZendeskAction } from '@/server/actions/zendesk';
 
 interface Props {
@@ -34,11 +36,23 @@ export function ZendeskConnectCard({ status, subdomain }: Props) {
   function handleConnect(e: React.FormEvent) {
     e.preventDefault();
     startConnect(async () => {
-      const res = await connectZendeskAction({
-        subdomain: subdomainInput,
-        email,
-        apiToken,
-      });
+      let res: Awaited<ReturnType<typeof connectZendeskAction>>;
+      try {
+        res = await connectZendeskAction({
+          subdomain: subdomainInput,
+          email,
+          apiToken,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. Safe to send again: connecting checks the
+        // credentials and stores them over whatever was there
+        // (ConnectionsService.connectZendesk). The transition clears its own
+        // pending flag.
+        toast.error(requestFailedMessage(e, 'connect Zendesk'));
+        return;
+      }
       if (res.ok) {
         toast.success('Zendesk connected.');
         // Never keep the pasted token in client state past a successful save.
@@ -54,7 +68,18 @@ export function ZendeskConnectCard({ status, subdomain }: Props) {
   function handleDisconnect() {
     setDisconnectError(null);
     startDisconnect(async () => {
-      const res = await disconnectZendeskAction();
+      let res: Awaited<ReturnType<typeof disconnectZendeskAction>>;
+      try {
+        res = await disconnectZendeskAction();
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. Safe to send again: disconnecting sets the
+        // same state whatever it was (ConnectionsService.disconnect). Shown
+        // inside the open dialog, as a refusal is.
+        setDisconnectError(requestFailedMessage(e, 'disconnect Zendesk'));
+        return;
+      }
       if (res.ok) {
         setConfirmOpen(false);
         toast.success('Zendesk disconnected.');
