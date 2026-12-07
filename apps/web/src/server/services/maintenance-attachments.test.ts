@@ -1327,6 +1327,14 @@ describe('remove', () => {
   });
 });
 
+// Photo paths as finalize records them: {org}/{request}/{uuid}.{ext}, and the
+// thumbnail beside its photo.
+const PHOTO_DIR = `org-test/${REQ_ID}`;
+const PHOTO_A = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`;
+const PHOTO_A_THUMB = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-thumb.webp`;
+const PHOTO_B = `${PHOTO_DIR}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`;
+const PHOTO_C = `${PHOTO_DIR}/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg`;
+
 describe('viewPhotos', () => {
   it('mints signed URLs via the ADMIN client and is NOT module-gated — attachment reads ride RLS + signed URLs, matching maintenance-requests.ts list()/get() (0314 Q3)', async () => {
     const { stub, ctx } = build(
@@ -1335,8 +1343,8 @@ describe('viewPhotos', () => {
           data: [
             {
               id: 'att-1',
-              storage_path: 'org-test/req/a.jpg',
-              thumbnail_path: 'org-test/req/a-thumb.webp',
+              storage_path: PHOTO_A,
+              thumbnail_path: PHOTO_A_THUMB,
               original_filename: 'photo.jpg',
               width: 10,
               height: 20,
@@ -1371,7 +1379,7 @@ describe('viewPhotos', () => {
     // and the thumb path, 1-hour TTL, literal-pinned. Not a per-row call.
     expect(adminCreateSignedUrlsMock).toHaveBeenCalledTimes(1);
     expect(adminCreateSignedUrlsMock).toHaveBeenCalledWith(
-      ['org-test/req/a.jpg', 'org-test/req/a-thumb.webp'],
+      [PHOTO_A, PHOTO_A_THUMB],
       3600,
     );
     void stub;
@@ -1381,8 +1389,8 @@ describe('viewPhotos', () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
         data: [
-          { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: 'org-test/req/a-thumb.webp', original_filename: 'a.jpg', width: 1, height: 1, kind: 'requester' },
-          { id: 'att-2', storage_path: 'org-test/req/b.jpg', thumbnail_path: null, original_filename: 'b.jpg', width: null, height: null, kind: 'resolution' },
+          { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: PHOTO_A_THUMB, original_filename: 'a.jpg', width: 1, height: 1, kind: 'requester' },
+          { id: 'att-2', storage_path: PHOTO_B, thumbnail_path: null, original_filename: 'b.jpg', width: null, height: null, kind: 'resolution' },
         ],
         error: null,
       },
@@ -1393,7 +1401,7 @@ describe('viewPhotos', () => {
     expect(res.map((p) => p.kind)).toEqual(['requester', 'resolution']);
     expect(adminCreateSignedUrlsMock).toHaveBeenCalledTimes(1);
     expect(adminCreateSignedUrlsMock).toHaveBeenCalledWith(
-      ['org-test/req/a.jpg', 'org-test/req/a-thumb.webp', 'org-test/req/b.jpg'],
+      [PHOTO_A, PHOTO_A_THUMB, PHOTO_B],
       3600,
     );
   });
@@ -1414,18 +1422,18 @@ describe('viewPhotos', () => {
   it('leaves out a photo whose master does not sign, returns the rest, counts it and reports it once with ids only', async () => {
     adminCreateSignedUrlsMock.mockResolvedValueOnce({
       data: [
-        { error: null, path: 'org-test/req/a.jpg', signedUrl: 'https://mock/a' },
-        { error: 'Object not found', path: 'org-test/req/b.jpg', signedUrl: null },
-        { error: null, path: 'org-test/req/c.jpg', signedUrl: 'https://mock/c' },
+        { error: null, path: PHOTO_A, signedUrl: 'https://mock/a' },
+        { error: 'Object not found', path: PHOTO_B, signedUrl: null },
+        { error: null, path: PHOTO_C, signedUrl: 'https://mock/c' },
       ],
       error: null,
     });
     const { ctx } = build({
       'maintenance_request_attachments.select': {
         data: [
-          { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null, original_filename: 'a.jpg', width: null, height: null, kind: 'requester' },
-          { id: 'att-2', storage_path: 'org-test/req/b.jpg', thumbnail_path: null, original_filename: 'b.jpg', width: null, height: null, kind: 'requester' },
-          { id: 'att-3', storage_path: 'org-test/req/c.jpg', thumbnail_path: null, original_filename: 'c.jpg', width: null, height: null, kind: 'resolution' },
+          { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null, original_filename: 'a.jpg', width: null, height: null, kind: 'requester' },
+          { id: 'att-2', storage_path: PHOTO_B, thumbnail_path: null, original_filename: 'b.jpg', width: null, height: null, kind: 'requester' },
+          { id: 'att-3', storage_path: PHOTO_C, thumbnail_path: null, original_filename: 'c.jpg', width: null, height: null, kind: 'resolution' },
         ],
         error: null,
       },
@@ -1439,8 +1447,8 @@ describe('viewPhotos', () => {
       ([, context]) => context.tag === 'maintenance.photos.sign_row_failed',
     );
     expect(reports).toHaveLength(1);
-    expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: ['att-2'] });
-    expect(JSON.stringify(reports[0])).not.toContain('org-test/req');
+    expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2' });
+    expect(JSON.stringify(reports[0])).not.toContain('org-test/');
     expect(JSON.stringify(reports[0])).not.toContain('b.jpg');
   });
 
@@ -1448,7 +1456,7 @@ describe('viewPhotos', () => {
     adminCreateSignedUrlsMock.mockResolvedValueOnce({ data: [], error: null });
     const { ctx } = build({
       'maintenance_request_attachments.select': {
-        data: [{ id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null, original_filename: 'p.jpg', width: null, height: null }],
+        data: [{ id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null, original_filename: 'p.jpg', width: null, height: null }],
         error: null,
       },
     });
@@ -1461,8 +1469,8 @@ describe('viewPhotos', () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
         data: [
-          { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null, original_filename: 'p.jpg', width: null, height: null },
-          { id: 'att-2', storage_path: 'org-test/req/b.jpg', thumbnail_path: null, original_filename: 'q.jpg', width: null, height: null },
+          { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null, original_filename: 'p.jpg', width: null, height: null },
+          { id: 'att-2', storage_path: PHOTO_B, thumbnail_path: null, original_filename: 'q.jpg', width: null, height: null },
         ],
         error: null,
       },
@@ -1481,6 +1489,93 @@ describe('viewPhotos', () => {
     });
     await expect(new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID)).rejects.toMatchObject({
       code: 'internal_error',
+    });
+  });
+
+  // Photo paths are checked against the request's own folder before they are
+  // signed: a row is signed only when its path is the shape finalize records
+  // for THIS request, {org}/{request}/{uuid}.{jpg|jpeg|png|webp}.
+  describe('photo paths are checked against the request\'s own folder before they are signed', () => {
+    const OTHER_REQUEST = '22222222-2222-4222-8222-222222222222';
+    const row = (id: string, storage_path: string, thumbnail_path: string | null = null) => ({
+      id,
+      storage_path,
+      thumbnail_path,
+      original_filename: `${id}.jpg`,
+      width: null,
+      height: null,
+      kind: 'requester',
+    });
+    const NAME = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+    it.each([
+      ['another organization\'s folder', `org-other/${REQ_ID}/${NAME}.jpg`],
+      ['another request\'s folder', `org-test/${OTHER_REQUEST}/${NAME}.jpg`],
+      ['a folder below the request\'s', `${PHOTO_DIR}/extra/${NAME}.jpg`],
+      ['a path that steps out of the folder', `${PHOTO_DIR}/../${OTHER_REQUEST}/${NAME}.jpg`],
+      ['a name that is not an upload\'s', `${PHOTO_DIR}/cover.jpg`],
+      ['a file type photos never have', `${PHOTO_DIR}/${NAME}.svg`],
+    ])('a row naming %s is not signed, is counted as not loaded, and the rest still load', async (_what, path) => {
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: [row('att-1', PHOTO_A, PHOTO_A_THUMB), row('att-2', path)],
+          error: null,
+        },
+      });
+      vi.mocked(reportError).mockClear();
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res.photos.map((p) => p.id)).toEqual(['att-1']);
+      expect(res.notLoadedCount).toBe(1);
+      // Only the request's own paths were sent to be signed.
+      expect(adminCreateSignedUrlsMock).toHaveBeenCalledTimes(1);
+      expect(adminCreateSignedUrlsMock).toHaveBeenCalledWith([PHOTO_A, PHOTO_A_THUMB], 3600);
+      const reports = vi.mocked(reportError).mock.calls.filter(
+        ([, c]) => c.tag === 'maintenance.photos.sign_row_failed',
+      );
+      expect(reports).toHaveLength(1);
+      expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2' });
+    });
+
+    it('when no row is in the request\'s folder, nothing is signed and every photo is counted', async () => {
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: [row('att-1', `org-test/${OTHER_REQUEST}/${NAME}.jpg`)],
+          error: null,
+        },
+      });
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res).toEqual({ photos: [], notLoadedCount: 1 });
+      expect(adminCreateSignedUrlsMock).not.toHaveBeenCalled();
+    });
+
+    it('a thumbnail that is not the photo\'s own is not signed, and the photo shows without it', async () => {
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: [row('att-1', PHOTO_A, `org-test/${OTHER_REQUEST}/${NAME}-thumb.webp`), row('att-2', PHOTO_B, PHOTO_A_THUMB)],
+          error: null,
+        },
+      });
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res.notLoadedCount).toBe(0);
+      expect(res.photos.map((p) => [p.id, p.thumbUrl])).toEqual([
+        ['att-1', null],
+        ['att-2', null],
+      ]);
+      expect(adminCreateSignedUrlsMock).toHaveBeenCalledWith([PHOTO_A, PHOTO_B], 3600);
+    });
+
+    it('a photo of every allowed type, with its own thumbnail, still signs', async () => {
+      const paths = ['jpg', 'jpeg', 'png', 'webp'].map((ext) => `${PHOTO_DIR}/${NAME}.${ext}`);
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: paths.map((p, i) => row(`att-${i}`, p, `${PHOTO_DIR}/${NAME}-thumb.webp`)),
+          error: null,
+        },
+      });
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res.notLoadedCount).toBe(0);
+      expect(res.photos).toHaveLength(4);
+      expect(res.photos.every((p) => p.thumbUrl !== null)).toBe(true);
     });
   });
 });

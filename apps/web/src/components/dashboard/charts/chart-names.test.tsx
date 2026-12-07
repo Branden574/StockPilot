@@ -58,8 +58,8 @@ describe('the dashboard charts are named for a screen reader', () => {
             supplierId: 's1',
             supplierName: 'Northwind Supply',
             points: [
-              { date: '2026-01-05', unitCost: 4.5 },
-              { date: '2026-02-05', unitCost: 4.75 },
+              { date: '2026-01-05', unitCost: 4.5, source: 'purchase_order' },
+              { date: '2026-02-05', unitCost: 4.75, source: 'receipt' },
             ],
           },
         ]}

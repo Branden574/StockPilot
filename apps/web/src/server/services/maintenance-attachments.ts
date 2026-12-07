@@ -16,6 +16,7 @@ import { reencodeWithoutMetadata } from '@/lib/image-reencode';
 import { MIME_FOR_KIND, SNIFFER_GATED_BUCKET_MIME_ALLOWLISTS, sniffImage } from '@/lib/image-signature';
 import { checkRateLimit, releaseRateLimitClaim } from '@/lib/rate-limit';
 import { fetchObjectPrefix } from '@/lib/storage-object-prefix';
+import { isValidStoragePath, maintenanceAttachmentPathShape } from '@/lib/storage-path';
 import { withOwnSignal } from '@/lib/storage-steps';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { uploadKindsForMimes } from '@/lib/upload-inspect';
@@ -931,6 +932,15 @@ export class MaintenanceAttachmentsService {
    * the caller says how many could not be loaded. When the signing call
    * itself fails, every photo is counted as not loaded.
    *
+   * Photo paths are checked against the request's own folder before they are
+   * signed: only a path of the shape finalize records for THIS request,
+   * `{org}/{request}/{uuid}.{jpg|jpeg|png|webp}` (lib/storage-path.ts
+   * maintenanceAttachmentPathShape, the shape validateFinalizePath accepts),
+   * is sent to be signed, and a thumbnail only when it is that photo's own
+   * (deriveThumbPath). A row with any other path is counted with the photos
+   * that could not be loaded; any other thumbnail is treated as a missing
+   * thumbnail.
+   *
    * NOT module-gated (0314 Q3, same reasoning as maintenance-requests.ts's
    * list()/get()/listNotes()): attachment READS ride RLS + signed URLs and
    * stay visible after a module disable. Only the write paths above
@@ -956,13 +966,42 @@ export class MaintenanceAttachmentsService {
     // path on this request, instead of a createSignedUrl round trip per row
     // (a request holding MAINTENANCE_MAX_PHOTOS photos was paying up to 16
     // sequential signing calls just to render its detail page).
-    const admin = createAdminClient();
+    const ownShape = maintenanceAttachmentPathShape(this.ctx.organizationId, requestId);
+    /** The row's photo path when it is in this request's folder, else null. */
+    const ownMaster = (r: Record<string, unknown>): string | null => {
+      const path = r.storage_path;
+      return typeof path === 'string' && isValidStoragePath(path, ownShape) ? path : null;
+    };
+    /** The row's thumbnail path when it is that photo's own, else null. */
+    const ownThumb = (r: Record<string, unknown>, master: string): string | null =>
+      r.thumbnail_path === deriveThumbPath(master) ? (r.thumbnail_path as string) : null;
+
     const paths: string[] = [];
     for (const r of list) {
-      paths.push(r.storage_path as string);
-      const thumbnailPath = r.thumbnail_path as string | null;
+      const master = ownMaster(r);
+      if (!master) continue;
+      paths.push(master);
+      const thumbnailPath = ownThumb(r, master);
       if (thumbnailPath) paths.push(thumbnailPath);
     }
+    const photos: SignedMaintenancePhoto[] = [];
+    const notSigned: string[] = [];
+    /** Reported once per read, with ids only (no path, no file name). */
+    const reportNotSigned = () => {
+      if (notSigned.length === 0) return;
+      void reportError(new Error('A maintenance photo could not be signed'), {
+        tag: 'maintenance.photos.sign_row_failed',
+        level: 'warning',
+        extra: { requestId, attachmentIds: notSigned.join(',') },
+      });
+    };
+    if (paths.length === 0) {
+      // No row is in this request's folder: nothing to sign.
+      for (const r of list) notSigned.push(r.id as string);
+      reportNotSigned();
+      return { photos, notLoadedCount: list.length };
+    }
+    const admin = createAdminClient();
     // sign-bound: the service writes at most MAINTENANCE_MAX_PHOTOS photos of
     // each kind, a master and a thumbnail each (32 paths).
     const { data: signed, error: signErr } = await admin.storage.from(BUCKET).createSignedUrls(paths, VIEW_URL_TTL_SEC);
@@ -978,12 +1017,10 @@ export class MaintenanceAttachmentsService {
     }
     const byPath = new Map(signed.map((s) => [s.path, s]));
 
-    const photos: SignedMaintenancePhoto[] = [];
-    const notSigned: string[] = [];
     for (const r of list) {
-      const storagePath = r.storage_path as string;
-      const master = byPath.get(storagePath);
-      if (!master || master.error || !master.signedUrl) {
+      const storagePath = ownMaster(r);
+      const master = storagePath ? byPath.get(storagePath) : undefined;
+      if (!storagePath || !master || master.error || !master.signedUrl) {
         notSigned.push(r.id as string);
         continue;
       }
@@ -992,7 +1029,7 @@ export class MaintenanceAttachmentsService {
       // failed/missing thumb sign falls back to null so the caller renders
       // the master instead of losing the whole row over a secondary asset.
       let thumbUrl: string | null = null;
-      const thumbnailPath = r.thumbnail_path as string | null;
+      const thumbnailPath = ownThumb(r, storagePath);
       if (thumbnailPath) {
         const thumb = byPath.get(thumbnailPath);
         if (thumb && !thumb.error && thumb.signedUrl) thumbUrl = thumb.signedUrl;
@@ -1007,14 +1044,7 @@ export class MaintenanceAttachmentsService {
         kind: r.kind as MaintenanceAttachmentKind,
       });
     }
-    if (notSigned.length > 0) {
-      // Reported once per read, with ids only (no path, no file name).
-      void reportError(new Error('A maintenance photo could not be signed'), {
-        tag: 'maintenance.photos.sign_row_failed',
-        level: 'warning',
-        extra: { requestId, attachmentIds: notSigned },
-      });
-    }
+    reportNotSigned();
     return { photos, notLoadedCount: notSigned.length };
   }
 }
