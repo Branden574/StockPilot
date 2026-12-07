@@ -439,6 +439,8 @@ describe('B102: each tracking line names its real state', () => {
       requesterTrackingLineWords(exchangeLine({ state: 'approved', replacement: polo, substituted: false, handedOver })).state;
     expect(state('all')).toBe('Handed over');
     expect(state('part')).toBe('Partly handed over');
+    // The replacement closed with none of this item sent: the manager's word.
+    expect(state('none_sent')).toBe('Not sent');
     expect(state(null)).toBe('Approved');
     // A payload from before B102 (the phone's own parse) has no such field.
     expect(state(undefined)).toBe('Approved');
@@ -448,6 +450,8 @@ describe('B102: each tracking line names its real state', () => {
     for (const s of ['requested', 'declined', 'cancelled'] as const) {
       const words = requesterTrackingLineWords(exchangeLine({ state: s, replacement: polo, substituted: false, handedOver: 'all' }));
       expect(words.state, s).not.toMatch(/handed over/i);
+      const notSent = requesterTrackingLineWords(exchangeLine({ state: s, replacement: polo, substituted: false, handedOver: 'none_sent' }));
+      expect(notSent.state, s).not.toBe('Not sent');
     }
   });
 

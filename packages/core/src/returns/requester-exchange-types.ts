@@ -120,9 +120,11 @@ export type RequesterExchangeLineState = 'requested' | 'approved' | 'declined' |
 /**
  * How much of an approved line's replacement was handed over (B102): the
  * stored state stays 'approved' after the hand-over, so the server reads it
- * from the replacement order's own lines.
+ * from the replacement order's own lines. 'none_sent': the replacement order
+ * closed with none of this item handed over (owner 2026-12-07: the manager's
+ * "Not sent").
  */
-export type RequesterReplacementHandOver = 'all' | 'part';
+export type RequesterReplacementHandOver = 'all' | 'part' | 'none_sent';
 
 /**
  * How far the returned item has come, in the requester's terms (B102):
@@ -140,8 +142,8 @@ export interface RequesterTrackingExchange {
   /** The warehouse approved another item than the one asked for (the
    *  screens say "Changed by the warehouse"). */
   substituted: boolean;
-  /** B102: all or part of this line's replacement was handed over; null
-   *  until then. The server always sends it; a payload read by an app from
+  /** B102: all or part of this line's replacement was handed over, or its
+   *  order closed with none of it sent; null until then. The server always sends it; a payload read by an app from
    *  before B102 has none, which reads as the stored state. */
   handedOver?: RequesterReplacementHandOver | null;
 }
@@ -358,7 +360,8 @@ export interface RequesterTrackingLineWords {
   /** What comes back instead; null for a return only. */
   replacement: string | null;
   /** The line's exchange state ("Requested", "Approved", "Declined", "Cancelled", or once the
-   *  replacement was handed over "Handed over" or "Partly handed over"); null for a return only. */
+   *  replacement was handed over "Handed over" or "Partly handed over", or "Not sent" when its order
+   *  closed without it); null for a return only. */
   state: string | null;
   /** "Changed by the warehouse" when another item than the one asked for was approved. */
   changed: string | null;
@@ -394,12 +397,15 @@ export function requesterTrackingLineWords(line: RequesterTrackingLine): Request
 
 /**
  * B102: an approved line whose replacement was handed over says so (the
- * manager's words, "Handed over" and "Partly handed over"); every other line
- * keeps its stored state. It read "Approved" under "Exchange completed.".
+ * manager's words, "Handed over" and "Partly handed over"), and one whose
+ * replacement order closed with none of it sent reads "Not sent"; every
+ * other line keeps its stored state. It read "Approved" under "Exchange
+ * completed.".
  */
 function trackingExchangeStateWords(x: RequesterTrackingExchange): string {
   if (x.state === 'approved' && x.handedOver === 'all') return RETURNS_COPY.replacementHandedOver;
   if (x.state === 'approved' && x.handedOver === 'part') return RETURNS_COPY.replacementPartlyHandedOver;
+  if (x.state === 'approved' && x.handedOver === 'none_sent') return RETURNS_COPY.replacementNotSent;
   return exchangeLineStatusLabel(x.state);
 }
 

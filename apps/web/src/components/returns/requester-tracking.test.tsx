@@ -173,6 +173,23 @@ describe('RequesterTracking', () => {
     expect(screen.getByText('Waiting')).toBeInTheDocument();
   });
 
+  it('B102: a replacement closed with none of the item sent reads "Not sent", never "Approved"', () => {
+    const notSent: RequesterTrackingReturn = {
+      ...SUBSTITUTED,
+      lines: [
+        {
+          returning: SUBSTITUTED.lines[0]!.returning,
+          exchange: { ...SUBSTITUTED.lines[0]!.exchange!, handedOver: 'none_sent' },
+          returningState: 'received',
+        },
+      ],
+    };
+    render(<RequesterTracking requests={[notSent]} />);
+    expect(screen.getByText(RETURNS_COPY.replacementNotSent)).toBeInTheDocument();
+    expect(screen.getByText('Not sent')).toBeInTheDocument();
+    expect(screen.queryByText(RETURNS_COPY.replacementApproved)).not.toBeInTheDocument();
+  });
+
   it('B102: a line with no state for the returning item adds no words under it', () => {
     const { container } = render(<RequesterTracking requests={[DECLINED]} />);
     expect(container.textContent).not.toMatch(/Waiting|Received|Returned to stock/);

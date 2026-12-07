@@ -579,6 +579,15 @@ describe("tracking: the requester's own requests (brief 28, D15)", () => {
       expect((await trackingForOrder(none.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: null });
     });
 
+    it('a closed replacement with none of the item sent reads "none_sent"; part sent on a closed replacement stays "part"', async () => {
+      const closed = { exchange_status: 'completed', replacement_status: 'completed', replacement_owed: 0 };
+      const none = handedOver(closed, [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 0 }]);
+      expect((await trackingForOrder(none.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'none_sent' });
+
+      const part = handedOver(closed, [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 2, quantity_fulfilled: 1 }]);
+      expect((await trackingForOrder(part.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'part' });
+    });
+
     it("another order's lines never count, and a cancelled replacement is never read", async () => {
       const other = handedOver({}, [
         { order_request_id: 'some-other-order', item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 1 },

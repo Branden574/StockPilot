@@ -428,15 +428,15 @@ export async function trackingRowsForOrders(
           const replacement = approvedShown
             ? item(x.approved_item_id, x.approved_quantity ?? x.requested_quantity)
             : item(x.requested_item_id, x.requested_quantity);
-          // B102: "Handed over" or "Partly handed over" once it was. A
-          // replacement closed with none of this item sent keeps the stored
-          // state (the manager's "Not sent" is not a requester word yet).
+          // B102: "Handed over" or "Partly handed over" once it was, and
+          // "Not sent" when the replacement closed with none of this item
+          // handed over (the manager screen's rule and words).
           const handOver = replacementLineHandOver({ status: state, approvedItemId: x.approved_item_id ?? null }, replacementOrder);
           exchange = {
             state,
             replacement,
             substituted: approvedShown && Boolean(x.requested_item_id) && x.approved_item_id !== x.requested_item_id,
-            handedOver: handOver === 'all' || handOver === 'part' ? handOver : null,
+            handedOver: handOver,
           };
         }
         lines.push({
