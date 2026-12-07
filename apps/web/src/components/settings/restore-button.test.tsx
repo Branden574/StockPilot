@@ -20,6 +20,7 @@ vi.mock('@/server/actions/recovery', () => ({
   restoreDeletedAction: vi.fn(async () => ({ ok: true, data: null })),
 }));
 
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { restoreDeletedAction } from '@/server/actions/recovery';
 
 import { DeletedAtTooltip, formatDeletedAtExact, RestoreButton } from './restore-button';
@@ -101,6 +102,17 @@ describe('RestoreButton asks first', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('a request that got no answer says so inside the question, which can be answered again', async () => {
+    vi.mocked(restoreDeletedAction).mockRejectedValue(new TypeError('Failed to fetch'));
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_UNREACHABLE_COPY);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Restore' })).toBeEnabled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });

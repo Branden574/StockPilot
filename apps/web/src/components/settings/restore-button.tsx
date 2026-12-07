@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { useHydrated } from '@/lib/use-hydrated';
 import { restoreDeletedAction } from '@/server/actions/recovery';
 
@@ -44,6 +46,12 @@ export function RestoreButton({
       setConfirmOpen(false);
       toast.success(`Restored "${label}".`);
       router.refresh();
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (isControlFlow(e)) return;
+      // The action answers every refusal with a result: a rejection is no
+      // answer, never words to show (B107).
+      setRestoreError(SERVER_UNREACHABLE_COPY);
     } finally {
       setBusy(false);
     }

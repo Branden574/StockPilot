@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   renameSessionAction,
   revokeOtherSessionsAction,
@@ -53,7 +55,10 @@ export function ActiveSessions({
   const [savingId, setSavingId] = React.useState<string | null>(null);
   // The sign-out question (B54): one device by id, or 'others'. The answer
   // runs the same action the button ran before; a refusal shows inside it.
+  // `asking` keeps the last target after the question closes, so its words
+  // stay the same through the closing animation; `askOpen` opens and closes it.
   const [asking, setAsking] = React.useState<string | null>(null);
+  const [askOpen, setAskOpen] = React.useState(false);
   const [askError, setAskError] = React.useState<string | null>(null);
   // Mirrors editingId so an in-flight save can tell whether the user has since
   // moved to a different row (the save closure captures a stale editingId).
@@ -88,6 +93,13 @@ export function ActiveSessions({
   function ask(target: string) {
     setAskError(null);
     setAsking(target);
+    setAskOpen(true);
+  }
+
+  /** Where a failure is said: inside the open question, or a toast without it. */
+  function sayFailure(message: string, asked: boolean) {
+    if (asked) setAskError(message);
+    else toast.error(message);
   }
 
   /** `asked`: run from the question, so a refusal shows inside it (a toast
@@ -95,31 +107,46 @@ export function ActiveSessions({
   async function signOut(id: string, asked = false) {
     if (asked) setAskError(null);
     setBusyId(id);
-    const res = await revokeSessionAction({ sessionId: id });
-    setBusyId(null);
-    if (!res.ok) {
-      if (asked) setAskError(res.error.message);
-      else toast.error(res.error.message);
-      return;
+    try {
+      const res = await revokeSessionAction({ sessionId: id });
+      if (!res.ok) {
+        sayFailure(res.error.message, asked);
+        return;
+      }
+      if (asked) setAskOpen(false);
+      toast.success('Signed out of that device.');
+      router.refresh();
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (isControlFlow(e)) return;
+      // The action answers every refusal with a result: a rejection is no
+      // answer, never words to show (B107).
+      sayFailure(SERVER_UNREACHABLE_COPY, asked);
+    } finally {
+      // Always, so a request that got no answer cannot lock the question.
+      setBusyId(null);
     }
-    if (asked) setAsking(null);
-    toast.success('Signed out of that device.');
-    router.refresh();
   }
 
   async function signOutOthers(asked = false) {
     if (asked) setAskError(null);
     setBusyId('others');
-    const res = await revokeOtherSessionsAction();
-    setBusyId(null);
-    if (!res.ok) {
-      if (asked) setAskError(res.error.message);
-      else toast.error(res.error.message);
-      return;
+    try {
+      const res = await revokeOtherSessionsAction();
+      if (!res.ok) {
+        sayFailure(res.error.message, asked);
+        return;
+      }
+      if (asked) setAskOpen(false);
+      toast.success('Signed out of all other devices.');
+      router.refresh();
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (isControlFlow(e)) return;
+      sayFailure(SERVER_UNREACHABLE_COPY, asked);
+    } finally {
+      setBusyId(null);
     }
-    if (asked) setAsking(null);
-    toast.success('Signed out of all other devices.');
-    router.refresh();
   }
 
   function startEdit(s: SessionInfo) {
@@ -274,10 +301,8 @@ export function ActiveSessions({
         </Button>
       )}
       <DestructiveConfirm
-        open={asking !== null}
-        onOpenChange={(open) => {
-          if (!open) setAsking(null);
-        }}
+        open={askOpen}
+        onOpenChange={setAskOpen}
         title={asking === 'others' ? 'Sign out all other devices?' : 'Sign out this device?'}
         description={
           asking === 'others'
@@ -286,7 +311,7 @@ export function ActiveSessions({
         }
         confirmLabel="Sign out"
         cancelLabel="Keep signed in"
-        pending={asking !== null && busyId === asking}
+        pending={askOpen && asking !== null && busyId === asking}
         error={askError}
         onConfirm={() => {
           if (asking === 'others') return signOutOthers(true);

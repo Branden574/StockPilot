@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { setNavOverridesAction } from '@/server/actions/nav-settings';
 
@@ -297,15 +299,23 @@ export function NavCustomizer({ baseSections, initialOverrides }: NavCustomizerP
   function reset() {
     setResetError(null);
     startTransition(async () => {
-      const res = await setNavOverridesAction(null);
-      if (res.ok) {
-        setResetOpen(false);
-        setSections(buildInitialState(baseSections, null));
-        setCustom([]);
-        toast.success('Navigation reset to default.');
-      } else {
-        // Shown inside the open dialog: a toast would sit behind it.
-        setResetError(res.error.message);
+      try {
+        const res = await setNavOverridesAction(null);
+        if (res.ok) {
+          setResetOpen(false);
+          setSections(buildInitialState(baseSections, null));
+          setCustom([]);
+          toast.success('Navigation reset to default.');
+        } else {
+          // Shown inside the open dialog: a toast would sit behind it.
+          setResetError(res.error.message);
+        }
+      } catch (e) {
+        // A redirect (the session ended): the router is already navigating.
+        if (isControlFlow(e)) return;
+        // The action answers every refusal with a result: a rejection is no
+        // answer, never words to show (B107).
+        setResetError(SERVER_UNREACHABLE_COPY);
       }
     });
   }

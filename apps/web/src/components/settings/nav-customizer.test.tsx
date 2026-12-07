@@ -30,6 +30,7 @@ vi.mock('@/server/actions/nav-settings', () => ({
   })),
 }));
 
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { setNavOverridesAction } from '@/server/actions/nav-settings';
 
 import { NavCustomizer } from './nav-customizer';
@@ -553,6 +554,16 @@ describe('Reset to default asks first', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show Orders', hidden: true })).toBeInTheDocument();
+  });
+
+  it('a request that got no answer says so inside the question, which can be answered again', async () => {
+    vi.mocked(setNavOverridesAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_UNREACHABLE_COPY);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeEnabled());
     expect(screen.getByRole('button', { name: 'Show Orders', hidden: true })).toBeInTheDocument();
   });
 });

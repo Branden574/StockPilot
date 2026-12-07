@@ -21,6 +21,7 @@ vi.mock('@/server/actions/sessions', () => ({
   revokeSessionAction: vi.fn(),
 }));
 
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { revokeOtherSessionsAction, revokeSessionAction } from '@/server/actions/sessions';
 
 import { ActiveSessions } from './active-sessions';
@@ -178,5 +179,31 @@ describe('Signing a device out asks first', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('one device: a request that got no answer says so inside the question, which can be answered again', async () => {
+    vi.mocked(revokeSessionAction).mockRejectedValue(new TypeError('Failed to fetch'));
+    const dialog = open('Sign out');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_UNREACHABLE_COPY);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sign out' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Keep signed in' })).toBeEnabled();
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep signed in' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('all other devices: a request that got no answer says so inside the question, which can be answered again', async () => {
+    vi.mocked(revokeOtherSessionsAction).mockRejectedValue(new TypeError('Failed to fetch'));
+    const dialog = open('Sign out all other devices');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_UNREACHABLE_COPY);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Sign out' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Keep signed in' })).toBeEnabled();
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep signed in' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

@@ -11,6 +11,7 @@ vi.mock('@/server/actions/dashboard-settings', () => ({
   setDashboardLayoutAction: vi.fn(),
 }));
 
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { setDashboardLayoutAction } from '@/server/actions/dashboard-settings';
 
 import { DashboardCustomizer } from './dashboard-customizer';
@@ -75,6 +76,16 @@ describe('Reset to default asks first', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('a request that got no answer says so inside the question, which can be answered again', async () => {
+    vi.mocked(setDashboardLayoutAction).mockRejectedValue(new TypeError('Failed to fetch'));
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(SERVER_UNREACHABLE_COPY);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeEnabled());
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
