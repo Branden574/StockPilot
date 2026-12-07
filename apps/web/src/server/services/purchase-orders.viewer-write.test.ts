@@ -45,7 +45,7 @@ vi.mock('@/lib/auth/warehouse', () => {
         if (access.hasAllAccess) return;
         const allowed = op === 'write' ? access.writableIds : access.readableIds;
         if (!allowed.includes(warehouseId)) {
-          throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`);
+          throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
         }
       },
     ),

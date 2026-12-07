@@ -204,7 +204,7 @@ describe('POST /api/v1/bundles/[id]/distribute — warehouse refusals', () => {
 
   it('a warehouse the caller may not write to is a 403 with its words, not reported', async () => {
     const stub = await realService(
-      new ForbiddenError(`User does not have write access to warehouse ${WH}.`),
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."),
     );
     const res = await POST(request({ quantity: 1, warehouseId: WH, idempotencyKey: KEY }), params);
     // A 4xx: the phone shows it and does not queue it; queued offline, the
@@ -212,7 +212,7 @@ describe('POST /api/v1/bundles/[id]/distribute — warehouse refusals', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'forbidden',
-      message: `User does not have write access to warehouse ${WH}.`,
+      message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
     });
     expect(reportError).not.toHaveBeenCalled();
     expect(assertWarehouseAccess).toHaveBeenCalledWith(WH, 'write', expect.anything());
@@ -220,7 +220,7 @@ describe('POST /api/v1/bundles/[id]/distribute — warehouse refusals', () => {
   });
 
   it('an access check that could not be read is a 503 the phone sends again, reported as a warning', async () => {
-    const refusal = new ForbiddenError(`User does not have write access to warehouse ${WH}.`, {
+    const refusal = new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
       accessUnreadable: true,
     });
     const stub = await realService(refusal);

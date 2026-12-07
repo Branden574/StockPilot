@@ -96,6 +96,32 @@ function isPoNumberTaken(e: unknown): boolean {
   return e instanceof ServiceError && e.code === 'conflict' && e.details?.reason === PO_NUMBER_TAKEN;
 }
 
+/**
+ * details.reason of a CREATE whose save may have committed although it did
+ * not answer with a purchase order: the request itself failed (a lost or
+ * timed-out connection, a gateway answer; no SQLSTATE), or the answer carried
+ * no id. A refusal the database raised carries its SQLSTATE and wrote
+ * nothing (the save is one transaction), so it is never marked. The details
+ * also carry the number the save was sent with (`poNumber`). Only on an
+ * internal_error, whose details never leave the server.
+ */
+const SAVE_ANSWER_UNREADABLE = 'save_answer_unreadable';
+
+/** An error the database itself raised: a five-character SQLSTATE. PostgREST's
+ *  own codes (PGRST000, a connection it lost) and a failed request (no code)
+ *  are not. */
+function isDatabaseRaised(code: string | undefined | null): boolean {
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code);
+}
+
+/** The number of a create whose answer was lost or unreadable, else null. */
+function unreadableSaveNumber(e: unknown): string | null {
+  if (!(e instanceof ServiceError) || e.code !== 'internal_error') return null;
+  if (e.details?.reason !== SAVE_ANSWER_UNREADABLE) return null;
+  const number = e.details.poNumber;
+  return typeof number === 'string' && number ? number : null;
+}
+
 /** resolveDestinationWarehouseId's refusals of a destination, by reason. */
 const DESTINATION_DELETED = 'destination_deleted';
 const DESTINATION_NO_WAREHOUSE = 'destination_no_warehouse';
@@ -1209,7 +1235,16 @@ export class PurchaseOrdersService {
       p_actor: this.ctx.userId,
       p_skip_items_on_open_po: args.skipItemsOnOpenPo === true,
     });
-    if (error) throw saveDraftRpcError(error as { message?: string; code?: string; hint?: string | null });
+    if (error) {
+      const raw = error as { message?: string; code?: string; hint?: string | null };
+      const mapped = saveDraftRpcError(raw);
+      // A create that did not answer may still have committed: say so, with
+      // the number it was sent with, so a caller can look for it.
+      if (args.poId === null && mapped.code === 'internal_error' && !isDatabaseRaised(raw.code)) {
+        mapped.details = { reason: SAVE_ANSWER_UNREADABLE, poNumber: args.poNumber };
+      }
+      throw mapped;
+    }
     const row = data as {
       id?: string | null;
       stamped?: number | null;
@@ -1223,7 +1258,13 @@ export class PurchaseOrdersService {
       if (args.skipItemsOnOpenPo === true && row && skippedItemIds.length > 0) {
         return { id: null, stamped: 0, stampError: null, skippedItemIds };
       }
-      throw new ServiceError('internal_error', 'save_purchase_order_draft returned no purchase order id');
+      throw new ServiceError(
+        'internal_error',
+        'save_purchase_order_draft returned no purchase order id',
+        args.poId === null
+          ? { reason: SAVE_ANSWER_UNREADABLE, poNumber: args.poNumber }
+          : undefined,
+      );
     }
     const saved = {
       id: row.id,
@@ -2407,6 +2448,21 @@ export class PurchaseOrdersService {
    *
    * Designed to run in EITHER a user context (manual "run now") or the cron's
    * per-org system context. Returns a summary for notifications.
+   *
+   * FAILURES (B106). One supplier's failure never stops the others. Each is
+   * reported and counted as one of two kinds, so the cron can tell the owners
+   * and admins:
+   *   - sendFailed: the purchase order was created (it is in `created`) but
+   *     could not be marked as ordered. It stays a draft, an open purchase
+   *     order, so later runs leave its items out until someone marks it as
+   *     ordered;
+   *   - createFailed: no purchase order was made for that supplier; the next
+   *     run tries its items again. A save that did not answer is read for
+   *     first (findDraftOfUnreadableSave): a draft it did make is counted as
+   *     created and goes on to be marked as ordered. The one remainder: when
+   *     that read fails too, it is counted here without knowing (reported as
+   *     auto_reorder.create_reread_failed).
+   * supplierFailures is the two together.
    */
   async runAutoReorder(settings: AutoReorderSettings): Promise<{
     created: number;
@@ -2415,6 +2471,8 @@ export class PurchaseOrdersService {
     skippedDuplicate: number;
     skippedNoSupplier: number;
     supplierFailures: number;
+    sendFailed: number;
+    createFailed: number;
   }> {
     assertModuleEnabled(this.ctx, 'purchase_orders');
     assertPermission(this.ctx, 'purchase_orders:manage');
@@ -2495,19 +2553,21 @@ export class PurchaseOrdersService {
     let created = 0;
     let sent = 0;
     let heldForReview = 0;
-    let supplierFailures = 0;
+    let sendFailed = 0;
+    let createFailed = 0;
 
     let skippedDuplicate = plan.skippedDuplicate;
     for (const group of plan.bySupplier) {
+      // 5a. Create the draft. `draft` stays null when every line was already
+      //     on order, or when no purchase order was made.
+      let draft: { id: string; total: number } | null = null;
       try {
         // The database re-checks the open set under the per-org reorder lock,
         // so a manual run at the same moment cannot double-draft with this
         // one: lines it drafted first are left off here.
         const po = await this.createReorderDraft(group.supplierId, group.lines);
         skippedDuplicate += po.skippedItemIds.length;
-        if (po.id === null) continue; // everything was already on order
-        created++;
-        if (settings.mode === 'send') {
+        if (po.id !== null) {
           // The total of what was actually drafted (lines left off above are
           // not on this PO).
           const skipped = new Set(po.skippedItemIds);
@@ -2516,18 +2576,65 @@ export class PurchaseOrdersService {
             : group.lines
                 .filter((l) => !skipped.has(l.itemId))
                 .reduce((sum, l) => sum + l.quantityOrdered * l.unitCost, 0);
-          // shouldAutoSend never sends unbounded: it requires a ceiling (cap or
-          // threshold) and the total under it. sendBlocked (a failed settings
-          // read) forces a hold.
-          if (!sendBlocked && shouldAutoSend(total, capDollars, threshold)) {
-            await this.updateStatus(po.id, 'ordered');
-            sent++;
-          } else {
-            heldForReview++; // left as a draft for a human
-          }
+          draft = { id: po.id, total };
         }
-      } catch {
-        supplierFailures++;
+      } catch (e) {
+        // A save whose answer was lost or unreadable may have committed.
+        // Read once for its draft; only a draft that is proven to exist is
+        // counted as created.
+        const found = await this.findDraftOfUnreadableSave(e, group.supplierId);
+        if (found.outcome === 'found') {
+          draft = { id: found.id, total: found.total ?? group.total };
+          void audit(
+            {
+              event: 'purchase_order.created',
+              entityType: 'purchase_order',
+              entityId: found.id,
+              extra: {
+                po_number: found.poNumber,
+                supplier_id: group.supplierId,
+                found_after_unanswered_save: true,
+              },
+            },
+            this.ctx,
+          );
+        } else {
+          createFailed++;
+          void reportError(e, {
+            // 'unknown': the read for the draft failed too, so whether a
+            // draft exists is not known.
+            tag:
+              found.outcome === 'unknown'
+                ? 'auto_reorder.create_reread_failed'
+                : 'auto_reorder.create_failed',
+            organizationId: this.ctx.organizationId,
+            extra: { supplierId: group.supplierId },
+          });
+        }
+      }
+      if (draft === null) continue;
+      created++;
+      if (settings.mode !== 'send') continue;
+
+      // 5b. Mark it as ordered. A failure here leaves the draft: an open
+      //     purchase order, so later runs leave its items out.
+      try {
+        // shouldAutoSend never sends unbounded: it requires a ceiling (cap or
+        // threshold) and the total under it. sendBlocked (a failed settings
+        // read) forces a hold.
+        if (!sendBlocked && shouldAutoSend(draft.total, capDollars, threshold)) {
+          await this.updateStatus(draft.id, 'ordered');
+          sent++;
+        } else {
+          heldForReview++; // left as a draft for a human
+        }
+      } catch (e) {
+        sendFailed++;
+        void reportError(e, {
+          tag: 'auto_reorder.auto_send_failed',
+          organizationId: this.ctx.organizationId,
+          extra: { poId: draft.id },
+        });
       }
     }
 
@@ -2537,8 +2644,55 @@ export class PurchaseOrdersService {
       heldForReview,
       skippedDuplicate,
       skippedNoSupplier: plan.skippedNoSupplier,
-      supplierFailures,
+      supplierFailures: sendFailed + createFailed,
+      sendFailed,
+      createFailed,
     };
+  }
+
+  /**
+   * After a reorder draft's create threw (runAutoReorder): was a draft made
+   * all the same? Only asked of a save whose answer was lost or unreadable
+   * (unreadableSaveNumber); any other failure wrote nothing ('none', no
+   * read). ONE read, for this organization's draft with the number the save
+   * was sent with, for this supplier, created by this run's actor. Exactly
+   * one row proves it ('found'); no row, or more than one, proves nothing
+   * ('none'); a failed read is 'unknown'.
+   */
+  private async findDraftOfUnreadableSave(
+    e: unknown,
+    supplierId: string | null,
+  ): Promise<
+    | { outcome: 'found'; id: string; poNumber: string; total: number | null }
+    | { outcome: 'none' }
+    | { outcome: 'unknown' }
+  > {
+    const poNumber = unreadableSaveNumber(e);
+    if (poNumber === null || supplierId === null) return { outcome: 'none' };
+    try {
+      const { data, error } = await this.ctx.supabase
+        .from('purchase_orders')
+        .select('id, total')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('po_number', poNumber)
+        .eq('supplier_id', supplierId)
+        .eq('status', 'draft')
+        .eq('created_by', this.ctx.userId)
+        .limit(2);
+      if (error) return { outcome: 'unknown' };
+      const rows = (data ?? []) as Array<{ id?: string | null; total?: number | string | null }>;
+      const row = rows.length === 1 ? rows[0] : undefined;
+      if (!row?.id) return { outcome: 'none' };
+      const total = row.total == null ? NaN : Number(row.total);
+      return {
+        outcome: 'found',
+        id: row.id,
+        poNumber,
+        total: Number.isFinite(total) ? total : null,
+      };
+    } catch {
+      return { outcome: 'unknown' };
+    }
   }
 }
 

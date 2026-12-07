@@ -5,7 +5,12 @@ import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { requireOrgContext } from '@/lib/auth/session';
 import { readWarehousesForRequest } from '@/lib/dashboard/request-cache';
-import { isManagerOrAbove, isWarehouseScoped, type Role } from '@stockpilot/core';
+import {
+  isManagerOrAbove,
+  isWarehouseScoped,
+  WAREHOUSE_ACCESS_REFUSED_COPY,
+  type Role,
+} from '@stockpilot/core';
 
 /**
  * Minimal context shape the warehouse helpers actually use. Both
@@ -297,9 +302,10 @@ export async function assertWarehouseAccess(
     // all-warehouses flag) decides anything; see warehouseInActiveOrganization.
     // The refusal is the one a member outside the warehouse gets, word for
     // word, so it says nothing about whether the id exists anywhere else.
+    // One sentence for read and write, with no warehouse id in it (B89).
     const inOrg = await warehouseInActiveOrganization(warehouseId, c, ctx, access);
     if (inOrg === true) return;
-    throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`, {
+    throw new ForbiddenError(WAREHOUSE_ACCESS_REFUSED_COPY, {
       accessUnreadable: inOrg === 'unreadable',
     });
   }
@@ -310,7 +316,7 @@ export async function assertWarehouseAccess(
     // own access (accessWhenUnreadable), not from their real scope, so a
     // caller can say it could not be checked instead of naming a scope. Still
     // a refusal either way.
-    throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`, {
+    throw new ForbiddenError(WAREHOUSE_ACCESS_REFUSED_COPY, {
       accessUnreadable: access.unreadable === true,
     });
   }

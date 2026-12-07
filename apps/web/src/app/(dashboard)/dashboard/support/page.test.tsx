@@ -7,6 +7,7 @@ vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({ userId: 'user-1', organizationId: 'org-1' })),
 }));
 vi.mock('@/server/services/support-tickets', () => ({
+  MY_TICKETS_LIMIT: 50,
   listMyTickets: (...a: unknown[]) => h.tickets(...a),
 }));
 vi.mock('@/server/actions/support-tickets', () => ({
@@ -16,6 +17,16 @@ vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import DashboardSupportPage from './page';
+
+function ticket(n: number) {
+  return {
+    id: `made-up-${n}`,
+    subject: `Made-up ticket ${n}`,
+    category: 'other',
+    status: 'open',
+    createdAt: '2026-10-10T15:00:00.000+00:00',
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -79,6 +90,28 @@ describe('Support & feedback', () => {
     expect(
       screen.getByText('Nothing yet — your submissions will show up here.'),
     ).toBeInTheDocument();
+  });
+
+  it('past 50 tickets shows the newest 50 and says so (B55)', async () => {
+    h.tickets.mockResolvedValue(Array.from({ length: 51 }, (_, i) => ticket(i)));
+    render(await DashboardSupportPage());
+    const list = screen.getByRole('heading', { name: 'My submissions' }).closest('section')!;
+    // The ticket read past the limit is not listed.
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(within(list).getByText('Showing the first 50 tickets.')).toBeInTheDocument();
+  });
+
+  it('exactly 50 tickets, or fewer, has no such line (B55)', async () => {
+    h.tickets.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ticket(i)));
+    const { unmount } = render(await DashboardSupportPage());
+    const list = screen.getByRole('heading', { name: 'My submissions' }).closest('section')!;
+    expect(within(list).getAllByRole('listitem')).toHaveLength(50);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    unmount();
+
+    h.tickets.mockResolvedValue([ticket(0)]);
+    render(await DashboardSupportPage());
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
   });
 
   it('keeps the request type radiogroup, defaulting to Report a problem', async () => {

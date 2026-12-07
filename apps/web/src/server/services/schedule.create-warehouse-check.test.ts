@@ -81,11 +81,11 @@ function signIn() {
 }
 
 const unreadable = () =>
-  new ForbiddenError(`User does not have write access to warehouse ${WAREHOUSE}.`, {
+  new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
     accessUnreadable: true,
   });
 const outOfScope = () =>
-  new ForbiddenError(`User does not have write access to warehouse ${WAREHOUSE}.`);
+  new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
 
 function routeRequest(body: unknown = input) {
   return new Request('https://test.local/api/v1/schedule', {
@@ -116,7 +116,7 @@ describe('ScheduleService.create: the warehouse check', () => {
     const ctx = signIn();
     vi.mocked(assertWarehouseAccess).mockImplementation(async (id) => {
       if (id === KIT_WAREHOUSE) {
-        throw new ForbiddenError(`User does not have write access to warehouse ${KIT_WAREHOUSE}.`);
+        throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
       }
     });
     const err = await new ScheduleService(ctx as never)

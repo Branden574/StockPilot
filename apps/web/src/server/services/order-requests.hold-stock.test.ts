@@ -163,7 +163,7 @@ describe('OrderRequestsService.holdStock', () => {
     ).rejects.toMatchObject({ code: 'forbidden' });
     expect(stepUp.rpcCalls).toEqual([]);
 
-    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError('User does not have write access to warehouse wh-1.'));
+    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."));
     const scoped = stubWith({ data: HELD, error: null });
     const e = await svc(scoped).holdStock(ORDER).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(ServiceError);

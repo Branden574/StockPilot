@@ -7,6 +7,7 @@ import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useHydrated } from '@/lib/use-hydrated';
@@ -128,6 +129,8 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
 
   const [connecting, startConnect] = React.useTransition();
   const [disconnecting, startDisconnect] = React.useTransition();
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [disconnectError, setDisconnectError] = React.useState<string | null>(null);
   const [savingMapping, startSaveMapping] = React.useTransition();
   const hydrated = useHydrated();
 
@@ -152,14 +155,22 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
   }
 
   function handleDisconnect() {
+    setDisconnectError(null);
     startDisconnect(async () => {
       const res = await disconnectAction({ provider: 'quickbooks' });
       if (res.ok) {
+        setConfirmOpen(false);
         toast.success('QuickBooks disconnected.');
       } else {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setDisconnectError(res.error.message);
       }
     });
+  }
+
+  function askDisconnect() {
+    setDisconnectError(null);
+    setConfirmOpen(true);
   }
 
   function handleSaveMapping(e: React.FormEvent) {
@@ -225,7 +236,7 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
                   <Button
                     type="button"
                     variant="destructive"
-                    onClick={handleDisconnect}
+                    onClick={askDisconnect}
                     disabled={disconnecting || connecting}
                   >
                     {disconnecting ? 'Disconnecting…' : 'Disconnect'}
@@ -243,6 +254,18 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
               )}
             </div>
           </SettingsPanel>
+
+          <DestructiveConfirm
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title="Disconnect QuickBooks?"
+            description="Syncing stops until you connect it again."
+            confirmLabel="Disconnect"
+            cancelLabel="Keep connected"
+            pending={disconnecting}
+            error={disconnectError}
+            onConfirm={handleDisconnect}
+          />
 
           <SettingsPanel
             title="QuickBooks account mapping"
@@ -455,6 +478,8 @@ function EasyPostCard(props: EasyPostPanelProps) {
 
   const [connecting, startConnect] = React.useTransition();
   const [disconnecting, startDisconnect] = React.useTransition();
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [disconnectError, setDisconnectError] = React.useState<string | null>(null);
   const [apiKey, setApiKey] = React.useState('');
   const hydrated = useHydrated();
   const [webhookSecret, setWebhookSecret] = React.useState('');
@@ -478,14 +503,22 @@ function EasyPostCard(props: EasyPostPanelProps) {
   }
 
   function handleDisconnect() {
+    setDisconnectError(null);
     startDisconnect(async () => {
       const res = await disconnectEasyPostAction();
       if (res.ok) {
+        setConfirmOpen(false);
         toast.success('EasyPost disconnected.');
       } else {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setDisconnectError(res.error.message);
       }
     });
+  }
+
+  function askDisconnect() {
+    setDisconnectError(null);
+    setConfirmOpen(true);
   }
 
   return (
@@ -526,7 +559,7 @@ function EasyPostCard(props: EasyPostPanelProps) {
           <Button
             type="button"
             variant="destructive"
-            onClick={handleDisconnect}
+            onClick={askDisconnect}
             disabled={disconnecting}
           >
             {disconnecting ? 'Disconnecting…' : 'Disconnect'}
@@ -569,6 +602,17 @@ function EasyPostCard(props: EasyPostPanelProps) {
           </form>
         )}
       </div>
+      <DestructiveConfirm
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Disconnect EasyPost?"
+        description="Buying labels and tracking updates stop until you connect it again."
+        confirmLabel="Disconnect"
+        cancelLabel="Keep connected"
+        pending={disconnecting}
+        error={disconnectError}
+        onConfirm={handleDisconnect}
+      />
     </SettingsPanel>
   );
 }

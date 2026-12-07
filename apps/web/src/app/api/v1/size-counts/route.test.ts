@@ -133,7 +133,7 @@ describe('sizeCountError — app-authored ServiceError text is still verbatim', 
  * warehouse-refusal.test.ts drives the same answers through the real routes.
  */
 describe('sizeCountError — a warehouse refusal is not an internal error (B73)', () => {
-  const words = 'User does not have write access to warehouse X.';
+  const words = "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.";
 
   it('answers a refusal with a 403 and its own words, and does not report it', async () => {
     const res = sizeCountError(new ForbiddenError(words));

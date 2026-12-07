@@ -36,6 +36,8 @@ type RunSummary = {
   skippedDuplicate: number;
   skippedNoSupplier: number;
   supplierFailures: number;
+  sendFailed: number;
+  createFailed: number;
 };
 const summaryHolder = { summary: null as RunSummary | null };
 vi.mock('@/server/services/purchase-orders', () => ({
@@ -60,6 +62,8 @@ const NONE: RunSummary = {
   skippedDuplicate: 0,
   skippedNoSupplier: 0,
   supplierFailures: 0,
+  sendFailed: 0,
+  createFailed: 0,
 };
 
 function run(summary: RunSummary) {
@@ -127,6 +131,76 @@ describe('GET /api/cron/auto-reorder — the admins’ notice', () => {
 
     createNotification.mockClear();
     await run(NONE);
+    expect(createNotification).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * B106. A purchase order the run created and could not mark as ordered was
+ * counted nowhere in the notice, and a run that created nothing told nobody
+ * even when a purchase order could not be created. The owners and admins are
+ * told now, once per run, whenever anything failed.
+ */
+describe('GET /api/cron/auto-reorder — the notice says what failed (B106)', () => {
+  const bodies = () => createNotification.mock.calls.map(([a]) => (a as { body: string }).body);
+
+  it('names the drafts that could not be marked as ordered, in the approved words', async () => {
+    const res = await run({ ...NONE, created: 3, sent: 1, sendFailed: 2, supplierFailures: 2 });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ posCreated: 3, posSent: 1, posSendFailed: 2, posCreateFailed: 0 });
+    // One notice for the run to the one owner, never one per purchase order.
+    expect(createNotification).toHaveBeenCalledTimes(1);
+    expect(createNotification).toHaveBeenCalledWith({
+      organizationId: 'org-1',
+      userId: 'admin-1',
+      type: 'purchase_order.auto_reorder',
+      title: 'Automatic reorder ran',
+      body:
+        'Auto-reorder created 3 purchase orders, 1 marked as ordered. ' +
+        '2 purchase orders were created as drafts, but could not be marked as ordered. ' +
+        'Open them in Purchase orders on the web and select Mark as ordered.',
+      link: '/dashboard/purchase-orders',
+    });
+  });
+
+  it('says it of one purchase order in the singular', async () => {
+    await run({ ...NONE, created: 1, sendFailed: 1, supplierFailures: 1 });
+
+    expect(bodies()).toEqual([
+      'Auto-reorder created 1 purchase order. ' +
+        '1 purchase order was created as a draft, but could not be marked as ordered. ' +
+        'Open it in Purchase orders on the web and select Mark as ordered.',
+    ]);
+  });
+
+  it('tells them once when nothing was created because a purchase order could not be created', async () => {
+    const res = await run({ ...NONE, createFailed: 1, supplierFailures: 1 });
+
+    expect(await res.json()).toMatchObject({ posCreated: 0, posCreateFailed: 1 });
+    expect(bodies()).toEqual(['1 purchase order could not be created. The next run will try again.']);
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'admin-1',
+        type: 'purchase_order.auto_reorder',
+        link: '/dashboard/purchase-orders',
+      }),
+    );
+  });
+
+  it('says both when some could not be created and some could not be marked as ordered', async () => {
+    await run({ ...NONE, created: 2, sent: 1, sendFailed: 1, createFailed: 2, supplierFailures: 3 });
+
+    expect(bodies()).toEqual([
+      'Auto-reorder created 2 purchase orders, 1 marked as ordered. ' +
+        '1 purchase order was created as a draft, but could not be marked as ordered. ' +
+        'Open it in Purchase orders on the web and select Mark as ordered. ' +
+        '2 purchase orders could not be created. The next run will try again.',
+    ]);
+  });
+
+  it('a run with nothing created and nothing failed still tells nobody', async () => {
+    await run({ ...NONE, skippedDuplicate: 4, skippedNoSupplier: 1 });
     expect(createNotification).not.toHaveBeenCalled();
   });
 });

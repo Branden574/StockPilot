@@ -15,9 +15,9 @@ describe('the email changes started in StockPilot release', () => {
   it('is published once, at revision 1, directly below the phone delete account release and above the AI Assistant release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
-    expect(RELEASES[3]?.id).toBe(ID);
-    expect(RELEASES[4]?.id).toBe(BELOW_ID);
+    expect(RELEASES[3]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
+    expect(RELEASES[4]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe(BELOW_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -25,7 +25,7 @@ describe('the email changes started in StockPilot release', () => {
   it('is dated a whole minute in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-06T20:02:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T02:03:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === BELOW_ID)!.publishedAt),

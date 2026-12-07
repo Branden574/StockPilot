@@ -518,7 +518,7 @@ describe('orders/[id]: Cancel request (L85)', () => {
     );
     await renderPage();
     expect(cancelButtonProps).toHaveBeenCalledWith(
-      expect.objectContaining({ orderId: ORDER_ID, status: 'pending_approval' }),
+      expect.objectContaining({ orderId: ORDER_ID, status: 'pending_approval', offer: 'requester' }),
     );
   });
 
@@ -538,7 +538,26 @@ describe('orders/[id]: Cancel request (L85)', () => {
     };
     orderGet.mockResolvedValue(detailFixture({ request: requestFixture({ status: 'approved' }) }));
     await renderPage();
-    expect(cancelButtonProps).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }));
+    // B51: the offer picks the dialog's words, an approver's here.
+    expect(cancelButtonProps).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'approved', offer: 'approver' }),
+    );
+  });
+
+  // B51: a backordered order reaches the button with its status, which words
+  // the warning that delivered items are not restocked.
+  it('an approver is offered it on a backordered order, as an approver', async () => {
+    ctxHolder.current = {
+      role: 'manager',
+      permissions: new Set(['orders:read', 'orders:request', 'orders:approve']),
+    };
+    orderGet.mockResolvedValue(
+      detailFixture({ request: requestFixture({ status: 'backordered' }) }),
+    );
+    await renderPage();
+    expect(cancelButtonProps).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'backordered', offer: 'approver' }),
+    );
   });
 
   // Desk check F3: svc.cancel asserts orders:request for every cancel,

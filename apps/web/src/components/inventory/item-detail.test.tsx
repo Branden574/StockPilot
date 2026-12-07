@@ -86,6 +86,9 @@ vi.mock('@/components/maintenance/report-problem-button', () => ({
   },
 }));
 
+// The member's own database client (ctx.supabase). Nothing reads it unless a
+// test sets one: the Charter line's tests do.
+const supabaseHolder = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const ctxHolder = vi.hoisted(() => ({
   current: {
     role: 'staff' as 'owner' | 'admin' | 'manager' | 'staff' | 'viewer',
@@ -129,7 +132,7 @@ vi.mock('@/server/services/context', async (importOriginal) => {
       mfaRequired: false,
       mfaSatisfied: true,
       enabledModules: ctxHolder.current.enabledModules,
-      supabase: {},
+      supabase: supabaseHolder.current,
     })),
   };
 });
@@ -330,6 +333,7 @@ async function renderItemDetail() {
 beforeEach(() => {
   vi.clearAllMocks();
   displayGroupHolder.map = new Map();
+  supabaseHolder.current = {};
   inventoryGet.mockResolvedValue(itemFixture());
   inventoryPlacements.mockResolvedValue([]);
   setPermissions(true);
@@ -579,5 +583,143 @@ describe('ItemDetail: a SKU other records share (Ungroup, 0399)', () => {
     skuSiblings.count = null;
     await renderItemDetail();
     expect(screen.queryByText(/is also used by/)).toBeNull();
+  });
+});
+
+/**
+ * THE ITEM'S CHARTER (B52). A read-only line in Details names the charter the
+ * record belongs to, so a charter change can be seen on the item page. The
+ * name is read as the member (their own client, their own organization), so
+ * the line shows only a charter the member can read; anything else shows no
+ * line. An item with no charter has no line and reads nothing for it.
+ */
+describe("ItemDetail: the item's charter (B52)", () => {
+  const CHARTER_ID = '22222222-2222-2222-2222-222222222222';
+
+  /** A stand-in for the member's client: answers the one charters read. */
+  function charterClient(answer: () => Promise<{ data: unknown; error: unknown }>) {
+    const calls: Array<{ table: string; select: string; filters: Array<[string, unknown]> }> = [];
+    supabaseHolder.current = {
+      from(table: string) {
+        const call = { table, select: '', filters: [] as Array<[string, unknown]> };
+        calls.push(call);
+        const query = {
+          select(columns: string) {
+            call.select = columns;
+            return query;
+          },
+          eq(column: string, value: unknown) {
+            call.filters.push([column, value]);
+            return query;
+          },
+          maybeSingle: () => answer(),
+        };
+        return query;
+      },
+    };
+    return calls;
+  }
+
+  /** The Details rows as [label, value] pairs. */
+  const rows = () =>
+    [...document.querySelectorAll('[data-slot="key-value-row"]')].map((row) => [
+      row.querySelector('dt')?.textContent ?? '',
+      row.querySelector('dd')?.textContent ?? '',
+    ]);
+  const labels = () => rows().map(([label]) => label);
+
+  it('names the charter, read as the member inside their organization', async () => {
+    const calls = charterClient(async () => ({
+      data: { id: CHARTER_ID, name: 'North Campus', status: 'active' },
+      error: null,
+    }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    await renderItemDetail();
+    expect(rows()).toContainEqual(['Charter', 'North Campus']);
+    expect(calls).toEqual([
+      {
+        table: 'charters',
+        select: 'id, name, status',
+        filters: [
+          ['organization_id', 'org-1'],
+          ['id', CHARTER_ID],
+        ],
+      },
+    ]);
+  });
+
+  it('is read-only: the line holds no link, button or field', async () => {
+    charterClient(async () => ({
+      data: { id: CHARTER_ID, name: 'North Campus', status: 'active' },
+      error: null,
+    }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    await renderItemDetail();
+    const row = [...document.querySelectorAll('[data-slot="key-value-row"]')].find(
+      (r) => r.querySelector('dt')?.textContent === 'Charter',
+    );
+    expect(row).toBeTruthy();
+    expect(row!.querySelector('a, button, input, select, textarea')).toBeNull();
+  });
+
+  it('marks a charter that is no longer active, as the lists do', async () => {
+    charterClient(async () => ({
+      data: { id: CHARTER_ID, name: 'North Campus', status: 'archived' },
+      error: null,
+    }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    await renderItemDetail();
+    expect(rows()).toContainEqual(['Charter', 'North Campus (archived)']);
+  });
+
+  it('an item with no charter has no line and reads nothing for it', async () => {
+    const calls = charterClient(async () => ({ data: null, error: null }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: null }));
+    await renderItemDetail();
+    expect(labels()).toContain('Category');
+    expect(labels()).not.toContain('Charter');
+    expect(calls).toEqual([]);
+  });
+
+  it('a charter the member cannot read shows no line', async () => {
+    charterClient(async () => ({ data: null, error: null }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    await renderItemDetail();
+    expect(labels()).toContain('Category');
+    expect(labels()).not.toContain('Charter');
+  });
+
+  it('a failed charter read shows no line and never fails the page', async () => {
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    charterClient(async () => ({ data: null, error: { message: 'made-up failure' } }));
+    await renderItemDetail();
+    expect(labels()).toContain('Category');
+    expect(labels()).not.toContain('Charter');
+
+    cleanup();
+    charterClient(async () => {
+      throw new Error('made-up failure');
+    });
+    await renderItemDetail();
+    expect(labels()).toContain('Category');
+    expect(labels()).not.toContain('Charter');
+  });
+
+  it('the Movements tab, which shows no Details, reads no charter', async () => {
+    const calls = charterClient(async () => ({
+      data: { id: CHARTER_ID, name: 'North Campus', status: 'active' },
+      error: null,
+    }));
+    inventoryGet.mockResolvedValue(itemFixture({ charter_id: CHARTER_ID }));
+    render(
+      await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back to inventory',
+        tab: 'movements',
+      }),
+    );
+    expect(calls).toEqual([]);
+    expect(labels()).not.toContain('Charter');
   });
 });
