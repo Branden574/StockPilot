@@ -224,22 +224,19 @@ describe('a view-only member cannot release a count', () => {
 });
 
 describe('members who may save are not affected', () => {
-  it.each(['staff', 'manager'] as const)(
-    'a %s member still saves a note',
-    async (role) => {
-      const a = adminClient([{ warehouse_id: null }]);
-      admin.client = a.client;
-      const svc = service(
-        memberClient({
-          header: { id: 'cc-1', warehouse_id: null, assigned_to: null, status: 'completed' },
-          allWarehouses: true,
-        }),
-        role,
-      );
-      const out = await svc.addNote('cc-1', 'Recount on Friday');
-      expect(out.notes).toMatch(/Vera Example\] Recount on Friday$/);
-      expect(a.chainArgsAll.get('cycle_counts.update')?.length).toBe(1);
-      expect(audit).toHaveBeenCalledTimes(1);
-    },
-  );
+  it.each(['staff', 'manager'] as const)('a %s member still saves a note', async (role) => {
+    const a = adminClient([{ warehouse_id: null }]);
+    admin.client = a.client;
+    const svc = service(
+      memberClient({
+        header: { id: 'cc-1', warehouse_id: null, assigned_to: null, status: 'completed' },
+        allWarehouses: true,
+      }),
+      role,
+    );
+    const out = await svc.addNote('cc-1', 'Recount on Friday');
+    expect(out.notes).toMatch(/Vera Example\] Recount on Friday$/);
+    expect(a.chainArgsAll.get('cycle_counts.update')?.length).toBe(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
 });
