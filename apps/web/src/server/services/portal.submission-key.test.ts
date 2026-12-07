@@ -523,6 +523,20 @@ describe('Place order failures, class by class', () => {
     },
   );
 
+  it.each([
+    ['a five-digit number (23503)', 23503, PORTAL_ORDER_UNRECOGNISED_COPY],
+    ['a three-digit number (503)', 503, PORTAL_ORDER_UNCONFIRMED_COPY],
+    ['an object', { status: 502 }, PORTAL_ORDER_UNCONFIRMED_COPY],
+  ])(
+    'the write answers an error whose code is %s, not text: unknown, read as text',
+    async (_label, code, words) => {
+      writeAnswers(async () => ({ data: null, error: { message: 'gateway', code } }));
+      const e = await failure(send);
+      expect(e).toMatchObject({ code: 'conflict', message: words });
+      expect(e.details).toEqual({ outcome: 'unknown', retryable: true });
+    },
+  );
+
   it('the write answers no order: unknown', async () => {
     writeAnswers(async () => ({ data: { outcome: 'placed' }, error: null }));
     const e = await failure(send);

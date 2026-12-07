@@ -558,7 +558,9 @@ function portalWriteError(error: RpcFailure): ServiceError {
  * own codes (PGRST...) are not database codes, and keep the finish sentence.
  */
 function isUnrecognisedSqlState(code: string | null | undefined): boolean {
-  const c = (code ?? '').toUpperCase();
+  // Read as text, as isOrderBusyError does: a code that is not a string is
+  // never a reason to answer anything but unknown.
+  const c = String(code ?? '').toUpperCase();
   if (!/^[0-9A-Z]{5}$/.test(c)) return false;
   if (c.startsWith('08')) return false;
   return !['55P03', '57014', '40P01', 'XX000'].includes(c);

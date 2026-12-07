@@ -368,7 +368,7 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
   },
   'portal.ts#submitPortalOrderAction': {
     count: 1,
-    why: 'around the page-cache refresh after the order is placed: it reports the error and still answers the order (a refusal there would free the cart and invite a second order); the service call is in a try that reaches the shared mapping',
+    why: 'around revalidatePath alone (the page-cache refresh after the order is placed), which reads no access state: it reports the error and still answers the order (an error answer with no outcome there would leave the cart free to change and invite a second order); the service call is in a try that reaches the shared mapping',
   },
   'profile.ts#removeOrphanAvatar': {
     count: 1,

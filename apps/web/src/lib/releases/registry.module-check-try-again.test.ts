@@ -902,10 +902,15 @@ describe('the module check release: the code the words rest on', () => {
     expect(source('app/r/track/page.tsx')).toContain('TrackForm');
   });
 
-  it('the portal shop: the words, Reload, and Place order off until then', () => {
+  // Re-pinned with the portal's submission key: Place order sends one key per
+  // cart, so the shop's sentence for an answer that did not come back is the
+  // finish sentence (Place order again sends the same cart under the same
+  // key), with Reload still offered. The entry keeps the words it was
+  // published with.
+  it('the portal shop: the words for an answer that did not come back, and Reload', () => {
     const shop = source('components/portal/portal-shop.tsx');
     expect(shop).toContain(
-      '"We couldn\'t confirm your order went through. Reload the page and check your orders before placing it again.";',
+      '"We couldn\'t confirm your order went through. Press Place order again to finish it. It won\'t be placed twice.";',
     );
     expect(shop).toContain('Reload');
     expect(entry(PORTAL).whatChanged).toContain(

@@ -45,7 +45,7 @@ const ORDER_UNCONFIRMED_MESSAGE =
  * known: the refusal is true for this send, but an earlier send may still
  * have gone through, so the customer looks before ordering again.
  */
-const CHECK_ORDERS_FIRST_MESSAGE = 'Check your orders before placing it again.';
+const CHECK_ORDERS_FIRST_MESSAGE = 'Check your orders before you order again.';
 
 type PortalOrderBody = { lines: Array<{ itemId: string; quantity: number }>; notes?: string };
 

@@ -1328,7 +1328,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_deliveries.update',
       'integration_deliveries.upsert',
       'integration_endpoints.update',
-      'rpc:insert_order_request_with_lines',
+      'rpc:place_portal_order_request',
     ],
   },
   'server/actions/portal.ts#requestPortalReturnAction': {
@@ -1369,7 +1369,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_deliveries.update',
       'integration_deliveries.upsert',
       'integration_endpoints.update',
-      'rpc:insert_order_request_with_lines',
+      'rpc:place_portal_order_request',
     ],
   },
   'server/services/returns.ts#createPortalReturn': {

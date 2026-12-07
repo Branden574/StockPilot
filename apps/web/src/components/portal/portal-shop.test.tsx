@@ -609,7 +609,7 @@ describe('PortalShop: what each answer does to the cart', () => {
     await user.click(screen.getByRole('button', { name: 'Place order' }));
     expect(
       await screen.findByText(
-        'One of the items is no longer available to order. Check your orders before placing it again.',
+        'One of the items is no longer available to order. Check your orders before you order again.',
       ),
     ).toBeInTheDocument();
     expect(sent()[1]).toEqual(sent()[0]);
