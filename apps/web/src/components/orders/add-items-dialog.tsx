@@ -19,6 +19,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { isPickingSettled } from '@stockpilot/core';
 import { cn, formatNumber } from '@/lib/utils';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { addOrderRequestLinesAction } from '@/server/actions/order-requests';
 
 import type { OrderRequestStatus } from '@/server/services/order-requests';
@@ -376,11 +378,23 @@ function AddItemsBody({
 
   async function submit() {
     setPending(true);
-    const res = await addOrderRequestLinesAction({
-      id: orderId,
-      lines: entries.map((p) => ({ itemId: p.row.id, quantity: p.qty })),
-    });
-    setPending(false);
+    let res: Awaited<ReturnType<typeof addOrderRequestLinesAction>>;
+    try {
+      res = await addOrderRequestLinesAction({
+        id: orderId,
+        lines: entries.map((p) => ({ itemId: p.row.id, quantity: p.qty })),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the lines may have been added: the same
+      // picks sent again would add them a second time. The dialog stays open
+      // with the picks, for after the person has looked.
+      toast.error(requestUnconfirmedMessage(e, 'the items were added', "the order's items"));
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       if (addLinesRefusalIsTerminal(res.error)) {

@@ -9,7 +9,9 @@ import { describeHoldResult, holdLeftShort, HOLD_AVAILABLE_STOCK_LABEL } from '@
 
 import { Button } from '@/components/ui/button';
 import { IntentLink } from '@/components/ui/intent-link';
+import { isControlFlow } from '@/lib/control-flow';
 import type { NeededByChangeView } from '@/lib/orders/needed-by-change';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { holdOrderStockAction } from '@/server/actions/order-requests';
 
@@ -85,8 +87,18 @@ export function ReadinessStrip({
   async function holdAvailableStock() {
     if (!holdOrderId) return;
     setHolding(true);
-    const res = await holdOrderStockAction({ id: holdOrderId });
-    setHolding(false);
+    let res: Awaited<ReturnType<typeof holdOrderStockAction>>;
+    try {
+      res = await holdOrderStockAction({ id: holdOrderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the stock may have been held.
+      toast.error(requestUnconfirmedMessage(e, 'the stock was held', 'the order'));
+      return;
+    } finally {
+      setHolding(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

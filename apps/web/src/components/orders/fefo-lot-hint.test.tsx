@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,7 @@ vi.mock('@/server/actions/lots', () => ({
 import { toast } from 'sonner';
 
 import { recordLotPicksAction } from '@/server/actions/lots';
+import { offline } from '@/test/rejected-request';
 
 import { FefoLotHint } from './fefo-lot-hint';
 
@@ -87,5 +88,29 @@ describe('FefoLotHint — the redesigned lot sub-panel (P4.B1)', () => {
       itemId: 'item-1',
       picks: [{ lotNumber: 'L-B', qty: 3, expirationDate: '2026-11-01' }],
     });
+  });
+});
+
+// B40: Record picked lots set `saving`, awaited the action with no catch and
+// cleared it only when it answered. A call that got no answer left the button
+// reading "Recording…" for good with no message. The lots may have been
+// recorded, and recording them again would count them twice.
+describe('FefoLotHint when the record gets no answer', () => {
+  it("says to check each lot's available quantity before trying again, and the button works again", async () => {
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(recordLotPicksAction).mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderHint([lot('L-A')]);
+    await user.type(screen.getByRole('spinbutton', { name: 'Picked quantity from lot L-A' }), '2');
+    await user.click(screen.getByRole('button', { name: 'Record picked lots' }));
+    await waitFor(() =>
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        "We couldn't confirm that the picked lots were recorded. Check each lot's available quantity before trying again.",
+      ),
+    );
+    expect(vi.mocked(toast.success)).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Record picked lots' })).toBeEnabled(),
+    );
   });
 });
