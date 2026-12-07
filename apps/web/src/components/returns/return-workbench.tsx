@@ -279,6 +279,9 @@ export function ReturnWorkbench({
   // Fix round 1 (verification V1): after Cancel replacement, what to do with
   // what was picked or sent, from the database's answer, until dismissed.
   const [followUp, setFollowUp] = React.useState<string[] | null>(null);
+  // B109 part 2 (pattern 20): the last refusal of Approve, Receive or Process,
+  // in the toast's own words, kept on the page until dismissed or the next try.
+  const [refusal, setRefusal] = React.useState<string | null>(null);
   // Review fix P1: every returns manager reviews a requested exchange; without
   // order approval only the decline is open, and the review starts there
   // (core exchangeReviewOptions / defaultExchangeReviewState). Adding a
@@ -380,6 +383,7 @@ export function ReturnWorkbench({
     setBusy(key);
     setDialogError(null);
     setFollowUp(null);
+    setRefusal(null);
     try {
       return await call();
     } catch (e) {
@@ -408,6 +412,7 @@ export function ReturnWorkbench({
     if (!res) return null;
     if (!res.ok) {
       toast.error(res.error.message);
+      setRefusal(res.error.message);
       router.refresh();
       return null;
     }
@@ -420,7 +425,9 @@ export function ReturnWorkbench({
           // or "Change replacement" in the next-step bar.
           setShortDetail(step.detail ?? []);
         }
-        toast.error(step.message ?? 'This step could not be completed.');
+        const words = step.message ?? 'This step could not be completed.';
+        toast.error(words);
+        setRefusal(words);
       } else if (step.outcome === 'already') {
         // "Already closed by Dana": the answer's workbench names who acted
         // (someone else did), never the screen's stale copy (review fix).
@@ -921,10 +928,13 @@ export function ReturnWorkbench({
     choiceProblems.length > 0 &&
     (Boolean(actions.primary) || actions.secondary.length > 0);
   const showShort = shortLines.length > 0 && r.status === 'requested';
+  // A short replacement already keeps its numbers and its two ways on (below).
+  const showRefusal = refusal !== null && !showShort;
   const hasNotes =
     offersReady ||
     Boolean(stillWaiting) ||
     followUp !== null ||
+    showRefusal ||
     Boolean(actions.readOnlyReason) ||
     noSteps ||
     showChoiceProblems ||
@@ -1127,6 +1137,17 @@ export function ReturnWorkbench({
                   ))}
                 </ul>
                 <Button variant="outline" size="sm" onClick={() => setFollowUp(null)}>
+                  Done
+                </Button>
+              </div>
+            ) : null}
+            {showRefusal ? (
+              <div
+                className="border-destructive/40 bg-destructive-wash space-y-2 rounded-md border p-3"
+                role="alert"
+              >
+                <p className="text-[13px]">{refusal}</p>
+                <Button variant="outline" size="sm" onClick={() => setRefusal(null)}>
                   Done
                 </Button>
               </div>
