@@ -3,6 +3,7 @@ import 'server-only';
 import { can, isManagerOrAbove, type Permission, type Role } from '@stockpilot/core';
 
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { reportError } from '@/lib/error-reporter';
 import { sha256Hex } from '@/lib/token-hash';
 import { mfaGateError } from '@/server/services/context';
 
@@ -177,7 +178,10 @@ export interface SignatureTokenMatch<Row> {
  * function answers the order's id and how the value matched; the order is
  * then read by that id, and it is a match only while its column is still the
  * token the lookup matched (a reopen or a new mint in between is no match).
- * A lookup that fails is no match: nothing is asked a second way.
+ * A lookup that fails is no match: nothing is asked a second way. A failure
+ * (as opposed to "no such order") is also reported, so a lookup that cannot
+ * be made is seen: the report names the step and the error's code, never its
+ * text, the presented value or the value's sha256.
  */
 export async function resolveSignatureToken<Row extends { id: string }>(
   admin: SecretsClient,
@@ -191,9 +195,15 @@ export async function resolveSignatureToken<Row extends { id: string }>(
     const { data, error } = await (admin as unknown as RpcClient).rpc('order_for_signature_token', {
       p_token: presented,
     });
-    if (error) return null;
+    if (error) {
+      reportSignatureLookupFailure('lookup', errorCode(error));
+      return null;
+    }
     found = signatureLookupAnswer(data);
+    // null is the function's "no such order"; anything else it cannot answer.
+    if (!found && data !== null && data !== undefined) reportSignatureLookupFailure('lookup', 'malformed_answer');
   } catch {
+    reportSignatureLookupFailure('lookup', 'threw');
     return null;
   }
   if (!found) return null;
@@ -206,11 +216,34 @@ export async function resolveSignatureToken<Row extends { id: string }>(
     .select(callerAskedForColumn ? columns : `${columns}, signature_token`)
     .eq('id', found.orderId)
     .maybeSingle();
-  if (byId.error || !byId.data) return null;
+  if (byId.error) {
+    reportSignatureLookupFailure('order_read', errorCode(byId.error));
+    return null;
+  }
+  if (!byId.data) return null;
   const { signature_token: column, ...asked } = byId.data as Record<string, unknown>;
   if (column !== columnToken) return null;
   const order = callerAskedForColumn ? { ...asked, signature_token: column } : asked;
   return { via: found.via, order: order as unknown as Row, columnToken };
+}
+
+/**
+ * Report that the signature lookup could not be made. A fixed message, a fixed
+ * tag, the step and a code: nothing of the error's text (it can quote a
+ * request) and nothing of the presented value.
+ */
+function reportSignatureLookupFailure(step: 'lookup' | 'order_read', code: string): void {
+  void reportError(new Error('order signature lookup failed'), {
+    tag: 'orders.signature_lookup',
+    level: 'error',
+    extra: { step, code },
+  });
+}
+
+/** A PostgREST or Postgres error code (PGRST202, 42501), or 'unknown' for anything that is not a short plain code. */
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' && /^[A-Za-z0-9_]{1,12}$/.test(code) ? code : 'unknown';
 }
 
 /** order_for_signature_token's answer, or null for anything else (no match). */

@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Permission } from '@stockpilot/core';
 
 import { sha256Hex } from '@/lib/token-hash';
 import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
+
+const { reportError } = vi.hoisted(() => ({ reportError: vi.fn(async (_err: unknown, _context: Record<string, unknown>) => undefined),
+}));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 import {
   handOverLinkWanted,
@@ -141,12 +145,12 @@ function signStub(opts: {
   };
   return makeSupabaseStub({
     'rpc:order_for_signature_token': opts.lookupError
-      ? { data: null, error: { message: 'connection reset' } }
+      ? { data: null, error: { code: 'PGRST202', message: `no function for ${RAW}`, details: DIGEST, hint: RAW } }
       : 'lookupAnswer' in opts
         ? { data: opts.lookupAnswer, error: null }
         : signatureLookupLikeDatabase([{ id: ORDER, signature_token: opts.column }]),
     'order_requests.select': opts.orderError
-      ? { data: null, error: { message: 'boom' } }
+      ? { data: null, error: { code: '57014', message: `boom ${DIGEST}` } }
       : servedLikePostgrest([order]),
     'order_request_secrets.select': opts.sideError
       ? { data: null, error: { message: 'connection reset' } }
@@ -162,6 +166,90 @@ function filterValues(s: ReturnType<typeof makeSupabaseStub>): unknown[] {
 }
 
 describe('resolveSignatureToken (how a presented token reaches its order)', () => {
+  beforeEach(() => {
+    reportError.mockClear();
+  });
+
+  /** Everything the reports carried, as one string. */
+  const reported = () =>
+    JSON.stringify(
+      reportError.mock.calls.map(([err, context]) => [
+        err instanceof Error ? `${err.name} ${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : err,
+        context,
+      ]),
+    );
+
+  // A lookup that could not be made is still "no match" for the caller, and it
+  // is reported, so a missing or uncallable function is seen. The report says
+  // which step failed and the error's code: never its text, the presented
+  // value or the value's sha256.
+  it('S21: a lookup that fails is reported once, with a fixed tag and the error code only', async () => {
+    for (const presented of [RAW, DIGEST]) {
+      reportError.mockClear();
+      const s = signStub({ column: DIGEST, side: RAW, lookupError: true });
+      expect(await resolveSignatureToken(s.client, presented, 'id'), presented).toBeNull();
+      expect(reportError).toHaveBeenCalledTimes(1);
+      const [err, context] = reportError.mock.calls[0] as unknown as [Error, Record<string, unknown>];
+      expect(err.message).toBe('order signature lookup failed');
+      expect(context).toEqual({
+        tag: 'orders.signature_lookup',
+        level: 'error',
+        extra: { step: 'lookup', code: 'PGRST202' },
+      });
+      expect(reported()).not.toContain(RAW);
+      expect(reported()).not.toContain(DIGEST);
+      expect(reported()).not.toContain('no function for');
+    }
+  });
+
+  it('S21: a lookup that throws, a malformed answer and a failed read by id are each reported once, with nothing of the token', async () => {
+    const thrown = makeSupabaseStub({
+      'rpc:order_for_signature_token': () => {
+        throw new Error(`fetch failed for ${RAW}`);
+      },
+    });
+    expect(await resolveSignatureToken(thrown.client, RAW, 'id')).toBeNull();
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({ extra: { step: 'lookup', code: 'threw' } });
+
+    reportError.mockClear();
+    const malformed = signStub({ column: DIGEST, lookupAnswer: { orderId: ORDER, via: RAW } });
+    expect(await resolveSignatureToken(malformed.client, RAW, 'id')).toBeNull();
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({ extra: { step: 'lookup', code: 'malformed_answer' } });
+    expect(reported()).not.toContain(RAW);
+
+    reportError.mockClear();
+    const readFailed = signStub({ column: DIGEST, orderError: true });
+    expect(await resolveSignatureToken(readFailed.client, RAW, 'id')).toBeNull();
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({
+      tag: 'orders.signature_lookup',
+      extra: { step: 'order_read', code: '57014' },
+    });
+    expect(reported()).not.toContain(RAW);
+    expect(reported()).not.toContain(DIGEST);
+
+    // A code that is not a short plain code is not handed on.
+    reportError.mockClear();
+    const oddCode = makeSupabaseStub({
+      'rpc:order_for_signature_token': { data: null, error: { code: `x ${RAW}`, message: 'm' } },
+    });
+    expect(await resolveSignatureToken(oddCode.client, RAW, 'id')).toBeNull();
+    expect(reportError.mock.calls[0]?.[1]).toMatchObject({ extra: { step: 'lookup', code: 'unknown' } });
+    expect(reported()).not.toContain(RAW);
+  });
+
+  it('S21: a clean miss reports nothing (no order, a malformed value, a column changed since the lookup); nor does a match', async () => {
+    expect(await resolveSignatureToken(signStub({ column: DIGEST }).client, 'b2'.repeat(32), 'id')).toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: null }).client, RAW, 'id')).toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: DIGEST }).client, 'not-hex', 'id')).toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: DIGEST, columnAtRead: null }).client, RAW, 'id')).toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: DIGEST }).client, RAW, 'id')).not.toBeNull();
+    expect(await resolveSignatureToken(signStub({ column: DIGEST }).client, DIGEST, 'id')).not.toBeNull();
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
   it('link: the raw token of a 0389 mint (its sha256 is the column); the digest is what the frozen RPC compares', async () => {
     const s = signStub({ column: DIGEST, side: RAW });
     const m = await resolveSignatureToken<{ id: string }>(s.client, RAW, 'id, organization_id');
@@ -300,10 +388,46 @@ describe('resolveSignatureToken (how a presented token reaches its order)', () =
     expect(await resolveSignatureToken(signStub({ column: DIGEST, orderError: true }).client, RAW, 'id')).toBeNull();
   });
 
-  it('S21: no product file looks a signature token up by a query-string filter', () => {
+  it('S21: this module asks through order_for_signature_token', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'order-secrets.ts'), 'utf8');
-    expect(src).not.toMatch(/\.(eq|in|or|filter|match|like|ilike)\(\s*['"`][^'"`]*signature_token/);
     expect(src).toMatch(/rpc\(\s*'order_for_signature_token'/);
+  });
+
+  // Every product file of the web, the phone and the shared packages: none
+  // filters a read on the signature_token column (a client method or a raw
+  // PostgREST address), whoever's value it would be. Test files and the test
+  // helpers are the only files left out; this module is scanned too.
+  it('S21: no product file filters a read on signature_token', () => {
+    const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
+    const roots = ['apps/web/src', 'apps/mobile/src', 'apps/mobile/app', 'packages/core/src', 'packages/db', 'packages/config'];
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        if (name === 'node_modules' || name.startsWith('.')) return [];
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) return walk(full);
+        return /\.(ts|tsx|js|mjs|cjs)$/.test(name) && !/\.test\.(ts|tsx|js|mjs)$/.test(name) ? [full] : [];
+      });
+    const files = roots
+      .flatMap((root) => walk(join(repo, root)))
+      .map((full) => relative(repo, full).split('\\').join('/'))
+      .filter((file) => !file.startsWith('apps/web/src/test/'));
+    // The walk reached the tree (a moved folder must not empty the guard).
+    expect(files.length).toBeGreaterThan(1000);
+    expect(files).toContain('apps/web/src/server/lib/order-secrets.ts');
+    expect(files).toContain('apps/web/src/app/api/v1/orders/signature-lookup/route.ts');
+    expect(files.some((file) => file.startsWith('apps/mobile/'))).toBe(true);
+
+    const FILTER =
+      /\.(eq|neq|in|or|filter|match|like|ilike|contains|textSearch)\(\s*['"`][^'"`]*signature_token|signature_token=(eq|neq|in|like|ilike)\./;
+    const stripComments = (src: string) =>
+      src.replace(/(^|\s)\/\*[\s\S]*?\*\//gm, '$1 ').replace(/(^|\s)\/\/[^\n]*/gm, '$1');
+    const found = files.filter((file) => FILTER.test(stripComments(readFileSync(join(repo, file), 'utf8'))));
+    expect(found).toEqual([]);
+
+    // The scan sees what it is for.
+    expect(FILTER.test(stripComments("admin.from('order_requests').select('id').eq('signature_token', value)"))).toBe(true);
+    expect(FILTER.test(stripComments('`/rest/v1/order_requests?signature_token=eq.${value}`'))).toBe(true);
+    expect(FILTER.test(stripComments("// .eq('signature_token', value)"))).toBe(false);
   });
 });
 

@@ -1545,8 +1545,11 @@ actually fire.
     the order's id and how the value matched (`link` or `member`); the order
     is then read by that id and is a match only while its column is still
     the token the lookup matched. A lookup that fails is no match: nothing
-    is asked a second way. No product file filters on `signature_token`
-    (`order-secrets.test.ts`); `0516_*.test.sql` proves both paths and that
+    is asked a second way, and the failure is reported under
+    `orders.signature_lookup` with the step and the error code only (never
+    the error text, the presented value or its sha256). No product file of
+    the web, the phone or the shared packages filters on `signature_token`
+    (`order-secrets.test.ts` scans them all); `0516_*.test.sql` proves both paths and that
     no member role may call the function.
   - **Accepted residuals (RX-3, recorded; the token query string and the
     requester lock set were closed by 0397).** The app's API URLs and its
