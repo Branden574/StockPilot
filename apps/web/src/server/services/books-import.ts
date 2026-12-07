@@ -227,9 +227,16 @@ async function rehostCover(
  *      can't cause double-inserts.
  *
  * Duplicate detection rule: a book is considered a duplicate when an
- * existing non-deleted inventory_item in the same organization has
- * `barcode = <isbn>`. (Bulk imports use the ISBN as the barcode.)
+ * existing inventory_item in the same organization has `barcode = <isbn>`.
+ * (Bulk imports use the ISBN as the barcode.) A book sitting in Recovery
+ * counts too, as it does in the dashboard import (InventoryService.bulkCreate):
+ * Settings > Recovery can restore it, and a second record of the same book
+ * would then sit beside it (B52). Its row carries BOOK_IN_RECOVERY_SKIPPED.
  */
+
+/** Shown on the row of a listed book whose record is in Recovery (B52). */
+export const BOOK_IN_RECOVERY_SKIPPED =
+  'Skipped: this book is in Recovery. Restore it from Settings > Recovery, then import again.';
 
 const MAX_PER_BATCH = ASSISTANT_ISBN_LIMIT;
 
@@ -263,8 +270,11 @@ export interface BulkImportPreviewRow {
     id: string;
     name: string;
     quantityOnHand: number;
+    /** True when the record is in Recovery (deleted, restorable). */
+    inRecovery: boolean;
   } | null;
-  /** Human-readable error when status is 'lookup_failed' or 'invalid_isbn'. */
+  /** Human-readable error when status is 'lookup_failed' or 'invalid_isbn',
+   *  and BOOK_IN_RECOVERY_SKIPPED when the existing record is in Recovery. */
   error: string | null;
 }
 
@@ -297,6 +307,9 @@ export interface BulkImportResult {
   created: number;
   skipped: number;
   failed: Array<{ isbn: string; reason: string }>;
+  /** The skipped books whose record is in Recovery, each with its row line
+   *  (BOOK_IN_RECOVERY_SKIPPED). They are counted in `skipped` too. */
+  skippedInRecovery: Array<{ isbn: string; reason: string }>;
 }
 
 export class BooksImportService {
@@ -358,7 +371,7 @@ export class BooksImportService {
     const uniqueIsbns = [...seenInList];
     const existingByIsbn = new Map<
       string,
-      { id: string; name: string; quantityOnHand: number }
+      { id: string; name: string; quantityOnHand: number; inRecovery: boolean }
     >();
     if (uniqueIsbns.length > 0) {
       // Batched: a pasted list has no cap below the URL limit. A failed batch
@@ -369,23 +382,30 @@ export class BooksImportService {
         name: string;
         barcode: string;
         quantity_on_hand: number;
+        deleted_at: string | null;
       }>(
         uniqueIsbns,
         (batch) => (from, to) =>
           ctx.supabase
             .from('inventory_items')
-            .select('id, name, barcode, quantity_on_hand')
+            .select('id, name, barcode, quantity_on_hand, deleted_at')
             .eq('organization_id', ctx.organizationId)
-            .is('deleted_at', null)
             .in('barcode', batch)
             .order('id')
             .range(from, to),
       );
+      // Deleted records are read too (B52). A live record wins over one in
+      // Recovery under the same barcode, so the row names the book in stock.
       for (const row of data) {
+        const inRecovery = row.deleted_at !== null && row.deleted_at !== undefined;
+        const held = existingByIsbn.get(row.barcode);
+        if (held && !held.inRecovery) continue;
+        if (held && inRecovery) continue;
         existingByIsbn.set(row.barcode, {
           id: row.id,
           name: row.name,
           quantityOnHand: row.quantity_on_hand,
+          inRecovery,
         });
       }
     }
@@ -414,10 +434,14 @@ export class BooksImportService {
         row.error = 'Already appears earlier in this list.';
         continue;
       }
-      const dbHit = n.keys.map((k) => existingByIsbn.get(k)).find((hit) => hit !== undefined);
+      const dbHits = n.keys
+        .map((k) => existingByIsbn.get(k))
+        .filter((hit) => hit !== undefined);
+      const dbHit = dbHits.find((hit) => !hit.inRecovery) ?? dbHits[0];
       if (dbHit) {
         row.status = 'duplicate_in_db';
         row.existing = dbHit;
+        if (dbHit.inRecovery) row.error = BOOK_IN_RECOVERY_SKIPPED;
         continue;
       }
     }
@@ -526,7 +550,12 @@ export class BooksImportService {
       }
     }
 
-    const result: BulkImportResult = { created: 0, skipped: 0, failed: [] };
+    const result: BulkImportResult = {
+      created: 0,
+      skipped: 0,
+      failed: [],
+      skippedInRecovery: [],
+    };
 
     // -- Phase 1: classify each preview row, accumulate the ready ones. ----
     // Per-row preview failures (invalid / lookup_failed / missing title) and
@@ -543,6 +572,9 @@ export class BooksImportService {
     for (const row of preview.rows) {
       if (row.status === 'duplicate_in_db' || row.status === 'duplicate_in_list') {
         result.skipped += 1;
+        if (row.existing?.inRecovery) {
+          result.skippedInRecovery.push({ isbn: row.rawIsbn, reason: BOOK_IN_RECOVERY_SKIPPED });
+        }
         continue;
       }
       if (row.status === 'invalid_isbn' || row.status === 'lookup_failed') {

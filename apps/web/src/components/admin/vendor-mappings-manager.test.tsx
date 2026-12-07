@@ -89,4 +89,13 @@ describe('VendorMappingsManager', () => {
     expect(await within(dialog).findByText('Not allowed.')).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it('says the list stopped at its limit only when it did (B55)', () => {
+    const { rerender } = render(
+      <VendorMappingsManager mappings={[MAPPING]} suppliers={[]} items={[]} />,
+    );
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    rerender(<VendorMappingsManager mappings={[MAPPING]} suppliers={[]} items={[]} reachedLimit />);
+    expect(screen.getByText('Showing the first 1,000 vendor mappings.')).toBeInTheDocument();
+  });
 });

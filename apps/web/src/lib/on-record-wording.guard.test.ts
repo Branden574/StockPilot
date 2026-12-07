@@ -82,6 +82,9 @@ const BOOKS_PHRASES: Record<string, RegExp[]> = {
     /\bidentifying the book or product\b/g,
   ],
   'lib/exports/export-request.ts': [/\bThe book catalog layout\b/g],
+  // The What's New entry for the AI Assistant's ISBN import names a book that is in Recovery: the item, not the
+  // recorded quantity.
+  'lib/releases/registry.ts': [/\bThe book[’']s row says\b/g, /\bwant the book back\b/g],
 };
 
 /** The What's New release that announces this change quotes the old words on

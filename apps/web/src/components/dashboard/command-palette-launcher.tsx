@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import type { CommandPaletteProps } from '@/components/dashboard/command-palette';
+import type { ShellAccess } from '@/components/dashboard/keyboard-shortcuts';
 
 type PaletteComponent = React.ComponentType<CommandPaletteProps>;
 
@@ -58,8 +59,11 @@ function isPaletteChord(e: KeyboardEvent): boolean {
  * palette re-renders the palette alone, never the sidebar and topbar.
  */
 export function CommandPaletteLauncher({
+  access,
   load = loadCommandPalette,
 }: {
+  /** Who is looking: the palette lists only what this person can open. */
+  access: ShellAccess;
   /** Test seam; production always uses loadCommandPalette. */
   load?: () => Promise<PaletteComponent>;
 }) {
@@ -105,5 +109,5 @@ export function CommandPaletteLauncher({
   }, [ensureLoaded]);
 
   if (!Palette) return null;
-  return <Palette open={open} onOpenChange={setOpen} />;
+  return <Palette open={open} onOpenChange={setOpen} access={access} />;
 }

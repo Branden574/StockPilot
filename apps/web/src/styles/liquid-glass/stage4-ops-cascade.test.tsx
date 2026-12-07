@@ -259,7 +259,7 @@ describe("the operations dialogs' title and description", () => {
     const view = render(
       <>
         {opsPage()}
-        <KeyboardShortcutsProvider />
+        <KeyboardShortcutsProvider access={{ role: 'owner', enabledModules: [] }} />
       </>,
     );
     act(() => {
@@ -301,7 +301,11 @@ describe("the operations dialogs' title and description", () => {
     const view = render(
       <>
         {opsPage()}
-        <CommandPalette open onOpenChange={() => {}} />
+        <CommandPalette
+          open
+          onOpenChange={() => {}}
+          access={{ role: 'owner', enabledModules: [] }}
+        />
       </>,
     );
     const dialog = view.getByRole('dialog');

@@ -1,15 +1,20 @@
 # Disaster Recovery Runbook
 
 Restoring the StockPilot Supabase (Postgres) backend after data loss or
-corruption. This is a starting framework — the team MUST fill in the RTO/RPO
-targets and confirm the backup tier below.
+corruption. The targets below were set by the owner on 2026-10-31; confirm
+the backup tier below still matches them.
 
-## RTO / RPO (FILL IN)
+## RTO / RPO
 
-- **RPO (max acceptable data loss):** TODO — e.g. 24h on daily backups, or near-
-  zero with Point-in-Time Recovery (PITR). Depends on the Supabase plan tier.
-- **RTO (max acceptable downtime):** TODO — target time from incident to
-  restored, verified service.
+- **RPO (max acceptable data loss):** 24 hours. Restore points are the daily
+  Supabase backups and the full database dump taken before every database
+  change (migration push).
+- **RTO (max acceptable downtime):** 4 hours, from incident to restored,
+  verified service.
+- **Not in database backups:** stored files (photos and documents in Supabase
+  Storage). Copying them is a separate, later choice.
+- Point-in-time recovery would bring the RPO close to zero; it is switched on
+  only if a day of loss becomes too much to re-enter.
 
 Confirm which backup tier the production project is on:
 

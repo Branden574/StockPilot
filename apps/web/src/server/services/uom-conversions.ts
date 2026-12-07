@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 
@@ -33,15 +35,25 @@ export class UomConversionsService {
     return new UomConversionsService(await withContext());
   }
 
-  async list(): Promise<UomConversionRow[]> {
-    const { data, error } = await this.ctx.supabase
+  /**
+   * The admin list: the first ADMIN_LIST_LIMIT conversions, oldest first, and
+   * whether there are more (B55). An unranged read stopped at the Data API's
+   * row cap and looked complete; the exact count says when it did.
+   */
+  async list(): Promise<{ conversions: UomConversionRow[]; reachedLimit: boolean }> {
+    const { data, error, count } = await this.ctx.supabase
       .from('uom_conversions')
       .select(
         'id, organization_id, item_id, from_uom, to_uom, numerator, denominator, rounding_rule, created_at, updated_at',
+        { count: 'exact' },
       )
-      .eq('organization_id', this.ctx.organizationId);
+      .eq('organization_id', this.ctx.organizationId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(ADMIN_LIST_LIMIT);
     if (error) throw new ServiceError('internal_error', error.message);
-    return (data ?? []) as UomConversionRow[];
+    const conversions = (data ?? []) as UomConversionRow[];
+    return { conversions, reachedLimit: (count ?? 0) > conversions.length };
   }
 
   async listForItem(itemId: string): Promise<UomConversionRow[]> {

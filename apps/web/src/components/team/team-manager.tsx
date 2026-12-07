@@ -1307,7 +1307,12 @@ function InviteDialog({
               placeholder="teammate@company.com"
               {...register('email', { required: true })}
             />
-            {errors.email && <p className="text-destructive text-[12px]">Email is required.</p>}
+            {/* An alert, so the note is read aloud when it appears (B8). */}
+            {errors.email && (
+              <p role="alert" className="text-destructive text-[12px]">
+                Email is required.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

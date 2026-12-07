@@ -64,14 +64,16 @@ const { toastMock, actions } = vi.hoisted(() => ({
   actions: {
     createSavedViewAction: vi.fn(),
     deleteSavedViewAction: vi.fn(),
+    setActiveWarehouseAction: vi.fn(),
+    toggleSavedViewShareAction: vi.fn(),
   },
 }));
 vi.mock('sonner', () => ({ toast: toastMock }));
 vi.mock('@/server/actions/saved-views', () => ({
   createSavedViewAction: actions.createSavedViewAction,
   deleteSavedViewAction: actions.deleteSavedViewAction,
-  setActiveWarehouseAction: vi.fn(async () => ({ ok: true })),
-  toggleSavedViewShareAction: vi.fn(),
+  setActiveWarehouseAction: actions.setActiveWarehouseAction,
+  toggleSavedViewShareAction: actions.toggleSavedViewShareAction,
 }));
 vi.mock('@/lib/download-export', () => ({ downloadInventoryExport: vi.fn() }));
 vi.mock('@/components/inventory/bulk-actions', () => ({ BulkActions: () => null }));
@@ -162,6 +164,7 @@ async function openDeleteView(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  actions.setActiveWarehouseAction.mockResolvedValue({ ok: true });
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ ok: true, json: async () => ({ items: [], total: 0 }) }) as Response),
@@ -249,5 +252,77 @@ describe('Delete view when the request gets no answer', () => {
       expect(toastMock.success).toHaveBeenCalledWith('Saved view "Beakers" deleted.'),
     );
     expect(routerMock.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('A page older than the server (B40, slice 2)', () => {
+  /** What a Server Action call rejects with when a deploy no longer has it. */
+  function outOfDate(): Error {
+    return Object.assign(new Error('Server Action "7f00aa" was not found on the server.'), {
+      name: 'UnrecognizedActionError',
+    });
+  }
+
+  it('says to reload instead of to check the connection', async () => {
+    actions.createSavedViewAction.mockRejectedValue(outOfDate());
+    const user = userEvent.setup();
+    render(table());
+    await openSaveView(user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "StockPilot was updated since this page was opened, so we couldn't save the view. Reload the page, then try again.",
+      ),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+});
+
+describe('Sharing a view when the request gets no answer (B40, slice 2)', () => {
+  it('stops spinning and says the view was not shared', async () => {
+    actions.toggleSavedViewShareAction.mockRejectedValue(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    render(table());
+    const share = screen.getByRole('button', { name: /share.*Beakers|Beakers.*share/i });
+    await user.click(share);
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't share the view. Check your connection and try again.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(routerMock.refresh).not.toHaveBeenCalled();
+    await waitFor(() => expect(share).toBeEnabled());
+  });
+
+  it('shows nothing when the rejection is the redirect to sign-in', async () => {
+    actions.toggleSavedViewShareAction.mockRejectedValue(signInRedirect());
+    const user = userEvent.setup();
+    render(table());
+    const share = screen.getByRole('button', { name: /share.*Beakers|Beakers.*share/i });
+    await user.click(share);
+
+    await waitFor(() => expect(actions.toggleSavedViewShareAction).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(share).toBeEnabled());
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Applying a view when the warehouse switch gets no answer (B40, slice 2)', () => {
+  it('says the view was not applied and leaves the page where it is', async () => {
+    actions.setActiveWarehouseAction.mockRejectedValue(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    render(table());
+    await user.click(screen.getByRole('button', { name: 'Apply view Beakers' }));
+
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't apply the view. Check your connection and try again.",
+      ),
+    );
+    expect(routerMock.replace).not.toHaveBeenCalled();
+    expect(routerMock.refresh).not.toHaveBeenCalled();
   });
 });

@@ -1058,8 +1058,8 @@ describe('ManagerActionsPanel — approval-class buttons follow orders:approve (
 });
 
 describe('ManagerActionsPanel — a viewer is never offered an approval-class action (slice D review, findings 1 and 10)', () => {
-  // The app refuses every write for role viewer (assertWarehouseAccess:
-  // "Read-only auditor cannot perform write operations."), and each of these
+  // The app refuses every write for role viewer (assertWarehouseAccess,
+  // VIEW_ONLY_WRITE_REFUSED), and each of these
   // actions asks warehouse write first; the sign route hands an order over
   // for a viewer only as its driver (handOverAllowed). Since 0395 (L129a)
   // Internal notes ask warehouse write too (setInternalNotes, and the order

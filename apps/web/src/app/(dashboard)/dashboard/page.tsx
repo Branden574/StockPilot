@@ -126,6 +126,11 @@ export default async function DashboardHome() {
   const orgTimezone = orgRow?.timezone ?? null;
   const { word: greetingWord, dateLabel: today } = buildGreeting(orgTimezone);
   const firstName = ctx.fullName?.split(' ')[0]?.trim() || 'there';
+  // Export opens Reports, where every download asks for reports:export and
+  // every page for reports:read: the link is offered only to a member who
+  // holds both (their effective set, so an override counts either way).
+  const canExportReports = can(ctx, 'reports:read') && can(ctx, 'reports:export');
+  const canCreateItems = can(ctx, 'items:create');
 
   return (
     <div className={OVERVIEW_PAGE_CLASS}>
@@ -158,16 +163,20 @@ export default async function DashboardHome() {
         title={`Good ${greetingWord}, ${firstName}.`}
         tour={<PageTour tour={DASHBOARD_TOUR} />}
         actions={
-          <>
-            <Button variant="outline" asChild>
-              <Link href="/dashboard/reports">Export</Link>
-            </Button>
-            {can(ctx, 'items:create') && (
-              <Button variant="outline" asChild>
-                <Link href="/dashboard/inventory/new">New item</Link>
-              </Button>
-            )}
-          </>
+          canExportReports || canCreateItems ? (
+            <>
+              {canExportReports && (
+                <Button variant="outline" asChild>
+                  <Link href="/dashboard/reports">Export</Link>
+                </Button>
+              )}
+              {canCreateItems && (
+                <Button variant="outline" asChild>
+                  <Link href="/dashboard/inventory/new">New item</Link>
+                </Button>
+              )}
+            </>
+          ) : undefined
         }
         commitAction={
           can(ctx, 'purchase_orders:manage') ? (

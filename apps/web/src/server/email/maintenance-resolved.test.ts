@@ -277,11 +277,11 @@ describe('maybeSendMaintenanceResolvedEmail', () => {
     // proves the sender uses COMBINED-list indices (1, 3, 4), never a
     // locally re-filtered resolution-only index (0, 1, 2) — T6-M4.
     const MIXED_ATTACHMENTS = [
-      { storage_path: 'org/req/0.jpg', mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' },
-      { storage_path: 'org/req/1.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-1.jpg', kind: 'resolution' },
-      { storage_path: 'org/req/2.jpg', mime_type: 'image/jpeg', safe_filename: 'requester-2.jpg', kind: 'requester' },
-      { storage_path: 'org/req/3.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-3.jpg', kind: 'resolution' },
-      { storage_path: 'org/req/4.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-4.jpg', kind: 'resolution' },
+      { storage_path: `${ORG_ID}/${REQUEST_ID}/00000000-0000-4000-8000-000000000000.jpg`, mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' },
+      { storage_path: `${ORG_ID}/${REQUEST_ID}/00000001-0000-4000-8000-000000000001.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-1.jpg', kind: 'resolution' },
+      { storage_path: `${ORG_ID}/${REQUEST_ID}/00000002-0000-4000-8000-000000000002.jpg`, mime_type: 'image/jpeg', safe_filename: 'requester-2.jpg', kind: 'requester' },
+      { storage_path: `${ORG_ID}/${REQUEST_ID}/00000003-0000-4000-8000-000000000003.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-3.jpg', kind: 'resolution' },
+      { storage_path: `${ORG_ID}/${REQUEST_ID}/00000004-0000-4000-8000-000000000004.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-4.jpg', kind: 'resolution' },
     ];
 
     it('a THREADED share token (mig 0330) that verifies against the live link + 3 kind=resolution rows among 5 total -> proofPhoto srcs are ${appUrl}/m/<token>/photo/<i> at the COMBINED-list indices', async () => {

@@ -31,16 +31,29 @@ vi.mock('@/lib/realtime/broadcast', () => ({ broadcastOrderChanged: vi.fn(async 
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => makeSupabaseStub().client }));
 
+const { lowStockItemsMock, dashboardSummaryMock } = vi.hoisted(() => ({
+  lowStockItemsMock: vi.fn(),
+  dashboardSummaryMock: vi.fn(),
+}));
 vi.mock('./movements', () => ({
-  getLowStockItems: vi.fn(async () => [
-    { id: 'i1', name: 'Widget', sku: 'W-1', quantity_on_hand: 1, reorder_point: 5 },
-  ]),
+  getLowStockItems: lowStockItemsMock,
+  getDashboardSummary: dashboardSummaryMock,
   getDashboardActions: vi.fn(async () => ({
     openPoCount: 3,
     openCycleCount: 1,
     pendingReceipts: 0,
   })),
 }));
+
+function lowStockRows(n: number) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `i${i + 1}`,
+    name: `Widget ${i + 1}`,
+    sku: `W-${i + 1}`,
+    quantity_on_hand: 1,
+    reorder_point: 5,
+  }));
+}
 vi.mock('./purchase-orders', () => ({
   PurchaseOrdersService: class {
     async overdueCount() {
@@ -111,6 +124,13 @@ function readerCtx(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  lowStockItemsMock.mockImplementation(async () => lowStockRows(1));
+  dashboardSummaryMock.mockImplementation(async () => ({
+    itemCount: 40,
+    outOfStockCount: 0,
+    lowStockCount: 1,
+    inventoryValue: 0,
+  }));
 });
 
 describe("gatherInsights (Today's briefing): only what the reader can open", () => {
@@ -168,5 +188,66 @@ describe("gatherInsightsForCtx (the morning briefing's gathering)", () => {
       'open_pos',
     ]);
     expect(result.lowStock).toHaveLength(1);
+  });
+});
+
+/**
+ * Docket B72 (the cap): the low-stock line says how many items are at or under
+ * their reorder point, the Overview's own number (getDashboardSummary), not
+ * the length of the short list printed under it.
+ */
+describe("gatherInsightsForCtx: the low-stock line's number", () => {
+  const ctx = () => readerCtx('owner', { noSet: true });
+  const lowStockLine = (r: Awaited<ReturnType<typeof gatherInsightsForCtx>>) =>
+    r.signals.find((s) => s.key === 'low_stock');
+
+  it("says the Overview's number when more items are low than the list holds", async () => {
+    lowStockItemsMock.mockImplementation(async () => lowStockRows(8));
+    dashboardSummaryMock.mockImplementation(async () => ({
+      itemCount: 90,
+      outOfStockCount: 2,
+      lowStockCount: 23,
+      inventoryValue: 0,
+    }));
+    const context = ctx();
+    const result = await gatherInsightsForCtx(context);
+    expect(lowStockLine(result)).toMatchObject({
+      count: 23,
+      label: 'items at or under their reorder point',
+    });
+    // The list under the line stays the short one.
+    expect(result.lowStock).toHaveLength(8);
+    // The same context and the organization-wide number the Overview shows.
+    expect(dashboardSummaryMock).toHaveBeenCalledWith({ ctx: context });
+  });
+
+  it('falls back to the length of the list when the number cannot be read', async () => {
+    lowStockItemsMock.mockImplementation(async () => lowStockRows(3));
+    dashboardSummaryMock.mockImplementation(async () => {
+      throw new Error('statement timeout');
+    });
+    expect(lowStockLine(await gatherInsightsForCtx(ctx()))).toMatchObject({ count: 3 });
+  });
+
+  it('never says fewer than the items listed under it', async () => {
+    lowStockItemsMock.mockImplementation(async () => lowStockRows(4));
+    dashboardSummaryMock.mockImplementation(async () => ({
+      itemCount: 90,
+      outOfStockCount: 0,
+      lowStockCount: 2,
+      inventoryValue: 0,
+    }));
+    expect(lowStockLine(await gatherInsightsForCtx(ctx()))).toMatchObject({ count: 4 });
+  });
+
+  it('has no line when nothing is low', async () => {
+    lowStockItemsMock.mockImplementation(async () => []);
+    dashboardSummaryMock.mockImplementation(async () => ({
+      itemCount: 90,
+      outOfStockCount: 0,
+      lowStockCount: 0,
+      inventoryValue: 0,
+    }));
+    expect(lowStockLine(await gatherInsightsForCtx(ctx()))).toBeUndefined();
   });
 });

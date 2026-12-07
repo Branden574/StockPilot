@@ -8,18 +8,17 @@ import { describe, expect, it } from 'vitest';
  * SP-095 regression guard for the root package.json Prettier globs.
  *
  * WHAT WENT WRONG: `scripts.format` / `scripts["format:check"]` globbed
- * `**\/*.{ts,tsx,md,json,sql,css}` and lint-staged carried the same `sql`
- * key — but no Prettier SQL parser has ever been installed (the only plugin
+ * `**\/*.{ts,tsx,md,json,sql,css}` — but no Prettier SQL parser has ever been installed (the only plugin
  * is prettier-plugin-tailwindcss). Prettier exits 2 with
  * `[error] No parser could be inferred for file "...0345_....sql"` on the
  * FIRST .sql file it reaches, so `pnpm format:check` aborted before
  * reporting a single line of real formatting drift, across 345 migrations
  * and ~140 pgTAP files. Nothing in prod or CI ran it, so the scripts were
- * simply dead — and would have blocked every commit touching a migration
- * the moment anyone restored the (currently absent) husky pre-commit hook.
+ * simply dead — and it would have blocked any
+ * commit hook that ran them over a migration. (The repository no longer
+ * installs husky or lint-staged, 2026-12-07.)
  *
- * WHAT STOPS IT NOW: `sql` is gone from both globs and from the lint-staged
- * key, and this test asks Prettier ITSELF — via `--file-info`, which reports
+ * WHAT STOPS IT NOW: `sql` is gone from both globs, and this test asks Prettier ITSELF — via `--file-info`, which reports
  * the parser it would infer for a path without needing the file to exist —
  * whether every extension those globs claim is actually parseable. Adding an
  * extension with no parser fails here instead of silently killing the script.
@@ -37,7 +36,6 @@ const PRETTIER_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'prettier');
 
 type RootPackageJson = {
   scripts?: Record<string, string>;
-  'lint-staged'?: Record<string, unknown>;
   prettier?: { plugins?: string[] };
 };
 
@@ -62,7 +60,7 @@ function extensionsFromGlob(glob: string): string[] {
   return single?.[1] ? [single[1]] : [];
 }
 
-/** Every glob the root package.json hands to Prettier, from both surfaces. */
+/** Every glob the root package.json hands to Prettier, from the format scripts. */
 function prettierGlobs(): { source: string; glob: string }[] {
   const globs: { source: string; glob: string }[] = [];
 
@@ -73,11 +71,6 @@ function prettierGlobs(): { source: string; glob: string }[] {
     for (const quoted of script.match(/"([^"]+)"/g) ?? []) {
       globs.push({ source: `scripts.${scriptName}`, glob: quoted.slice(1, -1) });
     }
-  }
-
-  for (const [key, commands] of Object.entries(pkg['lint-staged'] ?? {})) {
-    const runsPrettier = JSON.stringify(commands).includes('prettier');
-    if (runsPrettier) globs.push({ source: `lint-staged["${key}"]`, glob: key });
   }
 
   return globs;
@@ -101,7 +94,7 @@ function inferredParserFor(ext: string): string | null {
 describe('root package.json prettier globs (SP-095)', () => {
   const globs = prettierGlobs();
 
-  it('declares prettier globs on both the format scripts and lint-staged', () => {
+  it('declares prettier globs on both the format scripts', () => {
     // Guards the extractor itself: if the scripts are renamed away, the
     // per-extension assertions below would vacuously pass over an empty list.
     expect(globs.map((entry) => entry.source)).toEqual(

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 
 import {
   RETURNS_COPY,
+  requesterReturningStateLabel,
   requesterTrackingLineWords,
   returnRequestContentFromTracking,
   type OrgEmailRoutingRecipientsDto,
@@ -163,6 +164,9 @@ export function RequesterTracking({
  */
 function TrackingLine({ line, compact }: { line: RequesterTrackingLine; compact: boolean }) {
   const words = requesterTrackingLineWords(line);
+  // B102: how far the returned item has come ("Waiting", "Received",
+  // "Returned to stock"); nothing for a denied or cancelled request.
+  const returningState = requesterReturningStateLabel(line.returningState);
   const box = cn('border-border rounded-md border text-[13px]', compact ? 'p-2.5' : 'p-3');
   return (
     <li className={cn('grid gap-2', words.replacement && 'sm:grid-cols-2')}>
@@ -172,6 +176,9 @@ function TrackingLine({ line, compact }: { line: RequesterTrackingLine; compact:
           <span className={eyebrowClass}>{RETURNS_COPY.returning}</span>
         </p>
         <p className="mt-1">{words.returning}</p>
+        {returningState ? (
+          <p className="text-muted-foreground text-[12px]">{returningState}</p>
+        ) : null}
       </div>
       {words.replacement ? (
         <div className={cn(box, 'border-l-accent border-l-[3px]')}>

@@ -288,9 +288,11 @@ async function statusEmail(
   ).notifyEmail(row, 'approved');
 }
 
-function statusService(ctxOrganizationId = ORG) {
+function statusService(ctxOrganizationId = ORG, opts: { profileReadFails?: boolean } = {}) {
   const stub = makeSupabaseStub({
-    'user_profiles.select.maybeSingle': { data: PROFILE, error: null },
+    'user_profiles.select.maybeSingle': opts.profileReadFails
+      ? { data: null, error: READ_ERROR }
+      : { data: PROFILE, error: null },
   });
   return new (OrderRequestsService as unknown as new (ctx: unknown) => OrderRequestsService)(
     makeServiceContext(stub.client, {
@@ -332,6 +334,25 @@ describe('order status emails (resolveRecipient)', () => {
       extra: { orderId: 'ord-1', organizationId: ORG },
     });
     expect(JSON.stringify(reports[0]![1])).not.toContain(REQUESTER);
+  });
+
+  // B98 (E-3): the address read is the second read a status email rests on.
+  // When it fails the email is still not sent, and now someone hears of it.
+  it("a current member's profile address cannot be read: nothing sent, reported once", async () => {
+    wireAdmin({ requesterIsMember: true });
+    await statusEmail(statusService(ORG, { profileReadFails: true }), OWN);
+    expect(statusEmailsTo()).toEqual([]);
+    const reports = memberCheckReports('order-requests.email.requester_profile_read');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toMatchObject({ level: 'warning', extra: { orderId: 'ord-1' } });
+    expect(JSON.stringify(reports[0]![1])).not.toContain(REQUESTER);
+    expect(memberCheckReports('order-requests.email.requester_member_check')).toEqual([]);
+  });
+
+  it('a profile address that reads fine reports nothing', async () => {
+    wireAdmin({ requesterIsMember: true });
+    await statusEmail(statusService(), OWN);
+    expect(memberCheckReports('order-requests.email.requester_profile_read')).toEqual([]);
   });
 
   it("is decided against the order's own organization, not the active one", async () => {

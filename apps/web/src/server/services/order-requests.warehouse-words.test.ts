@@ -143,7 +143,9 @@ describe('cancel by an approver asks write access to the order\'s warehouse', ()
   it('keeps the read-only refusal for a viewer granted orders:approve on someone else\'s order', async () => {
     const stub = makeSupabaseStub({ ...order({ warehouse_id: 'wh-a' }), ...access(), ...CANCELLED });
     const e = await refusal(svc(stub, { role: 'viewer' }).cancel('ord-1', null));
-    expect(e.message).toBe('Read-only auditor cannot perform write operations.');
+    expect(e.message).toBe(
+      'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.',
+    );
     expect(stub.rpcCalls).toHaveLength(0);
   });
 

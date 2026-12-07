@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { VENDOR_MAPPINGS_LIST_LIMIT_COPY } from '@/lib/list-limit-copy';
 import { cn } from '@/lib/utils';
 import {
   deleteVendorItemMappingAction,
@@ -46,10 +47,13 @@ export function VendorMappingsManager({
   mappings,
   suppliers,
   items,
+  reachedLimit = false,
 }: {
   mappings: Mapping[];
   suppliers: Array<{ id: string; name: string }>;
   items: Array<{ id: string; sku: string; name: string }>;
+  /** The organization holds more mappings than the page read (B55). */
+  reachedLimit?: boolean;
 }) {
   const router = useRouter();
   const [vendorId, setVendorId] = React.useState('');
@@ -207,6 +211,10 @@ export function VendorMappingsManager({
           </TableBody>
         </Table>
       </div>
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">{VENDOR_MAPPINGS_LIST_LIMIT_COPY}</p>
+      ) : null}
 
       <DestructiveConfirm
         open={deleteTargetId !== null}

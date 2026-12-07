@@ -9,12 +9,22 @@ import { createCheckoutSessionAction, createPortalSessionAction } from '@/server
 
 import type { PlanId } from '@stockpilot/core';
 
+/**
+ * The plan's buttons. Starting a checkout and opening the subscription portal
+ * both ask for billing:manage on the server, so the buttons show only to
+ * someone who holds it (`canManage`); someone who can only read Billing sees
+ * the plan above and no button they would be refused on (B11 part 4c). The
+ * Enterprise line offers nothing to press, so everyone reads it.
+ */
 export function BillingActions({
   currentPlan,
   hasStripeCustomer,
+  canManage,
 }: {
   currentPlan: PlanId;
   hasStripeCustomer: boolean;
+  /** The caller holds billing:manage (overrides applied), worked out on the server. */
+  canManage: boolean;
 }) {
   const [loading, setLoading] = React.useState<string | null>(null);
 
@@ -40,6 +50,16 @@ export function BillingActions({
     window.location.href = res.data.url;
   }
 
+  if (currentPlan === 'enterprise') {
+    return (
+      <p className="text-muted-foreground pt-1 text-[13px]">
+        Enterprise billing is managed manually. Contact your account manager for changes.
+      </p>
+    );
+  }
+
+  if (!canManage) return null;
+
   if (currentPlan === 'free') {
     return (
       <div className="flex flex-wrap gap-2 pt-2">
@@ -60,14 +80,6 @@ export function BillingActions({
           Upgrade to Business
         </Button>
       </div>
-    );
-  }
-
-  if (currentPlan === 'enterprise') {
-    return (
-      <p className="text-muted-foreground pt-1 text-[13px]">
-        Enterprise billing is managed manually. Contact your account manager for changes.
-      </p>
     );
   }
 

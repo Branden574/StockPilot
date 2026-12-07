@@ -30,7 +30,9 @@ import {
   fileReadTookTooLongMessage,
   isGatewayTimeoutStatus,
 } from '@/lib/books/isbn-file-read-errors';
+import { isControlFlow } from '@/lib/control-flow';
 import { resolveListReturnHref } from '@/lib/last-list-url';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { useUnsavedWork } from '@/lib/unsaved-work';
 import { cn } from '@/lib/utils';
 import { bulkCreateBooksAction } from '@/server/actions/books-bulk-import';
@@ -306,25 +308,35 @@ export function BulkIsbnImport({
       return;
     }
     setSubmitting(true);
-    const r = await bulkCreateBooksAction({
-      warehouseId,
-      charterId: charterId === '__generic__' ? null : charterId,
-      books: ready.map((b) => ({
-        isbn: b.isbn,
-        title: b.title!,
-        author: b.author,
-        description: b.description,
-        thumbnailUrl: b.thumbnailUrl,
-        publisher: b.publisher,
-        publishedDate: b.publishedDate,
-        pageCount: b.pageCount,
-        grade: b.grade,
-        quantityOnHand: Math.max(0, b.quantity || 0),
-        unitCost: 0,
-        retailPrice: 0,
-      })),
-    });
-    setSubmitting(false);
+    let r: Awaited<ReturnType<typeof bulkCreateBooksAction>>;
+    try {
+      r = await bulkCreateBooksAction({
+        warehouseId,
+        charterId: charterId === '__generic__' ? null : charterId,
+        books: ready.map((b) => ({
+          isbn: b.isbn,
+          title: b.title!,
+          author: b.author,
+          description: b.description,
+          thumbnailUrl: b.thumbnailUrl,
+          publisher: b.publisher,
+          publishedDate: b.publishedDate,
+          pageCount: b.pageCount,
+          grade: b.grade,
+          quantityOnHand: Math.max(0, b.quantity || 0),
+          unitCost: 0,
+          retailPrice: 0,
+        })),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the books may have been created.
+      toast.error(requestUnconfirmedMessage(e, 'the books were imported', 'the Books list'));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
