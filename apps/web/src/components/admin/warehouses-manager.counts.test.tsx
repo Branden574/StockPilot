@@ -56,6 +56,7 @@ describe('WarehousesManager count cells', () => {
         managers={[]}
         termSingular="Depot"
         charterSingular="Region"
+        canManage
         eyebrow="Admin"
         title="Depots"
         subline="Physical locations stock lives in."

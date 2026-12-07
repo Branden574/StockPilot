@@ -50,6 +50,7 @@ describe('ChartersManager count cells', () => {
           { ...BASE, id: 'c2', name: 'Ridge', warehouse_count: null, user_count: null },
         ]}
         termSingular="Region"
+        canManage
         eyebrow="Admin"
         title="Regions"
         subline="Top-level groupings for warehouses."

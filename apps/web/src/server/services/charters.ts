@@ -5,12 +5,18 @@ import { z } from 'zod';
 import { reportError } from '@/lib/error-reporter';
 
 import { audit } from './audit';
-import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { ServiceError, withContext, type ServiceContext } from './context';
 import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { storedUnderPatchKeys } from './lib/edit-audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
+import {
+  assertCanEditOrganizationSetup,
+  isPolicyRefusal,
+  setupNothingSaved,
+  WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY,
+} from './lib/organization-setup-gate';
 import { fetchAllRows } from './lib/paginate';
 import { WarehouseChartersService } from './warehouse-charters';
 
@@ -284,8 +290,12 @@ export class ChartersService {
     return rows.map((r) => ({ id: r.id, name: r.name, code: r.code ?? null, status: r.status }));
   }
 
+  /**
+   * Owner or admin only, checked before any write: charters_admin_write asks
+   * the admin role (B99). An INSERT the policy refuses says nothing was saved.
+   */
   async create(input: CreateCharterInput) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data, error } = await this.ctx.supabase
       .from('charters')
       .insert({
@@ -304,13 +314,21 @@ export class ChartersService {
       })
       .select('id')
       .single();
-    if (error) throwCodeWriteError(error);
+    if (error) {
+      if (isPolicyRefusal(error)) throw setupNothingSaved();
+      throwCodeWriteError(error);
+    }
     await audit({ event: 'charter.created', entityType: 'charter', entityId: data.id as string, after: input }, this.ctx);
     return { id: data.id as string };
   }
 
+  /**
+   * Owner or admin only, checked before any read or write (B99):
+   * charters_admin_write asks the admin role, so a member below admin given
+   * organization:update is refused here, in plain words.
+   */
   async update(id: string, patch: UpdateCharterInput) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     // A key left out keeps its column; an emptied field ('') is stored as null
     // (a code is unique per organization when present, so never '').
     const updates: Record<string, unknown> = {};
@@ -365,7 +383,7 @@ export class ChartersService {
   }
 
   async archive(id: string) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('charters')
       .update({ status: 'archived' })
@@ -380,11 +398,11 @@ export class ChartersService {
 
   /**
    * Restore an archived charter — sets status back to 'active'. Same
-   * permission gate as archive(). Restoring goes to 'active' (not
+   * owner-or-admin gate as archive(). Restoring goes to 'active' (not
    * 'inactive') because that's the inverse of archive.
    */
   async restore(id: string) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('charters')
       .update({ status: 'active' })
