@@ -644,7 +644,7 @@ describe('Books page: a filter that leaves nothing is the table, with its filter
     expect(m.tableProps).not.toHaveBeenCalled();
     expect(m.emptyStateProps.mock.calls[0]![0]).toMatchObject({
       title: 'No books yet',
-      description: 'No books have been added to this workspace yet.',
+      description: 'No books have been added to this organization yet.',
       cta: undefined,
     });
   });

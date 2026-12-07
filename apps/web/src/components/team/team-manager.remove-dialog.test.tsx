@@ -248,7 +248,7 @@ describe('Team — Remove says what it releases', () => {
     await within(dialog).findByText(/Removing them releases/);
 
     expect(dialog).toHaveTextContent(
-      'Sam Staff will lose access to this workspace immediately. Their activity history stays on the record. You can re-invite them later. Work released now stays released.',
+      'Sam Staff will lose access to this organization immediately. Their activity history stays on the record. You can re-invite them later. Work released now stays released.',
     );
     expect(dialog.textContent).not.toMatch(/anytime/);
   });
@@ -276,7 +276,7 @@ describe('Team — no claim about releasing until the read shows the release exi
     );
     expect(
       within(dialog).getByText(
-        'Sam Staff will lose access to this workspace immediately. Their activity history stays on the record. You can re-invite them later.',
+        'Sam Staff will lose access to this organization immediately. Their activity history stays on the record. You can re-invite them later.',
       ),
     ).toBeInTheDocument();
     expect(dialog.textContent).not.toMatch(/releas/i);

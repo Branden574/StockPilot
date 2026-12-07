@@ -170,8 +170,8 @@ const prettyStatus = (v: unknown): string =>
  * because reason is for words a person typed.
  */
 const RELEASE_CAUSE_LINES: Readonly<Record<string, string>> = {
-  member_removed: 'Released because the person was removed from the workspace.',
-  member_left: 'Released because the person left the workspace.',
+  member_removed: 'Released because the person was removed from the organization.',
+  member_left: 'Released because the person left the organization.',
   act_as_seat_ended: 'Released when a StockPilot support session ended.',
 };
 

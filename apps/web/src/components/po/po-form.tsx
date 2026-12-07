@@ -32,6 +32,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { isbnVariants } from '@/lib/books/isbn-variants';
+import { isControlFlow } from '@/lib/control-flow';
 import { PURCHASE_ORDER_ITEM_TYPES } from '@/lib/purchase-orders/item-types';
 import {
   unofferedDestinationNote,
@@ -39,6 +40,7 @@ import {
   type UnofferedDestination,
   type UnofferedSupplier,
 } from '@/lib/purchase-orders/unoffered-choice';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { chunkInFilterValues, IN_FILTER_MAX_VALUES } from '@/lib/supabase/in-filter';
 import { cn } from '@/lib/utils';
 import { useUnsavedWork } from '@/lib/unsaved-work';
@@ -1004,8 +1006,26 @@ export function PoForm({
 
     if (poId) {
       // Edit mode
-      const res = await updatePoAction(poId, payload);
-      setSubmitting(false);
+      let res: Awaited<ReturnType<typeof updatePoAction>>;
+      try {
+        res = await updatePoAction(poId, payload);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. A save of lines that name existing items is
+        // safe to send again: the draft's fields and lines are set to what is
+        // on the form. A line typed as a new item makes a new catalog item on
+        // every save (PurchaseOrdersService.update, resolveLines), so with one
+        // of those the person looks first.
+        toast.error(
+          lines.some((l) => !l.itemId)
+            ? requestUnconfirmedMessage(e, 'the purchase order was saved', 'the purchase order')
+            : requestFailedMessage(e, 'save the purchase order'),
+        );
+        return;
+      } finally {
+        setSubmitting(false);
+      }
       if (!res.ok) {
         toast.error(res.error.message);
         return;
@@ -1015,8 +1035,26 @@ export function PoForm({
       router.push(`/dashboard/purchase-orders/${poId}`);
     } else {
       // Create mode
-      const res = await createPoAction(payload);
-      setSubmitting(false);
+      let res: Awaited<ReturnType<typeof createPoAction>>;
+      try {
+        res = await createPoAction(payload);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, and the purchase order may have been created:
+        // a second try would make another one (a blank number is drawn per
+        // call). The form stays as it is.
+        toast.error(
+          requestUnconfirmedMessage(
+            e,
+            'the purchase order was created',
+            'the purchase orders list',
+          ),
+        );
+        return;
+      } finally {
+        setSubmitting(false);
+      }
       if (!res.ok) {
         toast.error(res.error.message);
         return;

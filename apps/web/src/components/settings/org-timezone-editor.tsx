@@ -126,7 +126,7 @@ function storedZoneView(current: string | null): {
     return {
       shown: raw,
       stored: null,
-      notice: `Your workspace's saved time zone, ${raw}, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.`,
+      notice: `Your organization's saved time zone, ${raw}, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.`,
     };
   }
   // No zone at all: the app and the report both use core's default, Pacific.
@@ -134,8 +134,8 @@ function storedZoneView(current: string | null): {
     shown: used,
     stored: null,
     notice: raw
-      ? `Your workspace's saved time zone, ${raw}, is not a time zone name, so the app uses Pacific Time. Choose one and save.`
-      : "Your workspace's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
+      ? `Your organization's saved time zone, ${raw}, is not a time zone name, so the app uses Pacific Time. Choose one and save.`
+      : "Your organization's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
   };
 }
 

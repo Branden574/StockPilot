@@ -62,7 +62,7 @@ export function CreateOrganizationForm() {
       toast.error(res.error.message);
       return;
     }
-    toast.success('Workspace created.');
+    toast.success('Organization created.');
     router.replace('/dashboard');
     router.refresh();
   });
@@ -70,7 +70,7 @@ export function CreateOrganizationForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
       <div className="space-y-2">
-        <Label htmlFor="name">Workspace name</Label>
+        <Label htmlFor="name">Organization name</Label>
         <Input
           id="name"
           placeholder="Acme Co."
@@ -131,7 +131,7 @@ export function CreateOrganizationForm() {
         size="lg"
         disabled={isSubmitting}
       >
-        {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create workspace'}
+        {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create organization'}
       </Button>
     </form>
   );

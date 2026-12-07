@@ -11,6 +11,10 @@ vi.mock('@/server/actions/order-requests', () => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
+import { toast } from 'sonner';
+
+import { offline } from '@/test/rejected-request';
+
 import { CancelOrderButton } from './cancel-order-button';
 
 /**
@@ -95,5 +99,39 @@ describe('CancelOrderButton', () => {
       expect(view.container, status).toBeEmptyDOMElement();
       view.unmount();
     }
+  });
+});
+
+// B40: Cancel order set `busy`, awaited the action with no catch and cleared
+// it only when it answered. A cancel that got no answer (offline, a server
+// error, a deploy) left the confirm spinning for good with no message.
+describe('CancelOrderButton when the cancel gets no answer', () => {
+  it('says to check the order before trying again, and the confirm works again', async () => {
+    cancelOrderRequestAction.mockRejectedValueOnce(offline());
+    render(<CancelOrderButton orderId={ORDER} status="approved" offer="approver" />);
+    const { user, dialog } = await openDialog('Cancel order');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the order was cancelled. Check the order before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Cancel order' })).toBeEnabled(),
+    );
+  });
+
+  it("a requester's cancel names the request", async () => {
+    cancelOrderRequestAction.mockRejectedValueOnce(offline());
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="requester" />);
+    const { user, dialog } = await openDialog('Cancel request');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the request was cancelled. Check the request before trying again.",
+      ),
+    );
   });
 });

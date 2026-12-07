@@ -278,7 +278,7 @@ export const SETTINGS_TOUR: TourDefinition = {
     {
       target: 'main h1',
       title: 'Make the app speak your language',
-      body: 'Settings is where the workspace is shaped: what is enabled, what things are called, and who can do what.',
+      body: 'Settings is where the organization is shaped: what is enabled, what things are called, and who can do what.',
     },
     {
       target: 'a[href="/dashboard/settings/navigation"]',
