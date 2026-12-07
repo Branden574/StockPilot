@@ -9,6 +9,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { formatRelative } from '@/lib/utils';
 import { formatOrgDateTime } from '@stockpilot/core';
 import {
@@ -102,6 +104,12 @@ function CommentRow({
       }
       setEditing(false);
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: the comment's text is SET
+      // to what the box holds (ProcedureCommentsService.update).
+      toast.error(requestFailedMessage(e, 'save the comment'));
     } finally {
       setBusy(false);
     }
@@ -116,6 +124,12 @@ function CommentRow({
         return;
       }
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: deleting a comment that is
+      // already deleted changes nothing (ProcedureCommentsService.delete).
+      toast.error(requestFailedMessage(e, 'delete the comment'));
     } finally {
       setDeleteBusy(false);
       setDeleteOpen(false);

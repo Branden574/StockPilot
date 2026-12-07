@@ -53,3 +53,17 @@ describe('CheckNowButton', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Only a manager can run a check now.');
   });
 });
+
+// B40: a check that got no answer (offline, a server failure, a deploy) was a
+// rejection nothing caught: the button came back and nothing was said.
+describe('CheckNowButton when the request gets no answer', () => {
+  it('says to try again inline as an alert, and the button works again', async () => {
+    requestExceptionCheckAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<CheckNowButton />);
+    await press();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "We couldn't start the check. Check your connection and try again.",
+    );
+    expect(screen.getByRole('button', { name: /Check now/ })).toBeEnabled();
+  });
+});
