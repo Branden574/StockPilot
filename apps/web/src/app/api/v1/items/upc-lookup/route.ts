@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { claudeGenerateText } from '@/lib/ai/claude';
 import { resolveAiProvider } from '@/lib/ai/provider';
 import { env } from '@/lib/env';
@@ -13,6 +13,7 @@ import {
   assertPermission,
   ServiceError,
 } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,9 +37,11 @@ export const maxDuration = 60;
  *   400 → { error: 'upc is required' }
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
   // MED-20, part 1: permission gate. This endpoint exists to PRE-FILL a new

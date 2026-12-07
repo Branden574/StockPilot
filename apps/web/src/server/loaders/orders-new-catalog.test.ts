@@ -38,7 +38,10 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { unstable_cache } from 'next/cache';
 
+import { catalogEntryTags } from '@/test/orders-catalog-tags';
+
 import {
+  CATALOG_ENTRY_WARN_CHARS,
   CATALOG_ROW_CEILING,
   FULL_CATALOG_SCOPE_KEY,
   loadCatalogBundle,
@@ -346,12 +349,56 @@ function makeCallerClient(answers: {
     rls_cat_allowed_category_ids: { data: answers.allowed ?? [], error: null },
     ...answers.override,
   };
-  const rpc = vi.fn(async (name: string) => {
+  // Chainable, as supabase-js's rpc is: the two table-returning helpers are
+  // read page by page, filtered and ordered (B90), so `.eq`, `.order` and
+  // `.range` are applied to a list of rows the way PostgREST would. An error
+  // or a non-list answer passes through unchanged.
+  const rpc = vi.fn((name: string) => {
     const answer = byName[name];
-    if (!answer) throw new Error(`unexpected rpc ${name}`);
-    return answer;
+    if (!answer) return Promise.reject(new Error(`unexpected rpc ${name}`));
+    return rpcChain(answer);
   });
   return { rpc };
+}
+
+function rpcChain(answer: RpcAnswer) {
+  const filters: Array<[string, unknown]> = [];
+  const orders: string[] = [];
+  let window: [number, number] | null = null;
+  const resolved = (): RpcAnswer => {
+    if (answer.error || !Array.isArray(answer.data)) return answer;
+    let rows = answer.data as unknown[];
+    for (const [col, value] of filters) {
+      rows = rows.filter((r) => (r as Record<string, unknown> | null)?.[col] === value);
+    }
+    for (const col of [...orders].reverse()) {
+      rows = [...rows].sort((a, b) => {
+        const x = String((a as Record<string, unknown>)[col]);
+        const y = String((b as Record<string, unknown>)[col]);
+        return x < y ? -1 : x > y ? 1 : 0;
+      });
+    }
+    if (window) rows = rows.slice(window[0], Math.min(window[1], window[0] + 999) + 1);
+    return { ...answer, data: rows };
+  };
+  const chain = {
+    eq(col: string, value: unknown) {
+      filters.push([col, value]);
+      return chain;
+    },
+    order(col: string) {
+      orders.push(col);
+      return chain;
+    },
+    range(from: number, to: number) {
+      window = [from, to];
+      return chain;
+    },
+    then<T>(onOk: (v: RpcAnswer) => T, onErr?: (e: unknown) => T) {
+      return Promise.resolve(resolved()).then(onOk, onErr);
+    },
+  };
+  return chain;
 }
 
 async function catalogIds(
@@ -632,6 +679,86 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
     errorSpy.mockRestore();
   });
 
+  // Next stores no unstable_cache entry over 2 MB (no custom cache handler),
+  // so past it every visit reads the whole catalog again. The loader says so
+  // first, measured as Next measures the entry (the value JSON-encoded twice).
+  describe('the entry size warning', () => {
+    const WH_BIG = '00000000-0000-4000-8000-0000000000b7';
+    const WH_SMALL = '00000000-0000-4000-8000-0000000000b8';
+    const rowsAt = (warehouse: string, nameChars: number) =>
+      Array.from({ length: 1000 }, (_, i) => ({
+        ...item(`i-${String(i).padStart(4, '0')}`, warehouse, null, CAT_X),
+        name: `${'n'.repeat(nameChars)}${String(i).padStart(4, '0')}`,
+      }));
+    const measured = (items: unknown) => JSON.stringify(JSON.stringify(items)).length;
+    const sizeWarnings = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('catalog entry'));
+    const sizeReports = () =>
+      reportError.mock.calls.filter(
+        (c) => (c[1] as { tag?: string } | undefined)?.tag === 'orders_new.catalog_entry_size',
+      );
+
+    it('past 1.5 MB: warns with the warehouse, rows and size, and reports it once an hour per warehouse', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_BIG, 1200)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const items = await loadCatalogItems(viewer('owner'), WH_BIG);
+
+      const size = measured(items);
+      expect(size).toBeGreaterThan(CATALOG_ENTRY_WARN_CHARS);
+      expect(size).toBeLessThan(CATALOG_ENTRY_WARN_CHARS * 1.05);
+      expect(items).toHaveLength(1000);
+      const warnings = sizeWarnings(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(WH_BIG);
+      expect(warnings[0]).toContain('1000 rows');
+      expect(warnings[0]).toContain(`${size} chars`);
+      expect(sizeReports()).toEqual([
+        [
+          expect.any(Error),
+          {
+            tag: 'orders_new.catalog_entry_size',
+            level: 'warning',
+            organizationId: ORG,
+            extra: { warehouseId: WH_BIG, rows: 1000, chars: size },
+          },
+        ],
+      ]);
+
+      // The next recompute warns again, but is not reported again within the hour.
+      await loadCatalogItems(viewer('owner'), WH_BIG);
+      expect(sizeWarnings(warn)).toHaveLength(2);
+      expect(sizeReports()).toHaveLength(1);
+      warn.mockRestore();
+    });
+
+    it('just under 1.5 MB: no warning and no report', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_SMALL, 1150)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const items = await loadCatalogItems(viewer('owner'), WH_SMALL);
+
+      const size = measured(items);
+      expect(size).toBeLessThanOrEqual(CATALOG_ENTRY_WARN_CHARS);
+      expect(size).toBeGreaterThan(CATALOG_ENTRY_WARN_CHARS * 0.95);
+      expect(sizeWarnings(warn)).toEqual([]);
+      expect(sizeReports()).toEqual([]);
+      warn.mockRestore();
+    });
+
+    it('is measured in the uncached loader body: the cached wrapper is the pinned one, unchanged', async () => {
+      createAdminClientMock.mockReturnValue(makeFilteringAdmin(rowsAt(WH_BIG, 1200)).client);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await loadCatalogItems(viewer('owner'), WH_BIG);
+      // The callback unstable_cache wraps calls the body, which warns.
+      const call = vi.mocked(unstable_cache).mock.calls.at(-1)!;
+      warn.mockClear();
+      await (call[0] as (...a: string[]) => Promise<unknown>)(ORG, WH_BIG, FULL_CATALOG_SCOPE_KEY);
+      expect(sizeWarnings(warn)).toHaveLength(1);
+      warn.mockRestore();
+    });
+  });
+
   it('a failed second page rejects the catalog (never a partial one cached as whole)', async () => {
     const rows: Array<Row & { name: string }> = [];
     for (let i = 0; i < 1500; i += 1) {
@@ -669,7 +796,7 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
 
 /* ---- long scope and name lists stay under the URL limits ---- */
 
-// A viewer may hold up to 500 category grants (user-categories.ts). In one
+// A viewer may hold up to 10,000 category grants (500 before B90). In one
 // `.in()` that is ~19.5 KB of URL: the local gateway answers 414 past ~8 KB
 // and production fails past ~15 KB after ~7 s of retries. RLS is bypassed in
 // this loader, so the grant list is the security filter and cannot simply be
@@ -1849,6 +1976,8 @@ describe('loadCatalogItems: an item hidden after a cached read is never offered'
       // for exactly the warehouses it touched.
       tags: ['orders-new-v2-catalog', `orders-new-v2-catalog:${ORG}`, `orders-new-v2-catalog:${ORG}:${WH}`],
     });
+    // The list the write-site tests check their expiries against.
+    expect((call[2] as { tags: string[] }).tags).toEqual(catalogEntryTags(ORG, WH));
     // The wrapped callback answers { rows, readStartedAt }.
     const value = (await (call[0] as (...a: string[]) => Promise<unknown>)(
       ORG,

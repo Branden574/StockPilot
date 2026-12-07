@@ -202,15 +202,17 @@ select ok(
                                    'distribute_bundle','process_return_disposition','post_receipt_v2','reverse_receipt')),
   '11: every wrapper is SECURITY INVOKER (RLS still applies to the bodies they call)');
 
--- 12-13: EXECUTE posture of the wrappers.
+-- 12-13: EXECUTE posture of the wrappers. Docket S21 (0516): the return
+-- wrapper is run by close_return only (as its owner), so authenticated no
+-- longer holds it; the other seven are called by members as before.
 select ok(
-  (select bool_and(has_function_privilege('authenticated', p.oid, 'execute')
+  (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname <> 'process_return_disposition')
                and has_function_privilege('service_role', p.oid, 'execute'))
      from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.proname in ('adjust_stock','transfer_stock','post_cycle_count','assemble_bundle',
                         'distribute_bundle','process_return_disposition','post_receipt_v2','reverse_receipt')),
-  '12: authenticated and service_role keep EXECUTE on every wrapper');
+  '12: service_role keeps EXECUTE on every wrapper; authenticated on every wrapper but process_return_disposition (0516: close_return is its one caller)');
 select ok(
   not exists (
     select 1 from pg_proc p, aclexplode(p.proacl) a

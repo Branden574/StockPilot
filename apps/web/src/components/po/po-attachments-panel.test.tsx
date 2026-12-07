@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PoAttachment } from '@/server/services/po-attachments';
 
@@ -8,8 +9,10 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 vi.mock('@/server/actions/po-attachments', () => ({
   addPoAttachmentAction: vi.fn(),
-  deletePoAttachmentAction: vi.fn(),
+  deletePoAttachmentAction: vi.fn(async () => ({ ok: true, data: null })),
 }));
+
+import { deletePoAttachmentAction } from '@/server/actions/po-attachments';
 
 import { PoAttachmentsList, PoFileActions } from './po-attachments-panel';
 
@@ -71,6 +74,44 @@ describe('PoAttachmentsList', () => {
     expect(open).toHaveAttribute('href', 'https://files.test/a3');
     expect(open).toHaveAttribute('target', '_blank');
     expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  // B54: Delete used to remove the file on the first click.
+  describe('Delete asks first', () => {
+    beforeEach(() => {
+      vi.mocked(deletePoAttachmentAction).mockClear();
+    });
+
+    it('asks, and removes the file only once confirmed', async () => {
+      const user = userEvent.setup();
+      render(<PoAttachmentsList purchaseOrderId="po-1" attachments={FILES} canManage />);
+      await user.click(screen.getByRole('button', { name: 'Delete packing-slip.pdf' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByRole('heading', { name: 'Delete this file?' })).toBeInTheDocument();
+      expect(dialog).toHaveTextContent('The file is removed from this purchase order.');
+      expect(within(dialog).getByRole('button', { name: 'Keep file' })).toBeInTheDocument();
+      expect(deletePoAttachmentAction).not.toHaveBeenCalled();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+      await waitFor(() =>
+        expect(deletePoAttachmentAction).toHaveBeenCalledWith({
+          attachmentId: 'a1',
+          purchaseOrderId: 'po-1',
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('Keep file removes nothing', async () => {
+      const user = userEvent.setup();
+      render(<PoAttachmentsList purchaseOrderId="po-1" attachments={FILES} canManage />);
+      await user.click(screen.getByRole('button', { name: 'Delete packing-slip.pdf' }));
+      await user.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep file' }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(deletePoAttachmentAction).not.toHaveBeenCalled();
+    });
   });
 
   it('gives a reader no Delete', () => {

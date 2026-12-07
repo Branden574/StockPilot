@@ -29,7 +29,7 @@ const HTML_404 =
   '<head><meta charSet="utf-8"/><link rel="stylesheet" href="/_next/static/chunks/098366.css"/>' +
   '</head><body>404</body></html>';
 
-const NOTHING = { message: null, code: undefined, details: undefined };
+const NOTHING = { message: null, code: undefined, details: undefined, reason: undefined };
 
 describe('API error messages never leak the response body', () => {
   it('does not put HTML on screen for a framework 404', () => {
@@ -63,6 +63,22 @@ describe('API error messages never leak the response body', () => {
       ...NOTHING,
       code: 'validation_error',
     });
+  });
+
+  // The web API's 401 for a disabled account whose token it verified
+  // (web server/lib/api-signed-out.ts): the route's own body plus a
+  // top-level reason. api() hands it to the 401 bus.
+  it('reads the top-level reason apart from details.reason, as text only', () => {
+    expect(
+      readErrorBody(JSON.stringify({ error: 'unauthenticated', reason: 'account_disabled' })),
+    ).toEqual({ ...NOTHING, code: 'unauthenticated', reason: 'account_disabled' });
+    // A details.reason is the route's business and is not the 401's reason.
+    const nested = readErrorBody(
+      JSON.stringify({ error: 'check_failed', details: { reason: 'context_unavailable' } }),
+    );
+    expect(nested.reason).toBeUndefined();
+    expect(readErrorBody(JSON.stringify({ error: 'x', reason: 7 })).reason).toBeUndefined();
+    expect(readErrorBody('{"reason":"account_disabled"')).toEqual(NOTHING);
   });
 
   it('carries the details blob uninspected', () => {

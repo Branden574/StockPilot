@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Suspense } from 'react';
 
 import { DetailSection } from '@/components/patterns/detail-section';
 import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
@@ -11,6 +12,7 @@ import { Tabs } from '@/components/patterns/tabs';
 import { ActAsButton } from '@/components/platform/act-as-button';
 import { BillingPanel } from '@/components/platform/billing-panel';
 import { PlatformPage } from '@/components/platform/platform-page';
+import { PlatformSecurityDetailsSection } from '@/components/platform/platform-security-details-section';
 import { PlatformTable } from '@/components/platform/platform-table';
 import { RemoveOrgDialog } from '@/components/platform/remove-org-dialog';
 import { UserActionsMenu } from '@/components/platform/user-actions-menu';
@@ -71,6 +73,17 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 /**
+ * SECURITY DETAILS (part 5, stage 5, release S5-R2a): ?tab=security shows the
+ * organization's, and ?tab=security&member=<id> one member's
+ * (components/platform/platform-security-details-section.tsx). It is a view
+ * of this page, not one of its tabs: the tab strip above stays as it is, and
+ * the view is opened from a member's row (its actions menu) and from the
+ * Security page's briefing of one organization. Its read records the view
+ * itself, so the page writes no viewed_org row of its own for it.
+ */
+const SECURITY_VIEW = 'security';
+
+/**
  * Next.js hands a repeated `?key=a&key=b` query param back as `string[]`,
  * not `string` — a shape none of this page's searchParams fields were ever
  * typed for. Same idiom as `firstParam` in app/r/confirm/page.tsx.
@@ -88,6 +101,7 @@ export default async function PlatformOrgDetailPage({
     tab?: string | string[];
     q?: string | string[];
     page?: string | string[];
+    member?: string | string[];
   }>;
 }) {
   // In-page gate — see note in (platform)/platform/page.tsx. The layout's
@@ -103,8 +117,15 @@ export default async function PlatformOrgDetailPage({
   // read or audit row (B63): the overview read threw on it, which the root
   // error page showed as "Something went wrong".
   notFoundUnlessUuid(id);
-  const { tab: tabParam, q, page: pageParam } = await searchParams;
-  const tab: Tab = (TABS.find((t) => t.key === firstParam(tabParam))?.key ?? 'overview') as Tab;
+  const { tab: tabParam, q, page: pageParam, member: memberParam } = await searchParams;
+  const tab: Tab | typeof SECURITY_VIEW =
+    firstParam(tabParam) === SECURITY_VIEW
+      ? SECURITY_VIEW
+      : ((TABS.find((t) => t.key === firstParam(tabParam))?.key ?? 'overview') as Tab);
+  // The security view's member: a malformed id is Page not found before any
+  // read or audit row, as the organization's own id is (B63).
+  const memberId = tab === SECURITY_VIEW ? (firstParam(memberParam) ?? null) : null;
+  if (memberId !== null) notFoundUnlessUuid(memberId);
   // A repeated `?q=` (a stray double-submit, a hand-edited URL) gives
   // Next.js a string[] here, not a string — the old `q?: string` type was
   // never enforced at runtime and `q?.trim()` throws on an array.
@@ -204,6 +225,15 @@ export default async function PlatformOrgDetailPage({
           }))}
         {tab === 'orders' && (await OrdersTab({ orgId: id, timeZone: overview.timezone }))}
         {tab === 'billing' && (await BillingTab({ orgId: id }))}
+        {tab === SECURITY_VIEW && (
+          <Suspense
+            fallback={
+              <p className="text-muted-foreground text-[13px]">Loading security details…</p>
+            }
+          >
+            <PlatformSecurityDetailsSection organizationId={id} memberId={memberId} />
+          </Suspense>
+        )}
       </div>
 
       {/* ── Danger zone ──────────────────────────────────────────────── */}
@@ -701,6 +731,9 @@ function MembersTable({
                       m,
                       m.userId ? orderItemsAccess?.get(m.userId) : undefined,
                     )}
+                    // Read only: the member's security details, this page's
+                    // security view (opening it writes a viewed_org row).
+                    securityDetailsHref={`/platform/orgs/${orgId}?tab=security&member=${m.userId}`}
                   />
                 ) : (
                   <span className="text-muted-foreground text-[12px]">—</span>

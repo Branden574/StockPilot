@@ -130,6 +130,9 @@ describe('api() words a failure as before the reader moved', () => {
     respondWith(401, JSON.stringify({ error: 'unauthenticated' }));
     const e = (await api('/x').catch((x: unknown) => x)) as ApiError;
     expect(e.message).toBe('unauthenticated');
-    expect(vi.mocked(notifyUnauthorized).mock.calls).toEqual([[{ status: 401 }]]);
+    // No session here, so no account is named; the body names no reason.
+    expect(vi.mocked(notifyUnauthorized).mock.calls).toEqual([
+      [{ status: 401, reason: undefined, userId: null }],
+    ]);
   });
 });

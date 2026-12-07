@@ -25,13 +25,15 @@ const REMEMBERED = 'ExponentPushToken[phone-under-test]';
 const h = vi.hoisted(() => ({
   log: [] as string[],
   handlers: [] as ((msg: { payload: unknown }) => void)[],
-  deletes: [] as { eq: unknown[][] }[],
+  deletes: [] as { eq: unknown[][]; auth: string | null }[],
   alert: vi.fn(),
   /** What the Auth server answers GET /auth/v1/user with. */
   authAnswer: vi.fn(),
   /** What the account gate's getUser() probe gets. */
   gateProbe: vi.fn(),
   asked: [] as string[],
+  /** The session stored on the phone (account, session id), or null for none; 'unreadable' throws. */
+  stored: { userId: 'u1', sessionId: '' } as { userId: string; sessionId: string } | null | 'unreadable',
 }));
 
 vi.mock('react', () => ({
@@ -74,11 +76,15 @@ const ACCESS = `${b64url({ alg: 'ES256', typ: 'JWT' })}.${b64url({ session_id: M
 
 vi.mock('./supabase', () => {
   const builder = () => {
-    const call = { eq: [] as unknown[][] };
+    const call = { eq: [] as unknown[][], auth: null as string | null };
     h.deletes.push(call);
     const b = {
       eq: (...a: unknown[]) => {
         call.eq.push(a);
+        return b;
+      },
+      setHeader: (name: string, value: string) => {
+        if (name === 'Authorization') call.auth = value;
         return b;
       },
       select: () => b,
@@ -129,6 +135,15 @@ vi.mock('./supabase', () => {
       h.asked.push(accessToken);
       return h.authAnswer();
     },
+    readDeviceSessionTokens: async () => {
+      if (h.stored === 'unreadable') throw new Error('keychain locked');
+      if (!h.stored) return null;
+      return {
+        userId: h.stored.userId,
+        accessToken: `${b64url({ alg: 'ES256', typ: 'JWT' })}.${b64url({ session_id: h.stored.sessionId, sub: h.stored.userId })}.sig`,
+        refreshToken: 'r',
+      };
+    },
   };
 });
 
@@ -167,6 +182,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  h.stored = { userId: 'u1', sessionId: MY_SESSION };
   h.log.length = 0;
   h.handlers.length = 0;
   h.deletes.length = 0;
@@ -281,6 +297,90 @@ describe('a real sign-out from another device (the session is gone)', () => {
       'gate-probe:signed-out',
     ]);
     expect(h.alert).not.toHaveBeenCalled();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+});
+
+// The listener's own sign-out and alert, when the gate declines the message,
+// are for the session stored when the message was handled, and only while it
+// still is (or nothing is stored): a sign-in that lands between the Auth
+// server's answer and the sign-out is never signed out, or told it was.
+describe('a sign-in that lands after the check: the new session is left alone', () => {
+  it.each([
+    ['another account', { userId: 'u2', sessionId: '0d9e8f7a-0000-4000-8000-000000000002' }],
+    ['the same account, a new session', { userId: 'u1', sessionId: '0d9e8f7a-0000-4000-8000-000000000003' }],
+    ['a store that cannot be read', 'unreadable' as const],
+  ])('%s: no local sign-out, no clear, no alert', async (_n, next) => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    // The gate's probe is where the new sign-in lands (after the check).
+    h.gateProbe.mockImplementation(async () => {
+      h.stored = next;
+      return { data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400 } };
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).not.toContain('signOut:local');
+    expect(h.log).not.toContain('notification-center-cleared');
+    expect(h.alert).not.toHaveBeenCalled();
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it('nothing stored by then (the gate already signed the session out): the alert as before', async () => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    h.gateProbe.mockImplementation(async () => {
+      h.stored = null;
+      return { data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400 } };
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).toContain('signOut:local');
+    expect(h.alert).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The push token row delete (push-unbind.ts unbindThisDevice) is for the
+// session the message was about: sent with that session's own access token,
+// taken as the message was handled, and only while that session is still the
+// one stored. The row is keyed by the device's token, which a new sign-in
+// rebinds to the new account (0348 register_push_token), so a delete sent
+// under the new session would remove the new person's registration.
+describe("the push token delete removes only the handled session's own registration", () => {
+  it('sent with the handled session’s own token', async () => {
+    h.authAnswer.mockImplementation(
+      answer(403, { code: 'session_not_found', message: 'Session not found' }),
+    );
+    const { send } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.deletes).toHaveLength(1);
+    expect(h.deletes[0]!.auth).toBe(`Bearer ${ACCESS}`);
+  });
+
+  it.each([
+    ['another account', { userId: 'u2', sessionId: '0d9e8f7a-0000-4000-8000-000000000002' }],
+    ['a store that cannot be read', 'unreadable' as const],
+  ])('a sign-in lands before the delete (%s): no delete is sent', async (_n, next) => {
+    h.authAnswer.mockImplementation(async () => {
+      // The check answers; the new sign-in lands right after it.
+      h.stored = next;
+      return new Response(JSON.stringify({ code: 'session_not_found' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const { send, onSignedOut } = await mount();
+    send({ sessionIds: [MY_SESSION] });
+    await settle();
+    expect(h.log).not.toContain('delete-from:push_tokens');
+    expect(h.deletes).toHaveLength(0);
+    expect(h.log).not.toContain('signOut:local');
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 });

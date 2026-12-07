@@ -33,7 +33,6 @@ function item(
     iconName: 'Box',
     section: 'inventory',
     sortOrder: 0,
-    requiresAdmin: false,
     ...partial,
   };
 }

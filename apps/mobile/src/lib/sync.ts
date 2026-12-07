@@ -42,7 +42,12 @@ import {
   parseBundleRefill,
   serializeBundleRefill,
 } from './bundle-refill';
-import { classifyDrainFailure } from './drain-failure';
+import {
+  answeredWithRefusal,
+  classifyDrainFailure,
+  keptForSetUpCheck,
+  keptRowDue,
+} from './drain-failure';
 import {
   ENABLED_MODULES_META_KEY,
   refreshEnabledModules,
@@ -56,7 +61,18 @@ import {
 import { OutboxSessionChangedError, OWNED_BY_USER_SQL, outboxSendDecision } from './outbox-scope';
 import { clearPhotoCaches, wipeWithPhotoCaches } from './photo-cache-wipe';
 import { listPending, markFailed, markHeld, markOk, markRejected, markSending } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
+import { setUpHoldIn } from './set-up-hold';
+import {
+  forgetRowRefusal,
+  keptRefusalNoted,
+  noteKeptRefusal,
+  removalRecheckDue,
+  requestSetUpInputsRead,
+  setUpAnswerAfterRefusal,
+} from './set-up-inputs';
+import { requestSyncBadgeRecount } from './sync-badge';
 import { unconfirmedStock } from './unconfirmed-stock';
 import { refreshCacheOwner } from './use-cache-owner';
 import { WAREHOUSE_SCOPE_META_KEY, refreshWarehouseScope } from './warehouse-scope';
@@ -377,6 +393,11 @@ export async function pullSnapshot(
   // device is left exactly as it is until the code is entered, and the first
   // sync after that resets or adopts it as usual.
   if (stepUpOwed) return null;
+  // The authenticator set-up hold is up (set-up-hold.ts): nothing is read for
+  // it either, whoever asked (a workspace load or switch, a sign-out), and the
+  // cache is left as it is. The drain that follows in syncNow keeps its
+  // per-row rule.
+  if (setUpHoldIn(liveUserId)) return null;
   const ownerAction = liveUserId
     ? cacheOwnerAction(
         await getMeta(CACHE_USER_META_KEY),
@@ -900,7 +921,40 @@ export async function drainQueue(): Promise<{
     // of its own while this account's is not saved yet, is HELD: skipped and
     // left exactly as it is, neither failed nor rejected.
     const decision = outboxSendDecision(action, await liveOutboxScope());
-    if (!decision.send) continue;
+    if (!decision.send) {
+      // Held while its workspace owes authenticator set-up: the inputs are
+      // read again from time to time, which is what lets it go.
+      if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+      // Its workspace no longer lists this account (docket B170 N7): never
+      // sent. Held, left as it is, until a second answer ten minutes on
+      // confirms the removal (a read is asked for once it is due); then
+      // parked with the sentence that is true for it, or left as it is until
+      // that can be told (removed-workspace-parking.ts).
+      if (decision.reason === 'workspace-removed') {
+        if (!decision.park) {
+          if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+          continue;
+        }
+        const parked = removedWorkspaceParkedMessage(action, decision.userId);
+        if (parked !== null) {
+          await markRejected(action.id, parked);
+          forgetRowRefusal(action.idempotencyKey);
+          rejected += 1;
+        }
+      }
+      continue;
+    }
+
+    // A row whose 403 was kept for the authenticator check this run is sent
+    // again only once its backoff has passed (drain-failure.ts keptRowDue).
+    // A waiting adjustment holds its scope's later ones, so they keep order.
+    if (
+      keptRefusalNoted(decision.userId, decision.orgId, action.idempotencyKey) &&
+      !keptRowDue(action.attempts, action.lastAttemptAt, Date.now())
+    ) {
+      if (action.kind === ADJUST_STOCK_KIND) heldScopes.add(scopeOf(decision));
+      continue;
+    }
 
     // A stock adjustment cannot be retried once it has left the phone
     // (adjust-outbox.ts), so it is handed off only while the link is known to
@@ -943,15 +997,20 @@ export async function drainQueue(): Promise<{
         },
       );
       await markOk(action.id);
+      // Out of the queue: its kept-refusal mark goes with it.
+      forgetRowRefusal(action.idempotencyKey);
       ok += 1;
     } catch (e) {
       // The account changed between the decision above and the moment api()
       // read the bearer: nothing left the device. Back in the queue, untouched.
       if (e instanceof OutboxSessionChangedError) {
-        await markHeld(action.id);
+        await markHeld(action.id, true);
         continue;
       }
       const msg = e instanceof Error ? e.message : String(e);
+      // Answered with a refusal: recorded on the row as a send that changed
+      // nothing, so its parked words may say so (parked-access-words.ts).
+      const refused = answeredWithRefusal(e);
       // AT MOST ONCE. Retried only when provably not written (never handed
       // off, answered before the route could write, or refused before any
       // write by the server's own mark); parked, never re-sent, when it may
@@ -961,9 +1020,18 @@ export async function drainQueue(): Promise<{
         const verdict = adjustDrainVerdict(e, {
           accountDisabled: getAccountDisabled(),
           handedOff: handedOffAt !== null,
+          setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
         if (verdict === 'failed') {
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
+          failed += 1;
+        } else if (verdict === 'held-for-set-up') {
+          // Refused at the permission check, before any write: kept for the
+          // authenticator check (drain-failure.ts), and this scope's later
+          // adjustments wait behind it, as below.
+          noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
+          heldScopes.add(scopeOf(decision));
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'refused-before-write') {
           // The server could not check this account's access here and refused
@@ -971,7 +1039,7 @@ export async function drainQueue(): Promise<{
           // send gate stays open. The row stays queued, and this scope's later
           // adjustments wait for the next pass.
           heldScopes.add(scopeOf(decision));
-          await markFailed(action.id, msg);
+          await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'unconfirmed') {
           // The link just lost an answer: no further adjustment is handed off
@@ -985,25 +1053,36 @@ export async function drainQueue(): Promise<{
           const itemId = typeof action.payload.itemId === 'string' ? action.payload.itemId : '';
           if (itemId) unconfirmedStock.recordUnconfirmed(itemId, handedOffAt ?? Date.now());
           await markRejected(action.id, unconfirmedQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
           rejected += 1;
         } else {
           await markRejected(
             action.id,
             refusedQueuedAdjustMessage(action.payload, queuedAdjustRefusalReason(e, msg)),
           );
+          forgetRowRefusal(action.idempotencyKey);
           rejected += 1;
         }
         continue;
       }
-      // 4xx (bad payload, validation) and 5xx / network errors both stay in
-      // 'failed' and are re-read next tick. The ONE terminal case is a 401 on a
-      // known-disabled account: that write must never replay after re-enable.
-      const outcome = classifyDrainFailure(e, { accountDisabled: getAccountDisabled() });
+      // A definitive refusal is terminal (drain-failure.ts), a 403 only on
+      // evidence that it is not about the authenticator; 5xx /
+      // network errors stay in 'failed' and are re-read next tick, and a 401
+      // is terminal only on a known-disabled account.
+      const outcome = classifyDrainFailure(e, {
+        accountDisabled: getAccountDisabled(),
+        setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
+      });
       if (outcome === 'rejected') {
         await markRejected(action.id, msg);
+        forgetRowRefusal(action.idempotencyKey);
         rejected += 1;
       } else {
-        await markFailed(action.id, msg);
+        // A 403 kept for that check: noted, and the inputs read again.
+        if (keptForSetUpCheck(e)) {
+          noteKeptRefusal(decision.userId, decision.orgId, action.idempotencyKey);
+        }
+        await markFailed(action.id, msg, refused);
         failed += 1;
       }
     }
@@ -1204,6 +1283,8 @@ export async function syncNow(force = false): Promise<void> {
       currentCacheGeneration() === inFlightGeneration &&
       accountEpoch() === inFlightEpoch
     ) {
+      // Joined: that sync asks for the badge's count when it ends, which
+      // covers this call too, so a join asks for nothing more.
       return inFlightSync;
     }
     forcedAfterInFlight ??= inFlightSync.then(() => {
@@ -1212,6 +1293,13 @@ export async function syncNow(force = false): Promise<void> {
     });
     return forcedAfterInFlight;
   }
+  // A sync starts: the header badge counts the outbox again now
+  // (sync-badge.ts). Syncs start when an account signs in, comes back to the
+  // foreground or has just queued a change, and the badge must not keep
+  // saying "All synced" from counts read before that. Again when this sync
+  // ends, below. (An account change also asks for it at once:
+  // cycle-count-sync.ts clears the counts then.)
+  requestSyncBadgeRecount();
   inFlightGeneration = currentCacheGeneration();
   inFlightEpoch = accountEpoch();
   inFlightSync = (async () => {
@@ -1222,6 +1310,8 @@ export async function syncNow(force = false): Promise<void> {
       console.warn('[sync] syncNow failed', e);
     } finally {
       inFlightSync = null;
+      // The drain sent, kept or parked rows: the badge counts them again.
+      requestSyncBadgeRecount();
     }
   })();
   return inFlightSync;

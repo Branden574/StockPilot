@@ -174,6 +174,48 @@ describe('bundles: the module on, and bundles:read or bundles:distribute', () =>
   });
 });
 
+describe('the Admin screens: organization:update, never the role', () => {
+  // The web's /dashboard/admin pages open on organization:update; the phone's
+  // Admin links (and the screens behind them) follow the same permission.
+  const ADMIN_HREFS = [
+    '/admin',
+    '/admin/charters',
+    '/admin/warehouses',
+    '/admin/bins',
+    '/admin/users',
+    '/admin/vendor-mappings',
+    '/admin/uom-conversions',
+  ];
+
+  for (const href of ADMIN_HREFS) {
+    it(`${href}: a saved organization:update opens it, whatever the role`, () => {
+      const access = (over: Parameters<typeof inputs>[0]) => drawerEntryAccess(href, inputs(over));
+      expect(access({ permissions: ['organization:update'], role: 'viewer' })).toBe('allowed');
+      expect(access({ permissions: ['organization:update'], role: 'staff' })).toBe('allowed');
+      // An admin or owner whose saved set lacks it is refused.
+      expect(access({ permissions: ['items:read', 'activity_logs:read'], role: 'admin' })).toBe(
+        'denied',
+      );
+      expect(access({ permissions: ['items:read'], role: 'owner' })).toBe('denied');
+      // Before the saved access is this member's, nothing is decided.
+      expect(access({ permissions: undefined, role: 'admin' })).toBe('not-synced');
+      expect(access({ permissions: ['organization:update'], permissionsAnswered: false })).toBe(
+        'unknown',
+      );
+      expect(access({ permissions: ['organization:update'], ownerId: SOMEONE_ELSE })).toBe(
+        'not-synced',
+      );
+    });
+  }
+
+  it('/admin/audit: activity_logs:read opens it; organization:update alone does not', () => {
+    const access = (over: Parameters<typeof inputs>[0]) =>
+      drawerEntryAccess('/admin/audit', inputs(over));
+    expect(access({ permissions: ['activity_logs:read'], role: 'viewer' })).toBe('allowed');
+    expect(access({ permissions: ['organization:update'], role: 'admin' })).toBe('denied');
+  });
+});
+
 describe('one permission: items:create', () => {
   const access = (over: Parameters<typeof inputs>[0]) =>
     permissionAccess('items:create', inputs(over));

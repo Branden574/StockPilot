@@ -49,6 +49,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  crateOnRackNotice,
+  crateOnRackSwitch,
+  type CrateSwitch,
+} from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
 import {
   destinationFromFields,
@@ -220,11 +225,25 @@ export function StockTransferDialog({
 
   const isBook = itemType === 'book';
 
+  // ═══ A RACK PICK GOES TO THE CRATE ON THAT RACK THAT HOLDS THE ITEM ═══
+  // A crate sits on a rack, so picking the bare rack when a crate on it already
+  // holds this item would record one pile in two places. The pick is switched
+  // to the crate once and said under the picker; picking that rack again keeps
+  // the rack. `keptRackIds` is what stops it from ever switching twice.
+  const [crateSwitch, setCrateSwitch] = React.useState<{
+    rackId: string;
+    crateId: string;
+    crateName: string;
+  } | null>(null);
+  const [keptRackIds, setKeptRackIds] = React.useState<ReadonlySet<string>>(() => new Set());
+
   React.useEffect(() => {
     if (!open) return;
     /* eslint-disable react-hooks/set-state-in-effect -- reset on open/close */
     setFromLocation(sourceHoldings[0]?.locationId ?? '');
     setToLocation('');
+    setCrateSwitch(null);
+    setKeptRackIds(new Set());
     const seeded = seedDestinationFields(isBook ? bookStorage : null);
     setFields(seeded.fields);
     setUnknownCrateColor(seeded.unknownCrateColor);
@@ -311,13 +330,74 @@ export function StockTransferDialog({
     toLoc && toLoc.id !== NEW_LOCATION_SENTINEL ? asDestinationOption(toLoc) : null;
 
   /** BOOKS: the dropdown FILLS the four fields from the row's own columns. */
-  function pickDestination(id: string) {
+  function selectDestination(id: string) {
     setToLocation(id);
     if (!isBook) return;
     const loc = locations.find((l) => l.id === id);
     if (!loc) return;
     setFields(fieldsFromOption(asDestinationOption(loc)));
     setUnknownCrateColor(null);
+  }
+
+  /**
+   * The crate on this rack that already holds the item, as a destination this
+   * dialog offers, or null. Only crates in the destination list count (so not
+   * an archived one, not one the viewer cannot write), and when the crate with
+   * the most units is the SOURCE of this move nothing is switched.
+   */
+  function crateOnPickedRack(rack: LocationOption): CrateSwitch | null {
+    const byId = new Map(locations.map((l) => [l.id, l]));
+    const candidates = holdings.flatMap((h) => {
+      const loc = byId.get(h.locationId);
+      if (!loc) return [];
+      return [
+        {
+          locationId: h.locationId,
+          quantity: h.quantity,
+          kind: loc.kind,
+          rackNumber: loc.rackNumber ?? null,
+          rackRow: loc.rackRow ?? null,
+          warehouseId: loc.warehouse_id,
+        },
+      ];
+    });
+    return crateOnRackSwitch({
+      rack: {
+        rackNumber: rack.rackNumber ?? null,
+        rackRow: rack.rackRow ?? null,
+        warehouseId: rack.warehouse_id,
+      },
+      holdings: candidates,
+      offered: destinationLocations,
+      excludeLocationId: fromLocation,
+    });
+  }
+
+  function pickDestination(id: string) {
+    const loc = locations.find((l) => l.id === id);
+    if (loc?.kind === 'rack') {
+      // Picked again (or picked while the notice is up): the person chose the
+      // rack itself. Keep it, and never switch this rack again.
+      if (keptRackIds.has(id) || crateSwitch?.rackId === id) {
+        setKeptRackIds((prev) => new Set(prev).add(id));
+        setCrateSwitch(null);
+        selectDestination(id);
+        return;
+      }
+      const crate = crateOnPickedRack(loc);
+      if (crate) {
+        setKeptRackIds((prev) => new Set(prev).add(id));
+        setCrateSwitch({
+          rackId: id,
+          crateId: crate.crateId,
+          crateName: crate.crateName,
+        });
+        selectDestination(crate.crateId);
+        return;
+      }
+    }
+    setCrateSwitch(null);
+    selectDestination(id);
   }
 
   /**
@@ -669,6 +749,13 @@ export function StockTransferDialog({
                 value={fromLocation}
                 onValueChange={(v) => {
                   setFromLocation(v);
+                  // Moving OUT of the crate the rack pick was switched to: the
+                  // switch no longer applies, so the rack the person picked
+                  // comes back.
+                  if (crateSwitch && v === crateSwitch.crateId) {
+                    selectDestination(crateSwitch.rackId);
+                    setCrateSwitch(null);
+                  }
                   // The inline-create branch is pinned to the SOURCE's
                   // warehouse; a new source may not have one, so drop the
                   // sentinel selection rather than creating somewhere stale.
@@ -726,6 +813,11 @@ export function StockTransferDialog({
                   crateColor={selectedOption.crateColor}
                   crateNumber={selectedOption.crateNumber}
                 />
+              )}
+              {crateSwitch && toLocation === crateSwitch.crateId && (
+                <p role="status" className="text-warning text-[12px]">
+                  {crateOnRackNotice(crateSwitch.crateName)}
+                </p>
               )}
               {crossWarehouse && (
                 <p className="text-warning text-[12px]">

@@ -104,6 +104,13 @@ export interface StagingTableProps {
   /** Plain-object map: warehouseId → rack/crate destinations. '__none__' key
    *  holds destinations not tied to any warehouse. */
   destinationsMap: Record<string, DestinationOption[]>;
+  /**
+   * itemId → where that item is already placed (location id and quantity),
+   * only in locations among the destinations. Lets the put-away dialog send a
+   * rack pick to the crate on that rack that already holds the item. Absent
+   * or missing an item: no switch.
+   */
+  placedHoldingsByItem?: Record<string, Array<{ locationId: string; quantity: number }>>;
   /** warehouseId → display name. Rows whose warehouse isn't in this map
    *  (e.g. archived/inactive) fall back to a truncated UUID. */
   warehouseNames: Record<string, string>;
@@ -279,6 +286,7 @@ const rowKey = (r: { itemId: string; sourceLocationId: string }) =>
 export function StagingTable({
   rows,
   destinationsMap,
+  placedHoldingsByItem,
   warehouseNames,
   canPlace,
   canMintDestination = true,
@@ -846,6 +854,7 @@ export function StagingTable({
                                   : undefined
                               }
                               bookStorage={row.bookStorage}
+                              placedHoldings={placedHoldingsByItem?.[row.itemId]}
                               canMintDestination={canMintDestination}
                               trigger={
                                 <Button size="sm" variant="outline">

@@ -75,9 +75,12 @@ describe('the dead Reconciliation screen is removed', () => {
   it('the admin menu points to the cycle-count history instead, only when counts are on', () => {
     expect(adminIndex).toMatch(/href: '\/cycle-counts', label: 'Count history'/);
     // An org with the Cycle counts module off gets a module-disabled error on
-    // that list, so the link is gated on the module like the drawer is.
-    expect(adminIndex).toContain('useEnabledModules()');
-    expect(adminIndex).toMatch(/module: 'cycle_counts'/);
+    // that list, so the link shows only when the side menu would open it
+    // (the module on and the permission held), by the menu's own rule.
+    expect(adminIndex).toContain('useDrawerEntriesAccess(LINK_HREFS)');
+    const countsOff = new Set([...ALL_MODULES].filter((m) => m !== 'cycle_counts'));
+    const hrefs = drawerSectionsFor('owner', countsOff).flatMap((s) => s.items.map((i) => i.href));
+    expect(hrefs).not.toContain('/cycle-counts');
   });
 
   it('nothing in the app still reads the columns that never existed', () => {

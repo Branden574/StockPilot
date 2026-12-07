@@ -18,9 +18,9 @@ interface Props {
  * pass a plain closure as a prop to a Client Component: `onSaved` has to be
  * constructed here, on the client, where `useRouter()` is available.
  *
- * The photo upload panel is deliberately NOT rendered on this page — there
- * is no request id to attach photos to until after Save. It appears on the
- * detail page (Task 15) that `?review=1` lands on next.
+ * Photos are chosen on the form itself and held in the browser; the form
+ * uploads them right after Save succeeds (it has the new id then) and before
+ * `onSaved` moves on, so the review screen and its email see them.
  */
 export function NewMaintenanceRequestClient({ defaults, sites, categories }: Props) {
   const router = useRouter();

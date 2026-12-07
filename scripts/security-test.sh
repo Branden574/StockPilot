@@ -122,10 +122,10 @@ PGTAP_TESTS=(
   # Function privilege posture (the P0 class).
   supabase/tests/0318_secdef_grants.test.sql
   supabase/tests/0329_function_grants_and_search_path.test.sql
-  # 0341 also carries the behaviour change, but the SECURITY DEFINER
-  # self-authorization inside publish_outbox is the security property: before it,
-  # every non-admin's outbox event was silently dropped by RLS inside a
-  # best-effort try/catch, so connectors only ever heard admins.
+  # 0341 also carries the behaviour change. It made publish_outbox SECURITY
+  # DEFINER so that a member's outbox event was no longer dropped by the
+  # admin-only table rule; since 0501 (docket S67) only the service role
+  # executes it, and its tests 8-10 pin that.
   supabase/tests/0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql
   # Stock writers: post_shipment_shipped (no caller since Shipments was
   # removed) and putaway_transfer (never had a caller) closed to every user
@@ -391,8 +391,9 @@ PGTAP_TESTS=(
   # warehouse names; no org B row in an org A answer.
   supabase/tests/0380_report_rpcs_caller_scope.test.sql
   # The weekly digest's reader (services/digest.ts) restates the SELECT
-  # policies of items, purchase orders and warehouses, and the helpers they
-  # call, for a cron that reads with the service role. Hash pins: a changed
+  # policies of items, purchase orders, warehouses, cycle counts and count
+  # lines, and the helpers they call, for a cron that reads with the service
+  # role. Hash pins: a changed
   # policy or helper fails here until the reader is changed to match.
   supabase/tests/digest_reader_policies.test.sql
   # Change an order's needed-by (F2-4, 0383): revise_order_needed_by writes
@@ -435,13 +436,14 @@ PGTAP_TESTS=(
   # writes and the needed-by revision keep working.
   supabase/tests/0384_schedule_event_order_link.test.sql
   # Draft a PO for an order's shortfall (F2-5, 0385): draft_order_shortfall_pos
-  # is SECURITY INVOKER, so purchase_orders_write, purchase_order_items_write,
-  # idempotency_keys_write and the 0359/0360/0364 PO guards decide exactly as
-  # for a hand-made draft, with the floors also in its body: signed in
-  # (42501); not a member, a disabled manager, a missing or foreign order: the
-  # SAME P0002; the orders and purchase_orders modules (P0001
-  # module_disabled); a manager (staff WITH a purchase_orders:manage override
-  # and viewers: 42501 manager_required, since idempotency keys are
+  # is SECURITY INVOKER, so the purchase order write policies
+  # (purchase_orders_insert and _update, purchase_order_items_insert, _update
+  # and _delete since 0491), idempotency_keys_write and the 0359/0360/0364 PO
+  # guards decide exactly as for a hand-made draft, with the floors also in
+  # its body: signed in (42501); not a member, a disabled manager, a missing
+  # or foreign order: the SAME P0002; the orders and purchase_orders modules
+  # (P0001 module_disabled); a manager (staff WITH a purchase_orders:manage
+  # override and viewers: 42501 manager_required, since idempotency keys are
   # manager-only), holding purchase_orders:manage (42501), with write access
   # to the order's warehouse. EXECUTE to authenticated only; the three
   # helpers are IMMUTABLE and never anon. No function of 0385 names the
@@ -860,6 +862,689 @@ PGTAP_TESTS=(
   # user_can_see_item_category answers service_role only. The lock footprint
   # is scripts/db-concurrency/0421_migration_lock_footprint.sh.
   supabase/tests/0421_categories_select_category_sets.test.sql
+  # Cycle count assignment lookups (docket S87; no check reads the number):
+  # release_cycle_count, assign_cycle_count and force_reassign_cycle_count
+  # look the count up in the organizations the caller is an active member of
+  # (is_org_member) first, and answer a count outside them as an id that does
+  # not exist (P0002 cycle_count_not_found, no detail, no hint); a member of
+  # the count's organization gets every answer they got before. Each body is the one it replaced plus one block
+  # tagged S87 (taking it out gives the body it replaced; a mutation line
+  # shows the answers above depend on it), and the migration's preflight is
+  # replayed from the recorded statements.
+  supabase/tests/0498_cycle_count_assignment_member_lookup.test.sql
+  # Order function lookups (docket S88): thirteen order functions look the
+  # order (or order line) up in the organizations the caller is an active
+  # member of first and answer one outside them as an id that does not exist
+  # (P0002 order_request_not_found / order_request_line_not_found); a member
+  # gets every answer they got before (each body against itself without the
+  # S88 block).
+  supabase/tests/0499_order_functions_member_lookup.test.sql
+  # Invite charter list and first-stock lookup (docket S100): the invite
+  # insert rule checks every charter_ids element against the organization;
+  # the first-stock trigger uses a warehouse's Unplaced location only for a
+  # warehouse of the item's own organization.
+  supabase/tests/0500_invite_charter_list_and_seed_lookup.test.sql
+  # Connector export events (0501, docket S67, the database half):
+  # publish_outbox executes for the service role only and its body refuses
+  # every other caller; outbox_events keeps its manager read rule, has no
+  # member write rule, anon holds no privilege on it and authenticated
+  # SELECT alone. The web app records every event through its service client
+  # (src/test/outbox-publish-sites.guard.test.ts).
+  supabase/tests/0501_publish_outbox_service_role_only.test.sql
+  # Who may write the connector tables: no function anon or authenticated may
+  # execute writes or names one, and the member write rules on them are
+  # exactly a named list (each with its reason); planted probes prove each
+  # detector.
+  supabase/tests/0501_export_queue_writers.test.sql
+  # Small rule terms (0502, docket S103): a member updates only read_at of a
+  # notification and only body, edited_at and deleted_at of a procedure
+  # comment; a category names only its organization's size scale or a
+  # system scale; category access records the signed-in person as
+  # assigned_by.
+  supabase/tests/0502_small_rule_terms.test.sql
+  # Category access recorded by the database (0503, docket S111): every grant
+  # given, taken away or moved writes an audit row in its own transaction,
+  # through the Data API and through set_user_category_access alike.
+  supabase/tests/0503_category_access_recorded.test.sql
+  # Organization logo (0504, docket S18): an API role writes an empty logo
+  # link or one file in the organization's own folder of the logo bucket, at
+  # the address its sign-in token was issued by.
+  supabase/tests/0504_org_logo_own_storage.test.sql
+  # Act-as seat expiry (0505, docket S47): the subject-scoped access gates,
+  # their two siblings and ledger._seal's warehouse arm refuse an expired
+  # seat; a maintenance request and its photos change only for a manage
+  # holder or the request's own requester.
+  supabase/tests/0505_act_as_expiry_in_access_gates.test.sql
+  # Retry keys (0506, docket S104): read by managers and above only.
+  supabase/tests/0506_retry_keys_read_by_managers.test.sql
+  # Product group size scale (0507): a group names only its organization's
+  # size scale or a system scale; a stored scale may be kept.
+  supabase/tests/0507_product_group_size_scale.test.sql
+  # Subject gates (0508, docket S53): user_can_access_warehouse and
+  # user_can_access_inventory answer only for the caller, an admin of the
+  # warehouse's organization or the service role; the code that asks about
+  # another member calls the definer-only twins (INV-43 holds every caller).
+  supabase/tests/0508_subject_gates_answer_for_the_caller.test.sql
+  # Act-as seat expiry in member checks (0509): the maintenance guard's local
+  # owner check, create_rental's borrower check and caller_is_warehouse_scoped
+  # carry the expiry term the access gates carry since 0505.
+  supabase/tests/0509_act_as_expiry_in_member_checks.test.sql
+  # Email change record (0511, docket S121): the app's own record of the
+  # email changes it starts is the service role's alone (row security on, no
+  # policy, no privilege for anon or authenticated), and it goes with the
+  # account.
+  supabase/tests/0511_email_change_requests.test.sql
+  # Notice audience (0422, docket S36a): the New order request alert goes to
+  # the members who hold orders:approve and can write in the order's
+  # warehouse, and every notice the database writes goes only to a current
+  # member of the organization (an accepted membership that is not an Act-as
+  # seat, on an account that is not disabled). Both helper functions answer
+  # service_role only. The lock footprint is
+  # scripts/db-concurrency/0422_migration_lock_footprint.sh.
+  supabase/tests/0422_notice_audience_follows_permission.test.sql
+  # Audit rows (S80): the id is the only unique index, a later try with an id
+  # already there writes and changes nothing, and neither a member nor a
+  # signed-out caller can insert an audit row.
+  supabase/tests/audit_logs_row_id_contract.test.sql
+  # References in their own organization (0423): an item's warehouse and
+  # category, a location's parent and an event's warehouse belong to the
+  # row's organization, for every rank (the rules' *_in_org terms; the item
+  # guard asks a member's insert for the warehouse). NULL passes.
+  supabase/tests/0423_item_location_and_event_references_in_own_organization.test.sql
+  # References in their own organization, and a fixed organization (0462): a
+  # stock or put-away row's bins and item, a category's parent and a category
+  # assignment's category belong to the row's organization, for every rank
+  # (bin_in_org, item_in_org, category_in_org; set_user_category_access asks
+  # it too), and an API role cannot change the organization of a warehouse,
+  # a location, a bin or a category.
+  supabase/tests/0462_bin_and_category_references_and_fixed_organization.test.sql
+  # A fixed organization (0463): an API role cannot change the organization
+  # of a customer, a stored API key, a connection, a connection mapping, a
+  # sync log entry, a notification endpoint, a public request link, a queued
+  # event, a supplier or a charter (tg_organization_id_fixed on each table).
+  supabase/tests/0463_organization_fixed_on_connected_records.test.sql
+  # Retry keys (0464, docket S96 part one): a receipt post or kit hand-out
+  # sent again with its retry key answers only the record that key was
+  # written with: the receipt of this organization, purchase order,
+  # warehouse, key, receiver and request hash, or the distribution of this
+  # organization, kit, warehouse, quantity (at the column's scale), person
+  # and key (a distribution made before 0464 carries no key and the time of
+  # its key row); anything else is 55000 idempotency_conflict. The
+  # distribution stores its key; both bodies raise stockpilot.idempotency_write
+  # around their own key writes and put the previous value back; anon holds
+  # nothing on idempotency_keys and authenticated SELECT, INSERT and UPDATE.
+  # Each body is production's with its added lines removed. The lock
+  # footprint is scripts/db-concurrency/0464_migration_lock_footprint.sh.
+  supabase/tests/0464_retry_keys_match_their_record.test.sql
+  # Connection records (0465): a mapping and a sync log entry name a
+  # connection and a queued event of their own organization (connection_in_org,
+  # outbox_event_in_org), a connection names only the Vault secret stored for
+  # it and only the server sets it, and the Vault reads check the row.
+  supabase/tests/0465_connection_records_in_their_organization.test.sql
+  # Retry keys written by their functions (0466): an
+  # insert, update or delete of an idempotency_keys row by authenticated or
+  # anon needs stockpilot.idempotency_write equal to the transaction id,
+  # which only the four key-keeping functions set around their own key
+  # writes (42501 idempotency_key_through_rpc otherwise); the service role,
+  # the table owner and the SECURITY DEFINER return functions are not held.
+  # A recount replay answers only the count its key row names; a shortfall
+  # replay only this order and the caller's own drafts (P0001
+  # idempotency_conflict); a fresh receipt post or kit hand-out whose key a
+  # receipt or distribution already carries is 55000. Each body is
+  # production's with its added lines removed. The lock footprint is
+  # scripts/db-concurrency/0466_migration_lock_footprint.sh.
+  supabase/tests/0466_retry_keys_written_by_their_functions.test.sql
+  # Changes the database records itself (0467): a change of a member's role
+  # and of an organization's sign-in policy each get their audit row from a
+  # trigger, in the transaction of the change (actor from the token, before,
+  # after, source, made_as, aal), and the app's own row for a recorded change
+  # is not stored a second time; no stored audit row is ever changed. The
+  # two-session proof is scripts/db-concurrency/0467_app_row_race.sh; the lock
+  # footprint is scripts/db-concurrency/0467_migration_lock_footprint.sh.
+  supabase/tests/0467_role_and_sign_in_policy_changes_recorded_by_database.test.sql
+  # 0470: the inventory list's value total runs as the caller (SECURITY
+  # INVOKER), so row level security bounds it: a member of one organization
+  # asking for another's id, a staff member naming a warehouse they cannot
+  # read, and a viewer naming a category they are not granted all get 0;
+  # anon may execute neither function.
+  supabase/tests/0470_inventory_list_totals_in_database.test.sql
+  # When a scheduled job last started each organization (0469): one row per
+  # job and organization, RLS on with no policy, no privilege for anon or
+  # authenticated (a signed-in owner cannot read or write it), service_role
+  # only, and the rows go with the organization.
+  supabase/tests/0469_cron_sweep_attempts.test.sql
+  # Security events (0472): no API role reads or writes the table directly
+  # (RLS on, no policy, service_role may only SELECT); rows are written by
+  # record_security_events and removed by purge_security_events, service_role
+  # only; an organization's admin and owner read their own organization's rows
+  # through the two read functions, and a manager, another organization's
+  # owner, a signed-out caller and a password-only session that owes an
+  # authenticator step are refused; the usual shapes of an address, an email,
+  # an id, a path or a user agent sent as a city are not stored. The
+  # two-session checks (one call at a time, a wait given up after 2 s, the
+  # purge against a write, an organization being deleted) are
+  # scripts/db-concurrency/0472_security_events_writer_race.sh.
+  supabase/tests/0472_security_events.test.sql
+  # Membership rows are added by the server (0473), in two layers: anon and
+  # authenticated hold no INSERT on organization_members or on any column of
+  # it, and a BEFORE INSERT trigger refuses a row inserted as either role
+  # (shown with the privilege out of the way). An owner, an admin, a manager,
+  # a staff member, a viewer, a live act-as seat, an invitation not accepted,
+  # an account with no membership, a token with no account and a signed-out
+  # caller add no row in any statement shape; no API caller writes a row's
+  # account, organization or acceptance (the 0393 guard, each column); the
+  # service role's writes (workspace creation, invitation acceptance, act-as
+  # seats, ownership transfer), SECURITY DEFINER code, an admin's role, driver
+  # and warehouse changes and removals, a member's own removal and account
+  # deletion work.
+  supabase/tests/0473_membership_rows_added_by_the_server.test.sql
+  # Sign-in alerts (0474): no API role reads or writes sign_in_alerts or
+  # user_sign_in_countries directly (RLS on, no policy, service_role only);
+  # a member reads their own alerts of 30 days, and nobody signed in, a
+  # disabled account and a password-only session that owes an
+  # authenticator step are refused; an
+  # organization's owner, admin and a live act-as seat read the alerts of
+  # its accepted members (act-as seats, invitations, outsiders and a member
+  # removed left out) with the device family and no session id, device row
+  # or full label, and a manager, a staff member, another organization's
+  # owner, an expired act-as seat, a disabled admin, a signed-out caller and
+  # a password-only session that owes an authenticator step are refused; the
+  # device words take letters, digits, spaces and ( ) + . - only; the city
+  # rule is 0472's text; the purge keeps 90 days, 5,000 a call; both tables
+  # go with the account.
+  supabase/tests/0474_sign_in_alerts.test.sql
+  # Passkeys as the second step (0475): no API role reads or writes
+  # member_passkeys, passkey_bridges, passkey_challenges or
+  # organization_passkey_switches directly (RLS on, no policy), and
+  # service_role writes a passkey only through passkey_register() (column
+  # grants for a use and a name), a bridge and a challenge only through the
+  # functions; a stored passkey was made with user verification and a
+  # bridge secret is only ever ciphertext; a member reads their own active
+  # passkeys with no key material, and nobody signed in, a disabled account
+  # and a session that owes the second step are refused; a passkey may be
+  # added only with both platform switches on and every organization of the
+  # account switched on (act-as seats and invitations count for nothing),
+  # at most ten; a bridge row is inserted only when the account has none,
+  # only for a reserved-name TOTP factor of the same account, and goes in
+  # the same transaction as the last active passkey (and only then); a
+  # bridge row is never dropped while a passkey is active, and a verified
+  # bridge is never replaced by an unverified one; a challenge is spent
+  # once, only for its account, session, purpose and browser before it
+  # ends, and never while the kill switch is off; a member and a signed-out
+  # caller can neither read nor change the platform switches; a recovery
+  # code is spent and every passkey and the bridge row removed together, by
+  # service_role only; the health list names every unhealthy account and
+  # tells a removal not finished from a factor made after it; the purge
+  # keeps a day of challenges and 90 days of removed passkeys (longer for an
+  # unfinished removal), 5,000 a call; everything goes with the account.
+  # The session list gives each bridge-raised session its raise time and
+  # holds it when either time is in the window. service_role can end ONE
+  # Auth session, and only one held now (aal2) by the account's recorded
+  # bridge factor, through passkey_end_bridge_session(), the check and the
+  # delete in one statement (no member and no signed-out caller can call
+  # it); every other session is refused, nothing else is touched, and two
+  # calls at once end it once. A member and a signed-out caller cannot
+  # change the third setting (passkey_check_ends_sessions, default off).
+  # The races between two sessions are
+  # scripts/db-concurrency/0475_passkey_races.sh; the migration's and its
+  # rollback's locks are scripts/db-concurrency/0475_migration_lock_footprint.sh.
+  supabase/tests/0475_passkeys.test.sql
+  # The platform console's words for the passkey switches (0476): the
+  # platform audit check accepts passkeys_switched and org_passkeys_switched
+  # and every word it accepted before, and still refuses any other word (by
+  # the action check itself, not the actor check); it is validated; row
+  # security stays on with no policy.
+  supabase/tests/0476_passkey_console_audit_words.test.sql
+  # The platform console's security briefing (0477): six read-only functions
+  # and no table. anon and authenticated hold EXECUTE on none of them,
+  # service_role on the four public ones only, nobody on the two private ones:
+  # the grant is the whole control. No body names a gate word, so if EXECUTE
+  # ever reached authenticated INV-25 would name the function (shown with the
+  # grant made inside a savepoint), and even then the second lock in each body
+  # refuses a signed-in owner and a signed-out caller. A member is accepted,
+  # not an act-as seat and not disabled; a second step is any verified factor;
+  # a sign-in is idle only when it has not ended and was last used before now
+  # minus 30 days (refreshed_at read as UTC in any session time zone). The
+  # all-organizations numbers equal the per-organization read's, and totals
+  # count a person in two organizations once. Reported sign-ins come from
+  # sign_in_alerts, never from security_events. Events are split by outcome
+  # and by week, with the two passkey reasons and the rows about no
+  # organization kept apart. Admin changes: promoted, demoted or removed,
+  # ownership moved once per transfer (never as an admin added or removed,
+  # never set aside for an invitation), both shapes of a role change; the
+  # sign-in policy loosened, tightened or neither. Only an invitation
+  # acceptance seen twice is set aside: the same member, the same UTC day in
+  # any session time zone, the role the invitation gave, recorded no later
+  # than the acceptance; a member named by a membership id is looked up in the
+  # row's own organization. Admins added counts people, not rows. The counting
+  # rules are written once (a private function): one organization's detail
+  # carries the object the read of all organizations gives for it, exact also
+  # when its list of rows is cut short. Every object has exactly its
+  # documented keys (no session id, address, user agent, device or factor
+  # detail), before and after are cut down to four known keys, a member's name
+  # to 200 characters, and the caps (500 organizations, 200 people, 200
+  # changes) say when they cut. 7, 14 and 30 days are 168, 336 and 720 hours,
+  # also where a zone changed its clocks inside the window.
+  supabase/tests/0477_platform_security_briefing.test.sql
+  # The platform console's attack map (0478): three read-only functions and no
+  # table. anon and authenticated hold EXECUTE on none, service_role on the
+  # public one only, nobody on the two private ones: the grant is the whole
+  # control. No body names a gate word, so if EXECUTE ever reached
+  # authenticated INV-25 would name the function (shown with the grant made
+  # inside a savepoint), and even then the second lock in each body refuses a
+  # signed-in member and a signed-out caller. The counting rules are written
+  # once, in the private units function, with their four lists and the fold's
+  # constant held to the letter: a sign-in event recorded once in each
+  # organization of one account counts once, as a floor (the largest count
+  # among its rows or a fifth of their sum, never their sum), and every number
+  # that holds such a floor is named; a reason that can be a count of other
+  # rows is in no total, cell or feed entry, only in the list of tallies; a row
+  # that stands for events past a cap is counted with no place, whatever the
+  # row holds; the phone and the api are marked late and left out of the
+  # 1-minute cells. Every number of a made-up record is worked out by hand:
+  # totals, events with no country, groups by country, the timeline's cells,
+  # both feeds, blocked since a day start. A row is in the window when its
+  # minute starts at or after the start and before the end; the 10-minute
+  # buckets sit on the UTC clock. A window that holds more than the row
+  # ceiling (400,000) is read from a later whole minute and says so, exactly
+  # at the ceiling it is read as asked, and a newest minute that alone holds
+  # more is refused. The caps (4,000 cells, 2,000 groups, 60 entries) say when
+  # they cut and keep the flagged first; the flagged feed holds the newest 20
+  # flagged entries; a window shorter than 30 minutes has no 10-minute cells
+  # and no groups by country. A window out of order, longer than 26 hours,
+  # ending more than a minute after now or not a time is answered with a fixed
+  # word, never raised, and the answer never repeats the argument. Every object
+  # has exactly its documented keys (no source hash, row key or row id), an
+  # organization's name is cut at 200 characters, and every time is written in
+  # UTC whatever the session's time zone is.
+  supabase/tests/0478_platform_security_map.test.sql
+  # What scanners asked for (0479): one table and three functions. The table
+  # has exactly its designed columns (no organization, account, address,
+  # header or hash), its row key computed by the database, two indexes, no
+  # foreign key and no trigger; its category, kind, source and method lists
+  # are held to the letter and are a subset of what the security events
+  # record accepts. anon and authenticated hold nothing on the table or the
+  # functions; service_role SELECT on the table and EXECUTE on the three, and
+  # cannot write a row directly; PUBLIC nothing. No body names a gate word, so
+  # if EXECUTE ever reached authenticated INV-25 would name each function
+  # (shown with the grant made inside a savepoint), and even then the second
+  # lock in each body refuses a signed-in member and a signed-out caller.
+  # Every CHECK refuses a bad row from the table's owner, and the writer
+  # applies the same text rules (printable ASCII only, no @, no run of six
+  # digits, no id, a path or one of two fixed words): every target and query
+  # string the table refuses the writer skips, every one it accepts it
+  # stores. The writer never raises: inputs and elements of many wrong shapes
+  # are skipped and counted, an unusable country, count or time is left empty
+  # or defaulted, only the first 50 elements are read. One row per hour and
+  # content; at most 50 new rows a kind and 300 in all an hour, then one
+  # overflow row a kind that only counts, while an existing row still adds.
+  # The writer and the purge take their own advisory lock, never the security
+  # events'; the read takes none. The purge keeps the events' 90 days, on the
+  # hour either side of the cutoff, oldest first, 5,000 a call. The read's
+  # numbers are worked out by hand for a made-up record: targets, their
+  # method and query string pairs and the overflow counts, most first then the
+  # newest, filtered by kind, category and country, the window's edges, the
+  # limit (10 by default, 50 at most, 5 pairs a target); every refusal is a
+  # fixed word, never raised and never repeating the argument; every time is
+  # in UTC; it writes nothing; a window over the row ceiling (60,000) is read
+  # from a later whole hour and says so, exactly at the ceiling it is read as
+  # asked, and an hour that alone holds more is refused. The two-session
+  # checks are scripts/db-concurrency/0479_security_event_samples_race.sh.
+  supabase/tests/0479_security_event_samples.test.sql
+  # The platform console's security alerts (0480): three tables and nine
+  # functions. The tables have exactly their designed columns (an alert holds
+  # no address, account, path or sample; its subject is NOT NULL, '' for
+  # none), their checks, the alert key (rule, subject, event_key, phase), no
+  # foreign key, no trigger and no policy; the one state row starts with every
+  # switch off and the default thresholds. anon, authenticated and
+  # service_role hold nothing on the tables; service_role EXECUTE on the nine
+  # functions and nothing else; PUBLIC nothing. No body names a gate word, so
+  # if EXECUTE ever reached authenticated INV-25 would name each function
+  # (shown with the grant made inside a savepoint), and even then the second
+  # lock in each body refuses a signed-in member and a signed-out caller.
+  # Every write takes this file's own advisory lock, never the security
+  # events' or the samples', before its first read of the alerts tables (a
+  # text pin); the reads take none. The inputs count 8 hours of the record as
+  # the map counts it (folded, tallies apart; worked out by hand for a
+  # made-up record), never give a source hash, say when the row ceiling cut
+  # the window, and list the serious flags due their retry apart from the
+  # others. The claim keeps one row per alert however often it is claimed (a
+  # subject of null and '' the same; the key from the event's hour, not the
+  # run's clock), hands an alert with no result out once more after 5
+  # minutes and then marks it not_sent; a serious flag's retry is never lost
+  # (not swept for 10 hours, taken after its hour left the window); serious
+  # flags have their own 6 pushes an hour and 4 a day for one reason (each a
+  # threshold that is never 0), then go by email even with email alerts off
+  # (the row says why; so at the least thresholds every new flag still
+  # sends), and by push and email as far as the switches go; volume and
+  # record alerts 8 pushes a day together and 4 for one rule and subject, 24
+  # volume emails and 6 of record trouble a day, each its own, then held for
+  # the summary when it is on, else held with one notice in 6 hours that
+  # alerts are held (none unsent and unreported); a start with an ended
+  # state's key is refused; a
+  # planned check holds volume and record alerts and never a serious flag,
+  # and is refused while one is on, within 30 minutes of the last and past 4
+  # a day; with both switches off an alert is still recorded. Every refusal
+  # of all nine is a fixed word, never raised. The result (a serious push that
+  # reached no one owes its email), the heartbeat (missed runs, three
+  # failures reported at most once in 6 hours, a run that could not check
+  # fully), the set (ranges, compare-and-set, a change row for every change),
+  # the console's list (the latest change of every setting however old), the
+  # baseline (the 99th percentile of a week's buckets, worked out by hand),
+  # the purge (400 days, 5,000 a call, change rows kept) and the push
+  # recipients (a confirmed sign-in email, no disabled, banned, deleted, SSO
+  # or anonymous account, at most 20 addresses) each answer as documented. The
+  # two-session checks are scripts/db-concurrency/0480_platform_security_alerts_race.sh.
+  supabase/tests/0480_platform_security_alerts.test.sql
+  # Vendor risk reviews (0481): no API role reads or writes
+  # supplier_risk_reviews, supplier_risk_items or supplier_risk_events
+  # directly (RLS on, no policy, no privilege for anon, authenticated or
+  # service_role; every direct read and write refused); the nine admin functions are
+  # authenticated only and open with has_org_role(organization, 'admin') and
+  # 0472's authenticator check, so a manager, a staff member, a viewer, an
+  # admin of another organization, a disabled admin, an invitation, an expired
+  # act-as seat, an outsider and a session with no account are refused every
+  # read and write, and the second step is asked for where it is owed; the
+  # two reminder functions are service_role only with a second lock that
+  # refuses a member even with EXECUTE. A supplier of another organization is
+  # never reviewed. The answers are held to the fixed question list and a
+  # final's result to the rules by the table's own CHECKs (the case table is
+  # core's too: vendor-risk.parity.test.ts); an override needs its reason;
+  # no stored text holds a hidden character (one list, core's too) and a
+  # reason is counted over what can be seen; a Yes on the security report or
+  # the insurance needs its date, never later than tomorrow in UTC;
+  # one current review and one draft per supplier; a final review and an
+  # item's finding are kept as written on every path; an account deleted
+  # keeps the name and loses the link; the reminder claim stamps once. Every
+  # finish, override, discarded draft and item change (a risk accepted, an
+  # acceptance withdrawn) keeps one row of supplier_risk_events in its own
+  # transaction, after its checks (a refused call none), with fixed keys per
+  # kind and never an answer or a question key; no API role reads, writes,
+  # changes, deletes or truncates it, a trigger refuses every change and
+  # delete but an account deletion's SET NULL and the organization's own
+  # deletion, and only owners and admins read it (not managers, who read the
+  # shared audit log, where nothing about vendor risk is written). The
+  # two-session checks are scripts/db-concurrency/0481_supplier_risk_reminder_race.sh.
+  supabase/tests/0481_supplier_risk_reviews.test.sql
+  # Policy sign-off (0482): four tables and thirteen functions. RLS on with no
+  # policy; anon and authenticated hold nothing on the tables and service_role
+  # SELECT only; authenticated EXECUTE on the twelve member and admin
+  # functions, service_role on the reminder claim only, nobody on the helpers
+  # and trigger functions, PUBLIC nothing; every authenticated function gates
+  # in its body (INV-25) and the claim refuses authenticated even if granted.
+  # A draft is read and written by the organization's owners and admins
+  # only; the first publish is a version; a correction asks nobody again and a
+  # new version asks every current member. A published version never changes
+  # and is never deleted, by any API role or the tables' owner. An
+  # acknowledgement is for the caller's own account only, a current member by
+  # the 0422 rule (never an act-as seat, a disabled account, an invitation or
+  # another organization), of the current version of a published policy, with
+  # the hash of the words shown, the second step held where an authenticator
+  # is set up, once per version; no API role, function or the owner changes,
+  # deletes or truncates one; an account deletion keeps it with the kept name
+  # (never an email) and an empty person, and only the organization's
+  # deletion removes it. The lists of who has not acknowledged follow the current-member
+  # rule with invitations apart; Remind now is once a day and stamps first;
+  # the claim follows 3, 7, then weekly, at most 6, never within 3 days of the
+  # last reminder, oldest first. Every admin function asks for the
+  # authenticator rule (0472's helper: mfa_required, aal2_required); a member's
+  # own reads and acknowledgement do not; a support (act-as) seat reads what
+  # an admin reads and is refused every write. A correction is never silent: each
+  # version keeps who published it and when, the admin's lists and the record
+  # say which version each person acknowledged and that the current text
+  # corrects it, the member reads both texts, one notice per correction is
+  # claimed once, and a correction keeps the title and kind. A deleted account
+  # with no name keeps a neutral label and when its membership began; a body
+  # holds at most 600 lines. The two-session checks are
+  # scripts/db-concurrency/0482_org_policies_race.sh.
+  supabase/tests/0482_org_policies.test.sql
+  # Held files (0483): three tables, eleven functions and the private bucket
+  # held-uploads. RLS on with no policy and no privilege to any API role on
+  # the tables; EXECUTE to service_role only on the eleven, nobody on the
+  # helpers and trigger functions, PUBLIC nothing; a grant that slipped to
+  # authenticated or anon is refused in each body, and INV-25 would name
+  # every one. The bucket is private, 25 MiB, application/octet-stream only,
+  # with no storage policy (INV-42 keeps every storage policy limited to its
+  # own bucket): a member and anon neither see nor write an object in it,
+  # even under their own folder. A hold refuses every argument it will not
+  # take and writes nothing then; it keeps an original key only in its
+  # surface's strict form (lowercase uuids, fixed words, a listed extension,
+  # its own organization) and never for an avatar, a logo or a support
+  # screenshot; one hold per path: the same hold again answers its row and
+  # adds nothing, any other file there is refused held_other and the row is
+  # never changed, too large is decided first; held again only after it was
+  # closed; the caps (an account 20 files and 100 MiB, an organization 100
+  # and 500 MiB, all 2,000 and 5 GiB, 25 MiB a file) are exact and counted per
+  # organization, day and reason; the organization's and the account's rows
+  # are locked before the cap lock. The list's cursor never skips or repeats
+  # rows that share a microsecond. A release or a removal claims the row
+  # first (busy for 15 minutes, then taken over, the late close lost, the
+  # wrong claim refused) and can be given up; retention claims due files in
+  # bounded batches and expires only the confirmed rows of its own claim, a
+  # crash after the claim loses nothing, and its sweep names the bucket's
+  # keys no held row leads to. Rows and history are not deleted, changed but
+  # by design, or truncated, by any API role or the owner while the guards
+  # are on. An organization's deletion keeps its held files (no organization,
+  # no put-back place) and the purge takes them at once; an account's
+  # deletion empties the person, and its own avatar and screenshot go at the
+  # next purge. The preflight, replayed, refuses every name taken and any
+  # storage policy that could reach a new bucket; the file resets its
+  # lock_timeout. The two-session checks are
+  # scripts/db-concurrency/0483_held_uploads_race.sh.
+  supabase/tests/0483_held_uploads.test.sql
+  # Automatic response, the foundation (0484): nothing acts. Seven tables, RLS
+  # on with no policy, no privilege for anon, authenticated or service_role;
+  # service_role EXECUTE on the ten functions and nothing else, nobody on the
+  # helpers and trigger functions, PUBLIC nothing; no body names a gate word,
+  # so INV-25 names every one if EXECUTE reached authenticated, and the second
+  # lock still refuses a member and a signed-out caller. The eight kinds start
+  # off. The decision answers acted only when every condition holds (armed,
+  # the signature, the kind on under the database's current epoch, all-off
+  # not pressed, not tripped, every cap with room, the admin checks clear);
+  # its body writes neither all_off nor a mode. A kind goes on only through
+  # the setter (7 days of record only, a REVIEW-nnnn reference, one kind in 72
+  # hours, a fresh step-up, a well-formed signature with its change id, time
+  # and epoch; every refusal a fixed word) and the guards refuse an on, a
+  # released all-off and a cleared trip written any other way, also by the
+  # tables' owner with the flag raised by hand. Pressing all-off, lowering, an
+  # undo and a decision of a kind that is off never wait on a decision;
+  # lowering a preservation needs a fresh code. The live caps count actions
+  # only, the shadow tally the decisions that would not act; a source or
+  # people kind's hour trips the kind, a pool's hour the pool's kinds that are
+  # on, never another pool or a kind off or in record only. The two "not me"
+  # kinds are in no pool and never trip: their hour is one organization's,
+  # the account's own as its memberships say (a full one stops one decision);
+  # across organizations 200 an hour flags the kind and 1,000 stops it for
+  # the hour. A preservation's hour is one
+  # organization's, its runaway bound across organizations stops new ones and
+  # flags; nothing trips one. The per-target cap is per kind; an undo and an
+  # applied of one decision never cross. The in-force read: a
+  # restriction is not in force once undone or expired, its kind not on,
+  # all-off pressed, decided before the last release, on the admin or when the
+  # list cannot be read; a preservation until it is undone with a fresh code
+  # or expires. The record holds no email, address, name, path, long number or
+  # typed words; follow-ups once per step, apply_failed at most 10; the source
+  # hash cleared 24 hours after expiry; the purge 400 days for an action, 90
+  # for the rest. The two-session checks are
+  # scripts/db-concurrency/0484_platform_auto_response_race.sh.
+  supabase/tests/0484_platform_auto_response.test.sql
+  # The platform console's next tools (0485): admin_list_user_sessions lists
+  # one account's sessions with exactly list_my_sessions()'s columns (never
+  # a token, a token hash or a key), newest activity first, at most 50;
+  # admin_revoke_session ends a session only when it belongs to the account
+  # named and returns that account (another account's session, a null, an
+  # unknown or an ended id: null, nothing deleted; the account's other
+  # sessions and everyone else's survive; its refresh tokens, claims and
+  # name go with it by Auth's own cascades). Both SECURITY DEFINER with
+  # search_path pg_catalog, pg_temp, EXECUTE for service_role only, and the
+  # second lock refuses a member and a signed-out caller even if a grant
+  # slipped. The platform audit check accepts the fourteen words it had and
+  # the twenty-two for the console's tools, the held files' and automatic
+  # response's presses, and still refuses any other word (by the action
+  # check itself); it is validated; row security stays on with no policy.
+  supabase/tests/0485_platform_console_tools.test.sql
+  # Who may change a stored API key (0486): signed out, nothing; an admin of
+  # the key's organization makes a key (the server stamps its maker and its
+  # time) and revokes one, and writes nothing else of a key, deletes none and
+  # never clears or moves a revocation, by privileges and, if those ever
+  # slipped, by the trigger alone; a plain member and an admin of another
+  # organization reach none; the service role keeps the public API's read and
+  # last-used stamp and the console's revoke and expiry writes, but a revoked
+  # key stays revoked, a key's id, hash, prefix, maker and creation time never
+  # change, a revoked or paused key is not deleted and the table cannot be
+  # emptied; foreign key actions (an organization's or an account's removal)
+  # run as the owner. The platform's pause lives in three columns only its
+  # functions write: pause (of that organization, not revoked, not paused,
+  # an end after now), release (paused, not revoked) and the timed release
+  # (due pauses of keys not revoked, oldest first, 200 a call), each
+  # SECURITY DEFINER, service_role only, with the second lock, and INV-25
+  # silent as granted and loud if a grant slipped.
+  supabase/tests/0486_api_key_changes_and_platform_pause.test.sql
+  # What a member's token reads of a stored API key (0487): twelve named
+  # columns, with nothing on the table itself; not key_hash and not who
+  # paused a key. The exact table and column ACLs; an admin of the key's
+  # organization lists, creates (returning id, or nothing) and revokes
+  # (returning name) as the app does and reads the pause's start and end;
+  # a read, filter, order, RETURNING list or conflict target that names the
+  # hash, who paused, or the whole row is refused; a plain member and an
+  # admin of another organization read no more than before; signed out,
+  # nothing; the service role reads every column. No view, rule, function or
+  # other table's policy reads the table as its caller.
+  supabase/tests/0487_api_key_columns_members_read.test.sql
+  # The record of upload scans (0488): one table with exactly the designed
+  # columns (no free text, no jsonb, no column for a file name, a path, a
+  # link or content), RLS on with no policy and no privilege to any API role
+  # or PUBLIC: signed out, a plain member, an admin and an owner reach no
+  # row and no function, and service_role reaches rows only through
+  # record_upload_scan, upload_scan_summary and purge_upload_scans (EXECUTE
+  # to it alone; nobody on the helper); a grant that slipped is refused in
+  # each body and INV-25 would name all three. Every check refuses its
+  # impossible row. The record stores each verdict as sent, stores anything
+  # that does not fit together as not_scanned / record_invalid (never clean),
+  # leaves a bad engine, library date or organization empty, refuses a bad
+  # surface or size, never raises for an input, and keeps its daily bounds by
+  # kind. The summary's counts, window edge, clamp, newest library date and
+  # engine, organizations at their ceiling and bound days on a fixed set,
+  # with no organization named. Retention after 90 days, 5,000 a call; an
+  # organization's deletion keeps its rows with no organization. The
+  # preflight and the post-condition, replayed, refuse every wrong state;
+  # the lock prelude takes one lock; the file resets its lock_timeout.
+  supabase/tests/0488_upload_scans.test.sql
+  # The stored copy of the anonymizing-network exit list and the sign-in
+  # alert's mark (0489): one row only, RLS on with no policy, nothing for
+  # PUBLIC, anon or authenticated, service_role SELECT, INSERT and UPDATE
+  # only (no DELETE); the alert's mark is boolean, not null, default false,
+  # never makes an alert on its own, and is read by the member and an
+  # organization's admins through the two reads, whose arguments, grants and
+  # gates are 0474's (a caller that names 0474's columns only reads as
+  # before). The map folds sign_in_tor_exit like the other per-organization
+  # sign-in reasons.
+  supabase/tests/0489_sign_in_network_list.test.sql
+  # The request context reads the caller's own rows by index (0471): the same
+  # answer as 0413's body for every kind of caller (several organizations, an
+  # invitation not accepted, a disabled account, live and expired Act-as
+  # seats, no profile, nobody signed in), row level security still deciding
+  # (an expired seat and a disabled account hidden), invoker rights, no anon
+  # EXECUTE, and a change seen on the next call.
+  supabase/tests/0471_request_context_reads_by_index.test.sql
+  # Who may post a receipt on a purchase order, and reverse a posted one, for
+  # every role and the overrides that could change it: manager or above with
+  # stock:adjust and purchase_orders:read; staff granted
+  # purchase_orders:manage are refused. Its case table is the one the app's
+  # rule is checked against (receipt-post-rule.parity.test.ts).
+  supabase/tests/receipt_post_rule.test.sql
+  # Purchase order access by warehouse (0491): purchase_orders_write (FOR
+  # ALL) is split into INSERT and UPDATE policies that need the writer floor,
+  # purchase_orders:read and, below manager, write access to the
+  # destination's warehouse (plus the organization checks), so no policy
+  # widens the read and a viewer changes nothing in a warehouse they only
+  # view; the line write policy is split into INSERT, UPDATE and DELETE
+  # policies that need the parent purchase order readable and, below manager,
+  # writable; recurring template writes take the same rule; lines and
+  # templates stay readable by every member; a purchase order file (row and
+  # stored object) is read, added and removed only on a purchase order the
+  # caller may read; next_po_number is SECURITY DEFINER with a manager or
+  # purchase_orders:manage gate (with no user: the service role or no
+  # claims), so numbers still count every purchase order; a receipt reversal
+  # locks its purchase order as the caller first; and a place cannot be moved
+  # to another warehouse below manager (tg_location_warehouse_move_guard).
+  # The lock footprint is
+  # scripts/db-concurrency/0491_migration_lock_footprint.sh.
+  supabase/tests/0491_purchase_order_access_by_warehouse.test.sql
+  # Purchase order notices (0492): the PO status and receipt notices go to
+  # the purchase order's creator and to the owners, admins and managers who
+  # hold Manage and View purchase orders, and only to those of them who may
+  # read that purchase order (its warehouse included). Both helper functions
+  # answer service_role only.
+  supabase/tests/0492_purchase_order_notices_follow_permission.test.sql
+  # PO import approval (0493): approve_po_import_commit asks Manage and View
+  # purchase orders and, below manager, write access to the destination's
+  # warehouse (the rule purchase_orders_insert applies; a place in no
+  # warehouse is open to every approver). Its signature, settings, owner,
+  # grants and comment are 0360's, and its body is 0360's text plus the two
+  # marked additions.
+  supabase/tests/0493_po_import_approval_follows_purchase_order_access.test.sql
+  # Cycle counts follow what the member may see (0512, docket S48 and S52):
+  # counts by warehouse (every warehouse for managers and all-warehouses
+  # members), count lines also by item, AI scans for their creator and
+  # managers, scan photos for managers by their own token and written only by
+  # the service role; progress parity per persona; a counter recounts a line
+  # another person recorded from an AI scan; an AI scan row is filed by a
+  # manager, or by staff holding stock:adjust on a count assigned to them or
+  # to no one; the item page's last count and open count come only from a
+  # count line in the caller's warehouses (0512's line rule; 0513 adds no
+  # count permission to the card, so a viewer's card is not a direct read),
+  # and its movement counts are read past the caller's movement rule. The
+  # lock footprint is
+  # scripts/db-concurrency/0512_migration_lock_footprint.sh.
+  supabase/tests/0512_cycle_count_warehouse_scope.test.sql
+  supabase/tests/0512_cycle_count_item_scope.test.sql
+  supabase/tests/0512_cycle_count_ai_scan_recount.test.sql
+  supabase/tests/0512_cycle_count_edges.test.sql
+  supabase/tests/0512_cycle_count_item_page_parity.test.sql
+
+  # Cycle count rows are read by members who hold a count permission
+  # (0513, docket S93): both read rules also ask cycle_counts:read or
+  # stock:adjust, as hashed sets once per statement; progress follows; the
+  # Exception Center's recount facts come from exception_recount_facts, for
+  # an exception the caller may see and that exception's item only. The
+  # lock footprint is scripts/db-concurrency/0513_migration_lock_footprint.sh.
+  supabase/tests/0513_cycle_count_reads_follow_count_permission.test.sql
+  # Count reads by helper functions follow the same rules (0513): the
+  # functions that hand back a count's id or row answer only what
+  # cycle_counts_select lets the caller read.
+  supabase/tests/0513_cycle_count_helpers_follow_count_reads.test.sql
+  # Write rules follow the app's checks, part A (0514,
+  # docket S11, slice S11-A): an admin's Resend renews an open invite (an
+  # UPDATE rule on organization_invites, and a pin trigger that lets an API
+  # member role change only the expiry, within 7 days); a delivery's live
+  # point is written by its assigned driver with live_tracking on; and
+  # rls_orgs_with_module, the module helper later slices call. The lock
+  # footprint is scripts/db-concurrency/0514_migration_lock_footprint.sh.
+  supabase/tests/0514_invite_resend_and_live_location_rules.test.sql
+  # Member removal releases open work (0515, B94): an
+  # AFTER DELETE trigger on organization_members (SECURITY DEFINER, owned by
+  # postgres, EXECUTE for nobody) releases the deleted row's person's counts
+  # in progress, picks, open deliveries, scheduled events, maintenance local
+  # owner, escalation claims and warehouse manager in THAT organization only,
+  # on every path that deletes the row (Team, a member leaving, an Act-as
+  # seat ended), and returns at once inside an organization or account
+  # deletion. It audits each release with reason null and a cause, keys the
+  # actor on auth.uid() (never current_user), touches no stock, and agrees
+  # with account deletion's release (PAR). member_open_work, the Remove
+  # dialog's read (EXECUTE to authenticated only), answers only an admin
+  # holding members:remove in the row's organization. The race and lock
+  # proofs are scripts/db-concurrency/0515_member_release_race.sh and
+  # 0515_migration_lock_footprint.sh.
+  supabase/tests/0515_member_removal_releases_open_work.test.sql
+
+  # Return dispositions are applied through close_return only (0516, docket
+  # S21): members do not hold public.process_return_disposition, and a
+  # returns manager's close still applies every disposition. The order behind
+  # a presented signature code is found by order_for_signature_token, which
+  # only the service role may run. The lock footprint is
+  # scripts/db-concurrency/0516_migration_lock_footprint.sh.
+  supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
@@ -869,6 +1554,16 @@ PGTAP_TESTS=(
 # MANIFEST 2 — apps/web vitest, paths relative to apps/web/
 # ═══════════════════════════════════════════════════════════════════════════
 WEB_TESTS=(
+  # The request context is asked once per page load and again on every new
+  # request: a role change, a removal or an override bites on the next one,
+  # in a page load and in a Server Action (nothing is kept across requests).
+  src/lib/auth/request-context.calls-per-request.test.ts
+
+  # 0470: the inventory list's value total takes the list's own scope (the
+  # caller's readable warehouses, a chosen warehouse only for a manager, a
+  # viewer's category grants) and every row filter; a filter added later
+  # cannot be left out of it (the drift guard).
+  src/server/services/inventory.list-value-filters.test.ts
   # Storage path traversal (HI-8) and upload content verification.
   src/lib/storage-path.test.ts
   src/server/services/storage-path-traversal.test.ts
@@ -924,6 +1619,11 @@ WEB_TESTS=(
   src/server/services/exception-occurrences.confirm.test.ts
   src/app/api/v1/exceptions/confirm-count-route.test.ts
   src/server/actions/exceptions.confirm.test.ts
+  # Exception recount facts (0513): one function read with the active
+  # organization; only "function missing" (PGRST202 or 42883 naming it) takes
+  # the direct read; any other error, or an answer that is not a list, fails
+  # the list and the detail.
+  src/server/services/exception-occurrences.recount-facts.test.ts
   # Maintenance photos (2026-09-27): what finalize stores carries no EXIF,
   # GPS, XMP or ICC (real sharp on GPS-tagged JPEG, PNG and WEBP), the
   # thumbnail is the server's, made from the clean photo at the mint's name,
@@ -931,6 +1631,85 @@ WEB_TESTS=(
   # the finalize limiter fails closed, and a recorded photo's files are never
   # rewritten or deleted by a later finalize.
   src/server/services/maintenance-attachments.metadata.test.ts
+  # Every upload path's one check (security tools part 6, stage 6a): the
+  # verdict from the bytes (kind, active content, a hidden file, could not be
+  # checked within the scanner's time and work budgets); one malware / blocked
+  # event per refusal with the organization and no file name, path or byte; a
+  # recorder failure changes no answer; a clean file unchanged; a refused
+  # stored copy removed (kept when another record names it or that look
+  # fails), with an audit line for each removal; each stored file read within
+  # its bucket's size ceiling (pinned to the migrations), a video from its
+  # first window only. The registry guard lists every way a file comes in
+  # (a mint, a form, a raw, base64 or remote read, bytes handed to a model,
+  # a recorded object path, a stored-object read, a storage copy or write, a
+  # signed-URL write) with the check that covers it, or a later stage by
+  # reference, and pins a producer for each reason. Blocked activity names
+  # the kind "Refused file".
+  src/lib/upload-inspect.test.ts
+  src/server/security/upload-checks.test.ts
+  src/lib/upload-size-limits.test.ts
+  src/server/services/upload-still-named.test.ts
+  src/server/security/upload-checks.registry.guard.test.ts
+  src/server/security/upload-checks.capture-paths.test.ts
+  src/server/security/upload-checks.support-paths.test.ts
+  src/server/security/upload-checks.isbn-paths.test.ts
+  src/server/services/item-images.upload-checks.test.ts
+  src/server/services/po-imports.upload-checks.test.ts
+  src/server/services/procedure-videos.upload-checks.test.ts
+  # The finalize check with the real storage reader through Next's fetch over
+  # a socket, and every storage step's time limit and each check's one
+  # deadline (review round 3).
+  src/server/security/upload-checks.seam.test.ts
+  src/lib/storage-steps.test.ts
+  # Held, not deleted (part 6, stage 6b): a stored object refused with one of
+  # the four verdicts is held for the console in the contract's order (read
+  # whole, record, remove the original, write the held copy with upsert
+  # false); a cap, another file at a held place, a refusal word, an error, no
+  # answer in time, a surface that is not held or a removal that is not a
+  # verdict removes it exactly as 6a did; nothing of the file's name, the
+  # uploader's path or its content reaches the database or a report. The
+  # console's Release (a PO import file only: checked again as the parse
+  # checks it, put back never overwriting, W3 and W4) and Remove, gated by a
+  # fresh step-up and a typed word; the retention job's two-step purge and
+  # its sweep (W1, W2). The guard holds the two modules that call the held
+  # files' functions, the one module that names the held bucket, and that
+  # nothing mints a link to, copies or shows a held file.
+  src/server/security/upload-checks.held.test.ts
+  src/server/security/held-uploads.guard.test.ts
+  src/server/services/platform/held-uploads.test.ts
+  src/server/actions/platform/held-uploads.test.ts
+  src/components/platform/held-uploads-panel.test.tsx
+  # The known-malware scan, record only (part 6, stage 6e-2): the client signs
+  # with the scanner's own rule (a vector from its signer), takes only an https
+  # address with a public host name from the settings, sends the platform
+  # token only to a .vercel.app host, never follows a redirect, answers by its
+  # deadline, and reads any answer that is not the contract's as an error,
+  # never as clean; a stored object the check passed is scheduled once, after
+  # the answer, never awaited and never able to change it; the ceilings (an
+  # organization's before everyone's, closed); a link minted for that object
+  # alone; a record of exactly eight fields (the organization from the
+  # server-built context, and no name, path or link); trouble reported in
+  # fixed words. The registry guard holds every surface's scan decision to
+  # the code. The console card's states.
+  src/server/security/upload-scan-client.test.ts
+  src/server/security/upload-scan.test.ts
+  src/server/security/upload-checks.scan.test.ts
+  src/components/platform/platform-upload-scan-card.test.tsx
+  src/app/api/orders/sign/route.test.ts
+  src/server/services/security-events.test.ts
+  # More of our own structural checks (part 6, stage 6d): a picture walked
+  # forward to the end its own structure states, a file that begins there
+  # refused, its stated pixels held to a ceiling; HEIC and AVIF boxes; a PDF
+  # stream read by its own /Length and filters (LZW, RunLength) and refused
+  # only when a text filter it names decodes none of it; a Word or Excel
+  # file's expansion bounded before any parser, from the directory the
+  # parsers read; what is noted and never refused counted; no path takes an
+  # SVG.
+  src/lib/image-structure.test.ts
+  src/lib/document-threat-scan.6d.test.ts
+  src/lib/upload-inspect.office.test.ts
+  src/server/security/upload-checks.notes.test.ts
+  src/server/security/upload-svg.guard.test.ts
 
   # AI boundaries: org-scoped tool reads, prompt-injection containment, SSRF.
   src/lib/ai/tools.security.test.ts
@@ -1024,6 +1803,19 @@ WEB_TESTS=(
   # policy still requires AAL2, so a stolen password alone cannot pass the gates.
   # context.mfa.test.ts below is the web twin — keep the pair together.
   src/lib/auth/api-context.mfa.test.ts
+  # An organization authenticator policy that cannot be read (the read errors
+  # or throws) is held to the strictest policy, as a hidden row is: a session
+  # at aal2 with an authenticator passes, any other is stopped exactly as
+  # all_required stops it, and nothing passes that a readable policy refuses.
+  # Both API paths and the page path (withContext).
+  src/lib/auth/api-context.policy-unreadable.test.ts
+  src/server/services/context.policy-unreadable.test.ts
+  # The API gives the authenticator answer the pages give: every policy, role,
+  # authenticator and level, on both API paths and through both reads, against
+  # withContext over the same rows. A policy that requires an authenticator is
+  # met only by an account that has one. Setting up a first authenticator, and
+  # the routes allowed before the code, do not pass through the gate.
+  src/lib/auth/api-context.page-parity.test.ts
   # A password alone reads nothing through the API (docket S43a): withApiContext
   # refuses an account with a verified authenticator factor whose session is
   # not aal2, on both paths, right after the identity check and before any
@@ -1033,11 +1825,76 @@ WEB_TESTS=(
   # holds every route handler under src/app to the rule or to a reviewed list
   # (core's stepUpOwed truth table is in MANIFEST 4).
   src/lib/auth/api-context.step-up.test.ts
+  # The factor list is read before the organization's policy: a list that
+  # cannot be read throws before any organization read.
+  src/lib/auth/api-context.factor-list-order.test.ts
   # The level those refusals and the MFA label read is the validated user's
   # own (S43a review round 1): a cookie carrying another account's refresh
   # token, timed to refresh after getUser(), reads as not aal2. The real server
   # client and auth-js against the fixture's Auth server.
   src/lib/auth/api-context.refresh-swap.test.ts
+  # The organization an API request is served in (docket S90): only an answer
+  # moves the membership choice along. A membership or profile read that does
+  # not answer refuses with a retryable 5xx (the gate's 503 marker on the
+  # writes the phone cannot send twice), and nothing is read for any
+  # organization; "no row" answers exactly as before. Both paths, the routes
+  # behind them, and the answers the real PostgREST client resolves.
+  src/lib/auth/api-context.membership-answer-shapes.test.ts
+  src/lib/auth/api-context.membership-unreadable.test.ts
+  src/app/api/v1/membership-unreadable.routes.test.ts
+  # An organization's module state on the web: a state that could not be read
+  # is neither on nor off. withContext() holds it as unknown, so a Server
+  # Action answers its try-again sentence and a page says it could not check;
+  # the single-module check behind the public API key, the webhook
+  # subscriptions and the accounting connect callbacks throws for it (a 503
+  # with Retry-After, or the connect page's transient code); the public
+  # catalog's photo map never caches an answer built on a failed read; the
+  # public link resolver keeps a failed read only as "unread", reads again
+  # directly, and never serves an entry past its window or from before a link
+  # change (driven through the real unstable_cache); the public tracker says
+  # when the return link could not be checked; the customer portal does not
+  # take a failed read for "not a portal user", and its actions answer that
+  # as a result the page can show. The guard lists every file that reads the
+  # module table with what an unread answer becomes, so a new reader has to
+  # be listed. Nothing is granted on a read that failed.
+  src/lib/modules/module-state-readers.guard.test.ts
+  # Every catch in the Server Action modules reaches the shared mapping of a
+  # check that could not be read (or is listed with its reason), so a module
+  # with its own error mapping answers "Your access could not be checked.
+  # Please try again." and not its generic sentence.
+  src/server/actions/unchecked-access.guard.test.ts
+  src/lib/modules/module-state.test.ts
+  src/lib/modules/org-may-use-module.test.ts
+  src/lib/dashboard/request-cache.modules.test.ts
+  src/server/services/context.module-state.test.ts
+  src/server/actions/module-state-unread.actions.test.ts
+  src/lib/auth/api-key.module-gate.test.ts
+  src/lib/auth/public-api.module-state.test.ts
+  src/app/api/public/v1/hooks/route.test.ts
+  src/server/services/public-catalog.token-resolution.test.ts
+  src/server/services/portal.module-state.test.ts
+  src/server/actions/portal.module-state.test.ts
+  'src/app/(dashboard)/layout.module-state.test.tsx'
+  # The organization row the cookie session reads (its authenticator policy
+  # and settings) is the same kind of check: a read that did not answer is
+  # never a row with default settings. The dashboard layout reaches the plain
+  # "We couldn't check your access just now" state with Try again, and a
+  # Server Action answers "Your access could not be checked. Please try
+  # again.", with nothing written.
+  src/lib/dashboard/request-cache.organization-row.test.ts
+  'src/app/(dashboard)/layout.organization-row.test.tsx'
+  src/server/actions/organization-row-unread.actions.test.ts
+  # An organization row that came back hidden, or with a value that is not a
+  # policy: the member is held to the strictest policy, and one with no
+  # verified authenticator is told their access could not be checked (the
+  # page's card, the action's try-again sentence from the context or from the
+  # service gate on an open page, the layout's strip), never sent to set-up,
+  # and nothing is written. A policy that was read keeps set-up; a verified
+  # authenticator at aal2 writes. An API context keeps the service gate's 403
+  # (src/server/lib/api-context-gate.policy-unread.test.ts, listed below).
+  src/server/actions/policy-unread.actions.test.ts
+  'src/app/(dashboard)/layout.authenticator-set-up.test.tsx'
+  src/components/dashboard/access-unchecked-banner.test.tsx
   src/app/api/v1/mobile/snapshot/route.step-up.test.ts
   src/app/api/client-error/route.test.ts
   # A session that still owes its authenticator code gets no organization
@@ -1063,6 +1920,80 @@ WEB_TESTS=(
   src/server/services/portal.step-up.test.ts
   src/test/action-step-up.guard.test.ts
   src/test/page-step-up.guard.test.ts
+  # Under a policy that requires an authenticator, every Server Action, every
+  # write handler under app/api/v1 and every writing service method gives the
+  # authenticator answer before its first write, or is on a reviewed list with
+  # a kind, a reason and the writes it makes (a sweep on the syntax tree, with
+  # a mutation table that takes each gate out and expects it reported).
+  src/test/authenticator-write.guard.test.ts
+  # A write through the API context gate from a member whose organization's
+  # authenticator policy could not be read, with no verified authenticator,
+  # gets the gate's retryable 503 before the route does anything; a member
+  # whose policy was read keeps the route's own answer (the real API context
+  # for every policy, role, factor and level; the phone's outbox routes).
+  src/server/lib/api-context-gate.policy-unread.test.ts
+  src/app/api/v1/outbox-writes.phone-contract.test.ts
+  'src/app/api/v1/items/[id]/adjust/route.phone-contract.test.ts'
+  # Only the reviewed routes load the gate, and each calls it as its first
+  # statement (after at most one read of the clock).
+  src/server/lib/api-context-gate.test.ts
+  # A receipt checks the module, the permission and the role before it reads
+  # the order, and a retry is answered from the receipt its key names.
+  'src/app/api/v1/po/[id]/receive-line/route.test.ts'
+  # Every GET handler under /api, and every handler there by another method
+  # that writes nothing, answers a member who owes authenticator set-up 403
+  # `forbidden` with core's sentence and reason `mfa_required` as its first
+  # step, before any read of its own (or, when their organization's policy
+  # could not be read, the retryable 503 `check_failed`), through the read
+  # wrapper or the returns routes' two shared gates; or it is on a reviewed
+  # list with its reason (routes that read no member session or no
+  # organization data, the member's own account, and the returns from a
+  # connected service's sign-in). A member who owes
+  # nothing gets exactly the context withApiContext gives; a handler that
+  # writes is held only when it asks for the read answer. The guard reads
+  # the syntax tree; the route sweep calls every handler the guard counts as
+  # held; the matrix runs the real context on both sign-in paths and both
+  # reads.
+  src/test/authenticator-read.guard.test.ts
+  src/server/lib/api-read-context.test.ts
+  src/server/lib/api-read-context.set-up-reads.test.ts
+  src/app/api/v1/set-up-owed-reads.routes.test.ts
+  # A member who owes authenticator set-up is sent to it by every page and
+  # action through requireOrgContext(); only Security and Profile open; no
+  # layout reaches that check or redirects to a path under itself, and only
+  # dashboard layouts use the resolver without it.
+  src/lib/auth/authenticator-set-up.guard.test.ts
+  # The same rule through the real session loader: requireOrgContext() sends
+  # such a member to set-up on every page and policy, and the layouts' own
+  # answer (authenticatorSetUpOwedForLayout) is the page's, with no redirect;
+  # the dashboard, settings and purchase-order layouts render for them and
+  # never redirect.
+  src/lib/auth/session.authenticator-set-up.test.ts
+  'src/app/(dashboard)/layouts.set-up.test.tsx'
+  # A layout that shows a panel in place of its pages (the purchase orders
+  # access panel, the PO imports manager-only panel) renders the page for such
+  # a member, so the page's own rule sends them to set-up, and redirects nobody.
+  'src/app/(dashboard)/dashboard/purchase-orders/layout.test.tsx'
+  'src/app/(dashboard)/dashboard/purchase-orders/imports/layout.test.tsx'
+  # The sign-in email change gives such a member the answer the profile's
+  # name and avatar give (set up an authenticator first), on the website
+  # through the real session loader and on the phone's request and resend
+  # routes, before a limit is spent, the password is checked or anything is
+  # sent; cancelling a pending change still runs, and an account with no
+  # organization keeps its rules.
+  src/server/actions/email-change.set-up.actions.test.ts
+  src/server/actions/email-change.test.ts
+  src/app/api/v1/account/email/set-up-first.routes.test.ts
+  src/app/api/v1/account/email/set-up-first.real-context.test.ts
+  # The phone's four email change routes answer the try-again 503 through the
+  # API context gate when the caller's access cannot be read, before anything
+  # is spent, checked, minted, sent or recorded.
+  src/app/api/v1/account/email/context-unavailable.routes.test.ts
+  # The Audit log shows an API key row's stored name and scopes as its details,
+  # from a list named one by one per event: no listed field is named like a
+  # key, a secret, a hash or a token, and such a field in a row is never shown.
+  src/lib/audit/format.test.ts
+  src/components/audit/metadata-diff.test.tsx
   # The phone's sign-in and sign-out notes (S5a), the other two routes on the
   # AAL1 allowlist: an aal1 session of an account with an authenticator writes
   # the sign-in row (code owed) and the device note, and its sign-out revokes
@@ -1113,6 +2044,14 @@ WEB_TESTS=(
   src/lib/auth/platform-admin.test.ts
   src/lib/auth/platform-passphrase.test.ts
   src/lib/auth/api-key.test.ts
+  # The platform's API key pause (migration 0486): no shipped web code writes
+  # the pause columns, deletes a key, or writes a key's expiry but the release
+  # of a pause made the earlier way; the three pause functions are called only
+  # by the console's pause and release and by the timed-release cron, whose
+  # route fails closed without CRON_SECRET and records each release. Both
+  # files carry the "Security invariant" marker.
+  src/test/api-key-platform-pause.guard.test.ts
+  src/app/api/cron/release-api-key-pauses/route.test.ts
   src/lib/auth/access-predicate.test.ts
   src/lib/auth/account-status.test.ts
   src/server/services/context.mfa.test.ts
@@ -1209,6 +2148,14 @@ WEB_TESTS=(
   src/lib/rate-limit.failed.test.ts
   src/server/services/auth-audit.address.test.ts
   src/app/api/v1/auth/password-reset/route.address.test.ts
+  # S80: an audit row's id is chosen by the writer, never by its caller, and a
+  # row that was not written is sent again as an insert that skips a row
+  # already there (no upsert on audit_logs may overwrite one). While the
+  # limiter cannot answer, the phone's sign-in and sign-out notes are bounded
+  # per instance.
+  src/server/services/audit.retry.test.ts
+  src/server/services/audit-writes.guard.test.ts
+  src/lib/auth/session-note.test.ts
 
   # Only a platform admin creates a workspace (S20, owner decision b.9):
   # createOrganizationAction runs checkPlatformAdmin({ requireStepUp: true })
@@ -1297,6 +2244,20 @@ WEB_TESTS=(
   # marker.
   src/app/api/no-raw-error-text.guard.test.ts
   src/server/lib/api-error-response.test.ts
+  # A route with no error shape of its own answers a ServiceError by its code
+  # (server/lib/service-error-response.ts): a refusal keeps its words and is
+  # not reported; an internal_error answers the fixed sentence, never the
+  # database's text or its details, and is reported once with the route's tag.
+  src/server/lib/service-error-response.test.ts
+  # The routes that answer by it, per code, plus a warehouse refusal (403, or
+  # the retryable 503 when the caller's access could not be read); and the
+  # census that every other hand-written ServiceError answer under app/api is
+  # listed with its reason.
+  src/app/api/service-error-routes.test.ts
+  src/app/api/service-error-answers.guard.test.ts
+  # The server-log text for a failed PostgREST call keeps its status, code and
+  # hint, never a server error's `details` (row values): reports carry it.
+  src/server/services/lib/postgrest-error.test.ts
   # S31: a Server Action answers a failure it did not expect with a fixed
   # sentence, never the error's own text, and reports it with the action's
   # tag (server/lib/action-error-result.ts). The same census reads every
@@ -1325,10 +2286,36 @@ WEB_TESTS=(
   src/test/ingest-proxy.guard.test.ts
   'src/app/ingest/[...path]/route.test.ts'
   'src/app/ingest/[...path]/route.census.test.ts'
+  # Request lists and bodies have upper limits. Every zod list in source has a
+  # .max() or .length() and every keyed object goes through boundedRecord
+  # (a short allowlist names the schemas that never see a request); the guard
+  # also fails when the zod patch that stops at the first over-long list is
+  # not applied. The three public form posts (order requests, return requests,
+  # return options) take at most 256 KB and answer 413 before parsing a larger
+  # body. Each file carries the "Security invariant" marker.
+  src/test/zod-array-bounds.guard.test.ts
+  src/lib/http/read-json-limited.test.ts
+  src/app/api/v1/public/body-limit.test.ts
+  # A request holds a total number of list entries (withEntryBudget, core):
+  # a schema with a list inside a list sits behind it (the guard above), and
+  # the receipt route and action refuse lines times serial numbers past it
+  # before the receipt schema parses anything.
+  'src/app/api/v1/po/[id]/receipts/route.entry-budget.test.ts'
+  src/server/actions/receiving.entry-budget.test.ts
 
   # Warehouse scoping (defence in depth behind the RLS policies).
   src/lib/warehouse-scope.test.ts
   src/lib/locations/scope.test.ts
+  # A warehouse must belong to the active organization: assertWarehouseAccess
+  # refuses, for read and write, a warehouse id that is not one of the active
+  # organization's for every caller (owners, admins, managers and
+  # all-warehouses members included), in the words a member outside the
+  # warehouse gets; item create (route and action) and an item's warehouse
+  # move write nothing on it; a parent location is read in the active
+  # organization before a location is created or moved under it.
+  src/lib/auth/warehouse.active-organization.test.ts
+  src/app/api/v1/items/route.warehouse-organization.test.ts
+  src/server/services/locations.parent-organization.test.ts
 
   # S39: a write named by a row id reads that row in the ACTIVE organization,
   # through the caller's own client, before its function runs; a miss answers
@@ -1359,6 +2346,12 @@ WEB_TESTS=(
   # under apps/web/src, holds each to both rules, and takes the row proof,
   # the read or the filter out of each changed site in turn.
   src/server/services/row-writes.other-organization.test.ts
+  # The same "no row changed" rule for writes the guard above takes as proved
+  # by the read that precedes them (the public request message and a
+  # warehouse's public orders switch read their row first, for the audit row):
+  # a write that changed no row is refused with no audit row. Also the
+  # refusals of bins, member charters, unit conversions and vendor mappings.
+  src/server/services/settings-writes.audit-and-refusals.test.ts
 
   # Book Order Totals (0379): the service gate (reports:read with the MFA
   # step-up, orders and books modules) before any read, the verified
@@ -1419,13 +2412,19 @@ WEB_TESTS=(
   # The weekly digest (2026-10-05): the cron reads each org with the service
   # role, so it builds every recipient's email with that recipient's reader,
   # a restatement of inventory_items_select (warehouse, charter, category),
-  # purchase_orders_select (purchase_orders:read, destination warehouse) and
-  # warehouses_select; the role is read at send time, an item with no
+  # purchase_orders_select (purchase_orders:read, destination warehouse),
+  # warehouses_select, and (S48) cycle_counts_select and
+  # cycle_count_lines_select; the role and the all-warehouses flag are read at
+  # send time, an item with no
   # warehouse goes to nobody, and a failed read of what decides a view sends
   # the org nothing. The route test: a disabled account and a platform
   # admin's "act as" grant are not recipients, and the CRON_SECRET gate.
   src/app/api/cron/weekly-digest/route.scope.test.ts
   src/app/api/cron/weekly-digest/route.test.ts
+  # The whole-count gate (S48): a no-warehouse count's line warehouses are
+  # read with the service role, since row level security shows a member only
+  # their own warehouses' lines; a failed read never passes.
+  src/server/services/cycle-counts.session-access.test.ts
   # The embeddings sweep (2026-10-13): the hourly cron embeds items left
   # without a search embedding, on the service role, so the organization
   # filters are its only tenant boundary. It works only for organizations
@@ -1519,6 +2518,19 @@ WEB_TESTS=(
   src/app/api/v1/account/delete/route.test.ts
   src/server/services/order-requests.deleted-requester-email.test.ts
 
+  # How a deletion is confirmed, on the web and the phone: an account with an
+  # authenticator needs aal2; one with none its password (checked on a
+  # separate client) or a six-digit code emailed to its current address, ten
+  # minutes, for that account and address only; each with its own per-account
+  # limit, never reported. The last check before the delete reads the factors
+  # again. Without either, the phone route answers by the policy as before.
+  src/lib/auth/account-delete-code.test.ts
+  src/server/lib/account-deletion-credential.test.ts
+  # The web's delete-account words and its authenticator policy rule are
+  # core's own values, and core's reading of the two delete routes' answers
+  # (for the phone) has a row for every answer they give.
+  src/app/api/v1/account/delete/answers.core.test.ts
+
   # One create path, no duplicate order (0391, phone ordering PO-2). The
   # service gates (Orders module, the MFA step-up, orders:request) come before
   # anything is read; the body's placer goes to place_order_request unchanged
@@ -1584,6 +2596,10 @@ WEB_TESTS=(
   src/server/services/order-storefront.test.ts
   src/server/loaders/orders-phone-catalog.test.ts
   src/server/loaders/orders-new-catalog.test.ts
+  # The realtime watcher's Server Action expires the Items/Books list caches
+  # of the SESSION's organization only (never one the client names), and only
+  # for a caller whose pages read them (manager and above with items:read).
+  src/server/actions/revalidate-inventory-view.test.ts
   src/server/loaders/orders-kits.test.ts
   src/server/loaders/orders-frequently-ordered.test.ts
 
@@ -1797,6 +2813,27 @@ WEB_TESTS=(
   src/server/actions/platform/permission-exceptions.test.ts
   src/lib/auth/effective-permissions.test.ts
 
+  # Notice audience (0422, docket S36a; the database half is in MANIFEST 1):
+  # every notice and push the app writes (createNotification), and every
+  # email to a member's own address, goes only to a current member of the
+  # record's organization: an accepted membership that is not an Act-as seat,
+  # on an account that is not disabled. A membership or profile read that
+  # fails, or answers no list, writes nothing and sends nothing, and is
+  # reported. An address the order recorded for an outside person is emailed
+  # whoever placed the order.
+  src/server/lib/current-member.test.ts
+  src/server/services/notifications.requester-paths.test.ts
+  src/server/services/order-requests.member-email.test.ts
+  src/server/email/maintenance-resolved.member.test.ts
+
+  # Maintenance photo share links follow the organization's
+  # includeShareLinksInEmail setting. A setting never written means on; a
+  # settings read that returns an error means off (no link is created, shown
+  # or emailed) and is reported.
+  src/server/services/maintenance-share-links.setting.test.ts
+  src/server/services/maintenance-requests.link-setting.test.ts
+  src/server/email/maintenance-resolved.setting.test.ts
+
   # Connector export events (outbox_events) are recorded only by
   # server/lib/outbox-events.ts, through the service client, after the action
   # that causes them: a member action in the organization of its checked
@@ -1807,6 +2844,575 @@ WEB_TESTS=(
   # anywhere else on the web, the phone and core.
   src/test/outbox-publish-sites.guard.test.ts
   src/server/lib/outbox-events.test.ts
+  # Which cycle counts a member reads: one rule (lib/auth/count-read-scope.ts)
+  # for the count list, the count page and count sheet, a count's linked
+  # exceptions, and the open counts the phone's sync sends. Managers and
+  # above, and members with every warehouse, read every count; anyone else
+  # reads the counts of the warehouses they can read, and a count with no
+  # warehouse only when it is assigned to them; a member with no readable
+  # warehouse reads none.
+  src/lib/auth/count-read-scope.test.ts
+  src/server/services/cycle-counts.read-scope.test.ts
+  src/server/services/cycle-counts.list.test.ts
+  src/app/api/v1/mobile/snapshot/route.count-scope.test.ts
+  'src/app/api/v1/cycle-counts/[id]/exceptions/route.count-read-scope.test.ts'
+  # The email change an account holds: Settings shows it whenever the account
+  # has a pending address (a change with no request time shows as expired,
+  # with Resend and Cancel), and links are minted only once the auth server
+  # has recorded the request's time.
+  src/server/services/email-change.test.ts
+  src/components/settings/email-settings-card.test.tsx
+  # The app's own record of the email changes it starts (docket S121, 0511):
+  # only a change the record names is re-sent (Resend refuses any other with
+  # 409 and sends nothing), status says startedHere, one audit row per change
+  # it did not start, and a session that has not stepped up is asked to before
+  # anything is read or written. The guard checks on the syntax tree that every
+  # function minting email-change links writes the record first and (except the
+  # request) checks it.
+  src/server/services/email-change.own-record.test.ts
+  src/app/api/v1/account/email/own-record.routes.test.ts
+  src/test/email-change-own-record.guard.test.ts
+
+  # Member role and category access over /api/v1 (routes the phone can
+  # call). PATCH /api/v1/members/[id]/role changes a role through
+  # TeamService.updateMemberRole and nothing else, and
+  # POST /api/v1/members/[id]/category-access grants or revokes ONE category
+  # through UserCategoriesService.setMemberCategoryGrant and nothing else:
+  # each builds its context with withApiContext, through the API context gate,
+  # so the service's permission check, the organization's authenticator rule,
+  # its audit row and its security event are the web's own; a context that
+  # could not be read answers the gate's 503 before any work; a refusal keeps
+  # its code, words and reason; a database failure answers a fixed sentence.
+  # The role body is one of admin, manager, staff and viewer. The category
+  # body is exactly one category and one flag (a list is refused), the member and the
+  # category are read in the caller's organization, and the write is the one
+  # row, never the member's set. A save of the role a member already has, or
+  # of the authenticator policy an organization already has, changes nothing:
+  # no update, no audit row, no security event. The two route suites and the
+  # single-grant suite carry the "Security invariant" marker. An account with
+  # an authenticator, on a session signed in with the password alone, reaches
+  # neither service: the real gate and withApiContext refuse it before any
+  # read and both routes answer their 401, and each route's Answers list says
+  # so instead of promising that session a 403 aal2_required.
+  'src/app/api/v1/members/[id]/role/route.test.ts'
+  'src/app/api/v1/members/[id]/category-access/route.test.ts'
+  src/app/api/v1/members/step-up-answer.test.ts
+  src/server/services/user-categories.single-grant.test.ts
+  src/server/services/team.update-member-role.test.ts
+  src/server/actions/mfa.policy-unchanged.test.ts
+
+  # The routes the phone's outbox sends queued changes to (record and clear a
+  # count, receive a PO line, distribute a kit, append size-count events): a
+  # refusal carries only a string `details.reason` from the ServiceError
+  # (server/lib/refusal-reason.ts), so the authenticator answers
+  # ('mfa_required', 'aal2_required') are told apart from a missing
+  # permission; no other field of `details` is forwarded; an internal error
+  # keeps its fixed sentence with no details and none of the raw text. Both
+  # files carry the "Security invariant" marker. The reason is forwarded only
+  # when it is a fixed lower-case word of at most 64 characters. The size-count
+  # suite pins that the other size-count handlers answer the code and message
+  # alone, with no details.
+  src/app/api/v1/outbox-refusal-details.routes.test.ts
+  src/server/lib/refusal-reason.test.ts
+  src/app/api/v1/size-counts/route.test.ts
+
+  # Schedule events, serial numbers and customer status over /api/v1 (cookie
+  # or Bearer). POST /api/v1/schedule, POST
+  # /api/v1/items/[id]/serials, PATCH and DELETE /api/v1/serials/[id] and
+  # PATCH /api/v1/customers/[id]/status each build their context with
+  # withApiContext, through the API context gate, and call the service the
+  # website calls (ScheduleService.create, SerialsService.add, updateSerial and
+  # remove, CustomersService.setStatus), so the module, the permission, the
+  # organization's authenticator rule and the reads in the caller's
+  # organization are the website's own, and the service writes the one audit
+  # row with the caller's organization and account. A refused request writes
+  # nothing and no audit row. The parity suite runs the real audit writer: a
+  # route's row and the website action's row for the same change are the same
+  # but for the user agent, and a row the database refuses never undoes or
+  # refuses the change. A warehouse check on a new event that could not read
+  # the caller's own access keeps that apart from a real refusal: the web
+  # action answers the shared "could not check" sentence and the route the
+  # retryable 503, where a warehouse outside the scope is forbidden. A change
+  # to an event checks every warehouse it depends on before anything is
+  # written, the kit's warehouse too when the change completes the event, with
+  # the same two answers and sentences that name no warehouse id; an update
+  # the row policy refuses is a plain forbidden. All seven files carry the
+  # "Security invariant" marker.
+  src/app/api/v1/schedule/route.test.ts
+  'src/app/api/v1/items/[id]/serials/route.test.ts'
+  'src/app/api/v1/serials/[id]/route.test.ts'
+  'src/app/api/v1/customers/[id]/status/route.test.ts'
+  src/app/api/v1/change-routes.audit-rows.test.ts
+  src/server/services/schedule.create-warehouse-check.test.ts
+  src/server/services/schedule.complete-warehouse-check.test.ts
+
+  # Load tests reach this machine only. Every k6 scenario imports the shared
+  # guard (load-tests/k6/lib/safety.js) and calls it before any request, every
+  # request passes assertRequestUrl, no scenario follows a redirect, no file of
+  # the suite holds an address that is not 127.0.0.1 or [::1], and the guard
+  # refuses the parser tricks that make a remote address look local. The Node
+  # tools fetch only with redirects refused and refuse to run behind Node's
+  # environment proxy, the app env they write sets every outside-service key
+  # the app reads to empty, and the app server the runner starts carries an
+  # outbound guard that refuses any connection off this machine.
+  src/test/load-tests-safety.guard.test.ts
+  # A kit is handed out only by a member whose role the database accepts for
+  # it (core roleCanHandOutKits: manager or above, the floor distribute_bundle
+  # applies). The Bundles service, its website action and the hand-out route
+  # refuse anyone below it with one sentence before anything is read or
+  # written (the route: 403), and the rule is the one the bundle page offers
+  # Distribute by. Completing a schedule event whose kit is still to be handed
+  # out is refused for such a member before anything is saved, by role only
+  # (a manager whose bundles:distribute is revoked completes and the kit is
+  # handed out); the sentence after a hand-out that failed names no path or id.
+  src/server/services/bundles.hand-out-role.test.ts
+  src/server/services/schedule.complete-kit-role.test.ts
+  # A receipt is posted or reversed only by a member the database accepts for
+  # it (core canPostReceipt: manager or above with stock:adjust).
+  # ReceivingService and the receive-line route refuse anyone else before
+  # anything is read, the role refusal with one sentence and no details, the
+  # same for a real and a made-up receipt; the rule is checked against every
+  # row of the pgTAP case table in receipt_post_rule.test.sql.
+  src/server/services/receiving.receipt-rule.test.ts
+  src/server/services/lib/receipt-post-rule.parity.test.ts
+  # A receipt's audit row, export event and webhook / Slack / Teams message
+  # are written once per receipt: the call that records the export event
+  # (its key is unique) writes the rest; a retry with the same key writes
+  # nothing again, and the same key with other lines is the conflict.
+  src/server/services/receiving.replay-writes-once.test.ts
+  # Security events: the recorder and its helpers are server-only and are
+  # never exported from a server action file; an event's organization is
+  # passed to the recorder only from inside server/security; every limiter
+  # key that is recorded is on a reviewed list. The recorder never throws,
+  # never waits on the database, sends no address, keeps one buffer per
+  # server instance however many copies of the module a build makes, gives
+  # each organization its own slice of it, and makes one call at a time.
+  src/server/security/events.guard.test.ts
+  src/server/security/limiter-events.guard.test.ts
+  src/server/security/events.test.ts
+  src/server/security/events.one-buffer.test.ts
+  # A passkey's bridge factor (a TOTP factor whose secret only the server
+  # holds): the record is read only when a factor carries the reserved name.
+  # The Security page's list leaves out the recorded bridge, and the set-up,
+  # the removal and the set-up clean-up refuse it. Where a code is typed (the
+  # code check, the step-up list, the reset's pick, the code page) no factor
+  # that carries the reserved name is ever offered or checked, whatever the
+  # record read answered: one that no record names is refused as a second
+  # step that cannot be used here, and while the record cannot be read or
+  # the table is missing every one is refused (fail closed): the code check,
+  # the step-up list and the code page with try-again words, the code page
+  # keeping its recovery code and sign-out, and the reset with no code box,
+  # saying to try again and that the password was not changed. A reserved-name
+  # factor that is not recorded is listed in Settings like an app and
+  # reported (limited per account); the records missing with a reserved-name
+  # factor listed is reported (limited); an unreadable record hides nothing
+  # from the Settings list, and the removal, the set-up confirmation and the
+  # set-up clean-up then leave every reserved-name factor alone (the table
+  # missing holds nothing back there). The removal looks
+  # at the names the context already read. A recovery code spends the code
+  # and removes the passkeys in one service-role call, made only after the
+  # three limits, the password and the held session, with today's path when
+  # the function does not exist. The step-up list is limited per account at
+  # an address and per account, closed.
+  src/lib/auth/passkey-bridge.test.ts
+  src/server/actions/mfa.passkey-bridge.test.ts
+  src/server/actions/auth.reset-bridge.test.ts
+  src/server/actions/mfa-recovery.passkeys.test.ts
+  'src/app/(auth)/signin/mfa/page.passkey-bridge.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/security/page.passkey-bridge.test.tsx'
+  src/components/auth/step-up-modal.passkey-bridge.test.tsx
+  # The code page's form with no authenticator app to offer (an account whose
+  # only second step is the passkey's bridge): no code box and no code ever
+  # sent, so nothing can be typed at the bridge; the recovery code still
+  # sends the account password with the code.
+  src/components/auth/mfa-challenge-form.recovery-only.test.tsx
+  # Membership rows are added by the server (0473): no later migration grants
+  # INSERT or ALL on organization_members, or on a column of it, to anon,
+  # authenticated or PUBLIC, and none drops, disables or restates the trigger
+  # that refuses a row inserted as either role, or its function. The file
+  # carries the "Security invariant" marker.
+  src/test/membership-insert-stays-revoked.guard.test.ts
+  # Sign-in alerts, the "This was not me" link: a tag for one alert and one
+  # account opens no other, compared in constant time, good for 7 days, and
+  # nothing is signed without the key. Its page outside the login wall reads
+  # the account from the alert's own row, gives every bad link one page, byte
+  # for byte, changes nothing on GET (counted per address before the alert is
+  # read), refuses a post from another site first, counts each press per
+  # address and per alert, all closed, and gives a reported alert a page with
+  # no button and no form.
+  src/lib/auth/sign-in-alert-link.test.ts
+  src/lib/auth/sign-in-alert-url.test.ts
+  src/app/sign-in-alert/route.test.ts
+  # Sign-in alerts, the report: it ends every session of the alert's own
+  # account first and changes nothing else when that fails; only the press
+  # that marks the alert forgets its device or country row and tells the
+  # member, the owners and admins (accepted, not act-as, at most 5
+  # organizations; never managers or staff), the audit log and the security
+  # events, once. One alert, one sign-out: an alert already reported ends no
+  # session again, from the link or from Settings. The signed-in action acts
+  # only on the caller's own alert (another account's and a made-up id are
+  # refused alike) and is counted per account, closed.
+  src/server/services/sign-in-alert-report.test.ts
+  src/server/actions/sign-in-alerts.test.ts
+  # Sign-in alerts, the reads: a member's own alerts and "This was me" (one
+  # update of the caller's own open alert, and when it changes nothing one
+  # read of the caller's own alert; refused while the authenticator
+  # step is owed), and the organization's list for owners and admins only,
+  # asked in the order authenticator step, role, read, with the active
+  # organization, naming the device family and never the member's label.
+  src/server/services/sign-in-alerts.test.ts
+  'src/app/(dashboard)/dashboard/settings/security/sign-ins/page.test.tsx'
+  # Sign-in alerts, what a notice or an email to other people may carry of a
+  # member's own name (cut to 80 characters, no control or invisible
+  # character, never in a title or a subject), the city a row may hold, and
+  # the security event of an alert (the member's organizations only).
+  src/lib/auth/sign-in-alert-words.test.ts
+  src/lib/place-name.test.ts
+  src/server/security/sign-in-alert-events.test.ts
+  # A sign-in by a password-reset link is noted after the answer, which does
+  # not change and cannot be reached by anything the note does; a magic link,
+  # an invite, an email change and a sign-up note nothing.
+  src/app/auth/confirm/route.sign-in-alert.test.ts
+  # Refused sign-ins read from Supabase's gateway log (the hourly cron
+  # security-events-auth-logs): the cron secret is checked first; without the
+  # logs token nothing is done; the token is sent only as the Authorization
+  # header to api.supabase.com and is in no report, answer or log line, even
+  # when the service repeats it back; the SQL is two constants that return
+  # counts and codes, never an address, a raw log line or the client string;
+  # every returned field is checked; an hour is written once; our own
+  # server's lines are not stored. The guard pins that no other writer sends
+  # source phone or api with the job's reasons, which its "already stored"
+  # check relies on. The net guard pins that no database function, table,
+  # view, bucket or Edge Function of ours holds the words the reader's wide
+  # net reads (it would flag our own refusals), and that the app's ordinary
+  # sign-in requests are exact forms there. The file carries the "Security
+  # invariant" marker.
+  src/server/security/auth-logs.test.ts
+  src/server/security/auth-logs.guard.test.ts
+  src/server/security/auth-logs-net.guard.test.ts
+  src/app/api/cron/security-events-auth-logs/route.test.ts
+  # The refusals our own server records on its live sign-in paths (the
+  # reader above compares their count with the sign-in service's log): a
+  # refused sign-in, a refused current password and a refused set-up code are
+  # recorded after the response, never change the member's answer and never
+  # throw; the organization is found on the server, and a refusal that is not
+  # a wrong password is recorded with none. Each file carries the "Security
+  # invariant" marker.
+  src/server/security/account-events.test.ts
+  src/server/actions/auth.sign-in.security-events.test.ts
+  # A device that has signed in before has its own sign-in attempt allowance;
+  # every other attempt is still counted on the allowance shared by the address.
+  # Both files carry the "Security invariant" marker.
+  src/server/actions/auth.sign-in.known-device.test.ts
+  src/lib/auth/known-device.test.ts
+  src/lib/auth/verify-password.security-events.test.ts
+  src/server/actions/mfa.set-up.security-events.test.ts
+  # Passkeys (stage 4): the ceremonies run the real WebAuthn library against
+  # a software authenticator. Adding a passkey needs both switches, the
+  # bridge key and every organization of the member (each condition alone);
+  # the second step needs the site, the key and the platform switch, and an
+  # organization switched off never takes it from an existing holder; a
+  # member always lists and removes their own passkeys on an aal2 session. A
+  # challenge is used once, by its own account, session, purpose, binding
+  # cookie and site; the answer must name this account and come from this
+  # site, not from a frame; a passkey's backup flag and counter may not go
+  # back; the raised session must be the same session and account; a use
+  # that cannot be stored refuses. The last second-step method (apps, and
+  # passkeys that can serve now) stays while a policy requires one; what
+  # cannot be read is "try again", never allowed. Removing an authenticator
+  # app from an account with no passkey is exactly the rule from before
+  # passkeys (the active organization's policy, the same words), with no
+  # passkey table read. The account states
+  # read times to the microsecond. The console refuses a bridge holder. The
+  # Security page has no trace of passkeys unless the server allows them.
+  # The scheduled sweep never finishes a fail-closed state; the bridge
+  # session check acts only after its own read finds no row near the raise,
+  # ends only that session, and never deletes a factor or a passkey.
+  src/server/security/passkeys.test.ts
+  src/server/security/passkey-state.test.ts
+  src/server/security/passkey-maintenance.test.ts
+  src/server/security/passkey-detector.test.ts
+  src/server/security/second-step-methods.test.ts
+  src/server/actions/mfa.unenroll-no-change.test.ts
+  src/lib/auth/platform-admin.passkeys.test.ts
+  'src/app/(auth)/signin/mfa/page.passkeys.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/security/page.passkeys.test.tsx'
+  src/components/settings/passkeys-panel.test.tsx
+  src/components/auth/step-up-modal.passkeys.test.tsx
+  # A recovery code is spent only by a session Auth still holds: Auth is asked
+  # with the held token after the limits and the password and before any code
+  # is checked; a refused token, another account, or no answer spends no
+  # code, removes no method, ends no session and sends no mail.
+  src/server/actions/mfa-recovery.session-live.test.ts
+  # The password reset of a passkey holder: the emailed link alone never sets
+  # the password; the passkey is offered only when it serves now, and its
+  # ceremony is bound to the reset, the link's own session and this browser;
+  # a sign-in session, a link over an hour old, another account's passkey, a
+  # used answer or the limits are refused with the password unchanged.
+  src/server/actions/auth.reset-passkey.test.ts
+  # A used recovery code ends the account's OTHER sessions as the held token
+  # and keeps this one; the security email goes only to the address Auth
+  # answers (none when it gives none) and says only what is true; the words
+  # after the press count only methods that were set up; a refused press
+  # ends nothing and sends nothing.
+  src/server/actions/mfa-recovery.other-sessions.test.ts
+  # The console's passkey switches (stage 6): the kill switch, new passkeys
+  # and one organization's switch are pressed only by a platform admin on a
+  # fresh step-up with the typed word PASSKEYS, checked before anything is
+  # read or written; the settings row is written with only its own column,
+  # and only while the switch still holds the value read (an update, or an
+  # insert when there is no row); every change has its platform audit row
+  # with the email Auth verified. Turning on writes the row first and
+  # switches nothing without it; turning off always proceeds, a row that
+  # cannot be written then is reported at error level and said in the
+  # answer, and the answer is the switch as read again after the press (when
+  # that read fails, what the write itself answered; the page is refreshed
+  # after every answer). The confirm dialog keeps the direction it was
+  # opened for.
+  src/server/actions/platform/passkeys.test.ts
+  src/components/platform/passkey-switch-control.test.tsx
+  # The platform console's security briefing (platform administrators only;
+  # no member can open it). Its reads are made with the service role, so the
+  # doors are pinned: the service is imported by the briefing section alone,
+  # and the section by the gated platform Security page alone. The
+  # all-organizations part is counts only (no person's name, no email). One
+  # organization's part names members across a tenant boundary, so: the
+  # ?org= value is checked to be a uuid before anything is read, the
+  # organization is found, the viewed_org audit row is written, and only
+  # then is the detail read; an id that names no organization, or a row that
+  # could not be written, reads nothing. Links to an organization's briefing
+  # or console page are never prefetched. Each read stands alone with its own
+  # time budget; a failed read, or an answer with a key the contract does not
+  # name (a session id, an address, a factor id), is "could not check",
+  # never a zero. The section sits after the Passkeys section and inside
+  # Suspense, so the kill switch never waits for it. Each new file carries
+  # the "Security invariant" marker.
+  src/server/services/platform/security-briefing.test.ts
+  src/server/services/platform/security-briefing.callers.test.ts
+  src/components/platform/platform-security-briefing-section.test.tsx
+  'src/app/(platform)/platform/security/page.test.tsx'
+
+  # The platform console's attack map (platform administrators only). Its
+  # read covers every organization and none with the service role, so the
+  # doors are pinned: the read is imported by the map section and the poll's
+  # Server Action alone; the section is rendered by the gated map page alone;
+  # the action is called by the map's island alone. The poll asks
+  # checkPlatformConsoleRead() first, exactly the console page's rule
+  # (allowlisted verified email, aal2 outright, no recorded bridge), and
+  # answers one fixed refusal for every failure: an allowlisted session at
+  # aal1 with no factor is refused. The answer is read twice against the
+  # contract and trimmed to what the page draws; a category the map does not
+  # show never leaves the server and is never drawn; flagged is never called
+  # or drawn as blocked; a floor says "at least"; a failed read is "could not
+  # check", never a zero; after two failed reads the page says it is not
+  # updating and nothing moves; a name that looks like markup is plain text.
+  # Each file carries the "Security invariant" marker.
+  src/lib/auth/platform-admin.console-read.test.ts
+  src/server/services/platform/security-map.test.ts
+  src/server/services/platform/security-map.callers.test.ts
+  src/server/actions/platform/security-map.test.ts
+  src/components/platform/platform-security-map-section.test.tsx
+  src/components/platform/security-map/security-map-client.test.tsx
+  'src/app/(platform)/platform/security/map/page.test.tsx'
+  # Policy sign-off (security tools part 8, migration 0482). The owners' and
+  # admins' steps are asked in the order authenticator step, role, support
+  # seat (read-only), database; a member acknowledges only the version and
+  # text hash they were shown, never from a support seat, and never on the
+  # website for words the server's reader would show as a replacement
+  # character (review round 3, S2). A posted title or body is checked for its
+  # raw size and runs of marks before anything normalises it. A read that
+  # could not be checked is never shown as nothing. The words are drawn from
+  # core's parsed blocks as text only (no HTML, no link from the text). The
+  # API's acknowledgement is recorded 'phone' only for a Bearer session that
+  # says it drew every character, and 'web' (with the website's rule) for a
+  # browser's cookie session; idempotent, rate limited. Publish and Remind now
+  # write the audit row (counts only, never a person) before any notice. The
+  # banner reads nothing once hidden and never on a support (act-as) seat.
+  # The daily job fails closed without its secret, claims (stamps) before it
+  # sends and sends a claimed batch in full; the record's CSV guards formulas.
+  src/server/services/policies.test.ts
+  src/server/actions/policies.test.ts
+  src/lib/policies/policy-record-csv.test.ts
+  src/components/policies/policy-blocks.test.tsx
+  src/components/policies/admin-page-gate.test.ts
+  src/app/api/v1/policies/route.test.ts
+  'src/app/api/v1/policies/[id]/route.test.ts'
+  'src/app/api/v1/policies/[id]/acknowledge/route.test.ts'
+  src/app/api/cron/policy-reminders/route.test.ts
+  'src/app/(dashboard)/dashboard/policies/[id]/page.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/policies/page.test.tsx'
+  'src/app/(dashboard)/dashboard/settings/policies/[id]/page.test.tsx'
+  src/components/policies/acknowledge-button.test.tsx
+  src/components/policies/policy-owed-banner.test.tsx
+  'src/app/(dashboard)/layout.policy-banner.test.tsx'
+
+  # What scanners asked for (part 5, stage 3): a sample is kept only when the
+  # path the request carries is taken by a rule of the route's own kind (the
+  # re-match), never under a path that can carry a token or key (the list is
+  # read from the route tree and fails on a new token route outside it),
+  # never for a method outside the seven, with the rule's own rewrite
+  # parameters dropped from the query string, and only after the core scrub.
+  # The scanner route's answer and its event are the same byte for byte with
+  # or without a sample, and a failing sample changes neither. The recorder
+  # has its own buffer (at most 50, merged, counts capped), never throws and
+  # is never waited on, drops a batch on 55P03 or a missing writer, and logs
+  # one count line of numbers only after every call. Its flush is on the
+  # security events' delay and never starts after their flush, so a probe
+  # request is held no longer with its sample than with its event alone
+  # (review 3B S5; event-samples.hold runs both real recorders). Every
+  # made-up scanner path comes out of the scrub as it was sent
+  # (probe-paths). The new files carry the "Security invariant" marker.
+  src/lib/security/probe-paths.test.ts
+  src/lib/security/probe-match.test.ts
+  src/lib/security/probe-sample.test.ts
+  'src/app/api/security/probe/[kind]/route.test.ts'
+  src/server/security/event-samples.test.ts
+  src/server/security/event-samples.hold.test.ts
+
+  # What was asked for, on the platform console (part 5, stage 3b): the read
+  # is imported by the panel's Server Action alone, which asks the console's
+  # own rule (checkPlatformConsoleRead) before its input or the table, and
+  # answers one fixed refusal; every argument is checked on both sides (a
+  # probe kind, a whole UTC hour within 7 days, two capitals); a missing
+  # function, a failed or refused read and an answer this build does not know
+  # are "could not check", never an empty list; what leaves the server is the
+  # view's keys alone (no organization). The panel's section reads once when
+  # it opens and renders every path and query string as text only, never a
+  # link, never markup; neither panel folder sets HTML from a string.
+  src/server/services/platform/security-event-samples.test.ts
+  src/server/services/platform/security-event-samples.callers.test.ts
+  src/server/actions/platform/security-event-samples.test.ts
+  src/components/platform/security-response/security-response-samples.test.tsx
+  src/components/platform/security-response/security-panels-no-raw-html.guard.test.ts
+  # Vendor risk reviews (part 7, the web half; 0481 is the database's half):
+  # every read and write asks, before anything is read, the Suppliers module,
+  # then the authenticator step, then owners and admins; then 0481's function
+  # with the context's own organization. A support (act-as) seat reads and
+  # never writes, and a seat that could not be read writes nothing. A missing
+  # function or a failed read is "could not check", never "not reviewed" or
+  # an empty register. Refusals map to core's words by the hint alone.
+  # Nothing about a review is written to the shared audit log (every holder
+  # of activity_logs:read, a manager by default, reads all of it): a manager's
+  # read of the log after every admin write shows no review; the history is
+  # the database's own admin-only record, read like every other read (a
+  # missing function is "could not check"), every value drawn as text. Every
+  # action checks its argument with zod before anything is asked. The pages
+  # give Page not found to anyone else and to another organization's
+  # supplier, no write control to a seat that may not write, names in <bdi>
+  # and typed text as text; notes and reasons are cleaned of hidden
+  # characters with core's list and shown cleaned. The register CSV guards
+  # every cell against formulas. The daily reminder checks the cron secret
+  # first, reads the module per organization before anything is claimed,
+  # claims before it sends, confirms after, retries the confirmation and
+  # never the send, and sends each reminder once across overlapping runs.
+  src/server/services/supplier-risk.test.ts
+  src/server/services/supplier-risk.audit-log.test.ts
+  src/server/actions/supplier-risk.test.ts
+  'src/app/(dashboard)/dashboard/suppliers/risk/page.test.tsx'
+  'src/app/(dashboard)/dashboard/suppliers/[id]/risk/page.test.tsx'
+  src/components/suppliers/risk/supplier-risk-components.test.tsx
+  src/components/suppliers/suppliers-manager.risk.test.tsx
+  src/lib/supplier-risk/list-risk.test.ts
+  src/lib/supplier-risk/supplier-risk-helpers.test.ts
+  src/app/api/cron/supplier-risk-reminders/route.test.ts
+
+  # The security alerts (part 5, stage 4a: RECORD ONLY). Nothing is sent: the
+  # setter and the recipients' lookup are called from nowhere, each of 0480's
+  # functions only from its one module, and each module of the alerts imports
+  # exactly its listed modules and the listed names from each, calls only its
+  # listed functions and tables, writes nothing and names no fetch or sender,
+  # its imports followed one level deep, where network, process and
+  # code-loading names are held to the uses judged (alerts-record-only, an
+  # allow-list and a tripwire, not a proof: review stays the control). The
+  # alert job fails closed on its cron secret, makes its calls in the
+  # contract's order (every serious flag before any other claim), opens a new
+  # state after a refused start only under a bucket where the condition
+  # holds, takes every refusal as an answer, closes a
+  # handed-out channel, the email floor's second result and the held notice as
+  # skipped, always finishes the heartbeat it started, ends inside its
+  # deadline, never throws, and reports three missed or failed runs once.
+  # Every report of the two jobs goes through one helper: a fixed tag, counts
+  # and codes only, each tag at most once in 6 hours on an instance, the
+  # failing report when the database says so (alerts-reports). The
+  # daily job only computes the baseline and says it sent nothing. On the
+  # console the read is imported by the alerts section and the Check again
+  # action alone, the action asks checkPlatformConsoleRead() first and
+  # answers one frozen refusal, a failed read is "could not check" (never an
+  # empty list), and the page says it is record only first and never says
+  # anything was sent. Each file carries the "Security invariant" marker.
+  src/server/security/alerts-record-only.guard.test.ts
+  src/server/security/alerts-reports.test.ts
+  src/app/api/cron/security-alerts/route.test.ts
+  src/app/api/cron/security-summary/route.test.ts
+  src/server/services/platform/security-alerts.test.ts
+  src/server/services/platform/security-alerts.callers.test.ts
+  src/server/actions/platform/security-alerts.test.ts
+  src/components/platform/platform-security-alerts-section.test.tsx
+  src/components/platform/security-alerts/security-alerts-client.test.tsx
+  'src/app/(platform)/platform/security/alerts/page.test.tsx'
+
+  # Automatic response, the foundation (part 5, stage 5, release S5-R1): NOTHING
+  # ACTS. The host setting arms only on the exact word, read at every call and
+  # named by armed.ts alone. The one decision module checks the ask's shape,
+  # passes the allowlist on every call, verifies an on's signature over the
+  # database's epoch now (a kept read only ever says no), takes a lock wait or
+  # a time limit as "did not act" (one retry for the two "not me" kinds), runs
+  # only after the response, and applies nothing: its table of enforcements is
+  # empty and an acted answer is recorded as not applied. The in-force read
+  # holds a restriction in force only when armed and signed, and keeps a
+  # preservation when it cannot read. The admin's network is noted only after
+  # the console's full gate. The upkeep's sweep and purge run beside the
+  # existing jobs with counts only. The console's all-off press is one tap
+  # with no code, on its own route so it never waits behind a read, bounded
+  # end to end, its gate read from the cookie session alone (no identity
+  # header under /api), and shown whatever the record's read does; a name or a row
+  # the read cannot use never breaks the section; every press that loosens
+  # asks for a fresh code and its typed
+  # word; every refusal is said in plain words. The guard holds each module's
+  # imports and functions, who imports each (the decision: only the detectors
+  # pinned from release S5-R3a; the in-force read: no one yet), the acting
+  # doors' reviewed callers, an empty enforce/,
+  # the presses' gates, and CONTRACT 6's tripwire over every later migration
+  # and the seed (a tripwire, not a proof: review stays the control).
+  src/server/security/auto-response/auto-response.guard.test.ts
+  src/server/security/auto-response/armed.test.ts
+  src/server/security/auto-response/decide.test.ts
+  src/server/security/auto-response/in-force.test.ts
+  src/server/security/auto-response/admin-network.test.ts
+  src/server/security/auto-response/upkeep.test.ts
+  src/server/services/platform/auto-response.test.ts
+  src/server/actions/platform/auto-response.test.ts
+  src/components/platform/auto-response/auto-response-panel.test.tsx
+  src/components/platform/auto-response/auto-response-off-control.test.tsx
+  src/components/platform/platform-auto-response-section.test.tsx
+  src/app/api/platform/auto-response/off/route.test.ts
+  # The off route's gate, for real (review R2-M1): the platform-admin module,
+  # the session and the cookie client unmocked; a route under /api gets no
+  # identity header from the proxy, so the gate reads the cookie session
+  # alone, and one the client forges changes no answer.
+  src/app/api/platform/auto-response/off/route.real-gate.test.ts
+  src/lib/auth/platform-admin.route-handler.test.ts
+  'src/app/(platform)/layout.test.tsx'
+  # Automatic response, release S5-R3a (record only; still acts on nothing).
+  # The first detectors ask the decision module after the response, each as
+  # its last step: the passkey finding, a sign-in's new-device or
+  # new-country alert, the export limiter's refusal, the hourly mass delete
+  # or archive finding, and the member's "This was not me" report. Each
+  # call site's answer and side effects are the same whether the ask
+  # succeeds, throws or never settles, and nothing is asked when the signal
+  # did not fire. The decision against a database double that counts every
+  # call: with every kind off, one kept kinds read per instance and nothing
+  # else, and a sign-in gains no database call; in record only, core's
+  # words, the admin's exemption first, the organization read from the
+  # account's current memberships (read again on a mismatch), the restore
+  # point from before the burst.
+  src/server/security/auto-response/decide.signals.test.ts
+  src/server/security/passkey-detector.auto-response.test.ts
+  src/lib/auth/login-device.auto-response.test.ts
+  src/lib/auth/login-device.kinds-off.test.ts
+  src/lib/export-rate-limit.auto-response.test.ts
+  src/app/api/cron/audit-anomalies/route.auto-response.test.ts
+  src/server/services/sign-in-alert-report.auto-response.test.ts
 
   # The apps only read the movement ledger (docket S8): every
   # .from('stock_movements') in the web app, the phone and the packages is a
@@ -1937,6 +3543,54 @@ MOBILE_TESTS=(
   src/lib/mfa-reconcile.test.ts
   src/lib/code-gate-wiring.test.ts
 
+  # Queued work while an organization requires an authenticator the account
+  # has not set up: no queued change is parked for that answer. A 403 on a
+  # queued send is final at once when it names another reason; with no
+  # reason, only when a read that started after that row's own kept refusal
+  # returned the row's workspace and finds no set-up owed there. Until then
+  # the row is kept (sent again after a backoff), and while its workspace
+  # owes set-up it is held (per row and per workspace, from the policy as
+  # read, the role and the server's factor list; an organization row that
+  # cannot be read is never read as a policy) and sent once, with its own
+  # key, after set-up. The inputs are saved, never the answer, under an
+  # account-scoped key. A row in Unsent work whose stored message is the
+  # server's sentence for that answer is not sent and reads a plain sentence.
+  # (The drains themselves: sync.drain.test.ts and
+  # cycle-count-sync.drain.test.ts, listed under the outbox above.)
+  src/lib/set-up-inputs.test.ts
+  src/lib/set-up-inputs.wiring.test.ts
+  src/lib/drain-failure.test.ts
+  src/lib/parked-set-up-words.test.ts
+
+  # The authenticator set-up screen takes the app's place while the
+  # workspace's policy, as read, asks this account for an authenticator it
+  # has not set up, or while a check that answered could not tell; the code
+  # screen and the Face ID lock come first, and with no connection and
+  # nothing saved the app opens. While it holds, the data hooks are handed
+  # nobody and this phone's push token row is deleted once; the push hook
+  # registers again on release. The stored session's factor list decides
+  # only the screen, never the queue's answers; the screen's reads write to
+  # the same store the queue asks and never set a refusal mark; any route's
+  # 403 with details.reason mfa_required only asks for a read.
+  src/lib/set-up-hold.test.ts
+  src/lib/set-up-hold.reads.test.ts
+  src/lib/authenticator-set-up-screen-structure.test.ts
+
+  # Deleting your own account from the phone: an account with no authenticator
+  # confirms with its current password or a six-digit code emailed to it, and
+  # one with an authenticator with the typed word, as the website's dialog
+  # does. Every answer is read through core's accountDeleteAnswer; the phone
+  # signs out and discards the account's queued work only when the delete
+  # route answered that the account is gone (an empty or unparseable answer is
+  # never "deleted", a 401 is left to the account probe); only the newest
+  # emailed-code challenge is sent; every request goes out as the sheet's own
+  # account (checked through the real api() helper); one delete at a time in
+  # the app; the password field uses secure entry, and nothing typed is
+  # logged, stored or kept after a cancel or a switch of method.
+  src/lib/account-delete.test.ts
+  src/lib/account-delete.api.test.ts
+  src/lib/delete-account-confirm-sheet-structure.test.ts
+
   # The saved workspace records the account that saved it, and only that
   # account's requests, queued work and workspace load use it: another
   # account's, left by a fallback sign-out or a session the server ended, is
@@ -2018,6 +3672,28 @@ MOBILE_TESTS=(
   # shown; the select bar offers a size family only with sports:manage and
   # the sports module on.
   src/lib/ungroup-selected.test.ts
+  # Accounts: archive and restore a customer account go through PATCH
+  # /api/v1/customers/[id]/status with the bearer and the workspace on
+  # screen, only under the account the list was read for, one change per
+  # row at a time (the server checks the module, customers:manage and the
+  # authenticator rule, and records the change); the screen writes no
+  # customer row itself; every answer is plain words, never a permission,
+  # module id or code word; the row keeps its status after a refusal and the
+  # list is read again where the answer leaves it unknown.
+  src/lib/customer-status.test.ts
+  src/lib/customer-status.wire.test.ts
+  # A passkey's bridge factor (a TOTP factor whose secret only the server
+  # holds, named with the reserved prefix sp-passkey-bridge-): the code
+  # screen never answers for it, whatever the order the factors are listed
+  # in; an account whose only verified factors are bridges sees a plain
+  # screen in place of the code box, right before the code screen in
+  # RootGate; the gate itself is unchanged (it still owes aal2, the data
+  # hooks are still handed nobody). A session copy and a server answer that
+  # disagree on the kind of step are refreshed like any stale copy, and the
+  # screen's Check again reads only the user (one Auth user read, no
+  # membership read and no token refresh).
+  src/lib/mfa-level.passkey-bridge.test.ts
+  src/lib/passkey-only-notice-structure.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2025,12 +3701,37 @@ MOBILE_TESTS=(
 # ═══════════════════════════════════════════════════════════════════════════
 CORE_TESTS=(
   src/constants/permissions.test.ts
+  # zod stops at the first over-long list (patches/zod@3.25.76.patch, ESM and
+  # CommonJS builds), and a keyed object over its bound is refused before any
+  # key is validated (boundedRecord).
+  src/zod-array-early-stop.test.ts
+  src/schemas/bounded-record.test.ts
+  # The request entry budget: every list entry at any depth counted without
+  # recursion, refused before the schema runs.
+  src/schemas/entry-budget.test.ts
   # 0395: the database refusals' hints and words, shared by web and phone.
   src/guards/db-guard-copy.test.ts
   src/auth/account-status.test.ts
   # S43a: the one rule for "this session still owes its authenticator code"
   # (web API context now; the phone's code gate next).
   src/auth/step-up.test.ts
+  # The policy a reader enforces from an organization row as read: a missing
+  # or odd value, a hidden row and an empty embed are held to all_required;
+  # both embed shapes (object, array of one) read the same policy.
+  src/auth/step-up.enforced-policy.test.ts
+  # The set-up address and words, and the phone's reading of the delete
+  # routes' answers: every code, an unknown code, 401 and no answer.
+  src/auth/set-up-copy.test.ts
+  src/account/delete-account-copy.test.ts
+  # The exact text of the delete-account words and the set-up address and
+  # title the website and the API show, written out in the test.
+  src/shared-words.literals.test.ts
+  # Who owes authenticator set-up (the policy requires one of the role and the
+  # account has no verified factor), the rule the API context decides with.
+  src/auth/step-up.set-up.test.ts
+  # The one "refused before any write" marker: only the API context gate's
+  # exact body is read as nothing written.
+  src/auth/context-unavailable.test.ts
   src/schemas/inventory.test.ts
   src/signature/signature.test.ts
   # The one item-images path builder (web presign and thumbnail, phone
@@ -2079,6 +3780,79 @@ CORE_TESTS=(
   # holds nothing; a malformed stored or account value is dropped and counts
   # as never chosen.
   src/appearance/reconcile.test.ts
+  # The phone's screen for an account whose only second step it cannot take
+  # yet: the words claim nothing about a passkey (a factor with the reserved
+  # name may not be one the server made), promise nothing about a later
+  # version, and send the member to the website's security page.
+  src/auth/passkey-copy.test.ts
+  # The security briefing's rules (the platform console): a part that could
+  # not be read is "could not check", never a zero and never "in good shape";
+  # a rise counts blocked events only; a reported sign-in comes from the
+  # reported number, never from the events; sign-ins nobody uses are never an
+  # item; the words name no address, reason code or detection number.
+  src/security/security-briefing.test.ts
+  # The attack map's rules (the platform console): the lists the database
+  # counts with, a strict reader of its answer, the view that leaves the
+  # server (a hidden category is taken out there), the playback plan, and
+  # every sentence; a flagged event is never called blocked, a floor says
+  # "at least", and a number that could not be read is never a zero.
+  src/security/security-map.test.ts
+  # The scrub of what scanners asked for (part 5, stage 3): a path or query
+  # string is kept only as printable ASCII, cut to length, with anything that
+  # reads as an email, an id, a number, an address, a long value or a token
+  # (a 22-character invite token in every position) replaced by a fixed
+  # marker, and a secret-named key's value removed; a second scrub never
+  # shows more than the first; the last step is the table's own predicate; the
+  # ways through that the independent review found (3B) are pinned. Generated hostile
+  # inputs; ordinary scanner shapes come out unchanged (apps/web's
+  # probe-paths.test.ts holds every made-up scanner path to that too).
+  src/security/request-scrub.test.ts
+  # What was asked for, on the console (part 5, stage 3b): the browser's
+  # reader takes exactly the view's keys, each path and query string passing
+  # the table's own text rules, else "could not check"; the refusal is one
+  # fixed answer; an entry asks for its own kind and UTC hour, never one more
+  # than 7 days back.
+  src/security/security-event-samples.test.ts
+  # Vendor risk reviews, the pages' cleaner and counter: a note or reason is
+  # cleaned with the hidden-character list the database refuses (0481), and
+  # the reason counter is the database's rule, never looser (a reason the
+  # page passes is one the database takes).
+  src/vendor-risk/page-helpers.test.ts
+  # The security alerts' rules (part 5, stage 4a): the contract's lists, a
+  # strict reader of every answer, the keys, the state model (a start, its
+  # reminders at 1, 6 and 24 hours, an end only after three quiet whole
+  # buckets and never from a partial read), built from the events and the
+  # database's own time, never this machine's clock, every serious flag
+  # first; and the console's words, none of which says anything was sent.
+  src/security/security-alerts.test.ts
+  # Held files (part 6, stage 6b): the strict key forms, the limits, the
+  # kinds and reasons held equal to migration 0483 (the parity test reads the
+  # migration), the kept key never anything outside its strict form, Release
+  # offered for a PO import file only, strict readers of every answer, and no
+  # word that offers a preview or a download.
+  src/security/held-uploads.test.ts
+  src/security/held-uploads.parity.test.ts
+  # Automatic response (part 5, stage 5): the eight kinds, their pools, lives,
+  # signal words, caps, ranges and every fixed word held equal to migration
+  # 0484 (the parity test reads the newest definition of each function), the
+  # signed text of an on (version 2, with the epoch) as the database writes
+  # it, what each console change needs, and strict readers of every answer.
+  src/security/auto-response.test.ts
+  src/security/auto-response.parity.test.ts
+  # Policy sign-off's text (web and phone): the normal form the database
+  # stores, the refused invisible and direction-changing characters, and a
+  # parser that knows headings, bullets and paragraphs only, so the words are
+  # shown as text and never as markup or a link; the hash of the exact words;
+  # the same rules as migration 0482, read out of it; every text function
+  # runs in time linear in the text (a hostile body cannot hold a thread):
+  # nothing normalises a run of more than 30 combining marks (refused before
+  # normalising; the reader shows it as one character), and the marks counted
+  # hold every code point this engine's normaliser can reorder.
+  src/policies/policy-text.test.ts
+  src/policies/policy-text.parity.test.ts
+  src/policies/policy-text.time.test.ts
+  src/policies/policy-text.marks.test.ts
+  src/policies/policy-hash.test.ts
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

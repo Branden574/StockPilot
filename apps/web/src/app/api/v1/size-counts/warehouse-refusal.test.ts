@@ -162,7 +162,7 @@ function scanRequest() {
 
 const REFUSED = {
   error: 'forbidden',
-  message: `User does not have write access to warehouse ${WH_OTHER}.`,
+  message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
 };
 
 const CHECK_FAILED = { error: 'check_failed', message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY };

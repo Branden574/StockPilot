@@ -17,23 +17,59 @@ vi.mock('@/server/actions/maintenance-requests', () => ({
   createMaintenanceRequestAction: (...args: unknown[]) => createAction(...args),
 }));
 
+// The upload code itself is the panel's and is tested there; here only that
+// the form calls it, after the save, for each chosen photo.
+const uploadPhoto = vi.fn(async (..._args: unknown[]) => undefined);
+vi.mock('@/components/maintenance/maintenance-photos-panel', async (importActual) => ({
+  ...(await importActual<typeof import('@/components/maintenance/maintenance-photos-panel')>()),
+  uploadMaintenancePhoto: (...args: unknown[]) => uploadPhoto(...args),
+}));
+const toastError = vi.fn();
+vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => toastError(...a), info: vi.fn() } }));
+
 import { MaintenanceRequestForm } from './maintenance-request-form';
 
 const SITES = [{ id: '44444444-4444-4444-4444-444444444444', name: 'Fresno Learning Center' }];
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  uploadPhoto.mockImplementation(async () => undefined);
+});
 
-function renderForm(defaults = {}) {
+// The place and contact fields the web form now requires, so a test that only
+// cares about something else still passes the rule.
+const PLACE = {
+  charterId: '44444444-4444-4444-4444-444444444444',
+  category: 'Facilities',
+  building: 'Main building',
+  roomOrArea: 'Room 204',
+  department: 'Math',
+  requesterPhone: '555-010-0199',
+};
+
+function renderForm(defaults = {}, opts: { bare?: boolean; sites?: typeof SITES } = {}) {
   const onSaved = vi.fn();
   render(
     <MaintenanceRequestForm
-      defaults={defaults}
-      sites={SITES}
+      defaults={opts.bare ? defaults : { ...PLACE, ...defaults }}
+      sites={opts.sites ?? SITES}
       categories={['Facilities', 'Other']}
       onSaved={onSaved}
     />,
   );
   return { onSaved };
+}
+
+async function fillSubjectAndDescription() {
+  await userEvent.type(screen.getByLabelText('What is the issue?'), 'Air conditioner is not working in Room 204');
+  await userEvent.type(
+    screen.getByLabelText('Describe the maintenance issue'),
+    'Blowing warm air since yesterday afternoon.',
+  );
+}
+
+function pngFile(name: string) {
+  return new File(['x'], name, { type: 'image/png' });
 }
 
 describe('MaintenanceRequestForm', () => {
@@ -234,7 +270,7 @@ describe('MaintenanceRequestForm with a submit of its own (escalation)', () => {
     expect(screen.getByLabelText('Priority')).toBeInTheDocument();
     for (const label of [
       'Site',
-      'Contact phone (optional)',
+      'Contact phone',
       'Building',
       'Room or area',
       'Department',
@@ -346,5 +382,148 @@ describe('field errors are tied to their fields (P4.F3)', () => {
     expect(screen.getByLabelText('Describe the maintenance issue')).toHaveAccessibleDescription(
       'Explain what is happening, when it started, and anything the maintenance team should know before arriving.',
     );
+  });
+});
+
+describe('MaintenanceRequestForm: required place and contact fields', () => {
+  it('marks Site, Category, Building, Room or area, Department and Contact phone as required, and the access note as not', () => {
+    renderForm({}, { bare: true });
+    for (const label of ['Site', 'Category', 'Building', 'Room or area', 'Department', 'Contact phone']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('aria-required', 'true');
+    }
+    expect(screen.getByLabelText('Additional access instructions')).not.toHaveAttribute('aria-required');
+    expect(screen.queryByText(/\(optional\)/i, { selector: 'label' })).toBeNull();
+    expect(screen.getByLabelText('Contact phone')).toBeInTheDocument();
+  });
+
+  it('says in plain words what is missing and saves nothing', async () => {
+    renderForm({}, { bare: true });
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    for (const sentence of [
+      'Choose the site.',
+      'Choose a category.',
+      'Enter the building.',
+      'Enter the room or area.',
+      'Enter the department.',
+      /Enter a phone number where you can be reached/,
+    ]) {
+      expect(await screen.findByText(sentence)).toBeInTheDocument();
+    }
+    expect(screen.getByLabelText('Building')).toHaveAttribute('aria-invalid', 'true');
+    expect(createAction).not.toHaveBeenCalled();
+  });
+
+  it('refuses a phone with fewer than 7 digits', async () => {
+    renderForm({ requesterPhone: '555-01' });
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    expect(await screen.findByText(/at least 7 digits/)).toBeInTheDocument();
+    expect(createAction).not.toHaveBeenCalled();
+  });
+
+  it('an organization with no sites: Site is not marked required and the form still saves', async () => {
+    const { onSaved } = renderForm({ charterId: undefined }, { sites: [] });
+    expect(screen.getByLabelText('Site')).not.toHaveAttribute('aria-required');
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('r1'));
+  });
+
+  it('the escalation form stays as it was: no star on Category, no new required field', async () => {
+    const submit = vi.fn(async (_v: unknown) => ({ id: 'r-esc' }));
+    const onSaved = vi.fn();
+    render(
+      <MaintenanceRequestForm
+        defaults={{ subject: 'Inventory issue: Atlas', description: 'Stale in Staging for 9 days.' }}
+        sites={[]}
+        categories={['Facilities']}
+        onSaved={onSaved}
+        submit={submit as never}
+        coreFieldsOnly
+      />,
+    );
+    expect(screen.getByLabelText('Category')).not.toHaveAttribute('aria-required');
+    expect(screen.queryByTestId('maintenance-form-photos')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('r-esc'));
+  });
+});
+
+describe('MaintenanceRequestForm: photos on the New screen', () => {
+  async function choose(files: File[]) {
+    await userEvent.upload(screen.getByTestId('maintenance-form-photo-input'), files);
+  }
+
+  it('offers an optional Photos area using the panel file types, and a request saves with none', async () => {
+    const { onSaved } = renderForm();
+    expect(screen.getByText(/Photos \(optional\)/)).toBeInTheDocument();
+    expect(screen.getByTestId('maintenance-form-photo-input')).toHaveAttribute(
+      'accept',
+      'image/jpeg,image/png,image/webp,image/heic,image/heif',
+    );
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('r1'));
+    expect(uploadPhoto).not.toHaveBeenCalled();
+  });
+
+  it('holds chosen photos, lets one be removed, and uploads the rest after the save and before moving on', async () => {
+    const order: string[] = [];
+    createAction.mockImplementation(async () => {
+      order.push('save');
+      return { ok: true as const, id: 'r9', requestNumber: 9, createdAt: '2026-08-05T16:15:00Z' };
+    });
+    uploadPhoto.mockImplementation(async () => {
+      order.push('upload');
+    });
+    const { onSaved } = renderForm();
+    onSaved.mockImplementation(() => order.push('moved'));
+    await choose([pngFile('a.png'), pngFile('b.png'), pngFile('c.png')]);
+    expect(screen.getByText('b.png')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove b.png' }));
+    expect(screen.queryByText('b.png')).toBeNull();
+    expect(uploadPhoto).not.toHaveBeenCalled();
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('r9'));
+    expect(order).toEqual(['save', 'upload', 'upload', 'moved']);
+    expect(uploadPhoto.mock.calls.map((c) => (c[1] as File).name)).toEqual(['a.png', 'c.png']);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('a photo that fails does not undo the save: the person is told which one, and still moves on', async () => {
+    uploadPhoto.mockImplementation(async (...args: unknown[]) => {
+      if ((args[1] as File).name === 'bad.png') throw new Error('nope');
+    });
+    const { onSaved } = renderForm();
+    await choose([pngFile('good.png'), pngFile('bad.png')]);
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('r1'));
+    expect(uploadPhoto).toHaveBeenCalledTimes(2);
+    const message = String(toastError.mock.calls[0]![0]);
+    expect(message).toContain('Your request was saved');
+    expect(message).toContain('bad.png');
+    expect(message).not.toContain('good.png');
+    expect(message).toContain('request page');
+  });
+
+  it('uploads nothing when the save is refused, and keeps the chosen photos', async () => {
+    createAction.mockResolvedValueOnce({ error: { message: 'Choose the site.' } } as never);
+    renderForm();
+    await choose([pngFile('a.png')]);
+    await fillSubjectAndDescription();
+    await userEvent.click(screen.getByRole('button', { name: 'Save request' }));
+    expect(await screen.findByText('Choose the site.')).toBeInTheDocument();
+    expect(uploadPhoto).not.toHaveBeenCalled();
+    expect(screen.getByText('a.png')).toBeInTheDocument();
+  });
+
+  it('refuses more photos than a request can carry', async () => {
+    renderForm();
+    await choose(Array.from({ length: 11 }, (_, i) => pngFile(`p${i}.png`)));
+    expect(toastError).toHaveBeenCalled();
+    expect(screen.queryByText('p0.png')).toBeNull();
   });
 });

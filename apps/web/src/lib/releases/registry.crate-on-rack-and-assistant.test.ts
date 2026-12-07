@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-crate-on-rack-and-assistant (2026-12-01): the rack
+ * and crate release is published at the top, directly below the Liquid Glass
+ * draft and above the stock entry guards release. Its first entry reaches
+ * whoever adds or moves stock, its second whoever can adjust stock with the
+ * AI module on, and its third (the invite sign-up password rule) reaches
+ * everyone. None carries a link, and each says what changed in plain words.
+ */
+const ID = 'crate-on-rack-and-assistant-2026-12';
+const STOCK_ID = 'stock-entry-guards-2026-12';
+const AT = '2026-12-01T20:50:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the rack and crate release', () => {
+  it('is published once, at revision 1, directly below the count notes and maintenance release and above the stock entry guards release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[26]?.id).toBe(ID);
+    expect(RELEASES[27]?.id).toBe(STOCK_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated its own whole minute, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T02:03:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === STOCK_ID)!.publishedAt),
+    );
+  });
+
+  it('has the rack and crate entry, the assistant entry and the invite sign-up entry, in that order, with no links', () => {
+    expect(release().entries.map((e) => [e.id, e.category])).toEqual([
+      ['stock-goes-into-the-crate-on-the-rack', 'improved'],
+      ['assistant-shows-open-purchase-order-before-adding', 'improved'],
+      ['invite-sign-up-password-rule', 'improved'],
+    ]);
+    for (const entry of release().entries) expect(entry.link).toBeUndefined();
+    const [rack, assistant, invite] = release().entries;
+    expect(rack!.audience).toEqual({ anyPermission: ['stock:adjust', 'stock:transfer'] });
+    expect(assistant!.audience).toEqual({ anyPermission: ['stock:adjust'], modules: ['ai'] });
+    expect(invite!.audience).toBeUndefined();
+  });
+
+  it('says what changed, in the words given, and tells phone users how to get the update', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Stock stays together in the crate on a rack',
+      'Pick (tap) the rack again to place the stock on the rack itself.',
+      'it adds the stock only after you reply that you want it added by hand',
+      'at least 8 characters with a lowercase letter, an uppercase letter and a number',
+      'tap Restart now when the app says Update ready, or close the app completely and open it again.',
+    ]) {
+      expect(text.toLowerCase(), words).toContain(words.toLowerCase());
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic', 'supabase']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

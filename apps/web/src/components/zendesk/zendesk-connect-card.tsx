@@ -4,6 +4,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { connectZendeskAction, disconnectZendeskAction } from '@/server/actions/zendesk';
@@ -24,6 +25,8 @@ export function ZendeskConnectCard({ status, subdomain }: Props) {
 
   const [connecting, startConnect] = React.useTransition();
   const [disconnecting, startDisconnect] = React.useTransition();
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [disconnectError, setDisconnectError] = React.useState<string | null>(null);
   const [subdomainInput, setSubdomainInput] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [apiToken, setApiToken] = React.useState('');
@@ -49,14 +52,22 @@ export function ZendeskConnectCard({ status, subdomain }: Props) {
   }
 
   function handleDisconnect() {
+    setDisconnectError(null);
     startDisconnect(async () => {
       const res = await disconnectZendeskAction();
       if (res.ok) {
+        setConfirmOpen(false);
         toast.success('Zendesk disconnected.');
       } else {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setDisconnectError(res.error.message);
       }
     });
+  }
+
+  function askDisconnect() {
+    setDisconnectError(null);
+    setConfirmOpen(true);
   }
 
   if (connected) {
@@ -70,10 +81,21 @@ export function ZendeskConnectCard({ status, subdomain }: Props) {
           variant="outline"
           className="mt-3"
           disabled={disconnecting}
-          onClick={handleDisconnect}
+          onClick={askDisconnect}
         >
           {disconnecting ? 'Disconnecting…' : 'Disconnect'}
         </Button>
+        <DestructiveConfirm
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          title="Disconnect Zendesk?"
+          description="Zendesk stays disconnected until you connect it again."
+          confirmLabel="Disconnect"
+          cancelLabel="Keep connected"
+          pending={disconnecting}
+          error={disconnectError}
+          onConfirm={handleDisconnect}
+        />
       </div>
     );
   }

@@ -470,9 +470,15 @@ select is(
   (select string_agg(m[1], ',' order by m[1])
      from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z_]+)''::text', 'g') as m
     where c.conrelid = 'public.platform_admin_audit'::regclass and c.conname = 'platform_admin_audit_action_check'),
-  'acted_as_end,acted_as_start,billing_changed,deletion_passphrase_set,org_deleted,org_provisioned,password_reset_sent,'
-  'permission_exception_changed,ticket_updated,user_disabled,user_reenabled,viewed_org',
-  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else');
+  'acted_as_end,acted_as_start,api_key_paused,api_key_released,api_key_revoked_by_platform,'
+  'automatic_response_changed,automatic_response_undone,billing_changed,deletion_passphrase_set,'
+  'held_file_released,held_file_removed,item_thumbnails_made,limiter_family_restored,limiter_family_tightened,member_notified,'
+  'org_deleted,org_form_closed,org_form_reopened,'
+  'org_lockdown_released,org_locked_down,org_mfa_required,org_mfa_requirement_restored,org_passkeys_switched,'
+  'org_provisioned,org_signed_out,org_webhooks_paused,org_webhooks_released,passkeys_switched,'
+  'password_reset_sent,permission_exception_changed,ticket_updated,user_disabled,user_password_reset_forced,'
+  'user_reenabled,user_sessions_ended,user_sign_in_method_removed,viewed_org',
+  'S9: the re-added platform audit CHECK accepts every value it accepted before (the eleven through 0308) plus permission_exception_changed, and nothing else (0476 later adds the two passkey switch words and 0485 twenty-two words for the console''s tools and presses, and 0510 item_thumbnails_made; each file''s own test pins its words)');
 
 -- ═══ P. Who holds the capability by default ═══════════════════════════════
 select is(
@@ -1291,7 +1297,7 @@ select is(
   || '|' || (select string_agg(p.proname, ',' order by p.proname) from pg_proc p
     where p.pronamespace in ('public'::regnamespace, 'ledger'::regnamespace) and p.prosrc ~* 'order_catalog_visible\M'),
   'set_order_catalog_visibility|_order_items_hidden_from_orders,_return_exchange_item_ok,_return_exchange_requester_options,'
-  'add_order_request_lines,duplicate_inventory_item,public_link_eligible_items,return_exchange_candidates,'
+  'add_order_request_lines,duplicate_inventory_item,inventory_list_value,public_link_eligible_items,return_exchange_candidates,'
   'set_order_catalog_visibility,tg_inventory_items_order_visibility_guard,tg_order_request_lines_order_visibility',
   'C1: the only function that UPDATEs the column is set_order_catalog_visibility; these are every body that names it (duplicate is the one INSERT that carries it)');
 select is(

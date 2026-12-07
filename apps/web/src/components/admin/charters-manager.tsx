@@ -41,7 +41,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { cn } from '@/lib/utils';
+import { editedOptionalText } from '@/lib/edited-optional-text';
+import { cn, formatNumber } from '@/lib/utils';
 import {
   archiveCharterAction,
   createCharterAction,
@@ -69,8 +70,9 @@ interface CharterRow {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
-  warehouse_count: number;
-  user_count: number;
+  /** Null when the count could not be read: the cell shows a dash. */
+  warehouse_count: number | null;
+  user_count: number | null;
 }
 
 interface FormValues {
@@ -274,8 +276,12 @@ function CharterTableRow({
       <TableCell className="text-muted-foreground font-mono text-[12.5px]">
         {row.code ?? '—'}
       </TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.warehouse_count}</TableCell>
-      <TableCell className="text-right font-mono tabular-nums">{row.user_count}</TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.warehouse_count === null ? '—' : formatNumber(row.warehouse_count)}
+      </TableCell>
+      <TableCell className="text-right font-mono tabular-nums">
+        {row.user_count === null ? '—' : formatNumber(row.user_count)}
+      </TableCell>
       <TableCell className="text-ink-2 w-[280px] max-w-[280px] text-[13px]">
         {isAddressEmpty(row.address) ? (
           <Badge variant="warning" className="gap-1">
@@ -421,10 +427,10 @@ function CharterDialog({
   const onSubmit = handleSubmit(async (values) => {
     const payload = {
       name: values.name,
-      code: values.code || undefined,
-      description: values.description || undefined,
-      notes: values.notes || undefined,
-      status: 'active' as const,
+      code: editedOptionalText(values.code, editing?.code),
+      description: editedOptionalText(values.description, editing?.description),
+      notes: editedOptionalText(values.notes, editing?.notes),
+      // The address is saved whole, so an emptied line is left out of it.
       address: {
         line1: values.addressLine1 || undefined,
         line2: values.addressLine2 || undefined,
@@ -433,13 +439,14 @@ function CharterDialog({
         postalCode: values.postalCode || undefined,
         country: values.country || undefined,
       },
-      contactName: values.contactName || undefined,
-      contactEmail: values.contactEmail || undefined,
-      contactPhone: values.contactPhone || undefined,
+      contactName: editedOptionalText(values.contactName, editing?.contact_name),
+      contactEmail: editedOptionalText(values.contactEmail, editing?.contact_email),
+      contactPhone: editedOptionalText(values.contactPhone, editing?.contact_phone),
     };
+    // A new charter starts active; an edit leaves the status as it is.
     const res = editing
       ? await updateCharterAction(editing.id, payload)
-      : await createCharterAction(payload);
+      : await createCharterAction({ ...payload, status: 'active' });
     if (!res.ok) {
       toast.error(res.error.message);
       return;

@@ -38,20 +38,25 @@ export async function createScheduleEventAction(
   }
 }
 
+/**
+ * `notice` is one sentence to show beside the success message when the save
+ * went through but did not do everything the person may expect (a completion
+ * whose kit was not handed out because Bundles is turned off), else null.
+ */
 export async function updateScheduleEventAction(
   id: string,
   input: UpdateScheduleEventInput,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; notice: string | null }>> {
   const parsed = updateScheduleEventSchema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
   try {
     const svc = await ScheduleService.forCurrentUser();
-    await svc.update(id, parsed.data);
+    const saved = await svc.update(id, parsed.data);
     revalidatePath('/dashboard/schedule');
     revalidatePath(`/dashboard/schedule/${id}`);
-    return ok({ id });
+    return ok({ id, notice: saved.notice });
   } catch (e) {
     return toResult(e);
   }

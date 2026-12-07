@@ -8,6 +8,7 @@ import {
   RefreshControl,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from 'expo-router/js-tabs';
@@ -23,6 +24,7 @@ import { GlassHeading, GlassSubline } from '@/components/ui/glass/parts';
 import { SceneBackground } from '@/components/ui/glass/scene-background';
 import { GLASS_LOOKUP } from '@/components/ui/glass/screens/lookup';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { readOrgTimeZone } from '@/lib/order-readiness';
 import { nextKnownOrgZone, receiveOverdueCount, type KnownOrgZone } from '@/lib/receive-overdue';
 import { supabase } from '@/lib/supabase';
@@ -78,6 +80,14 @@ export default function Receive() {
   const lg = useGlass();
   const tabBarHeight = useBottomTabBarHeight();
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
+  // A live text-size change left the title, the scan card, the section line
+  // and the purchase orders at their old measured size with the text drawn at
+  // the new one, so they clipped until the screen was opened again (the same
+  // stale measurement as docket B10, React Native's). What is laid out at one
+  // size carries this key, so a new size remounts and measures it afresh. The
+  // list keeps its place and nothing is read again.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   const { orgId, loading: workspaceLoading } = useOrg();
   const [stored, setStored] = React.useState<ListState<OpenPo> | null>(null);
   // organizations.timezone, for the OVERDUE count (null: core's default zone).
@@ -221,7 +231,7 @@ export default function Receive() {
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
           </View>
         </View>
-        <View style={lg ? GLASS_LOOKUP.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LOOKUP.head : styles.head}>
           {/* Liquid Glass says the count under the title (.ios-sub). */}
           {lg ? null : countKnown ? (
             <Eyebrow>{`${pos.length} OPEN${overdueCount > 0 ? ` · ${overdueCount} OVERDUE` : ''}`}</Eyebrow>
@@ -253,6 +263,7 @@ export default function Receive() {
         </View>
 
         <View
+          key={`scan-${scaleKey}`}
           style={
             lg
               ? { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 }
@@ -291,7 +302,10 @@ export default function Receive() {
           </Pressable>
         </View>
 
-        <View style={[styles.sectionHead, lg && { paddingHorizontal: 16 }]}>
+        <View
+          key={`section-${scaleKey}`}
+          style={[styles.sectionHead, lg && { paddingHorizontal: 16 }]}
+        >
           {lg ? (
             <GlassHeading>Open purchase orders</GlassHeading>
           ) : (
@@ -329,7 +343,10 @@ export default function Receive() {
             reloadNote ? (
               // Purchase orders from before a reload that failed: said on the
               // warning wash, with the warning glyph beside the words.
-              <View style={[styles.reloadNote, { backgroundColor: c.warnWash }]}>
+              <View
+                key={`reload-${scaleKey}`}
+                style={[styles.reloadNote, { backgroundColor: c.warnWash }]}
+              >
                 <TriangleAlert
                   size={16}
                   color={c.warnText}
@@ -345,7 +362,7 @@ export default function Receive() {
           ListEmptyComponent={
             failure ? (
               // The read failed: its own words, never "Nothing to receive." (D27).
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <View style={{ marginBottom: 12 }}>
                   <TriangleAlert size={32} color={c.warnText} strokeWidth={1.3} />
                 </View>
@@ -357,7 +374,7 @@ export default function Receive() {
                 </Body>
               </View>
             ) : (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>Nothing to receive.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   When a PO is approved on the web, it&apos;ll appear here ready to scan and
@@ -366,7 +383,9 @@ export default function Receive() {
               </View>
             )
           }
-          renderItem={({ item }) => <POCard po={item} onPress={() => open(item)} />}
+          renderItem={({ item }) => (
+            <POCard key={`row-${scaleKey}`} po={item} onPress={() => open(item)} />
+          )}
         />
       )}
     </View>

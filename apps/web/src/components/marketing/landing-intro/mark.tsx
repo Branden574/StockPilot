@@ -6,7 +6,7 @@
  * different S path, different pip colour), and the intro's whole exit is a
  * shared-element handoff into that nav glyph — flying a different shape into it
  * pops visibly at the crossfade. Owner chose the seamless handoff, so the mark
- * here is kept byte-identical to BrandGlyph in scrolly-landing.tsx. If that
+ * here is kept byte-identical to the BrandGlyph nav mark of the old landing (scrolly-landing.tsx, since deleted). If that
  * glyph ever changes, change this with it.
  *
  * The S and the pip are carved negative space via the mask; never draw them as

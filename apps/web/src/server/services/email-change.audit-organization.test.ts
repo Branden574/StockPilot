@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -142,6 +144,20 @@ vi.mock('@/lib/supabase/admin', () => ({
           return { error: null };
         },
       }),
+      // The app's own record of the change it started (0511, docket S121).
+      upsert: async (payload: Record<string, unknown>) => {
+        h.tables[table] = [
+          ...(h.tables[table] ?? []).filter((r) => r.user_id !== payload.user_id),
+          { ...payload },
+        ];
+        return { error: null };
+      },
+      delete: () => ({
+        eq: async (col: string, v: unknown) => {
+          h.tables[table] = (h.tables[table] ?? []).filter((r) => r[col] !== v);
+          return { error: null };
+        },
+      }),
     }),
   }),
 }));
@@ -169,6 +185,7 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
 
 import {
   cancelEmailChange,
+  getEmailChangeStatus,
   reconcileProfileEmail,
   requestEmailChange,
   resendEmailChange,
@@ -304,6 +321,15 @@ function setWorld(world: World, opts: { authEmail?: string; profileEmail?: strin
   h.tables.user_profiles = [profile(world.defaultOrg, opts.profileEmail ?? OLD)];
   h.tables.organization_members = world.members.map((m) => ({ ...m }));
   h.tables.audit_logs = [];
+  // The change the account holds (resend, cancel) is one the app started.
+  h.tables.email_change_requests = [
+    {
+      user_id: USER_ID,
+      new_email_hash: createHash('sha256').update(NEW).digest('hex'),
+      source: 'web',
+      requested_at: new Date().toISOString(),
+    },
+  ];
 }
 
 /** Each audit writer of the service: how to reach it, and the event it writes. */
@@ -328,7 +354,7 @@ const WRITERS: Array<{
         userId: USER_ID,
         newEmail: NEW,
         currentPassword: 'test-only-current-password',
-        mfa: { enrolled: false, aal2: false },
+        mfa: { enrolled: false, aal2: false, setUpOwed: false },
         source: 'web',
       }).catch(() => undefined),
   },
@@ -341,7 +367,7 @@ const WRITERS: Array<{
         userId: USER_ID,
         newEmail: NEW,
         currentPassword: 'test-only-current-password',
-        mfa: { enrolled: false, aal2: false },
+        mfa: { enrolled: false, aal2: false, setUpOwed: false },
         source: 'web',
       }),
   },
@@ -351,7 +377,7 @@ const WRITERS: Array<{
     arrange: () => {
       getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
     },
-    run: () => resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false }, source: 'mobile' }),
+    run: () => resendEmailChange({ userId: USER_ID, mfa: { enrolled: false, aal2: false, setUpOwed: false }, source: 'mobile' }),
   },
   {
     name: 'cancel',
@@ -360,6 +386,16 @@ const WRITERS: Array<{
       getUserById.mockResolvedValue(authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() }));
     },
     run: () => cancelEmailChange({ userId: USER_ID, source: 'web' }),
+  },
+  {
+    name: 'a change the app did not start (status meets it)',
+    event: 'user.email.change_not_started_here',
+    arrange: () => {
+      getUserById.mockResolvedValue(
+        authUser({ new_email: 'not-from-the-app@example.net', email_change_sent_at: new Date().toISOString() }),
+      );
+    },
+    run: () => getEmailChangeStatus(USER_ID, 'web'),
   },
   {
     name: 'reconcile (the projection lagged the verified address)',
@@ -384,7 +420,13 @@ beforeEach(() => {
   h.failingDefaultMemberRead = false;
   h.inserts.length = 0;
   h.updates.length = 0;
-  getUserById.mockResolvedValue(authUser());
+  // Once both links of a request are minted the account holds the change with
+  // the time the auth server recorded for it (mintEmailChangeLinks reads it back).
+  getUserById.mockImplementation(async () =>
+    generateLink.mock.calls.length >= 2
+      ? authUser({ new_email: NEW, email_change_sent_at: new Date().toISOString() })
+      : authUser(),
+  );
   sendEmail.mockResolvedValue({ ok: true, id: 'msg' });
   rpc.mockImplementation(async (name: string) => {
     if (name === 'auth_user_exists_by_email') return { data: false, error: null };

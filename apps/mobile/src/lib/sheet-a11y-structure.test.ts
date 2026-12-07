@@ -128,8 +128,12 @@ describe('Adjust stock sheet (app/item/[id].tsx AdjustModalContent)', () => {
     (el) => tagOf(el, sf) === 'TextInput' && attrText(el, 'value', sf) === 'delta',
     'CHANGE field',
   );
+  // 2026-12: the reason is no longer one free-text box but the required
+  // reason list, StockReasonFields (its chips are the shared Chip, each its
+  // own button; its details box the shared Field). What this pins is
+  // unchanged: the control sits in the card and nothing above it folds it.
   const reasonField = find(
-    (el) => tagOf(el, sf) === 'TextInput' && attrText(el, 'value', sf) === 'reason',
+    (el) => tagOf(el, sf) === 'StockReasonFields' && attrText(el, 'value', sf) === 'reason',
     'REASON field',
   );
   const cancel = find((el) => tagOf(el, sf) === 'Button' && textOf(el, sf) === 'Cancel', 'Cancel');
@@ -138,71 +142,41 @@ describe('Adjust stock sheet (app/item/[id].tsx AdjustModalContent)', () => {
     'Confirm',
   );
   const controls = { changeField, reasonField, cancel, confirm };
-  // Resolved inside each test, so a regression reports which pin broke
-  // instead of failing the whole file at collection time.
-  const shapeOf = () => shapeAround(changeField, sf);
 
   it.each(Object.keys(controls))('%s is its own accessibility element', (key) => {
     const n = controls[key as keyof typeof controls];
     expect(collapsedBy(n.ancestors, sf)).toBeNull();
   });
 
-  it('both fields and both buttons sit in the card, and the card is a plain View', () => {
-    const shape = shapeOf();
-    for (const n of Object.values(controls)) expect(n.ancestors).toContain(shape.card);
-    expect(tagOf(shape.card, sf)).toBe('View');
-    for (const prop of ['onPress', 'onLongPress', 'accessible', 'onStartShouldSetResponder']) {
-      expect(attrText(shape.card, prop, sf)).toBeUndefined();
-    }
-  });
-
-  it('the scrim is a separate, childless "Close" button behind the card', () => {
-    const { scrim, container, card } = shapeOf();
-    expect(tagOf(scrim, sf)).toBe('Pressable');
-    expect(hasContent(scrim)).toBe(false);
-    expect(attrText(scrim, 'onPress', sf)).toBe('onClose');
-    // A VoiceOver double-tap calls this directly instead of tapping the
-    // scrim's centre, which this card covers once the keyboard is up.
-    expect(attrText(scrim, 'onAccessibilityTap', sf)).toBe('onClose');
-    expect(attrText(scrim, 'accessibilityRole', sf)).toBe('button');
-    expect(attrText(scrim, 'accessibilityLabel', sf)).toBe('Close');
-    expect(attrText(scrim, 'style', sf)).toContain('StyleSheet.absoluteFill');
-    // Painted first, so the card covers it: a tap on the card never reaches it.
-    const kids = jsxChildren(container);
-    expect(kids).toHaveLength(2);
-    expect(kids[0]).toBe(scrim);
-    expect(kids[1]).toBe(card);
-  });
-
-  it('the container keeps VoiceOver inside the sheet and sits in the keyboard wrapper', () => {
-    const { container } = shapeOf();
-    expect(tagOf(container, sf)).toBe('View');
-    expect(attrText(container, 'accessibilityViewIsModal', sf)).toBe('true');
-    expect(attrText(container, 'onAccessibilityEscape', sf)).toBe('onClose');
-    const style = attrText(container, 'style', sf) ?? '';
-    expect(style).toContain('flex: 1');
-    expect(style).toContain("justifyContent: 'flex-end'");
-    const parent = changeField.ancestors[changeField.ancestors.indexOf(container) - 1];
-    expect(parent && tagOf(parent, sf)).toBe('KeyboardAvoidingView');
-  });
-
-  it('keeps the look: same scrim colour per theme, same card shape', () => {
-    const shape = shapeOf();
-    expect(attrText(shape.scrim, 'style', sf)).toContain(
-      "mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'",
+  // 2026-12: the sheet's shape (scrim, card, scroll, fixed actions) is the
+  // shared AdjustSheetFrame; this screen only fills its slots. The frame's own
+  // shape is pinned below, for both callers at once.
+  it('both fields sit in the frame scroll body and both buttons in its fixed actions', () => {
+    const frame = nodes.find((n) => tagOf(n.el, sf) === 'AdjustSheetFrame');
+    expect(frame).toBeDefined();
+    const actionsAttr = (frame!.el as ts.JsxElement).openingElement.attributes.properties.find(
+      (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === 'actions',
     );
-    const card = attrText(shape.card, 'style', sf) ?? '';
-    for (const piece of [
-      'backgroundColor: c.card',
-      'borderTopLeftRadius: 24',
-      'borderTopRightRadius: 24',
-      'paddingTop: 12',
-      'paddingBottom: 36',
-      'paddingHorizontal: 22',
-      'SHADOW.sheet',
-    ]) {
-      expect(card).toContain(piece);
+    expect(actionsAttr).toBeDefined();
+    const inActions = (n: { el: JsxNode }) =>
+      n.el.getStart(sf) >= actionsAttr!.getStart(sf) && n.el.getEnd() <= actionsAttr!.getEnd();
+    expect(inActions(cancel)).toBe(true);
+    expect(inActions(confirm)).toBe(true);
+    expect(inActions(changeField)).toBe(false);
+    expect(inActions(reasonField)).toBe(false);
+    for (const n of [changeField, reasonField]) expect(n.ancestors).toContain(frame!.el);
+    // No second implementation of the shape in this function.
+    for (const tag of ['KeyboardAvoidingView', 'ScrollView', 'Pressable']) {
+      expect(nodes.some((x) => tagOf(x.el, sf) === tag)).toBe(false);
     }
+  });
+
+  it('keeps the look: same scrim colour per theme', () => {
+    const frame = nodes.find((n) => tagOf(n.el, sf) === 'AdjustSheetFrame')!;
+    const attr = (frame.el as ts.JsxElement).openingElement.attributes.properties.find(
+      (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === 'scrimStyle',
+    );
+    expect(attr?.getText(sf)).toContain("mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'");
   });
 
   it('the Button primitive is itself one element (a Pressable root, never accessible={false}) announced as a button', () => {
@@ -228,7 +202,7 @@ const CONVERTED: {
   scrim: string;
 }[] = [
   { file: 'app/item/[id].tsx', heading: 'EDIT NOTE', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
-  { file: 'app/item/[id].tsx', heading: 'ADJUST STOCK', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
+  // ADJUST STOCK (item screen and scan tab) is the shared AdjustSheetFrame: pinned in its own block below.
   { file: 'app/item/[id].tsx', heading: 'SET STATUS', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
   { file: 'app/item/[id].tsx', heading: 'ADD SERIALS', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
   { file: 'app/order/[id].tsx', heading: 'Customer signature', layout: 'centred', close: '() => setSigOpen(false)', scrim: "'rgba(0,0,0,0.6)' : 'rgba(14,15,13,0.4)'" },
@@ -376,6 +350,107 @@ describe('Adjust stock sheet: text fields have spoken names', () => {
   it('CHANGE and REASON fields carry accessibilityLabel, so VoiceOver does not read the placeholder', () => {
     const src = readFileSync(path.resolve(__dirname, '../../app/item/[id].tsx'), 'utf8');
     expect(src).toMatch(/placeholder="e\.g\. -3 or 12"\s*\n\s*accessibilityLabel="Change, plus adds, minus removes"/);
-    expect(src).toMatch(/placeholder="Cycle count variance, damage, etc\."\s*\n\s*accessibilityLabel="Reason, optional"/);
+    // 2026-12: the reason's details box moved into StockReasonFields; it is
+    // named by its label's words, never left to its placeholder.
+    const reason = readFileSync(
+      path.resolve(__dirname, '../components/stock-reason-fields.tsx'),
+      'utf8',
+    );
+    expect(reason).toMatch(
+      /placeholder="What happened, in a few words"\s*\n\s*accessibilityLabel=\{detailsLabel\}/,
+    );
+  });
+});
+
+/**
+ * THE SHARED ADJUST STOCK FRAME (src/components/adjust-sheet-frame.tsx, used
+ * by the item screen's AdjustModalContent and the scan tab's
+ * ManualAdjustSheet). Phone walk 2026-12-01, AX5: the item sheet had no
+ * scroll, its heading, name and Change field ran off the top and the clock
+ * overlapped it; the scan tab's scrolling sheet with fixed Cancel/Confirm was
+ * right. Both now are this one frame.
+ */
+describe('AdjustSheetFrame (the Adjust stock sheet shape, item screen and scan tab)', () => {
+  const file = 'src/components/adjust-sheet-frame.tsx';
+  const { sf, nodes } = treeOf(file, functionNamed(parseTsx(readSource(path.join(MOBILE_ROOT, file)), file), 'AdjustSheetFrame'));
+  const src = readSource(path.join(MOBILE_ROOT, file));
+  const scroll = nodes.filter((n) => tagOf(n.el, sf) === 'ScrollView');
+  const shapeOf = () => {
+    expect(scroll).toHaveLength(1);
+    return shapeAround(scroll[0]!, sf);
+  };
+
+  it('the scrim is a separate, childless "Close" button behind the card, with the VoiceOver closes', () => {
+    const { scrim, container, card } = shapeOf();
+    expect(tagOf(scrim, sf)).toBe('Pressable');
+    expect(hasContent(scrim)).toBe(false);
+    expect(attrText(scrim, 'onPress', sf)).toBe('onClose');
+    expect(attrText(scrim, 'onAccessibilityTap', sf)).toBe('onClose');
+    expect(attrText(scrim, 'accessibilityRole', sf)).toBe('button');
+    expect(attrText(scrim, 'accessibilityLabel', sf)).toBe('Close');
+    expect(attrText(scrim, 'style', sf)).toContain('StyleSheet.absoluteFill');
+    expect(attrText(container, 'onAccessibilityEscape', sf)).toBe('onClose');
+    const kids = jsxChildren(container);
+    expect(kids).toHaveLength(2);
+    expect(kids[0]).toBe(scrim);
+    expect(kids[1]).toBe(card);
+  });
+
+  it('the container is bottom-anchored inside the keyboard wrapper; the card is a plain View', () => {
+    const { container, card } = shapeOf();
+    expect(attrText(container, 'accessibilityViewIsModal', sf)).toBe('true');
+    const style = attrText(container, 'style', sf) ?? '';
+    expect(style).toContain('flex: 1');
+    expect(style).toContain("justifyContent: 'flex-end'");
+    const parent = scroll[0]!.ancestors[scroll[0]!.ancestors.indexOf(container) - 1];
+    expect(parent && tagOf(parent, sf)).toBe('KeyboardAvoidingView');
+    expect(tagOf(card, sf)).toBe('View');
+    for (const prop of ['onPress', 'onLongPress', 'accessible', 'onStartShouldSetResponder']) {
+      expect(attrText(card, prop, sf)).toBeUndefined();
+    }
+  });
+
+  it('the body scrolls inside the card and shrinks to the room left; the actions are fixed under it', () => {
+    const { card } = shapeOf();
+    const body = scroll[0]!;
+    expect(body.ancestors[body.ancestors.length - 1]).toBe(card);
+    expect(attrText(body.el, 'keyboardShouldPersistTaps', sf)).toBe('handled');
+    expect(attrText(body.el, 'style', sf)).toBe('styles.body');
+    expect(src).toMatch(/body: \{ flexShrink: 1 \}/);
+    // [top, ScrollView, actions row] in that order: the row is the card's
+    // last child and is NOT inside the ScrollView.
+    const kids = jsxChildren(card);
+    expect(kids).toHaveLength(2);
+    expect(kids[0]).toBe(body.el);
+    expect(attrText(kids[1]!, 'style', sf)).toBe('styles.actions');
+    expect(nodes.some((n) => n.ancestors.includes(body.el) && attrText(n.el, 'style', sf) === 'styles.actions')).toBe(false);
+  });
+
+  it('the card stays below the top safe area and the keyboard wrapper (exceptionSheetLayout)', () => {
+    const { card } = shapeOf();
+    expect(src).toContain("import { useSafeAreaInsets } from 'react-native-safe-area-context';");
+    expect(src).toMatch(/topInset: insets\.top/);
+    expect(src).toMatch(/availableHeight,/);
+    expect(attrText(card, 'style', sf)).toContain('maxHeight: sheetMaxHeight');
+    expect(src).toMatch(/onLayout=\{\(e\) => setAvailableHeight\(e\.nativeEvent\.layout\.height\)\}/);
+  });
+
+  it('keeps the card shape and has no drag-to-close (the app closes sheets by Cancel, the scrim or the escape scrub)', () => {
+    expect(src).toMatch(/borderTopLeftRadius: 24,\s*borderTopRightRadius: 24,\s*paddingTop: 12,\s*paddingBottom: 36,\s*paddingHorizontal: 22/);
+    expect(src).not.toMatch(/PanResponder|Gesture|onSwipe/);
+  });
+
+  it('both Adjust stock sheets use the frame and carry no sheet shape of their own', () => {
+    for (const [f, fn] of [
+      ['src/components/manual-adjust-sheet.tsx', 'SheetContent'],
+      ['app/item/[id].tsx', 'AdjustModalContent'],
+    ] as const) {
+      const t = parseTsx(readSource(path.join(MOBILE_ROOT, f)), f);
+      const inner: JsxNode[] = [];
+      walkJsx(functionNamed(t, fn), (el) => inner.push(el));
+      const tags = inner.map((el) => tagOf(el, t));
+      expect(tags, f).toContain('AdjustSheetFrame');
+      for (const tag of ['KeyboardAvoidingView', 'ScrollView']) expect(tags, `${f} ${tag}`).not.toContain(tag);
+    }
   });
 });

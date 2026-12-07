@@ -1,7 +1,7 @@
 'use server';
 
 import { audit } from '@/server/services/audit';
-import { ServiceError, withContext } from '@/server/services/context';
+import { mfaGateError, ServiceError, withContext } from '@/server/services/context';
 import {
   parseSharedPresetConfig,
   type SharedExportPresetConfig,
@@ -138,6 +138,11 @@ export interface SaveSharedExportPresetInput {
 export async function saveSharedExportPresetAction(
   input: SaveSharedExportPresetInput,
 ): Promise<ActionResult<SharedExportPresetDto>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Preset names are 1 to 60 characters.');
+  }
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (name.length === 0 || name.length > 60) {
     return err('validation_error', 'Preset names are 1 to 60 characters.');
@@ -161,6 +166,8 @@ export async function saveSharedExportPresetAction(
 
   try {
     const ctx = await withContext();
+    // The authenticator answer first (mfaGateError, as assertPermission gives it).
+    if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
     // The exact permission the export route checks (items:export), mirrored
     // by the RLS insert policy — one gate, stated twice, drifting never.
     if (!can(ctx, 'items:export')) {
@@ -220,11 +227,18 @@ export async function saveSharedExportPresetAction(
 export async function deleteSharedExportPresetAction(input: {
   id: string;
 }): Promise<ActionResult<{ id: string }>> {
+  // A Server Action can be called with any argument, or none: a missing or
+  // non-object input is refused as invalid, never read into a throw.
+  if (typeof input !== 'object' || input === null) {
+    return err('validation_error', 'Missing preset id.');
+  }
   if (typeof input.id !== 'string' || input.id.length === 0) {
     return err('validation_error', 'Missing preset id.');
   }
   try {
     const ctx = await withContext();
+    // The authenticator answer first, as in saving.
+    if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
     if (!can(ctx, 'items:export')) {
       return err('forbidden', 'You do not have permission to export items.');
     }

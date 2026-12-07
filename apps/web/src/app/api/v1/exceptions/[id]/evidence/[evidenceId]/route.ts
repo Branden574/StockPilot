@@ -6,6 +6,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { ExceptionEvidenceService } from '@/server/services/exception-evidence';
 
 import { exceptionsErrorResponse, exceptionsRateLimitedResponse } from '../../../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string; evidenceId: string }> },
 ) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id, evidenceId } = await params;
   if (

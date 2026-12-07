@@ -1,10 +1,11 @@
 'use client';
 
-import { BookOpen, Gift, LifeBuoy, LogOut, Settings, ShieldAlert, User } from 'lucide-react';
+import { BookOpen, Gift, Keyboard, LifeBuoy, LogOut, Settings, ShieldAlert, User } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 
+import { openKeyboardShortcutsOverlay } from '@/components/dashboard/keyboard-shortcuts';
 import type { Density } from '@/components/dashboard/sidebar-pref';
 import { forgetAppearanceAccount } from '@/components/theme/appearance-cookie';
 import { liquidGlassRollout } from '@/components/theme/appearance-flag';
@@ -188,9 +189,9 @@ export function UserMenu({
               Settings
             </Link>
           </DropdownMenuItem>
-          {/* Help, Support and the theme are also top-bar buttons, but a
-              narrow top bar leaves those out (topbar.tsx), so they are here
-              at every width. */}
+          {/* Help, Support, Keyboard shortcuts and the theme are also top-bar
+              buttons, but a narrow top bar leaves those out (topbar.tsx), so
+              they are here at every width. */}
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <Link href="/dashboard/help" prefetch={false} {...warmOnApproach('/dashboard/help')}>
@@ -209,6 +210,12 @@ export function UserMenu({
             </Link>
           </DropdownMenuItem>
           {glassBuild ? <GlassWhatsNewItem /> : null}
+          {/* The overlay "?" and the top bar's button open (B30), after
+              What's New where that is shown. */}
+          <DropdownMenuItem onSelect={() => openKeyboardShortcutsOverlay()}>
+            <Keyboard className="mr-2 h-4 w-4" aria-hidden />
+            Keyboard shortcuts
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           {glassBuild ? (
             // Design first (Liquid Glass, Classic; components/theme/

@@ -59,7 +59,7 @@ buckets.item-attachments.allowed_mime_types = ["application/pdf", "image/jpeg", 
 
 buckets.org-logos.public = true
 buckets.org-logos.file_size_limit = "2MiB"
-buckets.org-logos.allowed_mime_types = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"]
+buckets.org-logos.allowed_mime_types = ["image/png", "image/jpeg", "image/webp"]
 
 [auth]
 enabled = true

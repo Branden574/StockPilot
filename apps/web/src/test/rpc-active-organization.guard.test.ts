@@ -222,6 +222,57 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     'Scheduled purge of old AI chat history in every organization; no active organization.',
   ],
+  'app/api/cron/release-api-key-pauses/route.ts::admin_release_due_api_key_pauses': [
+    'not_org_data',
+    "The scheduled timed release of the platform's API key pauses (0486, service role only, behind the cron secret): clears the pauses whose end has come in every organization; no active organization, and no value from a request reaches the call.",
+  ],
+  'app/api/cron/security-events-retention/route.ts::platform_security_alert_purge': [
+    'not_org_data',
+    'Scheduled purge of security alerts older than 400 days and change rows older than 2 years (0480); no active organization.',
+  ],
+  'app/api/cron/security-events-retention/route.ts::purge_security_events': [
+    'not_org_data',
+    'Scheduled purge of old security events in every organization and none; no active organization.',
+  ],
+  'app/api/cron/security-events-retention/route.ts::purge_sign_in_alerts': [
+    'not_org_data',
+    'Scheduled purge of sign-in alerts older than 90 days, of every account; no active organization.',
+  ],
+  'app/api/cron/policy-reminders/route.ts::org_policy_reminders_claim': [
+    'not_org_data',
+    'The daily policy reminder job (service role): claims the reminders due in every organization; no active organization.',
+  ],
+  'app/api/cron/policy-reminders/route.ts::org_policy_correction_notices_claim': [
+    'not_org_data',
+    'The daily policy reminder job (service role): claims the correction notices due in every organization; no active organization.',
+  ],
+  'app/api/cron/security-events-retention/route.ts::purge_security_event_samples': [
+    'not_org_data',
+    'Scheduled purge of request samples whose hour began more than 90 days ago; no active organization.',
+  ],
+  'app/api/cron/security-events-retention/route.ts::purge_upload_scans': [
+    'not_org_data',
+    "Scheduled purge of the known-malware scan's record rows older than 90 days (0488, service role only); no active organization.",
+  ],
+  'app/api/cron/supplier-risk-reminders/route.ts::supplier_risk_reminders_due': [
+    'not_org_data',
+    'Scheduled vendor review reminders due in every organization (service role only, 0481); no active organization.',
+  ],
+  'app/api/cron/supplier-risk-reminders/route.ts::supplier_risk_reminder_claim': [
+    'not_org_data',
+    'The scheduled job claims one reminder by its review (service role only, 0481); no active organization.',
+  ],
+  'app/api/cron/supplier-risk-reminders/route.ts::supplier_risk_due_reminder_sent': [
+    'not_org_data',
+    'The scheduled job confirms one due reminder by its review (service role only, 0481); no active organization.',
+  ],
+  // The security alerts (part 5, stage 4, migration 0480): service role
+  // only, behind the cron secret (the two jobs) or the console's own gate
+  // (the list). No value from a request reaches any of these calls.
+  'app/api/cron/security-summary/route.ts::platform_security_alert_baseline': [
+    'not_org_data',
+    "The daily job behind the cron secret stores the spike rule's baseline (the week's high marks, counts only); no active organization.",
+  ],
   'app/api/orders/sign/route.ts::confirm_order_signature': [
     'not_org_data',
     'Public sign link: the signature token names the order; no active organization.',
@@ -270,9 +321,21 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own MFA recovery codes.",
   ],
+  'server/actions/mfa-recovery.ts::consume_recovery_code_with_passkeys': [
+    'not_org_data',
+    "The caller's own MFA recovery codes and passkeys, keyed on the validated account; no organization.",
+  ],
   'server/actions/mfa-recovery.ts::generate_mfa_recovery_codes': [
     'not_org_data',
     "The caller's own MFA recovery codes.",
+  ],
+  'server/actions/mfa-recovery.ts::passkey_remove_all': [
+    'not_org_data',
+    "The caller's own passkeys, removed after a recovery code; no organization.",
+  ],
+  'server/actions/mfa-recovery.ts::revoke_my_other_sessions': [
+    'not_org_data',
+    "The caller's own sessions, ended after a recovery code is used when the Auth server's sign-out of them answers an error (0213: auth.uid()'s rows only, this session kept).",
   ],
   'server/actions/movements.ts::edit_movement_note': S39('11 (web movement note)'),
   'server/actions/team.ts::auth_user_exists_by_email': RO(),
@@ -304,6 +367,7 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own account.",
   ],
+  'server/lib/order-secrets.ts::order_for_signature_token': RO('Token lookup.'),
   'server/lib/order-secrets.ts::order_id_for_return_token': RO('Token lookup.'),
   'server/loaders/inventory-list.ts::inventory_trend_buckets': RO(),
   'server/loaders/inventory-list.ts::inventory_value_on_hand': RO(),
@@ -323,6 +387,191 @@ const REGISTRY: Record<string, Entry> = {
   'server/loaders/orders-new-catalog.ts::rls_inv_read_warehouse_charter_ids': RO(
     "The caller's own scope sets.",
   ),
+  'server/security/alerts-job.ts::platform_security_alert_claim': [
+    'not_org_data',
+    "The alert job behind the cron secret claims an alert from the database's own inputs; an aimed alert's organization comes from those inputs, never from a request.",
+  ],
+  'server/security/alerts-job.ts::platform_security_alert_heartbeat': [
+    'not_org_data',
+    "The alert job's own heartbeat (start and finish), behind the cron secret; no active organization.",
+  ],
+  'server/security/alerts-job.ts::platform_security_alert_inputs': [
+    'not_org_data',
+    'The alert job behind the cron secret reads the security record of every organization and none; no arguments.',
+  ],
+  'server/security/alerts-job.ts::platform_security_alert_result': [
+    'not_org_data',
+    'The alert job records a channel as skipped (this release sends nothing) on the alert row its own claim returned.',
+  ],
+  'server/security/auth-logs.ts::record_security_events': [
+    'not_org_data',
+    "The hourly job that counts refused sign-ins in Supabase's gateway log, behind the cron secret: the service client stores counts in fixed words with no organization (a log line names no account). No value from a request reaches the call.",
+  ],
+  'server/security/event-samples.ts::record_security_event_samples': [
+    'not_org_data',
+    "The event samples recorder's flush: stores scrubbed probe paths in fixed words with no organization, account or address; the service client; nothing in a request names a row.",
+  ],
+  'server/security/events.ts::record_security_events': [
+    'not_org_data',
+    "The security-events recorder's flush: the service client stores counts in fixed words. An event's organization comes from the server (the sign-in email's account, the session's account), never from a row id in a request.",
+  ],
+  'server/security/passkey-detector.ts::passkey_bridge_sessions': [
+    'not_org_data',
+    'The hourly check (service role, from a cron): Auth sessions held by a passkey bridge factor, with the time each was raised; no organization.',
+  ],
+  'server/security/passkey-detector.ts::passkey_end_bridge_session': [
+    'not_org_data',
+    'The hourly check (service role, from a cron) ends ONE Auth session raised through a recorded bridge factor with no raise row near it; the function refuses any other session. No organization.',
+  ],
+  'server/security/passkey-maintenance.ts::passkey_account_states': [
+    'not_org_data',
+    'The passkey upkeep, four times a day (service role, from the retention cron): the passkey state of every account; no organization.',
+  ],
+  'server/security/passkey-maintenance.ts::passkey_drop_bridge': [
+    'not_org_data',
+    "The passkey upkeep, four times a day, finishing a removal the member started: the account's own bridge row, refused while a passkey is active.",
+  ],
+  'server/security/passkey-maintenance.ts::purge_passkey_records': [
+    'not_org_data',
+    'The passkey upkeep, four times a day: old challenges and long-removed passkeys; no organization.',
+  ],
+  'server/security/passkeys.ts::issue_passkey_challenge': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  'server/security/passkeys.ts::passkey_add_allowed': [
+    'not_org_data',
+    'Whether the account may add or use passkeys: the switches and every organization of the account, one word read for the account from the verified token (never chosen by the request).',
+  ],
+  'server/security/passkeys.ts::passkey_drop_bridge': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  'server/security/passkeys.ts::passkey_mark_removed': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  'server/security/passkeys.ts::passkey_register': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  'server/security/passkeys.ts::passkey_replace_bridge': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  'server/security/passkeys.ts::revoke_my_other_sessions': [
+    'not_org_data',
+    "The caller's own sessions, ended after a passkey is removed when the Auth server's sign-out of them answers an error.",
+  ],
+  'server/security/passkeys.ts::take_passkey_challenge': [
+    'not_org_data',
+    "The account's own passkey records, keyed on the account read from the verified token; no organization.",
+  ],
+  // The known-malware scan (part 6, stage 6e-2, migration 0488): one record
+  // of a scanned stored upload, written after the response with the service
+  // role. It passes the organization of the caller's server-built context
+  // (never a request's value); the record has no path and no name: fixed
+  // words, a size and the scanner's own names.
+  'server/security/upload-scan.ts::record_upload_scan': [
+    'takes_org',
+    "Passes the organization of the caller's server-built context, recorded for the platform's count of organizations at their own ceiling (0488 keeps none for an organization that does not exist; no function returns it).",
+  ],
+  // Held files (part 6, stage 6b, migration 0483): the upload check records
+  // a hold in the organization of the upload it refused (the caller's own
+  // context, never a request's value).
+  'server/security/upload-checks.ts::held_upload_record': [
+    'takes_org',
+    "Passes the organization of the refused upload (the uploader's active organization, from the caller's context).",
+  ],
+  'server/services/security-events.ts::security_event_totals_for_organization': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/security-events.ts::security_events_for_organization': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  // Policy sign-off (security tools part 8, migration 0482).
+  'server/services/policies.ts::org_policies_for_member': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/policies.ts::org_policies_for_admin': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/policies.ts::org_policy_save_draft': [
+    'takes_org',
+    'Passes the active organization; an existing draft must be a policy of it (the function refuses another).',
+  ],
+  'server/services/policies.ts::org_policy_text': RO(
+    'Reads one version; the service refuses an answer of another organization as not found.',
+  ),
+  'server/services/policies.ts::org_policy_draft': RO(
+    'Reads the draft and history; the service refuses an answer of another organization as not found.',
+  ),
+  'server/services/policies.ts::org_policy_status': RO('Reads who has and has not acknowledged.'),
+  'server/services/policies.ts::org_policy_acknowledgement_record': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_acknowledge': [
+    'read_first:get',
+    'The policy is read in the organization (get) first, and the version shown must be its current one.',
+  ],
+  'server/services/policies.ts::org_policy_discard_draft': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_publish': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_retire': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/policies.ts::org_policy_remind_now': [
+    'read_first:get',
+    'The policy is read in the organization (get) first.',
+  ],
+  'server/services/sign-in-alerts.ts::my_sign_in_alerts': RO("The caller's own sign-in alerts."),
+  'server/services/sign-in-alerts.ts::sign_in_alerts_for_organization': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_register': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_history': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_review': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_events': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_draft_save': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_finalise': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_draft_discard': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
+  'server/services/supplier-risk.ts::supplier_risk_item_update': [
+    'takes_org',
+    'Passes the active organization.',
+  ],
   'server/services/bins.ts::set_default_bin': ['takes_org', 'Passes the active organization.'],
   'server/services/book-order-totals.ts::book_order_totals': RO(),
   'server/services/book-order-totals.ts::book_order_totals_options': RO(),
@@ -375,6 +624,10 @@ const REGISTRY: Record<string, Entry> = {
     'read_first:requireActable',
     'The occurrence is read in the organization first.',
   ],
+  'server/services/exception-occurrences.ts::exception_recount_facts': [
+    'takes_org',
+    "Passes the active organization; reads only (0513, STABLE), only that organization's exceptions.",
+  ],
   'server/services/exception-occurrences.ts::exceptions_sync': [
     'takes_org',
     'Passes the organization being synced.',
@@ -394,6 +647,10 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/inventory.ts::inventory_distinct_racks': RO(),
   'server/services/inventory.ts::inventory_distinct_racks_for_org': RO(),
+  'server/services/inventory.ts::inventory_list_value': [
+    'takes_org',
+    "Passes the active organization; the list's value total, read as the caller (STABLE, SECURITY INVOKER).",
+  ],
   'server/services/inventory.ts::inventory_set_bin_location': [
     'callers_pin',
     'The rack label after a placement whose stock moved to a destination in the organization.',
@@ -419,6 +676,9 @@ const REGISTRY: Record<string, Entry> = {
     'callers_pin',
     "transfer_stock refuses a location outside the item's organization (0201); every caller resolves the destination in the active organization.",
   ],
+  'server/services/item-images.ts::item_image_item_writable': RO(
+    "A yes or no for one item in the organization, answered under the caller's own session; it writes nothing.",
+  ),
   'server/services/item-grouping.ts::apply_item_grouping': [
     'takes_org',
     'The request body carries the organization.',
@@ -463,6 +723,10 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/order-requests.ts::claim_picking': RWA,
   'server/services/order-requests.ts::close_partial': RWA,
   'server/services/order-requests.ts::complete_picking': RWA,
+  'server/services/order-requests.ts::complete_picking_with_racks': RWA,
+  'server/services/order-requests.ts::pick_rack_options': RO(
+    "Reads only: the racks holding each line's item (0495, STABLE); the order is read in the organization first.",
+  ),
   'server/lib/outbox-events.ts::publish_outbox': [
     'takes_org',
     "The one export-event writer: the checked service context's organization, or the one the server resolved for a requester's return or a public request (outbox-publish-sites.guard.test.ts pins both).",
@@ -489,14 +753,181 @@ const REGISTRY: Record<string, Entry> = {
     'Passes the active organization.',
   ],
   'server/services/order-storefront.ts::order_recent_requesters': RO(),
+  // Held files in the platform console and the retention job (part 6, stage
+  // 6b, migration 0483; service role only). The reads are behind
+  // requirePlatformAdmin on the page and checkPlatformConsoleRead on the
+  // section's actions; the presses behind checkPlatformAdmin with a fresh
+  // step-up and a typed word; the retention calls behind the cron secret. A
+  // held file is the platform's evidence store, never an active
+  // organization's row, and no member session reaches any of these.
+  'server/services/platform/upload-scans.ts::upload_scan_summary': [
+    'not_org_data',
+    "The platform console's card for the known-malware scan (stage 6e-2): counts by verdict and reason across every organization, and the newest library date (reads only; no active organization).",
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_list': [
+    'not_org_data',
+    "The platform console's list of held files across every organization (reads only; no active organization).",
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_counts': RO(
+    "Reads only: the held files' counts and refusal counts across every organization.",
+  ),
+  'server/services/platform/held-uploads.ts::held_upload_history': RO(
+    "Reads only: one held file's history.",
+  ),
+  'server/services/platform/held-uploads.ts::held_upload_claim': [
+    'not_org_data',
+    'The platform console claims one held file by its id for a Release or a Remove; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_mark_released': [
+    'not_org_data',
+    'The platform console closes its own claim on a held file as released; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_mark_removed': [
+    'not_org_data',
+    'The platform console closes its own claim on a held file as removed; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_abandon': [
+    'not_org_data',
+    'The platform console gives up its own claim on a held file (the file stays held); no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_purge_claim': [
+    'not_org_data',
+    'The retention job behind the cron secret claims the held files due in every organization; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_purge_confirm': [
+    'not_org_data',
+    'The retention job confirms the held files whose copies storage confirmed gone, by its own claim; no active organization.',
+  ],
+  'server/services/platform/held-uploads.ts::held_upload_unheld': RO(
+    "Reads only: which of the held bucket's keys no held file leads to (the retention job's sweep).",
+  ),
+  // Automatic response (part 5, stage 5, migration 0484; service role only).
+  // The platform's own record of the automation's decisions and switches,
+  // never an active organization's rows: an organization it names is the
+  // target of a decision, not the caller's. The decision module runs after a
+  // response, never for a member's request; the console's reads are behind
+  // requirePlatformAdmin and checkPlatformConsoleRead, its presses behind
+  // checkPlatformAdmin; the upkeep behind the cron secret; the network note
+  // only after the console's full gate.
+  'server/security/auto-response/decide.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: automatic response's state and kinds (the decision module's check of an on).",
+  ),
+  'server/security/auto-response/decide.ts::platform_auto_response_decide': [
+    'not_org_data',
+    "Automatic response's one decision: writes the platform's own record of it; an organization it names is the decision's target, not an active organization.",
+  ],
+  'server/security/auto-response/decide.ts::platform_auto_response_followup': [
+    'not_org_data',
+    "Records what became of an acted decision in the platform's own record (no active organization).",
+  ],
+  'server/security/auto-response/in-force.ts::platform_auto_response_in_force': RO(
+    'Reads only: whether an automatic response is in force for a target.',
+  ),
+  'server/security/auto-response/admin-network.ts::platform_admin_network_note': [
+    'not_org_data',
+    "Notes the platform admin's daily source hash, after the console's full gate (no organization).",
+  ],
+  'server/security/auto-response/upkeep.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: automatic response's state and kinds (the upkeep's findings).",
+  ),
+  'server/security/auto-response/upkeep.ts::platform_auto_response_sweep': [
+    'not_org_data',
+    "The alert job behind the cron secret lapses ended actions in the platform's own record (no active organization).",
+  ],
+  'server/security/auto-response/upkeep.ts::platform_auto_response_purge': [
+    'not_org_data',
+    "The retention job behind the cron secret deletes old decisions from the platform's own record (no active organization).",
+  ],
+  'server/services/platform/auto-response.ts::platform_auto_response_list': RO(
+    "Reads only: the console's view of automatic response across every organization.",
+  ),
+  'server/actions/platform/auto-response.ts::platform_auto_response_set': [
+    'not_org_data',
+    "The platform console changes one of automatic response's own settings (no organization).",
+  ],
+  'server/services/platform/auto-response-off.ts::platform_auto_response_set': [
+    'not_org_data',
+    'The platform console turns all of automatic response off, its own setting (no organization).',
+  ],
+  'server/actions/platform/auto-response.ts::platform_auto_response_kinds_read': RO(
+    "Reads only: the database's epoch, read in the same request an on is signed in.",
+  ),
+  'server/actions/platform/auto-response.ts::platform_auto_response_undo': [
+    'not_org_data',
+    "The platform console undoes a decision in the platform's own record (no active organization).",
+  ],
   'server/services/platform/orgs.ts::platform_member_activity': RO(),
   'server/services/platform/permission-exceptions.ts::platform_set_permission_exception': [
     'takes_org',
     'The platform console names the organization.',
   ],
+  // The platform console's security briefing (service role, behind
+  // requirePlatformAdmin): four functions that only read, STABLE in their
+  // migration (platform_security_briefing), and the passkey upkeep's own
+  // read of account states. None writes a row of any organization.
+  'server/services/platform/security-briefing.ts::passkey_account_states': RO(
+    'Reads only: how many accounts have a passkey set-up that needs repair.',
+  ),
+  'server/services/platform/security-briefing.ts::platform_security_briefing_changes': RO(
+    "Reads only: every organization's admin and sign-in policy change counts of the week.",
+  ),
+  'server/services/platform/security-briefing.ts::platform_security_briefing_events': RO(
+    "Reads only: every organization's event counts of two weeks.",
+  ),
+  'server/services/platform/security-briefing.ts::platform_security_briefing_for_organization': RO(
+    'Reads only: the organization the platform console names (the page writes its viewed_org audit row first).',
+  ),
+  'server/services/platform/security-briefing.ts::platform_security_briefing_members': RO(
+    "Reads only: every organization's member counts.",
+  ),
+  // The platform console's security alerts (service role, behind
+  // requirePlatformAdmin on the page and checkPlatformConsoleRead on Check
+  // again): STABLE in its migration (0480), it writes no row.
+  'server/services/platform/security-alerts.ts::platform_security_alert_list': RO(
+    'Reads only: the alert record, the job heartbeat, the thresholds and the change history.',
+  ),
+  // The platform console's attack map (service role, behind the console's
+  // own gate: requirePlatformAdmin on the page, checkPlatformConsoleRead on
+  // the poll): one function that only reads, STABLE in its migration
+  // (platform_security_map). It counts the security record across every
+  // organization and none, and writes no row.
+  'server/services/platform/security-map.ts::platform_security_map': RO(
+    'Reads only: the security record by country and by time, for a window, across every organization.',
+  ),
+  // What scanners asked for (service role, behind checkPlatformConsoleRead in
+  // the panel's action): one function that only reads, STABLE in its
+  // migration (0479, platform_security_event_samples).
+  'server/services/platform/security-event-samples.ts::platform_security_event_samples': RO(
+    'Reads only: what scanners asked for, by hour, across every organization and none.',
+  ),
   'server/services/platform/sessions.ts::admin_revoke_user_sessions': [
     'not_org_data',
     "The platform console signs a person out of every session; an account's sessions, not an organization's row.",
+  ],
+  // The platform console's sessions of one member (migration 0485; service
+  // role only): the list behind checkPlatformConsoleRead on the member's view
+  // and behind checkPlatformAdmin with a fresh step-up in the session tools;
+  // the end behind checkPlatformAdmin with a fresh step-up, after the member
+  // was found in the organization the view was opened from. Neither is
+  // organization-scoped: an account's Auth sessions are no organization's row.
+  'server/services/platform/member-security.ts::admin_list_user_sessions': RO(
+    "Reads only: one account's Auth sessions, at most 50 (STABLE in 0485).",
+  ),
+  // The platform console's key pause and release (migration 0486; service
+  // role only), behind checkPlatformAdmin with a fresh step-up: each names
+  // the organization the view was opened from (p_org) and the key, read there
+  // just before; the function acts only on that organization's key.
+  'server/services/platform/organization-tools.ts::admin_pause_api_key': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): pauses one key of the organization the press names (p_org), read there just before; the function refuses a key of any other organization.',
+  ],
+  'server/services/platform/organization-tools.ts::admin_release_api_key': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up): releases the pause of one key of the organization the press names (p_org); the function refuses a key of any other organization.',
+  ],
+  'server/services/platform/session-tools.ts::admin_revoke_session': [
+    'not_org_data',
+    "The platform console ends one session of one account, found again in that account's own list; an account's session, not an organization's row.",
   ],
   'server/services/po-imports.ts::approve_po_import_commit': [
     'read_first:get',
@@ -578,6 +1009,9 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own sessions.",
   ],
+  'server/services/team.ts::member_open_work': RO(
+    "B94's Remove dialog read: counts only, gated in its body (admin and members:remove in the row's organization).",
+  ),
   'server/services/user-categories.ts::set_user_category_access': [
     'takes_org',
     'Passes the active organization.',
@@ -739,9 +1173,9 @@ const TABLE_WRITE_SITES: Record<string, readonly [Gate | 'callers_pin', string]>
  * every such chain of that member, table and operation).
  */
 const TABLE_WRITES: Record<string, ClassifiedWrite> = {
-  'app/api/admin/backfill-item-thumbs/route.ts#pointRowAt::item_images.update': [
+  'server/services/platform/item-thumbnails-backfill.ts#pointRowAt::item_images.update': [
     'not_org_data',
-    'Maintenance job behind its own secret: the image rows it listed itself, in every organization.',
+    'Maintenance job behind its own secret (the backfill route) or the platform console gate with a fresh step-up: the image rows it listed itself, in every organization or the one the console chose.',
   ],
   'app/api/cron/drain-outbox/route.ts#runMonthlyValuation::org_connections.update': [
     'not_org_data',
@@ -763,6 +1197,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     'Scheduled job: claims the reminder on the event row it just read; no active organization.',
   ],
+  'server/services/lib/cron-sweep.ts#cronAttemptClaimer::cron_sweep_attempts.update': [
+    'not_org_data',
+    "Scheduled job: claims its own attempt row for an organization (job and organization id, only when the last attempt is older than the hold); the service role's bookkeeping, no active organization.",
+  ],
   'app/api/integrations/quickbooks/callback/route.ts#GET::org_connections.update': [
     'not_org_data',
     'OAuth callback: the connection row found by the one-time state value; no active organization.',
@@ -778,6 +1216,14 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'app/api/v1/me/announcements/route.ts#POST::user_onboarding.upsert': [
     'own_row',
     "The caller's own onboarding row.",
+  ],
+  'server/security/passkeys.ts#renamePasskey::member_passkeys.update': [
+    'own_row',
+    "The caller's own passkey row (filtered by the account from the verified token and the row id).",
+  ],
+  'server/security/passkeys.ts#verifyAssertion::member_passkeys.update': [
+    'own_row',
+    "The caller's own passkey row: its counter and last use, a compare-and-set on the counter.",
   ],
   'app/api/v1/push/register/route.ts#DELETE::push_tokens.delete': [
     'own_row',
@@ -803,13 +1249,41 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     'Stamps last-used on the key row the request authenticated with.',
   ],
-  'lib/auth/login-device.ts#noteLoginDevice::user_login_devices.update': [
+  'lib/auth/login-device.ts#noteDevice::user_login_devices.update': [
     'not_org_data',
     "The signing-in person's own device row, read just above.",
   ],
-  'lib/auth/login-device.ts#noteLoginDevice::user_login_devices.delete': [
+  'lib/auth/login-device.ts#forgetDevice::user_login_devices.delete': [
     'own_row',
     "The signing-in person's own device row this call just inserted, by user id and device hash, removed when the alert could not be counted.",
+  ],
+  'lib/auth/login-device.ts#noteCountry::user_sign_in_countries.update': [
+    'own_row',
+    "The signing-in person's own country row, by user id and country: when it was last seen.",
+  ],
+  'lib/auth/login-device.ts#forgetCountry::user_sign_in_countries.delete': [
+    'own_row',
+    "The signing-in person's own country row this call just inserted, by user id and country, removed when the alert could not be counted.",
+  ],
+  'server/services/sign-in-alert-report.ts#markNotMe::sign_in_alerts.update': [
+    'own_row',
+    "One account's own sign-in alert, by its id and that account's id, marked as not theirs.",
+  ],
+  'server/services/sign-in-alert-report.ts#forgetRows::user_login_devices.delete': [
+    'own_row',
+    "The reported alert's own account: the device row the alert was about, by user id and device hash.",
+  ],
+  'server/services/sign-in-alert-report.ts#forgetRows::user_sign_in_countries.delete': [
+    'own_row',
+    "The reported alert's own account: the country row the alert was about, by user id and country.",
+  ],
+  'server/services/sign-in-alerts.ts#SignInAlertsService.confirm::sign_in_alerts.update': [
+    'own_row',
+    "The caller's own sign-in alert, by its id and the caller's id, marked as theirs.",
+  ],
+  'server/security/anonymizing-network-list-refresh.ts#storeCopy::sign_in_network_list.upsert': [
+    'not_org_data',
+    "The daily cron's stored copy of a published list of network exit addresses (0489): one row keyed by id true; no organization's row.",
   ],
   'lib/books/lookup.ts#writeBookCache::book_metadata_cache.upsert': [
     'not_org_data',
@@ -822,6 +1296,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'lib/rate-limit.ts#__resetRateLimitsForTests::rate_limit_buckets.delete': [
     'not_org_data',
     "Test helper for the rate limit buckets; no organization's row.",
+  ],
+  'lib/rate-limit.ts#releaseRateLimitClaim::rate_limit_buckets.delete': [
+    'not_org_data',
+    "Gives back one finalize claim (a rate limit bucket keyed by the upload's name); no organization's row.",
   ],
   'server/actions/appearance.ts#setMyAppearanceAction::user_appearance.upsert': [
     'own_row',
@@ -863,6 +1341,38 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Platform console: a platform setting; no organization's row.",
   ],
+  'server/actions/platform/passkeys.ts#setOrganizationPasskeysAction::organization_passkey_switches.delete':
+    [
+      'not_org_data',
+      "Platform console (platform administrators, fresh step-up, the typed word): one organization's passkey switch, named by the press; no data of the organization.",
+    ],
+  'server/actions/platform/passkeys.ts#writeSetting::platform_settings.update': [
+    'not_org_data',
+    "Platform console: a platform setting (the passkey switches), the one settings row, only while it holds the value read; no organization's row.",
+  ],
+  // The platform console's organization tools (S5-R2b part 2; service role,
+  // behind checkPlatformAdmin with a fresh step-up): no active organization;
+  // the press names the organization the view was opened from, and each
+  // write is filtered to it and to the value just read.
+  // A pause made the earlier way (by the key's expiry, before 0486): the one
+  // write of a key's expiry left in the console, until no such pause remains.
+  'server/services/platform/organization-tools.ts#releaseEarlierPause::api_keys.update': [
+    'not_org_data',
+    "Platform console (platform administrators, fresh step-up): puts back the expiry of one key the platform paused the earlier way, in the organization the press names, only while it holds the pause's own expiry.",
+  ],
+  'server/services/platform/organization-tools.ts#revokeOrgApiKey::api_keys.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed prefix): revokes one key of the organization the press names, read there just before, only while not yet revoked.',
+  ],
+  'server/services/platform/organization-tools.ts#requireOrgAuthenticator::organizations.update': [
+    'not_org_data',
+    'Platform console (platform administrators, fresh step-up, the typed name): the authenticator rule of the organization the press names, only while it holds the rule read.',
+  ],
+  'server/services/platform/organization-tools.ts#restoreOrgAuthenticatorRule::organizations.update':
+    [
+      'not_org_data',
+      'Platform console (platform administrators, fresh step-up): puts back the authenticator rule the platform raised, in the organization the press names, only while it is still Required for everyone.',
+    ],
   'server/actions/profile.ts#setAvatarUrlAction::user_profiles.update': [
     'own_row',
     "The caller's own profile.",
@@ -907,6 +1417,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'server/email/return-prompt.ts#maybeSendReturnPrompt::order_requests.update': [
     'not_org_data',
     'Claims the one return prompt on the order row the sender read; the row carries its own organization.',
+  ],
+  'server/services/audit.ts#sendAuditRows::audit_logs.upsert': [
+    'row_in_hand',
+    "A later try of the audit writer's own rows: the rows its first try's INSERT sent, organization included, with the ids the writer chose (never a caller's); on conflict (id) do nothing, so it never changes a stored row.",
   ],
   'server/services/billing.ts#syncSubscriptionFromStripe::organizations.update': [
     'not_org_data',
@@ -962,6 +1476,14 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
   'server/services/delivery-tracking.ts#getPublicDriverLocation::charters.update': [
     'not_org_data',
     "Public tracking link: caches the geocode on the charter the token's order delivers to.",
+  ],
+  'server/services/email-change.ts#removeOwnRecord::email_change_requests.delete': [
+    'own_row',
+    "The app's own record of the account's email change (keyed by the account), removed when it is cancelled or completed.",
+  ],
+  'server/services/email-change.ts#writeOwnRecord::email_change_requests.upsert': [
+    'own_row',
+    "The app's own record of the account's email change (keyed by the account), written before the links are minted.",
   ],
   'server/services/email-change.ts#reconcileProfileEmail::user_profiles.update': [
     'own_row',
@@ -1150,9 +1672,13 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'read_first:inline',
     "The member is read in the organization first; the warehouses are the organization's own.",
   ],
-  'server/services/team.ts#markInviteUsed::organization_invites.update': [
+  'server/services/team.ts#claimInvite::organization_invites.update': [
     'not_org_data',
-    'Invite acceptance (acceptInviteWithToken): the invite row found by its token, marked used (also when the person is already a member).',
+    'Invite acceptance (acceptInviteWithToken): the invite row found by its token, claimed (marked used) only while still open, before anything else is written (also when the person is already a member); the row is asked back and a miss refuses.',
+  ],
+  'server/services/team.ts#releaseInviteClaim::organization_invites.update': [
+    'not_org_data',
+    'Invite acceptance (acceptInviteWithToken): the same invite row, its own claim (accepted_at equal to the claim time) cleared when the membership write failed, only while the row is not revoked and not expired; the row is asked back and a miss leaves the invite claimed.',
   ],
   'server/services/team.ts#acceptInviteWithToken::user_profiles.update': [
     'own_row',
@@ -1273,11 +1799,6 @@ const S41_ROW_PROOFS: ReadonlyArray<{ file: string; member: string; write: strin
     write: 'vendor_item_mappings.delete',
   },
   {
-    file: 'server/services/order-requests.ts',
-    member: 'OrderRequestsService.setWarehousePublicOrderable',
-    write: 'warehouses.update',
-  },
-  {
     file: 'server/services/team.ts',
     member: 'TeamService.revokeInvite',
     write: 'organization_invites.delete',
@@ -1286,15 +1807,20 @@ const S41_ROW_PROOFS: ReadonlyArray<{ file: string; member: string; write: strin
 
 /**
  * The table writes S41 changed, for the mutation proof below: what is taken
- * out of the member (`rows`: the `.select('id')` that asks the row back;
+ * out of the member (`rows`: the `.select('id')` or `.select('id, ...')` that
+ * asks the row back;
  * `test`: the miss test on the row that came back, turned into a test for a
  * hit; `read`: the readInActiveOrg call; `filter`: the organization filter)
  * and the words the guard must then say about `write`.
  *
- * ScheduleService.delete and the row's own write in WarehousesService.update
- * are not here: a read of the row precedes each, which this scan accepts as
- * the row's proof without seeing that a miss refuses.
- * row-writes.other-organization.test.ts covers both.
+ * ScheduleService.delete, the row's own write in WarehousesService.update and
+ * OrderRequestsService.setWarehousePublicOrderable (which reads the setting
+ * it had, for its audit row) are not here: a read of the row precedes each,
+ * which this scan accepts as the row's proof without seeing that a miss
+ * refuses. row-writes.other-organization.test.ts covers all three for a row
+ * of another organization, and settings-writes.audit-and-refusals.test.ts
+ * (also in scripts/security-test.sh) proves that setWarehousePublicOrderable
+ * refuses a write that changed no row after its read.
  */
 const S41_SITES: ReadonlyArray<{
   file: string;
@@ -3008,12 +3534,28 @@ describe('every table write in apps/web/src stays in the active organization and
       ([k]) => k === 'row_in_hand' || k === 'not_org_data',
     );
     for (const [, why] of Object.values(TABLE_WRITES)) expect(why.trim()).not.toBe('');
-    // 4 rows in hand and 56 jobs, webhooks, callbacks, public token paths,
-    // platform console and sign-up writes today (the 56th: the weekly digest
-    // re-signing its week's claim row). A new one is added here on purpose,
-    // with its reason, never to quiet a failure.
-    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(4);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(56);
+    // 5 rows in hand (the 5th: the audit writer's later try of its own rows)
+    // and 57 jobs, webhooks, callbacks, public token paths, platform console
+    // and sign-up writes today (the 56th: the weekly digest re-signing its
+    // week's claim row; the 57th: a scheduled job claiming its own attempt
+    // row for an organization; the 58th and 59th: the platform console's
+    // passkey switches, a platform setting and one organization's switch row;
+    // the 60th to 64th: the platform console's organization tools, pause,
+    // release and revoke one key and raise and restore the authenticator
+    // rule, each in the organization the press names; the 65th: the daily
+    // cron's stored copy of the network exit list, 0489). Since the key
+    // pause moved to migration 0486's functions, the console's pause writes
+    // no table and its release writes a key's expiry only for a pause made
+    // the earlier way (releaseEarlierPause): 64. The 65th: a finalize giving
+    // back its own claim on one upload when the picture decoder was too busy
+    // to take it (releaseRateLimitClaim, a rate limit bucket). The 66th: an
+    // invite acceptance giving back its own claim on the invite when the
+    // membership write failed (releaseInviteClaim; the claim itself replaced
+    // the earlier mark-used write, so it is not a new entry).
+    // A new one is added here on purpose, with its reason, never to quiet a
+    // failure.
+    expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(66);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.
@@ -3050,7 +3592,9 @@ describe('every table write in apps/web/src stays in the active organization and
           ? withoutGate(tree, file, member, 'readInActiveOrg')
           : withMemberChanged(tree, file, member, remove, (body) =>
               remove === 'rows'
-                ? body.replace(".select('id')", '')
+                ? // The row asked back: `.select('id')`, or `.select('id, …')`
+                  // when the member also records columns of it.
+                  body.replace(/\.select\('id(?:, [a-z_, ]+)?'\)/, '')
                 : remove === 'test'
                   ? body.replace(/if \(!(row|data)\)/, 'if ($1)')
                   : body.replace(/\.eq\('organization_id', this\.ctx\.organizationId\)/, ''),

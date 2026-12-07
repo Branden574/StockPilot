@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -107,11 +107,35 @@ describe('OrderAttachmentsPanel — the redesigned proof of delivery card (P4.B1
     expect(screen.getByText('Wet signature')).toBeInTheDocument();
     const deletes = screen.getAllByRole('button', { name: 'Delete attachment' });
     expect(deletes).toHaveLength(2);
+    // B54: the control asks first; it used to delete on the first click.
     await user.click(deletes[0]!);
-    expect(vi.mocked(deleteOrderAttachmentAction)).toHaveBeenCalledWith({
-      attachmentId: 'a1',
-      orderRequestId: ORDER,
-    });
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Delete this attachment?' }),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('The attachment is removed from this order.');
+    expect(within(dialog).getByRole('button', { name: 'Keep attachment' })).toBeInTheDocument();
+    expect(vi.mocked(deleteOrderAttachmentAction)).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() =>
+      expect(vi.mocked(deleteOrderAttachmentAction)).toHaveBeenCalledWith({
+        attachmentId: 'a1',
+        orderRequestId: ORDER,
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('Keep attachment deletes nothing', async () => {
+    vi.mocked(deleteOrderAttachmentAction).mockClear();
+    const user = userEvent.setup();
+    renderPanel({ canManage: true, attachments: [attachment('a1')] });
+    await user.click(screen.getByRole('button', { name: 'Delete attachment' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep attachment' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(deleteOrderAttachmentAction)).not.toHaveBeenCalled();
   });
 
   it('a reader sees the tiles without the delete control', () => {

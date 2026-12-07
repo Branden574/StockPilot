@@ -488,10 +488,11 @@ describe("the app's confirmation emails land where the route sends them", () => 
     // The email change: the account whose change it is, which both links belong to.
     const change = src('server/services/email-change.ts');
     expect(change).toContain(
-      'const links = await mintEmailChangeLinks(currentEmail, newEmail, args.userId);',
+      // Both mint inside the block that puts the record back if it fails.
+      'links = await mintEmailChangeLinks(currentEmail, newEmail, args.userId);',
     );
     expect(change).toContain(
-      'const links = await mintEmailChangeLinks(user.email, pending, args.userId);',
+      'links = await mintEmailChangeLinks(user.email, pending, args.userId);',
     );
   });
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
+import { RECOUNT_FACTS_NOT_YET } from '@/test/recount-facts';
 
 const reportError = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
@@ -38,11 +39,17 @@ const access = vi.hoisted(() => ({
     hasAllAccess: boolean;
     readableIds: string[];
     writableIds: string[];
+    unreadable?: boolean;
   },
 }));
 vi.mock('@/lib/auth/warehouse', () => {
   class ForbiddenError extends Error {
     readonly code = 'forbidden' as const;
+    readonly accessUnreadable: boolean;
+    constructor(message: string, opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
   }
   return {
     ForbiddenError,
@@ -50,7 +57,7 @@ vi.mock('@/lib/auth/warehouse', () => {
     assertWarehouseAccess: vi.fn(async (wh: string, op: string, ctx: { role: string }) => {
       if (op === 'write' && ctx.role === 'viewer') throw new ForbiddenError('viewer');
       if (!access.value.hasAllAccess && !access.value.writableIds.includes(wh)) {
-        throw new ForbiddenError('no write');
+        throw new ForbiddenError('no write', { accessUnreadable: access.value.unreadable === true });
       }
     }),
   };
@@ -125,6 +132,7 @@ describe('syncOrg — throttle, force, and never throwing', () => {
     membersError?: boolean;
   }) {
     const stub = makeSupabaseStub({
+      ...RECOUNT_FACTS_NOT_YET,
       'exception_sync_state.select.maybeSingle': opts.stateError
         ? { data: null, error: { message: 'state read failed' } }
         : {
@@ -309,7 +317,7 @@ function userSvc(
   role: 'owner' | 'admin' | 'manager' | 'staff' | 'viewer' = 'staff',
   permissions?: ReadonlySet<string>,
 ) {
-  const stub = makeSupabaseStub(results);
+  const stub = makeSupabaseStub({ ...RECOUNT_FACTS_NOT_YET, ...results });
   const ctx = makeServiceContext(stub.client, { organizationId: ORG, role, ...(permissions ? { permissions } : {}) });
   return { svc: new ExceptionOccurrencesService(ctx as never), stub };
 }
@@ -667,7 +675,8 @@ describe('act', () => {
   it('acknowledges through the RPC with the trimmed note and client id, and returns the row', async () => {
     const { svc, stub } = actSvc();
     const o = await svc.act(OCC, { action: 'acknowledge', note: '  checking rack  ', clientEventId: ' ev-1 ' });
-    expect(stub.rpcCalls).toEqual([
+    // The writes (the re-read's exception_recount_facts read is not one).
+    expect(stub.rpcCalls.filter((c) => c.name !== 'exception_recount_facts')).toEqual([
       {
         name: 'exception_occurrence_act',
         args: { p_id: OCC, p_action: 'acknowledge', p_note: 'checking rack', p_client_event_id: 'ev-1' },
@@ -704,6 +713,28 @@ describe('act', () => {
   it('staff without write access to the warehouse are refused (pattern #4: gate matches the RPC)', async () => {
     const { svc, stub } = actSvc({ row: occRow({ warehouse_id: 'wh-b' }) });
     await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({ code: 'forbidden' });
+    expect(stub.rpcCalls).toEqual([]);
+  });
+
+  it('a refusal keeps its sentence', async () => {
+    const { svc } = actSvc({ row: occRow({ warehouse_id: 'wh-b' }) });
+    await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'You do not have write access to this warehouse.',
+    });
+  });
+
+  it('access that could not be read says so and asks for another try, never "no access" (B96)', async () => {
+    // The member's own warehouse access could not be read: the check refuses
+    // (a failed read is never access), flagged accessUnreadable.
+    access.value = { hasAllAccess: false, readableIds: [], writableIds: [], unreadable: true };
+    const { svc, stub } = actSvc();
+    await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({
+      code: 'conflict',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+      details: { reason: 'failed', retryable: true },
+    });
+    // Still refused: nothing is written.
     expect(stub.rpcCalls).toEqual([]);
   });
 

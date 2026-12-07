@@ -253,11 +253,12 @@ describe('the item screen keeps every word', () => {
     ' queued offline',
     'CHANGE (+ ADDS, − REMOVES)',
     'e.g. -3 or 12',
-    'REASON (OPTIONAL)',
-    'Cycle count variance, damage, etc.',
+    // 2026-12: the free-text "REASON (OPTIONAL)" box (and the "Mobile detail"
+    // it fell back to) became the required reason list, StockReasonFields
+    // (src/components/stock-reason-fields.tsx), whose words are pinned below.
     'NEW TOTAL',
     'Confirm',
-    'Mobile detail',
+    'Add by hand anyway',
     'Not confirmed · may still be saving',
     'Not confirmed · pull down to refresh',
     'Queued offline · ',
@@ -488,7 +489,10 @@ describe('item screen: every control is named, with its role and state', () => {
 
   it('Back and Edit item are the named 44pt header chips', () => {
     const chips = elements(ITEM, (el, sf) => tagOf(el, sf) === 'IconChip');
+    // The first Back is the spinner's, while no workspace is known yet
+    // (review of docket B170); then the item's own header.
     expect(chips.map((c) => attrText(c.el, 'accessibilityLabel', c.sf))).toEqual([
+      'Back',
       'Back',
       'Edit item',
     ]);
@@ -588,9 +592,23 @@ describe('item screen: every control is named, with its role and state', () => {
       // NOTE's existing note needs a name of its own.
       'Note',
       'Change, plus adds, minus removes',
-      'Reason, optional',
       'Serial numbers, one per line',
     ]);
+    // The reason's details box is the shared Field in StockReasonFields,
+    // named by its label's words (required for Other, optional otherwise).
+    const reasonFile = 'src/components/stock-reason-fields.tsx';
+    const fields = elements(reasonFile, (el, sf) => tagOf(el, sf) === 'Field');
+    expect(fields.map((f) => attrText(f.el, 'accessibilityLabel', f.sf))).toEqual(['detailsLabel']);
+    expect(wordsOf(reasonFile)).toEqual(
+      expect.arrayContaining([
+        'REASON',
+        'Details (required)',
+        'Details (optional)',
+        'What happened, in a few words',
+        'This item is on an open purchase order.',
+        'This item is on open purchase orders.',
+      ]),
+    );
   });
 });
 
@@ -845,13 +863,17 @@ describe('item screen: nothing implies saved stock before the server answers', (
       ['+1', '1'],
       ['+5', '5'],
     ]) {
+      // 2026-12: a quick step opens the sheet with its change filled in, so
+      // the change is saved with a reason, through the sheet's adjust().
       expect(code).toContain(
-        `<QuickBtn label="${label}" onPress={() => void adjust(${delta})} disabled={busy} />`,
+        `<QuickBtn label="${label}" onPress={() => openAdjust(${delta})} disabled={busy} />`,
       );
     }
     expect(code).toContain('const q = outcome.quantityOnHand;');
     expect(code).not.toMatch(/quantity_on_hand\s*\+\s*delta/);
-    expect(code).toContain("if (kind !== 'refused') setAdjustOpen(false);");
+    expect(code).toContain(
+      "if (outcome && outcome.kind !== 'refused' && outcome.kind !== 'open_po') { setAdjustOpen(false); }",
+    );
   });
 });
 

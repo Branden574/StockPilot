@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Hex } from '@/lib/token-hash';
+import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 /**
@@ -39,11 +40,25 @@ vi.mock('@/components/orders/signature-collector', () => ({
     summary,
   }: {
     token: string;
-    summary: { id: string; requesterEmail: string | null };
+    summary: {
+      id: string;
+      requesterName: string | null;
+      requesterEmail: string | null;
+      requesterNotified: boolean;
+    };
   }) => (
-    <p data-collector={token} data-order={summary.id} data-email={summary.requesterEmail ?? ''} />
+    <p
+      data-collector={token}
+      data-order={summary.id}
+      data-name={summary.requesterName ?? ''}
+      data-email={summary.requesterEmail ?? ''}
+      data-notified={String(summary.requesterNotified)}
+    />
   ),
 }));
+
+const reportError = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 import OrderSignPage from './page';
 
@@ -61,6 +76,7 @@ function admin(
   rowOverrides: Record<string, unknown> = {},
 ) {
   return makeSupabaseStub({
+    'rpc:order_for_signature_token': signatureLookupLikeDatabase([{ id: ORDER_ID, signature_token: column }]),
     'order_requests.select': servedLikePostgrest([
       {
         id: ORDER_ID,
@@ -184,7 +200,10 @@ describe('/orders/sign/[token]: a used link says what the hand-over left (L87)',
   const SIGNED = '2026-10-05T14:30:00.000Z';
 
   it('backordered: what was handed over is recorded and the rest stays on backorder, with no email promised', async () => {
-    adminHolder.client = admin(DIGEST, RAW, null, 5, { status: 'backordered', signed_at: SIGNED }).client;
+    adminHolder.client = admin(DIGEST, RAW, null, 5, {
+      status: 'backordered',
+      signed_at: SIGNED,
+    }).client;
     const html = await open(RAW);
     expect(html).toContain('This order is already signed');
     expect(html).toContain('What was handed over is recorded. The rest stays on backorder.');
@@ -193,7 +212,10 @@ describe('/orders/sign/[token]: a used link says what the hand-over left (L87)',
   });
 
   it('completed keeps its words and its confirmation email', async () => {
-    adminHolder.client = admin(DIGEST, RAW, null, 5, { status: 'completed', signed_at: SIGNED }).client;
+    adminHolder.client = admin(DIGEST, RAW, null, 5, {
+      status: 'completed',
+      signed_at: SIGNED,
+    }).client;
     const html = await open(RAW);
     expect(html).toContain('This order is already signed');
     expect(html).toContain(
@@ -202,11 +224,112 @@ describe('/orders/sign/[token]: a used link says what the hand-over left (L87)',
   });
 
   it('any other status claims nothing beyond the signature', async () => {
-    adminHolder.client = admin(DIGEST, RAW, null, 5, { status: 'cancelled', signed_at: SIGNED }).client;
+    adminHolder.client = admin(DIGEST, RAW, null, 5, {
+      status: 'cancelled',
+      signed_at: SIGNED,
+    }).client;
     const html = await open(RAW);
     expect(html).toContain('This order is already signed');
     expect(html).toContain('Your signature is recorded.');
     expect(html).not.toContain('completed');
     expect(html).not.toContain('confirmation email');
+  });
+});
+
+/**
+ * B98: an order a member placed for themselves records no address; the page
+ * names them from their profile. After they left (or were removed, disabled,
+ * or their membership could not be checked), the page used to fill in their
+ * name and email as the signer's and say they would be notified. The sign
+ * route sends that address nothing (docket S36), so the fields start blank
+ * and the page promises nothing.
+ */
+describe('/orders/sign/[token]: a requester who is no longer a member (B98)', () => {
+  const MEMBER = 'user-0000-requester';
+  const PROFILE = {
+    id: MEMBER,
+    email: 'former.requester@example.com',
+    full_name: 'Former Requester',
+    disabled_at: null,
+  };
+
+  function memberOrderAdmin(opts: {
+    members: Array<Record<string, unknown>>;
+    membershipFails?: boolean;
+  }) {
+    return makeSupabaseStub({
+      'rpc:order_for_signature_token': signatureLookupLikeDatabase([{ id: ORDER_ID, signature_token: DIGEST }]),
+      'order_requests.select': servedLikePostgrest([
+        {
+          id: ORDER_ID,
+          order_number: null,
+          organization_id: ORG,
+          status: 'staged_for_pickup',
+          requester_name: null,
+          requester_email: null,
+          requester_user_id: MEMBER,
+          requester_deleted_at: null,
+          fulfillment_type: 'pickup',
+          warehouse_id: 'wh-1',
+          delivery_charter_id: null,
+          signature_token_expires_at: null,
+          signed_at: null,
+          signature_token: DIGEST,
+        },
+      ]),
+      'order_request_secrets.select': servedLikePostgrest([
+        { order_request_id: ORDER_ID, signature_token: RAW },
+      ]),
+      'organization_members.select': opts.membershipFails
+        ? { data: null, error: { message: 'connection reset' } }
+        : servedLikePostgrest(opts.members),
+      'user_profiles.select': servedLikePostgrest([PROFILE]),
+      'warehouses.select': { data: { name: 'DC4' }, error: null },
+      'order_request_lines.select': { data: [], error: null },
+    }).client;
+  }
+
+  const CURRENT = [{ organization_id: ORG, user_id: MEMBER, accepted_at: '2026-01-01T00:00:00Z' }];
+
+  it('a current member is still named and offered as the signer, and is notified', async () => {
+    adminHolder.client = memberOrderAdmin({ members: CURRENT });
+    const html = await open(RAW);
+    expect(html).toContain('data-name="Former Requester"');
+    expect(html).toContain('data-email="former.requester@example.com"');
+    expect(html).toContain('data-notified="true"');
+  });
+
+  it('a former member: name and email start blank, and nobody is promised a notice', async () => {
+    adminHolder.client = memberOrderAdmin({ members: [] });
+    const html = await open(RAW);
+    expect(html).toContain(`data-collector="${RAW}"`);
+    expect(html).toContain('data-name=""');
+    expect(html).toContain('data-email=""');
+    expect(html).toContain('data-notified="false"');
+    expect(html).not.toContain('former.requester@example.com');
+    expect(html).not.toContain('Former Requester');
+  });
+
+  it('a membership that cannot be checked is treated the same way, and the failed read is reported', async () => {
+    adminHolder.client = memberOrderAdmin({ members: CURRENT, membershipFails: true });
+    const html = await open(RAW);
+    expect(html).toContain('data-email=""');
+    expect(html).toContain('data-notified="false"');
+    expect(html).not.toContain('former.requester@example.com');
+    expect(reportError).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ tag: 'orders.sign_page.requester_member_check' }),
+    );
+  });
+
+  it('an address the order recorded (an outside requester) is offered as before, and they are notified', async () => {
+    const html = await open(RAW);
+    expect(html).toContain('data-email="reggie@example.com"');
+    expect(html).toContain('data-notified="true"');
+  });
+
+  it('a requester who deleted their account is not promised a notice (A3)', async () => {
+    adminHolder.client = admin(DIGEST, RAW, '2026-10-04T12:00:00.000Z').client;
+    expect(await open(RAW)).toContain('data-notified="false"');
   });
 });

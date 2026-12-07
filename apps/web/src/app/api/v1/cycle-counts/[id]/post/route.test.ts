@@ -155,19 +155,19 @@ describe('POST /api/v1/cycle-counts/[id]/post', () => {
   it('a warehouse refusal is 403 with its words; an unreadable access check is a 503', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
     mockPost(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.');
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
     });
     const a = buildRequest();
     const refused = await POST(a.req, a.params);
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual({
       error: 'forbidden',
-      message: 'User does not have write access to warehouse w-1.',
+      message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
     });
 
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
     mockPost(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.', {
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       });
     });

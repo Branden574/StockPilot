@@ -266,6 +266,12 @@ describe('after the bytes reached the server', () => {
     expect([f.retry, f.resume?.path]).toEqual(['record', PATH]);
   });
 
+  it("the server's busy answer (503 server_busy: nothing written, the upload kept): record that same upload again", async () => {
+    answers.finalize = [apiError(503, 'Something went wrong. Please try again.')];
+    const f = await failureOf(runEvidenceAttempt(input()));
+    expect([f.retry, f.resume]).toEqual(['record', { path: PATH, declaredMime: 'image/jpeg' }]);
+  });
+
   it('the file was refused (not the image it claims): core\'s words, no retry', async () => {
     answers.finalize = [apiError(400, EXCEPTION_EVIDENCE_REJECTED_COPY, { reason: 'invalid_image' })];
     const f = await failureOf(runEvidenceAttempt(input()));

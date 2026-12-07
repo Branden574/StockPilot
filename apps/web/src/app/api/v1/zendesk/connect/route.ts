@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
-import { ServiceError } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { ConnectionsService } from '@/server/services/connections';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const ctx = await withApiContext(req);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
     const json = await req.json().catch(() => null);
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {
@@ -29,10 +30,6 @@ export async function POST(req: NextRequest) {
     await svc.connectZendesk(parsed.data);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status = e.code === 'module_disabled' || e.code === 'forbidden' ? 403 : e.code === 'validation_error' ? 400 : e.code === 'not_found' ? 404 : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
-    }
-    return NextResponse.json({ error: 'internal_error', message: 'Unexpected error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.zendesk.connect');
   }
 }

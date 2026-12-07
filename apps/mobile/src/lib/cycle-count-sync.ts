@@ -3,6 +3,7 @@ import * as React from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { getAccountDisabled } from './account-disabled-state';
+import { accountEpoch, onAccountEpochEnd } from './account-epoch';
 import { api } from './api';
 import {
   outboxAck,
@@ -15,16 +16,26 @@ import {
 import { clearCountPath, isClearCountPayload } from './cycle-count-clear';
 import { recordCountBody } from './cycle-count-record-body';
 import { latestRowsPerLine } from './outbox-order';
-import { classifyDrainFailure } from './drain-failure';
+import { answeredWithRefusal, classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
 import {
   canSettleOutbox,
+  heldForSetUp,
   isOwnedBy,
   OutboxSessionChangedError,
   outboxSendDecision,
   REPLACED_BY_LATER_COUNT,
 } from './outbox-scope';
 import { countRejected, countUnconfirmedAdjust, markHeld } from './queue';
+import { removedWorkspaceParkedMessage } from './removed-workspace-parking';
 import { liveOutboxScope } from './session-scope';
+import {
+  forgetRowRefusal,
+  noteKeptRefusal,
+  removalRecheckDue,
+  requestSetUpInputsRead,
+  setUpAnswerAfterRefusal,
+} from './set-up-inputs';
+import { setSyncBadgeRecount } from './sync-badge';
 
 /**
  * Cycle-count sync engine.
@@ -88,6 +99,16 @@ class CycleCountSyncEngine {
   private mounted = false;
   /** Restart now is waiting (pauseForRestart): no drain starts, no row is sent. */
   private restartPaused = false;
+  /**
+   * The counts were cleared when the signed-in account changed and this
+   * account's own have not been read yet (onAccountChanged): the label says
+   * "Syncing…" meanwhile, never a count of the previous account's.
+   */
+  private countsCleared = false;
+  /** The recount running now (recountForBadge), and whether another was asked for meanwhile. */
+  private recountRun: Promise<void> | null = null;
+  private recountAgain = false;
+  private accountEpochSub: (() => void) | null = null;
 
   private appStateSub: { remove(): void } | null = null;
   private networkSub: { remove(): void } | null = null;
@@ -112,6 +133,12 @@ class CycleCountSyncEngine {
     this.heartbeat = setInterval(() => {
       void this.refreshNetworkAndDrain();
     }, 60_000);
+    // The other drain (sync.ts) asks for a new count when a sync starts and
+    // ends (sync-badge.ts), so the badge follows a sign-in and that drain.
+    setSyncBadgeRecount(() => {
+      void this.recountForBadge();
+    });
+    this.accountEpochSub = onAccountEpochEnd(this.onAccountChanged);
 
     // Kick off an initial drain once mounted.
     void this.refreshNetworkAndDrain();
@@ -123,6 +150,9 @@ class CycleCountSyncEngine {
     this.appStateSub?.remove();
     this.networkSub?.remove();
     if (this.heartbeat) clearInterval(this.heartbeat);
+    setSyncBadgeRecount(null);
+    this.accountEpochSub?.();
+    this.accountEpochSub = null;
     this.appStateSub = null;
     this.networkSub = null;
     this.heartbeat = null;
@@ -138,7 +168,9 @@ class CycleCountSyncEngine {
 
   snapshot(): SyncSnapshot {
     return {
-      status: this.status,
+      // Cleared counts claim nothing: "Syncing…" until this account's are read
+      // (offline still says Offline, which claims nothing either).
+      status: this.countsCleared && this.status !== 'offline' ? 'syncing' : this.status,
       pendingCount: this.pendingCount,
       rejectedCount: this.rejectedCount,
       unconfirmedCount: this.unconfirmedCount,
@@ -153,11 +185,85 @@ class CycleCountSyncEngine {
    * drain. Cheap enough — single COUNT(*) query.
    */
   async refreshPendingCount(): Promise<void> {
-    this.pendingCount = await totalPendingCount();
-    this.rejectedCount = await this.safeRejectedCount();
-    this.unconfirmedCount = await this.safeUnconfirmedCount();
+    await this.readCounts();
     this.emit();
   }
+
+  /**
+   * Read the three counts for the account signed in now. They are kept for
+   * the label only when that account is still the one signed in once the
+   * reads end (account-epoch.ts): counts read across an account change are
+   * the previous account's. Returns the pending count read either way, for
+   * the drain decision, which reads rows per account itself. Throws as
+   * totalPendingCount does.
+   */
+  private async readCounts(): Promise<{ pending: number }> {
+    const epoch = accountEpoch();
+    const pending = await totalPendingCount();
+    const rejected = await this.safeRejectedCount();
+    const unconfirmed = await this.safeUnconfirmedCount();
+    if (epoch === accountEpoch()) {
+      this.pendingCount = pending;
+      this.rejectedCount = rejected;
+      this.unconfirmedCount = unconfirmed;
+      this.countsCleared = false;
+    }
+    return { pending };
+  }
+
+  /**
+   * refreshPendingCount for a request from the other drain (sync-badge.ts) or
+   * an account change: display only, so a count that cannot be read keeps the
+   * last one and is never thrown out of that drain's sync.
+   *
+   * One at a time: requests made while one runs are answered by ONE more
+   * count after it, which starts after the last of them, so the last request
+   * always gets a count read after it was made. A burst (every caller of
+   * syncNow at a sign-in) costs at most two counts.
+   */
+  private recountForBadge(): Promise<void> {
+    if (this.recountRun) {
+      this.recountAgain = true;
+      return this.recountRun;
+    }
+    const run = (async () => {
+      try {
+        do {
+          this.recountAgain = false;
+          try {
+            await this.refreshPendingCount();
+          } catch (e) {
+            console.warn('[cycle-count-sync] pending count failed', e);
+          }
+        } while (this.recountAgain);
+      } finally {
+        this.recountRun = null;
+      }
+    })();
+    this.recountRun = run;
+    return run;
+  }
+
+  /**
+   * The signed-in account changed: a sign-out, another account signing in,
+   * or an eviction (account-epoch.ts). The counts, the last error and the
+   * last sync time were the previous account's, so they are cleared at once,
+   * and this account's counts are asked for at the same moment. Until they
+   * are read the label says "Syncing…": a cleared count of nothing would
+   * say "All synced" over this account's queue. A "Sync issue" was the
+   * previous account's drain's; a drain still running says so at its end.
+   */
+  private onAccountChanged = () => {
+    this.pendingCount = 0;
+    this.rejectedCount = 0;
+    this.unconfirmedCount = 0;
+    this.lastError = null;
+    this.lastSyncAt = null;
+    if (this.status === 'failing') this.status = 'idle';
+    this.countsCleared = true;
+    this.emit();
+    void this.recountForBadge();
+  };
 
   /**
    * The rejected tally must never be able to break a drain: it is display-only,
@@ -231,15 +337,13 @@ class CycleCountSyncEngine {
   private async refreshNetworkAndDrain(): Promise<void> {
     if (this.inFlight || this.restartPaused) return;
     const online = await this.isOnline();
-    this.pendingCount = await totalPendingCount();
-    this.rejectedCount = await this.safeRejectedCount();
-    this.unconfirmedCount = await this.safeUnconfirmedCount();
+    const { pending } = await this.readCounts();
     if (!online) {
       this.status = 'offline';
       this.emit();
       return;
     }
-    if (this.pendingCount === 0) {
+    if (pending === 0) {
       this.status = 'idle';
       this.lastError = null;
       this.emit();
@@ -300,8 +404,12 @@ class CycleCountSyncEngine {
       // it is until the code is entered.
       const staleScope = await liveOutboxScope();
       for (const stale of canSettleOutbox(staleScope) ? superseded : []) {
+        // Nor a row held while its workspace owes authenticator set-up.
+        if (heldForSetUp(stale, staleScope)) continue;
         if (isOwnedBy(stale, staleScope.userId)) await outboxAck(stale.id);
         else await outboxReject(stale.id, REPLACED_BY_LATER_COUNT);
+        // Out of the queue: its kept-refusal mark goes with it.
+        forgetRowRefusal(stale.idempotencyKey);
       }
 
       for (const row of send) {
@@ -320,7 +428,31 @@ class CycleCountSyncEngine {
         // this account's is not saved yet, is HELD: skipped, neither failed
         // nor rejected.
         const decision = outboxSendDecision(row, await liveOutboxScope());
-        if (!decision.send) continue;
+        if (!decision.send) {
+          // Held while its workspace owes authenticator set-up: the inputs
+          // are read again from time to time, which is what lets it go.
+          if (decision.reason === 'set-up-owed') requestSetUpInputsRead();
+          // Its workspace no longer lists this account (docket B170 N7):
+          // never sent. Held, the row and its line's unsaved mark left as
+          // they are, until a second answer ten minutes on confirms the
+          // removal (a read is asked for once it is due); then parked with
+          // the sentence that is true for it (the line's dirty flag cleared
+          // with it), or left as it is until that can be told
+          // (removed-workspace-parking.ts).
+          if (decision.reason === 'workspace-removed') {
+            if (!decision.park) {
+              if (removalRecheckDue(decision.userId, decision.orgId)) requestSetUpInputsRead();
+              continue;
+            }
+            const parked = removedWorkspaceParkedMessage(row, decision.userId);
+            if (parked !== null) {
+              anyRejected = true;
+              await outboxReject(row.id, parked);
+              forgetRowRefusal(row.idempotencyKey);
+            }
+          }
+          continue;
+        }
         // A restart into an update is waiting (pauseForRestart): this row and
         // the rest stay queued, untouched, for the next drain.
         if (this.restartPaused) break;
@@ -334,6 +466,7 @@ class CycleCountSyncEngine {
             createdAt: row.createdAt ?? null,
           });
           await outboxAck(row.id);
+          forgetRowRefusal(row.idempotencyKey);
         } catch (e) {
           // The account changed between the decision and the moment api()
           // read the bearer: nothing was sent. Back in the queue, untouched.
@@ -349,22 +482,28 @@ class CycleCountSyncEngine {
           // is re-enabled. outboxReject parks it and clears the line's dirty
           // flag in one transaction so the screen does not strand a line as
           // permanently unsynced with no row left to sync it.
+          // A 403 is terminal only on evidence that it is not about the
+          // authenticator (drain-failure.ts).
           const outcome = classifyDrainFailure(e, {
             accountDisabled: getAccountDisabled(),
+            setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, row.idempotencyKey),
           });
           if (outcome === 'rejected') {
             anyRejected = true;
             await outboxReject(row.id, msg);
+            forgetRowRefusal(row.idempotencyKey);
           } else {
+            // A 403 kept for that check: noted, and the inputs read again.
+            if (keptForSetUpCheck(e)) {
+              noteKeptRefusal(decision.userId, decision.orgId, row.idempotencyKey);
+            }
             anyFailed = true;
-            await outboxBumpFailure(row.id, msg);
+            await outboxBumpFailure(row.id, msg, answeredWithRefusal(e));
           }
         }
       }
 
-      this.pendingCount = await totalPendingCount();
-      this.rejectedCount = await this.safeRejectedCount();
-      this.unconfirmedCount = await this.safeUnconfirmedCount();
+      await this.readCounts();
       if (this.status !== 'offline') {
         // 'failing' means "still retrying". A rejected row will never be
         // retried, so the engine is genuinely idle afterwards.

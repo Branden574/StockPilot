@@ -1,17 +1,25 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 
 import {
+  buildMaintenanceRequestWebFormSchema,
   maintenanceRequestFormSchema,
+  MAINTENANCE_MAX_PHOTOS,
   MAINTENANCE_PRIORITIES,
   type MaintenanceRequestFormValues,
   MaintenanceRequestFormInput,
 } from '@stockpilot/core';
 import { createMaintenanceRequestAction } from '@/server/actions/maintenance-requests';
+import { isControlFlow } from '@/lib/control-flow';
+import {
+  MAINTENANCE_PHOTO_ACCEPT,
+  maintenancePhotoEndpoints,
+  uploadMaintenancePhoto,
+} from '@/components/maintenance/maintenance-photos-panel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -78,6 +86,18 @@ async function createPlainRequest(
   return { id: res.id };
 }
 
+/** The red star after a required field's label, drawn by CSS so the label's
+ *  own text stays exactly its words (screen readers get aria-required). */
+const REQUIRED_LABEL = "after:text-destructive after:ml-0.5 after:content-['*']";
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  return message ? (
+    <p id={id} className="text-destructive text-[12.5px]">
+      {message}
+    </p>
+  ) : null;
+}
+
 const PRIORITY_LABELS: Record<(typeof MAINTENANCE_PRIORITIES)[number], string> = {
   low: 'Low',
   normal: 'Normal',
@@ -101,8 +121,24 @@ export function MaintenanceRequestForm({
   // A refusal is shown IN the form as well as in a toast: a toast alone
   // disappears (recurring pattern #20).
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Photos chosen on this screen, held here until the request is saved (a
+  // photo needs the request's id), then uploaded one by one.
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  const [photoProgress, setPhotoProgress] = useState<{ done: number; total: number } | null>(null);
+  // The full web rule, except: an organization with no sites has nothing to
+  // choose in the Site list, so Site is not required there. The escalation
+  // (coreFieldsOnly) shows only four fields and keeps the base rule.
+  const resolverSchema = useMemo(
+    () =>
+      coreFieldsOnly
+        ? maintenanceRequestFormSchema
+        : buildMaintenanceRequestWebFormSchema({ requireSite: sites.length > 0 }),
+    [coreFieldsOnly, sites.length],
+  );
+  const siteRequired = !coreFieldsOnly && sites.length > 0;
   const form = useForm<MaintenanceRequestFormInput, unknown, MaintenanceRequestFormValues>({
-    resolver: zodResolver(maintenanceRequestFormSchema),
+    resolver: zodResolver(resolverSchema) as never,
     defaultValues: { priority: 'normal', ...defaults },
   });
   const priority = form.watch('priority');
@@ -115,6 +151,37 @@ export function MaintenanceRequestForm({
     defaults.relatedRentalId ||
     defaults.relatedLocationId,
   );
+
+  /** Uploads the chosen photos with the panel's own upload code; returns the
+   *  names of any that did not go up. */
+  async function uploadChosenPhotos(requestId: string): Promise<string[]> {
+    if (photoFiles.length === 0) return [];
+    const endpoints = maintenancePhotoEndpoints(requestId, 'requester');
+    const failed: string[] = [];
+    for (let i = 0; i < photoFiles.length; i++) {
+      setPhotoProgress({ done: i, total: photoFiles.length });
+      const file = photoFiles[i]!;
+      try {
+        await uploadMaintenancePhoto(endpoints, file);
+      } catch (e) {
+        // The session ended: the router is already on its way to sign-in.
+        if (isControlFlow(e)) return [];
+        failed.push(file.name);
+      }
+    }
+    setPhotoProgress(null);
+    return failed;
+  }
+
+  function addPhotos(list: FileList | null) {
+    if (!list?.length) return;
+    if (photoFiles.length + list.length > MAINTENANCE_MAX_PHOTOS) {
+      toast.error(`A request can carry at most ${MAINTENANCE_MAX_PHOTOS} photos.`);
+    } else {
+      setPhotoFiles((prev) => [...prev, ...Array.from(list)]);
+    }
+    if (photoInputRef.current) photoInputRef.current.value = '';
+  }
 
   async function onSubmit(values: MaintenanceRequestFormValues) {
     if (busy || inFlight.current) return;
@@ -143,6 +210,19 @@ export function MaintenanceRequestForm({
         return;
       }
       movingOn = true;
+      // The photos go up now, before the next screen, so the request page
+      // and its email see them. A photo that fails never undoes the save.
+      const notUploaded = await uploadChosenPhotos(res.id);
+      if (notUploaded.length > 0) {
+        toast.error(
+          `Your request was saved, but ${
+            notUploaded.length === 1 ? 'this photo' : 'these photos'
+          } did not upload: ${notUploaded.join(', ')}. Add ${
+            notUploaded.length === 1 ? 'it' : 'them'
+          } again from the request page.`,
+          { duration: 15000 },
+        );
+      }
       onSaved(res.id);
     } finally {
       if (!movingOn) {
@@ -155,10 +235,13 @@ export function MaintenanceRequestForm({
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5" noValidate>
       <div className="space-y-2">
-        <Label htmlFor="mr-subject">What is the issue?</Label>
+        <Label htmlFor="mr-subject" className={REQUIRED_LABEL}>
+          What is the issue?
+        </Label>
         <Input
           id="mr-subject"
           placeholder="Example: Air conditioner is not working in Room 204"
+          aria-required="true"
           aria-invalid={form.formState.errors.subject ? true : undefined}
           aria-describedby={form.formState.errors.subject ? 'mr-subject-error' : undefined}
           {...form.register('subject')}
@@ -171,7 +254,9 @@ export function MaintenanceRequestForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="mr-description">Describe the maintenance issue</Label>
+        <Label htmlFor="mr-description" className={REQUIRED_LABEL}>
+          Describe the maintenance issue
+        </Label>
         <p
           id="mr-description-help"
           className="text-muted-foreground text-[12.5px] leading-[18.75px]"
@@ -182,6 +267,7 @@ export function MaintenanceRequestForm({
         <Textarea
           id="mr-description"
           rows={6}
+          aria-required="true"
           aria-invalid={form.formState.errors.description ? true : undefined}
           aria-describedby={
             form.formState.errors.description
@@ -200,7 +286,9 @@ export function MaintenanceRequestForm({
       <div className="grid gap-4 sm:grid-cols-2">
         {coreFieldsOnly ? null : (
           <div className="space-y-2">
-            <Label htmlFor="mr-site">Site</Label>
+            <Label htmlFor="mr-site" className={siteRequired ? REQUIRED_LABEL : undefined}>
+              Site
+            </Label>
             {/*
              * A plain native <select>, not the Radix-based Select used below
              * for Category/Priority. Radix's Select always mounts a second,
@@ -221,6 +309,9 @@ export function MaintenanceRequestForm({
              */}
             <select
               id="mr-site"
+              aria-required={siteRequired ? 'true' : undefined}
+              aria-invalid={form.formState.errors.charterId ? true : undefined}
+              aria-describedby={form.formState.errors.charterId ? 'mr-site-error' : undefined}
               value={form.watch('charterId') ?? ''}
               onChange={(e) => form.setValue('charterId', e.target.value || null)}
               className="border-line-strong bg-card focus-visible:ring-ring focus-visible:ring-offset-background flex h-8 w-full rounded-md border px-2 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 max-sm:h-11 max-sm:text-base"
@@ -232,15 +323,23 @@ export function MaintenanceRequestForm({
                 </option>
               ))}
             </select>
+            <FieldError id="mr-site-error" message={form.formState.errors.charterId?.message} />
           </div>
         )}
         <div className="space-y-2">
-          <Label htmlFor="mr-category">Category</Label>
+          <Label htmlFor="mr-category" className={coreFieldsOnly ? undefined : REQUIRED_LABEL}>
+            Category
+          </Label>
           <Select
             value={form.watch('category') ?? ''}
             onValueChange={(v) => form.setValue('category', v || null)}
           >
-            <SelectTrigger id="mr-category">
+            <SelectTrigger
+              id="mr-category"
+              aria-required={coreFieldsOnly ? undefined : 'true'}
+              aria-invalid={form.formState.errors.category ? true : undefined}
+              aria-describedby={form.formState.errors.category ? 'mr-category-error' : undefined}
+            >
               <SelectValue placeholder="Select a category" />
             </SelectTrigger>
             <SelectContent>
@@ -251,6 +350,7 @@ export function MaintenanceRequestForm({
               ))}
             </SelectContent>
           </Select>
+          <FieldError id="mr-category-error" message={form.formState.errors.category?.message} />
         </div>
         <div className="space-y-2">
           <Label htmlFor="mr-priority">Priority</Label>
@@ -280,8 +380,22 @@ export function MaintenanceRequestForm({
         </div>
         {coreFieldsOnly ? null : (
           <div className="space-y-2">
-            <Label htmlFor="mr-phone">Contact phone (optional)</Label>
-            <Input id="mr-phone" {...form.register('requesterPhone')} />
+            <Label htmlFor="mr-phone" className={REQUIRED_LABEL}>
+              Contact phone
+            </Label>
+            <Input
+              id="mr-phone"
+              type="tel"
+              autoComplete="tel"
+              aria-required="true"
+              aria-invalid={form.formState.errors.requesterPhone ? true : undefined}
+              aria-describedby={form.formState.errors.requesterPhone ? 'mr-phone-error' : undefined}
+              {...form.register('requesterPhone')}
+            />
+            <FieldError
+              id="mr-phone-error"
+              message={form.formState.errors.requesterPhone?.message}
+            />
           </div>
         )}
       </div>
@@ -290,16 +404,53 @@ export function MaintenanceRequestForm({
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="space-y-2">
-              <Label htmlFor="mr-building">Building</Label>
-              <Input id="mr-building" placeholder="Main building" {...form.register('building')} />
+              <Label htmlFor="mr-building" className={REQUIRED_LABEL}>
+                Building
+              </Label>
+              <Input
+                id="mr-building"
+                placeholder="Main building"
+                aria-required="true"
+                aria-invalid={form.formState.errors.building ? true : undefined}
+                aria-describedby={form.formState.errors.building ? 'mr-building-error' : undefined}
+                {...form.register('building')}
+              />
+              <FieldError
+                id="mr-building-error"
+                message={form.formState.errors.building?.message}
+              />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="mr-room">Room or area</Label>
-              <Input id="mr-room" placeholder="Room 204" {...form.register('roomOrArea')} />
+              <Label htmlFor="mr-room" className={REQUIRED_LABEL}>
+                Room or area
+              </Label>
+              <Input
+                id="mr-room"
+                placeholder="Room 204"
+                aria-required="true"
+                aria-invalid={form.formState.errors.roomOrArea ? true : undefined}
+                aria-describedby={form.formState.errors.roomOrArea ? 'mr-room-error' : undefined}
+                {...form.register('roomOrArea')}
+              />
+              <FieldError id="mr-room-error" message={form.formState.errors.roomOrArea?.message} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="mr-department">Department</Label>
-              <Input id="mr-department" {...form.register('department')} />
+              <Label htmlFor="mr-department" className={REQUIRED_LABEL}>
+                Department
+              </Label>
+              <Input
+                id="mr-department"
+                aria-required="true"
+                aria-invalid={form.formState.errors.department ? true : undefined}
+                aria-describedby={
+                  form.formState.errors.department ? 'mr-department-error' : undefined
+                }
+                {...form.register('department')}
+              />
+              <FieldError
+                id="mr-department-error"
+                message={form.formState.errors.department?.message}
+              />
             </div>
           </div>
 
@@ -308,6 +459,61 @@ export function MaintenanceRequestForm({
             <Textarea id="mr-access" rows={2} {...form.register('accessInstructions')} />
           </div>
         </>
+      )}
+
+      {coreFieldsOnly ? null : (
+        <div className="space-y-2" data-testid="maintenance-form-photos">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-foreground text-[13px] font-medium">
+              Photos (optional) ({photoFiles.length}/{MAINTENANCE_MAX_PHOTOS})
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => photoInputRef.current?.click()}
+            >
+              Add photos
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
+            Photos are added when you save the request. HEIC photos are converted automatically.
+          </p>
+          <input
+            ref={photoInputRef}
+            type="file"
+            data-testid="maintenance-form-photo-input"
+            aria-label="Choose photos"
+            accept={MAINTENANCE_PHOTO_ACCEPT}
+            capture="environment"
+            multiple
+            hidden
+            onChange={(e) => addPhotos(e.target.files)}
+          />
+          {photoFiles.length > 0 ? (
+            <ul className="space-y-1">
+              {photoFiles.map((f, i) => (
+                <li
+                  key={`${f.name}-${f.size}-${i}`}
+                  className="border-border bg-sunk flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-[13px]"
+                >
+                  <span className="min-w-0 truncate">{f.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={`Remove ${f.name}`}
+                    onClick={() => setPhotoFiles((prev) => prev.filter((_, j) => j !== i))}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       )}
 
       {hasLinkedRecord ? (
@@ -335,7 +541,11 @@ export function MaintenanceRequestForm({
       ) : null}
 
       <Button type="submit" disabled={busy}>
-        {busy ? 'Saving...' : 'Save request'}
+        {photoProgress
+          ? `Uploading photo ${Math.min(photoProgress.done + 1, photoProgress.total)} of ${photoProgress.total}...`
+          : busy
+            ? 'Saving...'
+            : 'Save request'}
       </Button>
     </form>
   );

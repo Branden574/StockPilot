@@ -335,9 +335,11 @@ describe('TeamService.setMemberCharterAssignments at LOOKUP_ROW_CEILING', () => 
       'organization_members.select': { data: [{ user_id: userId }], error: null },
       'warehouses.select': { data: [{ id: warehouseId }], error: null },
       'user_warehouse_assignments.select': { data: existing, error: null },
+      // The delete asks for its rows back: every row it was asked to remove.
       'user_warehouse_assignments.delete': (call) => {
         writes.push(call);
-        return { data: null, error: null };
+        const ids = (call.args[call.methods.indexOf('in')]?.[1] ?? []) as string[];
+        return { data: ids.map((id) => ({ id })), error: null };
       },
       'user_warehouse_assignments.insert': (call) => {
         writes.push(call);

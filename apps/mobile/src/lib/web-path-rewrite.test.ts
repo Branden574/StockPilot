@@ -232,6 +232,102 @@ describe('locations deep links', () => {
   });
 });
 
+// Policy sign-off (security tools part 8): the notices link
+// /dashboard/policies/<id>; the web's banner and the Security page link the
+// list. The phone's screens (app/policies/index.tsx, app/policies/[id].tsx)
+// and their cold-start shims ship in the SAME phone update as the rows: a row
+// whose target does not exist opens "Unmatched Route" (the app has no
+// +not-found), and the inbox and What's New would push that dead path.
+describe('policy links land on a screen that exists', () => {
+  const ID = '77777777-7777-4777-8777-777777777777';
+  const APP = path.join(__dirname, '../../app');
+  const LINKS = [
+    `/dashboard/policies/${ID}`,
+    `/dashboard/policies/${ID}?version=2`,
+    '/dashboard/policies',
+    '/dashboard/policies?from=banner',
+  ];
+
+  // Review 8-web M1 held the rows back until the screens existed (this case
+  // returned early once app/policies existed); the phone job's expectations
+  // replace it. Mutation caught: either row missing (the link opens Home),
+  // the list row above the detail row with a looser pattern (a notice opens
+  // the list), or the detail mapped to anything but the native screen.
+  it('a notice opens the policy and the banner link the list, the query dropped', () => {
+    expect(existsSync(path.join(APP, 'policies', 'index.tsx'))).toBe(true);
+    expect(existsSync(path.join(APP, 'policies', '[id].tsx'))).toBe(true);
+    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
+    expect(rewriteWebPath(`/dashboard/policies/${ID}?version=2`)).toBe(`/policies/${ID}`);
+    expect(rewriteWebPath('/dashboard/policies')).toBe('/policies');
+    expect(rewriteWebPath('/dashboard/policies?from=banner')).toBe('/policies');
+    expect(rewriteWebPath(`stockpilot:///dashboard/policies/${ID}`)).toBe(`/policies/${ID}`);
+    expect(rewriteWebPath('stockpilot:///dashboard/policies')).toBe('/policies');
+  });
+
+  it('ORDERING: both rows sit above the catch-all, and a policy is never read as the list', () => {
+    for (const link of LINKS) expect(rewriteWebPath(link)).not.toBe('/');
+    expect(rewriteWebPath(`/dashboard/policies/${ID}`)).not.toBe('/policies');
+  });
+
+  // A cold start with the raw web path (no +native-intent) reaches these
+  // routes; each must redirect to the native screen, never "Unmatched Route".
+  it('the cold-start shims redirect to the native screens', () => {
+    const detail = readFileSync(path.join(APP, 'dashboard', 'policies', '[id].tsx'), 'utf8');
+    expect(detail).toMatch(/<Redirect href=\{\{ pathname: '\/policies\/\[id\]', params: \{ id \} \}\} \/>/);
+    const list = readFileSync(path.join(APP, 'dashboard', 'policies', 'index.tsx'), 'utf8');
+    expect(list).toMatch(/<Redirect href=\{'\/policies' as Href\} \/>/);
+  });
+
+  // For the phone job: once the screens exist, a link that leaves Home must
+  // land on a file under app/ (static index or the [id] screen).
+  it('a policy link that does not open Home lands on a screen file', () => {
+    for (const link of LINKS) {
+      const to = rewriteWebPath(link);
+      if (to === '/') continue;
+      const rel = to.replace(/^\//, '');
+      const candidates = [
+        path.join(APP, `${rel}.tsx`),
+        path.join(APP, rel, 'index.tsx'),
+        path.join(APP, path.dirname(rel), '[id].tsx'),
+      ];
+      expect(candidates.some((c) => existsSync(c)), `${link} -> ${to}`).toBe(true);
+    }
+  });
+
+  it('the admin pages and a malformed id are not a member policy: home', () => {
+    expect(rewriteWebPath('/dashboard/policies/not-an-id')).toBe('/');
+    expect(rewriteWebPath('/dashboard/settings/policies')).toBe('/');
+    expect(rewriteWebPath(`/dashboard/settings/policies/${ID}`)).toBe('/');
+  });
+});
+
+// Vendor risk (security tools part 7): a later web release reminds
+// organization admins with /dashboard/suppliers/risk. The phone has no risk
+// page, so the link opens the drawer's Suppliers screen instead of Home.
+// Only that path: the per-supplier pages keep falling to Home.
+describe('/dashboard/suppliers/risk opens the Suppliers screen', () => {
+  const ID = '88888888-8888-4888-8888-888888888888';
+  const APP = path.join(__dirname, '../../app');
+
+  // Mutation caught: the row missing (Home), placed below the catch-all
+  // (Home), or loosened so every supplier page opens the list.
+  it('with or without a query; other supplier pages still open Home', () => {
+    expect(rewriteWebPath('/dashboard/suppliers/risk')).toBe('/suppliers');
+    expect(rewriteWebPath('/dashboard/suppliers/risk?due=week')).toBe('/suppliers');
+    expect(rewriteWebPath('stockpilot:///dashboard/suppliers/risk')).toBe('/suppliers');
+    expect(rewriteWebPath('/dashboard/suppliers')).toBe('/');
+    expect(rewriteWebPath(`/dashboard/suppliers/${ID}`)).toBe('/');
+    expect(rewriteWebPath(`/dashboard/suppliers/${ID}/risk`)).toBe('/');
+    expect(rewriteWebPath('/dashboard/suppliers/risky')).toBe('/');
+  });
+
+  it('lands on the existing Suppliers screen, and the cold-start shim redirects there', () => {
+    expect(existsSync(path.join(APP, '(drawer)', 'suppliers.tsx'))).toBe(true);
+    const shim = readFileSync(path.join(APP, 'dashboard', 'suppliers', 'risk.tsx'), 'utf8');
+    expect(shim).toMatch(/<Redirect href=\{'\/suppliers' as Href\} \/>/);
+  });
+});
+
 // Phone ordering PO-4: the web storefront's path (and the web's "Start an
 // order" links) open the native storefront, never home and never the order
 // screen with id "new" (audit D9). The cold-start shim is pinned beside it.
@@ -253,6 +349,28 @@ describe('/dashboard/orders/new opens the phone storefront', () => {
     // The static storefront route exists beside order/[id], so /order/new is
     // never the order screen with id "new".
     expect(existsSync(path.join(__dirname, '../../app/order/new/index.tsx'))).toBe(true);
+  });
+});
+
+// Vendor risk reviews (security tools part 7): the daily reminder's link is
+// the web risk register. The phone opens its Suppliers list, never home.
+describe('/dashboard/suppliers/risk opens the phone Suppliers screen', () => {
+  it('with or without a query, and the stockpilot:// form', () => {
+    expect(rewriteWebPath('/dashboard/suppliers/risk')).toBe('/suppliers');
+    expect(rewriteWebPath('/dashboard/suppliers/risk?sort=due')).toBe('/suppliers');
+    expect(rewriteWebPath('stockpilot:///dashboard/suppliers/risk')).toBe('/suppliers');
+  });
+
+  // Mutation caught: the row placed below the catch-all (the push opens home),
+  // or a pattern loose enough to take other supplier paths.
+  it('only the register: other supplier paths are unchanged', () => {
+    expect(rewriteWebPath('/dashboard/suppliers/risk')).not.toBe('/');
+    expect(rewriteWebPath('/dashboard/suppliers/risky')).toBe('/');
+    expect(rewriteWebPath('/dashboard/suppliers')).toBe('/');
+  });
+
+  it('the target is a real phone screen', () => {
+    expect(existsSync(path.join(__dirname, '../../app/(drawer)/suppliers.tsx'))).toBe(true);
   });
 });
 

@@ -61,6 +61,14 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   values (:org_id, :mgr_id, 'manager', now())
   on conflict do nothing;
 
+-- Docket S21 (0516): a member no longer runs process_return_disposition
+-- directly; both returns below are closed through close_return, the one
+-- path, which runs the same stock body as its owner after its own checks
+-- (the Returns module among them). Every assertion is unchanged.
+insert into public.organization_modules (organization_id, module_id, enabled, tier, settings)
+  values (:org_id, 'returns', true, 'optional', '{}'::jsonb)
+  on conflict (organization_id, module_id) do update set enabled = true;
+
 -- Warehouse — the 0188 trigger auto-creates Staging + Unplaced locations.
 insert into public.warehouses (id, organization_id, name, code, status)
   values (:wh_id, :org_id, 'RTN 0197 WH', 'WH-R97', 'active')
@@ -169,7 +177,7 @@ insert into public.return_lines
   values (:ret_rst, :org_id, :line_rst, :item_rst, 3, 'restock');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('ee970000-0000-0000-0000-000000000041'); end $$;
+do $$ begin perform public.close_return('ee970000-0000-0000-0000-000000000041'); end $$;
 
 -- A1: quantity_on_hand rose by 3 (return leg)
 select is(
@@ -237,7 +245,7 @@ insert into public.return_lines
   values (:ret_scr, :org_id, :line_scr, :item_scr, 4, 'scrap');
 set local role to 'authenticated';
 
-do $$ begin perform public.process_return_disposition('ee970000-0000-0000-0000-000000000042'); end $$;
+do $$ begin perform public.close_return('ee970000-0000-0000-0000-000000000042'); end $$;
 
 -- B1: quantity_on_hand net unchanged (net-zero scrap)
 select is(

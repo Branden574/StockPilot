@@ -97,15 +97,22 @@ describe('the digital pick asks before it completes (SO-000100)', () => {
   const body = () => functionBody(digitalPick, 'digital-pick.tsx', 'onCompleteClick');
 
   // Mutation caught: deleting the confirm (Complete went straight through, as
-  // it did on SO-000100), or showing it only when something is short.
+  // it did on SO-000100), or showing it only when something is short. Since
+  // 0495 the confirm also lists where the stock will come from
+  // (lib/pick-racks.ts withPickRacks), which makes it show every time.
   it('Complete opens core’s completion confirm over what the picker entered, and the screen’s readiness', () => {
     const b = body();
-    expect(b).toMatch(/const confirm = digitalPickCompletionConfirm\(lines\.map\(\(l\) => \{/);
+    expect(b).toMatch(/const core = digitalPickCompletionConfirm\(lines\.map\(\(l\) => \{/);
     expect(b).toContain("picking: clampFor(l, qty[l.id] ?? '0')");
     expect(b).toMatch(/\}\), readiness\);/);
     expect(b).toContain(
-      'if (confirm) { Alert.alert(confirm.title, completionConfirmMessage(confirm), completionConfirmButtons(confirm, { onReview: reviewLine, onComplete: () => void complete() }));',
+      'const confirm = withPickRacks(core, pickCompletionRacks(picks, racksForConfirm(racksSession), rackChoice));',
     );
+    expect(b).toContain(
+      'if (confirm) { Alert.alert(confirm.title, completionConfirmMessage(confirm), completionConfirmButtons(confirm, { onReview: reviewLine, onComplete: () => void complete(), onClose: gate.close }), { onDismiss: gate.close });',
+    );
+    // One confirmation at a time (the guard is tested in pick-rack-session.test.ts).
+    expect(b).toContain('const gate = completeGate(); if (!gate.ask()) return;');
     // The confirm returns; only a null confirm completes at once.
     expect(b).toMatch(/return; \} void complete\(\); \}$/);
   });

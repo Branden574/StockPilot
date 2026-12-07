@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   authStorageKeyFor,
   readStoredAuthSession,
+  storedSessionTokens,
   storedSessionUserId,
   type AuthStorageReader,
 } from './auth-storage';
@@ -65,6 +66,19 @@ describe('storedSessionUserId', () => {
     expect(storedSessionUserId(session({ user: null }))).toBeNull();
     expect(storedSessionUserId(session({ user: { id: 7 } }))).toBeNull();
     expect(storedSessionUserId(session({ user: { id: '' } }))).toBeNull();
+  });
+});
+
+describe('storedSessionTokens', () => {
+  it('the account and both tokens of a session auth-js would accept, else null', () => {
+    const value = (over: Record<string, unknown> = {}) =>
+      JSON.stringify({ access_token: 'a', refresh_token: 'r', expires_at: 1, user: { id: 'u1' }, ...over });
+    expect(storedSessionTokens(value())).toEqual({ userId: 'u1', accessToken: 'a', refreshToken: 'r' });
+    expect(storedSessionTokens(null)).toBeNull();
+    expect(storedSessionTokens('not json')).toBeNull();
+    expect(storedSessionTokens(value({ user: null }))).toBeNull();
+    expect(storedSessionTokens(value({ access_token: '' }))).toBeNull();
+    expect(storedSessionTokens(value({ refresh_token: 7 }))).toBeNull();
   });
 });
 

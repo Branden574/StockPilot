@@ -203,8 +203,8 @@ describe('request form: escalating an exception', () => {
 
   // A field the escalate route would drop is never offered.
   it('escalating shows only the four fields the route takes', () => {
-    expect(form).toMatch(/\{escalation \? null : \(\s+<ChipPickerField label="SITE"/);
-    expect(form).toMatch(/\{escalation \? null : \(\s+<>\s+<Field label="CONTACT PHONE \(OPTIONAL\)">/);
+    expect(form).toMatch(/\{escalation \? null : \(\s+<ChipPickerField label=\{requiredLabel\('SITE', siteRequired\)\}/);
+    expect(form).toMatch(/\{escalation \? null : \(\s+<>\s+<Field label="CONTACT PHONE \*">/);
     expect(form).toContain('{hasLinkedRecord && !escalation ? (');
     expect(form).toContain('{escalation ? <EscalationSourceCard view={escalation} /> : null}');
   });

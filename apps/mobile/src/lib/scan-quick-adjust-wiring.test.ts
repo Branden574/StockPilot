@@ -21,6 +21,12 @@ import { describe, expect, it } from 'vitest';
  * excludes app/ screens from compilation (they import native modules at top
  * level), so there is no unit seam to call — same technique as
  * expected-exclusion-screens.test.ts.
+ *
+ * 2026-12 (by-hand guards): each button opens the reason sheet
+ * (src/components/manual-adjust-sheet.tsx) with its change filled in; the
+ * sheet saves through the same adjust(), with the chosen reason, and shows the
+ * open purchase order warning when the server answers with it. The fixed
+ * history words "Mobile scan" are gone: the reason is what the person chose.
  */
 
 const scan = readFileSync(
@@ -30,7 +36,7 @@ const scan = readFileSync(
 
 /** The body of the scan tab's `async function adjust(...)`. */
 function adjustBody(): string {
-  const start = scan.indexOf('async function adjust(delta: number)');
+  const start = scan.indexOf('async function adjust(');
   const end = scan.indexOf('const unconfirmed = useUnconfirmedStock', start);
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
@@ -45,10 +51,30 @@ describe('scan tab — quick adjust goes through the API, not the RPC', () => {
   it("sends through the item screen's sender (POST /api/v1/items/<id>/adjust)", () => {
     // submitItemAdjust -> adjustItemStock -> the permission-enforcing route;
     // its payload and status handling are unit-tested in item-adjust.test.ts.
-    expect(scan).toMatch(/import \{ SCAN_ADJUST_REASON, submitItemAdjust \} from '@\/lib\/item-adjust';/);
-    expect(adjustBody()).toMatch(
-      /await submitItemAdjust\(itemId, delta, \{\s*defaultReason: SCAN_ADJUST_REASON,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
+    expect(scan).toMatch(
+      /import \{\s*submitItemAdjust,\s*type ItemAdjustOutcome,\s*type StockReasonChoice,\s*\} from '@\/lib\/item-adjust';/,
     );
+    expect(adjustBody()).toMatch(
+      /await submitItemAdjust\(itemId, delta, \{\s*reason,\s*acknowledgedPurchaseOrderIds,\s*shownTotal: item\.quantity_on_hand,\s*\}\)/,
+    );
+  });
+
+  it('each button opens the reason sheet with its change; the sheet saves through adjust()', () => {
+    for (const [label, delta] of [
+      ['−1', '-1'],
+      ['\\+1', '1'],
+      ['\\+5', '5'],
+      ['\\+25', '25'],
+    ]) {
+      expect(scan).toMatch(
+        new RegExp(`<ActionBtn label="${label}" onPress=\\{\\(\\) => setAdjustDelta\\(${delta}\\)\\}`),
+      );
+    }
+    expect(scan).toMatch(/<ManualAdjustSheet\s*visible=\{adjustDelta !== null\}/);
+    expect(scan).toMatch(/onSubmit=\{adjust\}/);
+    // The warning is the sheet's to show; saved and unconfirmed close it.
+    expect(adjustBody()).toMatch(/if \(outcome\.kind === 'open_po'\) return outcome;/);
+    expect(adjustBody()).toMatch(/setAdjustDelta\(null\);\s*if \(outcome\.kind === 'unconfirmed'\)/);
   });
 
   // The scan tab stays online-only: it passes no `offline`, so no tap here is

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import {
   BOOK_REPORT_NO_STORE,
   bookReportApiQuery,
@@ -36,8 +36,10 @@ export const dynamic = 'force-dynamic';
  * The answer stays `v: 1` and only gains keys.
  */
 export async function GET(req: NextRequest) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return bookReportUnauthenticatedResponse();
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return bookReportUnauthenticatedResponse(req);
   try {
     const svc = new BookOrderTotalsService(ctx);
     svc.gate();

@@ -390,7 +390,7 @@ describe('gates, in core\'s words, before anything is sent', () => {
 
   it('the caller\'s own access could not be read: retryable, never "a warehouse you don\'t work in"', async () => {
     vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(
-      new ForbiddenError('User does not have write access to warehouse wh-1.', { accessUnreadable: true }),
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", { accessUnreadable: true }),
     );
     const { stub, svc } = build({ role: 'staff', permissions: ['orders:approve', 'orders:request'] });
     const e = await refusal(svc.reviseNeededBy(input()));

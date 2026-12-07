@@ -4,15 +4,15 @@ import { z } from 'zod';
 import { planAllowsRecurringPos, type OrgBillingState } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import {
   assertModuleEnabled,
   assertPermission,
-  serviceErrorStatus,
   ServiceError,
   type ServiceContext,
 } from '@/server/services/context';
 import { RecurringPoTemplatesService } from '@/server/services/recurring-pos';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,7 +38,8 @@ export const dynamic = 'force-dynamic';
  * direct write never did.
  *
  * Gate order mirrors the web action's runGate() exactly:
- *   MFA (inside assertPermission) -> purchase_orders:manage -> module enabled
+ *   MFA (inside assertPermission) -> purchase_orders:manage
+ *   -> purchase_orders:read -> module enabled
  *   -> Pro+ plan (ENABLE only) -> service call (which re-asserts + audits).
  * Permission is checked BEFORE the plan read on purpose: gating on plan first
  * would answer `plan_limit_exceeded` to a caller whose real problem is that
@@ -55,14 +56,7 @@ function badId() {
 }
 
 function fail(e: unknown, tag: string) {
-  if (e instanceof ServiceError) {
-    return NextResponse.json(
-      { error: e.code, message: e.message },
-      { status: serviceErrorStatus(e.code) },
-    );
-  }
-  void reportError(e, { tag });
-  return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+  return serviceErrorResponse(e, tag);
 }
 
 /**
@@ -88,7 +82,7 @@ async function assertPlanAllowsRecurringPos(ctx: ServiceContext) {
 /** Pause / resume a template. Body: `{ enabled: boolean }`. */
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // Validate the id at the untrusted edge: a malformed value reaching
@@ -112,6 +106,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   try {
     assertPermission(ctx, 'purchase_orders:manage');
+    // A template is a standing purchase order: changing either needs View
+    // purchase orders too (the service asks again).
+    assertPermission(ctx, 'purchase_orders:read');
     assertModuleEnabled(ctx, 'purchase_orders');
     // Plan gate on ENABLE only — turning a template OFF must always be
     // possible, including for an org that has dropped off Pro (same carve-out
@@ -128,13 +125,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 /** Delete a template. No plan gate — deleting is always allowed. */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) return badId();
 
   try {
     assertPermission(ctx, 'purchase_orders:manage');
+    assertPermission(ctx, 'purchase_orders:read'); // as PATCH
     assertModuleEnabled(ctx, 'purchase_orders');
 
     await new RecurringPoTemplatesService(ctx).remove(id);

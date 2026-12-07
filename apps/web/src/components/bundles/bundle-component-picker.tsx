@@ -359,8 +359,12 @@ export function BundleComponentPicker({
       </div>
 
       {showPopover && (
+        // Solid on purpose: bg-popover is a 70-74% fill in the glass look and
+        // only the shared popover/menu components carry the blur that makes
+        // it readable, so over the component rows the words showed through.
+        // The popover triplet is opaque in every look.
         <div
-          className="border-border bg-popover text-popover-foreground absolute z-10 mt-1 w-full overflow-hidden rounded-lg border shadow-md"
+          className="border-border text-popover-foreground absolute z-10 mt-1 w-full overflow-hidden rounded-lg border bg-[hsl(var(--popover))] shadow-md"
           // Keeps focus in the search box when a row or Try again is clicked.
           onMouseDown={(e) => e.preventDefault()}
         >
@@ -380,8 +384,7 @@ export function BundleComponentPicker({
             <div className="px-3 py-2.5 text-[13px]">
               <p>No items match &ldquo;{term}&rdquo;.</p>
               <p className="text-muted-foreground mt-0.5 text-[12px]">
-                Kits, rental equipment, and archived or discontinued items aren&apos;t listed
-                here.
+                Kits, rental equipment, and archived or discontinued items aren&apos;t listed here.
               </p>
             </div>
           ) : searching && rows.length === 0 ? (

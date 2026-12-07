@@ -96,6 +96,14 @@ describe('Edit bundle page', () => {
     });
   });
 
+  it('staff granted bundles:manage are redirected to the bundle too (B158 t)', async () => {
+    as('staff');
+    ctx.permissions = effectivePermissions('staff', [{ permission: 'bundles:manage', granted: true }]);
+    await expect(EditBundlePage({ params })).rejects.toThrow(
+      `redirect:/dashboard/bundles/${BUNDLE_ID}`,
+    );
+  });
+
   it('without bundles:manage it redirects to the bundle', async () => {
     as('staff');
     await expect(EditBundlePage({ params })).rejects.toThrow(

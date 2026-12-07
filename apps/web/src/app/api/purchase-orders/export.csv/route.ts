@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { poMatchesSearch } from '@/lib/purchase-orders/list-search';
 import { isPoTab, statusesForTab } from '@/lib/purchase-orders/tabs';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
@@ -12,6 +12,7 @@ import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { SuppliersService } from '@/server/services/suppliers';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,9 +43,11 @@ type PoRow = {
 
 export async function GET(request: Request) {
   try {
-    const ctx = await withApiContext(request);
+    const read = await apiReadContext(request);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     // Same read gate the service enforces on the detail path. Org-scope +
     // warehouse-scope are additionally enforced inside the service.
@@ -106,11 +109,14 @@ export async function GET(request: Request) {
     }));
 
     const csv = toCsv([...HEADERS], rows);
+    // The file is named by a list view only when `tab` is one (any other
+    // value exported All above), so the name is always server-made text.
+    const fileTab = isPoTab(tab) && tab !== 'all' ? tab : undefined;
     return new NextResponse(csv, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${csvFilename('purchase-orders', tab === 'all' ? undefined : tab)}"`,
+        'Content-Disposition': `attachment; filename="${csvFilename('purchase-orders', fileTab)}"`,
         'Cache-Control': 'no-store',
       },
     });

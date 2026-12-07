@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-confirmations-and-messages (2026-12-07): the clearer confirmations and messages release
+ * (PRs #795 and #798 to #803, web only) is published at the top, directly below the Liquid Glass draft and above the
+ * cycle counts follow warehouse access release.
+ */
+const ID = 'clearer-confirmations-and-messages-2026-12';
+const AT = '2026-12-07T02:03:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+describe('the clearer confirmations and messages release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('cycle-count-access-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('has the twelve entries, each told only to the people who can use the page', () => {
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => [e.id, e.category, e.area, e.link ?? null])).toEqual([
+      ['disconnect-asks-first', 'improved', 'Integrations', null],
+      ['purchase-orders-ask-first', 'improved', 'Purchase orders', null],
+      ['order-attachment-delete-asks-first', 'improved', 'Orders', null],
+      ['cancel-order-wording', 'improved', 'Orders', null],
+      ['assistant-isbn-file-read-messages', 'fixed', 'AI Assistant', null],
+      ['bulk-isbn-import-file-read-messages', 'fixed', 'Bulk ISBN import', null],
+      ['password-change-cancels-email-change-notice', 'improved', 'Settings', null],
+      ['saved-view-failure-says-so', 'fixed', 'Items', null],
+      ['item-page-charter-row', 'new', 'Items', null],
+      ['my-submissions-says-when-cut', 'improved', 'Support', null],
+      ['warehouse-outside-access-sentence', 'improved', 'Warehouses', null],
+      ['auto-reorder-draft-notice', 'improved', 'Automatic reordering', null],
+    ]);
+    expect(entry('disconnect-asks-first').audience).toEqual({
+      anyPermission: ['integrations:manage', 'shipping:manage'],
+      modules: ['integrations', 'shipping'],
+    });
+    expect(entry('purchase-orders-ask-first').audience).toEqual({
+      anyPermission: ['purchase_orders:manage'],
+      modules: ['purchase_orders'],
+    });
+    // The Delete button on an order's attachments is for owners, admins and managers (isManagerOrAbove), not a permission.
+    expect(entry('order-attachment-delete-asks-first').audience).toEqual({
+      roles: ['owner', 'admin', 'manager'],
+      modules: ['orders'],
+    });
+    expect(entry('cancel-order-wording').audience).toEqual({
+      anyPermission: ['orders:approve'],
+      modules: ['orders'],
+    });
+    expect(entry('assistant-isbn-file-read-messages').audience).toEqual({
+      anyPermission: ['items:update'],
+      modules: ['ai'],
+    });
+    expect(entry('bulk-isbn-import-file-read-messages').audience).toEqual({
+      anyPermission: ['items:import'],
+      modules: ['books'],
+    });
+    expect(entry('saved-view-failure-says-so').audience).toEqual({ anyPermission: ['items:read'] });
+    expect(entry('item-page-charter-row').audience).toEqual({ anyPermission: ['items:read'] });
+    expect(entry('auto-reorder-draft-notice').audience).toEqual({
+      roles: ['owner', 'admin'],
+      anyPermission: ['purchase_orders:manage'],
+      modules: ['purchase_orders'],
+    });
+    for (const id of [
+      'password-change-cancels-email-change-notice',
+      'my-submissions-says-when-cut',
+      'warehouse-outside-access-sentence',
+    ]) {
+      expect(entry(id).audience).toBeUndefined();
+    }
+  });
+
+  it('names no StockPilot staff page: the platform audit and support triage lists are left out', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    expect(text).not.toContain('audit events');
+    expect(text).not.toContain('first 500 support tickets');
+    expect(text).not.toContain('platform');
+  });
+});

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { orphanAccountNotices } from '@/components/platform/remove-org-notices';
@@ -150,6 +152,9 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import { removeOrgAction } from './platform-admin';
 
+/** The account in a report: its hash (accountIdHash), never the id. */
+const idHash = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 16);
+
 beforeEach(() => {
   vi.clearAllMocks();
   memberReads.settingsFail = false;
@@ -244,12 +249,12 @@ describe('removeOrgAction orphan cleanup', () => {
       expect.objectContaining({
         tag: 'platform-admin.orphan-platform-admin-kept',
         level: 'info',
-        extra: { uid: 'u-admin' },
+        userIdHash: idHash('u-admin'),
       }),
     );
     expect(reportError).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ tag: 'platform-admin.orphan-user-email', extra: { uid: 'u-email-fails' } }),
+      expect.objectContaining({ tag: 'platform-admin.orphan-user-email', userIdHash: idHash('u-email-fails') }),
     );
     // Avatar files are removed for the two deleted accounts only (O-A3-9).
     expect(avatarList.mock.calls.map((c) => c[0]).sort()).toEqual(['u-free', 'u-lost-reply']);
@@ -257,7 +262,8 @@ describe('removeOrgAction orphan cleanup', () => {
       expect.anything(),
       expect.objectContaining({
         tag: 'platform-admin.orphan-user-delete',
-        extra: { uid: 'u-fails', settled: 'not_deleted' },
+        userIdHash: idHash('u-fails'),
+        extra: { settled: 'not_deleted' },
       }),
     );
     // The lost reply is still reported, as a warning (the account is gone).
@@ -266,7 +272,8 @@ describe('removeOrgAction orphan cleanup', () => {
       expect.objectContaining({
         tag: 'platform-admin.orphan-user-delete',
         level: 'warning',
-        extra: { uid: 'u-lost-reply', settled: 'deleted' },
+        userIdHash: idHash('u-lost-reply'),
+        extra: { settled: 'deleted' },
       }),
     );
     expect(recordPlatformAudit).toHaveBeenCalledWith(
@@ -356,7 +363,7 @@ describe('removeOrgAction when a read fails', () => {
     );
     expect(reportError).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ tag: 'platform-admin.orphan-membership-read', extra: { uid: 'u-unread' } }),
+      expect.objectContaining({ tag: 'platform-admin.orphan-membership-read', userIdHash: idHash('u-unread') }),
     );
     expect(recordPlatformAudit).toHaveBeenCalledWith(
       expect.objectContaining({

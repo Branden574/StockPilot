@@ -1,7 +1,31 @@
 import 'server-only';
 
+/**
+ * How long one Zendesk call may take before it is stopped (docket B85), as
+ * QuickBooks and Sage Intacct calls are (QBO_REQUEST_TIMEOUT_MS,
+ * INTACCT_REQUEST_TIMEOUT_MS). A call that got no answer used to hold the
+ * drain-outbox cron until the platform ended it. A stopped ticket create is
+ * no Zendesk answer: the connector reports it retryable, and the drain tries
+ * it again with backoff. Zendesk may have created the ticket before the call
+ * was stopped; the create carries an idempotency key (createTicket), so the
+ * retry gets that ticket back instead of making a second one.
+ */
+export const ZENDESK_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * The `error` Zendesk answers (400) to a ticket create whose idempotency key
+ * it already holds for a request with a different body (Ticketing API
+ * introduction, "Idempotency").
+ */
+export const ZENDESK_IDEMPOTENCY_MISMATCH = 'IdempotentRequestError';
+
 export class ZendeskApiError extends Error {
-  constructor(public status: number, message = `Zendesk API error ${status}`) {
+  constructor(
+    public status: number,
+    message = `Zendesk API error ${status}`,
+    /** The `error` field of Zendesk's answer, when it was read. */
+    public zendeskError?: string,
+  ) {
     super(message);
     this.name = 'ZendeskApiError';
   }
@@ -42,12 +66,23 @@ export class ZendeskClient {
   async validateToken(): Promise<void> {
     const res = await this.fetchImpl(`${this.base}/users/me.json`, {
       headers: { Authorization: this.authHeader, Accept: 'application/json' },
+      signal: AbortSignal.timeout(ZENDESK_REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) throw new ZendeskApiError(res.status);
   }
 
-  /** Create a ticket; returns the new ticket id. */
-  async createTicket(input: CreateTicketInput): Promise<number> {
+  /**
+   * Create a ticket; returns the new ticket id.
+   *
+   * `idempotencyKey` is sent as Zendesk's `Idempotency-Key` header (Ticketing
+   * API introduction, "Idempotency"). A repeat of the same request with the
+   * same key creates no second ticket: Zendesk answers the first answer again
+   * (201, `x-idempotency-lookup: hit`), so the same ticket id comes back. The
+   * same key with a different body answers 400 `IdempotentRequestError`,
+   * thrown here with `zendeskError` set. Zendesk keeps a key for two hours; a
+   * repeat after that creates a new ticket.
+   */
+  async createTicket(input: CreateTicketInput, idempotencyKey?: string): Promise<number> {
     const ticket: Record<string, unknown> = {
       subject: input.subject,
       comment: { body: input.body },
@@ -63,9 +98,16 @@ export class ZendeskClient {
         Authorization: this.authHeader,
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify({ ticket }),
+      signal: AbortSignal.timeout(ZENDESK_REQUEST_TIMEOUT_MS),
     });
+    if (res.status === 400) {
+      const answer = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const zendeskError = typeof answer?.error === 'string' ? answer.error : undefined;
+      throw new ZendeskApiError(res.status, undefined, zendeskError);
+    }
     if (!res.ok) throw new ZendeskApiError(res.status);
     const json = (await res.json()) as { ticket?: { id?: number } };
     const id = json.ticket?.id;

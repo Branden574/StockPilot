@@ -43,6 +43,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 }));
 
 import { appearanceScript } from '@/components/theme/appearance-script';
+import { THEME_FIRST_PAINT_SCRIPT } from '@/components/theme/theme-script';
 
 import RootLayout from './layout';
 
@@ -68,8 +69,9 @@ describe('root layout and the Liquid Glass rollout (REVISION-DEFAULT R5, R6; ite
     const markup = page();
     expect(markup).not.toContain('sp_style');
     expect(markup).not.toContain('data-appearance');
-    // React writes an empty <head> when the layout gives none; Next fills it.
-    expect(markup).not.toMatch(/<head>.+<\/head>/u);
+    // The head holds only the light/dark first-paint script (B17 step 2:
+    // components/theme/theme-script.ts, in every rollout); Next fills the rest.
+    expect(markup).toContain(`<head><script>${escaped(THEME_FIRST_PAINT_SCRIPT)}</script></head>`);
     expect(markup).toContain('<p>the page</p>');
   });
 
@@ -92,7 +94,6 @@ describe('root layout and the Liquid Glass rollout (REVISION-DEFAULT R5, R6; ite
     const off = page();
     for (const rollout of ['opt-in', 'default'] as const) {
       vi.stubEnv('NEXT_PUBLIC_LIQUID_GLASS', rollout);
-      // React writes an empty <head> when the layout gives none.
       const on = page().replace(`<script>${escaped(appearanceScript(rollout)!)}</script>`, '');
       expect(on, rollout).toBe(off);
     }

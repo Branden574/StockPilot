@@ -25,7 +25,19 @@ interface Props {
    * no-destination-at-all case purely for the explanatory copy.
    */
   hasUnreceivableDestination?: boolean;
+  /**
+   * Whether this person may set the destination (B11): the server action
+   * (setPoDestinationWarehouseAction) asks purchase_orders:manage, after the
+   * module and purchase_orders:read the page itself asks. Without it the
+   * banner says who sets it instead of offering a picker the server refuses.
+   * The action still checks every rule itself, including write access to the
+   * chosen warehouse.
+   */
+  canSet?: boolean;
 }
+
+/** What a person who may not set the destination reads instead of the picker (B11). */
+export const DESTINATION_NEEDS_MANAGER = 'A manager needs to set where this order is received.';
 
 /**
  * Inline picker that shows when a PO can't resolve a receiving warehouse —
@@ -34,7 +46,12 @@ interface Props {
  * On change → resolves a location for the chosen warehouse on the server
  * (auto-creates one if needed) → page refreshes → Receive button appears.
  */
-export function PoSetDestination({ poId, warehouses, hasUnreceivableDestination }: Props) {
+export function PoSetDestination({
+  poId,
+  warehouses,
+  hasUnreceivableDestination,
+  canSet = true,
+}: Props) {
   const router = useRouter();
   const [warehouseId, setWarehouseId] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -53,6 +70,29 @@ export function PoSetDestination({ poId, warehouses, hasUnreceivableDestination 
     }
     toast.success('Destination set. The Receive button is now available.');
     router.refresh();
+  }
+
+  if (!canSet) {
+    return (
+      <div className={cn(BANNER, 'flex items-start gap-2.5')}>
+        <Warehouse aria-hidden className="text-warning mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          {hasUnreceivableDestination ? (
+            <>
+              <strong className="font-medium">
+                This PO&apos;s destination isn&apos;t linked to a warehouse.
+              </strong>{' '}
+              Received stock has nowhere to go, so the Receive button is hidden.{' '}
+            </>
+          ) : (
+            <>
+              <strong className="font-medium">No destination set.</strong>{' '}
+            </>
+          )}
+          {DESTINATION_NEEDS_MANAGER}
+        </p>
+      </div>
+    );
   }
 
   // A quiet caution banner under the page header (the caution wash with its

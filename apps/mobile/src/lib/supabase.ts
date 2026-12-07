@@ -2,11 +2,26 @@ import * as SecureStore from 'expo-secure-store';
 import { createClient } from '@supabase/supabase-js';
 import 'react-native-url-polyfill/auto';
 
-import { authStorageKeyFor, readStoredAuthSession, type StoredAuthSession } from './auth-storage';
+import {
+  authStorageKeyFor,
+  readStoredAuthSession,
+  storedSessionTokens,
+  type StoredAuthSession,
+  type StoredSessionTokens,
+} from './auth-storage';
+import {
+  createSessionRefusalFetch,
+  SESSION_REFUSAL_CHECK_TIMEOUT_MS,
+  type SessionRefusalCheck,
+} from './session-refusal';
 import { writeTrackingFetch } from './update-prompt-holds';
 
 import type { Database } from '@stockpilot/core';
 
+// Thrown at module load on purpose, before React draws anything: an error
+// before the first root view render makes expo-updates fall back to the last
+// phone update that worked (see error-boundary.tsx's scope note). Never make
+// this fail-soft.
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const anon = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 if (!url || !anon) {
@@ -91,6 +106,27 @@ const ExpoSecureStoreAdapter = {
  */
 const AUTH_STORAGE_KEY = authStorageKeyFor(url);
 
+// The project's addresses, resolved as supabase-js resolves them
+// (SupabaseClient: new URL('auth/v1' or 'rest/v1', the URL with a trailing
+// slash)), and its public key, for the requests made outside the client below.
+const PROJECT_BASE_URL = url.trim().endsWith('/') ? url.trim() : `${url.trim()}/`;
+const AUTH_URL = new URL('auth/v1', PROJECT_BASE_URL).href;
+const AUTH_USER_URL = new URL('auth/v1/user', PROJECT_BASE_URL).href;
+const OWN_PROFILE_URL = new URL('rest/v1/user_profiles', PROJECT_BASE_URL).href;
+const PROJECT_PUBLIC_KEY: string = anon;
+
+/**
+ * What is done when the auth server refuses the session, before auth-js
+ * signs the phone out (session-refusal.ts). Set by the AuthProvider
+ * (auth-context.tsx: account-disabled-sign-out.ts
+ * checkDisabledAtSessionRefusal); none, nothing is held back.
+ */
+let sessionRefusalCheck: SessionRefusalCheck | null = null;
+
+export function setSessionRefusalCheck(check: SessionRefusalCheck | null): void {
+  sessionRefusalCheck = check;
+}
+
 export const supabase = createClient<Database>(url, anon, {
   auth: {
     storage: ExpoSecureStoreAdapter as never,
@@ -102,7 +138,16 @@ export const supabase = createClient<Database>(url, anon, {
   // Every request but a GET or a HEAD (row and storage writes, RPC calls, a
   // token refresh) counts as a write in flight: the phone update's Restart
   // now waits for it, since a restart cancels it (update-prompt-holds.ts).
-  global: { fetch: writeTrackingFetch },
+  // The auth server's refusal of the session is checked before auth-js signs
+  // the phone out on it, for at most SESSION_REFUSAL_CHECK_TIMEOUT_MS
+  // (session-refusal.ts).
+  global: {
+    fetch: createSessionRefusalFetch(writeTrackingFetch, {
+      authUrl: AUTH_URL,
+      check: () => sessionRefusalCheck,
+      timeoutMs: SESSION_REFUSAL_CHECK_TIMEOUT_MS,
+    }),
+  },
 });
 
 /**
@@ -117,14 +162,43 @@ export function readDeviceAuthSession(): Promise<StoredAuthSession> {
   );
 }
 
-// The project's /auth/v1/user, resolved as supabase-js resolves its Auth
-// address (SupabaseClient: new URL('auth/v1', the URL with a trailing slash)),
-// and its public key, for the function below.
-const AUTH_USER_URL = new URL(
-  'auth/v1/user',
-  url.trim().endsWith('/') ? url.trim() : `${url.trim()}/`,
-).href;
-const PROJECT_PUBLIC_KEY: string = anon;
+/**
+ * The session persisted on this device with its tokens, WITHOUT the auth
+ * lock or a refresh, or null when none is stored or it names no account
+ * (auth-storage.ts storedSessionTokens). Rejects when SecureStore cannot be
+ * read. Read while auth-js holds its lock (session-refusal.ts), so never
+ * through the client.
+ */
+export async function readDeviceSessionTokens(): Promise<StoredSessionTokens | null> {
+  return storedSessionTokens(await ExpoSecureStoreAdapter.getItem(AUTH_STORAGE_KEY));
+}
+
+/**
+ * The account's own profile row (`id, disabled_at`), read with `accessToken`
+ * as the bearer and no other: OUTSIDE the client, which would wait on the
+ * auth lock that auth-js holds while the refused request is checked
+ * (session-refusal.ts), and would send the public key once the session is
+ * gone. The same row the account check reads (set-up-inputs-source.ts).
+ */
+export function fetchOwnProfile(
+  userId: string,
+  accessToken: string,
+  signal: AbortSignal,
+): Promise<Response> {
+  const query = `?select=id,disabled_at&id=eq.${encodeURIComponent(userId)}`;
+  return fetch(`${OWN_PROFILE_URL}${query}`, {
+    method: 'GET',
+    headers: {
+      apikey: PROJECT_PUBLIC_KEY,
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+    // The token goes to this address and no other: a redirect is refused
+    // (expo/fetch passes it to the native request, which fails it).
+    redirect: 'error',
+    signal,
+  });
+}
 
 /**
  * Ask the Auth server whether it still accepts an access token: GET

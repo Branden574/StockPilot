@@ -7,6 +7,7 @@ import {
   getWarehouseAccess,
   ForbiddenError,
   roleSeesEveryWarehouse,
+  WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE,
 } from '@/lib/auth/warehouse';
 import { isIsbnSearch } from '@/lib/books/isbn-variants';
 import { rankItemMatches, type ItemMatchTier } from '@/lib/inventory/rank-item-matches';
@@ -19,6 +20,7 @@ import { encodedInValueLength, IN_FILTER_MAX_VALUES } from '@/lib/supabase/in-fi
 
 import type {
   AdjustStockInput,
+  ManualAdjustStockInput,
   CreateItemInput,
   CreateProductGroupInput,
   DuplicateItemInput,
@@ -33,6 +35,7 @@ import type { RemoveStockFromLocationInput } from '@stockpilot/core';
 import type { CountingUnit } from '@stockpilot/core';
 import type { RackHoldingLike } from '@stockpilot/core';
 import type { PlacementFailure } from '@stockpilot/core';
+import { crateOnRackHolding } from '@stockpilot/core';
 import type { HoldingsElsewhere, ItemElsewhere } from '@stockpilot/core';
 import type {
   BookCrateAcknowledgedChange,
@@ -46,6 +49,9 @@ import {
   isDeletedPerson,
   BOOK_CRATE_CHANGE_REQUIRES_CONFIRMATION,
   BOOK_RACK_CLEAR_REQUIRES_CONFIRMATION,
+  checkManualStockReason,
+  STOCK_MOVEMENT_TYPE_WRONG_DIRECTION,
+  STOCK_REASON_REQUIRED,
   bookCrateAcknowledgementIndex,
   bookCrateFingerprint,
   bookCratePlacementWillSync,
@@ -110,8 +116,10 @@ import {
 } from './lib/fetch-by-ids';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import { checkOpenPurchaseOrdersBeforeAdd } from './lib/open-purchase-order-check';
 import { openItemStockOrThrow, openingUnconfirmedError } from './opening-stock';
 import { fetchAllRows } from './lib/paginate';
+import { postgrestErrorText } from './lib/postgrest-error';
 import { audit, auditMany, type AuditEvent, type AuditPayload } from './audit';
 import { dispatchEvent } from './integration-events';
 import { CustomFieldsService } from './custom-fields';
@@ -188,14 +196,10 @@ export function buildRackFilterClause(
   | { kind: 'none' }
   | { kind: 'eq'; column: string; value: string }
   | { kind: 'or'; expr: string } {
-  const sanitize = (s: string | null | undefined): string =>
-    (s ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
-
-  const label = sanitize(rawRack.trim());
-  const parts = parseRackLabel(label);
-  const num = sanitize(parts.number);
-  const row = sanitize(parts.row);
-  if (!num) return { kind: 'none' };
+  const parts = rackFilterParts(rawRack, itemType);
+  if (!parts) return { kind: 'none' };
+  const { number: num, label } = parts;
+  const row = parts.row ?? '';
 
   const isBook = itemType === 'book';
   const numKey = isBook ? 'custom_fields->>book_rack_number' : 'custom_fields->>rack_number';
@@ -216,6 +220,34 @@ export function buildRackFilterClause(
   return {
     kind: 'or',
     expr: `and(${numKey}.eq.${num},${rowKey}.eq.${row}),${numKey}.eq.${label}`,
+  };
+}
+
+/**
+ * The sanitized parts of a rack filter, and which custom_fields keys it reads
+ * ('book': book_rack_*, 'by_type': each record its own type's keys for
+ * itemType 'all', 'item': rack_*). null when the sanitized number is empty
+ * (no filter). buildRackFilterClause builds the request's clause from these
+ * and buildItemListValueFilters sends them to inventory_list_value, so the
+ * two can never sanitize or split a rack differently.
+ */
+export function rackFilterParts(
+  rawRack: string,
+  itemType: string | undefined,
+): { number: string; row: string | null; label: string; keys: 'item' | 'book' | 'by_type' } | null {
+  const sanitize = (s: string | null | undefined): string =>
+    (s ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
+
+  const label = sanitize(rawRack.trim());
+  const parts = parseRackLabel(label);
+  const num = sanitize(parts.number);
+  const row = sanitize(parts.row);
+  if (!num) return null;
+  return {
+    number: num,
+    row: row || null,
+    label,
+    keys: itemType === 'all' ? 'by_type' : itemType === 'book' ? 'book' : 'item',
   };
 }
 
@@ -264,6 +296,17 @@ export function stagingItemIdsOrThrow(ids: readonly string[]): string[] {
  * out-of-scope union change). Exported so tests can assert the mapping
  * directly without exercising the whole adjustStock RPC path.
  */
+/** What a caller may add to InventoryService.adjustStock (adjustStockByHand uses both). */
+export interface AdjustStockOptions {
+  /**
+   * Run after the permission, archived and warehouse refusals and before the
+   * write, alongside the location lookup. Throw to stop the write.
+   */
+  beforeWrite?: () => Promise<void>;
+  /** More fields for the audit row's `extra`, read once the write is done. */
+  auditExtra?: () => Record<string, unknown>;
+}
+
 export function mapMovementTypeToAuditEvent(movementType: MovementType): AuditEvent {
   switch (movementType) {
     case 'receive_po':
@@ -301,22 +344,48 @@ const CHARTER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  * which searches its list with exactly this clause.
  */
 export function buildItemSearchClause(rawQ: string, isbnVariants?: string[]): string | null {
-  // PostgREST's .or() takes a raw filter string. Strip characters
-  // that would let a search term escape its clause and fan out the
-  // filter tree (commas, parens, asterisks, percent signs). Also
-  // cap at a sane length so a 10MB search term can't be ingested.
-  const term = rawQ.trim().slice(0, 120).replace(/[,()%*]/g, ' ');
+  const term = itemSearchTerm(rawQ);
   if (!term) return null;
   const clause =
     `name.ilike.%${term}%,sku.ilike.%${term}%,barcode.ilike.%${term}%,model_number.ilike.%${term}%`;
-  // ISBNs are digits plus a trailing 'X' check character — anything else is
-  // not an ISBN and must never reach the filter string.
-  const variants = (isbnVariants ?? [])
-    .map((v) => v.replace(/[^0-9Xx]/g, '').toUpperCase())
-    .filter((v) => v.length === 10 || v.length === 13);
+  const variants = itemSearchIsbnVariants(isbnVariants);
   if (variants.length === 0) return clause;
   // in-list-bound: the ISBN-10 and ISBN-13 forms of one search term
   return `${clause},barcode.in.(${variants.map((v) => `"${v}"`).join(',')})`;
+}
+
+/** A UTF-16 surrogate half with no partner. */
+const LONE_SURROGATE_RE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+/**
+ * The search term as the `q` clause matches it ('%term%' on each field), or
+ * null when nothing is left to search for. PostgREST's .or() takes a raw
+ * filter string, so the characters that would let a term escape its clause
+ * and fan out the filter tree (commas, parens, asterisks, percent signs)
+ * become spaces, and the term is capped at 120 characters (code points).
+ * Shared by buildItemSearchClause and buildItemListValueFilters.
+ */
+function itemSearchTerm(rawQ: string): string | null {
+  // Cut on whole characters (code points), never between the two halves of
+  // one (an emoji), and turn any half left alone in the input into U+FFFD, as
+  // URLSearchParams does for the page request. A lone half would fail the
+  // value total's JSON body while the page request still searched.
+  const term = Array.from(rawQ.trim())
+    .slice(0, 120)
+    .join('')
+    .replace(LONE_SURROGATE_RE, '\uFFFD')
+    .replace(/[,()%*]/g, ' ');
+  return term ? term : null;
+}
+
+/** The ISBN forms the `q` clause also accepts as an exact barcode. ISBNs are
+ *  digits plus a trailing 'X' check character; anything else is not an ISBN
+ *  and must never reach the filter string. */
+function itemSearchIsbnVariants(isbnVariants: string[] | undefined): string[] {
+  return (isbnVariants ?? [])
+    .map((v) => v.replace(/[^0-9Xx]/g, '').toUpperCase())
+    .filter((v) => v.length === 10 || v.length === 13);
 }
 
 // How many items' rack transfers may be in flight at once during a create-time
@@ -1197,7 +1266,7 @@ export interface InventoryExportItemRow {
 }
 
 /**
- * A viewer's category grants (up to 500) are a DEFENSIVE filter: RLS already
+ * A viewer's category grants (up to 10,000; B90) are a DEFENSIVE filter: RLS already
  * enforces them. In a URL they stack onto everything else the query carries
  * (the warehouse list, chip filters, an id batch), so they only go in the URL
  * while they are this short (~30 uuids); past that the rows are filtered
@@ -1225,10 +1294,223 @@ function keepGranted<Row extends { category_id: string | null }>(
 }
 
 /** The light columns a group-aware page is planned from (listPlanRows):
- *  what sortInstantRows and runAwarePages read, the value footer, the
- *  low-stock rule and a viewer's grants. */
+ *  what sortInstantRows and runAwarePages read, the value footer, a
+ *  viewer's grants, and the reorder point PlanRow has always carried (the
+ *  low-stock rule itself runs in the database: is_low_stock, 0470). */
 const PLAN_ROW_COLUMNS =
   'id, sku, name, group_id, quantity_on_hand, unit_cost, reorder_point, category_id, status, created_at, updated_at';
+
+/**
+ * Every key of ItemListFilters, sorted into the ones that choose which
+ * records a list shows ('row_filter': applyContentFilters or the list's
+ * scope reads it, and buildItemListValueFilters hands it to the value total)
+ * and the ones that do not ('not_a_row_filter': paging, sorting, the planned
+ * totals a caller already has, the opt-in holdings read). `satisfies` makes a
+ * key added to ItemListFilters a type error until it is sorted here, and
+ * inventory.list-value-filters.test.ts holds every 'row_filter' key to
+ * changing what the builder sends, so a filter cannot silently be left out of
+ * the value footer.
+ */
+export const ITEM_LIST_FILTER_KEYS = {
+  plannedTotals: 'not_a_row_filter',
+  q: 'row_filter',
+  barcode: 'row_filter',
+  rack: 'row_filter',
+  status: 'row_filter',
+  categoryId: 'row_filter',
+  categoryIds: 'row_filter',
+  locationId: 'row_filter',
+  locationIds: 'row_filter',
+  supplierId: 'row_filter',
+  supplierIds: 'row_filter',
+  charterIds: 'row_filter',
+  warehouseId: 'row_filter',
+  ids: 'row_filter',
+  withElsewhere: 'not_a_row_filter',
+  itemType: 'row_filter',
+  itemTypes: 'row_filter',
+  excludeBundles: 'row_filter',
+  orderCatalogVisibleOnly: 'row_filter',
+  lowStock: 'row_filter',
+  outOfStock: 'row_filter',
+  hasUnitCost: 'row_filter',
+  cursor: 'not_a_row_filter',
+  limit: 'not_a_row_filter',
+  offset: 'not_a_row_filter',
+  sort: 'not_a_row_filter',
+  createdSince: 'row_filter',
+  createdUntil: 'row_filter',
+  updatedSince: 'row_filter',
+  updatedUntil: 'row_filter',
+  rentalsOnly: 'row_filter',
+  autoArchived: 'row_filter',
+  expected: 'row_filter',
+  isbnVariants: 'row_filter',
+} as const satisfies Record<keyof ItemListFilters, 'row_filter' | 'not_a_row_filter'>;
+
+/**
+ * What inventory_list_value (migration 0470) reads: the list's filters,
+ * normalized, with the caller's scope. An absent key adds no condition; the
+ * migration's header says what each key means in SQL.
+ */
+export interface ItemListValueFilters {
+  warehouse_ids?: string[];
+  category_grants?: string[];
+  status?: string;
+  auto_archived?: boolean;
+  awaiting_first_receipt?: boolean;
+  search?: string;
+  search_isbn_variants?: string[];
+  barcode?: string;
+  rack?: { number: string; row: string | null; label: string; keys: 'item' | 'book' | 'by_type' };
+  category_ids?: string[];
+  location_ids?: string[];
+  supplier_ids?: string[];
+  charter_ids?: string[];
+  charter_generic?: boolean;
+  out_of_stock?: boolean;
+  has_unit_cost?: boolean;
+  low_stock?: boolean;
+  item_types?: string[];
+  exclude_bundles?: boolean;
+  order_catalog_visible?: boolean;
+  is_rental?: boolean;
+  created_since?: string;
+  created_until?: string;
+  updated_since?: string;
+  updated_until?: string;
+  ids?: string[];
+}
+
+/** inventory_list_value's limits, checked here first so a filter past them
+ *  is a validation error before any request, never a failed total. */
+const VALUE_FILTER_MAX_IDS = 1000;
+const VALUE_FILTER_MAX_ITEM_TYPES = 10;
+const VALUE_FILTER_MAX_ISBN_VARIANTS = 20;
+const VALUE_FILTER_MAX_BARCODE_CHARS = 4096;
+
+function valueFilterIds(ids: readonly string[]): string[] {
+  if (ids.length > VALUE_FILTER_MAX_IDS) {
+    throw new ServiceError(
+      'validation_error',
+      `Filter by at most ${VALUE_FILTER_MAX_IDS} values of one kind at once.`,
+    );
+  }
+  return [...ids];
+}
+
+/**
+ * The value footer's filters: the same normalized filters, from the same
+ * helpers, as the page request applyContentFilters builds, plus the list's
+ * scope (the caller's readable warehouses, or the warehouse a manager chose,
+ * and a viewer's category grants). Pure: one line here per line there, in
+ * the same order, so a reader can hold the two side by side.
+ */
+export function buildItemListValueFilters(
+  filters: ItemListFilters,
+  scope: {
+    access: { hasAllAccess: boolean; readableIds: readonly string[] };
+    categoryGrants: readonly string[] | null;
+  },
+): ItemListValueFilters {
+  const out: ItemListValueFilters = {};
+  if (!scope.access.hasAllAccess) {
+    out.warehouse_ids = valueFilterIds(scope.access.readableIds);
+  } else if (filters.warehouseId) {
+    out.warehouse_ids = [filters.warehouseId];
+  }
+  if (scope.categoryGrants !== null) {
+    out.category_grants = valueFilterIds(scope.categoryGrants);
+  }
+
+  if (!filters.status || filters.status === 'active') {
+    out.status = 'active';
+  } else if (filters.status !== 'all') {
+    out.status = filters.status;
+  }
+  if (filters.autoArchived) out.auto_archived = true;
+  if (filters.expected !== 'any') out.awaiting_first_receipt = filters.expected === true;
+
+  if (filters.q && filters.q.trim()) {
+    const term = itemSearchTerm(filters.q);
+    if (term) {
+      out.search = term;
+      const variants = itemSearchIsbnVariants(filters.isbnVariants);
+      if (variants.length > VALUE_FILTER_MAX_ISBN_VARIANTS) {
+        throw new ServiceError(
+          'validation_error',
+          `Search at most ${VALUE_FILTER_MAX_ISBN_VARIANTS} ISBN forms at once.`,
+        );
+      }
+      if (variants.length > 0) out.search_isbn_variants = variants;
+    }
+  }
+  if (filters.barcode && filters.barcode.trim()) {
+    const barcode = filters.barcode.trim();
+    if (barcode.length > VALUE_FILTER_MAX_BARCODE_CHARS) {
+      throw new ServiceError('validation_error', 'That barcode is too long to search for.');
+    }
+    out.barcode = barcode;
+  }
+  if (filters.rack && filters.rack.trim()) {
+    const rack = rackFilterParts(filters.rack, filters.itemType);
+    if (rack) out.rack = rack;
+  }
+  if (filters.categoryIds && filters.categoryIds.length > 0) {
+    out.category_ids = valueFilterIds(filters.categoryIds);
+  } else if (filters.categoryId) {
+    out.category_ids = [filters.categoryId];
+  }
+  if (filters.locationIds && filters.locationIds.length > 0) {
+    out.location_ids = valueFilterIds(filters.locationIds);
+  } else if (filters.locationId) {
+    out.location_ids = [filters.locationId];
+  }
+  if (filters.supplierIds && filters.supplierIds.length > 0) {
+    out.supplier_ids = valueFilterIds(filters.supplierIds);
+  } else if (filters.supplierId) {
+    out.supplier_ids = [filters.supplierId];
+  }
+  if (filters.charterIds && filters.charterIds.length > 0) {
+    const includesGeneric = filters.charterIds.includes('generic');
+    const realIds = filters.charterIds.filter((id) => id !== 'generic' && CHARTER_ID_RE.test(id));
+    if (includesGeneric) out.charter_generic = true;
+    if (realIds.length > 0) out.charter_ids = valueFilterIds(realIds);
+  }
+  if (filters.outOfStock) out.out_of_stock = true;
+  if (filters.hasUnitCost) out.has_unit_cost = true;
+  if (filters.lowStock) out.low_stock = true;
+
+  if (filters.itemTypes && filters.itemTypes.length > 0) {
+    if (filters.itemTypes.length > VALUE_FILTER_MAX_ITEM_TYPES) {
+      throw new ServiceError(
+        'validation_error',
+        `Filter by at most ${VALUE_FILTER_MAX_ITEM_TYPES} item types.`,
+      );
+    }
+    out.item_types = [...filters.itemTypes];
+  } else if (filters.itemType === undefined) {
+    out.item_types = ['product'];
+  } else if (filters.itemType !== 'all') {
+    // String(): applyContentFilters sends the value as text whatever it is
+    // (a null arrives as the text 'null' and matches nothing).
+    out.item_types = [String(filters.itemType)];
+  }
+
+  if (filters.excludeBundles) out.exclude_bundles = true;
+  if (filters.orderCatalogVisibleOnly) out.order_catalog_visible = true;
+  out.is_rental = filters.rentalsOnly === true;
+
+  if (filters.createdSince) out.created_since = filters.createdSince;
+  if (filters.createdUntil) out.created_until = filters.createdUntil;
+  if (filters.updatedSince) out.updated_since = filters.updatedSince;
+  if (filters.updatedUntil) out.updated_until = filters.updatedUntil;
+
+  if (filters.ids && filters.ids.length > 0) {
+    out.ids = valueFilterIds(filters.ids);
+  }
+  return out;
+}
 
 export interface PlanRow {
   id: string;
@@ -1413,17 +1695,15 @@ export class InventoryService {
       // pool of items whose cost just hasn't been recorded yet.
       query = query.gt('unit_cost', 0);
     }
-    // PostgREST can't express qty_on_hand <= reorder_point in a single
-    // filter, so narrow with an OR pre-filter and do the final
-    // cross-column compare in JS on the rows read (list(), listPlanRows):
-    //   - reorder_point > 0 → traditional "low": qty <= reorder_point
-    //   - qty <= 0           → critical regardless of reorder_point
-    // The OR catches items with reorder_point = 0 AND qty = 0, which
-    // were previously hidden from the "Review low stock" dashboard
-    // alert because the dashboard count = lowStock + outOfStock but
-    // ?stock=low only returned the lowStock half.
+    // Low stock is the computed field is_low_stock (migration 0470), so the
+    // database applies the whole rule and the page, its exact count and every
+    // scan of the view describe the same set:
+    //   - qty <= 0                          → critical whatever the reorder point
+    //   - reorder_point > 0 and qty <= it   → at or under the reorder line
+    // Out counts as low so ?stock=low matches the dashboard's low-stock alert
+    // (lowStock + outOfStock).
     if (filters.lowStock) {
-      query = query.or('reorder_point.gt.0,quantity_on_hand.lte.0');
+      query = query.eq('is_low_stock', true);
     }
 
     // item_type defaults to 'product' so the legacy /dashboard/inventory tab
@@ -1476,9 +1756,10 @@ export class InventoryService {
    * One window of the skinny scan of the WHOLE filtered view: list()'s
    * warehouse scope and every one of its filters (applyContentFilters),
    * selecting only `columns`, ordered by id so the windows never overlap.
-   * list() sums the value from it; listPlanRows plans a group-aware page from
-   * it. `narrow` adds a filter the caller needs (a viewer's category grants);
-   * `count` asks for the view's size with the window.
+   * listPlanRows plans a group-aware page from it (list() asks the database
+   * for its value total instead: inventory_list_value). `narrow` adds a
+   * filter the caller needs (a viewer's category grants); `count` asks for
+   * the view's size with the window.
    */
   private filteredScanPage(
     filters: ItemListFilters,
@@ -1518,7 +1799,7 @@ export class InventoryService {
    * records sort far apart is never split across their pages (the reported XS
    * alone on page 2). Same scope as list(): the caller's own client and RLS,
    * their warehouses, a viewer's category grants, list()'s own filters
-   * (applyContentFilters), the low-stock rule. The first 1000-row window
+   * (applyContentFilters, low stock included). The first 1000-row window
    * brings the view's size: past INSTANT_MODE_MAX_ROWS records it answers
    * null after that one request (the caller keeps fixed pages, as managers'
    * instant mode does past the same cap); the rest of the view is read in
@@ -1601,9 +1882,6 @@ export class InventoryService {
       return true;
     });
     rows = keepGranted(rows, granted);
-    if (filters.lowStock) {
-      rows = rows.filter((r) => r.quantity_on_hand <= r.reorder_point || r.quantity_on_hand <= 0);
-    }
     const valueOnHand = rows.reduce(
       (acc, r) => acc + (Number(r.quantity_on_hand) || 0) * (Number(r.unit_cost) || 0),
       0,
@@ -1689,6 +1967,9 @@ export class InventoryService {
     // Grants that are too long for the URL (see GRANTS_IN_URL_MAX_CHARS) are
     // applied to the returned rows instead.
     let grantsAfterRead: Set<string> | null = null;
+    // The same grants for the value total, which takes them in its body, so
+    // their length never matters there.
+    let valueGrants: string[] | null = null;
     if (this.ctx.role === 'viewer') {
       try {
         const accessibleCats = await viewerGrantsRead;
@@ -1696,6 +1977,7 @@ export class InventoryService {
           if (accessibleCats.size === 0) {
             return { items: [], total: 0, valueOnHand: 0, elsewhereUnavailable: false };
           }
+          valueGrants = [...accessibleCats];
           if (grantsFitInUrl(accessibleCats)) {
             // in-list-bound: grantsFitInUrl keeps this under GRANTS_IN_URL_MAX_CHARS
             query = query.in('category_id', [...accessibleCats]);
@@ -1710,89 +1992,58 @@ export class InventoryService {
       }
     }
 
-    // Every filter of the view, from the one place the value and plan scans
-    // take them too (applyContentFilters).
+    // Every filter of the view, from the one place the plan scan takes them
+    // too (applyContentFilters). Low stock included: the database applies it
+    // (is_low_stock), so the range, the exact count and the rows are all the
+    // low-stock set, and every page is full.
     query = this.applyContentFilters(query, filters);
 
-    // Build a parallel skinny query that mirrors every filter applied
-    // above but selects only the three columns needed for the org-wide
-    // value sum. We need the FULL filtered rowset to sum across all
-    // pages, not just the visible 50. The previous implementation summed
-    // only the current page's rows in the browser, which made the
-    // "$N on hand" footer wrong any time the total exceeded one page
-    // (215 SKUs / page=50 → undercounted by 4 pages of items).
+    // The "$N on hand" footer adds up the WHOLE filtered view, not just the
+    // visible page: one aggregate in the database (inventory_list_value,
+    // migration 0470), asked in parallel with the page. Its filters come from
+    // buildItemListValueFilters, which normalizes the same filters with the
+    // same helpers as applyContentFilters, and takes the same scope (the
+    // caller's warehouses, a viewer's grants). It runs as the caller
+    // (SECURITY INVOKER), so row level security bounds it exactly as it
+    // bounds the page. Before, this paged the whole view through 1000-row
+    // windows one after another and added up here: 51 requests at 50,000
+    // records.
     //
-    // PostgREST clamps any single response to `[api] max_rows = 1000`, so
-    // even though we select only three numeric columns we must PAGINATE in
-    // 1000-row `.range()` windows with a stable `.order('id')` and
-    // accumulate — otherwise the footer silently undercounts for orgs with
-    // >1000 in-scope items, while `total` (count:'exact' on the main query)
-    // stays accurate, making the mismatch visible. (Same 1000-row cap class
-    // fixed in forecasting.ts / order-requests.ts.) filteredScanPage applies
-    // the main query's warehouse scope and every one of its filters
-    // (applyContentFilters), with its own columns and pagination. A viewer's
-    // category grants are left to RLS here, which enforces the same grants the
-    // page query above also checks in code (listPlanRows checks them in code
-    // too). Build per page so each `.range()` is applied to a fresh query
-    // (reusing one builder would stack range headers).
-    const buildSumPage = (from: number, to: number) =>
-      this.filteredScanPage(
-        filters,
-        access,
-        'quantity_on_hand, unit_cost, reorder_point',
-        from,
-        to,
-      ) as unknown as PromiseLike<{
-        data: Array<{ quantity_on_hand: number; unit_cost: number; reorder_point: number }> | null;
-        error: { message: string } | null;
-      }>;
-
     // A planned group-aware page (Phase 2) brings the whole view's totals from
-    // listPlanRows: no second scan of the view for the page it already planned.
+    // listPlanRows: no second read of the view for the page it already planned.
     const planned = filters.plannedTotals ?? null;
-    const [mainRes, sumRowsRaw] = await Promise.all([
-      query,
-      planned
-        ? Promise.resolve(
-            [] as Array<{ quantity_on_hand: number; unit_cost: number; reorder_point: number }>,
-          )
-        : fetchAllRows<{ quantity_on_hand: number; unit_cost: number; reorder_point: number }>(
-            (from, to) => buildSumPage(from, to),
-          ),
-    ]);
+    const valueRead = planned
+      ? null
+      : this.ctx.supabase.rpc('inventory_list_value', {
+          p_organization_id: this.ctx.organizationId,
+          p_filters: buildItemListValueFilters(filters, { access, categoryGrants: valueGrants }),
+        });
+    const [mainRes, valueRes] = await Promise.all([query, valueRead]);
     const { data, error, count } = mainRes;
     if (error) throw new ServiceError('internal_error', error.message);
 
-    let rows = keepGranted(data ?? [], grantsAfterRead);
-    let totalCount = count ?? 0;
-    let sumRows = sumRowsRaw;
-    if (filters.lowStock) {
-      const filtered = rows.filter(
-        (r: { quantity_on_hand: number; reorder_point: number }) =>
-          // Below or at reorder line, OR critically out of stock even
-          // when no reorder line was set. Matches the dashboard alert
-          // count (lowStockCount + outOfStockCount).
-          r.quantity_on_hand <= r.reorder_point || r.quantity_on_hand <= 0,
-      );
-      rows = filtered;
-      // Apply the same JS-side filter to the sum rowset so the value
-      // footer matches what the user actually sees in the table.
-      sumRows = sumRows.filter(
-        (r) => r.quantity_on_hand <= r.reorder_point || r.quantity_on_hand <= 0,
-      );
-      // totalCount must reflect the full org-wide filtered set (sumRows), not
-      // the current page (`filtered` is ≤ page size) — otherwise "Page X of Y"
-      // is wrong whenever the low-stock set spans more than one page.
-      totalCount = sumRows.length;
+    let valueOnHand: number;
+    if (planned) {
+      valueOnHand = planned.valueOnHand;
+    } else {
+      // A failed or empty answer fails the list, as a failed window of the old
+      // scan did: never a footer of 0 that is not true. numeric may arrive as
+      // a number or as a numeric string.
+      if (!valueRes || valueRes.error) {
+        throw new ServiceError(
+          'internal_error',
+          valueRes?.error ? postgrestErrorText(valueRes.error, valueRes) : 'No value total came back.',
+        );
+      }
+      const value = valueRes.data == null ? Number.NaN : Number(valueRes.data);
+      if (!Number.isFinite(value)) {
+        throw new ServiceError('internal_error', 'The value total came back as a non-number.');
+      }
+      valueOnHand = value;
     }
 
-    const valueOnHand = planned
-      ? planned.valueOnHand
-      : sumRows.reduce(
-          (acc, r) => acc + (Number(r.quantity_on_hand) || 0) * (Number(r.unit_cost) || 0),
-          0,
-        );
-    if (planned) totalCount = planned.total;
+    const rows = keepGranted(data ?? [], grantsAfterRead);
+    const totalCount = planned ? planned.total : (count ?? 0);
 
     // Per-item placement, derived from the ACTUAL holdings (item_stock_levels),
     // NOT the free-text bin_location label (which can go stale — an item placed
@@ -2573,7 +2824,7 @@ export class InventoryService {
     // `.order('id')` keeps every row on exactly one page across the loop
     // (fetchAllRows' documented contract).
     //
-    // Grants too long for the URL (up to 500, see GRANTS_IN_URL_MAX_CHARS) are
+    // Grants too long for the URL (up to 10,000, see GRANTS_IN_URL_MAX_CHARS) are
     // applied to the rows instead, reading category_id only then; RLS already
     // enforces them, so the read returns the same rows either way.
     const grantsAfterRead =
@@ -3207,6 +3458,14 @@ export class InventoryService {
        * it, so a payload cannot hide or show anything.
        */
       orderCatalogVisible?: boolean;
+      /**
+       * The warehouse forcing (forcedWarehouseId) may answer a failed read of
+       * the caller's own access as the retryable "couldn't be checked"
+       * refusal. Only for a caller whose request has written nothing before
+       * this create: POST /api/v1/items and /api/v1/items/sized-variants. A
+       * loop that has already created or changed records leaves it off.
+       */
+      retryableWhenAccessUnreadable?: boolean;
     } = {},
   ) {
     assertPermission(this.ctx, 'items:create');
@@ -3339,7 +3598,9 @@ export class InventoryService {
     // BEFORE the group find-or-create (2026-10-24, with the new-rack question
     // below): both are refusals, and a refusal must come before the first
     // write, or a refused create leaves an empty product group behind.
-    const forced = await forcedWarehouseId(this.ctx);
+    const forced = await forcedWarehouseId(this.ctx, {
+      retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true,
+    });
     const resolvedWarehouseId = forced ?? input.warehouseId ?? null;
     if (!resolvedWarehouseId) {
       throw new ServiceError(
@@ -4296,6 +4557,8 @@ export class InventoryService {
     opts: {
       /** create()'s option of the same name: the phone build that asks on its own screen. */
       allowUnconfirmedNewRack?: boolean;
+      /** create()'s option of the same name. */
+      retryableWhenAccessUnreadable?: boolean;
     } = {},
   ): Promise<{
     rows: Array<{ id: string; name: string; sku: string }>;
@@ -4467,7 +4730,9 @@ export class InventoryService {
     // Resolve warehouse: warehouse-scoped users get their assignment
     // forced; managers must specify a warehouse they can write to.
     // Mirrors create() exactly so the security gates are identical.
-    const forced = await forcedWarehouseId(this.ctx);
+    const forced = await forcedWarehouseId(this.ctx, {
+      retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true,
+    });
     const resolvedWarehouseId = forced ?? input.warehouseId ?? null;
     if (!resolvedWarehouseId) {
       throw new ServiceError(
@@ -5999,6 +6264,38 @@ export class InventoryService {
   }
 
   /**
+   * ONE batched read of where the given items' stock is placed, for the
+   * Staging put-away dialog: a rack pick goes to the crate on that rack that
+   * already holds the item. Returns only `{ itemId, locationId, quantity }`
+   * (quantity above zero), through the caller's own client, so a member below
+   * manager gets the holdings in their own warehouses and no others; the page
+   * keeps only those in locations it offers as destinations. Batched 100 ids
+   * per request and paged (holdingsForItemIds). Never throws: on a failed read
+   * the dialog simply does not switch, and the failure is reported.
+   */
+  async placedHoldingsForItems(
+    itemIds: readonly string[],
+  ): Promise<Array<{ itemId: string; locationId: string; quantity: number }>> {
+    const ids = [...new Set(itemIds)];
+    if (ids.length === 0) return [];
+    try {
+      const rows = await this.holdingsForItemIds<{
+        item_id: string;
+        location_id: string;
+        quantity: number;
+      }>(ids, 'item_id, location_id, quantity');
+      return rows.map((r) => ({
+        itemId: r.item_id,
+        locationId: r.location_id,
+        quantity: Number(r.quantity),
+      }));
+    } catch (e) {
+      reportDegradedRead('inventory.staged_worklist.placed_holdings', e, { items: ids.length });
+      return [];
+    }
+  }
+
+  /**
    * `onHandById` is each target item's quantity_on_hand, read through the
    * caller's own client with the rows bulkUpdate already loads (see there).
    */
@@ -6739,44 +7036,6 @@ export class InventoryService {
     return { ok: allowedIds.length, skipped };
   }
 
-  async softDelete(id: string) {
-    assertPermission(this.ctx, 'items:delete');
-    const current = await this.get(id);
-    const wh = (current as { warehouse_id?: string | null }).warehouse_id ?? null;
-    if (wh) await assertWarehouseAccess(wh, 'write', this.ctx);
-    // An item that still holds stock is never deleted: its stock on record
-    // would vanish with it (L15). Same guard, words and fail-closed reads as
-    // archive() without acknowledgeStock.
-    await this.assertArchivableOrThrow(id, current);
-    const { error } = await this.ctx.supabase
-      .from('inventory_items')
-      .update({
-        deleted_at: new Date().toISOString(),
-        deleted_by: this.ctx.userId,
-        updated_by: this.ctx.userId,
-      })
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', id);
-    // 0395: the database refuses to soft-delete an item with stock on record
-    // or a holding (23514, hint item_holds_stock), for every caller.
-    if (error) throw dbGuardRefusal(error) ?? new ServiceError('internal_error', error.message);
-    invalidateInventoryListAfterWrite(this.ctx.organizationId, 'item.soft_delete');
-
-    // Movement/Activity P3 Task 1: same rationale as archive() — soft-delete
-    // deliberately PRESERVES quantity_on_hand, so no stock_movements row is
-    // written here. See the comment in archive() and migration 0271.
-
-    void audit(
-      {
-        event: 'inventory.item.deleted',
-        entityType: 'inventory_item',
-        entityId: id,
-        warehouseId: wh,
-      },
-      this.ctx,
-    );
-  }
-
   /**
    * Where should a location-less POSITIVE stock adjustment land? Staging is
    * reserved for PO receipts awaiting put-away, so a manual add must never go
@@ -6812,15 +7071,29 @@ export class InventoryService {
     // the added units in the item's dominant holding, wherever that is, unless
     // it is a system bucket (Staging is reserved for PO receipts; Unplaced is
     // the fallback anyway) or archived.
+    //
+    // One exception, decided by the same read: when that holding is a RACK and
+    // a crate sitting on that rack also holds the item, the crate wins (see
+    // crateOnRackInstead). The rack position and warehouse columns ride along
+    // in the embed for that, so it costs no extra round trip.
     const { data: levels } = await this.ctx.supabase
       .from('item_stock_levels')
-      .select('location_id, quantity, locations!inner(kind, type, deleted_at)')
+      .select(
+        'location_id, quantity, locations!inner(kind, type, deleted_at, rack_number, rack_row, warehouse_id)',
+      )
       .eq('item_id', itemId)
       .gt('quantity', 0);
     const rows = (levels ?? []) as unknown as Array<{
       location_id: string;
       quantity: number;
-      locations: { kind: string | null; type: string | null; deleted_at: string | null } | null;
+      locations: {
+        kind: string | null;
+        type: string | null;
+        deleted_at: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
     }>;
     if (rows.length > 0) {
       const placed = rows
@@ -6830,7 +7103,7 @@ export class InventoryService {
           return !isSystemLocation(loc);
         })
         .sort((a, b) => Number(b.quantity) - Number(a.quantity))[0];
-      if (placed) return placed.location_id;
+      if (placed) return this.crateOnRackInstead(placed, rows) ?? placed.location_id;
     }
     if (warehouseId) {
       const { data: unplaced } = await this.ctx.supabase
@@ -6847,7 +7120,59 @@ export class InventoryService {
     return null;
   }
 
-  async adjustStock(input: AdjustStockInput) {
+  /**
+   * resolveAdjustLocation's one exception: the dominant holding is a RACK and
+   * a crate sitting on that same rack (same rack number and row, same
+   * warehouse; `crateOnRackHolding`) also holds the item. The units go to the
+   * crate, so one pile is not recorded half on the rack and half in the crate
+   * on it. Archived crates are ignored. Null when there is nothing to switch
+   * to, and the rack stands.
+   */
+  private crateOnRackInstead(
+    placed: {
+      locations: {
+        kind: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
+    },
+    rows: ReadonlyArray<{
+      location_id: string;
+      quantity: number;
+      locations: {
+        kind: string | null;
+        deleted_at: string | null;
+        rack_number: string | null;
+        rack_row: string | null;
+        warehouse_id: string | null;
+      } | null;
+    }>,
+  ): string | null {
+    const rack = placed.locations;
+    if (!rack || rack.kind !== 'rack') return null;
+    const crate = crateOnRackHolding(
+      { rackNumber: rack.rack_number, rackRow: rack.rack_row, warehouseId: rack.warehouse_id },
+      rows.flatMap((r) =>
+        r.locations
+          ? [
+              {
+                locationId: r.location_id,
+                quantity: Number(r.quantity),
+                kind: r.locations.kind,
+                rackNumber: r.locations.rack_number,
+                rackRow: r.locations.rack_row,
+                warehouseId: r.locations.warehouse_id,
+                archived: r.locations.deleted_at != null,
+              },
+            ]
+          : [],
+      ),
+    );
+    return crate?.locationId ?? null;
+  }
+
+  async adjustStock(input: AdjustStockInput, opts: AdjustStockOptions = {}) {
     assertPermission(this.ctx, 'stock:adjust');
     // Verify the item is in a warehouse the user can write to before
     // delegating to the RPC. The RPC also enforces this server-side.
@@ -6886,10 +7211,19 @@ export class InventoryService {
     // an adjustment stays on the shelf; fall back to the warehouse Unplaced
     // location. Negative deltas keep the null path (adjust_stock draws down from
     // placed stock, which correctly removes from the rack).
+    //
+    // `opts.beforeWrite` (the by-hand add's open purchase order check,
+    // adjustStockByHand) runs HERE: after the permission, archived and
+    // warehouse refusals above, so a change refused for those never shows a
+    // warning first, and alongside the location lookup, so its one read adds
+    // no round trip of its own. It may throw to stop the write.
     let locationId = input.locationId ?? null;
-    if (locationId == null && input.quantityChange > 0) {
-      locationId = await this.resolveAdjustLocation(input.itemId, wh);
-    }
+    const resolvesLocation = locationId == null && input.quantityChange > 0;
+    const [resolvedLocation] = await Promise.all([
+      resolvesLocation ? this.resolveAdjustLocation(input.itemId, wh) : null,
+      opts.beforeWrite?.(),
+    ]);
+    if (resolvesLocation) locationId = resolvedLocation;
 
     // A MANUAL removal with no location draws in mode 'any' (0341): the shelf
     // first (racks/areas/crates, then Unplaced — exactly the 'placed' order),
@@ -6977,6 +7311,7 @@ export class InventoryService {
           quantity_change: input.quantityChange,
           movement_type: input.movementType,
           location_id: locationId,
+          ...opts.auditExtra?.(),
         },
       },
       this.ctx,
@@ -7000,6 +7335,81 @@ export class InventoryService {
       /* best-effort: an alert must never fail a stock adjustment */
     }
     return data;
+  }
+
+  /**
+   * A BY-HAND add or adjustment: the web Adjust stock dialog
+   * (adjustStockAction) and the phone's item screen and scan tab
+   * (POST /api/v1/items/<id>/adjust with a reasonCode). Two guards on top of
+   * adjustStock (core manual-stock-reason.ts has the why):
+   *
+   *   1. THE REASON, checked here whatever the caller checked: a reason from
+   *      the one list, offered for this direction, with details where it needs
+   *      them, and a type of change that goes the same way as the quantity
+   *      (an "in" type never removes, an "out" type never adds). Refused as a
+   *      400 with the sentence the forms show. The stored text is "Label" or
+   *      "Label: details".
+   *   2. THE OPEN PURCHASE ORDER WARNING, for a quantity going UP only: when
+   *      the item is on an open purchase order this member may open, the add
+   *      is refused with a 409 carrying the orders (details.reason
+   *      open_purchase_order) unless `acknowledgedPurchaseOrderIds` names
+   *      every order the warning would name now: the person saw that list and
+   *      chose to add by hand anyway (core everyOpenPurchaseOrderAcknowledged).
+   *      An order not among them, or no ids at all, gets the warning again
+   *      with the current list. A member who cannot see purchase orders gets
+   *      no warning and no hint. A check that could not be made does not stop
+   *      the add (it is a warning): the add is written and the audit row says
+   *      the check failed.
+   *
+   * What happened is kept on the audit row's extra.manual_entry: the reason
+   * code and the result of the check (and, after "Add by hand anyway", the
+   * orders the warning named). No new column, no notification.
+   *
+   * Not for the other adjustStock callers: the rack write-off has its own
+   * required reason, restore points are a system job, and the assistant's tool
+   * already requires its own words. The assistant's tool does share guard 2
+   * (checkOpenPurchaseOrdersBeforeAdd, lib/open-purchase-order-check.ts).
+   */
+  async adjustStockByHand(input: ManualAdjustStockInput) {
+    assertPermission(this.ctx, 'stock:adjust');
+    // The type of change must go the same way as the quantity (input carries
+    // movementType): a crafted "damage +5" or "add -3" is refused here.
+    const check = checkManualStockReason(input);
+    if (!check.ok) {
+      throw new ServiceError('validation_error', check.message, {
+        reason:
+          check.field === 'movementType'
+            ? STOCK_MOVEMENT_TYPE_WRONG_DIRECTION
+            : STOCK_REASON_REQUIRED,
+      });
+    }
+    const manualEntry: Record<string, unknown> = { reason_code: check.code };
+    const adding = input.quantityChange > 0;
+    if (!adding) manualEntry.open_po_check = 'not_checked_removal';
+
+    return this.adjustStock(
+      {
+        itemId: input.itemId,
+        quantityChange: input.quantityChange,
+        movementType: input.movementType,
+        reason: check.reason,
+        notes: input.notes,
+      },
+      {
+        // The check is shared with the assistant's adjustStock tool
+        // (lib/open-purchase-order-check.ts).
+        beforeWrite: adding
+          ? () =>
+              checkOpenPurchaseOrdersBeforeAdd(
+                this.ctx,
+                input.itemId,
+                input.acknowledgedPurchaseOrderIds,
+                manualEntry,
+              )
+          : undefined,
+        auditExtra: () => ({ manual_entry: manualEntry }),
+      },
+    );
   }
 
   /**
@@ -9837,6 +10247,12 @@ export class InventoryService {
     //    surfaces as a generic 500 (recurring trap #23).
     const access = await getWarehouseAccess(this.ctx);
     if (!access.hasAllAccess && (!item.warehouse_id || !access.readableIds.includes(item.warehouse_id))) {
+      // A failed read of the caller's own access is not a refusal of where
+      // they work: say it could not be checked, marked so the caller can
+      // answer the retryable 503 (this is a read; nothing is written).
+      if (access.unreadable === true) {
+        throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, { accessUnreadable: true });
+      }
       throw new ForbiddenError('No access to this item’s warehouse.');
     }
 
@@ -10125,6 +10541,7 @@ export class InventoryService {
           (r.reason as string | null) ?? null,
           (r.notes as string | null) ?? null,
           refLabelById,
+          meta?.poNumber ?? null,
         ),
         receiptNumber: meta?.receiptNumber ?? null,
         receiptStatus: meta?.status ?? null,

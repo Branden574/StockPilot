@@ -87,6 +87,33 @@ describe('classifyAuthProbe', () => {
    * session-gone code (`refresh_token_not_found`, `session_expired`) does keep
    * its `code`, so both routes have to be recognised.
    */
+  /**
+   * A DELETED ACCOUNT (docket B159). Deleting an account deletes its sessions
+   * with it, and GoTrue checks the token's user before its session: a token
+   * that is still within its lifetime is answered 403 `user_not_found` ("User
+   * from sub claim in JWT does not exist"), never `session_not_found`. auth-js
+   * passes the code through (only `session_not_found` is rewritten). It is a
+   * definite answer from the Auth server about this token's own account: the
+   * session cannot come back, so it is a signed-out device, as above. Until
+   * this was listed the phone read it as 'unknown' and kept the session until
+   * the token could no longer be refreshed.
+   */
+  it('reports signed-out for a deleted account (user_not_found)', () => {
+    expect(
+      classifyAuthProbe({
+        data: { user: null },
+        error: { name: 'AuthApiError', status: 403, code: 'user_not_found' },
+      }),
+    ).toBe('signed-out');
+    // The code, never the sentence.
+    expect(
+      classifyAuthProbe({
+        data: { user: null },
+        error: { status: 403, message: 'User from sub claim in JWT does not exist' },
+      }),
+    ).toBe('unknown');
+  });
+
   it('recognises the AuthSessionMissingError gotrue-js actually returns', () => {
     expect(
       classifyAuthProbe({
