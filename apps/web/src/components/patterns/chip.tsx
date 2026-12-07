@@ -131,7 +131,8 @@ export interface MetaChipProps extends React.ComponentProps<'span'> {
    * The chip's words may wrap inside its column (a table cell, whose width
    * the chip must not set): between words, and inside a word longer than the
    * column. Without it the chip stays on one line and is cut off at its end,
-   * which needs a container with a width of its own (a Grid card).
+   * which needs a container with a width of its own (a Grid card); the chip
+   * and its action are then held to that width together.
    */
   wrap?: boolean;
 }
@@ -157,7 +158,18 @@ export function MetaChip({ action, wrap = false, className, children, ...props }
   );
   if (!action) return chip;
   return (
-    <span className={cn('inline-flex min-w-0 items-center gap-1.5', className)} {...props}>
+    <span
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5',
+        // One line: the row is no wider than its container, so the chip (which
+        // may shrink) is cut off at its end. Without a limit the row took the
+        // width of its words and ran out of a Grid card, action and all. A
+        // wrapping row sits in a table cell, whose width it must not set.
+        wrap ? null : 'max-w-full',
+        className,
+      )}
+      {...props}
+    >
       {chip}
       {action}
     </span>

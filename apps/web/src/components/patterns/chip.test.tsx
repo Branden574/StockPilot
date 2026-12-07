@@ -140,6 +140,29 @@ describe('MetaChip', () => {
     expect(chip().parentElement).not.toHaveAttribute('wrap');
   });
 
+  // A Grid card: the chip and its action sit in one row no wider than the
+  // card. Without a width limit the row took the width of its words (775 px in
+  // a 213 px card), so the chip was never cut off and the action lay outside
+  // the card. In a table column (`wrap`) the row keeps its own rule.
+  it('with an action, the one-line row is held to its container; a wrapping row is not', () => {
+    const words = 'Same SKU as records in Spring uniform polos';
+    const { rerender } = render(
+      <MetaChip action={<button type="button">Add to group</button>}>{words}</MetaChip>,
+    );
+    const chip = () => screen.getByText(words).closest('[data-slot="meta-chip"]')!;
+    const rowOf = () => chip().parentElement!;
+    expect(rowOf()).toHaveClass('inline-flex', 'min-w-0', 'max-w-full');
+    expect(chip()).toHaveClass('min-w-0', 'max-w-full', 'whitespace-nowrap');
+    expect(screen.getByText(words)).toHaveClass('min-w-0', 'truncate');
+
+    rerender(
+      <MetaChip wrap action={<button type="button">Add to group</button>}>
+        {words}
+      </MetaChip>,
+    );
+    expect(rowOf().className).toBe('inline-flex min-w-0 items-center gap-1.5');
+  });
+
   it('renders the bare chip without an action', () => {
     const { container } = render(<MetaChip title="In group Polos">In group Polos</MetaChip>);
     const chip = container.querySelector('[data-slot="meta-chip"]')!;

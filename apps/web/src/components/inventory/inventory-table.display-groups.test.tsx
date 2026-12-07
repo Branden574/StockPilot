@@ -263,6 +263,75 @@ describe('InventoryTable: explicit display group headers', () => {
     expect(screen.getByTestId('group-dialog')).toHaveTextContent('add c to g');
   });
 
+  // A Grid card is about 213 px wide. The chip and Add to group were laid out
+  // as one row as wide as their words, so a long group name ran through the
+  // card's edge and Add to group lay outside the card, out of reach. The row
+  // is now held to the card: the chip is cut off at its end on one line and
+  // Add to group, kept whole, drops under it when the two do not fit.
+  it('Grid: the chip and Add to group stay inside the card; the table row is as it was', async () => {
+    const long = 'Spring uniform polos for the north and the south building';
+    const items = [
+      row('a', 'PAD', { ...inGroup('g', long) }),
+      row('b', 'DESK', { ...inGroup('g', long) }),
+      row('c', 'PAD'),
+      row('d', 'SOLO', { ...inGroup('h', 'Cones') }),
+    ];
+    const table = (view: 'grid' | 'table') => (
+      <InventoryTable
+        items={items as never}
+        lookups={LOOKUPS}
+        total={4}
+        initialQuery=""
+        pageSize={30}
+        canUngroup
+        initialView={view}
+      />
+    );
+    const { container, unmount } = render(table('grid'));
+    const card = container.querySelector('[data-slot="grid-card"][data-row-key="c"]')!;
+    const words = within(card as HTMLElement).getByText(`Same SKU as records in ${long}`);
+    const chip = words.closest('[data-slot="meta-chip"]')!;
+    const action = within(card as HTMLElement).getByRole('button', {
+      name: `Add to group ${long}: Item c`,
+    });
+    // One line, cut off at its end.
+    expect(chip).toHaveClass('whitespace-nowrap', 'min-w-0', 'max-w-full');
+    expect(words).toHaveClass('truncate', 'min-w-0');
+    // The row: no wider than the card, and it may break before the action.
+    const chipRow = chip.parentElement!;
+    expect(chipRow.contains(action)).toBe(true);
+    expect(chipRow).toHaveClass('inline-flex', 'min-w-0', 'max-w-full', 'flex-wrap');
+    expect(action).toHaveClass('whitespace-nowrap');
+    // The card's own slot is the block the row is measured against.
+    expect(chipRow.parentElement).toHaveClass('min-w-0');
+    // Still a working button.
+    await userEvent.click(action);
+    expect(screen.getByTestId('group-dialog')).toHaveTextContent('add c to g');
+
+    // A chip with no action is the bare chip, as before.
+    const lone = container.querySelector('[data-slot="grid-card"][data-row-key="d"]')!;
+    const loneChip = lone.querySelector('[data-slot="meta-chip"]')!;
+    expect(loneChip.parentElement!.tagName).toBe('DIV');
+    expect(loneChip.className).toBe(
+      'text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1 border border-[var(--ed-line-strong)] px-1.5 text-[11px] leading-[16.5px] whitespace-nowrap rounded-full',
+    );
+    unmount();
+
+    // The table: the same classes as before this change.
+    const tableView = render(table('table'));
+    const tableWords = tableView.getByText(`Same SKU as records in ${long}`);
+    const tableChip = tableWords.closest('[data-slot="meta-chip"]')!;
+    expect(tableChip.parentElement!.className).toBe(
+      'inline-flex min-w-0 items-center gap-1.5 flex-wrap gap-y-0.5',
+    );
+    expect(tableChip.className).toBe(
+      'text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1 border border-[var(--ed-line-strong)] px-1.5 text-[11px] leading-[16.5px] whitespace-normal rounded-[9px]',
+    );
+    expect(tableWords.className).toBe('min-w-0 [overflow-wrap:anywhere]');
+    const tableAction = tableView.getByRole('button', { name: `Add to group ${long}: Item c` });
+    expect(tableAction).toHaveClass('whitespace-nowrap');
+  });
+
   it('no Add to group, Rename or Remove for a viewer who cannot edit items', () => {
     const items = [
       row('a', 'PAD', { ...inGroup('g', 'Pads') }),
