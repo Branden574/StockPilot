@@ -5826,7 +5826,7 @@ export class OrderRequestsService {
    * member's own address (the order kept none: their profile's) only while
    * they are a current member of the order's organization (docket S36:
    * readCurrentMember, the rule of 0422 and createNotification); a read that
-   * fails sends nothing and is reported.
+   * fails (the membership's or the address's) sends nothing and is reported.
    */
   private async resolveRecipient(
     row: OrderRequestRow,
@@ -5838,7 +5838,7 @@ export class OrderRequestsService {
       return { recipientEmail: row.requester_email, recipientName: row.requester_name ?? null };
     }
     if (row.requester_user_id) {
-      const [verdict, { data }] = await Promise.all([
+      const [verdict, { data, error }] = await Promise.all([
         ownAddressVerdict(
           createAdminClient(),
           {
@@ -5853,6 +5853,16 @@ export class OrderRequestsService {
           .eq('id', row.requester_user_id)
           .maybeSingle(),
       ]);
+      // B98 (E-3): the address read failed, so no email goes out (below: no
+      // data, no recipient). Say so, as the membership read beside it does.
+      if (error) {
+        void reportSrvError(new Error(`requester profile read: ${error.message}`), {
+          tag: 'order-requests.email.requester_profile_read',
+          level: 'warning',
+          extra: { orderId: row.id },
+        });
+        return { recipientEmail: null, recipientName: null };
+      }
       if (verdict !== 'current') return { recipientEmail: null, recipientName: null };
       return {
         recipientEmail: (data?.email as string | null) ?? null,
