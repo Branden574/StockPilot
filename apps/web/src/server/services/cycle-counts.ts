@@ -17,7 +17,12 @@ import {
 } from '@stockpilot/core';
 
 import { countScopeWarehouseIds, mayReadCount } from '@/lib/auth/count-read-scope';
-import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
+import {
+  assertWarehouseAccess,
+  ForbiddenError,
+  getWarehouseAccess,
+  VIEW_ONLY_WRITE_REFUSED,
+} from '@/lib/auth/warehouse';
 import { getCachedOrgTimezone } from '@/lib/dashboard/cached-org';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -1539,6 +1544,12 @@ export class CycleCountsService {
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Cycle count not found.');
+    // A view-only member saves nothing on a count, whatever its shape and
+    // whatever permission they were given. assertWarehouseAccess answers the
+    // same way, with the same sentence, for a count that has a warehouse; this
+    // makes it the answer for every count. Only saves pass through here:
+    // reading a count (get, list, the PDF) never calls this.
+    if (this.ctx.role === 'viewer') throw new ForbiddenError(VIEW_ONLY_WRITE_REFUSED);
     const wh = (data as { warehouse_id: string | null }).warehouse_id;
     if (wh) {
       await assertWarehouseAccess(wh, 'write', this.ctx);
