@@ -14,6 +14,12 @@ export const SERVER_UNREACHABLE_COPY =
 /** Print label: the label image could not be made (B107). */
 export const LABEL_NOT_MADE_COPY = 'The label could not be made. Try again.';
 
+/** The camera scanner: the camera could not be started (B107). The browser's
+ *  own words for it ("Permission denied", "Requested device not found") are
+ *  never shown. */
+export const CAMERA_NOT_STARTED_COPY =
+  'The camera could not be started. Allow camera access for this site in your browser, then try again.';
+
 /** True for a fetch() that got no answer: the browser rejects it with a TypeError. */
 export function isNoAnswer(error: unknown): boolean {
   return error instanceof TypeError;

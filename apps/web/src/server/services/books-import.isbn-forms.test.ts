@@ -41,7 +41,7 @@ vi.mock('@/lib/books/lookup', async () => {
 
 import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
-import { BooksImportService } from './books-import';
+import { BOOK_IN_RECOVERY_SKIPPED, BooksImportService } from './books-import';
 
 // One book, both forms of its ISBN (a checksum-valid pair), and another book.
 const ISBN10 = '0306406152';
@@ -104,11 +104,8 @@ describe("the assistant's bulk ISBN import matches a book by either form of its 
     expect(rows[0]).toMatchObject({ status: 'duplicate_in_db' });
   });
 
-  it("never matches another organization's book, or one in Recovery", async () => {
-    const { svc } = harness([
-      book(ISBN13, { organization_id: 'org-2' }),
-      book(ISBN10, { deleted_at: '2026-10-01T00:00:00Z' }),
-    ]);
+  it("never matches another organization's book", async () => {
+    const { svc } = harness([book(ISBN13, { organization_id: 'org-2' })]);
     const { rows } = await svc.preview([ISBN13]);
     expect(rows[0]).toMatchObject({ status: 'ready' });
   });
@@ -117,6 +114,74 @@ describe("the assistant's bulk ISBN import matches a book by either form of its 
     const { svc } = harness([]);
     const { rows } = await svc.preview([ISBN10, OTHER13, ISBN13]);
     expect(rows.map((r) => r.status)).toEqual(['ready', 'ready', 'duplicate_in_list']);
+  });
+});
+
+/**
+ * B52: a book whose record sits in Recovery was invisible to the duplicate
+ * read (it asked for live records only), so the import made a second record
+ * of it and said nothing. It is skipped now, as the dashboard import skips
+ * it, and its row says where the book is.
+ */
+describe("the assistant's bulk ISBN import skips a book that is in Recovery", () => {
+  const IN_RECOVERY =
+    'Skipped: this book is in Recovery. Restore it from Settings > Recovery, then import again.';
+  const deleted = { deleted_at: '2026-10-01T00:00:00Z' };
+
+  it('the constant is the approved sentence', () => {
+    expect(BOOK_IN_RECOVERY_SKIPPED).toBe(IN_RECOVERY);
+  });
+
+  it('the preview marks the row as already there and says it is in Recovery', async () => {
+    const { svc } = harness([book(ISBN13, deleted)]);
+    const { rows, totals } = await svc.preview([ISBN13, OTHER13]);
+    expect(rows[0]).toMatchObject({
+      status: 'duplicate_in_db',
+      existing: { id: `stored-${ISBN13}`, inRecovery: true },
+      error: IN_RECOVERY,
+    });
+    expect(rows[1]).toMatchObject({ status: 'ready', error: null });
+    expect(totals).toMatchObject({ ready: 1, duplicateInDb: 1 });
+  });
+
+  it('finds the Recovery record from the other form of its ISBN', async () => {
+    const { svc } = harness([book(ISBN13, deleted)]);
+    const { rows } = await svc.preview([ISBN10]);
+    expect(rows[0]).toMatchObject({ status: 'duplicate_in_db', error: IN_RECOVERY });
+  });
+
+  it('a live record of the same book wins: a plain duplicate, with no Recovery line', async () => {
+    for (const stored of [
+      [book(ISBN13, { id: 'gone', ...deleted }), book(ISBN13, { id: 'live' })],
+      [book(ISBN13, { id: 'live' }), book(ISBN13, { id: 'gone', ...deleted })],
+      [book(ISBN10, { id: 'gone', ...deleted }), book(ISBN13, { id: 'live' })],
+    ]) {
+      const { svc } = harness(stored);
+      const { rows } = await svc.preview([ISBN10]);
+      expect(rows[0]).toMatchObject({
+        status: 'duplicate_in_db',
+        existing: { id: 'live', inRecovery: false },
+        error: null,
+      });
+    }
+  });
+
+  it('the import writes nothing for it and lists it with the line', async () => {
+    const { svc, inserts } = harness([book(ISBN13, deleted)]);
+    const result = await svc.execute([ISBN10], { warehouseId: 'wh-a' });
+    expect(result).toEqual({
+      created: 0,
+      skipped: 1,
+      failed: [],
+      skippedInRecovery: [{ isbn: ISBN10, reason: IN_RECOVERY }],
+    });
+    expect(inserts()).toEqual([]);
+  });
+
+  it('a plain duplicate is skipped without the line', async () => {
+    const { svc } = harness([book(ISBN13)]);
+    const result = await svc.execute([ISBN13], { warehouseId: 'wh-a' });
+    expect(result).toEqual({ created: 0, skipped: 1, failed: [], skippedInRecovery: [] });
   });
 });
 

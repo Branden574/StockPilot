@@ -132,6 +132,7 @@ export default async function BillingSettingsPage({
           <BillingActions
             currentPlan={currentPlan}
             hasStripeCustomer={Boolean(org.stripe_customer_id)}
+            canManage={can(ctx, 'billing:manage')}
           />
         )}
       </SettingsPanel>

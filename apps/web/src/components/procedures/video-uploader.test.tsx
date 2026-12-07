@@ -43,6 +43,20 @@ vi.mock('@/server/actions/procedures', () => ({
   deleteProcedureVideoAction: vi.fn(async () => ({ ok: true, data: undefined })),
 }));
 
+const uploadVideoMasterMock = vi.fn();
+vi.mock('@/components/procedures/upload-video-master', () => ({
+  uploadVideoMaster: (...args: unknown[]) => uploadVideoMasterMock(...args),
+}));
+vi.mock('@/components/procedures/capture-poster', () => ({
+  captureVideoPoster: vi.fn(async () => null),
+}));
+
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
+import {
+  createProcedureVideoUploadAction,
+  recordProcedureVideoAction,
+} from '@/server/actions/procedures';
+
 import { VideoUploader, type StagedVideo } from './video-uploader';
 
 function makeFile(name: string, type = 'video/mp4', size = 1024): File {
@@ -55,6 +69,8 @@ function makeFile(name: string, type = 'video/mp4', size = 1024): File {
 beforeEach(() => {
   toastErrorMock.mockReset();
   toastSuccessMock.mockReset();
+  uploadVideoMasterMock.mockReset();
+  uploadVideoMasterMock.mockResolvedValue({ ok: true, status: 200 });
   // crypto.randomUUID in happy-dom returns a string; ensure it exists.
   if (!globalThis.crypto?.randomUUID) {
     Object.defineProperty(globalThis, 'crypto', {
@@ -226,5 +242,77 @@ describe('VideoUploader — staged mode', () => {
     expect(screen.getByRole('button', { name: /Remove /i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Move .* up/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Move .* down/i })).toBeDisabled();
+  });
+});
+
+// C21 part 2 with B107's remainder: the edit page's uploader showed whatever
+// was thrown when a request got no answer ("Failed to fetch", "Network error
+// during upload", Next's "Server Action ... was not found on the server").
+describe('VideoUploader, immediate mode: a request that gets no answer', () => {
+  const RAW = /Failed to fetch|Network error during upload|was not found on the server|quota/;
+
+  async function uploadOne() {
+    const { container } = render(
+      <VideoUploader
+        mode="immediate"
+        organizationId="org-1"
+        procedureId="p-1"
+        initialVideos={[]}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [makeFile('pallet.mp4')], configurable: true });
+    fireEvent.change(input);
+    await vi.waitFor(() =>
+      expect(toastErrorMock.mock.calls.length + toastSuccessMock.mock.calls.length).toBe(1),
+    );
+    return container;
+  }
+
+  function saysOnly(container: HTMLElement, sentence: string) {
+    expect(toastErrorMock).toHaveBeenCalledTimes(1);
+    expect(toastErrorMock).toHaveBeenCalledWith(sentence);
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    const row = container.querySelector('[data-slot="procedure-upload-pending"]') as HTMLElement;
+    expect(row).toHaveTextContent(`Failed: ${sentence}`);
+    expect(container.textContent).not.toMatch(RAW);
+  }
+
+  it('uploads and says so when every request is answered', async () => {
+    await uploadOne();
+    expect(toastSuccessMock).toHaveBeenCalledWith('Video uploaded.');
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it('asking for the upload address gets no answer', async () => {
+    vi.mocked(createProcedureVideoUploadAction).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+    saysOnly(await uploadOne(), SERVER_UNREACHABLE_COPY);
+    expect(uploadVideoMasterMock).not.toHaveBeenCalled();
+  });
+
+  it('the connection drops while the file is sent', async () => {
+    uploadVideoMasterMock.mockRejectedValueOnce(new Error('Network error during upload'));
+    saysOnly(await uploadOne(), SERVER_UNREACHABLE_COPY);
+    expect(recordProcedureVideoAction).not.toHaveBeenCalled();
+  });
+
+  it('saving the video gets no answer', async () => {
+    vi.mocked(recordProcedureVideoAction).mockRejectedValueOnce(
+      new Error('Server Action "40c1" was not found on the server.'),
+    );
+    saysOnly(await uploadOne(), SERVER_UNREACHABLE_COPY);
+  });
+
+  it('a failure that is not a request keeps "Upload failed", never its own text', async () => {
+    // The file was sent and answered; reading the answer is what fails.
+    uploadVideoMasterMock.mockImplementationOnce(async () => ({
+      get ok(): boolean {
+        throw new Error('quota exceeded');
+      },
+      status: 200,
+    }));
+    saysOnly(await uploadOne(), 'Upload failed');
   });
 });

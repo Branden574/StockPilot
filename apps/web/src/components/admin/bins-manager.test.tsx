@@ -111,4 +111,11 @@ describe('BinsManager', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Bin still holds stock.');
   });
+
+  it('says the list stopped at its limit only when it did (B55)', () => {
+    const { rerender } = render(<BinsManager warehouses={WAREHOUSES} bins={BINS} />);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    rerender(<BinsManager warehouses={WAREHOUSES} bins={BINS} reachedLimit />);
+    expect(screen.getByText('Showing the first 1,000 racks.')).toBeInTheDocument();
+  });
 });

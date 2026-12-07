@@ -18,7 +18,11 @@ import {
 } from '@/components/ui/table';
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber } from '@/lib/utils';
+import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { withContext } from '@/server/services/context';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
@@ -33,6 +37,20 @@ const REPORT_PAGE_CLASS =
 export default async function ReorderForecastPage() {
   const blocked = await reportPageGate('reorder-forecast');
   if (blocked) return blocked;
+  const ctx = await withContext();
+  // The downloads follow the permission their routes ask for (reports:export),
+  // from the member's effective set. withContext is cached per request, so
+  // this is the context the page gate just read.
+  const canExport = can(ctx, 'reports:export');
+  // Draft POs follows what its action asks for
+  // (PurchaseOrdersService.createDraftsFromReorderForecast): the Purchase
+  // orders module, purchase_orders:manage and purchase_orders:read. A module
+  // state that could not be read answers "not enabled" here, so the button is
+  // left out rather than offered on a guess.
+  const canDraftPos =
+    can(ctx, 'purchase_orders:manage') &&
+    can(ctx, 'purchase_orders:read') &&
+    (await checkModuleAccess('purchase_orders')).enabled;
   return (
     <div
       className={REPORT_PAGE_CLASS}
@@ -50,25 +68,27 @@ export default async function ReorderForecastPage() {
           </>
         }
         actions={
-          <>
-            <Button asChild variant="outline">
-              <a href="/api/reports/reorder-forecast/csv">
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl="/api/reports/reorder-forecast/pdf" />
-          </>
+          canExport ? (
+            <>
+              <Button asChild variant="outline">
+                <a href="/api/reports/reorder-forecast/csv">
+                  <Download className="h-4 w-4" /> CSV
+                </a>
+              </Button>
+              <PdfDownloadDropdown baseUrl="/api/reports/reorder-forecast/pdf" />
+            </>
+          ) : undefined
         }
       />
 
       <Suspense fallback={<ReportBodySkeleton />}>
-        <ReorderForecastBody />
+        <ReorderForecastBody canDraftPos={canDraftPos} />
       </Suspense>
     </div>
   );
 }
 
-async function ReorderForecastBody() {
+async function ReorderForecastBody({ canDraftPos }: { canDraftPos: boolean }) {
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.reorderForecast();
 
@@ -76,9 +96,11 @@ async function ReorderForecastBody() {
     <>
       {/* Primary action — needs data.totalItems, so it lives in the streamed
           body (it was previously in the header). */}
-      <div className="flex justify-end">
-        <DraftPosFromReorderButton itemCount={data.totalItems} />
-      </div>
+      {canDraftPos && (
+        <div className="flex justify-end">
+          <DraftPosFromReorderButton itemCount={data.totalItems} />
+        </div>
+      )}
 
       <StatStrip>
         <StatStripItem label="Items to reorder" value={formatNumber(data.totalItems)} />

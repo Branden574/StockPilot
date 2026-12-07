@@ -569,10 +569,15 @@ async function headerLinks(): Promise<Record<string, string>> {
 }
 
 describe('/dashboard header: the same actions behind the same gates', () => {
-  it('shows Export to everyone, New item with items:create, Receive stock with purchase_orders:manage', async () => {
+  it('shows Export with reports:read and reports:export, New item with items:create, Receive stock with purchase_orders:manage', async () => {
     calls.viewer = {
       role: 'manager',
-      permissions: new Set(['items:create', 'purchase_orders:manage']),
+      permissions: new Set([
+        'items:create',
+        'purchase_orders:manage',
+        'reports:read',
+        'reports:export',
+      ]),
     };
     expect(await headerLinks()).toEqual({
       Export: '/dashboard/reports',
@@ -581,9 +586,26 @@ describe('/dashboard header: the same actions behind the same gates', () => {
     });
   });
 
-  it('hides New item and Receive stock from a viewer without those permissions', async () => {
+  it('hides each of them from a viewer without those permissions', async () => {
     calls.viewer = { role: 'viewer', permissions: new Set(['items:read']) };
-    expect(await headerLinks()).toEqual({ Export: '/dashboard/reports' });
+    expect(await headerLinks()).toEqual({});
+  });
+
+  // Export opens Reports, whose downloads ask for reports:export and whose
+  // pages ask for reports:read. It was shown to everyone: staff reached
+  // reports with no download to use, and a viewer was sent straight back.
+  it.each([
+    ['staff: reports:read without reports:export', ['reports:read']],
+    ['reports:export without reports:read', ['reports:export']],
+  ])('hides Export from %s', async (_name, permissions) => {
+    calls.viewer = { role: 'staff', permissions: new Set(permissions) };
+    expect(await headerLinks()).toEqual({});
+  });
+
+  it('the header keeps no empty actions slot when nothing is offered', async () => {
+    calls.viewer = { role: 'viewer', permissions: new Set(['items:read']) };
+    const header = findByTypeName(await DashboardHome(), 'PageHeader')!;
+    expect(header.props.actions ?? null).toBeNull();
   });
 
   it('greets in the org time zone with "filtered to" the topbar warehouse in the eyebrow', async () => {

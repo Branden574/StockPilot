@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { effectivePermissions } from '@stockpilot/core';
+
 // Binding constraint 6: the maintenance-requests hub tile must be hidden
 // when the module is disabled AND respect the configure-only permission gate
 // (C2) — this is the FIRST hub tile in this hand-maintained array gated on
@@ -145,9 +147,9 @@ describe('Email routing hub tile (per-org email routing, migration 0337)', () =>
   });
 });
 
-// The redesign groups the hub (W-ST-01). The visibility matrix stays the
-// tiles' own (owner decision O3: unchanged); these pin it per role and pin
-// that every tile is still a real link the Settings tour can target.
+// The redesign groups the hub (W-ST-01). These pin the visibility matrix per
+// role and pin that every tile is still a real link the Settings tour can
+// target.
 describe('grouped hub (redesign W-ST-01)', () => {
   const linkHrefs = () => screen.getAllByRole('link').map((a) => a.getAttribute('href'));
 
@@ -170,13 +172,29 @@ describe('grouped hub (redesign W-ST-01)', () => {
     ]);
   });
 
-  it('adds Public requests and the Audit log for a manager, and nothing else', async () => {
+  // B11 part 4c: the Public requests page asks for "Manage public links" or
+  // "Edit organization details", which a manager does not hold by default, so
+  // the tile no longer follows orders:approve.
+  it('adds the Audit log for a manager, and nothing else', async () => {
     setCtx('manager');
     render(await SettingsPage());
+    expect(linkHrefs()).toHaveLength(6);
+    expect(linkHrefs()).toContain('/dashboard/audit');
+    expect(linkHrefs()).not.toContain('/dashboard/settings/public-requests');
+  });
+
+  it('adds Public requests for a manager given "Manage public links"', async () => {
+    setCtx('manager', [...effectivePermissions('manager'), 'public_links:manage']);
+    render(await SettingsPage());
     expect(linkHrefs()).toHaveLength(7);
-    expect(linkHrefs()).toEqual(
-      expect.arrayContaining(['/dashboard/settings/public-requests', '/dashboard/audit']),
-    );
+    expect(linkHrefs()).toContain('/dashboard/settings/public-requests');
+  });
+
+  it('does not offer Backups & restore to a manager given only "Delete items"', async () => {
+    setCtx('manager', [...effectivePermissions('manager'), 'items:delete']);
+    render(await SettingsPage());
+    expect(linkHrefs()).toContain('/dashboard/settings/recovery');
+    expect(linkHrefs()).not.toContain('/dashboard/settings/restore-points');
   });
 
   it('shows the owner all 21 destinations once each, as plain anchors that are never prefetched on sight', async () => {

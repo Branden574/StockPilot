@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
  * Request detail for the mobile app and any REST consumer — the Bearer
  * parity for the web detail page's server load. Assembles three services'
  * output (MaintenanceRequestsService.get, MaintenanceAttachmentsService.
- * signedViewUrls, MaintenanceShareLinksService.getActiveLinkStatus) into
+ * viewPhotos, MaintenanceShareLinksService.getActiveLinkStatus) into
  * one response; each service still owns its own authorization, this route
  * only composes their results.
  *
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   try {
     const svc = new MaintenanceRequestsService(ctx);
     const request = await svc.get(id);
-    const photos = await new MaintenanceAttachmentsService(ctx).signedViewUrls(id);
+    const { photos, notLoadedCount } = await new MaintenanceAttachmentsService(ctx).viewPhotos(id);
 
     let shareLink: { expiresAt: string; canShow: boolean } | null = null;
     let shareLinkRevoked = false;
@@ -80,9 +80,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // untouched, while updated clients combine `emailInput` with
     // `emailRouting.recipients` (present only when state === 'valid') and
     // hide the compose actions otherwise.
+    //
+    // B110: a photo that could not be loaded is left out of `photos` (still
+    // the same array of the same objects) and counted in `photosNotLoaded`, a
+    // new key a binary that does not know it never reads.
     return NextResponse.json({
       request,
       photos,
+      photosNotLoaded: notLoadedCount,
       emailInput,
       emailRouting,
       shareLink,

@@ -59,6 +59,7 @@ const listTimelineEvents = vi.fn();
 vi.mock('@/server/services/maintenance-requests', () => ({ MaintenanceRequestsService: vi.fn() }));
 
 const signedViewUrls = vi.fn();
+const photosNotLoaded = { count: 0 };
 vi.mock('@/server/services/maintenance-attachments', () => ({ MaintenanceAttachmentsService: vi.fn() }));
 
 const getActiveLinkStatus = vi.fn();
@@ -173,6 +174,7 @@ beforeEach(() => {
   listNotes.mockReset();
   emailInput.mockReset();
   signedViewUrls.mockReset();
+  photosNotLoaded.count = 0;
   getActiveLinkStatus.mockReset();
   ensureDraftLink.mockReset();
   issueLink.mockReset();
@@ -225,7 +227,14 @@ beforeEach(() => {
     >;
   });
   vi.mocked(MaintenanceAttachmentsService).mockImplementation(function () {
-    return { signedViewUrls } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
+    // viewPhotos answers the photos these tests hand signedViewUrls, and how
+    // many could not be loaded (B110; none unless a test says so).
+    return {
+      viewPhotos: async (id: string) => ({
+        photos: await signedViewUrls(id),
+        notLoadedCount: photosNotLoaded.count,
+      }),
+    } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
   });
   vi.mocked(MaintenanceShareLinksService).mockImplementation(function () {
     return { getLinkState, ensureDraftLink, issueLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
@@ -1207,3 +1216,37 @@ async function MaintenancePageWithPhotos() {
   getActiveLinkStatus.mockResolvedValueOnce(null);
   return MaintenanceRequestDetailPage(args());
 }
+
+/**
+ * B110: one photo that could not be loaded made the whole request fail to
+ * open ("Something broke loading this page"). The request opens with the
+ * photos that loaded, and the Photos card says how many did not.
+ */
+describe('a request whose photo could not be loaded still opens (B110)', () => {
+  const PHOTO = { id: 'p1', originalFilename: 'ac.jpg', url: 'https://signed/ac.jpg', thumbUrl: null, width: 800, height: 600 };
+
+  it('says "1 photo could not be loaded." above the photos that did load', async () => {
+    get.mockResolvedValueOnce(detailFixture());
+    signedViewUrls.mockResolvedValueOnce([PHOTO]);
+    photosNotLoaded.count = 1;
+    render(await MaintenanceRequestDetailPage(args()));
+    const line = screen.getByText('1 photo could not be loaded.');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { name: 'Photos (1)' })).toBeInTheDocument();
+  });
+
+  it('says how many when several could not be loaded', async () => {
+    get.mockResolvedValueOnce(detailFixture());
+    signedViewUrls.mockResolvedValueOnce([PHOTO]);
+    photosNotLoaded.count = 3;
+    render(await MaintenanceRequestDetailPage(args()));
+    expect(screen.getByText('3 photos could not be loaded.')).toBeInTheDocument();
+  });
+
+  it('says nothing when every photo loaded', async () => {
+    get.mockResolvedValueOnce(detailFixture());
+    signedViewUrls.mockResolvedValueOnce([PHOTO]);
+    render(await MaintenanceRequestDetailPage(args()));
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+});

@@ -35,7 +35,7 @@ interface Props {
    *  each independently (brief Step 1 test 2). */
   onResolved: () => void;
   /** Server-computed kind='resolution' rows for this request (page.tsx ~line
-   *  118, the SAME signedViewUrls() call that seeds the Resolution proof
+   *  118, the SAME viewPhotos() call that seeds the Resolution proof
    *  card), prop-threaded through MaintenanceRequestActions (detail-client.
    *  tsx) instead of this dialog minting its own GET /api/v1/maintenance-
    *  requests/[id] on every open and every photo change (fix wave Important

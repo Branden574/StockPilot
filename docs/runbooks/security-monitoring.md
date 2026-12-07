@@ -13,7 +13,7 @@ below). All alerts land in the StockPilot Slack **#alerts** channel via
 | `cron/auth-anomalies` | `user_login_devices` — a user registering ≥4 new devices in 24h (account-sharing / takeover signal). | every 6h (`0 */6 * * *`) | Slack #alerts |
 | `cron/ssl-check` | TLS cert expiry on the primary domain. | daily (`0 9 * * *`) | Slack #alerts |
 | Security events (Phase 1) | 7 `security.*` events dispatched live: new-device login, MFA unenroll/policy change, API key create/revoke, role change, export-rate-limit trip. | real-time | Slack #security (integration webhook) + #alerts |
-| UptimeRobot | `https://stockpilotusa.com/api/health` every 5 min. | external | email → branden574@gmail.com |
+| UptimeRobot | `https://stockpilotusa.com/api/health` every 5 min. | external | email to the owner's alert inbox |
 
 Thresholds for the anomaly crons live at the top of each route file and are
 tunable as traffic grows. Each cron is CRON_SECRET-gated and paginates its query

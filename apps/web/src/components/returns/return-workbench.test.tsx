@@ -341,6 +341,70 @@ describe('ReturnWorkbench states', () => {
     await waitFor(() => expect(toast.message).toHaveBeenCalledWith('Already closed by Dana Keeler.'));
   });
 
+  // B109 part 2: a refusal stays on the page (recurring pattern 20), in the
+  // same words the toast has, until the person dismisses it or acts again.
+  it('a refused Approve stays on the page as an alert with the refusal sentence, until Done', async () => {
+    const sentence = 'This return changed since you opened it. Reload and try again.';
+    runSteps.mockResolvedValue({
+      ok: true,
+      data: {
+        ran: [{ step: 'approve', outcome: 'refused', reason: 'stale', message: sentence }],
+        workbench: bench('requested'),
+      },
+    });
+    render(<ReturnWorkbench workbench={bench('requested')} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve return' }));
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent(sentence);
+    expect(toast.error).toHaveBeenCalledWith(sentence);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a refused Receive and a refused Process stay on the page too', async () => {
+    const plan = { disposition: 'restock', target: 'original', locationId: null, basis: 'single_source', seq: 4 } as const;
+    runSteps.mockResolvedValue({
+      ok: true,
+      data: {
+        ran: [{ step: 'receive', outcome: 'refused', message: 'Made-up receive refusal.' }],
+        workbench: bench('approved', { plan }),
+      },
+    });
+    const first = render(<ReturnWorkbench workbench={bench('approved', { plan })} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Receive/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Made-up receive refusal.');
+    first.unmount();
+
+    runSteps.mockResolvedValue({
+      ok: true,
+      data: {
+        ran: [{ step: 'process', outcome: 'refused', message: 'Made-up process refusal.' }],
+        workbench: bench('received', { plan }),
+      },
+    });
+    render(<ReturnWorkbench workbench={bench('received', { plan })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Return to 31-C' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Made-up process refusal.');
+  });
+
+  it('a refused call (nothing ran) stays on the page, and the next try clears it', async () => {
+    runSteps.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'forbidden', message: 'Made-up refusal of the whole call.' },
+    });
+    render(<ReturnWorkbench workbench={bench('requested')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve return' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Made-up refusal of the whole call.');
+    runSteps.mockResolvedValueOnce({
+      ok: true,
+      data: { ran: [{ step: 'approve', outcome: 'done' }], workbench: bench('approved') },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Approve return' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('the deny dialog says the requester hears nothing of the reason only on a requester\'s RMA; the header shows an email-only requester (review)', () => {
     const { unmount } = render(<ReturnWorkbench workbench={bench('requested')} />);
     fireEvent.click(screen.getByRole('button', { name: 'Deny' }));

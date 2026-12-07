@@ -459,9 +459,15 @@ describe("tracking: the requester's own requests (brief 28, D15)", () => {
       lines: [
         {
           returning: { name: 'New Hire Shirt', sizeLabel: 'Size M', quantity: 1 },
-          exchange: { state: 'approved', replacement: { name: 'New Hire Shirt', sizeLabel: 'Size XL', quantity: 1 }, substituted: true },
+          exchange: {
+            state: 'approved',
+            replacement: { name: 'New Hire Shirt', sizeLabel: 'Size XL', quantity: 1 },
+            substituted: true,
+            handedOver: null,
+          },
+          returningState: 'received',
         },
-        { returning: { name: 'Notebook', sizeLabel: null, quantity: 2 }, exchange: null },
+        { returning: { name: 'Notebook', sizeLabel: null, quantity: 2 }, exchange: null, returningState: 'received' },
       ],
     });
     expect(newer).toMatchObject({
@@ -469,7 +475,13 @@ describe("tracking: the requester's own requests (brief 28, D15)", () => {
       exchangeStatus: 'requested',
       sentences: ['Exchange requested. The warehouse will review it.'],
       replacementOrderNumber: null,
-      lines: [{ returning: { name: 'New Hire Shirt', sizeLabel: 'Size M', quantity: 1 }, exchange: { state: 'requested', replacement: null, substituted: false } }],
+      lines: [
+        {
+          returning: { name: 'New Hire Shirt', sizeLabel: 'Size M', quantity: 1 },
+          exchange: { state: 'requested', replacement: null, substituted: false, handedOver: null },
+          returningState: 'waiting',
+        },
+      ],
     });
   });
 
@@ -505,7 +517,105 @@ describe("tracking: the requester's own requests (brief 28, D15)", () => {
     const [t] = await trackingForOrder(stub.client, ORG, ORDER_ID);
     expect(t!.replacementOrderNumber).toBeNull();
     expect(t!.sentences).toEqual(['Return received.', 'Your replacement was cancelled. The warehouse will follow up.']);
-    expect(t!.lines[0]!.exchange).toEqual({ state: 'cancelled', replacement: { name: 'New Hire Shirt', sizeLabel: 'Size L', quantity: 1 }, substituted: false });
+    expect(t!.lines[0]!.exchange).toEqual({
+      state: 'cancelled',
+      replacement: { name: 'New Hire Shirt', sizeLabel: 'Size L', quantity: 1 },
+      substituted: false,
+      handedOver: null,
+    });
+  });
+
+  // B102 (2026-12-07): the stored exchange line status stays 'approved' after
+  // the hand-over, so under "Exchange completed." every line still read
+  // "Approved". The replacement order's own lines say what was handed over,
+  // and the return line says how far the returned item has come.
+  describe('B102: each line names its real state', () => {
+    const REPLACEMENT_ID = '66666666-6666-4666-8666-666666666661';
+    const handedOver = (
+      over: Partial<(typeof OVERVIEW)[number]>,
+      orderLines: Array<Record<string, unknown>>,
+      linesAnswer: unknown = null,
+    ) =>
+      stubFor({
+        'return_overview.select': servedLikePostgrest([{ ...OVERVIEW[0]!, replacement_order_id: REPLACEMENT_ID, ...over }]),
+        'order_request_lines.select': linesAnswer ?? servedLikePostgrest(orderLines),
+      });
+
+    it('all of the replacement handed over and the unit put back: "handed over" and "returned"', async () => {
+      const stub = handedOver(
+        {
+          status: 'closed',
+          exchange_status: 'completed',
+          replacement_status: 'completed',
+          replacement_owed: 0,
+          lines: [
+            { line_id: 'rl-1', item_id: 'item-m', quantity: 1, disposition: 'restock', applied: true },
+            { line_id: 'rl-2', item_id: 'item-nb', quantity: 2, disposition: 'scrap', applied: true },
+          ],
+        },
+        [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 1 }],
+      );
+      const [t] = await trackingForOrder(stub.client, ORG, ORDER_ID);
+      expect(t!.sentences).toEqual(['Exchange completed.']);
+      expect(t!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'all' });
+      expect(t!.lines[0]!.returningState).toBe('returned');
+      // Option A: a written-off unit reads "Received" and nothing more.
+      expect(t!.lines[1]!.returningState).toBe('received');
+      expect(JSON.stringify(t)).not.toMatch(/restock|scrap|disposition|staging|applied/i);
+      // One read for every replacement, scoped to the replacement orders the
+      // organization's own returns name.
+      const read = stub.chainArgsAll.get('order_request_lines.select')![0]!;
+      expect(String(read[0]![0])).toBe('order_request_id, item_id, quantity_requested, quantity_fulfilled');
+      expect(read).toContainEqual(['order_request_id', [REPLACEMENT_ID]]);
+    });
+
+    it('part handed over reads "part"; nothing handed over yet keeps the stored state', async () => {
+      const part = handedOver({ exchange_status: 'partly_handed_over', replacement_status: 'backordered' }, [
+        { order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 2, quantity_fulfilled: 1 },
+      ]);
+      expect((await trackingForOrder(part.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'part' });
+
+      const none = handedOver({}, [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 0 }]);
+      expect((await trackingForOrder(none.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: null });
+    });
+
+    it('a closed replacement with none of the item sent reads "none_sent"; part sent on a closed replacement stays "part"', async () => {
+      const closed = { exchange_status: 'completed', replacement_status: 'completed', replacement_owed: 0 };
+      const none = handedOver(closed, [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 0 }]);
+      expect((await trackingForOrder(none.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'none_sent' });
+
+      const part = handedOver(closed, [{ order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 2, quantity_fulfilled: 1 }]);
+      expect((await trackingForOrder(part.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: 'part' });
+    });
+
+    it("another order's lines never count, and a cancelled replacement is never read", async () => {
+      const other = handedOver({}, [
+        { order_request_id: 'some-other-order', item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 1 },
+      ]);
+      expect((await trackingForOrder(other.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ handedOver: null });
+
+      const cancelled = handedOver({ replacement_status: 'cancelled' }, [
+        { order_request_id: REPLACEMENT_ID, item_id: 'item-xl', quantity_requested: 1, quantity_fulfilled: 1 },
+      ]);
+      expect((await trackingForOrder(cancelled.client, ORG, ORDER_ID))[0]!.lines[0]!.exchange).toMatchObject({ handedOver: null });
+      expect(cancelled.fromCalls.filter((f) => f === 'order_request_lines')).toHaveLength(0);
+    });
+
+    it('a failed read of the replacement lines keeps the tracking, with the stored state, reported', async () => {
+      const stub = handedOver({ replacement_status: 'completed' }, [], { data: null, error: { message: 'boom', code: '57014' } });
+      const [t] = await trackingForOrder(stub.client, ORG, ORDER_ID);
+      expect(t!.returnNumber).toBe('RMA-20261011-AAA111');
+      expect(t!.lines[0]!.exchange).toMatchObject({ state: 'approved', handedOver: null });
+      expect(reportError).toHaveBeenCalledTimes(1);
+    });
+
+    it('a denied or cancelled request says nothing about the returning item', async () => {
+      for (const status of ['denied', 'cancelled'] as const) {
+        const stub = handedOver({ status, exchange_status: 'cancelled', replacement_status: null, replacement_order_number: null }, []);
+        const [t] = await trackingForOrder(stub.client, ORG, ORDER_ID);
+        expect(t!.lines.map((l) => l.returningState), status).toEqual([null, null]);
+      }
+    });
   });
 
   it('one overview read and one item read for many orders; a failed read shows nothing, reported (fails closed)', async () => {

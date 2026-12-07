@@ -5,7 +5,10 @@ import * as React from 'react';
 
 import { CommandPaletteLauncher } from '@/components/dashboard/command-palette-launcher';
 import { EdgeSwipeOpener } from '@/components/dashboard/edge-swipe-opener';
-import { KeyboardShortcutsProvider } from '@/components/dashboard/keyboard-shortcuts';
+import {
+  KeyboardShortcutsProvider,
+  type ShellAccess,
+} from '@/components/dashboard/keyboard-shortcuts';
 import { navForRole } from '@/components/dashboard/nav';
 import { NavProgressBar } from '@/components/dashboard/nav-progress-bar';
 import { PendingRouteFrame } from '@/components/dashboard/pending-route-skeleton';
@@ -168,6 +171,14 @@ export function DashboardShell({
         permissions ? new Set(permissions as Permission[]) : undefined,
       ),
     [role, enabledModules, navOverrides, permissions],
+  );
+
+  // The same three values, for the command search and the g / n shortcuts:
+  // they list only the pages this person can open. Memoized so opening the
+  // palette or the overlay never re-derives its lists.
+  const shellAccess = React.useMemo<ShellAccess>(
+    () => ({ role, permissions, enabledModules }),
+    [role, permissions, enabledModules],
   );
 
   // Persist to the cookie whenever the preference changes (skip the very
@@ -463,8 +474,8 @@ export function DashboardShell({
       <UpdateCenter userId={userId} organizationId={organizationId} />
       {/* Holds only the ⌘K listener; the palette's code arrives on the first
           press or when the browser goes idle, off the hydration path. */}
-      <CommandPaletteLauncher />
-      <KeyboardShortcutsProvider />
+      <CommandPaletteLauncher access={shellAccess} />
+      <KeyboardShortcutsProvider access={shellAccess} />
     </div>
   );
 }

@@ -12,6 +12,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import {
   setItemPublicVisibilityAction,
   type ItemPublicVisibility,
@@ -57,8 +59,19 @@ export function PublicVisibilityControl({
     setBusy(true);
     setError(null);
     setCurrent(visibility);
-    const res = await setItemPublicVisibilityAction({ itemId, visibility });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof setItemPublicVisibilityAction>>;
+    try {
+      res = await setItemPublicVisibilityAction({ itemId, visibility });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back: the choice goes back to what is saved.
+      setCurrent(previous);
+      setError(requestFailedMessage(e, 'set the public visibility'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       setCurrent(previous);
       setError(res.error.message);

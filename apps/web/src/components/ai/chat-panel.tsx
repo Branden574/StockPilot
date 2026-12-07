@@ -8,6 +8,7 @@ import { filterChipClass } from '@/components/patterns/chip';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { Button } from '@/components/ui/button';
+import { AI_CHAT_MESSAGE_MAX_CHARS, AI_CHAT_MESSAGE_TOO_LONG } from '@/lib/ai/chat-message-limit';
 import {
   ASSISTANT_ISBN_LIMIT,
   ASSISTANT_ISBN_LIST_TOO_LONG,
@@ -17,6 +18,7 @@ import {
   fileReadTookTooLongMessage,
   isGatewayTimeoutStatus,
 } from '@/lib/books/isbn-file-read-errors';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 
 interface ChatTurn {
@@ -207,6 +209,11 @@ export function ChatPanel() {
   const [dragOver, setDragOver] = React.useState(false);
   const [sessionId, setSessionId] = React.useState<string | null>(null);
   const [sessions, setSessions] = React.useState<SessionRow[]>([]);
+  // A message longer than the chat accepts is not sent and stays in the box,
+  // so no turn shows it and no reply can say why: a note above the box does,
+  // until the message is short enough or the chat changes (B76).
+  const [tooLong, setTooLong] = React.useState(false);
+  const tooLongNoteId = React.useId();
   // Capture the dashboard page the user came from once on mount, then
   // ship it as `pageContext.referrerPath` on every chat turn. The
   // server extracts an entity ID from a strict route allowlist
@@ -356,9 +363,11 @@ export function ChatPanel() {
     } catch (err) {
       // No toast for a chat the person has moved on from (B84).
       if (askRef.current !== ask) return;
+      // Never the error's own words (the browser's "Failed to fetch"): a read
+      // that got no answer says so (C21 part 2).
       toast.error(
-        err instanceof Error
-          ? err.message
+        isNoAnswer(err)
+          ? SERVER_UNREACHABLE_COPY
           : "Couldn't load that chat session. Try again or pick a different one.",
       );
     }
@@ -370,6 +379,7 @@ export function ChatPanel() {
     setSessionId(null);
     setTurns([]);
     setInput('');
+    setTooLong(false);
     // A fresh chat is a fresh intent — the page they originally came
     // from is no longer necessarily what they want to talk about. Drop
     // the referrer hint so the AI doesn't keep biasing its answers
@@ -403,7 +413,9 @@ export function ChatPanel() {
       if (openIdRef.current === id) startNewChat();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Couldn't delete this chat. Try again in a moment.",
+        isNoAnswer(err)
+          ? SERVER_UNREACHABLE_COPY
+          : "Couldn't delete this chat. Try again in a moment.",
       );
     }
   }
@@ -486,12 +498,10 @@ export function ChatPanel() {
       // race; send() flips its own busy flag.
       setUploading(false);
       await send(synthetic);
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Couldn't upload the file. Check your network and try again.",
-      );
+    } catch {
+      // The file read's own failures are said above, and send() says its
+      // own, so nothing thrown here carries words for the screen.
+      toast.error("Couldn't upload the file. Check your network and try again.");
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -502,6 +512,14 @@ export function ChatPanel() {
     const trimmed = message.trim();
     if (!trimmed) return;
     if (busy) return;
+    // Longer than the route accepts (B76): it used to be shown as a turn, the
+    // box emptied, and then refused. Nothing is sent, the box keeps what was
+    // typed, and the note says why. Counted as it is sent, trimmed.
+    if (trimmed.length > AI_CHAT_MESSAGE_MAX_CHARS) {
+      setTooLong(true);
+      return;
+    }
+    setTooLong(false);
     // The chat this message is sent from (B84). Its answer, its error and
     // its session stay out of any other chat. Sending also counts as the
     // latest action, so a chat still loading no longer replaces this one.
@@ -674,10 +692,11 @@ export function ChatPanel() {
         void refreshSessions();
         return;
       }
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Couldn't reach the assistant. Check your network and try again.";
+      // Never the error's own words: a message that got no answer, or an
+      // answer cut off by a dropped connection, says so (C21 part 2).
+      const msg = isNoAnswer(err)
+        ? SERVER_UNREACHABLE_COPY
+        : "Couldn't reach the assistant. Check your network and try again.";
       // Said even after a chat change when no answer began (B84): the message
       // may not have reached the route at all.
       toast.error(msg);
@@ -941,6 +960,18 @@ export function ChatPanel() {
             )}
           </div>
 
+          {/* Why the message in the box was not sent (B76). On the page, not
+              a toast that times out, and read aloud when it appears. */}
+          {tooLong ? (
+            <p
+              id={tooLongNoteId}
+              role="alert"
+              className="text-destructive border-border border-t px-4 py-2 text-[13px] leading-5"
+            >
+              {AI_CHAT_MESSAGE_TOO_LONG}
+            </p>
+          ) : null}
+
           {/* Composer */}
           <form
             onSubmit={(e) => {
@@ -1004,7 +1035,12 @@ export function ChatPanel() {
             </Button>
             <textarea
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setInput(next);
+                // The note goes once the message is short enough (B76).
+                if (tooLong && next.trim().length <= AI_CHAT_MESSAGE_MAX_CHARS) setTooLong(false);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
@@ -1018,6 +1054,8 @@ export function ChatPanel() {
               className="placeholder:text-muted-foreground focus-visible:ring-ring max-h-32 min-h-8 flex-1 resize-none rounded-md bg-transparent px-2 py-1.5 text-[13.5px] leading-5 outline-none focus-visible:ring-2 disabled:opacity-60 max-sm:min-h-[60px] max-sm:text-base"
               disabled={busy || uploading}
               aria-label="Ask the inventory assistant"
+              aria-invalid={tooLong ? true : undefined}
+              aria-describedby={tooLong ? tooLongNoteId : undefined}
             />
             <Button
               type="submit"
