@@ -5,7 +5,11 @@ import { SupportTriage } from '@/components/admin/support-triage';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { currentUserIsPlatformAdmin } from '@/lib/auth/platform-admin';
 import { requireOrgContext } from '@/lib/auth/session';
-import { SUPPORT_TICKETS_LIMIT, listSupportTickets } from '@/server/services/support-tickets';
+import {
+  SUPPORT_TICKETS_LIMIT,
+  countSupportTickets,
+  listSupportTickets,
+} from '@/server/services/support-tickets';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -30,7 +34,15 @@ export default async function AdminSupportPage() {
   const read = await listSupportTickets();
   const reachedLimit = read.length > SUPPORT_TICKETS_LIMIT;
   const tickets = reachedLimit ? read.slice(0, SUPPORT_TICKETS_LIMIT) : read;
-  const open = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+  // The header's numbers: a list that was not cut counts its own tickets. A
+  // cut list holds only the newest SUPPORT_TICKETS_LIMIT, so its header asks
+  // for the real totals instead of counting what is shown.
+  const totals = reachedLimit
+    ? await countSupportTickets()
+    : {
+        total: tickets.length,
+        open: tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length,
+      };
 
   return (
     <div
@@ -41,7 +53,7 @@ export default async function AdminSupportPage() {
       <PageHeader
         back={<PageHeaderBackLink href="/dashboard/admin">← Admin</PageHeaderBackLink>}
         title="Support tickets"
-        subline={`${open} open · ${tickets.length} total — submitted from the public support page.`}
+        subline={`${totals.open} open · ${totals.total} total — submitted from the public support page.`}
       />
 
       <SupportTriage tickets={tickets} />
