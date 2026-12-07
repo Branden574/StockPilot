@@ -720,6 +720,149 @@ describe('runAutoReorder — a failed mark as ordered is told apart from a faile
   });
 });
 
+/**
+ * B106, the save whose answer never arrived. The save is one transaction, so
+ * a refusal the database raised wrote nothing. But a save whose answer was
+ * lost or could not be read may have committed: the run counted it as "could
+ * not be created" while a draft existed, and later runs left its items out.
+ * The run now reads once for a draft with the number it just drew, for that
+ * supplier, made by this run's actor. Found: the purchase order is created
+ * and the run goes on to mark it as ordered. Not found: nothing was written.
+ */
+describe('runAutoReorder — a save whose answer was lost or unreadable (B106)', () => {
+  const SEND = { enabled: true, mode: 'send', maxAutoSendCents: 100000 } as const;
+  const stubWith = (
+    save: unknown,
+    reread?: { data: unknown; error: unknown } | ((call: MockCall) => { data: unknown; error: unknown }),
+  ) =>
+    makeSupabaseStub({
+      'inventory_items.select': { data: [belowPar('i-1')], error: null },
+      'suppliers.select': { data: [{ id: 'sup-a', name: 'Supplier A' }], error: null },
+      'purchase_order_items.select': { data: [], error: null },
+      'organization_modules.select': { data: { settings: {} }, error: null },
+      'rpc:next_po_number': { data: 'PO-7', error: null },
+      'rpc:save_purchase_order_draft': save as never,
+      ...(reread ? { 'purchase_orders.select': reread as never } : {}),
+    });
+  /** What supabase-js answers when the request itself failed: no SQLSTATE. */
+  const LOST = { data: null, error: { message: 'TypeError: fetch failed', code: '', hint: '' } };
+  const autoReorderTags = () =>
+    vi
+      .mocked(reportError)
+      .mock.calls.map(([, context]) => context?.tag)
+      .filter((tag): tag is string => typeof tag === 'string' && tag.startsWith('auto_reorder.'));
+  const eqFilters = (call: MockCall) =>
+    call.methods.flatMap((m, i) => (m === 'eq' ? [call.args[i] as [string, unknown]] : []));
+
+  it('finds the draft the lost save made, counts it as created and marks it as ordered', async () => {
+    const rereads: MockCall[] = [];
+    const stub = stubWith(LOST, (call) => {
+      rereads.push(call);
+      return { data: [{ id: 'po-found', total: 8 }], error: null };
+    });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    const send = vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 1, sent: 1, sendFailed: 0, createFailed: 0, supplierFailures: 0 });
+    expect(send).toHaveBeenCalledWith('po-found', 'ordered');
+    // One read, for this organization's draft with the number just drawn,
+    // this supplier, made by this run's actor.
+    expect(rereads).toHaveLength(1);
+    expect(eqFilters(rereads[0]!)).toEqual(
+      expect.arrayContaining([
+        ['organization_id', 'org-test'],
+        ['po_number', 'PO-7'],
+        ['supplier_id', 'sup-a'],
+        ['status', 'draft'],
+        ['created_by', 'user-test'],
+      ]),
+    );
+    expect(autoReorderTags()).toEqual([]);
+  });
+
+  it('a found draft that then cannot be marked as ordered is a failed mark, never a failed create', async () => {
+    const stub = stubWith(LOST, { data: [{ id: 'po-found', total: 8 }], error: null });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    vi.spyOn(svc, 'updateStatus').mockRejectedValue(new ServiceError('internal_error', 'made-up failure'));
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 1, sent: 0, sendFailed: 1, createFailed: 0 });
+    expect(autoReorderTags()).toEqual(['auto_reorder.auto_send_failed']);
+  });
+
+  it('a save that answered with no purchase order id is read for in the same way', async () => {
+    const stub = stubWith(
+      { data: { stamped: 0, stamp_error: null }, error: null },
+      { data: [{ id: 'po-found', total: 8 }], error: null },
+    );
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 1, sent: 1, createFailed: 0 });
+  });
+
+  it('no draft with that number: nothing was written, so it could not be created', async () => {
+    const stub = stubWith(LOST, { data: [], error: null });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    const send = vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 0, sent: 0, sendFailed: 0, createFailed: 1, supplierFailures: 1 });
+    expect(send).not.toHaveBeenCalled();
+    expect(stub.chainsAll.get('purchase_orders.select')).toHaveLength(1);
+    expect(autoReorderTags()).toEqual(['auto_reorder.create_failed']);
+  });
+
+  it('a refusal the database raised wrote nothing and is never read for', async () => {
+    const stub = stubWith(
+      { data: null, error: { code: '42501', hint: null, message: 'made-up refusal' } },
+      { data: [{ id: 'po-other', total: 8 }], error: null },
+    );
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 0, sendFailed: 0, createFailed: 1 });
+    expect(stub.chainsAll.get('purchase_orders.select')).toBeUndefined();
+    expect(autoReorderTags()).toEqual(['auto_reorder.create_failed']);
+  });
+
+  it('when the read itself fails it stays a failed create, reported under its own tag', async () => {
+    const stub = stubWith(LOST, { data: null, error: { message: 'made-up read failure' } });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    const send = vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 0, sent: 0, sendFailed: 0, createFailed: 1 });
+    expect(send).not.toHaveBeenCalled();
+    expect(autoReorderTags()).toEqual(['auto_reorder.create_reread_failed']);
+  });
+
+  it('two drafts answering the read prove nothing: it stays a failed create', async () => {
+    const stub = stubWith(LOST, {
+      data: [
+        { id: 'po-a', total: 8 },
+        { id: 'po-b', total: 8 },
+      ],
+      error: null,
+    });
+    const svc = new PurchaseOrdersService(makeServiceContext(stub.client));
+    const send = vi.spyOn(svc, 'updateStatus').mockResolvedValue(undefined as never);
+
+    const result = await svc.runAutoReorder(SEND);
+
+    expect(result).toMatchObject({ created: 0, createFailed: 1 });
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
 describe('runAutoReorder — a run at the same moment (database re-check under the reorder lock)', () => {
   const line = (id: string, cost: number, supplier = 'sup-a') => ({
     id,

@@ -282,12 +282,14 @@ async function notifyAdmins(
     );
   }
   // A purchase order that could not be created: said even when the run
-  // created nothing. The next run tries those items again.
+  // created nothing. Nothing was written, so those items are still due and
+  // the next run tries them again (runAutoReorder reads for a draft first
+  // when a save did not answer).
   if (summary.createFailed > 0) {
     parts.push(
       summary.createFailed === 1
-        ? '1 purchase order could not be created.'
-        : `${summary.createFailed} purchase orders could not be created.`,
+        ? '1 purchase order could not be created. The next run will try again.'
+        : `${summary.createFailed} purchase orders could not be created. The next run will try again.`,
     );
   }
   const body = parts.join(' ');

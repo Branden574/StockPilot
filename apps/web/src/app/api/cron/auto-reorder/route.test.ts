@@ -178,7 +178,7 @@ describe('GET /api/cron/auto-reorder — the notice says what failed (B106)', ()
     const res = await run({ ...NONE, createFailed: 1, supplierFailures: 1 });
 
     expect(await res.json()).toMatchObject({ posCreated: 0, posCreateFailed: 1 });
-    expect(bodies()).toEqual(['1 purchase order could not be created.']);
+    expect(bodies()).toEqual(['1 purchase order could not be created. The next run will try again.']);
     expect(createNotification).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'admin-1',
@@ -195,7 +195,7 @@ describe('GET /api/cron/auto-reorder — the notice says what failed (B106)', ()
       'Auto-reorder created 2 purchase orders, 1 marked as ordered. ' +
         '1 purchase order was created as a draft, but could not be marked as ordered. ' +
         'Open it in Purchase orders on the web and select Mark as ordered. ' +
-        '2 purchase orders could not be created.',
+        '2 purchase orders could not be created. The next run will try again.',
     ]);
   });
 
