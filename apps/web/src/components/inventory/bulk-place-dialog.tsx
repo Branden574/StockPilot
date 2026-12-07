@@ -50,6 +50,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 
+import { isControlFlow } from '@/lib/control-flow';
 import type { DestinationOption } from '@/lib/locations/destination-option';
 import {
   BULK_PLACE_SEVERAL_WAREHOUSES_COPY,
@@ -78,6 +79,7 @@ import {
   type ChosenDestination,
   type DestinationFields,
 } from '@/lib/locations/placement-destination';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { bulkPlaceStockAction } from '@/server/actions/inventory';
 
 /** Mixed / non-book selections only: the dropdown entry that opens the inline rack form. */
@@ -507,22 +509,33 @@ export function BulkPlaceDialog({
     } = {},
   ) {
     setSubmitting(true);
-    const res = await bulkPlaceStockAction({
-      placements: rows.map((r) => ({
-        itemId: r.itemId,
-        fromLocationId: r.sourceLocationId,
-        quantity: r.quantity,
-      })),
-      notes: notes.trim() || undefined,
-      destination,
-      ...(opts.acknowledged && opts.acknowledged.length > 0
-        ? { acknowledgedCrateChanges: opts.acknowledged }
-        : {}),
-      // ALWAYS SENT, EVEN EMPTY — the capability declaration. See the single
-      // put-away dialog for why omitting it would silently stop the asking.
-      acknowledgedRackChanges: opts.acknowledgedRacks ?? [],
-    });
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof bulkPlaceStockAction>>;
+    try {
+      res = await bulkPlaceStockAction({
+        placements: rows.map((r) => ({
+          itemId: r.itemId,
+          fromLocationId: r.sourceLocationId,
+          quantity: r.quantity,
+        })),
+        notes: notes.trim() || undefined,
+        destination,
+        ...(opts.acknowledged && opts.acknowledged.length > 0
+          ? { acknowledgedCrateChanges: opts.acknowledged }
+          : {}),
+        // ALWAYS SENT, EVEN EMPTY — the capability declaration. See the single
+        // put-away dialog for why omitting it would silently stop the asking.
+        acknowledgedRackChanges: opts.acknowledgedRacks ?? [],
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and some or all of the items may have been placed.
+      setPendingConfirm(null);
+      toast.error(requestUnconfirmedMessage(e, 'the items were placed', 'Staging'));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
 
     if (!res.ok) {
       // The batch gate is all-or-nothing and fires BEFORE anything moves, so a

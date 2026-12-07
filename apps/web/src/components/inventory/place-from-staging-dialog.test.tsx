@@ -3,6 +3,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { offline } from '@/test/rejected-request';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -1282,5 +1284,39 @@ describe('PlaceFromStagingDialog — book crate controls', () => {
     expect(mockToast.warning).toHaveBeenCalledWith(
       'The Outsiders was placed, but its crate label was left as it was and may now be wrong — nobody was asked about clearing it.',
     );
+  });
+});
+
+// B40: Place stock set `submitting`, awaited the action with no catch and
+// cleared it only when it answered. A call that got no answer (offline, a
+// server error, a deploy) left the button spinning forever with no message,
+// and the new-rack confirmation stuck open with its button spinning.
+describe('PlaceFromStagingDialog when the placement gets no answer', () => {
+  const UNCONFIRMED = "We couldn't confirm that the stock was placed. Check the item's stock before trying again.";
+
+  it("says to check the item's stock before trying again, and Place stock works again", async () => {
+    mockPlaceStockAction.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderDialog();
+    await openDialog(user);
+    await chooseDestination(user, '22-B');
+    await user.click(screen.getByRole('button', { name: /place stock/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNCONFIRMED);
+    expect(mockToast.error).toHaveBeenCalledWith(UNCONFIRMED);
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /place stock/i })).toBeEnabled();
+  });
+
+  it('closes the new-rack confirmation instead of leaving it spinning', async () => {
+    mockPlaceStockAction.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderDialog();
+    await openNewRackForm(user);
+    await user.type(screen.getByLabelText(/rack number/i), '100-A');
+    await user.click(screen.getByRole('button', { name: /place stock/i }));
+    await user.click(screen.getByRole('button', { name: /create and place/i }));
+    expect(mockToast.error).toHaveBeenCalledWith(UNCONFIRMED);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /place stock/i })).toBeEnabled();
   });
 });

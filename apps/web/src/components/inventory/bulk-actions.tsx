@@ -45,6 +45,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tagColor } from '@/components/tags/tag-color';
+import { isControlFlow } from '@/lib/control-flow';
 import {
   LABELS_URL_FALLBACK_MAX,
   labelsItemsHref,
@@ -58,6 +59,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   bulkUpdateInventoryAction,
   type BulkInventoryOp,
@@ -359,8 +361,18 @@ export function BulkActions({
 
   async function createDraftPos() {
     setDraftBusy(true);
-    const r = await createDraftPosFromItemsAction(selectedIds);
-    setDraftBusy(false);
+    let r: Awaited<ReturnType<typeof createDraftPosFromItemsAction>>;
+    try {
+      r = await createDraftPosFromItemsAction(selectedIds);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the drafts may have been created.
+      toast.error(requestUnconfirmedMessage(e, 'the draft POs were created', 'Purchase orders'));
+      return;
+    } finally {
+      setDraftBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -419,11 +431,21 @@ export function BulkActions({
   async function applyPublicVisibility() {
     setBusy(true);
     setVisibilityError(null);
-    const r = await bulkSetItemPublicVisibilityAction({
-      itemIds: selectedIds,
-      visibility: publicVisibility,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof bulkSetItemPublicVisibilityAction>>;
+    try {
+      r = await bulkSetItemPublicVisibilityAction({
+        itemIds: selectedIds,
+        visibility: publicVisibility,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (offline, a dropped connection).
+      setVisibilityError(requestFailedMessage(e, 'set the public visibility'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       setVisibilityError(r.error.message);
       return;
@@ -444,12 +466,31 @@ export function BulkActions({
 
   async function run(op: BulkInventoryOp, opts: { acknowledgeStock?: boolean } = {}) {
     setBusy(true);
-    const r = await bulkUpdateInventoryAction({
-      ids: selectedIds,
-      op,
-      ...(opts.acknowledgeStock ? { acknowledgeStock: true } : {}),
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof bulkUpdateInventoryAction>>;
+    try {
+      r = await bulkUpdateInventoryAction({
+        ids: selectedIds,
+        op,
+        ...(opts.acknowledgeStock ? { acknowledgeStock: true } : {}),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Each of these sets a value, so trying again is safe.
+      toast.error(
+        requestFailedMessage(
+          e,
+          op.kind === 'archive'
+            ? 'archive the items'
+            : op.kind === 'unarchive'
+              ? 'restore the items'
+              : 'update the items',
+        ),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       // Archive is the only op that raises a validation error, and only the
       // stock guard does — so a validation_error here is unambiguously "still

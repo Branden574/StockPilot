@@ -3,6 +3,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { offline } from '@/test/rejected-request';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -804,5 +806,40 @@ describe('BulkPlaceDialog — book crates', () => {
     expect(mockToast.warning).toHaveBeenCalledWith(
       'Some titles kept a crate label this placement would have cleared — nobody was asked, so it was left as it was and may now be wrong.',
     );
+  });
+});
+
+// B40: Place set `submitting`, awaited the action with no catch and cleared it
+// only when it answered. A call that got no answer (offline, a server error, a
+// deploy) left Place spinning forever with no message, and the new-rack
+// confirmation stuck open with its Continue button spinning.
+describe('BulkPlaceDialog when the placement gets no answer', () => {
+  it('says to check Staging before trying again, and Place works again', async () => {
+    mockBulkPlace.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderDialog();
+    await open(user);
+    await chooseExisting(user, '1-A');
+    await user.click(screen.getByRole('button', { name: /^place 2$/i }));
+    expect(mockToast.error).toHaveBeenCalledWith(
+      "We couldn't confirm that the items were placed. Check Staging before trying again.",
+    );
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /^place 2$/i })).toBeEnabled();
+  });
+
+  it('closes the new-rack confirmation instead of leaving it spinning', async () => {
+    mockBulkPlace.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderDialog();
+    await open(user);
+    await user.type(screen.getByLabelText(/rack number/i), '100-A');
+    await user.click(screen.getByRole('button', { name: /^place 2$/i }));
+    await user.click(screen.getByRole('button', { name: /create and place/i }));
+    expect(mockToast.error).toHaveBeenCalledWith(
+      "We couldn't confirm that the items were placed. Check Staging before trying again.",
+    );
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^place 2$/i })).toBeEnabled();
   });
 });
