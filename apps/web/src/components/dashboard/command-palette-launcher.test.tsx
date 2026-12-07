@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommandPaletteProps } from './command-palette';
 import { CommandPaletteLauncher } from './command-palette-launcher';
+import type { ShellAccess } from './keyboard-shortcuts';
 
 /**
  * 2026-09-22 (cold start): the command palette (cmdk, its dialog, result rows)
@@ -22,9 +23,11 @@ vi.mock('next/navigation', () => ({
 
 type PaletteComponent = React.ComponentType<CommandPaletteProps>;
 
-function StubPalette({ open }: CommandPaletteProps) {
-  return <div data-testid="palette" data-open={String(open)} />;
+function StubPalette({ open, access }: CommandPaletteProps) {
+  return <div data-testid="palette" data-open={String(open)} data-role={access.role} />;
 }
+
+const ACCESS: ShellAccess = { role: 'staff', enabledModules: ['books'] };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -80,7 +83,7 @@ afterEach(() => {
 
 describe('CommandPaletteLauncher', () => {
   it('opens the real palette on the first ⌘K press, made before its code was loaded', async () => {
-    render(<CommandPaletteLauncher />);
+    render(<CommandPaletteLauncher access={ACCESS} />);
     expect(screen.queryByPlaceholderText(/Search items, POs, suppliers/)).not.toBeInTheDocument();
 
     const ev = pressCmdK();
@@ -96,7 +99,7 @@ describe('CommandPaletteLauncher', () => {
   it('queues the open while the code is in flight and mounts the palette already open', async () => {
     const pending = deferred<PaletteComponent>();
     const load = vi.fn(() => pending.promise);
-    render(<CommandPaletteLauncher load={load} />);
+    render(<CommandPaletteLauncher access={ACCESS} load={load} />);
     expect(load).not.toHaveBeenCalled();
 
     pressCmdK();
@@ -109,9 +112,18 @@ describe('CommandPaletteLauncher', () => {
     expect(screen.getByTestId('palette')).toHaveAttribute('data-open', 'true');
   });
 
+  it('hands the palette who is looking, so it lists only what that person can open', async () => {
+    const load = vi.fn(async () => StubPalette as PaletteComponent);
+    render(<CommandPaletteLauncher access={ACCESS} load={load} />);
+    pressCmdK();
+    await waitFor(() =>
+      expect(screen.getByTestId('palette')).toHaveAttribute('data-role', 'staff'),
+    );
+  });
+
   it('prefetches at idle without opening, and a later press opens it with no second load', async () => {
     const load = vi.fn(async () => StubPalette as PaletteComponent);
-    render(<CommandPaletteLauncher load={load} />);
+    render(<CommandPaletteLauncher access={ACCESS} load={load} />);
     expect(load).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -133,7 +145,7 @@ describe('CommandPaletteLauncher', () => {
       <>
         <input data-testid="form-field" />
         <input data-testid="palette-input" data-cmdk="true" />
-        <CommandPaletteLauncher load={load} />
+        <CommandPaletteLauncher access={ACCESS} load={load} />
       </>,
     );
     (screen.getByTestId('form-field') as HTMLInputElement).focus();
@@ -172,7 +184,7 @@ describe('CommandPaletteLauncher', () => {
     render(
       <Boundary>
         <p>the page</p>
-        <CommandPaletteLauncher load={load} />
+        <CommandPaletteLauncher access={ACCESS} load={load} />
       </Boundary>,
     );
 
@@ -197,7 +209,9 @@ describe('the palette stays out of the dashboard first bundle', () => {
 
   it('the shell mounts the launcher and never imports the palette module statically', () => {
     const shell = read('dashboard-shell.tsx');
-    expect(shell).toContain('<CommandPaletteLauncher />');
+    expect(shell).toContain('<CommandPaletteLauncher access={shellAccess} />');
+    // The g / n shortcuts are handed the same person: one rule for both.
+    expect(shell).toContain('<KeyboardShortcutsProvider access={shellAccess} />');
     expect(shell).not.toMatch(/from ['"]@\/components\/dashboard\/command-palette['"]/);
     expect(shell).not.toMatch(/from ['"]\.\/command-palette['"]/);
   });

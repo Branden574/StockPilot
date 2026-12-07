@@ -1,6 +1,6 @@
 'use client';
 
-import { Command } from 'cmdk';
+import { Command, useCommandState } from 'cmdk';
 import {
   BookOpen,
   Boxes,
@@ -21,6 +21,7 @@ import {
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
+import { shellAccessFilter, type ShellAccess } from '@/components/dashboard/keyboard-shortcuts';
 import { ItemThumb } from '@/components/items/item-thumb';
 import { PoStatusBadge } from '@/components/po/po-status-badge';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -149,6 +150,31 @@ const ACTION_COMMANDS: PaletteCommand[] = [
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Who is looking. "Jump to" and "Quick actions" list only the pages this
+   * person can open (the rules live beside the g / n shortcuts, which follow
+   * them too).
+   */
+  access: ShellAccess;
+}
+
+/** The words the empty list shows, and the words a screen reader is told. */
+const NO_MATCHES = 'No matches.';
+
+/**
+ * Says "No matches." aloud (B8). cmdk's own empty state is drawn only once
+ * the list is empty, and it is not a live region, so a screen reader heard
+ * nothing when a search found nothing. This region is always here, empty
+ * until the list is, so the words are announced as they arrive. The visible
+ * line below is hidden from assistive tech, so they are not read twice.
+ */
+function NoMatchesAnnouncement() {
+  const empty = useCommandState((state) => state.filtered.count === 0);
+  return (
+    <div role="status" aria-live="polite" className="sr-only">
+      {empty ? NO_MATCHES : ''}
+    </div>
+  );
 }
 
 /**
@@ -158,8 +184,15 @@ export interface CommandPaletteProps {
  * on the first open or when the browser goes idle. A listener registered in
  * here could not hear a press made before this module arrived.
  */
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({ open, onOpenChange, access }: CommandPaletteProps) {
   const router = useRouter();
+  const { navCommands, actionCommands } = React.useMemo(() => {
+    const canOpen = shellAccessFilter(access);
+    return {
+      navCommands: NAV_COMMANDS.filter((c) => canOpen(c.href)),
+      actionCommands: ACTION_COMMANDS.filter((c) => canOpen(c.href)),
+    };
+  }, [access]);
   const [value, setValue] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [results, setResults] = React.useState<SearchResult>({
@@ -258,7 +291,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
           <Command.List className="max-h-[60vh] overflow-y-auto p-1.5">
             <Command.Empty className="text-muted-foreground py-10 text-center text-[13.5px]">
-              No matches.
+              <span aria-hidden="true">{NO_MATCHES}</span>
             </Command.Empty>
 
             {showSearchHits && results.items.length > 0 && (
@@ -338,22 +371,26 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
               </Command.Group>
             )}
 
-            <Command.Group heading="Quick actions" className={GROUP}>
-              {ACTION_COMMANDS.map((c) => (
-                <Command.Item
-                  key={c.id}
-                  value={`${c.label} ${c.keywords ?? ''}`}
-                  onSelect={() => go(c.href)}
-                  className={ROW}
-                >
-                  <c.Icon className="text-muted-foreground h-3.5 w-3.5" />
-                  <span className="flex-1 truncate">{c.label}</span>
-                </Command.Item>
-              ))}
-            </Command.Group>
+            {/* No heading over nothing: someone who can create none of these
+                sees no "Quick actions" group. */}
+            {actionCommands.length > 0 && (
+              <Command.Group heading="Quick actions" className={GROUP}>
+                {actionCommands.map((c) => (
+                  <Command.Item
+                    key={c.id}
+                    value={`${c.label} ${c.keywords ?? ''}`}
+                    onSelect={() => go(c.href)}
+                    className={ROW}
+                  >
+                    <c.Icon className="text-muted-foreground h-3.5 w-3.5" />
+                    <span className="flex-1 truncate">{c.label}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
 
             <Command.Group heading="Jump to" className={GROUP}>
-              {NAV_COMMANDS.map((c) => (
+              {navCommands.map((c) => (
                 <Command.Item
                   key={c.id}
                   value={`${c.label} ${c.keywords ?? ''}`}
@@ -366,6 +403,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
               ))}
             </Command.Group>
           </Command.List>
+          <NoMatchesAnnouncement />
 
           <div className="border-border bg-sunk text-muted-foreground flex items-center justify-between border-t px-4 py-2 text-[12px]">
             <span>
