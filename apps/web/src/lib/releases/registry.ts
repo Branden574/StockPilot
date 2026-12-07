@@ -436,7 +436,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'You are told that the email change you started will not go through, instead of waiting for it.',
         howItAffectsYou:
-          'You only see the extra line if an email change was pending. A new password now cancels a waiting email change instead of leaving it to show as Expired, as an earlier note described; the message is new.',
+          'You only see the extra line if an email change was pending.',
         whatToDo: 'If you still want the new email address, start the change again.',
       },
       {
