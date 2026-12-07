@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
   addCatalogItemAction,
@@ -136,8 +138,21 @@ export function CustomersPanel({
   async function createCustomer() {
     setCreateError(null);
     setBusy('create');
-    const res = await createCustomerAction({ name: newName, notes: newNotes || null });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof createCustomerAction>>;
+    try {
+      res = await createCustomerAction({ name: newName, notes: newNotes || null });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the customer may have been created: a
+      // second Create would make a second account of the same name.
+      setCreateError(
+        requestUnconfirmedMessage(e, 'the customer was created', 'the list of customers'),
+      );
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       setCreateError(res.error.message);
       return;
@@ -293,13 +308,25 @@ function CustomerCard({
 
   async function setPriceList(priceListId: string | null) {
     setBusy(`pl-${customer.id}`);
-    const res = await updateCustomerAction({
-      id: customer.id,
-      name: customer.name,
-      notes: customer.notes,
-      priceListId,
-    });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof updateCustomerAction>>;
+    try {
+      res = await updateCustomerAction({
+        id: customer.id,
+        name: customer.name,
+        notes: customer.notes,
+        priceListId,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Choosing the same price list again writes
+      // nothing new (server/services/customers.ts update writes only what
+      // differs), so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'change the price list'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -310,8 +337,21 @@ function CustomerCard({
   async function invite() {
     setInviteError(null);
     setBusy(`invite-${customer.id}`);
-    const res = await inviteCustomerUserAction({ customerId: customer.id, email: inviteEmail });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof inviteCustomerUserAction>>;
+    try {
+      res = await inviteCustomerUserAction({ customerId: customer.id, email: inviteEmail });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the invite may have been sent: a second
+      // Invite would email the person a second link.
+      setInviteError(
+        requestUnconfirmedMessage(e, 'the invite was sent', "this customer's portal users"),
+      );
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       setInviteError(res.error.message);
       return;
@@ -323,8 +363,20 @@ function CustomerCard({
 
   async function removeUser(userId: string) {
     setBusy(`rmuser-${userId}`);
-    const res = await removeCustomerUserAction({ customerId: customer.id, userId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof removeCustomerUserAction>>;
+    try {
+      res = await removeCustomerUserAction({ customerId: customer.id, userId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Removing someone who is already removed changes
+      // nothing (server/services/customers.ts removeUser), so it is safe to
+      // repeat.
+      toast.error(requestFailedMessage(e, 'remove the portal user'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -334,8 +386,19 @@ function CustomerCard({
 
   async function addToCatalog(itemId: string) {
     setBusy(`cat-${customer.id}`);
-    const res = await addCatalogItemAction({ customerId: customer.id, itemId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof addCatalogItemAction>>;
+    try {
+      res = await addCatalogItemAction({ customerId: customer.id, itemId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An item is in a catalog once (the server
+      // upserts on the customer and the item), so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'add the item to the catalog'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -345,8 +408,19 @@ function CustomerCard({
 
   async function removeFromCatalog(itemId: string) {
     setBusy(`rmcat-${itemId}`);
-    const res = await removeCatalogItemAction({ customerId: customer.id, itemId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof removeCatalogItemAction>>;
+    try {
+      res = await removeCatalogItemAction({ customerId: customer.id, itemId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Removing an item that is already out of the
+      // catalog changes nothing, so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'remove the item from the catalog'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -523,8 +597,19 @@ function PriceListsSection({
 
   async function createList() {
     setBusy('newlist');
-    const res = await createPriceListAction({ name: newListName });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof createPriceListAction>>;
+    try {
+      res = await createPriceListAction({ name: newListName });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the price list may have been created: a
+      // second Add would make a second list of the same name.
+      toast.error(requestUnconfirmedMessage(e, 'the price list was created', 'the price lists'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -627,12 +712,23 @@ function PriceListCard({
       return;
     }
     setBusy(`price-${list.id}`);
-    const res = await setPriceAction({
-      priceListId: list.id,
-      itemId: pendingItem.id,
-      unitPrice: value,
-    });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof setPriceAction>>;
+    try {
+      res = await setPriceAction({
+        priceListId: list.id,
+        itemId: pendingItem.id,
+        unitPrice: value,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An item has one price on a list (the server
+      // upserts on the list and the item), so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'save the price'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -644,8 +740,19 @@ function PriceListCard({
 
   async function remove(itemId: string) {
     setBusy(`rmprice-${itemId}`);
-    const res = await removePriceAction({ priceListId: list.id, itemId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof removePriceAction>>;
+    try {
+      res = await removePriceAction({ priceListId: list.id, itemId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Removing a price that is already gone changes
+      // nothing, so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'remove the price'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
