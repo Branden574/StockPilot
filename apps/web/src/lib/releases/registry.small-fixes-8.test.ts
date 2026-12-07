@@ -815,7 +815,9 @@ describe('the small fixes slice 8 release', () => {
     expect(actions).toContain('<Pencil className="h-4 w-4" /> Edit');
     expect(actions).toContain('<Send className="h-4 w-4" /> Mark as ordered');
     expect(actions).toContain('<X className="h-4 w-4" /> Cancel PO');
-    expect(actions).toContain("onClick={() => setStatus('ordered')}");
+    // B54: the button asks first; the question's own button makes the change.
+    expect(actions).toContain("onClick={() => setAsking('ordered')}");
+    expect(actions).toContain("onConfirm={() => setStatus('ordered')}");
     expect(runs).toContain(
       "await new PurchaseOrdersService(this.ctx).updateStatus(po.id, 'ordered');",
     );

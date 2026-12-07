@@ -7,6 +7,7 @@ import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -84,6 +85,8 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
 
   const [connecting, startConnect] = React.useTransition();
   const [disconnecting, startDisconnect] = React.useTransition();
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [disconnectError, setDisconnectError] = React.useState<string | null>(null);
   const [saving, startSave] = React.useTransition();
   const hydrated = useHydrated();
   const [importing, startImport] = React.useTransition();
@@ -113,14 +116,22 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
   }
 
   function handleDisconnect() {
+    setDisconnectError(null);
     startDisconnect(async () => {
       const res = await disconnectAction({ provider: 'sage_intacct' });
       if (res.ok) {
+        setConfirmOpen(false);
         toast.success('Sage Intacct disconnected.');
       } else {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setDisconnectError(res.error.message);
       }
     });
+  }
+
+  function askDisconnect() {
+    setDisconnectError(null);
+    setConfirmOpen(true);
   }
 
   function handleSave(e: React.FormEvent) {
@@ -249,7 +260,7 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
                   <Button
                     type="button"
                     variant="destructive"
-                    onClick={handleDisconnect}
+                    onClick={askDisconnect}
                     disabled={disconnecting || connecting}
                   >
                     {disconnecting ? 'Disconnecting…' : 'Disconnect'}
@@ -291,6 +302,18 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
             )}
             {importNote && <p className="text-muted-foreground text-[12.5px]">{importNote}</p>}
           </div>
+
+          <DestructiveConfirm
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title="Disconnect Sage Intacct?"
+            description="Syncing stops until you connect it again."
+            confirmLabel="Disconnect"
+            cancelLabel="Keep connected"
+            pending={disconnecting}
+            error={disconnectError}
+            onConfirm={handleDisconnect}
+          />
 
           {isConnected && (
             <form

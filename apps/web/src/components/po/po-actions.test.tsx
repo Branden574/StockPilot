@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,17 +75,75 @@ describe('PoActions', () => {
     partial.unmount();
   });
 
-  it('Mark as ordered and Cancel PO still post the status and refresh', async () => {
+  // B54: both used to change the purchase order on the first click.
+  it('Mark as ordered asks first, and posts the status only once confirmed', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<PoActions poId="po-1" status="draft" part="commit" />);
-    await user.click(screen.getByRole('button', { name: /mark as ordered/i }));
+    render(<PoActions poId="po-1" status="draft" part="commit" />);
+    await user.click(screen.getByRole('button', { name: 'Mark as ordered' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Mark this purchase order as ordered?' }),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('It leaves draft and can no longer be edited.');
+    expect(within(dialog).getByRole('button', { name: 'Keep as draft' })).toBeInTheDocument();
+    expect(updatePoStatusAction).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Mark as ordered' }));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(updatePoStatusAction).toHaveBeenCalledWith('po-1', 'ordered');
-    unmount();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
 
-    render(<PoActions poId="po-1" status="draft" part="secondary" />);
-    await user.click(screen.getByRole('button', { name: /cancel po/i }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
-    expect(updatePoStatusAction).toHaveBeenLastCalledWith('po-1', 'cancelled');
+  it('Cancel PO asks first, and posts the status only once confirmed', async () => {
+    const user = userEvent.setup();
+    render(<PoActions poId="po-1" status="ordered" part="secondary" />);
+    await user.click(screen.getByRole('button', { name: 'Cancel PO' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Cancel this purchase order?' }),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('A cancelled purchase order cannot be reopened.');
+    expect(within(dialog).getByRole('button', { name: 'Keep PO' })).toBeInTheDocument();
+    expect(updatePoStatusAction).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel PO' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(updatePoStatusAction).toHaveBeenCalledWith('po-1', 'cancelled');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeping the purchase order as it is changes nothing', async () => {
+    const user = userEvent.setup();
+    render(<PoActions poId="po-1" status="draft" />);
+    await user.click(screen.getByRole('button', { name: 'Mark as ordered' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep as draft' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Cancel PO' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Keep PO' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(updatePoStatusAction).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('a refusal closes the question and is shown, with nothing refreshed', async () => {
+    const { toast } = await import('sonner');
+    updatePoStatusAction.mockResolvedValue({
+      ok: false,
+      error: { code: 'forbidden', message: 'Made-up refusal.' },
+    });
+    const user = userEvent.setup();
+    render(<PoActions poId="po-1" status="ordered" part="secondary" />);
+    await user.click(screen.getByRole('button', { name: 'Cancel PO' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel PO' }),
+    );
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Made-up refusal.'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

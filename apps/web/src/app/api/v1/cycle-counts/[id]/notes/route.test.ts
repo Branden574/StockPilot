@@ -153,7 +153,7 @@ describe('POST /api/v1/cycle-counts/[id]/notes', () => {
 
   it('a warehouse refusal is 403 with its words; an unreadable access check is the retryable 503', async () => {
     mockService(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.');
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
     });
     const a = request();
     const refused = await POST(a.req, a.params);
@@ -167,7 +167,7 @@ describe('POST /api/v1/cycle-counts/[id]/notes', () => {
     expect(JSON.stringify(refusedBody)).not.toContain('w-1');
 
     mockService(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.', {
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       });
     });

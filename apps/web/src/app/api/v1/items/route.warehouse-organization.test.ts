@@ -128,10 +128,13 @@ describe('POST /api/v1/items: the warehouse must belong to the active organizati
       const res = await POST(request({ ...BODY, warehouseId: WH_B1 }));
 
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({
+      const answer = await res.json();
+      expect(answer).toEqual({
         error: 'forbidden',
-        message: `User does not have write access to warehouse ${WH_B1}.`,
+        message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
       });
+      // The answer never carries the warehouse's id (B89).
+      expect(JSON.stringify(answer)).not.toContain(WH_B1);
       expect(stub.chainsAll.has('inventory_items.insert')).toBe(false);
       expect(writes(stub)).toEqual([]);
     },
@@ -209,7 +212,7 @@ describe('InventoryService.update: a new warehouse must belong to the active org
 
     await expect(svc.update(ITEM_A, { warehouseId: WH_B1 })).rejects.toMatchObject({
       name: 'ForbiddenError',
-      message: `User does not have write access to warehouse ${WH_B1}.`,
+      message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
     });
     expect(writes(stub)).toEqual([]);
   });

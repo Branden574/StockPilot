@@ -39,11 +39,17 @@ const access = vi.hoisted(() => ({
     hasAllAccess: boolean;
     readableIds: string[];
     writableIds: string[];
+    unreadable?: boolean;
   },
 }));
 vi.mock('@/lib/auth/warehouse', () => {
   class ForbiddenError extends Error {
     readonly code = 'forbidden' as const;
+    readonly accessUnreadable: boolean;
+    constructor(message: string, opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
   }
   return {
     ForbiddenError,
@@ -51,7 +57,7 @@ vi.mock('@/lib/auth/warehouse', () => {
     assertWarehouseAccess: vi.fn(async (wh: string, op: string, ctx: { role: string }) => {
       if (op === 'write' && ctx.role === 'viewer') throw new ForbiddenError('viewer');
       if (!access.value.hasAllAccess && !access.value.writableIds.includes(wh)) {
-        throw new ForbiddenError('no write');
+        throw new ForbiddenError('no write', { accessUnreadable: access.value.unreadable === true });
       }
     }),
   };
@@ -707,6 +713,28 @@ describe('act', () => {
   it('staff without write access to the warehouse are refused (pattern #4: gate matches the RPC)', async () => {
     const { svc, stub } = actSvc({ row: occRow({ warehouse_id: 'wh-b' }) });
     await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({ code: 'forbidden' });
+    expect(stub.rpcCalls).toEqual([]);
+  });
+
+  it('a refusal keeps its sentence', async () => {
+    const { svc } = actSvc({ row: occRow({ warehouse_id: 'wh-b' }) });
+    await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'You do not have write access to this warehouse.',
+    });
+  });
+
+  it('access that could not be read says so and asks for another try, never "no access" (B96)', async () => {
+    // The member's own warehouse access could not be read: the check refuses
+    // (a failed read is never access), flagged accessUnreadable.
+    access.value = { hasAllAccess: false, readableIds: [], writableIds: [], unreadable: true };
+    const { svc, stub } = actSvc();
+    await expect(svc.act(OCC, { action: 'acknowledge' })).rejects.toMatchObject({
+      code: 'conflict',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+      details: { reason: 'failed', retryable: true },
+    });
+    // Still refused: nothing is written.
     expect(stub.rpcCalls).toEqual([]);
   });
 

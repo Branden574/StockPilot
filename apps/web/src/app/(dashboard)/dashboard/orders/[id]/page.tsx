@@ -337,6 +337,15 @@ export default async function OrderDetailPage({
     (ATTACHABLE_ORDER_STATUSES as readonly string[]).includes(request.status);
   const isOwnRequest =
     request.requester_user_id !== null && request.requester_user_id === ctx.userId;
+  // Which cancel this person is offered, if any (core's orderCancelOffer).
+  // The header draws the button from it, and the button words its dialog by it.
+  const cancelOffer = orderCancelOffer({
+    status: request.status,
+    canApprove,
+    canWriteOrderWarehouse: approverWritesHere,
+    isOwnRequest,
+    canRequest: can(ctx, 'orders:request'),
+  });
   // Add-items entry point. Mirrors OrderRequestsService.addLines one-for-one:
   // requester-or-approver, and only before the order ships or dies. Gating here
   // rather than letting the server 409 means nobody opens the picker, stages
@@ -1512,14 +1521,11 @@ export default async function OrderDetailPage({
                 every cancel needs orders:request (desk check F3). core's
                 orderCancelOffer is that rule, shared with the phone.
                 Returns RX-2: a replacement is cancelled only from its RMA. */}
-            {!isReplacement &&
-              orderCancelOffer({
-                status: request.status,
-                canApprove,
-                canWriteOrderWarehouse: approverWritesHere,
-                isOwnRequest,
-                canRequest: can(ctx, 'orders:request'),
-              }) !== null && <CancelOrderButton orderId={id} status={request.status} />}
+            {!isReplacement && cancelOffer !== null && (
+              // B51: the offer picks the dialog's words (an approver's, or
+              // the requester's own), as it does on the phone.
+              <CancelOrderButton orderId={id} status={request.status} offer={cancelOffer} />
+            )}
             <ReportProblemButton
               moduleEnabled={maintenanceModuleEnabled}
               canSubmit={maintenanceGate}

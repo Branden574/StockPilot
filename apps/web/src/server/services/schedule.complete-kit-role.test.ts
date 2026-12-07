@@ -176,7 +176,7 @@ function expectNothingWritten() {
 
 function refuse(id: string) {
   vi.mocked(assertWarehouseAccess).mockImplementation(async (wh) => {
-    if (wh === id) throw new ForbiddenError(`User does not have write access to warehouse ${id}.`);
+    if (wh === id) throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
   });
 }
 

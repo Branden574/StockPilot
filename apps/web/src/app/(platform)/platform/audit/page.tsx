@@ -79,6 +79,9 @@ const ACTION_LABEL: Record<PlatformAuditAction, string> = {
   item_thumbnails_made: 'Made missing thumbnails',
 };
 
+/** How many events the page shows: the newest 200. */
+const AUDIT_LIMIT = 200;
+
 const EXCEPTION_STATES: ReadonlySet<string> = new Set(PERMISSION_EXCEPTION_STATES);
 
 function isExceptionState(v: unknown): v is PermissionExceptionState {
@@ -108,7 +111,11 @@ export default async function PlatformAuditPage({
 
   const { org } = await searchParams;
   const orgFilter = org && /^[0-9a-f-]{36}$/i.test(org) ? org : undefined;
-  const rows = await listPlatformAudit({ limit: 200, organizationId: orgFilter });
+  // One row past the limit is read, so a trail that was cut can be told from
+  // one that holds exactly the limit. Only the first AUDIT_LIMIT are shown.
+  const read = await listPlatformAudit({ limit: AUDIT_LIMIT + 1, organizationId: orgFilter });
+  const reachedLimit = read.length > AUDIT_LIMIT;
+  const rows = reachedLimit ? read.slice(0, AUDIT_LIMIT) : read;
 
   return (
     <PlatformPage>
@@ -221,6 +228,12 @@ export default async function PlatformAuditPage({
           )}
         </TableBody>
       </PlatformTable>
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">
+          Showing the first {AUDIT_LIMIT} audit events.
+        </p>
+      ) : null}
     </PlatformPage>
   );
 }

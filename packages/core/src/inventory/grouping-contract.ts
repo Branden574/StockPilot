@@ -1380,7 +1380,6 @@ export const GROUP_COPY = {
     `Remove from group takes ${GROUPING_MAX_ITEMS} records at a time: this removes the first ${GROUPING_MAX_ITEMS} of ${total}. Open it again for the rest.`,
   removeConfirm: (n: number) => `Remove ${n} record${n === 1 ? '' : 's'}`,
   removeDone: (n: number) => `${n} record${n === 1 ? '' : 's'} removed from the group.`,
-  renameDone: (name: string) => `Renamed to ${name}.`,
   chipInGroup: (name: string) => `In group ${name}`,
   chipSameSku: (name: string) => `Same SKU as records in ${name}`,
   addToGroup: 'Add to group',

@@ -709,9 +709,9 @@ async function templateSave(dest: string, op: 'create' | 'update' = 'create') {
 
 /** The buyer may write to warehouse wh-a only (a staff member assigned to it). */
 function writeAccessToWarehouseAOnly() {
-  vi.mocked(assertWarehouseAccess).mockImplementation(async (warehouseId, op) => {
+  vi.mocked(assertWarehouseAccess).mockImplementation(async (warehouseId) => {
     if (warehouseId !== 'wh-a') {
-      throw new ForbiddenError(`User does not have ${op ?? 'read'} access to warehouse ${warehouseId}.`);
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
     }
   });
 }
@@ -752,7 +752,7 @@ describe('RecurringPoTemplatesService.create/update — the destination its purc
   it('a warehouse the buyer may not write to: refused as the purchase order save refuses it, and NOT written', async () => {
     writeAccessToWarehouseAOnly();
     const po = await poSave(DEST.otherWarehouse);
-    expect(po).toBe('User does not have write access to warehouse wh-b.');
+    expect(po).toBe("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
     expect(await templateSave(DEST.otherWarehouse)).toEqual({ outcome: po, written: false });
   });
 
