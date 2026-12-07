@@ -35,6 +35,11 @@ const update = vi.fn();
 const emailInput = vi.fn();
 const signedViewUrls = vi.fn();
 const getActiveLinkStatus = vi.fn();
+const ensureDraftLink = vi.fn();
+const issueLink = vi.fn();
+// The route reads getLinkState; the shipped tests below wire the live part
+// through getActiveLinkStatus.
+const getLinkState = vi.fn(async (id: string) => ({ live: (await getActiveLinkStatus(id)) ?? null, revoked: false }));
 
 const DETAIL = {
   id: REQUEST_ID,
@@ -116,6 +121,8 @@ beforeEach(() => {
   emailInput.mockReset();
   signedViewUrls.mockReset();
   getActiveLinkStatus.mockReset();
+  ensureDraftLink.mockReset();
+  issueLink.mockReset();
   get.mockResolvedValue(DETAIL);
   // Mirrors the real emailInput() shape closely enough for these tests: the
   // one field the route/tests care about (shareUrl) passes through exactly
@@ -170,7 +177,7 @@ beforeEach(() => {
     return { signedViewUrls } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
   });
   vi.mocked(MaintenanceShareLinksService).mockImplementation(function () {
-    return { getActiveLinkStatus } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
+    return { getLinkState, ensureDraftLink, issueLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
   });
 });
 
@@ -257,7 +264,25 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     const body = await res.json();
     expect(body.emailInput.shareUrl).toBeNull();
     expect(body.shareLink).toBeNull();
+    // Ruling 3b: the phone is told links are off, so it says so instead of
+    // offering a button that makes one.
+    expect(body.shareLinksEnabled).toBe(false);
     expect(getActiveLinkStatus).not.toHaveBeenCalled();
+  });
+
+  it('round 3 item 4 — links switched off: a manager still gets the address-free state, so the phone can offer Revoke', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      buildCtx({ settings: { includeShareLinksInEmail: false }, permissions: ['maintenance_requests:manage'] }) as never,
+    );
+    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(body.shareLinksEnabled).toBe(false);
+    expect(body.canManage).toBe(true);
+    expect(body.shareLink).toEqual({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    expect(body.emailInput.shareUrl).toBeNull();
+    expect(JSON.stringify(body)).not.toContain('/m/');
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(issueLink).not.toHaveBeenCalled();
   });
 
   it('defaults to ON (shareLink status read) when no organization_modules settings row exists', async () => {
@@ -266,6 +291,7 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     const body = await res.json();
     expect(body.shareLink).toEqual({ expiresAt: '2027-01-01T00:00:00.000Z' });
     expect(body.emailInput.shareUrl).toBeNull();
+    expect(body.shareLinksEnabled).toBe(true);
   });
 
   it('never reads share-link status for a request with zero photos', async () => {
@@ -363,5 +389,27 @@ describe('PATCH /api/v1/maintenance-requests/[id]', () => {
     const res = await PATCH(req, { params: params(REQUEST_ID) });
     expect(res.status).toBe(400);
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/v1/maintenance-requests/[id] — never makes a link, never carries an address', () => {
+  it('REQUIREMENT — no write on GET: neither ensureDraftLink nor issueLink is called, emailInput.shareUrl is null and the status has no address', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    getActiveLinkStatus.mockResolvedValueOnce({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    const res = await GET(getReq(), { params: params(REQUEST_ID) });
+    const body = await res.json();
+    expect(ensureDraftLink).not.toHaveBeenCalled();
+    expect(issueLink).not.toHaveBeenCalled();
+    expect(body.emailInput.shareUrl).toBeNull();
+    expect(body.shareLink).toEqual({ expiresAt: '2027-06-01T00:00:00.000Z', canShow: true });
+    expect(JSON.stringify(body)).not.toContain('/m/');
+  });
+
+  it("carries a manager's revoke so the phone can say drafts have no link", async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    getLinkState.mockResolvedValueOnce({ live: null, revoked: true });
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(body.shareLink).toBeNull();
+    expect(body.shareLinkRevoked).toBe(true);
   });
 });

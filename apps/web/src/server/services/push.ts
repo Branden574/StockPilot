@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { keepAlive } from '@/server/services/lib/defer';
 
@@ -60,6 +61,38 @@ interface ExpoResponse {
 }
 
 /**
+ * An Expo push token as Expo writes it into its texts
+ * (`ExponentPushToken[...]`, or the newer `ExpoPushToken[...]`).
+ */
+const EXPO_PUSH_TOKEN_RE = /\bExp(?:onent|o)PushToken\[[^\]]*\]/g;
+
+/**
+ * Expo's text with every push token in it replaced: a ticket's or an error's
+ * message can quote the token it is about (a device's address for pushes), and
+ * a report never carries one.
+ */
+function withoutPushTokens(text: string): string {
+  return text.replace(EXPO_PUSH_TOKEN_RE, 'ExpoPushToken[redacted]');
+}
+
+/**
+ * The first error code of a refused request's answer
+ * (`{ errors: [{ code, message }] }`), or 'unknown'. Only a short upper-case
+ * code is kept: the answer's text can quote the request's push tokens, so it
+ * is never reported.
+ */
+async function expoErrorCode(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { errors?: Array<{ code?: unknown }> } | null;
+    const code = body?.errors?.[0]?.code;
+    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(code)) return code;
+  } catch {
+    // Not JSON, or no body: no code.
+  }
+  return 'unknown';
+}
+
+/**
  * Sends an Expo push to every registered device for the user. Returns
  * the number of devices the push was accepted for. Failures are
  * logged but never thrown.
@@ -77,7 +110,7 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
     if (error) {
       void reportError(new Error(error.message), {
         tag: 'push.fetch_tokens',
-        extra: { userId: payload.userId },
+        userIdHash: accountIdHash(payload.userId),
       });
       return 0;
     }
@@ -106,10 +139,12 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
       });
 
       if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        void reportError(new Error(`Expo push ${res.status}: ${text}`), {
+        // The status and Expo's error code, never the answer's text.
+        const code = await expoErrorCode(res);
+        void reportError(new Error(`Expo push ${res.status}`), {
           tag: 'push.expo_http',
-          extra: { userId: payload.userId, count: batch.length },
+          userIdHash: accountIdHash(payload.userId),
+          extra: { count: batch.length, status: res.status, code },
         });
         continue;
       }
@@ -117,9 +152,10 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
       const json = (await res.json()) as ExpoResponse;
       if (json.errors && json.errors.length > 0) {
         for (const e of json.errors) {
-          void reportError(new Error(e.message), {
+          void reportError(new Error(withoutPushTokens(String(e.message ?? ''))), {
             tag: 'push.expo_response',
-            extra: { userId: payload.userId, code: e.code ?? 'unknown' },
+            userIdHash: accountIdHash(payload.userId),
+            extra: { code: e.code ?? 'unknown' },
           });
         }
       }
@@ -150,10 +186,10 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
             ),
           );
         } else {
-          void reportError(new Error(ticket.message ?? 'push ticket failed'), {
+          void reportError(new Error(withoutPushTokens(ticket.message ?? 'push ticket failed')), {
             tag: 'push.ticket',
+            userIdHash: accountIdHash(payload.userId),
             extra: {
-              userId: payload.userId,
               code: ticket.details?.error ?? 'unknown',
             },
           });
@@ -164,7 +200,7 @@ export async function notifyUser(payload: PushPayload): Promise<number> {
   } catch (err) {
     void reportError(err instanceof Error ? err : new Error(String(err)), {
       tag: 'push.notify_user_uncaught',
-      extra: { userId: payload.userId },
+      userIdHash: accountIdHash(payload.userId),
     });
     return 0;
   }

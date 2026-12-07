@@ -22,6 +22,7 @@ export type AuditEvent =
   | 'user.driver.unmarked'
   | 'user.warehouse.changed'
   | 'user.category_access.updated'
+  | 'user.category_access.changed'
   | 'permissions.role_override'
   | 'permissions.user_override'
   | 'permissions.auditor_preset'
@@ -47,6 +48,44 @@ export type AuditEvent =
    * (security/monitors.ts) to spot a sustained export-abuse pattern.
    */
   | 'security.export_rate_limited'
+  /**
+   * Part 6: what was done with the objects of an upload the upload checks
+   * refused (server/security/upload-checks.ts and the paths with their own
+   * removal): removed (storage listed them as deleted), kept (a record still
+   * names one, or that look failed: extra.because), or a removal storage did
+   * not confirm (extra.code, the storage error's own code). One row each, no
+   * entity; extra {surface, why (the refusal's family, too_large or
+   * path_refusal), objects (how many)}. Never a path or a file name. user_id
+   * is the person whose finalize it was.
+   */
+  | 'security.upload_refused_removed'
+  | 'security.upload_refused_kept'
+  | 'security.upload_refused_removal_failed'
+  /**
+   * Part 3 (sign-in alerts): a member said a sign-in alert was not them
+   * (server/services/sign-in-alert-report.ts). One row per organization the
+   * member belongs to (accepted, not a support act-as seat, at most 5), or one
+   * with no organization; written by the member. metadata {entity_type
+   * 'sign_in_alert', entity_id, new_device, new_country, client, via ('link' or
+   * 'signed_in'), signed_out}. Every session of the account was ended.
+   */
+  | 'security.sign_in_reported'
+  /**
+   * Part 8 (policy sign-off, migration 0482; server/services/policies.ts),
+   * written by an owner or admin. entity_type 'policy', entity_id the policy.
+   * metadata: version_number, change, kind, title, asked (publish); title,
+   * version_number (retire); title, version_number, recipients (Remind now).
+   * Counts only: never a person (no name, email or user id, no list of who
+   * was asked or who acknowledged) and never the policy's text. Written
+   * before any notice is sent (review 8-web S2), so it holds no sent count.
+   * An acknowledgement is its own evidence (org_policy_acknowledgements) and
+   * has no audit row.
+   */
+  | 'policy.published'
+  | 'policy.new_version'
+  | 'policy.corrected'
+  | 'policy.retired'
+  | 'policy.reminded'
   | 'inventory.item.created'
   | 'inventory.item.updated'
   | 'inventory.item.duplicated'
@@ -131,12 +170,14 @@ export type AuditEvent =
   | 'charter.updated'
   | 'charter.archived'
   | 'charter.restored'
+  | 'supplier.updated'
   | 'supplier.archived'
   | 'supplier.restored'
   | 'category.archived'
   | 'category.created'
   | 'category.restored'
   | 'category.updated'
+  | 'location.updated'
   | 'location.archived'
   | 'location.restored'
   | 'recovery.restored'
@@ -183,6 +224,8 @@ export type AuditEvent =
   | 'item.serial.deleted'
   | 'cycle_count.started'
   | 'cycle_count.canceled'
+  /** A note added to a completed or canceled count (cycle-counts.ts addNote): extra {length, status}, never the text. */
+  | 'cycle_count.note_added'
   | 'cycle_count.posted'
   | 'cycle_count.assigned'
   | 'cycle_count.released'
@@ -268,6 +311,20 @@ export type AuditEvent =
   | 'order.staged_for_pickup'
   | 'order.staged_for_delivery'
   | 'order.delivery_assigned'
+  /**
+   * B94 (0515): the order's delivery driver was cleared because they left the
+   * organization (removed, left, or an Act-as seat ended). Written by
+   * tg_organization_members_release_open_work itself, in the same transaction
+   * as the membership delete, one row per order: entity order_request,
+   * warehouse_id, before/after {assigned_delivery_user_id}, status (the
+   * order's status then), reason null, cause (member_removed, member_left or
+   * act_as_seat_ended), released_user_id, membership_id, acting_as_platform.
+   * The release's picks reuse order.picking_released, its counts
+   * cycle_count.released and its maintenance requests
+   * maintenance_request.owner_assigned, with the same keys. No ip or user
+   * agent (SQL-written rows).
+   */
+  | 'order.delivery_unassigned'
   | 'order.in_transit'
   | 'order.fulfillment_resumed'
   // F2-2 (0378): hold_order_stock held stock for an order (the manual "Hold
@@ -345,12 +402,28 @@ export type AuditEvent =
   | 'member.password_reset_sent'
   | 'user.profile.updated'
   | 'user.session.invalidated'
+  /**
+   * B94 (0515): one summary per membership delete that released open work
+   * or withdrew invitations, written by
+   * tg_organization_members_release_open_work after its per-object rows (none
+   * when nothing was open): entity organization_member (the deleted row),
+   * reason null, cause, released_user_id, membership_id, the seven numbers
+   * (cycle_counts, picks, deliveries, schedule_events, maintenance_requests,
+   * escalation_claims, warehouses), pending_invites (invitations the person
+   * sent there that were withdrawn) and acting_as_platform. user_id is the
+   * caller, null for the admin client.
+   */
+  | 'user.open_work_released'
   // Verified self-service email change (mig 0345). 'changed' is written by
   // the auth.users trigger (or the idempotent app reconcile), never by the
   // request flow, so it exists exactly once per real change.
   | 'user.email.change_requested'
   | 'user.email.change_resent'
   | 'user.email.change_cancelled'
+  // A pending change the app did not start (docket S121): written the first
+  // time status, resend or cancel meets it, then at most once more per 24
+  // days while the same change stays pending.
+  | 'user.email.change_not_started_here'
   | 'user.email.changed'
   // Org-level admin actions (replacing prior misuse of warehouse.updated
   // for org logo / MFA policy changes).
@@ -423,8 +496,9 @@ export type AuditEvent =
   // An authenticator code GoTrue judged wrong, on the web's sign-in code, the
   // step-up or the reset's code step (lib/auth/mfa-code-attempts.ts). No
   // organization: not shown to the organization's admins, and never counted
-  // as the person's own last action. metadata: path ('challenge' or
-  // 'password_reset'), session_aal on the challenge path, gotrue_code. Never
+  // as the person's own last action. metadata: path ('challenge',
+  // 'password_reset' or 'add_passkey'), session_aal on the challenge path,
+  // gotrue_code. Never
   // the code, GoTrue's message or the factor id.
   | 'mfa.code_refused'
   // Recovery codes (server/actions/mfa-recovery.ts), never the codes:
@@ -434,6 +508,23 @@ export type AuditEvent =
   | 'mfa.recovery.generated'
   | 'mfa.recovery.consumed'
   | 'mfa.recovery.failed'
+  // Passkeys (server/security/passkeys.ts, plan 2.8), in the default
+  // organization: added (metadata passkey_id, backed_up, transports, fmt,
+  // session_id), removed (passkey_id, reason), used (passkey_id, purpose,
+  // backed_up, session_id, raise_id), bridge_repaired (state, session_id,
+  // raise_id), bridge_raise (session_id, raise_id, purpose: written BEFORE
+  // every bridge answer and required, so the ceremony refuses without it).
+  // Never the credential id, key, counter, code or secret. The bridge_raise
+  // rows are what the hourly check of bridge-raised sessions matches (plan
+  // 10.4).
+  | 'passkey.added'
+  | 'passkey.removed'
+  | 'passkey.used'
+  | 'passkey.bridge_repaired'
+  | 'passkey.bridge_raise'
+  // The hourly passkey check's memory of a raise it reported (session id,
+  // raise time): server/security/passkey-detector.ts.
+  | 'passkey.raise_flagged'
   // Ownership transfer — the action doesn't exist yet but the event
   // type lets the fixer agent emit it when the missing flow lands.
   | 'organization.ownership.transferred'
@@ -448,6 +539,11 @@ export type AuditEvent =
   // tears the connection down and destroys the Vault secret.
   | 'integration.connected'
   | 'integration.disconnected'
+  // An organization API key was created or revoked (services/api-keys.ts).
+  // entity api_key: the key's id; extra: its name, and its scopes on create.
+  // Never the key, its prefix or its hash.
+  | 'api_key.created'
+  | 'api_key.revoked'
   // An operator re-queued a dead-lettered/errored connector export from the
   // Integrations settings dead-letter view (reset to status='pending').
   | 'integration.sync_replayed'
@@ -521,10 +617,16 @@ export type AuditEvent =
   /**
    * Every AI-chat invocation of a WRITE tool, emitted at the tool-call
    * boundary in lib/ai/chat.ts (both provider loops). `extra` is
-   * { tool, args, ok } — the argument object is recorded deliberately: without
-   * it the row proves only that "the assistant wrote something", which is not a
-   * paper trail. ok=false rows are the interesting ones (a refused or failed
-   * write attempt). No migration: audit_logs.event is un-CHECKed text.
+   * { tool, args, ok, result } — the argument object is recorded deliberately:
+   * without it the row proves only that "the assistant wrote something", which
+   * is not a paper trail. ok=false rows are the interesting ones (a refused or
+   * failed write attempt). result is done, refused (shown as Not done) or
+   * failed: what the call wrote (the tool's auditResult) or, for a call that
+   * threw, the error's type and code (aiWriteToolResult), never its text.
+   * Rows written before it existed have none (lib/audit/format.ts
+   * aiWriteToolRow reads them from ok and outcome). The Audit log shows the
+   * tool and the result, never args. No migration: audit_logs.event is
+   * un-CHECKed text.
    */
   | 'ai.write_tool_invoked';
 

@@ -12,7 +12,7 @@
 export const LI = {
   /** Byte-identical to the landing hero's #sp-stage background.
    *  NOTE: the design doc says #0c0c0e, but the real hero is #0b0c0a
-   *  (scrolly-landing.tsx). The doc's own requirement is "must be byte-identical
+   *  (the old scrolly-landing.tsx, since deleted). The doc's own requirement is "must be byte-identical
    *  to the hero background (seamless reveal, no flash)", so the hero wins —
    *  using the doc's literal value would produce the exact seam it forbids. */
   ink: '#0b0c0a',

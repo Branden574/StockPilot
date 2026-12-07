@@ -13,9 +13,12 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
+import { inviteIsClosed } from '@/lib/people/invite-closed';
+import { orderBusyRefusal } from '@/server/services/lib/order-busy';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 
 import { type Role } from '@stockpilot/core';
+import { z } from 'zod';
 
 import { audit, insertAuditRowReported } from './audit';
 import { dispatchEvent } from './integration-events';
@@ -27,6 +30,16 @@ import {
   type ServiceContext,
 } from './context';
 
+/** setMemberCharterAssignments for a caller below admin: the database lets
+ *  only owners and admins write a member's charter rows. */
+export const MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY =
+  "Only owners and admins can change a member's charters.";
+
+/** setMemberCharterAssignments when its delete removed none of the rows it
+ *  was asked to remove: they were already gone. Nothing is audited. */
+export const MEMBER_CHARTERS_NOT_FOUND_COPY =
+  'Those charters were already removed from this member. Reload the page and try again.';
+
 /** "Wed, Jun 3" — the invite-email expiry date format (registry sample world). */
 function formatInviteExpiry(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', {
@@ -36,6 +49,62 @@ function formatInviteExpiry(iso: string): string {
     timeZone: 'UTC',
   });
 }
+
+const INVITE_CANNOT_BE_RESENT = 'This invite can no longer be resent. Send a new invite.';
+const INVITE_COULD_NOT_BE_RENEWED = 'Could not renew this invite, so nothing was sent. Try again.';
+
+/**
+ * B94 review: a withdrawn invitation (revoked_at set by a removal, 0515, or
+ * an account deletion, 0393) is terminal, whatever its expiry says. Resend
+ * refuses it with this answer.
+ */
+const WITHDRAWN_INVITE_MESSAGE =
+  'This invite was withdrawn when the person who sent it left the workspace. Send a new invite instead.';
+
+/**
+ * B94: what removing one member releases in this organization, per kind, as
+ * public.member_open_work (migration 0515) counts it with the release's own
+ * predicates, and how many invitations they sent there that are still
+ * pending: not accepted, not withdrawn and not expired, as Pending invites
+ * lists them (the removal withdraws them, as account deletion does, and the
+ * expired ones too). The
+ * Remove dialog names the first three, and the maintenance requests,
+ * warehouses and invitations when there are any.
+ */
+export interface MemberOpenWork {
+  cycleCounts: number;
+  picks: number;
+  deliveries: number;
+  scheduleEvents: number;
+  maintenanceRequests: number;
+  escalationClaims: number;
+  warehouses: number;
+  pendingInvites: number;
+}
+
+/**
+ * The dialog's read: the numbers, a refusal, a read that failed, or no read
+ * function at all ("unavailable": migration 0515 not pushed yet, or rolled
+ * back; its trigger and its read are created and dropped together, so then
+ * removing releases nothing and the dialog must not say it does).
+ */
+export type MemberOpenWorkResult =
+  | { kind: 'ok'; counts: MemberOpenWork }
+  | { kind: 'forbidden' }
+  | { kind: 'failed' }
+  | { kind: 'unavailable' };
+
+const openWorkCount = z.number().int().nonnegative();
+const memberOpenWorkSchema = z.object({
+  cycleCounts: openWorkCount,
+  picks: openWorkCount,
+  deliveries: openWorkCount,
+  scheduleEvents: openWorkCount,
+  maintenanceRequests: openWorkCount,
+  escalationClaims: openWorkCount,
+  warehouses: openWorkCount,
+  pendingInvites: openWorkCount,
+});
 
 export class TeamService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -175,6 +244,9 @@ export class TeamService {
       .select('id, email, role, token, expires_at, created_at')
       .eq('organization_id', this.ctx.organizationId)
       .is('accepted_at', null)
+      // A withdrawn invitation (revoked_at: a removal, 0515, or an account
+      // deletion, 0393) is never pending, whatever its expiry says.
+      .is('revoked_at', null)
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false });
     if (error) throw new ServiceError('internal_error', error.message);
@@ -253,13 +325,14 @@ export class TeamService {
       }
     }
 
-    // Already invited and not yet expired?
+    // Already invited, not withdrawn and not yet expired?
     const { data: existingInvite } = await this.ctx.supabase
       .from('organization_invites')
       .select('id')
       .eq('organization_id', this.ctx.organizationId)
       .eq('email', normalizedEmail)
       .is('accepted_at', null)
+      .is('revoked_at', null)
       .gt('expires_at', new Date().toISOString())
       .maybeSingle();
     if (existingInvite) {
@@ -303,31 +376,65 @@ export class TeamService {
     // Short alias /i/<token> redirects to /invite/<token>; keeps the URL
     // on one line in chat clients so the entire link stays clickable.
     const acceptUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, '')}/i/${token}`;
-    const message = renderTeamInviteEmail({
-      email: normalizedEmail,
-      org: organizationName,
-      inviterName,
-      inviterEmail: params.inviterEmail ?? null,
-      role: params.role,
-      acceptUrl,
-      expiresOn: formatInviteExpiry(expiresAt),
-      window: '7 days',
-      appUrl: env.NEXT_PUBLIC_APP_URL,
-    });
-    // sendEmail NEVER throws — it returns { ok: false, error } on a non-2xx
-    // Resend response or a network failure (lib/email/resend.ts). Discarding
+    // sendEmail returns its failures ({ ok: false, error } on a non-2xx
+    // Resend response or a network failure, lib/email/resend.ts). Discarding
     // that made "Invite sent" a lie: the row existed, the admin was told it
     // was delivered, and the person was never contacted. The invite is real,
-    // so the row stays and the message hands the admin the link.
-    const sent = await sendEmail({
-      to: normalizedEmail,
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      from: message.from,
-    });
+    // so the row stays and the message hands the admin the link. Anything
+    // thrown while the message is built or sent counts as an unsent email
+    // too, so the invitation below is recorded on every path.
+    let sent: Awaited<ReturnType<typeof sendEmail>>;
+    let thrown: unknown;
+    try {
+      const message = renderTeamInviteEmail({
+        email: normalizedEmail,
+        org: organizationName,
+        inviterName,
+        inviterEmail: params.inviterEmail ?? null,
+        role: params.role,
+        acceptUrl,
+        expiresOn: formatInviteExpiry(expiresAt),
+        window: '7 days',
+        appUrl: env.NEXT_PUBLIC_APP_URL,
+      });
+      sent = await sendEmail({
+        to: normalizedEmail,
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+        from: message.from,
+      });
+    } catch (e) {
+      // The thrown error goes to the report below as it is; the result keeps
+      // a fixed sentence.
+      thrown = e;
+      sent = { ok: false, error: 'The invitation email could not be built or sent.' };
+    }
+    // The invite row exists whether or not the email went out (its link can
+    // be copied from Pending invites), so it is recorded either way.
+    // email_sent says which, so the row never claims a message that was not
+    // sent. Same entity and address as the resend row below; the access the
+    // invite offers is recorded as the acceptance row records it.
+    await audit(
+      {
+        event: 'user.invited',
+        entityType: 'org_invite',
+        entityId: invite.id as string,
+        after: {
+          email: normalizedEmail,
+          role: params.role,
+          all_warehouses: allWarehouses,
+          warehouse_id: warehouseId,
+          // null when the invite names no charter (all charters), as the
+          // invite row stores it.
+          charter_ids: charterIds.length > 0 ? charterIds : null,
+          email_sent: sent.ok,
+        },
+      },
+      this.ctx,
+    );
     if (!sent.ok) {
-      void reportError(new Error(String(sent.error)), {
+      void reportError(thrown ?? new Error(String(sent.error)), {
         tag: 'team.invite.email',
         organizationId: this.ctx.organizationId,
       });
@@ -349,16 +456,29 @@ export class TeamService {
     assertPermission(this.ctx, 'members:invite');
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves an invite of this
-    // organization was revoked.
+    // organization was revoked. Its address and role go into the audit row,
+    // since the invite itself is gone once this returns.
     const { data: row, error } = await this.ctx.supabase
       .from('organization_invites')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', inviteId)
-      .select('id')
+      .select('id, email, role')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!row) throw new ServiceError('not_found', 'Invite not found');
+    await audit(
+      {
+        event: 'user.invite.revoked',
+        entityType: 'org_invite',
+        entityId: row.id as string,
+        before: {
+          email: (row.email as string | null) ?? null,
+          role: (row.role as string | null) ?? null,
+        },
+      },
+      this.ctx,
+    );
   }
 
   /**
@@ -375,7 +495,7 @@ export class TeamService {
     const { data: invite, error: fetchErr } = await this.ctx.supabase
       .from('organization_invites')
       .select(
-        `id, email, role, token, accepted_at, organizations:organization_id (name)`,
+        `id, email, role, token, accepted_at, revoked_at, organizations:organization_id (name)`,
       )
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', inviteId)
@@ -388,19 +508,67 @@ export class TeamService {
         'This invite has already been accepted — no need to resend.',
       );
     }
+    // A withdrawn invitation is terminal (0098): removing the member who sent
+    // it (0515) or deleting their account (0393) set revoked_at and moved
+    // expires_at into the past. Renewing the expiry here would bring it back
+    // with the role and warehouse the removed person chose, so a Team page
+    // loaded before the removal must not be able to.
+    if (invite.revoked_at) {
+      throw new ServiceError('conflict', WITHDRAWN_INVITE_MESSAGE);
+    }
 
     // Refresh the expiry so a recipient who acts on a re-sent email
     // doesn't immediately hit "invite expired". The reminder email states
-    // this NEW expiry (registry: invite-reminder).
+    // this NEW expiry (registry: invite-reminder). The renewed row is asked
+    // back (pattern #2): the database renews only an open invite of this
+    // organization, for an admin who holds members:invite (S11-A,
+    // organization_invites_update; the same permission asked above), and a
+    // filtered update that matches no row is not an error. With no row back,
+    // nothing is sent and nothing is audited.
     const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { error: updErr } = await this.ctx.supabase
+    const { data: renewed, error: updErr } = await this.ctx.supabase
       .from('organization_invites')
       .update({
         expires_at: newExpiresAt,
       })
       .eq('organization_id', this.ctx.organizationId)
-      .eq('id', inviteId);
-    if (updErr) throw new ServiceError('internal_error', updErr.message);
+      .eq('id', inviteId)
+      // Only a row still open: the write itself decides, so an invite
+      // accepted or revoked between the read above and this write is not
+      // renewed (no row back).
+      .is('accepted_at', null)
+      .is('revoked_at', null)
+      .select('id, expires_at')
+      .maybeSingle();
+    // No database text reaches the admin on any error of this write. A
+    // refusal by the database's rules (42501: the row is not this admin's to
+    // renew, or the change is more than the expiry; 22023: the expiry is out
+    // of range) answers the same fixed sentence as no row back; a 42501 is
+    // also reported as a warning, so a privilege denial is recorded. Any
+    // other error is reported and answers that nothing was sent.
+    if (updErr && (updErr.code === '42501' || updErr.code === '22023')) {
+      if (updErr.code === '42501') {
+        void reportError(new Error(`invite renew refused: ${postgrestErrorText(updErr)}`), {
+          tag: 'team.invite.resend_renew',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+          extra: { inviteId },
+        });
+      }
+      throw new ServiceError('conflict', INVITE_CANNOT_BE_RESENT);
+    }
+    if (updErr) {
+      void reportError(new Error(`invite renew failed: ${postgrestErrorText(updErr)}`), {
+        tag: 'team.invite.resend_renew',
+        organizationId: this.ctx.organizationId,
+        extra: { inviteId },
+      });
+      throw new ServiceError('conflict', INVITE_COULD_NOT_BE_RENEWED);
+    }
+    if (!renewed) {
+      throw new ServiceError('conflict', INVITE_CANNOT_BE_RESENT);
+    }
+    const renewedExpiresAt = (renewed.expires_at as string | null) ?? newExpiresAt;
 
     // Inviter name: prefer current user's full_name, fallback to email.
     const { data: profile } = await this.ctx.supabase
@@ -431,7 +599,7 @@ export class TeamService {
       inviterEmail: (profile?.email as string | null) ?? null,
       role: (invite.role as Role | null) ?? 'staff',
       acceptUrl,
-      expiresOn: formatInviteExpiry(newExpiresAt),
+      expiresOn: formatInviteExpiry(renewedExpiresAt),
       appUrl: env.NEXT_PUBLIC_APP_URL,
     });
     const sent = await sendEmail({
@@ -582,12 +750,43 @@ export class TeamService {
       );
     }
     const removedUserId = target.user_id as string;
-    const { error } = await this.ctx.supabase
+    // B94: the delete also releases the person's open work in this
+    // organization (migration 0515's trigger, in the same statement), so it
+    // can wait on a count or order row another request holds: lock_timeout
+    // 5 s gives 55P03, nothing is kept, and the same press is safe to repeat.
+    // It returns the row it removed, because 0 rows is not a success
+    // (pattern #2): the row policy refused it (members:remove granted below
+    // admin; 0140's delete policy needs admin), or another admin removed the
+    // person first. Both answers come before any side effect below.
+    const { data: deleted, error } = await this.ctx.supabase
       .from('organization_members')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
-      .eq('id', memberId);
-    if (error) throw new ServiceError('internal_error', error.message);
+      .eq('id', memberId)
+      .select('id');
+    if (error) throw orderBusyRefusal(error) ?? new ServiceError('internal_error', error.message);
+    if ((deleted ?? []).length === 0) {
+      const { data: still, error: stillError } = await this.ctx.supabase
+        .from('organization_members')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', memberId)
+        .maybeSingle();
+      // A re-read that failed answers neither question: never tell an admin
+      // only an owner or admin can remove a member because a read failed.
+      // Nothing was written, so busy is safe to repeat (orderBusyRefusal).
+      if (stillError) {
+        const detail = `[team.removeMember] the delete removed no row and the re-read failed for ${memberId}: ${postgrestErrorText(stillError)}`;
+        console.error(detail);
+        throw orderBusyRefusal(stillError) ?? new ServiceError('internal_error', detail);
+      }
+      if (!still) {
+        throw new ServiceError('not_found', 'This member was already removed.');
+      }
+      // The Remove dialog says the same when its read is refused
+      // (REMOVE_MEMBER_COPY.forbidden).
+      throw new ServiceError('forbidden', 'Only an owner or admin can remove a member.');
+    }
 
     // Belt-and-braces cleanup of per-warehouse access grants for the
     // removed user inside THIS organization. Most other org-scoped
@@ -739,6 +938,43 @@ export class TeamService {
   }
 
   /**
+   * B94: what Remove would release, read when the dialog opens. The database
+   * decides who may ask (an admin holding members:remove in the row's
+   * organization, as the removal itself needs), so a refusal is its own
+   * answer. A missing function (PGRST202 from PostgREST's schema cache, 42883
+   * from Postgres) is "unavailable": migration 0515 is not there (the web
+   * live before the push, or a rollback, which drops the read and the release
+   * trigger together), so removing releases nothing and the dialog says
+   * nothing about releasing. Any other failure (a network error, an answer of
+   * the wrong shape) fails closed (pattern #1): logged, "failed", never a
+   * throw and never a zero.
+   */
+  async openWork(memberId: string): Promise<MemberOpenWorkResult> {
+    const { data, error } = await this.ctx.supabase.rpc('member_open_work', {
+      p_member_id: memberId,
+    });
+    if (error) {
+      if (error.code === '42501' && error.message === 'forbidden') return { kind: 'forbidden' };
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        console.warn('[team.openWork] member_open_work is missing (migration 0515 not applied)');
+        return { kind: 'unavailable' };
+      }
+      console.error(
+        `[team.openWork] member_open_work failed for ${memberId}: ${postgrestErrorText(error)}`,
+      );
+      return { kind: 'failed' };
+    }
+    const parsed = memberOpenWorkSchema.safeParse(data);
+    if (!parsed.success) {
+      console.error(
+        `[team.openWork] member_open_work answered an unexpected shape for ${memberId}`,
+      );
+      return { kind: 'failed' };
+    }
+    return { kind: 'ok', counts: parsed.data };
+  }
+
+  /**
    * Replaces the set of charters an existing member oversees for a single
    * warehouse. Reconciles `user_warehouse_assignments`:
    *   - target set = deduped `charterIds`, or `[null]` (all-charters) when empty;
@@ -747,10 +983,18 @@ export class TeamService {
    *   - leave exactly one remaining row flagged `is_primary`.
    *
    * Gated on `members:invite` — the same permission `invite()` requires to
-   * create these rows. `members:invite` is admin+ (owner/admin), which also
-   * matches the `uwa_admin_write` RLS write floor on
-   * `user_warehouse_assignments`, so the user-scoped (ctx) client can both
-   * read and write here with RLS enforced as defense-in-depth.
+   * create these rows — and on the owner or admin role. `members:invite` can
+   * be granted below admin, while the `uwa_admin_write` RLS policy on
+   * `user_warehouse_assignments` lets only owners and admins write (and a
+   * member below admin read only their own rows), so for such a grantee the
+   * delete below removed nothing and the save was still audited. The role is
+   * now checked first, in the database's own terms; who may write is
+   * unchanged. The user-scoped (ctx) client still writes with RLS enforced as
+   * defense-in-depth.
+   *
+   * The delete asks for its rows back. A delete that removed none of the rows
+   * it was asked to remove answers not_found and writes no audit row; the
+   * audit row records the charters the rows that were actually removed had.
    */
   async setMemberCharterAssignments(params: {
     userId: string;
@@ -758,6 +1002,9 @@ export class TeamService {
     charterIds: string[]; // empty = "all charters" (a single null-charter row)
   }): Promise<void> {
     assertPermission(this.ctx, 'members:invite');
+    if (this.ctx.role !== 'owner' && this.ctx.role !== 'admin') {
+      throw new ServiceError('forbidden', MEMBER_CHARTERS_OWNER_ADMIN_ONLY_COPY);
+    }
 
     if (!params.warehouseId) {
       throw new ServiceError('validation_error', 'A warehouse is required.');
@@ -807,8 +1054,6 @@ export class TeamService {
       charter_id: string | null;
       is_primary: boolean | null;
     }>;
-    const before = existing.map((r) => r.charter_id);
-
     const targetKey = (c: string | null) => c ?? '__null__';
     const targetSet = new Set(target.map(targetKey));
     const existingSet = new Set(existing.map((r) => targetKey(r.charter_id)));
@@ -820,8 +1065,12 @@ export class TeamService {
     if (toDelete.some((r) => r.charter_id !== null)) {
       await this.assertMemberChartersListsComplete(params.warehouseId);
     }
+    // Rows this save was asked to remove that were already gone when it ran
+    // (a save made at the same time removed them): left out of the audit
+    // row's `before`, so the row records only what this save removed.
+    const alreadyGone = new Set<string>();
     if (toDelete.length > 0) {
-      const { error: delErr } = await this.ctx.supabase
+      const { data: deletedRows, error: delErr } = await this.ctx.supabase
         .from('user_warehouse_assignments')
         .delete()
         .eq('organization_id', this.ctx.organizationId)
@@ -831,8 +1080,14 @@ export class TeamService {
         .in(
           'id',
           toDelete.map((r) => r.id),
-        );
+        )
+        .select('id');
       if (delErr) throw new ServiceError('internal_error', delErr.message);
+      const deletedIds = new Set(((deletedRows ?? []) as Array<{ id: string }>).map((r) => r.id));
+      if (deletedIds.size === 0) {
+        throw new ServiceError('not_found', MEMBER_CHARTERS_NOT_FOUND_COPY);
+      }
+      for (const r of toDelete) if (!deletedIds.has(r.id)) alreadyGone.add(r.id);
     }
 
     // INSERT rows for target charters that don't already exist.
@@ -885,7 +1140,9 @@ export class TeamService {
         entityType: 'user',
         entityId: params.userId,
         warehouseId: params.warehouseId,
-        before: { charterIds: before },
+        before: {
+          charterIds: existing.filter((r) => !alreadyGone.has(r.id)).map((r) => r.charter_id),
+        },
         after: { charterIds: target },
       },
       this.ctx,
@@ -1159,23 +1416,109 @@ export class TeamService {
 }
 
 /**
- * Marks an accepted invite used so its link cannot be pressed again. A failed
- * write is reported, not thrown: the person's outcome is the same either way,
- * and the report shows a link that stays pressable.
+ * Claims an invite for this acceptance: marks it used so its link cannot be
+ * pressed again, in one write that matches the invite only while it is still
+ * open (not accepted, not revoked, not expired), with the row asked back
+ * (pattern #2). It runs before anything else is written, so an invite that
+ * was withdrawn or accepted after it was read gives no row, and the
+ * acceptance stops with the closed-invite answer. A failed write refuses too:
+ * nothing has been written yet, so trying again is safe.
  */
-async function markInviteUsed(
+async function claimInvite(
   admin: ReturnType<typeof createAdminClient>,
   inviteId: string,
   organizationId: string,
   now: string,
 ): Promise<void> {
-  const res = await admin.from('organization_invites').update({ accepted_at: now }).eq('id', inviteId);
+  const res = await admin
+    .from('organization_invites')
+    .update({ accepted_at: now })
+    .eq('id', inviteId)
+    .is('accepted_at', null)
+    .is('revoked_at', null)
+    .gt('expires_at', now)
+    .select('id')
+    .maybeSingle();
   if (res.error) {
     void reportError(
       new Error(`invite mark used failed: ${postgrestErrorText(res.error, res)}`),
       { tag: 'team.invite.accept_mark_used', organizationId, extra: { inviteId } },
     );
+    throw new ServiceError('internal_error', res.error.message);
   }
+  if (!res.data) throw new ServiceError('validation_error', 'Invite has expired');
+}
+
+/**
+ * Gives a claim back when the membership could not be written, so the link
+ * can be pressed again. Only this acceptance's own claim is cleared
+ * (accepted_at equal to the claim time), only accepted_at is written, and
+ * only on a row that is still not revoked, not expired and still names the
+ * sender it was read with, asked back (pattern #2). The sender must still
+ * have a membership row in the organization; when they have none the claim
+ * is kept. 'closed': no such row or no such sender, so the invite stays
+ * claimed and is never reopened by this write. 'failed': a read or the write
+ * itself failed (reported); the invite stays claimed.
+ *
+ * No count bounds the give-backs: one happens only when no membership was
+ * written, and it leaves the invite exactly as it was before the attempt
+ * (same expiry, same token), so the link is no more usable afterwards.
+ */
+async function releaseInviteClaim(
+  admin: ReturnType<typeof createAdminClient>,
+  inviteId: string,
+  organizationId: string,
+  claimedAt: string,
+  sender: string | null,
+): Promise<'released' | 'closed' | 'failed'> {
+  if (sender) {
+    const senderRow = await admin
+      .from('organization_members')
+      .select('id')
+      .eq('organization_id', organizationId)
+      .eq('user_id', sender)
+      .maybeSingle();
+    if (senderRow.error) {
+      void reportError(
+        new Error(`invite claim release failed: ${postgrestErrorText(senderRow.error, senderRow)}`),
+        { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
+      );
+      return 'failed';
+    }
+    if (!senderRow.data) return 'closed';
+  }
+  const nowIso = new Date().toISOString();
+  // Two whole chains, one per sender shape, so each select reads from its
+  // own .from().
+  const res = sender
+    ? await admin
+        .from('organization_invites')
+        .update({ accepted_at: null })
+        .eq('id', inviteId)
+        .eq('accepted_at', claimedAt)
+        .is('revoked_at', null)
+        .gt('expires_at', nowIso)
+        .eq('invited_by', sender)
+        .select('id')
+        .maybeSingle()
+    : await admin
+        .from('organization_invites')
+        .update({ accepted_at: null })
+        .eq('id', inviteId)
+        .eq('accepted_at', claimedAt)
+        .is('revoked_at', null)
+        .gt('expires_at', nowIso)
+        .is('invited_by', null)
+        .select('id')
+        .maybeSingle();
+  if (res.error) {
+    void reportError(
+      new Error(`invite claim release failed: ${postgrestErrorText(res.error, res)}`),
+      { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
+    );
+    return 'failed';
+  }
+  return res.data ? 'released' : 'closed';
 }
 
 /**
@@ -1196,14 +1539,16 @@ export async function acceptInviteWithToken(
   const { data: invite, error: inviteErr } = await admin
     .from('organization_invites')
     .select(
-      'id, organization_id, email, role, expires_at, accepted_at, warehouse_id, charter_id, charter_ids, all_warehouses, invited_by',
+      'id, organization_id, email, role, expires_at, accepted_at, revoked_at, warehouse_id, charter_id, charter_ids, all_warehouses, invited_by',
     )
     .eq('token', token)
     .maybeSingle();
   if (inviteErr) throw new ServiceError('internal_error', inviteErr.message);
   if (!invite) throw new ServiceError('not_found', 'Invite not found');
   if (invite.accepted_at) throw new ServiceError('conflict', 'Invite already accepted');
-  if (new Date(invite.expires_at as string).getTime() < Date.now()) {
+  // Withdrawn (revoked_at) or past its expiry: both answer as expired, as
+  // the invite page shows them (inviteIsClosed).
+  if (inviteIsClosed(invite)) {
     throw new ServiceError('validation_error', 'Invite has expired');
   }
 
@@ -1246,8 +1591,10 @@ export async function acceptInviteWithToken(
     .eq('user_id', userId)
     .maybeSingle();
   if (existingErr) throw new ServiceError('internal_error', existingErr.message);
+  // The invite is claimed before anything is written (see claimInvite).
+  await claimInvite(admin, invite.id as string, orgId, now);
+
   if (existingMembership?.accepted_at || existingMembership?.role === 'owner') {
-    await markInviteUsed(admin, invite.id as string, orgId, now);
     await insertAuditRowReported({
       organization_id: orgId,
       user_id: userId,
@@ -1278,7 +1625,33 @@ export async function acceptInviteWithToken(
       },
       { onConflict: 'organization_id,user_id' },
     );
-  if (memberErr) throw new ServiceError('internal_error', memberErr.message);
+  if (memberErr) {
+    // 23503: a row the membership names (the person, the organization or
+    // the invite's sender) is gone. The claim is kept, never given back.
+    const release =
+      memberErr.code === '23503'
+        ? 'closed'
+        : await releaseInviteClaim(
+            admin,
+            invite.id as string,
+            orgId,
+            now,
+            (invite.invited_by as string | null) ?? null,
+          );
+    if (release === 'closed') {
+      // Closed since the claim, or not to be given back: it stays claimed, and
+      // the answer is the closed-invite one. The membership failure is still
+      // reported.
+      void reportError(
+        new Error(`invite membership write failed: ${postgrestErrorText(memberErr)}`),
+        { tag: 'team.invite.accept_membership', organizationId: orgId, extra: { inviteId: invite.id } },
+      );
+      throw new ServiceError('validation_error', 'Invite has expired');
+    }
+    // internal_error: the person reads ServiceError's fixed sentence; the
+    // database's words stay server-side as internalDetail, for the report.
+    throw new ServiceError('internal_error', memberErr.message);
+  }
 
   // For warehouse-scoped roles, create the user_warehouse_assignment row.
   // For manager+ roles, the assignment is informational (they have implicit
@@ -1395,9 +1768,6 @@ export async function acceptInviteWithToken(
       { organizationId: orgId, userId } as Parameters<typeof audit>[1],
     );
   }
-
-  // Mark invite accepted.
-  await markInviteUsed(admin, invite.id as string, orgId, now);
 
   // If user has no default org, set this as default.
   const { data: prof2 } = await admin

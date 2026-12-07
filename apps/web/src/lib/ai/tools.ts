@@ -6,12 +6,18 @@ import { lookupIsbn as lookupIsbnLib } from '@/lib/books/lookup';
 import { claudeGenerateJsonString } from './claude';
 import { resolveAiProvider } from './provider';
 import { aiProviderFailureKind, ToolRefusal, toolFailureSentence, ToolUnavailableError } from './tool-errors';
-import { dataTag, untrustedDeep, untrustedTag } from './untrusted';
+import {
+  dataTag,
+  untrustedDeep,
+  untrustedTag,
+  userGoAheadAllowedThisRound,
+} from './untrusted';
 import { env } from '@/lib/env';
 import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { movementActorLabel } from '@/lib/movements/actor-label';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { safeFetch, SsrfBlockedError, SsrfLookupFailedError } from '@/lib/ssrf-guard';
+import { checkUploadBytes } from '@/server/security/upload-checks';
 import {
   assertPermission,
   mfaGateError,
@@ -20,6 +26,8 @@ import {
 } from '@/server/services/context';
 import { fetchAllRowsByIds, reportDegradedRead } from '@/server/services/lib/fetch-by-ids';
 import { fetchAllRows } from '@/server/services/lib/paginate';
+import { checkOpenPurchaseOrdersBeforeAdd } from '@/server/services/lib/open-purchase-order-check';
+import { OPEN_PO_NUMBER_FALLBACK } from '@/server/services/lib/open-purchase-orders-for-item';
 import { BooksImportService } from '@/server/services/books-import';
 import { CategoriesService } from '@/server/services/categories';
 import {
@@ -44,12 +52,16 @@ import { WarehousesService } from '@/server/services/warehouses';
 
 import {
   can,
+  canDistributeBundles,
   DELETED_REQUESTER_LABEL,
+  OPEN_PURCHASE_ORDER_WARNING,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
   ORDER_STATUS_KEYS,
   isOrderStatusKey,
+  readOpenPurchaseOrderWarning,
 } from '@stockpilot/core';
 
-import type { MovementType } from '@stockpilot/core';
+import type { MovementType, OpenPurchaseOrderForItem } from '@stockpilot/core';
 
 /**
  * Tool catalog the chatbot can call. Each entry pairs a Gemini-shaped
@@ -62,6 +74,10 @@ import type { MovementType } from '@stockpilot/core';
  * docs and the prompt tokens scale with the catalog size.
  */
 
+/** What became of one AI write tool call, as its audit row records it
+ *  (`result`). The Audit log reads refused as "Not done". */
+export type AiWriteToolResult = 'done' | 'refused' | 'failed';
+
 export interface ToolExecutor {
   declaration: FunctionDeclaration;
   /**
@@ -73,6 +89,29 @@ export interface ToolExecutor {
    * "WRITE" carries the flag, so omitting it fails CI.
    */
   write?: boolean;
+  /**
+   * For a write tool whose call can return without writing: the `outcome`
+   * the assistant's audit row records for a result (chat.ts executeToolCall;
+   * a call that threw records its result word, refused or failed).
+   */
+  auditOutcome?: (result: unknown) => string;
+  /**
+   * For a write tool whose call can RETURN without having written what was
+   * asked: what its result says was written, as the audit row's `result`
+   * (chat.ts executeToolCall; the Audit log shows done, Not done or failed).
+   * done: something asked for was written. refused (Not done): nothing was
+   * written and nothing broke (a notice, nothing to do). failed: nothing was
+   * written because every part of it failed. Without it, a call that returned
+   * is done. A call that threw is read from its error (aiWriteToolResult).
+   */
+  auditResult?: (result: unknown) => AiWriteToolResult;
+  /**
+   * Whether the tool is offered to this member at all (toolDeclarations,
+   * offeredTool). Left out, it is offered to everyone who may chat. A tool
+   * that is not offered is left out of the list the model sees, and a call
+   * to it is answered as an unknown tool.
+   */
+  offeredTo?: (ctx: ServiceContext) => boolean;
   execute: (args: Record<string, unknown>, ctx: ServiceContext) => Promise<unknown>;
 }
 
@@ -983,12 +1022,93 @@ function resolveAdjustMovementType(raw: unknown): MovementType {
   );
 }
 
+/**
+ * The assistant's half of the open purchase order notice (the forms' half is
+ * InventoryService.adjustStockByHand; both run checkOpenPurchaseOrdersBeforeAdd).
+ * Fixed words, never organization text.
+ */
+export const ADJUST_STOCK_OPEN_PO_INSTRUCTION =
+  'Nothing was added. Show the user each of these purchase orders by its number, supplier and quantity still expected (do not show ids), and say that receiving the delivery on its purchase order is the usual way, so it is not counted twice. Where an entry\'s acknowledgeWith is not its number, show that acknowledgeWith value for that order only. Only if the user then explicitly says, in a later message, to add by hand anyway, call adjustStock again with acknowledgedPurchaseOrders set to the acknowledgeWith value of every order shown.';
+
+/** The refusal of a go-ahead that did not come from the user. */
+export const ADJUST_STOCK_ASK_USER_FIRST =
+  'Refused: acknowledgedPurchaseOrders is accepted only as the first step of your answer to a user message, before any other tool result in this turn. Ask the user first: show them the purchase orders, and call adjustStock with acknowledgedPurchaseOrders only after they reply that they want to add by hand anyway.';
+
+/** Longest order number (or id) one acknowledgement may name. */
+const ACKNOWLEDGED_ORDER_MAX_CHARS = 64;
+
+/** `acknowledgedPurchaseOrders`: absent, or up to 5 order numbers as the notice showed them. */
+function readAcknowledgedPurchaseOrders(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new ToolRefusal('acknowledgedPurchaseOrders must be an array of purchase order numbers');
+  }
+  if (raw.length > OPEN_PURCHASE_ORDER_WARNING_MAX) {
+    // Fixed words (no-raw-error-text guard); 5 is OPEN_PURCHASE_ORDER_WARNING_MAX.
+    throw new ToolRefusal('acknowledgedPurchaseOrders can name at most 5 purchase orders');
+  }
+  const out: string[] = [];
+  for (const v of raw) {
+    const text = typeof v === 'string' ? v.trim() : '';
+    if (!text || text.length > ACKNOWLEDGED_ORDER_MAX_CHARS) {
+      throw new ToolRefusal(
+        'acknowledgedPurchaseOrders must hold purchase order numbers of at most 64 characters',
+      );
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+/**
+ * What the user names an order by: its number, or its id when the number is
+ * blank (shown as the fallback label) or shared with another open order of
+ * this item, so every value names exactly one order.
+ */
+function acknowledgeWith(
+  po: OpenPurchaseOrderForItem,
+  all: readonly OpenPurchaseOrderForItem[],
+): string {
+  const number = po.poNumber.toLowerCase();
+  const blank = number === OPEN_PO_NUMBER_FALLBACK.toLowerCase();
+  const shared = all.some((o) => o.id !== po.id && o.poNumber.toLowerCase() === number);
+  return blank || shared ? po.id : po.poNumber;
+}
+
+/**
+ * The ids of the open orders the acknowledged values name, against the
+ * orders found by this request's one read. A value that names no order, or
+ * more than one, acknowledges nothing (so the notice comes back).
+ */
+function acknowledgedOrderIds(
+  acknowledged: readonly string[],
+  found: readonly OpenPurchaseOrderForItem[],
+): string[] {
+  const ids: string[] = [];
+  for (const value of acknowledged) {
+    const key = value.toLowerCase();
+    const matches = found.filter((po) => acknowledgeWith(po, found).toLowerCase() === key);
+    if (matches.length === 1) ids.push(matches[0]!.id);
+  }
+  return ids;
+}
+
+/** The assistant's audit row's outcome for an adjustStock call that returned. */
+function adjustStockAuditOutcome(result: unknown): string {
+  return result && typeof result === 'object' && 'needsConfirmation' in result
+    ? 'notice_shown'
+    : 'written';
+}
+
 const adjustStockTool: ToolExecutor = {
   write: true,
+  auditOutcome: adjustStockAuditOutcome,
+  // The open purchase order notice writes nothing: Not done.
+  auditResult: (result) => (adjustStockAuditOutcome(result) === 'written' ? 'done' : 'refused'),
   declaration: {
     name: 'adjustStock',
     description:
-      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail.",
+      "WRITE TOOL — adjusts an item's quantity on hand. Use only AFTER the user has explicitly confirmed the item, the delta (positive to add stock, negative to remove), and a reason. Requires stock:adjust permission; staff/manager/admin roles can use it, viewers cannot. Always echo back item name + delta + reason in your reply so the user has a paper trail. An ADD of an item still expected on an open purchase order writes nothing and returns { ok: false, needsConfirmation: 'open_purchase_order', orders, instruction }: follow the instruction, and send acknowledgedPurchaseOrders only in answer to a later user message saying to add by hand anyway, as your first step.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -1000,7 +1120,7 @@ const adjustStockTool: ToolExecutor = {
         delta: {
           type: SchemaType.NUMBER,
           description:
-            "Quantity change. Positive adds stock (receipt, found inventory). Negative removes (shrinkage, damage, sold-off-system).",
+            "Quantity change. Positive adds stock (found inventory, a delivery with no purchase order). Negative removes (shrinkage, damage, sold-off-system).",
         },
         reason: {
           type: SchemaType.STRING,
@@ -1011,6 +1131,12 @@ const adjustStockTool: ToolExecutor = {
           type: SchemaType.STRING,
           description:
             "Optional movement classification. One of 'adjust' (default), 'damage', 'loss', 'correction'. Any other value is rejected — use 'loss' for shrinkage/theft and 'correction' for cycle-count fixes.",
+        },
+        acknowledgedPurchaseOrders: {
+          type: SchemaType.ARRAY,
+          items: { type: SchemaType.STRING },
+          description:
+            "Optional, adds only. The acknowledgeWith value (usually the order number) of every order an earlier open purchase order notice for this item showed (at most 5), sent only after the user explicitly said in a later message to add by hand anyway, and only as the first step of answering that message.",
         },
       },
       required: ['itemId', 'delta', 'reason'],
@@ -1040,6 +1166,18 @@ const adjustStockTool: ToolExecutor = {
       throw new ToolRefusal('delta must be a non-zero number');
     }
     if (!reason) throw new ToolRefusal('reason is required');
+    const acknowledgedPurchaseOrders = readAcknowledgedPurchaseOrders(
+      args.acknowledgedPurchaseOrders,
+    );
+    const adding = delta > 0;
+    // The go-ahead for an open purchase order notice is the USER's. It is
+    // accepted only in the turn's first tool round, before any tool result has
+    // reached the model in this turn (untrusted.ts,
+    // userGoAheadAllowedThisRound), so it can only come from the user's
+    // message or the conversation before it.
+    if (adding && acknowledgedPurchaseOrders?.length && !userGoAheadAllowedThisRound()) {
+      throw new ToolRefusal(ADJUST_STOCK_ASK_USER_FIRST);
+    }
 
     // Role gate. The service-level assertPermission also enforces this,
     // but checking up front gives a clear, AI-friendly error string
@@ -1050,14 +1188,66 @@ const adjustStockTool: ToolExecutor = {
     assertPermission(ctx, 'stock:adjust');
 
     const svc = new InventoryService(ctx);
-    await svc.adjustStock({
+    const input = {
       itemId,
       quantityChange: delta,
       // No cast: `movementType` is a MovementType, so the compiler now checks
       // this call the way it checks every other adjustStock caller.
       movementType,
       reason,
-    });
+    };
+    if (!adding) {
+      await svc.adjustStock(input);
+    } else {
+      // The same open purchase order check as the forms' by-hand add
+      // (checkOpenPurchaseOrdersBeforeAdd): same lookup, same visibility,
+      // same "the set changed, show it again" rule. The audit row records the
+      // acknowledged orders as the forms' path does; any other outcome leaves
+      // the row as it was.
+      const manualEntry: Record<string, unknown> = { reason_code: null };
+      try {
+        await svc.adjustStock(input, {
+          beforeWrite: () =>
+            checkOpenPurchaseOrdersBeforeAdd(
+              ctx,
+              itemId,
+              // Numbers resolved against the orders found by the check's own
+              // read; the service then applies the forms' rule to the ids.
+              (found) => acknowledgedOrderIds(acknowledgedPurchaseOrders ?? [], found),
+              manualEntry,
+            ),
+          auditExtra: () =>
+            manualEntry.open_po_check === 'warning_shown_added_anyway'
+              ? { manual_entry: manualEntry }
+              : {},
+        });
+      } catch (e) {
+        const warning =
+          e instanceof ServiceError && e.code === 'conflict'
+            ? readOpenPurchaseOrderWarning(e.details)
+            : null;
+        if (!warning) throw e;
+        return {
+          ok: false,
+          needsConfirmation: OPEN_PURCHASE_ORDER_WARNING,
+          itemId,
+          delta,
+          // Order number and supplier are organization text: fenced as data.
+          // No id, except as acknowledgeWith for a blank or shared number.
+          orders: warning.purchaseOrders.map((po) => {
+            const named = acknowledgeWith(po, warning.purchaseOrders);
+            return {
+              number: dataTag(po.poNumber),
+              supplier: dataTag(po.supplierName),
+              quantityExpected: po.quantityExpected,
+              acknowledgeWith: named === po.id ? named : dataTag(named),
+            };
+          }),
+          canReceive: warning.canReceive,
+          instruction: ADJUST_STOCK_OPEN_PO_INSTRUCTION,
+        };
+      }
+    }
     // No invalidation here: InventoryService.adjustStock makes it, and this
     // tool runs inside the chat route's streamed body, where only the route's
     // runStreamedStockWrites scope can make one take effect.
@@ -1166,8 +1356,20 @@ const previewBulkBookImportTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for executeBulkBookImport: done when at least one book
+ * was created; failed when none was and some failed; Not done when every ISBN
+ * was skipped (already there, or a repeat in the list).
+ */
+export function bulkBookImportAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { created?: unknown; failed?: unknown };
+  if (Number(r.created) > 0) return 'done';
+  return Array.isArray(r.failed) && r.failed.length > 0 ? 'failed' : 'refused';
+}
+
 const executeBulkBookImportTool: ToolExecutor = {
   write: true,
+  auditResult: bulkBookImportAuditResult,
   declaration: {
     name: 'executeBulkBookImport',
     description:
@@ -1351,8 +1553,22 @@ const exportInventoryTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for draftPos and draftPosFromForecast: done when at
+ * least one draft purchase order was created (some suppliers may have failed);
+ * failed when none was and a supplier failed; Not done when there was nothing
+ * to draft (no item matched, every item was skipped or already on an open
+ * purchase order).
+ */
+export function draftPurchaseOrdersAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { createdPoIds?: unknown; supplierFailures?: unknown };
+  if (Array.isArray(r.createdPoIds) && r.createdPoIds.length > 0) return 'done';
+  return Array.isArray(r.supplierFailures) && r.supplierFailures.length > 0 ? 'failed' : 'refused';
+}
+
 const draftPosTool: ToolExecutor = {
   write: true,
+  auditResult: draftPurchaseOrdersAuditResult,
   declaration: {
     name: 'draftPos',
     description:
@@ -1395,8 +1611,10 @@ const draftPosTool: ToolExecutor = {
   },
   async execute(args, ctx) {
     // Role gate — mirrors PurchaseOrdersService.createDraftsFromItems
-    // which also asserts purchase_orders:manage.
+    // which also asserts purchase_orders:manage, and purchase_orders:read
+    // (the database's insert needs it).
     assertPermission(ctx, 'purchase_orders:manage');
+    assertPermission(ctx, 'purchase_orders:read');
 
     const itemType =
       args.itemType === 'product' ||
@@ -1671,6 +1889,7 @@ const suggestReorderPointsTool: ToolExecutor = {
 
 const draftPosFromForecastTool: ToolExecutor = {
   write: true,
+  auditResult: draftPurchaseOrdersAuditResult,
   declaration: {
     name: 'draftPosFromForecast',
     description:
@@ -1685,8 +1904,10 @@ const draftPosFromForecastTool: ToolExecutor = {
     // Explicit gate at the tool boundary, matching draftPos above.
     // PlanningService.autoGenerateDraftPOs asserts the same permission, but a
     // write tool that reaches the service before any check of its own is the
-    // one shape this file does not use anywhere else.
+    // one shape this file does not use anywhere else. purchase_orders:read
+    // as draftPos asks it.
     assertPermission(ctx, 'purchase_orders:manage');
+    assertPermission(ctx, 'purchase_orders:read');
     const { PlanningService } = await import('@/server/services/planning');
     const svc = new PlanningService(ctx);
     const result = await svc.autoGenerateDraftPOs();
@@ -1804,6 +2025,8 @@ const PHOTO_NOT_DOWNLOADED =
   'The image could not be downloaded from that address. Attach the photo again.';
 const PHOTO_NOT_AN_IMAGE = 'That address did not return an image.';
 const PHOTO_TOO_LARGE = 'That image is too large to read. The limit is 6 MB.';
+const PHOTO_REFUSED =
+  'That image was refused by the upload checks. Attach a fresh copy of the photo in the chat instead.';
 
 /**
  * The address guard's two answers, told apart by type. A failed lookup of the
@@ -1971,6 +2194,25 @@ const identifyFromPhotoTool: ToolExecutor = {
       clearTimeout(timer);
     }
 
+    // Part 6: the bytes go to the model, so they pass the one upload check
+    // first, as on the photo route: the kind is read from the bytes (never
+    // the response's content-type), a file hidden after the picture is
+    // refused, and a refusal is recorded as a security event in this
+    // organization. The model reads the tool's own fixed words, and is
+    // handed the kind the bytes are.
+    const checked = await checkUploadBytes(new Uint8Array(bytes), {
+      surface: 'identify_photo',
+      accept: ['png', 'jpeg', 'webp', 'avif', 'heic'],
+      organizationId: ctx.organizationId,
+      wrongTypeMessage: PHOTO_NOT_AN_IMAGE,
+    });
+    if (!checked.ok) {
+      // An empty answer (no family: nothing recorded) is not an image either.
+      if (checked.family === 'wrong_type' || checked.family === null) throw new ToolRefusal(PHOTO_NOT_AN_IMAGE);
+      throw new ToolRefusal(PHOTO_REFUSED);
+    }
+    mimeType = checked.mime;
+
     const base64 = Buffer.from(bytes).toString('base64');
     const responseSchema: ResponseSchema = {
       type: SchemaType.OBJECT,
@@ -2116,7 +2358,7 @@ const previewBundleDistributionTool: ToolExecutor = {
   declaration: {
     name: 'previewBundleDistribution',
     description:
-      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions — direct the user to /dashboard/bundles/<id> to confirm and ship.",
+      "READ-ONLY — dry-run a bundle distribution. Tells you what stock would be drawn if you distributed N kits at a given warehouse, and whether any components would short. Use for 'if I give out 20 reading kits today, what would I draw?' / 'do we have enough stock for 50 school visit packs?'. Resolve bundle/warehouse UUIDs via listBundles + listWarehouses first. There is NO execute tool for distributions. The result's handOut field says what to tell the user about handing the kits out: follow it, because not every member may hand kits out.",
     parameters: {
       type: SchemaType.OBJECT,
       properties: {
@@ -2133,6 +2375,10 @@ const previewBundleDistributionTool: ToolExecutor = {
       required: ['bundleId', 'quantity', 'warehouseId'],
     },
   },
+  // A dry run, gated like BundlesService.preview (items:read), so every
+  // member who may read items is offered it. Only the next step follows who
+  // may hand kits out (B158 s): see handOut below.
+  offeredTo: (ctx) => can(ctx, 'items:read'),
   async execute(args, ctx) {
     const svc = new BundlesService(ctx);
     const bundleId = String(args.bundleId ?? '');
@@ -2141,7 +2387,16 @@ const previewBundleDistributionTool: ToolExecutor = {
     if (!bundleId || !warehouseId) throw new ToolRefusal('bundleId and warehouseId are required');
     if (!Number.isFinite(quantity) || quantity <= 0)
       throw new ToolRefusal('quantity must be positive');
-    return svc.preview(bundleId, quantity, warehouseId);
+    const preview = await svc.preview(bundleId, quantity, warehouseId);
+    // Model-facing guidance, never shown as is. The kit page's Distribute is
+    // offered only to canDistributeBundles' members (manager or above with
+    // bundles:distribute, as the database's distribute_bundle asks), so only
+    // they are sent there; anyone else would find no way to hand kits out
+    // (B158 s).
+    const handOut = canDistributeBundles(ctx)
+      ? `To hand the kits out, direct the user to /dashboard/bundles/${bundleId} to confirm and ship.`
+      : 'This member cannot hand kits out. Do not send them to the kit page to do it; tell them to ask a manager to hand the kits out.';
+    return { ...preview, handOut };
   },
 };
 
@@ -2367,6 +2622,10 @@ const approveOrderTool: ToolExecutor = {
     if (!orderId) throw new ToolRefusal('orderId is required');
     assertPermission(ctx, 'orders:approve');
     const svc = new OrderRequestsService(ctx);
+    // OrderRequestsService.approve saves the internal notes BEFORE the
+    // approval, so a refused approval can leave the note saved. The service is
+    // left as it is; the audit row's result follows the approval, so that
+    // call reads Not done (or failed) even though the note was written.
     const row = await svc.approve(orderId, internalNotes);
     return {
       ok: true,
@@ -3028,8 +3287,20 @@ const searchInventorySemanticTool: ToolExecutor = {
   },
 };
 
+/**
+ * The audit row's result for backfillEmbeddings: done when at least one item's
+ * search data was written; failed when none was and items failed or the batch
+ * stopped early (its `note`); Not done when there was nothing to fill in.
+ */
+export function backfillEmbeddingsAuditResult(result: unknown): AiWriteToolResult {
+  const r = (result ?? {}) as { embedded?: unknown; failed?: unknown; note?: unknown };
+  if (Number(r.embedded) > 0) return 'done';
+  return Number(r.failed) > 0 || r.note !== undefined ? 'failed' : 'refused';
+}
+
 const backfillEmbeddingsTool: ToolExecutor = {
   write: true,
+  auditResult: backfillEmbeddingsAuditResult,
   declaration: {
     name: 'backfillEmbeddings',
     description:
@@ -3217,6 +3488,20 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   createScheduleEvent: createScheduleEventTool,
 };
 
-export function toolDeclarations(): FunctionDeclaration[] {
-  return Object.values(TOOL_CATALOG).map((t) => t.declaration);
+/** The tools offered to this member (ToolExecutor.offeredTo), as the model is given them. */
+export function toolDeclarations(ctx: ServiceContext): FunctionDeclaration[] {
+  return Object.values(TOOL_CATALOG)
+    .filter((t) => !t.offeredTo || t.offeredTo(ctx))
+    .map((t) => t.declaration);
+}
+
+/**
+ * The tool a call names, when it is one offered to this member; undefined
+ * otherwise, which both chat loops answer as an unknown tool.
+ */
+export function offeredTool(name: string, ctx: ServiceContext): ToolExecutor | undefined {
+  if (!Object.prototype.hasOwnProperty.call(TOOL_CATALOG, name)) return undefined;
+  const tool = TOOL_CATALOG[name];
+  if (!tool || (tool.offeredTo && !tool.offeredTo(ctx))) return undefined;
+  return tool;
 }

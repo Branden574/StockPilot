@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { syncBadgeState, type SyncBadgeInput } from './sync-badge';
+import {
+  requestSyncBadgeRecount,
+  setSyncBadgeRecount,
+  syncBadgeState,
+  type SyncBadgeInput,
+} from './sync-badge';
 
 const idle = (over: Partial<SyncBadgeInput> = {}): SyncBadgeInput => ({
   status: 'idle',
@@ -57,5 +62,39 @@ describe('syncBadgeState — the header sync pill', () => {
       tone: 'warning',
       spinner: false,
     });
+  });
+});
+
+describe('asking for a new count (the seam between the two drains)', () => {
+  it('reaches the counter that is set, each time it is asked', () => {
+    const recount = vi.fn();
+    setSyncBadgeRecount(recount);
+    try {
+      requestSyncBadgeRecount();
+      requestSyncBadgeRecount();
+      expect(recount).toHaveBeenCalledTimes(2);
+    } finally {
+      setSyncBadgeRecount(null);
+    }
+  });
+
+  it('does nothing with no counter set, and a counter that throws is not thrown to the asker', () => {
+    expect(() => requestSyncBadgeRecount()).not.toThrow();
+    setSyncBadgeRecount(() => {
+      throw new Error('count failed');
+    });
+    try {
+      expect(() => requestSyncBadgeRecount()).not.toThrow();
+    } finally {
+      setSyncBadgeRecount(null);
+    }
+  });
+
+  it('a counter set to null is no longer asked', () => {
+    const recount = vi.fn();
+    setSyncBadgeRecount(recount);
+    setSyncBadgeRecount(null);
+    requestSyncBadgeRecount();
+    expect(recount).not.toHaveBeenCalled();
   });
 });

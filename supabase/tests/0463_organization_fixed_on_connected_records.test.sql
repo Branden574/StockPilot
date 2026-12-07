@@ -249,9 +249,12 @@ select is(
 select is(pg_temp.each(pg_temp.who('manager_perm'), pg_temp.move_sql('customers')),
           pg_temp.same(pg_temp.who('manager_perm'), '42501:-:A customer cannot be moved to another organization.'),
   'M1: a customer of A moved to B by every rank that may change it (manager, customers:manage, and members of both): refused 42501');
+-- 0486: the member roles hold UPDATE on a stored API key's revoked_at only,
+-- so the privilege check refuses the move before this guard runs (0486's own
+-- test proves the guard still refuses it when the privilege is granted).
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('api_keys')),
-          pg_temp.same(pg_temp.who('admin'), '42501:-:A stored API key cannot be moved to another organization.'),
-  'M2: a stored API key of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
+          pg_temp.same(pg_temp.who('admin'), '42501:-:permission denied for table api_keys'),
+  'M2: a stored API key of A moved to B by every rank that may change it (admin, and members of both): refused 42501 (by the privilege check since 0486)');
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('org_connections')),
           pg_temp.same(pg_temp.who('admin'), '42501:-:A connection cannot be moved to another organization.'),
   'M3: a connection of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
@@ -267,9 +270,11 @@ select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('integration_endpo
 select is(pg_temp.each(pg_temp.who('admin_perm'), pg_temp.move_sql('public_request_links')),
           pg_temp.same(pg_temp.who('admin_perm'), '42501:-:A public request link cannot be moved to another organization.'),
   'M7: a public request link of A moved to B by every rank that may change it (admin, public_links:manage, and members of both): refused 42501');
+-- Since 0501 no member writes the export queue at all (the service role
+-- alone), so the refusal comes from the privileges before the guard runs.
 select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('outbox_events')),
-          pg_temp.same(pg_temp.who('admin'), '42501:-:A queued event cannot be moved to another organization.'),
-  'M8: a queued event of A moved to B by every rank that may change it (admin, and members of both): refused 42501');
+          pg_temp.same(pg_temp.who('admin'), '42501:-:permission denied for table outbox_events'),
+  'M8: a queued event of A moved to B by an admin or a member of both: refused 42501 (since 0501 by the privileges)');
 select is(pg_temp.each(pg_temp.who('manager_perm'), pg_temp.move_sql('suppliers')),
           pg_temp.same(pg_temp.who('manager_perm'), '42501:-:A supplier cannot be moved to another organization.'),
   'M9: a supplier of A moved to B by every rank that may change it (manager, suppliers:manage, and members of both): refused 42501');
@@ -279,8 +284,12 @@ select is(pg_temp.each(pg_temp.who('admin'), pg_temp.move_sql('charters')),
 
 -- ══ U. Upsert proposing organization B ════════════════════════════════════
 -- By the owner of both (bothPerm for public request links is covered by M7).
+-- A stored API key's upsert names its id, which the member roles may not
+-- insert since 0486: refused by the privilege check.
 -- connection_sync_log has no insert rule for members, so its upsert is
--- refused at the insert check.
+-- refused at the insert check. The mapping's proposed row names B's
+-- connection, so it passes the insert check (a mapping names a connection of
+-- its own organization) and reaches the update of A's row.
 select is(
   pg_temp.attempt('authenticated', :both, format($q$insert into public.customers (id, organization_id, name) values (%L, %L, 'B463 Customer A')
      on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('customers', 'A'), :orgB))
@@ -292,7 +301,7 @@ select is(
      on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('org_connections', 'A'), :orgB))
   || ' / ' || pg_temp.attempt('authenticated', :both, format($q$insert into public.connection_mappings (id, connection_id, organization_id, entity_type, external_id)
      values (%L, %L, %L, 'item', 'B463-EXT-A')
-     on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('connection_mappings', 'A'), pg_temp.fx('org_connections', 'A'), :orgB))
+     on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('connection_mappings', 'A'), pg_temp.fx('org_connections', 'B'), :orgB))
   || ' / ' || pg_temp.attempt('authenticated', :both, format($q$insert into public.connection_sync_log (id, connection_id, organization_id, outbox_event_id, topic, status)
      values (%L, %L, %L, %L, 'item.created', 'pending')
      on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('connection_sync_log', 'A'), pg_temp.fx('org_connections', 'A'), :orgB, pg_temp.fx('outbox_events', 'A')))
@@ -310,23 +319,25 @@ select is(
   || ' / ' || pg_temp.attempt('authenticated', :both, format($q$insert into public.charters (id, organization_id, name) values (%L, %L, 'B463 Charter A')
      on conflict (id) do update set organization_id = excluded.organization_id$q$, pg_temp.fx('charters', 'A'), :orgB)),
   '42501:-:A customer cannot be moved to another organization.'
-  || ' / 42501:-:A stored API key cannot be moved to another organization.'
+  || ' / 42501:-:permission denied for table api_keys'
   || ' / 42501:-:A connection cannot be moved to another organization.'
   || ' / 42501:-:A connection mapping cannot be moved to another organization.'
   || ' / 42501:-:new row violates row-level security policy for table "connection_sync_log"'
   || ' / 42501:-:A notification endpoint cannot be moved to another organization.'
   || ' / 42501:-:A public request link cannot be moved to another organization.'
-  || ' / 42501:-:A queued event cannot be moved to another organization.'
+  || ' / 42501:-:permission denied for table outbox_events'
   || ' / 42501:-:A supplier cannot be moved to another organization.'
   || ' / 42501:-:A charter cannot be moved to another organization.',
   'U1: an upsert onto a row of A of each table that proposes organization B, by the owner of both: refused 42501');
 
 -- ══ K. Updates that keep the organization, and new rows ══════════════════
+-- Since 0486 the member roles may write a stored API key's revoked_at and no
+-- other column, so its line sends the revoke alone.
 select is(
   pg_temp.each(array['mgr', 'both', 'bothPerm'],
     format($q$update public.customers set name = 'B463 Customer A2', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('customers', 'A')))
   || ' / ' || pg_temp.each(array['adm', 'both'],
-    format($q$update public.api_keys set revoked_at = now(), organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('api_keys', 'A')))
+    format($q$update public.api_keys set revoked_at = now() where id = %L$q$, pg_temp.fx('api_keys', 'A')))
   || ' / ' || pg_temp.each(array['adm', 'both'],
     format($q$update public.org_connections set last_error = 'B463 retry', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('org_connections', 'A')))
   || ' / ' || pg_temp.each(array['mgr', 'both'],
@@ -344,9 +355,10 @@ select is(
   || ' / ' || pg_temp.each(array['adm', 'both'],
     format($q$update public.charters set status = 'archived', organization_id = %L where id = %L$q$, :orgA, pg_temp.fx('charters', 'A'))),
   'mgr=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1 / mgr=ok:1, both=ok:1 / adm=ok:1, both=ok:1'
-  || ' / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1 / mgr=ok:1, both=ok:1, bothPerm=ok:1'
-  || ' / adm=ok:1, both=ok:1',
-  'K1: updates of a row of A that keep its organization (an ordinary column, the same organization_id sent again), by the ranks that may change it: as before');
+  || ' / adm=ok:1, both=ok:1 / adm=ok:1, both=ok:1, bothPerm=ok:1'
+  || ' / adm=42501:-:permission denied for table outbox_events, both=42501:-:permission denied for table outbox_events'
+  || ' / mgr=ok:1, both=ok:1, bothPerm=ok:1 / adm=ok:1, both=ok:1',
+  'K1: updates of a row of A that keep its organization (an ordinary column, the same organization_id sent again), by the ranks that may change it: as before (the export queue: no member update since 0501)');
 select is(
   pg_temp.each(array['mgr'], format($q$insert into public.customers (organization_id, name) values (%L, 'B463 New customer')$q$, :orgA))
   || ' / ' || pg_temp.each(array['adm'], format($q$insert into public.api_keys (organization_id, name, key_hash, key_prefix, scopes)
@@ -362,8 +374,9 @@ select is(
        values (%L, 'item.created', 'item', '{}')$q$, :orgA))
   || ' / ' || pg_temp.each(array['bothPerm'], format($q$insert into public.suppliers (organization_id, name) values (%L, 'B463 New supplier')$q$, :orgA))
   || ' / ' || pg_temp.each(array['adm'], format($q$insert into public.charters (organization_id, name) values (%L, 'B463 New charter')$q$, :orgA)),
-  'mgr=ok:1 / adm=ok:1 / adm=ok:1 / mgr=ok:1 / adm=ok:1 / bothPerm=ok:1 / adm=ok:1 / bothPerm=ok:1 / adm=ok:1',
-  'K2: new rows of A (every table a member may insert into): as before');
+  'mgr=ok:1 / adm=ok:1 / adm=ok:1 / mgr=ok:1 / adm=ok:1 / bothPerm=ok:1'
+  || ' / adm=42501:-:permission denied for table outbox_events / bothPerm=ok:1 / adm=ok:1',
+  'K2: new rows of A (every table a member may insert into): as before (the export queue: no member insert since 0501)');
 
 -- ══ R. Roles the guard does not hold ══════════════════════════════════════
 create temp table r_out (tbl text primary key, res text);
@@ -420,8 +433,8 @@ begin
 end $r3$;
 select is(
   (select string_agg(distinct res, ', ') || ' x' || count(*)::text from r_out),
-  'ok:0 x10',
-  'R3: anon changes no row of the ten tables');
+  '42501:-:permission denied for table api_keys, 42501:-:permission denied for table outbox_events, ok:0 x10',
+  'R3: anon changes no row of the ten tables (and holds no privilege on stored API keys since 0486, nor on the export queue since 0501)');
 
 -- ══ P. The guard and its bindings ═════════════════════════════════════════
 select is(

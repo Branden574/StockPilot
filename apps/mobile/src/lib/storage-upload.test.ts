@@ -263,3 +263,19 @@ describe('UploadBatchProgress — the honesty properties (mobile sibling of web 
     expect(batch.percent).toBe(0);
   });
 });
+
+describe('the buckets the helper may write to', () => {
+  it('refuses any other bucket, however it is spelled or built, before any storage call', async () => {
+    for (const bucket of ['item-images', ['item', 'images'].join('-'), ' po-attachments', 'PO-attachments', '']) {
+      const res = await uploadFileToBucket({
+        bucket: bucket as never,
+        path: 'org-1/x/abc.jpg',
+        fileUri: 'file:///a.jpg',
+        contentType: 'image/jpeg',
+      });
+      expect(res).toEqual({ ok: false, error: 'This kind of file cannot be uploaded this way.' });
+    }
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+    expect(fsMock.createUploadTask).not.toHaveBeenCalled();
+  });
+});

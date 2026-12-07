@@ -216,21 +216,21 @@ describe('POST /api/v1/cycle-counts/[id]/lines/[lineId]/record', () => {
   // it was a 500, which the phone's drain sends again for ever.
   it('a warehouse refusal is 403 with its words, which the phone treats as final', async () => {
     mockRecord(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.');
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
     });
     const { req, params } = request({ countedQuantity: 3 });
     const res = await POST(req, params);
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'forbidden',
-      message: 'User does not have write access to warehouse w-1.',
+      message: "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
     });
     expect(reportError).not.toHaveBeenCalled();
   });
 
   it('a warehouse access check that could not be read is a 503 the phone sends again', async () => {
     mockRecord(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.', {
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       });
     });

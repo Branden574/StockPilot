@@ -3,10 +3,11 @@ import { z } from 'zod';
 
 import { isUuid } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { apiContextGate } from '@/server/lib/api-context-gate';
 import { SizeCountsService } from '@/server/services/size-counts';
 import { sizeCountError } from '../../route';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,8 +36,13 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  // First, before anything else: a context that could not be built because
+  // the caller's access could not be checked answers the 503 the phone may
+  // send again (server/lib/api-context-gate.ts).
+  const gate = await apiContextGate(req);
+  if ('response' in gate) return gate.response;
+  const ctx = gate.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
   const { id } = await params;
   if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
@@ -71,6 +77,6 @@ export async function POST(
     const result = await svc.appendEvents(id, parsed.data.events);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    return sizeCountError(e);
+    return sizeCountError(e, { forwardDetails: true });
   }
 }

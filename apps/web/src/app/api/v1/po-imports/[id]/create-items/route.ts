@@ -2,12 +2,12 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { PoImportsService } from '@/server/services/po-imports';
 import { createItemsFromPoLinesSchema } from '@/server/services/po-imports-lines';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ const bodySchema = createItemsFromPoLinesSchema.omit({ poImportId: true });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const rl = await checkRateLimit(`po-imports:write:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
@@ -81,13 +81,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.po-imports.create-items' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.po-imports.create-items');
   }
 }

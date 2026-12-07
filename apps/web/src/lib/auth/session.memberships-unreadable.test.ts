@@ -165,10 +165,22 @@ describe('readSessionMemberships: a membership list that cannot be read is not "
 });
 
 describe('a failed membership read: the other session helpers answer as before', () => {
-  it('requireOrgContext() still sends the person to /onboarding', async () => {
+  it('requireOrgContext() sends the person to the try-again card, never the no-workspace card (B133)', async () => {
     failTheMembershipRead();
     const { requireOrgContext } = await import('./session');
-    await expect(requireOrgContext()).rejects.toThrow('REDIRECT:/onboarding');
+    await expect(requireOrgContext()).rejects.toThrow('REDIRECT:/onboarding?workspace=unreadable');
+  });
+
+  it('a read with no error that is not a list is unreadable too (B133)', async () => {
+    state.members = { data: null, error: null };
+    const { readSessionMemberships, requireOrgContext } = await import('./session');
+    expect(await readSessionMemberships()).toEqual({ ok: false });
+    await expect(requireOrgContext()).rejects.toThrow('REDIRECT:/onboarding?workspace=unreadable');
+  });
+
+  it('a read that worked and found no membership still goes to /onboarding', async () => {
+    const { requireOrgContext } = await import('./session');
+    await expect(requireOrgContext()).rejects.toThrow(/^REDIRECT:\/onboarding$/);
   });
 
   it('getSessionMemberships() still answers an empty list (the dashboard switcher)', async () => {

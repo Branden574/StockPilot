@@ -83,7 +83,10 @@ describe('an unconfirmed adjustment is bounded from the hand-off to fetch, not t
   it('a 5 s token refresh before the send moves the window 5 s later', async () => {
     vi.stubGlobal('fetch', hangingFetch());
 
-    const pending = submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    const pending = submitItemAdjust('item-1', 1, {
+      shownTotal: 10,
+      reason: { code: 'correction' },
+    });
 
     // During the refresh nothing has left the phone, but the write is already
     // registered, so a read now cannot be taken as proof of another write.
@@ -116,7 +119,10 @@ describe('an unconfirmed adjustment is bounded from the hand-off to fetch, not t
       }),
     );
 
-    const pending = submitItemAdjust('item-1', -2, { shownTotal: 10 });
+    const pending = submitItemAdjust('item-1', -2, {
+      shownTotal: 10,
+      reason: { code: 'correction' },
+    });
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
     const out = await pending;
 
@@ -127,7 +133,10 @@ describe('an unconfirmed adjustment is bounded from the hand-off to fetch, not t
 
   it('a read sent just before the (correct) bound does not settle it', async () => {
     vi.stubGlobal('fetch', hangingFetch());
-    const pending = submitItemAdjust('item-1', 1, { shownTotal: 10 });
+    const pending = submitItemAdjust('item-1', 1, {
+      shownTotal: 10,
+      reason: { code: 'correction' },
+    });
     await vi.advanceTimersByTimeAsync(REFRESH_MS + API_TIMEOUT_MS);
     await pending;
 

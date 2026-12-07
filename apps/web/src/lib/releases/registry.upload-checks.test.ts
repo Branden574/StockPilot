@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-upload-checks (2026-11-28): the upload checks release
+ * is published at the top, directly below the Liquid Glass draft. Its first
+ * entry has no audience and no link, so every member sees it, on the website
+ * and in the phone app. Its second entry is for owners and admins.
+ */
+const ID = 'upload-checks-2026-11';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the upload checks release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: RELEASES[13]): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: RELEASES[14]): the policy sign-off release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[17]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[36]?.id).toBe(ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('tells every member about the checks and owners and admins about the new row', () => {
+    const [checks, row] = release().entries;
+    expect(checks!.audience).toBeUndefined();
+    expect(checks!.link).toBeUndefined();
+    expect(row!.audience).toEqual({ roles: ['owner', 'admin'] });
+    expect(row!.link?.href).toBe('/dashboard/settings/security/activity');
+  });
+
+  it('says what the checks are and are not, and names no check, kind or limit', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    expect(text).toContain('not an antivirus');
+    expect(text).toContain('refused file');
+    for (const word of ['malware', 'virus scan', 'megabyte', ' mb', 'magic', 'signature check']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

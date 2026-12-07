@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const next = safeRedirectPath(searchParams.get('next'));
 
   if (code) {
-    const supabase = await createClient();
+    const supabase = await createClient({ userAgent: request.headers.get('user-agent') });
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
       return NextResponse.redirect(`${origin}${next}`);

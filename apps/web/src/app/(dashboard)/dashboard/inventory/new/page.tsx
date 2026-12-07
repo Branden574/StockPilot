@@ -3,8 +3,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { ItemForm } from '@/components/inventory/item-form';
+import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
-import { forcedWarehouseId } from '@/lib/auth/warehouse';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
@@ -55,7 +56,7 @@ export default async function NewItemPage() {
     whChartersSvc,
     inventorySvc,
     customFieldsSvc,
-    forced,
+    forcedAnswer,
     activeFilter,
     orgRow,
   ] = await Promise.all([
@@ -68,10 +69,25 @@ export default async function NewItemPage() {
     WarehouseChartersService.forCurrentUser(),
     InventoryService.forCurrentUser(),
     CustomFieldsService.forCurrentUser(),
-    forcedWarehouseId(),
+    forcedWarehouseForPage(),
     getActiveWarehouseFilter(),
     supabase.from('organizations').select('terminology').eq('id', ctx.organizationId).maybeSingle(),
   ]);
+  // A staff member with no warehouse, or one whose access could not be read,
+  // sees why instead of the form (forcedWarehouseForPage); the writes behind
+  // the form keep forcedWarehouseId's refusal.
+  if (forcedAnswer.blocked) {
+    return (
+      <WarehouseBlockedPage
+        className={PAGE}
+        title="New item"
+        back={<PageHeaderBackLink href="/dashboard/inventory">← Back to inventory</PageHeaderBackLink>}
+        reason={forcedAnswer.reason}
+        message={forcedAnswer.message}
+      />
+    );
+  }
+  const forced = forcedAnswer.forced;
 
   const [
     categories,

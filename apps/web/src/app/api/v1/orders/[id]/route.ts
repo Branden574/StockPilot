@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { OrderRequestsService } from '@/server/services/order-requests';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -46,8 +46,10 @@ function allowListedOrder(row: Record<string, unknown>): Record<string, unknown>
  * org-scoped + RLS-guarded, so a caller only ever sees their own org's order.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   // A malformed id is a 400 before anything is read with it (B63).
@@ -68,13 +70,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       exchangesEnabled: exchangeCreateEnabled(),
     });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    void reportError(e, { tag: 'api.v1.orders.get' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'api.v1.orders.get');
   }
 }

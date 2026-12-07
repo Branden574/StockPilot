@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import {
   Select,
   SelectContent,
@@ -65,6 +66,9 @@ export function OrderAttachmentsPanel({
   const [kind, setKind] = React.useState<OrderAttachmentKind>('dropoff_photo');
   const [busy, setBusy] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  // B54: the attachment whose Delete was pressed and is being asked about. It
+  // is removed only from the question's own button.
+  const [askingId, setAskingId] = React.useState<string | null>(null);
   // Attachment ids whose <img> failed to decode (HEIC on desktop, expired
   // URL) — those tiles fall back to the file chip instead of a broken glyph.
   const [failedIds, setFailedIds] = React.useState<Set<string>>(new Set());
@@ -149,6 +153,7 @@ export function OrderAttachmentsPanel({
     setDeletingId(id);
     const r = await deleteOrderAttachmentAction({ attachmentId: id, orderRequestId: orderId });
     setDeletingId(null);
+    setAskingId(null);
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -284,7 +289,7 @@ export function OrderAttachmentsPanel({
                   {canManage && (
                     <button
                       type="button"
-                      onClick={() => onDelete(a.id)}
+                      onClick={() => setAskingId(a.id)}
                       disabled={deletingId === a.id}
                       // 28 px, so the tile's one control is a real target
                       // (it was the bare 14 px icon).
@@ -313,6 +318,20 @@ export function OrderAttachmentsPanel({
           onClose={() => setLightboxIndex(null)}
         />
       )}
+      <DestructiveConfirm
+        open={askingId !== null}
+        onOpenChange={(open) => {
+          if (!open) setAskingId(null);
+        }}
+        title="Delete this attachment?"
+        description="The attachment is removed from this order."
+        confirmLabel="Delete"
+        cancelLabel="Keep attachment"
+        pending={deletingId !== null}
+        onConfirm={() => {
+          if (askingId !== null) return onDelete(askingId);
+        }}
+      />
     </DetailSection>
   );
 }

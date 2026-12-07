@@ -2,7 +2,15 @@ import { useNetworkState } from 'expo-network';
 import { type Href, useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { AlertTriangle, ArrowLeft, Menu } from 'lucide-react-native';
 import * as React from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, View, ActivityIndicator } from 'react-native';
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+  ActivityIndicator,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -45,6 +53,7 @@ import { GLASS_LIST } from '@/components/ui/glass/screens/list';
 import { GLASS_FOOT_BAR, GLASS_TABS_WRAP, GlassFootBackdrop } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { useAuth } from '@/lib/auth-context';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import {
   EXCEPTIONS_OFFLINE_NOTHING_LOADED_COPY,
   describeExceptionsRequestError,
@@ -122,6 +131,15 @@ export default function ExceptionsScreen() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const offline = isOfflineState(useNetworkState());
+  // A live text-size change left the buttons, the title, the tabs, the notes,
+  // the rows and the recount bar at their old measured size with the text
+  // drawn at the new one, so they clipped until the screen was opened again
+  // (the same stale measurement as docket B10, React Native's). What is laid
+  // out at one size carries this key, so a new size remounts and measures it
+  // afresh. The list keeps its place; the tab and the selection are this
+  // screen's state, and nothing is read again.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
 
   const [status, setStatus] = React.useState<ExceptionListStatus>('open');
   const [stored, setView] = React.useState<View_>({ kind: 'loading', key: '' });
@@ -286,7 +304,10 @@ export default function ExceptionsScreen() {
             <IconChip icon={ArrowLeft} onPress={goBack} accessibilityLabel="Back" minTap />
             <IconChip icon={Menu} onPress={openDrawer} accessibilityLabel="Open menu" minTap />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View
+            key={`actions-${scaleKey}`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+          >
             {canSelect ? (
               <Button size="sm" variant="outline" onPress={toggleSelecting}>
                 {selecting ? 'Done' : 'Select'}
@@ -304,7 +325,7 @@ export default function ExceptionsScreen() {
             ) : null}
           </View>
         </View>
-        <View style={lg ? GLASS_LIST.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
           {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
           {lg ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -326,7 +347,7 @@ export default function ExceptionsScreen() {
             (3:1 or more on the track in both modes), its words in ink. Each
             tab is a 44pt target (they were 22pt pills); the same buttons,
             words and selected state. */}
-        <View style={lg ? GLASS_TABS_WRAP : styles.tabsWrap}>
+        <View key={`tabs-${scaleKey}`} style={lg ? GLASS_TABS_WRAP : styles.tabsWrap}>
           <View style={[styles.tabs, { backgroundColor: c.sunk }, lg && glassSegTrack(lg)]}>
             <StatusTab label="Open" active={status === 'open'} onPress={() => setStatus('open')} />
             <StatusTab
@@ -341,7 +362,10 @@ export default function ExceptionsScreen() {
       {view.kind === 'loading' ? (
         <ActivityIndicator color={c.ink3} style={{ marginTop: 32 }} />
       ) : view.kind === 'error' ? (
-        <View style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 12 }}>
+        <View
+          key={`error-${scaleKey}`}
+          style={{ paddingHorizontal: lg ? 16 : 20, marginTop: 12 }}
+        >
           <Card padding={16}>
             <Body size={14.5} accessibilityRole="alert">
               {view.message}
@@ -360,7 +384,7 @@ export default function ExceptionsScreen() {
           contentContainerStyle={lg ? [styles.list, GLASS_LIST.list] : styles.list}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={c.ink} />}
           ListHeaderComponent={
-            <View style={{ gap: 10, marginBottom: 6 }}>
+            <View key={`header-${scaleKey}`} style={{ gap: 10, marginBottom: 6 }}>
               {view.kind === 'remembered' ? (
                 <Card padding={12}>
                   <Body size={13.5} accessibilityRole="alert">
@@ -406,7 +430,7 @@ export default function ExceptionsScreen() {
             // open row could not be shown: either way something is unknown
             // or open.
             list!.syncState === null || unchecked !== null || unrecognized !== null ? null : (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>
                   {status === 'open' ? EXCEPTION_ALL_CLEAR_TITLE : 'Nothing resolved'}
                 </Display>
@@ -418,9 +442,10 @@ export default function ExceptionsScreen() {
           }
           renderItem={({ item }) =>
             item.type === 'group' ? (
-              <GroupHeader meta={item.meta} count={item.count} />
+              <GroupHeader key={`row-${scaleKey}`} meta={item.meta} count={item.count} />
             ) : (
               <OccurrenceRow
+                key={`row-${scaleKey}`}
                 occurrence={item.occurrence}
                 title={item.title}
                 detail={item.detail}
@@ -451,6 +476,7 @@ export default function ExceptionsScreen() {
 
       {selecting && canSelect ? (
         <SafeAreaView
+          key={`select-bar-${scaleKey}`}
           edges={['bottom']}
           style={[
             styles.selectBar,

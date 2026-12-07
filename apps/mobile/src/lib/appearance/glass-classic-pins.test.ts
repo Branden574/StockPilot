@@ -30,8 +30,28 @@ const MOBILE_ROOT = path.resolve(__dirname, '../../..');
 export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for S75 (Classic is meant to change: the Bundles card shows only for a member the
   // side menu offers Bundles to). Before S75 the projection was c7144f5a...0f51, the pin it had.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its date line, greeting, workspace line, figures, scan
+  // card and recent movements are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 50b1e96f...3cd7.
+  // Re-pinned again for walk G (Classic is meant to change: the avatar's initials in the top bar are
+  // laid out again at a new text size too; its profile comes from the cache, so nothing is read).
+  // Before this the pin was 7daad415...a83a.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in place of the figures, the scan
+  // card and the movements; the pull and Refresh also read the member's list of workspaces again,
+  // so a workspace they were added back to returns to the switcher). Before this the pin was
+  // b206594c...0585.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace no longer sees "Your workspace · All synced" under the greeting, over the line
+  // that says they are in none; a member with a workspace is unchanged). Before this the pin was
+  // 2d593dee...1a35.
+  // Re-pinned with the owner's yes for B70 (Classic is meant to change: the four figures sit in
+  // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
+  // they stay two to a row after landscape and back; the cards, words and gaps are the same).
+  // Before this the pin was 40ef2f75...3eb5.
   'app/(drawer)/(tabs)/index.tsx':
-    '50b1e96fe08be09e95a00998ec1360a3e03bdcd93901dfca044e650e765d3cd7',
+    '49a69d6511c1e34a3befa95cf82d40d5e55ee2d24bf56fba5070ad743d969770',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -43,10 +63,25 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: with no workspace known the
   // list says so over it instead of a skeleton that does not end, quotes no count, and a pull
   // asks for the workspace again). Before this the pin was 3d61fa51...8fa2.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search area, rows, empty states, pager and
+  // select bar are laid out again at the new size instead of keeping the old size and clipping; the
+  // list keeps its place). Before this the pin was b7382825...6340.
+  // Re-pinned again for walk G (Classic is meant to change: the select bar is no longer remounted at
+  // a new text size, because its hooks started a workspace load, three reads, on every mount).
+  // Before this the pin was a5728c01...27b8.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Items
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 04629fa4...2119.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'b73828250a2946276b983032f4e7230cb700ed7b4445c9b430d9e77077a36340',
+    'ca68b1cfed6444dc324d47dcaec79c42353d20897e561aaf1b0f154a66f04281',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, scan card, section line, notes, empty states
+  // and purchase orders are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 6d32450d...43f6.
   'app/(drawer)/(tabs)/receive.tsx':
-    '6d32450d4607d50dfe274dc2c06b9fc3d655c40dbe673efa8f546910de3b43f6',
+    '582d73bdccc4ea253b9feb395b04b9147f1568f17b05c620c37bd2a8dc442040',
   // Re-pinned for B124 (Classic is meant to change: a code or photo that matches nothing opens
   // the add book or add item card only for a member who can create items; anyone else gets a
   // plain Not found). Before B124 the projection was 99ebd17a...50da, the pin it had.
@@ -60,8 +95,16 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: a lookup with no workspace
   // known is a failed lookup, said as one, never not found). Before this the pin was
   // ca635064...f401.
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: a captured photo is
+  // sent through the server's mint and finalize, which checks it, makes its thumbnail and writes
+  // its row; the screen no longer writes the row itself). Before this the pin was
+  // b0becc49...abb8.
+  // Re-pinned for the stock entry guards (Classic is meant to change: the quick -1, +1, +5 and
+  // +25 buttons open a sheet that shows the change and asks for a reason before saving, with a
+  // notice when the item is on an open purchase order). Before this the pin was
+  // 0571d71d...2b31.
   'app/(drawer)/(tabs)/scan.tsx':
-    'b0becc49639fdad70da3a2c15d8017f97a4952e6f49552e6c18d4bf8e607abb8',
+    'c7ac5d316a5f78282a7a95d43db0ea666e793521211cd16c0e66973bf58b54f1',
   // Re-pinned for S75 (Classic is meant to change: the count is read only for a member who may
   // see cycle counts, and the not-available state leaves out the catching-up sentence). Before
   // S75 the projection was 225237c6...e731e, the pin it had.
@@ -92,33 +135,128 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // whether the workspace is still loading with none known, so a workspace hook reload with a
   // workspace shown makes no new load; the clear closes the Reassign and Release sheets). Before
   // this the pin was 0bb4d9e1...e039.
-  'app/cycle-count/[id].tsx': '995fb341ca42bfd5b11da22e1b9cdd14d875e73107329abb24c3c729e64a2506',
+  // Re-pinned for the finished-count notes (Classic is meant to change: a completed or canceled
+  // count shows its notes, each line's reason and note, and Add a note for a member who may
+  // adjust stock; the lines read also asks for reason and notes; the owner approved this re-pin).
+  // Before this the pin was 995fb341...2506.
+  // Re-pinned for the finished-count notes at the largest text size (Classic is meant to change:
+  // on a completed or canceled count the tall header scrolls with the page, so the Add a note box
+  // and button stay reachable with the keyboard open; an open count keeps its pinned header; the
+  // owner approved this re-pin). Before this the pin was 19efa661...cc0.
+  // Re-pinned for the in-progress count at the largest text sizes (Classic is meant to change: an
+  // open count's tall header now scrolls with the page once the text is large enough that the
+  // pinned header would take more than about a third of the window, so the lines can be counted
+  // at the largest accessibility size; at ordinary sizes it stays pinned; the owner approved this
+  // re-pin). Before this the pin was 09f1bf8a...1d16.
+  // Re-pinned for the count at large text sizes (Classic is meant to change: after the text size
+  // changes while a count is open, its header, rows, notes and footer are laid out again at the
+  // new size instead of keeping the old size and clipping; and the count box being typed in is
+  // scrolled whole above the keyboard, with room, when the keyboard shows and when its row grows;
+  // the owner approved this re-pin). Before this the pin was da8ea12c...8bd0.
+  // Re-pinned for the count's footer at the accessibility sizes (Classic is meant to change: for
+  // someone who cannot post, the footer's words, with Check again when it has one, move from the
+  // pinned footer to the end of the lines from the first accessibility size up; Post stays pinned
+  // and every ordinary size is unchanged; the owner approved this). Before this the pin was
+  // 730eb036...e373.
+  'app/cycle-count/[id].tsx': '344200eeac37385356ebdaba24e928c0367755f35abac9bbb795a452d6c4df5b',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
-  'app/item/[id].tsx': '17972ab18674dfa991a69767fbc9bcd924d6682ba7e42ee9457a0d915107d2e7',
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: Add photo and Replace
+  // photo go through the server's mint and finalize, the server removes the earlier main photo
+  // after the new one is saved, and New item's Add photo opens the add sheet once). Before this
+  // the pin was 17972ab1...d2e7.
+  // Re-pinned for the stock entry guards (Classic is meant to change: the quick -5, -1, +1 and
+  // +5 buttons open the Adjust stock sheet instead of saving, the sheet asks for a reason, shows
+  // a notice when the item is on an open purchase order, and scrolls at large text sizes).
+  // Before this the pin was 14c76ee8...d371.
+  // Re-pinned for B127 (Classic is meant to change: an item whose organization is not the
+  // workspace shown is not drawn, so nothing is written from it; the screen says "This item is not
+  // in this workspace." under its Not found title and leaves, draws nothing while no workspace is
+  // known, and reads the item again when the workspace changes; the owner said yes to changing
+  // this file for this change). Before this the pin was 005fc8bf...82ce.
+  // Re-pinned for the review of B170 (Classic is meant to change: while no workspace is known the
+  // spinner shows the screen's Back control, and when the account has no workspace, or none is
+  // known within 20 seconds, the screen says "Could not load this item" and OK leaves it, Home at
+  // a cold start; approved for this file). Before this the pin was 864998de...9922.
+  // Re-pinned for walk N (Classic is meant to change: "Could not load this item" is raised once at
+  // most, whether a failed first read or a workspace that never came raised it, and the wait for a
+  // workspace does not give up while the stored session is still being read at a cold start from a
+  // link; no new wording; the item screen is one of the two files this change may re-pin). Before
+  // this the pin was 1ff820ae...a657.
+  'app/item/[id].tsx': '0502769d5eb843e197ebaacc303e8f7c34eca2c5bad6d8801140b42b3ab5fbc8',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
   // section and its read, nothing else.
   'app/order/[id].tsx': 'f7b165096c9d4fc39093b1d99f19c9c7a53926906bb95ebeaba1a8802bd9cb90',
-  'app/po/[id].tsx': 'ae76a1de33a4ed14e77b401349006835bb401d9c8f8c77f036f384a989496e74',
+  // Re-pinned when receiving began to follow the database's receipt rule (Classic is meant to
+  // change: Scan, the quantities and Post receipt follow showReceiveCta, manager or above with
+  // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
+  'app/po/[id].tsx': '0213c026ac203d5f8ddadc0bac956c91c09a80b9c7f66c81d56cc43991c93b43',
   'src/components/biometric-optin-sheet.tsx':
     '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
+  // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
+  // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
+  // wraps at a large text size is centred like the glyph and words under it; with it off both
+  // headings are drawn as before; the owner said yes on 2026-12-03). Before this the pin was
+  // 63de1a32...2058.
   'src/components/data-list-screen.tsx':
-    '63de1a324372f8bb67d3d9e8bf097c5cafa83e976fcb5bd51337b13f7d892058',
+    '1520810c2d1d037e2a563b1998ad1902935945678410ae7850c72ee63ff76ff7',
+  // Re-pinned for the picker choosing the rack on the phone (Classic is meant to change: each
+  // line shows the racks holding its item, the suggested one first, and once a quantity is entered
+  // the picker may choose another rack or split the line across racks; Complete picking then always
+  // asks first, listing where the stock will come from, with Change racks; a refused rack or a
+  // warehouse that cannot cover a line is said in core's words and lands on the line; racks that
+  // cannot be read say so and the pick works as before; approved for this one file). Before this
+  // the pin was dddd6f27...b656.
+  // Re-pinned for the review fixes to the rack choice: one reducer holds the racks and the
+  // choices, so a failed re-read keeps them and a later read drops only a choice whose rack is
+  // gone; a quantity cleared drops that line's choice; Complete cannot run twice; a split refusal
+  // lands on its first ticked rack; a saved fraction reads as itself. Before this the pin was
+  // 8d6af691...336f.
+  // Re-pinned for the first simulator walk: a split refused for a rack that gives more than it
+  // holds lands on that rack's quantity (a total that does not add up still lands on the first
+  // ticked one). Before this the pin was b05f4a7e...74b8.
+  // Re-pinned for the same-item rule (core sameItemLineIds, the web's #754): a line whose item is
+  // on another line of the order shows the plain rack list, with no choice and nothing sent; the
+  // screen reads each line's item_id as the web does. Before this the pin was 91ac383a...1f79.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a refused
+  // rack is said in the phone's words, never the web's "Reload the page", and says the racks shown
+  // are up to date only once the re-read answered; a failed re-read over a kept choice says the
+  // choice is kept; a line whose choice a new read dropped says so; no answer from the server at
+  // Complete gives the app's connection sentence). Before this the pin was 79dbd06e...20cc.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the phone's own check
+  // before sending reads no racks, so its refusal is the first sentence alone, never "The racks
+  // shown are up to date; choose again."). Before this the pin was 3d3686b0...6f9d.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a line that
+  // did not save, or lines that did not load, with no answer from the server give the app's
+  // connection sentence, or its timeout sentence, never the network library's text; a server's own
+  // sentence is kept). Before this the pin was 15036c3d...a962.
   'src/components/digital-pick.tsx':
-    'dddd6f275d2176dcd34675cd1aa2b3caac84d241718575451e5af72502eab656',
+    'fbe83fd1ba3c96e617b8d3141c3f0b8fd8f99d6982c03394020412a88896064d',
   'src/components/filter-sheet.tsx':
     '9c7be38b2ee7fe64a52b2928ef53f717683cfc2515fe7f08a95888018ceb29ce',
   'src/components/item-history-sheet.tsx':
     'f45c312e1ae17412cc7ae710614d90bfb53ec2e5e4ad4a9a67ba5d7e6482d239',
+  // Re-pinned with the owner's yes for this one file (Classic is meant to change: tapping a rack
+  // goes to the crate on that rack that already holds the item, with a line saying so; tapping
+  // the rack again keeps it). Before this the pin was 442d384a...92f2.
+  // Re-pinned again with the owner's yes for this one file (Classic is meant to change: the
+  // quantity row wraps, so at the largest text size "N available" drops to its own line instead
+  // of running into the label). Before this the pin was d456634b...3528.
+  // Re-pinned a third time with the owner's yes for this one file (Classic is meant to change:
+  // the Move stock / Put away button wraps its label, so it is no longer cut to "Move sto..." at
+  // the larger text sizes). Before this the pin was fd7daa69...826a.
   'src/components/move-stock-modal.tsx':
-    '442d384a7e794906c762f077534015fe4e25ec9ef64a4e22c5f13b7c26c392f2',
+    'df443d9be3157895f7bd77b0e3d0ad60a31aebcccf47bac38e3190c0942ac313',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
+  // out again at a new text size; the chip and its workspace hook stay mounted, so no workspace load
+  // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
   'src/components/workspace-switcher.tsx':
-    '1c57753f88c7a6fb973ff9e842cd2267bbafb742df4233fbbc5d6cd072f8fcbb',
+    '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
   'src/components/AddBookCard.tsx':
     '9264f450228d533b6b939f22fc0115baed0ba832cbf2d981fbb80965acd8e372',
   'src/components/AddItemCard.tsx':
@@ -141,16 +279,31 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'src/components/ui/toggle.tsx':
     '0f94a5d9eef3cc588556141111590fb16586e13b31dde062d0bb1b1b42aa2786',
   // Sign-in, welcome and the root gates (native-core).
+  // Re-pinned for the passkey notice's AX5 walk (Classic is meant to change: the shell now scrolls
+  // its content, and sign-in, which has its own ScrollView and keyboard-avoiding view, turns the
+  // shell's off with scroll={false}; nothing it draws changes). Before this the pin was
+  // 19ab14bb...efd6.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: after the
+  // phone is signed out because the server said the account is disabled, the sign-in screen says
+  // so in core's ACCOUNT_DISABLED_MESSAGE, where its errors are, until Sign in or Face ID is tried
+  // or a session starts). Before this the pin was 3adad35f...608b.
+  // Re-pinned with the owner's yes for the phone follow-up (review ruling: the sentence also ends
+  // when the person taps Forgot password or leaves the screen, once it was there long enough to be
+  // read). Before this the pin was 8e8ed0f8...42a6.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '19ab14bb04aea77af8fc63bb2d8e4e448ec81e6d8a11f9bd43b8a38598ccefd6',
+    '2e69fb5f8ac0229f3057b86c0893a499f8a2a508630eda44d89240b0cb541d20',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
   'src/components/account-disabled-screen.tsx':
     'f08b00bb93fdc3b740b2d2d6bb63fbe37ecb8fe557e74fe1fde26a3ff1fd483c',
+  // Re-pinned for the passkey notice's AX5 walk (Classic is meant to change: under the brand bar
+  // the content scrolls in a keyboard-avoiding view when it is taller than the screen, so every
+  // button of the gates is reachable at AX3 to AX5 and above the number pad; at Large it fills the
+  // same space and does not move). Before this the pin was d44a5716...1eb7.
   'src/components/auth/auth-shell.tsx':
-    'd44a57161903d76256a79ef57874d896bb69d49319c1d53f4c01f1c2c9d31eb7',
+    '598cf0d75e648f3ee734786d4314294befb8bd3da2f2d14e04a639328f5b62e0',
   'src/components/biometric-lock-screen.tsx':
     'd422de3d6bfdeb7990290349cfde176b8f17228707476a98686197816b95bcc1',
   'src/components/mfa-challenge-screen.tsx':
@@ -165,8 +318,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 final round (Classic is meant to change: with no workspace known the
   // list says so over it instead of a skeleton that does not end, quotes no count, and a pull
   // asks for the workspace again). Before this the pin was 00460d67...d9cb.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: a member
+  // in no workspace, the answer standing, sees one line saying so in the list, in place of "Books
+  // did not load." and the "Could not load your workspace" line over it). Before this the pin was
+  // 5bf35ff9...e014.
   'app/(drawer)/(tabs)/books.tsx':
-    '5bf35ff9434c13d53982693b721cdd88e38791470f3587ce5b4959bb0a43e014',
+    'dc7952f94950df4a30c1b033711d9504303ca5e3db2c5739cca7c2f21b1957bb',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
@@ -182,8 +339,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // workspace is still loading and the not-synced sentence shows only once that load has ended
   // without one; another account in the same workspace starts that account's own view). Before
   // this the pin was b73e7837...91ef.
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, tiles, search and filters, empty states, count
+  // cards and footer are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was c0b91151...af46.
   'app/(drawer)/(tabs)/cycle-counts.tsx':
-    'c0b911519348b7efecf2b02c772d3282f731988f163fb2129d04804e69b8af46',
+    '3f7e7f0cb395ec072dadc969dae801bfe75561cab118aedf12ab59cb54751298',
   // The order storefront (native-core). checkout.tsx and catalog-screen.tsx
   // are pinned to main's own files at 778b42231 (Add all, #494, merged in
   // 2026-11-10): Classic changed on main, and the pin follows main's code.
@@ -236,9 +397,19 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: a member without items:create is told so
   // beside Create and refused before anything is sent). Before B124 the projection was
   // 1869d65f...7806, the pin it had.
-  'app/item/new.tsx': 'fc818785df3aebffb5f58055084ae3532f4f714fef71f59a569fc967449606b9',
-  'app/order/manage-items.tsx': 'b3ce102b118248db26bd598f835ecc7532a00e46e7dcaf16a0812d0cbf427e45',
-  'app/scan-po/index.tsx': '30b004eb8c64674aca62d0e528f9156d8175bd96b85a657a40abb3c7c973ee0c',
+  // Re-pinned for stage 6c-1a (Classic is meant to change, behaviour only: each photo goes
+  // through the server's mint and finalize, and a photo that was not saved is told in an alert,
+  // with Add photo to add it again on the item's page). Before this the pin was
+  // fc818785...06b9.
+  'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search line, rows, empty state, pager and
+  // selection bar are laid out again at the new size instead of keeping the old size and clipping;
+  // the list keeps its place). Before this the pin was b3ce102b...7e45.
+  'app/order/manage-items.tsx': '720d924cb0d7bb700caf9cd3bb1a43961984e6f3186c70adf83cfe993c1f9d2d',
+  // Re-pinned for the PO number (Classic is meant to change: the scan screen has an optional PO
+  // number box). Before this the pin was 30b004eb...ee0c.
+  'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
   // What's New, the scanner tip and the signature pad's frame (native-core).
   'src/components/onboarding/whats-new.tsx':
     '27fa3281710afedf24745193c45f92a0aaf450a89583ad002c8a1e7b98451c8e',
@@ -246,16 +417,46 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     '0c4a16e89035e02cf49b5016452e5ae4f68ad3459af016025464f9ce6c60f560',
   'src/components/signature-pad-modal.tsx':
     '21f544d9257e4afb823fe7fb80376c32107a4f44c7763cce0ac211a023abdb61',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
+  // inside the bar are laid out again at a new text size; the bar, its hooks and its height report
+  // stay mounted; the owner said yes on 2026-12-02). Before this the pin was 87b37fbb...7feb.
   'src/components/count-select-bar.tsx':
-    '87b37fbb15959b696b5f3eac89e2d0ff1d56d0dd49d0802b9849a984c6777feb',
+    'c14acc5f2b33060243971092c80153259be44b707fceed3e7e15385c7b61192a',
+  // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
+  // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
+  // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
+  // Re-pinned with the owner's yes for the phone follow-up (Classic is meant to change: the tour is
+  // not offered while offline, and a read of its saved state that fails offers nothing; the state
+  // is read when the connection comes back, and an offer made before the connection went waits
+  // off the screen until it returns). Before this the pin was 0cafe97a...241b.
+  // Re-pinned with the owner's yes for the tour freeze (Classic is meant to change: Start tour no
+  // longer lets go of the one-at-a-time lock for an instant, so a waiting What's New no longer
+  // opens under it and leaves the app drawing nothing and taking no taps; the tour draws).
+  // Before this the pin was 0b839ac4...dd75.
   'src/components/onboarding/mobile-tour.tsx':
-    'a101da670e5a3d31fbff28e763e95c0bc9f0cf3cae61d716a5d43efe3abbb2f2',
+    'd7d766766cff0013ed68a4cd41d0cd1ab95c68187709b5a7958da3398836c030',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
-  'app/(drawer)/exceptions.tsx': 'ab2fd7042ee896ac2f2c8a7cf478de3a708cb04fb38867043098fa5a5f94ea6d',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
+  // rows and recount bar are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was ab2fd704...ea6d.
+  'app/(drawer)/exceptions.tsx': 'cbd85f84acf7ed1495ece96ffbbc2a1181c62653a118e0510bf3219b3d7e2af4',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its New button, title, switch, chips, search box, notes,
+  // empty and error states and rows are laid out again at the new size instead of keeping the old
+  // size and clipping; the list keeps its place). Before this the pin was 9bf1602f...1557.
   'app/(drawer)/maintenance.tsx':
-    '9bf1602fce0e5569a335be53b7ac8d4933078975bc2d1fd02d54479376301557',
-  'app/(drawer)/returns.tsx': '2e39381f23762d920821d12cf8479f364de946d901331fafd9cc012005f416ec',
-  'app/(drawer)/staging.tsx': '52122f436736abaf6fe696759a1be6b32620d2361b8c3df5500c12eac86834d3',
+    '3f3094fc39d69a4942341ff67aa70de4581f6c5e68fb4c7ba9f09b77cc935b4b',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, filter chips, search box, notes, empty and
+  // error states and rows are laid out again at the new size instead of keeping the old size and
+  // clipping; the list keeps its place). Before this the pin was 2e39381f...16ec.
+  'app/(drawer)/returns.tsx': '77f405884378803fe4a69391067c7760c1f27814867cb1195ebe8083e03777db',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, order chip, switch, empty states and cards are
+  // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
+  // place). Before this the pin was 52122f43...34d3.
+  'app/(drawer)/staging.tsx': 'ef4ebe1ffee77abc487f630593104c60d270345c7f124e33d20648a2763d4a61',
   // Re-pinned for S75 (Classic is meant to change: the bundle is read and shown only for a member
   // the side menu offers Bundles to, with a not-available state otherwise). Before S75 the
   // projection was 2cd32b50...e1c9, the pin it had.
@@ -284,9 +485,27 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
   'app/group-selected.tsx': 'a3ad2b67aa7b4e857c16754a3634884672a50b47bb92e7ab819992be635d9832',
   'app/location/[id].tsx': '9d56b6be06f47593d91058575d22894a50a7f6a43e7147e684ac3ad67409f13a',
-  'app/maintenance/[id].tsx': 'e6e53b7e9c5fad8c5943664d05ae6013ca318498aafe7c288fc874887327fc47',
-  'app/maintenance/new.tsx': 'e98d670b7b43b465ef0f8498459097af3f8b4e54c0a863b3c75abbb2cc315f67',
-  'app/po-import/[id].tsx': 'da091d8135b45a9f1a473a91e0ee5fdb90802e9ab9dce5a333cdf862553edb5d',
+  // Re-pinned for the maintenance photos link (Classic is meant to change, behaviour and words: Open
+  // in Outlook, Open in Default Email App and Copy Email Details ask for the request's photos link
+  // first, and the Photo share link button and notices say Get, Create or Replace). Before this the
+  // pin was e6e53b7e...fc47. Re-pinned again (was 1ea00547...36ce): a draft carries only the
+  // server's photos-link answer, the address is checked, and a switched-off notice replaces the button.
+  // Re-pinned again (was 2190a63f...c5bd): a manager's Revoke button (also while links are off), and the
+  // card's own link kept apart from the draft answer.
+  // Re-pinned again (was 33c46728...f3b6, with the owner's yes for this file only): the request and
+  // resolution-proof photo thumbnails come from MaintenancePhotoGrid and a tap opens the photo larger.
+  'app/maintenance/[id].tsx': '55116cd5acb691b53ebb7853019b23ab594266a91092f349294bc823384e3bdd',
+  // Re-pinned for the required fields (Classic is meant to change: the category, building, room, department and
+  // contact phone labels carry a required mark, the site's too when the organization has sites, and the form
+  // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
+  // pin was e98d670b...5f67. Re-pinned again (was 67f03725...3e8): a failed save or photo says the
+  // connection sentence instead of the network layer's text (owner's yes covers this file).
+  'app/maintenance/new.tsx': 'ed0998f4376020f9a53755de58dafdd47d7f77778c899c4e43c2d647437c778d',
+  // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
+  // box with a focus edge, and the heading shows the typed number first). Before this the pin was
+  // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
+  // fails it is shown as unread, with a note) and an empty box meaning generate.
+  'app/po-import/[id].tsx': 'bef95c2949b4feacff469f5f61787b1b23ec122ef259fc5e7937ea8145baf9d7',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
@@ -294,8 +513,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/rentals/new.tsx': 'e2dca591e7f9432b719cb9b3108d2fde791a675544faa9965addafe3c3056f65',
   'app/reports/book-order-totals/[itemId].tsx':
     'a8aadefce0a01a268c630eed737ba80d36164f256e1fb25175659f99fff7021d',
+  // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
+  // size changes while the screen is open, its title, search line, summary, empty states, rows and
+  // pager are laid out again at the new size instead of keeping the old size and clipping; the list
+  // keeps its place). Before this the pin was 26885e24...5257.
   'app/reports/book-order-totals/index.tsx':
-    '26885e242c8250d3de4999fb83a40a2f52644e9fde5fdd387e9b09ecf7495257',
+    '6448c1fcc2f54ba12af504dc0f6cc0e4b67c4079518a0184eca510260f6c82ff',
   'app/returns/[id].tsx': '92e9db95b722388ef09f399cd2e85ca79ce850905d81b076fbc699143e4c0a3a',
   'app/schedule/new.tsx': '835390cf0c1e4b6cd8d2b1cab591885008998a4d8bfceea475a14e99c5884058',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
@@ -336,7 +559,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // d0f88aac...3074, the pin it had.
-  'src/screens/reports.tsx': '4f2902e345f20da0112b9f90db15b38c8431d60251379799bd11a85aefede625',
+  // Re-pinned with the owner's yes for B70 (Classic is meant to change: the four figures sit in
+  // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
+  // they stay two to a row after landscape and back). Before this the pin was 4f2902e3...e625.
+  'src/screens/reports.tsx': '34437dbf49e8c4acba1eb2624c51038cd7491f2a15ecb56f7a699a70eac042da',
   'src/screens/suppliers.tsx': 'eb440f4872ee08a3d7639ae4896efb7dc63f23727824b632983fbb3021c46ad6',
   // ---- end native-ops lane ----
   // Stage 4, native-admin lane (admin, AI, notifications, settings, support,
@@ -344,24 +570,98 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 983e3696...b18f, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member the side menu offers Audit log to (Activity logs), from what this account
+  // saved, never by role and never before it is known; anyone else sees the restricted screen, whose
+  // words name no role; not synced yet or unreadable access is said under the screen's title, with a
+  // pull to try again; the owner said yes on 2026-12-03). Before this the pin was be422783...fbdd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, and asks someone who manages roles to grant
+  // audit log access; the owner said yes on 2026-12-03). Before this the pin was 00935a0d...fe97.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 23976dcf...f0df.
   'app/(drawer)/admin/audit.tsx':
-    'be4227833d807f59b887a6a74463a01a3a4c2a451b0b36c8d1919dbf78c8fbdd',
+    'f9ab55422f0c9126719dc6f5270c52881ae88c4e02b32ee3e5aeed92f54e34d3',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
-  'app/(drawer)/admin/bins.tsx': '666cfd3be922e69ea4b285d549e115b9537f3b7e51a78bf32c9593f31613a09d',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 666cfd3b...a09d.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was e8c7c404...b421.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 7fa9a3cf...de4f.
+  'app/(drawer)/admin/bins.tsx': '85f65459cd6fcaaa2e47d7ac9942d0f7825634ec6481dafb678ac760d3cc395e',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 16b606d1...2fb3.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was cde44d18...5ef3.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // d4e86e38...f8d4.
   'app/(drawer)/admin/charters.tsx':
-    '16b606d15b55ccd875efc376a4af6b30ddee840c32eddf5338f657a879752fb3',
+    '9cc95174c1e636564e007284974bd19b27375d951405f855c1372d7bb73f6af7',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; it lists only the links the side menu
+  // would open for the member, so Audit log and Count history follow their own permission and
+  // module; the owner said yes on 2026-12-03). Before this the pin was 812d807e...31cd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was bc346ea1...8093.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 10d37fd8...44b0.
   'app/(drawer)/admin/index.tsx':
-    '812d807e0efd520dcb2e150a1f4b086d2b20d4524cce49da22e7bd0a70bb31cd',
+    'ca2fcf16768b6212bd75ddc297ce82b993de03bc25a172cd2bc412ea3d1781a0',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 8ee431a8...f564, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was bf5a6089...3efd.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 2cb8683b...d8bf.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // c0efbac9...7b6f.
   'app/(drawer)/admin/uom-conversions.tsx':
-    'bf5a608917756e0103becad7791ff29dd83577f5d12c761809bdb2f5ec6a3efd',
+    'c024b426d3c7407bb93c7871002177e350cefa8169deeda88aba8fa2e5e49903',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -369,35 +669,104 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // sheet are kept with the account as well as the workspace, drawn only for both, and read again
   // when the account changes; a role change answered after either changed says nothing). Before
   // this the pin was 9040e208...3854.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the role editor still follows
+  // canChangeMemberRoles; the owner said yes on 2026-12-03). Before this the pin was
+  // fa0aca05...d57d.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 58f76b9d...131f.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00d2d00f...5698.
   'app/(drawer)/admin/users.tsx':
-    'fa0aca051c6f204f182f86010a5154d6402de06d94c1c6b7185914e890f8d57d',
+    'c33aa8c46fd6f44e8b8f261245fd55d046c181ad5f40b26edde72584659604c5',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was 1d1d075b...175a.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 317205e1...3a48.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 5f70475d...97ea.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    '1d1d075bb9084bf0db632db37236e7b1e4c4dd713ffc0c072fa96b9d1f4f175a',
+    'd605027ace4c70ec72270604af63a73d293af81dcdd354be70b96e527ceeacf7',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens for a member who holds organization:update, the permission the web's Admin pages check,
+  // from what this account saved, never by role; anyone else sees the restricted screen, whose words
+  // name no role; access not known yet shows the spinner, and not synced yet or unreadable access is
+  // said under the screen's title, with a pull to try again; the owner said yes on 2026-12-03).
+  // Before this the pin was f126190b...999e.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: the
+  // restricted screen keeps the screen's own title, under the heading No access. and words that name
+  // the screen and no role, and not synced yet says to pull down to try again; the owner said yes on
+  // 2026-12-03). Before this the pin was 91f2104f...78c9.
+  // Re-pinned again for centring the access states' headings (Classic is meant to change: its
+  // restricted and not synced states pass centerStateHeadings, so a heading that wraps at a large
+  // text size is centred like the glyph and words under it; its own list state does not; the owner
+  // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
+  // 00128b43...2d21.
   'app/(drawer)/admin/warehouses.tsx':
-    'f126190b426a2866986bf82c0464a211d044fdf20c6865b0a6302875ac82999e',
+    '08261f44fa47f7074711f145912135f14050c076c3accc3ae2fa0190cc664f24',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.
-  'app/(drawer)/settings.tsx': '2416d17c02eabe42cc565bdc9f1127514e33b04866e7b6ee7bf3aa73b3c80d97',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the
+  // Integrations row shows with the module on and integrations:manage held, the permission the web's
+  // Integrations page checks, from what this account saved, never by role; the owner said yes on
+  // 2026-12-03). Before this the pin was 2416d17c...0d97.
+  // Re-pinned with the owner's yes on 2026-12-06 (Classic is meant to change: Delete my account
+  // opens the delete sheet, which confirms as the website does, with the password or an emailed
+  // code and the typed word, or the typed word alone for an account whose session entered its
+  // authenticator code; the two alerts and the typed-word prompt that sent the word alone are
+  // gone). Before this the pin was fdb50fc4...afed7.
+  'app/(drawer)/settings.tsx': 'ae41dc4187a7d04d0a96f7e6baa26862cabb4ecadc7398533f4bb330bd3360f4',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
     '0b582f2e6ae8bbe851b4292b7ac68b8b94cf4b44eac3025fd4d3cc464dd0bcc0',
   'app/(drawer)/settings/customize-tabs.tsx':
     'a9c807b6b4c6ac952e4acbc4bb669e7bb5f0dfd915f1a658974af35a303295e3',
+  // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
+  // opens with the module on and integrations:manage held, from what this account saved, never by
+  // role; access not known yet shows the spinner, not synced yet or unreadable access is said with
+  // Refresh to try again, and the not-available and server-refusal words name no role; the owner
+  // said yes on 2026-12-03). Before this the pin was 4e9cfedc...d96f.
+  // Re-pinned again for the simulator walk of the Admin screens (Classic is meant to change: not
+  // synced yet and unreadable access are said before the module is looked at, so a phone that has
+  // not synced is never told the module is off; then the module, then the permission, under No
+  // access. with words that name no role; the owner said yes on 2026-12-03). Before this the pin was
+  // bc783ca9...b41f.
   'app/(drawer)/settings/integrations.tsx':
-    '4e9cfedca6a436d95860e616e57a285d90cbe9d94529a2c1a0065a0f0525d96f',
+    '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
+  // Re-pinned for the "Not sent" heading (Classic is meant to change: the group of changes that
+  // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
+  // owner said yes to changing this file for this change). The Classic projection and the Liquid
+  // Glass branch differ from before only by that heading. Before this the pin was 0cab0f20...139c.
   'app/(drawer)/settings/rejected-work.tsx':
-    '0cab0f20fa2da439c9c09375c7d8aa0bcf12eba91b829a8bae67c6129528139c',
+    '684fca88e3bdec7f835577ef262d884bf6c796df58ceebc36906a8541867cdf6',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was

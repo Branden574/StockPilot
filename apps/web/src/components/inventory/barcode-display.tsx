@@ -17,6 +17,7 @@ import {
 import { TEMPLATES, type Template } from '@/components/inventory/label-templates';
 import { cn } from '@/lib/utils';
 import { buildPhomemoFilename, computeLabelPx, formatLabelPx } from '@/lib/labels/phomemo-png';
+import { LABEL_NOT_MADE_COPY, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 
 /** The custom label width and height fields: the redesign's 32 px field (44 px
  *  with 16 px text on a phone, so iOS does not zoom), on the stronger border. */
@@ -116,21 +117,14 @@ export function BarcodeDisplay({ itemId, itemName, sku, barcode }: BarcodeDispla
           credentials: 'same-origin',
         });
         if (cancelled) return;
+        // Never a status line or a response body on the screen (B107).
         if (!res.ok) {
-          const body = await res.text().catch(() => '');
-          setState({
-            status: 'error',
-            message: `${res.status} ${res.statusText}${body ? ` — ${body.slice(0, 200)}` : ''}`,
-          });
+          setState({ status: 'error', message: LABEL_NOT_MADE_COPY });
           return;
         }
         const ct = res.headers.get('content-type') ?? '';
         if (!ct.startsWith('image/')) {
-          const body = await res.text().catch(() => '');
-          setState({
-            status: 'error',
-            message: `Server returned ${ct || 'unknown content type'}${body ? ` — ${body.slice(0, 200)}` : ''}`,
-          });
+          setState({ status: 'error', message: LABEL_NOT_MADE_COPY });
           return;
         }
         const blob = await res.blob();
@@ -139,12 +133,9 @@ export function BarcodeDisplay({ itemId, itemName, sku, barcode }: BarcodeDispla
         const url = URL.createObjectURL(blob);
         blobUrlRef.current = url;
         setState({ status: 'ready', url });
-      } catch (e) {
+      } catch {
         if (cancelled) return;
-        setState({
-          status: 'error',
-          message: e instanceof Error ? e.message : 'Network error',
-        });
+        setState({ status: 'error', message: SERVER_UNREACHABLE_COPY });
       }
     })();
     return () => {
@@ -353,8 +344,8 @@ export function BarcodeDisplay({ itemId, itemName, sku, barcode }: BarcodeDispla
         heightMm: labelMm.heightMm,
       });
       a.click();
-    } catch (e) {
-      setPhomemoError(e instanceof Error ? e.message : 'Could not render the PNG');
+    } catch {
+      setPhomemoError(LABEL_NOT_MADE_COPY);
     } finally {
       setPhomemoBusy(false);
     }

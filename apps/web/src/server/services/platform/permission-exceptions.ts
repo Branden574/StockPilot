@@ -11,6 +11,7 @@ import {
   type Role,
 } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
 import { effectiveModules } from '@/lib/modules/effective-modules';
@@ -184,7 +185,8 @@ async function set(input: SetPermissionExceptionInput): Promise<SetPermissionExc
   } catch (e) {
     await reportError(e instanceof Error ? e : new Error(String(e)), {
       tag: 'platform.permission-exception.set',
-      extra: { organizationId: input.organizationId, targetUserId: input.targetUserId, permission },
+      userIdHash: accountIdHash(input.targetUserId),
+      extra: { organizationId: input.organizationId, permission },
     });
     return { ok: false, code: 'internal' };
   }
@@ -194,7 +196,8 @@ async function set(input: SetPermissionExceptionInput): Promise<SetPermissionExc
     if (refusal) return refusal;
     await reportError(new Error(error.message ?? 'platform_set_permission_exception failed'), {
       tag: 'platform.permission-exception.set',
-      extra: { organizationId: input.organizationId, targetUserId: input.targetUserId, permission, code: error.code },
+      userIdHash: accountIdHash(input.targetUserId),
+      extra: { organizationId: input.organizationId, permission, code: error.code },
     });
     return { ok: false, code: 'internal' };
   }
@@ -209,7 +212,8 @@ async function set(input: SetPermissionExceptionInput): Promise<SetPermissionExc
   ) {
     await reportError(new Error('platform_set_permission_exception: malformed answer'), {
       tag: 'platform.permission-exception.answer',
-      extra: { organizationId: input.organizationId, targetUserId: input.targetUserId, permission },
+      userIdHash: accountIdHash(input.targetUserId),
+      extra: { organizationId: input.organizationId, permission },
     });
     return { ok: false, code: 'internal' };
   }

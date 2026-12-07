@@ -274,7 +274,7 @@ export function shouldShowCondensedNotice(prepared: PreparedMaintenanceEmail): b
 /** Task 14 spec line 6, verbatim. Shown only after a REAL, successful
  *  open — never speculatively, never on a blocked/failed attempt. */
 export const SUCCESS_MESSAGE =
-  'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+  'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
 
 /**
  * The same promise as SUCCESS_MESSAGE for the case where the draft opened in
@@ -284,7 +284,7 @@ export const SUCCESS_MESSAGE =
  * claim it sent, never claim a ticket exists) covers WHICH app opened too.
  */
 export const MAIL_APP_SUCCESS_MESSAGE =
-  'Your email app opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.';
+  'Your email app opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.';
 
 /** Picks the honest confirmation for the transport that actually ran. A null
  *  transport (nothing opened) never reaches the success card; it falls back
@@ -351,17 +351,15 @@ export const CONDENSED_NOTICE =
  *  for one). */
 export const COPY_HELPER_TEXT = 'Press and hold inside the box to select and copy.';
 
-// ── Share link (mig 0330: hashed at rest → show-once) ────────────────────
+// ── Share link (the live link every draft carries) ───────────────────────
 
 /**
- * Folds a share URL generated THIS session into the email input the compose
- * builder sees. Mig 0330 hashes share tokens at rest, so the detail GET can
- * never carry `shareUrl` anymore (it is always null there); the ONLY source
- * of a URL is `issueMaintenanceShareLink`'s response, held in screen state.
- * Pure and null-transparent so the screen's `prepared` memo stays a
- * deterministic function of its inputs: with no generated URL the input
- * passes through untouched — the same body the builder already produces
- * for orgs with share links disabled.
+ * Folds a share URL into the email input the compose builder sees. The
+ * detail GET never carries an address (`emailInput.shareUrl` is null there);
+ * a URL reaches a draft only from an explicit action: the photos link asked
+ * for when the draft is opened (`draftWithPhotosLink`), or the Photo share
+ * link button. Pure and null-transparent so the screen's `prepared` memo
+ * stays a deterministic function of its inputs.
  */
 export function withShareUrl<T extends { shareUrl: string | null }>(
   emailInput: T,
@@ -370,13 +368,79 @@ export function withShareUrl<T extends { shareUrl: string | null }>(
   return generatedUrl ? { ...emailInput, shareUrl: generatedUrl } : emailInput;
 }
 
-/** Shown above the selectable share-URL box right after generating. The
- *  "only this once" claim is literal: the token is hashed at rest, so the
- *  URL is unrecoverable after this screen state is gone. */
-export const SHARE_LINK_SHOW_ONCE_NOTICE =
-  'Link generated — copy or share it now. For security it is shown only this once; generating again replaces it.';
+/**
+ * The photos link the phone accepts: https, on the host this build talks to
+ * (`base`, the same host the API requests use), with a `/m/` path naming one
+ * link. Anything else is treated as "no link", so an unexpected answer never
+ * reaches an email draft or the copy box.
+ */
+export function acceptedPhotosLink(url: unknown, base: string): string | null {
+  if (typeof url !== 'string') return null;
+  const origin = /^https:\/\/([a-z0-9.-]+(?::\d+)?)(?:\/.*)?$/i.exec(base.trim());
+  if (!origin) return null;
+  const host = origin[1]!.toLowerCase();
+  const m = /^https:\/\/([^/?#]+)\/m\/([0-9a-f]{64})$/.exec(url);
+  if (!m || m[1]!.toLowerCase() !== host) return null;
+  return url;
+}
 
-/** Shown when the server reports an active link whose URL this device does
- *  not hold (generated elsewhere, or before an app restart). */
+/**
+ * The draft input as it will open: asks the server for the photos link at
+ * the moment the person opens the draft or copies it (POST .../draft-link)
+ * and folds it in. A request without photos asks nothing.
+ *
+ * Once the server answers, its answer is the ONLY link the draft carries:
+ * "no link" (links off, a manager's revoke, an address that fails
+ * `acceptedPhotosLink`) gives a draft without one, never a link held from
+ * earlier. A failure (no network, refused) also gives a draft without a
+ * link: today's draft, never a failed open. `answered` tells the screen the
+ * server spoke.
+ */
+export async function draftWithPhotosLink<T extends { shareUrl: string | null; photoCount: number }>(
+  emailInput: T,
+  ask: () => Promise<{ url: string | null }>,
+  base: string,
+): Promise<{ input: T; url: string | null; answered: boolean }> {
+  const withoutLink = { ...emailInput, shareUrl: null };
+  if (!(emailInput.photoCount > 0)) return { input: withoutLink, url: null, answered: false };
+  try {
+    const res = await ask();
+    const url = acceptedPhotosLink(res?.url, base);
+    return { input: { ...emailInput, shareUrl: url }, url, answered: true };
+  } catch {
+    return { input: withoutLink, url: null, answered: false };
+  }
+}
+
+/** The Revoke button's confirm text (same words as web's dialog). */
+export const SHARE_LINK_REVOKE_CONFIRM =
+  'The link stops opening the photos right away, including in emails already sent. Email drafts carry no photos link until a manager creates a new one.';
+
+/** Whether the screen offers Revoke: a manager, with a live link the card
+ *  knows of. The organization's off switch does not matter: revoking makes
+ *  nothing, so it works while links are switched off. */
+export function showRevokeShareLink(opts: {
+  canManage: boolean;
+  hasPhotos: boolean;
+  liveLink: boolean;
+}): boolean {
+  return opts.canManage && opts.hasPhotos && opts.liveLink;
+}
+
+/** Shown in place of the share-link button when the organization switched
+ *  photo share links off. */
+export const SHARE_LINKS_OFF_NOTICE =
+  'Photo share links are switched off in maintenance settings, so email drafts carry no photos link. Links already made keep working until their end date.';
+
+/** Shown above the selectable share-URL box. */
+export const SHARE_LINK_NOTICE =
+  'This link opens the request photos without a StockPilot account, including photos added later. Email drafts include it automatically.';
+
+/** Shown when the server reports a live link whose address cannot be shown
+ *  (made before links could be shown again). */
 export const SHARE_LINK_EXISTS_NOTICE =
-  'An active share link exists, but its URL cannot be shown again. Generate a new link to get one — the current link stops working.';
+  'An earlier share link is active, but its address cannot be shown, so email drafts do not include it. Replace it to get a link drafts can include; the earlier link then stops working.';
+
+/** Shown when a manager revoked the request's link. */
+export const SHARE_LINK_REVOKED_NOTICE =
+  'A manager revoked the share link, so email drafts carry no photos link until a manager makes a new one.';

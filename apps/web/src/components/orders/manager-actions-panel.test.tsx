@@ -611,6 +611,117 @@ describe('ManagerActionsPanel — the confirm before Mark picking complete (F2-2
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(completePicking).toHaveBeenCalledWith({ id: 'order-1' });
   });
+
+  // 0495/0496: the owner could not find the rack choice from here. The
+  // confirm says where each line will be taken from, in the server's split,
+  // and "Change racks" opens the digital pick.
+  it('lists where each line will be taken from, with Change racks to the digital pick', async () => {
+    const user = userEvent.setup();
+    const withRacks: CompletionConfirmCopy = {
+      ...SO_000100_CONFIRM,
+      racks: {
+        heading: 'Where the stock will come from:',
+        lines: ['Notebook: 40 from RC-A, 20 from Blue 1 (on RC-B)'],
+        unavailable: null,
+        changeLabel: 'Change racks',
+      },
+    };
+    render(<ManagerActionsPanel {...baseProps({ ...manager, completionConfirm: withRacks })} />);
+    await user.click(screen.getByRole('button', { name: 'Mark picking complete' }));
+
+    const dialog = screen.getByRole('dialog');
+    const racks = within(dialog).getByTestId('completion-racks');
+    expect(racks).toHaveTextContent('Where the stock will come from:');
+    expect(within(racks).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Notebook: 40 from RC-A, 20 from Blue 1 (on RC-B)',
+    ]);
+    expect(within(dialog).getByRole('link', { name: 'Change racks' })).toHaveAttribute(
+      'href',
+      '/dashboard/orders/order-1/pick',
+    );
+    // The short line is still there to review, and completion is unchanged.
+    expect(within(dialog).getByRole('button', { name: 'Review short lines' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /Complete picking/ }));
+    expect(completePicking).toHaveBeenCalledWith({ id: 'order-1' });
+  });
+
+  it('keyboard: the confirm opens on "Complete picking", Enter completes, Escape closes with nothing done', async () => {
+    const user = userEvent.setup();
+    const withRacks: CompletionConfirmCopy = {
+      ...SO_000100_CONFIRM,
+      racks: {
+        heading: 'Where the stock will come from:',
+        lines: ['Notebook: 60 from RC-A'],
+        unavailable: null,
+        changeLabel: 'Change racks',
+      },
+    };
+    render(<ManagerActionsPanel {...baseProps({ ...manager, completionConfirm: withRacks })} />);
+
+    await user.click(screen.getByRole('button', { name: 'Mark picking complete' }));
+    let dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /Complete picking/ })).toHaveFocus();
+    // "Change racks" is a plain link (a link cannot be disabled).
+    expect(within(dialog).getByRole('link', { name: 'Change racks' })).not.toHaveAttribute('disabled');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(completePicking).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Mark picking complete' }));
+    dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /Complete picking/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(completePicking).toHaveBeenCalledWith({ id: 'order-1' });
+    expect(completePicking).toHaveBeenCalledTimes(1);
+  });
+
+  it('with nothing short, the confirm is the racks alone: no "Review short lines"', async () => {
+    const user = userEvent.setup();
+    const racksOnly: CompletionConfirmCopy = {
+      ...SO_000100_CONFIRM,
+      paragraphs: [],
+      focusLineId: null,
+      racks: {
+        heading: 'Where the stock will come from:',
+        lines: ['Notebook: 60 from RC-A'],
+        unavailable: null,
+        changeLabel: 'Change racks',
+      },
+    };
+    render(<ManagerActionsPanel {...baseProps({ ...manager, completionConfirm: racksOnly })} />);
+    await user.click(screen.getByRole('button', { name: 'Mark picking complete' }));
+
+    expect(completePicking).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Notebook: 60 from RC-A');
+    expect(within(dialog).queryByRole('button', { name: 'Review short lines' })).toBeNull();
+    expect(within(dialog).getByRole('link', { name: 'Change racks' })).toBeInTheDocument();
+  });
+
+  it("racks that couldn't be read: the pick screen's sentence, and no Change racks", async () => {
+    const user = userEvent.setup();
+    const unread: CompletionConfirmCopy = {
+      ...SO_000100_CONFIRM,
+      racks: {
+        heading: null,
+        lines: [],
+        unavailable:
+          "The racks for this order couldn't be loaded. Each line will be taken from its racks in the usual order.",
+        changeLabel: null,
+      },
+    };
+    render(<ManagerActionsPanel {...baseProps({ ...manager, completionConfirm: unread })} />);
+    await user.click(screen.getByRole('button', { name: 'Mark picking complete' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('completion-racks-unavailable')).toHaveTextContent(
+      "The racks for this order couldn't be loaded.",
+    );
+    expect(within(dialog).queryByTestId('completion-racks')).toBeNull();
+    expect(within(dialog).queryByRole('link', { name: 'Change racks' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: /Complete picking/ }));
+    expect(completePicking).toHaveBeenCalledWith({ id: 'order-1' });
+  });
 });
 
 describe('ManagerActionsPanel — the confirm before an order leaves short (F2-2)', () => {

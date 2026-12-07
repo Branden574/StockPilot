@@ -71,7 +71,7 @@ import { listCycleCounts } from '@/lib/cycle-counts-api';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
 import { createDebouncedScheduler, createSequenceGuard } from '@/lib/debounced-list-load';
-import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
   CYCLE_COUNTS_NOT_AVAILABLE,
   NOT_SYNCED_YET,
@@ -209,7 +209,15 @@ export default function CycleCounts() {
   const sync = useSyncStatus();
   // Live scale (re-renders when the user changes Larger Text mid-session);
   // threshold lives in the pure, unit-tested helper.
-  const stackedSummary = shouldStackRow(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stackedSummary = shouldStackRow(fontScale);
+  // A live text-size change left the head, the tiles, the cards and the
+  // footer at their old measured size with the text drawn at the new one, so
+  // it clipped until the screen was opened again (the same stale measurement
+  // as docket B10, React Native's). What is laid out at one size carries this
+  // key, so a new size remounts and measures it afresh. The list itself keeps
+  // its place; the search words, filter and page are this screen's state.
+  const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
   const { orgId, loading: workspaceLoading } = useOrg();
   const { user } = useAuth();
@@ -565,7 +573,7 @@ export default function CycleCounts() {
       : '';
 
   const header = (
-    <View>
+    <View key={`header-${scaleKey}`}>
       {offline ? (
         // A recessed panel: paper2 is the card colour in dark mode, so the
         // banner's fill showed nothing there.
@@ -676,12 +684,12 @@ export default function CycleCounts() {
   // the error card above already explains).
   const empty = shownError ? (
     downloaded ? (
-      <View style={{ paddingVertical: 12 }}>
+      <View key={`empty-${scaleKey}`} style={{ paddingVertical: 12 }}>
         <Body muted>No counts are downloaded to this device{view.q || view.status ? ' that match' : ''}.</Body>
       </View>
     ) : null
   ) : searching ? (
-    <View style={styles.empty}>
+    <View key={`empty-${scaleKey}`} style={styles.empty}>
       <Display size={18}>No counts <Em>match.</Em></Display>
       <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
         {offline
@@ -702,7 +710,7 @@ export default function CycleCounts() {
       </View>
     </View>
   ) : (
-    <View style={styles.empty}>
+    <View key={`empty-${scaleKey}`} style={styles.empty}>
       <Display size={18}>
         {offline ? 'No counts ' : 'No cycle counts '}
         <Em>{offline ? 'downloaded.' : 'yet.'}</Em>
@@ -719,7 +727,7 @@ export default function CycleCounts() {
 
   const footer =
     rows.length > 0 || (page && !error && !showingDownloaded) ? (
-      <View style={styles.footer}>
+      <View key={`footer-${scaleKey}`} style={styles.footer}>
         <Mono
           size={11}
           tracking={0.04}
@@ -784,7 +792,7 @@ export default function CycleCounts() {
             />
           ) : null}
         </View>
-        <View style={lg ? GLASS_LIST.head : styles.head}>
+        <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
           {/* Liquid Glass says the eyebrow's words under the title (.ios-sub). */}
           {lg ? null : (
             <Eyebrow>
@@ -834,6 +842,7 @@ export default function CycleCounts() {
           ListFooterComponent={footer}
           renderItem={({ item }) => (
             <CountCard
+              key={`row-${scaleKey}`}
               row={item}
               pending={pendingByCount ? (pendingByCount.get(item.id) ?? 0) : null}
               timeZone={tz}

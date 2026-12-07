@@ -3,10 +3,12 @@ import Constants from 'expo-constants';
 
 import { notifyUnauthorized } from './account-eviction';
 import { resolveApiUrl } from './api-host';
+import { appVersionHeaders } from './app-version-headers';
 import { readErrorBody, statusSentence } from './api-error-body';
 import { REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import { OutboxSessionChangedError } from './outbox-scope';
 import { registerInFlight } from './request-cancellation';
+import { askForSetUpReadOnRefusal } from './set-up-inputs';
 import { supabase } from './supabase';
 import { trackWrite } from './update-prompt-holds';
 import { readSavedWorkspace, savedWorkspaceFor } from './workspace-keys';
@@ -172,6 +174,9 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
   const auth = await authHeader(opts.asUserId);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    // Which app sent this, for the server's counts only (app-version-headers.ts).
+    // First, so it can never stand in for the bearer or the workspace below.
+    ...appVersionHeaders(),
     ...auth.headers,
     ...(opts.orgId ? { 'X-Organization-Id': opts.orgId } : await orgHeader(auth.userId)),
   };
@@ -217,16 +222,24 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
       const body = readErrorBody(raw);
       // `details` is carried through UNINSPECTED — the shape is the caller's
       // business, and every consumer narrows it before rendering.
-      const { code, details } = body;
+      const { code, details, reason } = body;
       let message = body.message ?? code;
       if (!message) message = statusSentence(res.status);
       // A 401 is the app's earliest reliable signal that the account was
-      // disabled while the device was offline or missed the broadcast — but the
-      // server will NOT say so (it answers a uniform 401 on purpose), so this
-      // only ASKS for a probe. The bus filters to 401 (a 403 is a permission
-      // answer, not an identity one), throttles to one getUser() per burst, and
-      // never throws back into this path.
-      notifyUnauthorized({ status: res.status });
+      // disabled while the device was offline or missed the broadcast. Its
+      // body says so only when the server verified this request's own token
+      // and found the account disabled (`reason: 'account_disabled'`); the
+      // bus then signs the phone out at once. Any other 401 only ASKS for a
+      // probe. The bus filters to 401 (a 403 is a permission answer, not an
+      // identity one), throttles to one getUser() per burst, and never throws
+      // back into this path. `userId` is the account whose bearer this
+      // request carried, so the answer is never applied to another.
+      notifyUnauthorized({ status: res.status, reason, userId: auth.userId });
+      // A 403 whose details.reason is 'mfa_required': this account must set
+      // up an authenticator in this workspace. That only ASKS for the set-up
+      // inputs to be read again (set-up-inputs.ts); the holding screen comes
+      // up only if the read finds it owed.
+      askForSetUpReadOnRefusal(res.status, details);
       throw new ApiError(message, res.status, code, details);
     }
     return (await res.json()) as T;

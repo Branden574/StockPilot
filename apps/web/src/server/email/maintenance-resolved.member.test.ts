@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { makeSupabaseStub, servedLikePostgrest, type QueryResult } from '@/test/supabase-mock';
 
 /**
@@ -104,7 +105,9 @@ describe('maybeSendMaintenanceResolvedEmail: the requester must still be a membe
     expect(reportErrorMock).toHaveBeenCalledTimes(1);
     expect(reportErrorMock.mock.calls[0]![1]).toMatchObject({
       tag: 'maintenance_resolved.email.requester_member_check',
-      extra: { requestId: REQUEST_ID, organizationId: ORG_ID, userId: 'requester-1' },
+      userIdHash: accountIdHash('requester-1'),
+      extra: { requestId: REQUEST_ID, organizationId: ORG_ID },
     });
+    expect(JSON.stringify(reportErrorMock.mock.calls[0]![1])).not.toContain('requester-1');
   });
 });

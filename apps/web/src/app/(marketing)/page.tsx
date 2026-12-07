@@ -5,8 +5,8 @@ import { StockPilotLanding } from '@/components/marketing/landing';
 // The landing page. `ScrollyLanding` (the scroll-scrubbed 546-frame cinematic
 // homepage) was replaced by `StockPilotLanding` — a product-centric sticky
 // narrative. Scrollytelling survives; the frame sequence does not. The old
-// component and its section-based predecessors are still in components/marketing/*
-// so this is a one-line revert.
+// scrolly components were deleted; the section-based predecessors may remain in
+// components/marketing/*.
 //
 // The branded intro mounts HERE rather than in the (marketing) layout: this page
 // is `/` and nothing else, whereas the layout also covers /pricing, /contact,

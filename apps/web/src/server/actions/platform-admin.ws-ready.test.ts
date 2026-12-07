@@ -202,5 +202,46 @@ describe('createOrgForCustomerAction — es ws-ready wiring', () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.message).toMatch(/invite email failed to send/);
+    // The report names the org, never the address it could not send to.
+    const { reportError } = await import('@/lib/error-reporter');
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([, c]) => c.tag === 'platform-admin.invite-email');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]![1]).toEqual({ tag: 'platform-admin.invite-email', extra: { orgId: 'org-1' } });
+    expect(JSON.stringify(reports[0]![1])).not.toContain('owner@acme.example');
+  });
+
+  it('reports a failed invite without the address it was for', async () => {
+    generateLink.mockResolvedValue({
+      data: null,
+      error: { message: 'unexpected failure', status: 500 },
+    });
+    const { reportError } = await import('@/lib/error-reporter');
+    const res = await createOrgForCustomerAction({
+      email: 'owner@acme.example',
+      name: 'Acme Co',
+      timezone: 'America/Los_Angeles',
+    });
+    expect(res.ok).toBe(false);
+    const reports = vi
+      .mocked(reportError)
+      .mock.calls.filter(([, c]) => c.tag === 'platform-admin.invite');
+    expect(reports).toHaveLength(1);
+    expect(JSON.stringify(reports[0]![1])).not.toContain('owner@acme.example');
+  });
+
+  // The org list the new org joins is the platform console's Organizations
+  // page (/platform); /dashboard/admin/orgs is no page.
+  it('refreshes the platform Organizations page after a provision', async () => {
+    const { revalidatePath } = await import('next/cache');
+    const res = await createOrgForCustomerAction({
+      email: 'owner@acme.example',
+      name: 'Acme Co',
+      timezone: 'America/Los_Angeles',
+    });
+    expect(res.ok).toBe(true);
+    expect(revalidatePath).toHaveBeenCalledWith('/platform');
+    expect(revalidatePath).not.toHaveBeenCalledWith('/dashboard/admin/orgs');
   });
 });

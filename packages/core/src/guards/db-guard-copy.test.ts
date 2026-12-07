@@ -5,6 +5,7 @@ import {
   ORDER_CANCEL_REQUESTER_PENDING_ONLY_COPY,
   ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
   ORDER_WAREHOUSE_WRITE_REFUSED_COPY,
+  WAREHOUSE_ACCESS_REFUSED_COPY,
   dbGuardHint,
   dbPermissionFor,
   dbPermissionRefusedCopy,
@@ -112,12 +113,23 @@ describe('the 0395 refusal words', () => {
     expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).not.toMatch(/don't work in|can't change/i);
   });
 
+  it('the warehouse refusal is one plain sentence for read and write, with no id', () => {
+    // B89: the access check used to answer "User does not have write access to
+    // warehouse <uuid>." The sentence names no warehouse and no operation, and
+    // says who can change it and where.
+    expect(WAREHOUSE_ACCESS_REFUSED_COPY).toBe(
+      "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
+    );
+    expect(WAREHOUSE_ACCESS_REFUSED_COPY).not.toMatch(/[0-9a-f]{8}-|access to warehouse|\$\{/i);
+  });
+
   it('is exported from the package entry point', () => {
     expect(core.dbGuardHint).toBe(dbGuardHint);
     expect(core.ORDER_CANCEL_REQUESTER_PENDING_ONLY_COPY).toBe(ORDER_CANCEL_REQUESTER_PENDING_ONLY_COPY);
     expect(core.ITEM_HOLDS_STOCK_COPY).toBe(ITEM_HOLDS_STOCK_COPY);
     expect(core.ORDER_WAREHOUSE_WRITE_REFUSED_COPY).toBe(ORDER_WAREHOUSE_WRITE_REFUSED_COPY);
     expect(core.ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY);
+    expect(core.WAREHOUSE_ACCESS_REFUSED_COPY).toBe(WAREHOUSE_ACCESS_REFUSED_COPY);
     expect(core.dbPermissionRefusedCopy).toBe(dbPermissionRefusedCopy);
   });
 });

@@ -14,7 +14,10 @@ import { makeSupabaseStub, type SupabaseStub } from '@/test/supabase-mock';
  *     already-used panel via ?e=1, never a 5xx,
  *   - malformed input short-circuits before any admin client work,
  *   - the route exports no GET — a scanner following the form URL gets
- *     a 405, not a consumption path.
+ *     a 405, not a consumption path,
+ *   - the request's support-ticket event (public_request.created) is
+ *     recorded by the confirm that moves it, once, in the organization the
+ *     confirm function answered (S70).
  */
 
 const adminHolder = { client: null as unknown };
@@ -22,6 +25,8 @@ const createAdminClientMock = vi.fn(() => adminHolder.client);
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => createAdminClientMock(),
 }));
+const { reportError } = vi.hoisted(() => ({ reportError: vi.fn(async () => {}) }));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 import * as route from './route';
 
@@ -36,12 +41,21 @@ function buildPost(fields: Record<string, string>) {
   }) as unknown as Parameters<typeof route.POST>[0];
 }
 
+const REQUESTER = { requester_email: 'jane@school.example', requester_name: 'Jane Teacher' };
+
 function wireRpc(result: string | null): SupabaseStub {
   const stub = makeSupabaseStub({
     'rpc:confirm_public_order_request': { data: result, error: null },
+    'order_requests.select': { data: REQUESTER, error: null },
+    'rpc:publish_outbox': { data: 'event-1', error: null },
   });
   adminHolder.client = stub.client;
   return stub;
+}
+
+/** The publish_outbox calls the stub saw (the export-event helper's one write). */
+function events(stub: SupabaseStub) {
+  return stub.rpcCalls.filter((c) => c.name === 'publish_outbox');
 }
 
 describe('POST /r/confirm/submit', () => {
@@ -57,7 +71,7 @@ describe('POST /r/confirm/submit', () => {
 
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
-    expect(stub.rpcCalls).toEqual([
+    expect(stub.rpcCalls.filter((c) => c.name === 'confirm_public_order_request')).toEqual([
       {
         name: 'confirm_public_order_request',
         args: {
@@ -69,12 +83,14 @@ describe('POST /r/confirm/submit', () => {
   });
 
   it('redirects a consumed/expired token to the already-used panel, not an error', async () => {
-    wireRpc(null); // second POST: RPC finds no pending row
+    const stub = wireRpc(null); // second POST: RPC finds no pending row
 
     const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
 
     expect(res.status).toBe(303);
     expect(res.headers.get('location')).toBe('https://test.local/r/confirm?e=1');
+    expect(events(stub)).toEqual([]);
+    expect(stub.fromCalls).toEqual([]);
   });
 
   it('rejects malformed params before touching the admin client', async () => {
@@ -87,5 +103,131 @@ describe('POST /r/confirm/submit', () => {
 
   it('exports no GET handler — the token cannot be consumed by a link fetch', () => {
     expect('GET' in route).toBe(false);
+  });
+});
+
+describe('POST /r/confirm/submit: the support-ticket event (S70)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adminHolder.client = null;
+  });
+
+  const EVENT = {
+    p_org_id: 'org-1',
+    p_topic: 'public_request.created',
+    p_aggregate_type: 'order_request',
+    p_aggregate_id: ID,
+    p_payload: {
+      orderRequestId: ID,
+      requesterEmail: 'jane@school.example',
+      requesterName: 'Jane Teacher',
+      status: 'pending_approval',
+    },
+    p_dedupe_key: `public_request.created:${ID}`,
+  };
+
+  it('a confirm that moves the request records the event once, after the confirm, in the organization it answered', async () => {
+    const stub = wireRpc('org-1');
+
+    const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(res.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
+    const names = stub.rpcCalls.map((c) => c.name);
+    expect(names).toEqual(['confirm_public_order_request', 'publish_outbox']);
+    expect(events(stub)).toEqual([{ name: 'publish_outbox', args: EVENT }]);
+    // The requester is read from the confirmed request, in its organization.
+    const read = stub.chainArgs.get('order_requests.select') ?? [];
+    expect(read).toContainEqual(['organization_id', 'org-1']);
+    expect(read).toContainEqual(['id', ID]);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('a second click on the same link records nothing more', async () => {
+    // The confirm function moves a request once: the first click gets its
+    // organization, every later click null (the token is used).
+    let confirmed = false;
+    const stub = makeSupabaseStub({
+      'rpc:confirm_public_order_request': () => {
+        const answer = confirmed ? null : 'org-1';
+        confirmed = true;
+        return { data: answer, error: null };
+      },
+      'order_requests.select': { data: REQUESTER, error: null },
+      'rpc:publish_outbox': { data: 'event-1', error: null },
+    });
+    adminHolder.client = stub.client;
+
+    const first = await route.POST(buildPost({ id: ID, t: TOKEN }));
+    const second = await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(first.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
+    expect(second.headers.get('location')).toBe('https://test.local/r/confirm?e=1');
+    expect(events(stub)).toEqual([{ name: 'publish_outbox', args: EVENT }]);
+  });
+
+  it('a repeated write for the same request carries the same dedupe key, and the first event stands', async () => {
+    // publish_outbox keeps the first event per (organization, dedupe key) and
+    // answers null for a repeat (0341: on conflict do nothing).
+    let published = false;
+    const stub = makeSupabaseStub({
+      'rpc:confirm_public_order_request': { data: 'org-1', error: null },
+      'order_requests.select': { data: REQUESTER, error: null },
+      'rpc:publish_outbox': () => {
+        const answer = published ? null : 'event-1';
+        published = true;
+        return { data: answer, error: null };
+      },
+    });
+    adminHolder.client = stub.client;
+
+    await route.POST(buildPost({ id: ID, t: TOKEN }));
+    await route.POST(buildPost({ id: ID.toUpperCase(), t: TOKEN }));
+
+    const keys = events(stub).map((c) => (c.args as { p_dedupe_key: string }).p_dedupe_key);
+    expect(keys).toEqual([`public_request.created:${ID}`, `public_request.created:${ID}`]);
+    expect(reportError).not.toHaveBeenCalled();
+  });
+
+  it('a requester read that fails is reported, and the event is recorded without the requester', async () => {
+    const failed = { message: 'canceling statement due to statement timeout', code: '57014' };
+    const stub = makeSupabaseStub({
+      'rpc:confirm_public_order_request': { data: 'org-1', error: null },
+      'order_requests.select': { data: null, error: failed },
+      'rpc:publish_outbox': { data: 'event-1', error: null },
+    });
+    adminHolder.client = stub.client;
+
+    const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(res.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
+    expect(events(stub)).toEqual([
+      {
+        name: 'publish_outbox',
+        args: { ...EVENT, p_payload: { orderRequestId: ID, status: 'pending_approval' } },
+      },
+    ]);
+    expect(reportError).toHaveBeenCalledWith(failed, {
+      tag: 'public.order-requests.confirm-event',
+      organizationId: 'org-1',
+      extra: { orderRequestId: ID },
+    });
+  });
+
+  it('an event write that fails is reported, and the request still lands on the confirmed panel', async () => {
+    const failed = { message: 'publish failed', code: 'XX000' };
+    const stub = makeSupabaseStub({
+      'rpc:confirm_public_order_request': { data: 'org-1', error: null },
+      'order_requests.select': { data: REQUESTER, error: null },
+      'rpc:publish_outbox': { data: null, error: failed },
+    });
+    adminHolder.client = stub.client;
+
+    const res = await route.POST(buildPost({ id: ID, t: TOKEN }));
+
+    expect(res.headers.get('location')).toBe(`https://test.local/r/confirm?done=${ID}`);
+    expect(reportError).toHaveBeenCalledWith(
+      failed,
+      expect.objectContaining({ tag: 'outbox.publish', organizationId: 'org-1' }),
+    );
   });
 });

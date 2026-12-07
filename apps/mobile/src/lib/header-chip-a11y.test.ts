@@ -153,7 +153,7 @@ describe('the Home avatar is named too, and a 44pt target', () => {
   const avatar = readSource(path.join(MOBILE_ROOT, 'src/components/ui/avatar.tsx'));
 
   it('Account settings, announced as a button', () => {
-    expect(home).toMatch(/<Avatar\s+size=\{38\}\s+onPress=\{\(\) => router\.push\('\/settings'\)\}\s+accessibilityLabel="Account settings"/);
+    expect(home).toMatch(/<Avatar\s+key=\{`avatar-\$\{scaleKey\}`\}\s+size=\{38\}\s+onPress=\{\(\) => router\.push\('\/settings'\)\}\s+accessibilityLabel="Account settings"/);
     expect(avatar).toMatch(/accessibilityRole="button"\s+accessibilityLabel=\{accessibilityLabel\}/);
   });
 

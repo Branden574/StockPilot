@@ -2,6 +2,7 @@ import 'server-only';
 
 import { redirect } from 'next/navigation';
 
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { reportError } from '@/lib/error-reporter';
 
 import {
@@ -143,7 +144,7 @@ export async function resolveAccountStatus(
   if (read.error) {
     await reportError(new Error(read.error.message), {
       tag: 'auth.account-status.read',
-      extra: { userId },
+      userIdHash: accountIdHash(userId),
     });
     return 'unreadable';
   }
@@ -213,7 +214,7 @@ export async function loadAccountStatus(
       .maybeSingle();
     return await resolveAccountStatus({ data: data as AccountStatusRow | null, error }, userId);
   } catch (e) {
-    await reportError(e, { tag: 'auth.account-status.read', extra: { userId } });
+    await reportError(e, { tag: 'auth.account-status.read', userIdHash: accountIdHash(userId) });
     return 'unreadable';
   }
 }
@@ -222,7 +223,8 @@ export async function loadAccountStatus(
  * Structured breadcrumb for blocked traffic. Deliberately NOT an org-level
  * audit_logs event: whether an org may see that the platform disabled one of
  * its members is an open policy question, and an implementation detail must not
- * answer it. Never carries the reason, a token or a cookie.
+ * answer it. Never carries the reason, a token or a cookie, and names the
+ * account by its hash (accountIdHash), never the id.
  */
 export function noteDisabledAccountBlocked(
   kind: 'login' | 'request',
@@ -231,7 +233,7 @@ export function noteDisabledAccountBlocked(
   const event =
     kind === 'login' ? DISABLED_ACCOUNT_EVENTS.loginBlocked : DISABLED_ACCOUNT_EVENTS.requestBlocked;
   console.info(`[${event}]`, {
-    userId: extra.userId ?? null,
+    userIdHash: extra.userId ? accountIdHash(extra.userId) : null,
     path: extra.path ?? null,
   });
 }

@@ -58,9 +58,13 @@ const PUBLIC_REQUESTS_LIST: Crumb = {
   label: 'Public requests',
   href: '/dashboard/settings/public-requests',
 };
+// The parent of Blocked activity and Sign-in alerts: the Security settings page, not a sidebar item.
+const SECURITY_SETTINGS: Crumb = { label: 'Security', href: '/dashboard/settings/security' };
 // The parent of the admin sub-pages. Its href is the sidebar's Admin overview,
 // so an org's rename of that item reaches this crumb too.
 const ADMIN_OVERVIEW: Crumb = { label: 'Admin overview', href: '/dashboard/admin' };
+const POLICIES_LIST: Crumb = { label: 'Policies', href: '/dashboard/policies' };
+const POLICIES_ADMIN_LIST: Crumb = { label: 'Policies', href: '/dashboard/settings/policies' };
 const AUDIT_LOG: Crumb = { label: 'Audit log', href: '/dashboard/audit' };
 const WAREHOUSES_LIST: Crumb = { label: 'Warehouses', href: '/dashboard/admin/warehouses' };
 
@@ -316,6 +320,25 @@ const CRUMBS: Array<[RegExp, Crumb[]]> = [
     /^\/dashboard\/suppliers$/,
     [SECTION_PURCHASING, { label: 'Suppliers', href: '/dashboard/suppliers' }],
   ],
+  // Vendor risk reviews (security tools part 7): the register, and one
+  // supplier's review under it.
+  [
+    /^\/dashboard\/suppliers\/risk$/,
+    [
+      SECTION_PURCHASING,
+      { label: 'Suppliers', href: '/dashboard/suppliers' },
+      tail('Vendor risk register'),
+    ],
+  ],
+  [
+    /^\/dashboard\/suppliers\/[^/]+\/risk$/,
+    [
+      SECTION_PURCHASING,
+      { label: 'Suppliers', href: '/dashboard/suppliers' },
+      { label: 'Vendor risk register', href: '/dashboard/suppliers/risk' },
+      tail('Vendor review'),
+    ],
+  ],
 
   // Insights. Reports: the hub, then each report under it by its own name.
   ...REPORT_PAGES.map(([segment, label]): [RegExp, Crumb[]] => [
@@ -365,6 +388,29 @@ const CRUMBS: Array<[RegExp, Crumb[]]> = [
   [
     /^\/dashboard\/settings\/public-requests\/[^/]+$/,
     [SECTION_WORKSPACE, SETTINGS_LIST, PUBLIC_REQUESTS_LIST, tail('Detail')],
+  ],
+  // Blocked activity sits under the Security page that links to it.
+  [
+    /^\/dashboard\/settings\/security\/activity$/,
+    [SECTION_WORKSPACE, SETTINGS_LIST, SECURITY_SETTINGS, tail('Blocked activity')],
+  ],
+  // Sign-in alerts (part 3) sit under the Security page too.
+  [
+    /^\/dashboard\/settings\/security\/sign-ins$/,
+    [SECTION_WORKSPACE, SETTINGS_LIST, SECURITY_SETTINGS, tail('Sign-in alerts')],
+  ],
+  // Policy sign-off (part 8): the member's list and one policy, and the
+  // administrator's list, new policy and one policy's page.
+  [/^\/dashboard\/policies$/, [SECTION_WORKSPACE, POLICIES_LIST]],
+  [/^\/dashboard\/policies\/[^/]+$/, [SECTION_WORKSPACE, POLICIES_LIST, tail('Policy')]],
+  [/^\/dashboard\/settings\/policies$/, [SECTION_WORKSPACE, SETTINGS_LIST, POLICIES_ADMIN_LIST]],
+  [
+    /^\/dashboard\/settings\/policies\/new$/,
+    [SECTION_WORKSPACE, SETTINGS_LIST, POLICIES_ADMIN_LIST, tail('New policy')],
+  ],
+  [
+    /^\/dashboard\/settings\/policies\/[^/]+$/,
+    [SECTION_WORKSPACE, SETTINGS_LIST, POLICIES_ADMIN_LIST, tail('Policy')],
   ],
   [
     /^\/dashboard\/settings\/migrate\/sage50$/,

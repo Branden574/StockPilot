@@ -218,3 +218,13 @@ describe('BundleForm checkboxes and lines (redesign: the shared Checkbox)', () =
     expect(screen.getByText(/No components yet\. Search for items above/)).toBeInTheDocument();
   });
 });
+
+describe('BundleForm Components card does not clip the search list', () => {
+  it('the card is not overflow-hidden: the result list hangs below the box and must not be cut', () => {
+    render(<BundleForm />);
+    const card = screen.getByRole('heading', { name: 'Components' }).closest('section');
+    expect(card).not.toBeNull();
+    expect(card!.className).toContain('overflow-visible');
+    expect(card!.className).not.toContain('overflow-hidden');
+  });
+});

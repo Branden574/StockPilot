@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { expectCatalogExpiryReaches } from '@/test/orders-catalog-tags';
 import {
   callArgs,
   makeSupabaseStub,
@@ -7,6 +8,7 @@ import {
   type MockCall,
   type QueryResult,
 } from '@/test/supabase-mock';
+import { expectOneRefusal, HTML_PAGE, PNG_WITH_ARCHIVE, TINY_PNG } from '@/test/upload-fixtures';
 
 /**
  * SP-020 — the QR/digital signature path must reach INTERNAL requesters.
@@ -84,20 +86,34 @@ vi.mock('@/server/services/order-requests', () => ({
   syncOrderScheduleEvent: vi.fn(async () => undefined),
 }));
 
+import { revalidateTag } from 'next/cache';
+
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { sha256Hex } from '@/lib/token-hash';
 import { dispatchEvent } from '@/server/services/integration-events';
+
+import { UPLOAD_EMPTY_MESSAGE } from '@/server/security/upload-checks';
 
 import { POST } from './route';
 
 const TOKEN = 'a'.repeat(64);
+/** The lookup's answer for TOKEN (migration 0516): the order, reached as a link. */
+const SIGNATURE_LOOKUP = {
+  'rpc:order_for_signature_token': { data: { orderId: 'ord-1', via: 'link' }, error: null },
+} as const;
 const SIGNATURE =
-  'data:image/png;base64,' + 'A'.repeat(80);
+  // A real (tiny, made-up) PNG: the upload check (part 6) reads the picture.
+  'data:image/png;base64,' + Buffer.from(TINY_PNG).toString('base64');
 
-/** Internal self-submitted order: user id set, email/name columns NULL. */
+/**
+ * Internal self-submitted order: user id set, email/name columns NULL. Its
+ * column holds the sha256 of TOKEN (a link), which the route's lookup checks.
+ */
 const INTERNAL_ORDER = {
   id: 'ord-1',
   organization_id: 'org-1',
+  signature_token: sha256Hex(TOKEN),
   requester_user_id: 'u1',
   requester_name: null,
   requester_email: null,
@@ -130,6 +146,8 @@ interface Scenario {
   ownAddressReadFails?: boolean;
   /** Returns RX-2: the order is the exchange replacement for this RMA. */
   replacementForReturnId?: string;
+  /** The order's warehouse on the row read by its token. */
+  warehouseId?: string | null;
 }
 
 const READ_ERROR = { message: 'connection reset' };
@@ -166,7 +184,11 @@ function buildAdmin(s: Scenario) {
   };
 
   return makeSupabaseStub({
-    'order_requests.select.maybeSingle': { data: INTERNAL_ORDER, error: null },
+    ...SIGNATURE_LOOKUP,
+    'order_requests.select.maybeSingle': {
+      data: s.warehouseId === undefined ? INTERNAL_ORDER : { ...INTERNAL_ORDER, warehouse_id: s.warehouseId },
+      error: null,
+    },
     'order_requests.select.single': statusResult,
     'order_request_lines.select': linesResult,
     'rpc:confirm_order_signature': { data: { id: 'ord-1' }, error: null },
@@ -342,6 +364,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it('still works for an EXTERNAL (on-behalf-of) requester whose email column is set', async () => {
     const external = { ...INTERNAL_ORDER, requester_user_id: null, requester_email: 'ext@x.com', requester_name: 'Ext' };
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: external, error: null },
       'order_requests.select.single': { data: { ...external, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [], error: null },
@@ -368,6 +391,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
       requester_deleted_at: '2026-10-04T12:00:00.000Z',
     };
     const admin = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deleted, error: null },
       'order_requests.select.single': { data: { ...deleted, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 2 }], error: null },
@@ -401,6 +425,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
 
   it("no completion receipt to the deleted requester's kept address when it is the signer email", async () => {
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 0 }], error: null },
@@ -415,6 +440,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it("no partial receipt to the deleted requester's kept address when it is the signer email", async () => {
     let lineCall = 0;
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'backordered' }, error: null },
       'order_request_lines.select': (): QueryResult => {
@@ -435,6 +461,7 @@ describe('POST /api/orders/sign — internal requester contact resolution', () =
   it('another signer on a deleted requester\'s order still gets the partial receipt', async () => {
     let lineCall = 0;
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: deletedOrder, error: null },
       'order_requests.select.single': { data: { ...deletedOrder, status: 'backordered' }, error: null },
       'order_request_lines.select': (): QueryResult => {
@@ -467,7 +494,10 @@ describe('POST /api/orders/sign — answers the resulting status (L87)', () => {
       totalFulfilled: 5,
     });
     const res = await POST(request());
-    expect(await res.json()).toEqual({ ok: true, data: { id: 'ord-1', status: 'completed' } });
+    expect(await res.json()).toEqual({
+      ok: true,
+      data: { id: 'ord-1', status: 'completed', signerReceipt: true },
+    });
   });
 
   it('a hand-over that leaves units owed answers backordered', async () => {
@@ -792,6 +822,8 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
     expect(res.status).toBe(200);
 
     expect(sentTo()).toEqual([]);
+    // B98: the sign page is told, so it promises no receipt.
+    expect((await res.json()).data.signerReceipt).toBe(false);
   });
 
   it('their own address entered as the signer email gets no partial receipt', async () => {
@@ -864,9 +896,10 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
       ownAddressReadFails: true,
     });
 
-    await POST(request('dock.signer@example.com'));
+    const res = await POST(request('dock.signer@example.com'));
 
     expect(sentTo()).toEqual([]);
+    expect((await res.json()).data.signerReceipt).toBe(false);
   });
 
   it('both profile reads fail, so the member check cannot answer either: no receipt, each failed read reported', async () => {
@@ -948,6 +981,7 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
       requester_name: 'Buyer Example',
     };
     adminHolder.client = makeSupabaseStub({
+      ...SIGNATURE_LOOKUP,
       'order_requests.select.maybeSingle': { data: portal, error: null },
       'order_requests.select.single': { data: { ...portal, status: 'completed' }, error: null },
       'order_request_lines.select': { data: [{ quantity_fulfilled: 0 }], error: null },
@@ -966,6 +1000,60 @@ describe('POST /api/orders/sign — a requester who is no longer a member (S36)'
 // ("Server is missing SUPABASE_SERVICE_ROLE_KEY ..."), to the public signing
 // page and the phone. It says the feature is not set up now, and the report
 // names the setting.
+// The hand-over decrements stock: it expires the Place an Order catalog of the
+// order's warehouse in the order's organization, now, read from the row the
+// token named. Never every organization's catalog.
+describe('POST /api/orders/sign — the storefront catalog it expires', () => {
+  const WH = '00000000-0000-4000-8000-0000000000c1';
+  const OTHER_WH = '00000000-0000-4000-8000-0000000000c2';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("only the order's warehouse catalog in its organization", async () => {
+    adminHolder.client = buildAdmin({
+      status: 'completed',
+      priorFulfilled: 0,
+      totalRequested: 5,
+      totalFulfilled: 5,
+      warehouseId: WH,
+    });
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    expect(vi.mocked(revalidateTag).mock.calls).toEqual([
+      [`orders-new-v2-catalog:org-1:${WH}`, { expire: 0 }],
+    ]);
+    expectCatalogExpiryReaches(
+      vi.mocked(revalidateTag).mock.calls.map((c) => c[0]),
+      {
+        hits: [['org-1', WH]],
+        misses: [
+          ['org-1', OTHER_WH],
+          ['org-2', WH],
+        ],
+      },
+    );
+  });
+
+  it("an order row without a warehouse: the organization's catalog, no other organization's", async () => {
+    adminHolder.client = buildAdmin({
+      status: 'completed',
+      priorFulfilled: 0,
+      totalRequested: 5,
+      totalFulfilled: 5,
+      warehouseId: null,
+    });
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    expect(vi.mocked(revalidateTag).mock.calls).toEqual([['orders-new-v2-catalog:org-1', { expire: 0 }]]);
+    expectCatalogExpiryReaches(
+      vi.mocked(revalidateTag).mock.calls.map((c) => c[0]),
+      { hits: [['org-1', WH]], misses: [['org-2', WH]] },
+    );
+  });
+});
+
 describe('POST /api/orders/sign — a server without the service-role key (S31)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -988,5 +1076,95 @@ describe('POST /api/orders/sign — a server without the service-role key (S31)'
       tag: 'orders.sign.admin_client',
       level: 'warning',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Security invariant (part 6, stage 6a): the signature picture is decoded and
+// read by the one upload check before it is recorded. The schema pins only
+// the data URL's shape; the base64 must hold a PNG or a JPEG with nothing
+// hidden after it. A refusal is a 400 with a plain sentence, nothing signed,
+// and exactly one malware / blocked event in the ORDER's organization, with
+// no token and no signer. A real signature is recorded byte for byte.
+// ---------------------------------------------------------------------------
+describe('POST /api/orders/sign — the upload check (part 6)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  const record = async () => vi.mocked((await import('@/server/security/events')).recordSecurityEvent);
+  const signWith = (bytes: Uint8Array) =>
+    new Request('https://test.local/api/orders/sign', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: TOKEN,
+        signerName: 'Bob Signer',
+        signerEmail: 'bob@example.com',
+        signatureDataUrl: 'data:image/png;base64,' + Buffer.from(bytes).toString('base64'),
+      }),
+    }) as never;
+
+  it('a real signature is recorded as sent, and nothing is recorded as a security event', async () => {
+    const admin = buildAdmin({ status: 'completed', priorFulfilled: 0, totalRequested: 1, totalFulfilled: 1 });
+    const rpc = vi.spyOn(admin, 'rpc');
+    adminHolder.client = admin;
+    const res = await POST(request());
+    expect(res.status).toBe(200);
+    const confirm = rpc.mock.calls.find((c) => c[0] === 'confirm_order_signature');
+    expect((confirm?.[1] as { p_signature_data_url?: string }).p_signature_data_url).toBe(SIGNATURE);
+    expect(await record()).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a web page under a PNG label', HTML_PAGE, 'upload_wrong_type'],
+    ['an archive after the picture', PNG_WITH_ARCHIVE, 'upload_hidden_file'],
+  ])('%s: 400, nothing signed, one event in the order\'s organization', async (_what, bytes, reason) => {
+    const admin = buildAdmin({ status: 'completed', priorFulfilled: 0, totalRequested: 1, totalFulfilled: 1 });
+    const rpc = vi.spyOn(admin, 'rpc');
+    adminHolder.client = admin;
+    const res = await POST(signWith(bytes));
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { ok: boolean; error: { code: string; message: string } };
+    expect(body.ok).toBe(false);
+    expect(body.error.code).toBe('validation_error');
+    expect(body.error.message).toMatch(/^[A-Z][^<>{}]+\.$/);
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
+    expectOneRefusal(await record(), { reason, organizationId: 'org-1' }, [TOKEN, 'Bob Signer', 'bob@example.com']);
+  });
+
+  it('a data URL whose base64 holds no bytes is not a refused file: 400 with the empty sentence, nothing signed, nothing recorded (lab walk 6, W6-F1)', async () => {
+    const admin = buildAdmin({ status: 'completed', priorFulfilled: 0, totalRequested: 1, totalFulfilled: 1 });
+    const rpc = vi.spyOn(admin, 'rpc');
+    adminHolder.client = admin;
+    const res = await POST(
+      new Request('https://test.local/api/orders/sign', {
+        method: 'POST',
+        body: JSON.stringify({
+          token: TOKEN,
+          signerName: 'Bob Signer',
+          signerEmail: 'bob@example.com',
+          // Long enough for the shape check; decodes to nothing.
+          signatureDataUrl: 'data:image/png;base64,' + '='.repeat(48),
+        }),
+      }) as never,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: { code: 'validation_error', message: UPLOAD_EMPTY_MESSAGE },
+    });
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
+    expect(await record()).not.toHaveBeenCalled();
+  });
+
+  it('a recorder that fails: still refused, nothing signed', async () => {
+    (await record()).mockRejectedValueOnce(new Error('recorder down'));
+    const admin = buildAdmin({ status: 'completed', priorFulfilled: 0, totalRequested: 1, totalFulfilled: 1 });
+    const rpc = vi.spyOn(admin, 'rpc');
+    adminHolder.client = admin;
+    expect((await POST(signWith(HTML_PAGE))).status).toBe(400);
+    // The lookup only (a POST since 0516): nothing is signed.
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(['order_for_signature_token']);
   });
 });

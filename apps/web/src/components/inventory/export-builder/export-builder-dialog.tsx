@@ -34,6 +34,7 @@ import { isControlFlow } from '@/lib/control-flow';
 import { isExportRefused } from '@/lib/exports/export-refusal';
 import { exportItemTypeKind } from '@/lib/exports/export-request';
 import { droppedFieldsNote, type SharedExportPresetConfig } from '@/lib/exports/preset-config';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   deleteSharedExportPresetAction,
   listSharedExportPresetsAction,
@@ -353,7 +354,9 @@ export function ExportBuilderDialog({
     } catch (e) {
       // A redirect (the session ended): the router is already navigating.
       if (isControlFlow(e)) return;
-      setSaveError(e instanceof Error ? e.message : 'Saving the preset failed. Please try again.');
+      // The action answers every refusal with a result: a rejection is no
+      // answer, never words to show (B107).
+      setSaveError(SERVER_UNREACHABLE_COPY);
     } finally {
       setSaveBusy(false);
     }
@@ -376,9 +379,7 @@ export function ExportBuilderDialog({
     } catch (e) {
       // A redirect (the session ended): the router is already navigating.
       if (isControlFlow(e)) return;
-      setSharedNote(
-        e instanceof Error ? e.message : 'Deleting the preset failed. Please try again.',
-      );
+      setSharedNote(SERVER_UNREACHABLE_COPY);
     } finally {
       setDeleteBusy(false);
       setConfirmingDelete(false);
@@ -410,7 +411,15 @@ export function ExportBuilderDialog({
       onOpenChange(false);
     } catch (e) {
       // Inside the dialog, never a toast that disappears with the settings.
-      setError(e instanceof Error ? e.message : 'Export failed. Please try again.');
+      // A request that got no answer says so (B107); an answer keeps the
+      // export's own words (download-export.ts errorFromResponse).
+      setError(
+        isNoAnswer(e)
+          ? SERVER_UNREACHABLE_COPY
+          : e instanceof Error
+            ? e.message
+            : 'Export failed. Please try again.',
+      );
     } finally {
       setBusy(false);
       setStage(null);

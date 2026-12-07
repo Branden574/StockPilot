@@ -36,7 +36,7 @@ const ANSWER = {
   ],
 };
 const exchangeOptionsForToken = vi.fn(async (..._a: unknown[]): Promise<unknown> => ANSWER);
-vi.mock('@/server/services/returns-requester', () => ({
+vi.mock('@/server/services/returns-requester-cached-photos', () => ({
   exchangeOptionsForToken: (...a: unknown[]) => exchangeOptionsForToken(...a),
 }));
 

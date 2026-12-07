@@ -32,7 +32,13 @@ import {
   blockedHeadlineFor,
   successMessageFor,
   SHARE_LINK_EXISTS_NOTICE,
-  SHARE_LINK_SHOW_ONCE_NOTICE,
+  SHARE_LINK_NOTICE,
+  SHARE_LINK_REVOKED_NOTICE,
+  SHARE_LINKS_OFF_NOTICE,
+  SHARE_LINK_REVOKE_CONFIRM,
+  acceptedPhotosLink,
+  showRevokeShareLink,
+  draftWithPhotosLink,
   withShareUrl,
 } from './maintenance-email-actions';
 import { composeTransportForProbe, nativeOutlookAvailable } from './outlook-transport';
@@ -562,7 +568,7 @@ describe('shouldShowCondensedNotice — only when a condensed draft actually ope
 describe('exported copy is the literal, brief-pinned text', () => {
   it('SUCCESS_MESSAGE is Task 14 spec line 6, verbatim', () => {
     expect(SUCCESS_MESSAGE).toBe(
-      'Outlook opened with your maintenance request. Review the information, attach any downloaded photos you want included directly, and click Send.',
+      'Outlook opened with your maintenance request. Review the information and click Send. You may also attach photos yourself before sending.',
     );
   });
 
@@ -633,7 +639,7 @@ describe('exported copy is the literal, brief-pinned text', () => {
   });
 });
 
-describe('withShareUrl — mig 0330 show-once merge (the ONLY way a share URL reaches a compose draft now)', () => {
+describe('withShareUrl — folds an explicitly handed-out URL into the draft input', () => {
   const BASE = {
     requestNumber: 'MR-2026-000123',
     subject: 'AC broken',
@@ -647,7 +653,7 @@ describe('withShareUrl — mig 0330 show-once merge (the ONLY way a share URL re
     expect(merged.subject).toBe('AC broken');
   });
 
-  it('with no generated URL the input passes through UNTOUCHED (identity, not a null-overwriting copy) — the server always sends shareUrl null since 0330, and this must not fabricate anything', () => {
+  it('with no URL the input passes through UNTOUCHED (identity, not a null-overwriting copy) — the detail read never sends an address, and this must not fabricate anything', () => {
     expect(withShareUrl(BASE, null)).toBe(BASE);
   });
 
@@ -657,13 +663,123 @@ describe('withShareUrl — mig 0330 show-once merge (the ONLY way a share URL re
     expect(BASE).toEqual(before);
   });
 
-  it('the show-once notices are the literal pinned copy', () => {
-    expect(SHARE_LINK_SHOW_ONCE_NOTICE).toBe(
-      'Link generated — copy or share it now. For security it is shown only this once; generating again replaces it.',
+  it('the share-link notices are the literal pinned copy, and none tells the requester they must attach photos', () => {
+    expect(SHARE_LINK_NOTICE).toBe(
+      'This link opens the request photos without a StockPilot account, including photos added later. Email drafts include it automatically.',
     );
     expect(SHARE_LINK_EXISTS_NOTICE).toBe(
-      'An active share link exists, but its URL cannot be shown again. Generate a new link to get one — the current link stops working.',
+      'An earlier share link is active, but its address cannot be shown, so email drafts do not include it. Replace it to get a link drafts can include; the earlier link then stops working.',
     );
+    expect(SHARE_LINK_REVOKED_NOTICE).toBe(
+      'A manager revoked the share link, so email drafts carry no photos link until a manager makes a new one.',
+    );
+    for (const text of [SUCCESS_MESSAGE, MAIL_APP_SUCCESS_MESSAGE]) {
+      expect(text).not.toMatch(/attach any downloaded photos/);
+      expect(text).toMatch(/may also attach/);
+    }
+  });
+});
+
+describe('draftWithPhotosLink — the phone asks for the photos link when the draft is opened or copied', () => {
+  const HOST = 'https://stockpilotusa.com';
+  const PHOTO_URL = `${HOST}/m/${'d'.repeat(64)}`;
+  const WITH_PHOTOS: MaintenanceEmailInput = { ...INPUT, photoCount: 2, shareUrl: null };
+
+  it('REQUIREMENT — asks once, and the opened draft (both transports) and the copied text carry the link', async () => {
+    const ask = vi.fn(async () => ({ url: PHOTO_URL }));
+    const { input, url } = await draftWithPhotosLink(WITH_PHOTOS, ask, HOST);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(url).toBe(PHOTO_URL);
+    for (const native of [true, false]) {
+      const prepared = prepareMobileMaintenanceEmail(input, native);
+      expect(prepared.linkFits).toBe(true);
+      expect(prepared.draft.body).toContain(PHOTO_URL);
+      expect(prepared.clipboardText).toContain(PHOTO_URL);
+    }
+  });
+
+  it('the condensed draft keeps the link', async () => {
+    const long = { ...WITH_PHOTOS, description: 'Water is leaking from the ceiling tiles. '.repeat(120) };
+    const { input } = await draftWithPhotosLink(long, async () => ({ url: PHOTO_URL }), HOST);
+    const prepared = prepareMobileMaintenanceEmail(input, false);
+    expect(prepared.draft.condensed).toBe(true);
+    expect(prepared.draft.body).toContain(PHOTO_URL);
+  });
+
+  it("REQUIREMENT — a manager's revoke sticks on the phone: the server answers url null and the draft is today's text", async () => {
+    const { input, url, answered } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: null }), HOST);
+    expect(url).toBeNull();
+    // The server spoke: the screen drops an address an earlier open held.
+    expect(answered).toBe(true);
+    expect(input.shareUrl).toBeNull();
+    expect(prepareMobileMaintenanceEmail(input, true).draft.body).not.toContain('/m/');
+  });
+
+  it('a failed ask (no network, refused) never fails the open: the input comes back unchanged', async () => {
+    const { input, url, answered } = await draftWithPhotosLink(
+      WITH_PHOTOS,
+      async () => {
+        throw new Error('offline');
+      },
+      HOST,
+    );
+    expect(url).toBeNull();
+    expect(answered).toBe(false);
+    expect(input.shareUrl).toBeNull();
+  });
+
+  it('a request without photos asks nothing', async () => {
+    const ask = vi.fn(async () => ({ url: PHOTO_URL }));
+    const { input } = await draftWithPhotosLink({ ...INPUT, photoCount: 0 }, ask, HOST);
+    expect(ask).not.toHaveBeenCalled();
+    expect(input.shareUrl).toBeNull();
+  });
+
+  it('a malformed answer is ignored', async () => {
+    const { url } = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url: '' }), HOST);
+    expect(url).toBeNull();
+  });
+
+  it('ruling 3a — once the server answered, the draft carries ONLY that answer: a link the card made earlier is dropped', async () => {
+    const earlier = `${HOST}/m/${'e'.repeat(64)}`;
+    const held = { ...WITH_PHOTOS, shareUrl: earlier };
+    const none = await draftWithPhotosLink(held, async () => ({ url: null }), HOST);
+    expect(none.answered).toBe(true);
+    expect(none.input.shareUrl).toBeNull();
+    expect(prepareMobileMaintenanceEmail(none.input, true).draft.body).not.toContain(earlier);
+    const other = await draftWithPhotosLink(held, async () => ({ url: PHOTO_URL }), HOST);
+    expect(other.input.shareUrl).toBe(PHOTO_URL);
+    const failed = await draftWithPhotosLink(held, async () => Promise.reject(new Error('offline')), HOST);
+    expect(failed.input.shareUrl).toBeNull();
+  });
+
+  it('ruling 7 — an answer that is not https on the app host with a /m/<64 hex> path behaves as no link', async () => {
+    const bad = [
+      `http://stockpilotusa.com/m/${'d'.repeat(64)}`,
+      `https://elsewhere.example/m/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com.example/m/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com/x/${'d'.repeat(64)}`,
+      `https://stockpilotusa.com/m/${'d'.repeat(63)}`,
+      `https://stockpilotusa.com/m/${'D'.repeat(64)}`,
+      `https://stockpilotusa.com/m/${'d'.repeat(64)}?next=1`,
+      `https://stockpilotusa.com/m/${'d'.repeat(64)}/photo/1`,
+      `https://user@stockpilotusa.com/m/${'d'.repeat(64)}`,
+      'javascript:alert(1)',
+    ];
+    for (const url of bad) {
+      const res = await draftWithPhotosLink(WITH_PHOTOS, async () => ({ url }), HOST);
+      expect(res.url, url).toBeNull();
+      expect(res.input.shareUrl, url).toBeNull();
+    }
+    expect(acceptedPhotosLink(PHOTO_URL, HOST)).toBe(PHOTO_URL);
+    expect(acceptedPhotosLink(PHOTO_URL, `${HOST}/`)).toBe(PHOTO_URL);
+    expect(acceptedPhotosLink(PHOTO_URL, 'https://lab.example')).toBeNull();
+    expect(acceptedPhotosLink(42, HOST)).toBeNull();
+  });
+
+  it('ruling 3b — the switched-off notice says links are off and that made links keep working', () => {
+    expect(SHARE_LINKS_OFF_NOTICE).toContain('switched off');
+    expect(SHARE_LINKS_OFF_NOTICE).toContain('keep working until their end date');
   });
 });
 
@@ -869,5 +985,17 @@ describe('the blocked headline names the app the phone tried to open', () => {
 
   it('MAIL_APP_BLOCKED_HEADLINE is the email-app twin of the Outlook headline (literal pin)', () => {
     expect(MAIL_APP_BLOCKED_HEADLINE).toBe('Your email app could not be opened automatically.');
+  });
+});
+
+describe('showRevokeShareLink (round 3 item 4)', () => {
+  it('a manager with a live link gets Revoke; the off switch is not an input at all', () => {
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: true, liveLink: true })).toBe(true);
+    expect(showRevokeShareLink({ canManage: false, hasPhotos: true, liveLink: true })).toBe(false);
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: true, liveLink: false })).toBe(false);
+    expect(showRevokeShareLink({ canManage: true, hasPhotos: false, liveLink: true })).toBe(false);
+  });
+  it('the confirm says the link stops in sent emails too', () => {
+    expect(SHARE_LINK_REVOKE_CONFIRM).toContain('including in emails already sent');
   });
 });

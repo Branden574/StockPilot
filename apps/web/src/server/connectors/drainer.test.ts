@@ -58,8 +58,8 @@ function makeFakeAdmin(opts: {
   syncLog?: Record<string, any>;
   /** keyed by `${table}:${op}` -> error message */
   errors?: Record<string, string>;
-  /** error message to inject on the candidate-selection RPC */
-  candidatesRpcError?: string;
+  /** error message (or the whole error) to inject on the candidate-selection RPC */
+  candidatesRpcError?: string | { message: string; code?: string; details?: string };
   /**
    * Org ids whose 'integrations' module is enabled (organization_modules gate,
    * migration 0144). Defaults to ALL conns' org ids (module on) so the existing
@@ -77,7 +77,12 @@ function makeFakeAdmin(opts: {
     opts.errors?.[key] ? { message: opts.errors[key] } : null;
 
   function builder(table: string) {
-    const state: { filters: Record<string, any> } = { filters: {} };
+    // As PostgREST: a read answers at most 1000 rows (max_rows); a ranged
+    // read answers its window of them.
+    const state: { filters: Record<string, any>; window: [number, number] } = {
+      filters: {},
+      window: [0, 999],
+    };
     const self: any = {
       select() {
         return self;
@@ -99,7 +104,8 @@ function makeFakeAdmin(opts: {
       order() {
         return self;
       },
-      range() {
+      range(from: number, to: number) {
+        state.window = [from, Math.min(to, from + 999)];
         return self;
       },
       limit() {
@@ -134,13 +140,19 @@ function makeFakeAdmin(opts: {
       // org_connections terminal select (.eq('status','active'))
       then(resolve: any) {
         if (table === 'org_connections') {
-          return resolve({ data: opts.conns ?? [], error: err('org_connections:select') });
+          const e = err('org_connections:select');
+          return resolve({
+            data: e ? null : (opts.conns ?? []).slice(state.window[0], state.window[1] + 1),
+            error: e,
+          });
         }
         // organization_modules module-enabled gate (migration 0144): return the
         // enabled org ids as rows, or inject an error to exercise fail-closed.
         if (table === 'organization_modules') {
           return resolve({
-            data: enabledOrgIds.map((organization_id) => ({ organization_id })),
+            data: enabledOrgIds
+              .map((organization_id) => ({ organization_id }))
+              .slice(state.window[0], state.window[1] + 1),
             error: err('organization_modules:select'),
           });
         }
@@ -158,7 +170,8 @@ function makeFakeAdmin(opts: {
       if (fn === 'connector_drain_candidates') {
         candidateCalls.push({ fn, args });
         if (opts.candidatesRpcError) {
-          return { data: null, error: { message: opts.candidatesRpcError } };
+          const e = opts.candidatesRpcError;
+          return { data: null, error: typeof e === 'string' ? { message: e } : e };
         }
         return { data: opts.events ?? [], error: null };
       }
@@ -201,6 +214,33 @@ describe('runDrain error handling (fail-closed)', () => {
     await expect(
       runDrain(admin as any, { quickbooks: okConnector() } as any, new Date()),
     ).rejects.toThrow(/events boom/);
+  });
+
+  it('a failed call with no message keeps its network cause in the text (B85)', async () => {
+    // postgrest-js's own error for a request that got no answer: an empty
+    // code, and the fetch failure in details. `${error.message}` lost it.
+    const admin = makeFakeAdmin({
+      conns: [
+        {
+          id: 'conn-1',
+          organization_id: 'org-1',
+          provider_id: 'quickbooks',
+          status: 'active',
+          secret_id: 'sec-1',
+          settings: {},
+        },
+      ],
+      candidatesRpcError: {
+        message: '',
+        code: '',
+        details: 'TypeError: fetch failed\nCaused by: Error: connect ECONNREFUSED 192.0.2.10:443',
+      },
+    });
+    await expect(
+      runDrain(admin as any, { quickbooks: okConnector() } as any, new Date()),
+    ).rejects.toThrow(
+      'connector_drain_candidates: (empty error message) (cause: Error: connect ECONNREFUSED 192.0.2.10:443)',
+    );
   });
 
   it('does NOT fire the connector when the pending-row upsert fails', async () => {
@@ -795,6 +835,7 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
     [
       'an error answer',
       () => json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500),
+      // The message alone: last_error is shown to the organization (B85 review).
       'connection_mappings select: canceling statement due to statement timeout',
       false,
     ],
@@ -817,11 +858,17 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
 
   /** One drain of `x` whose supplier mapping read answers `supplierMapping`;
    *  every other read answers as PostgREST would. */
-  async function drain(x: (typeof EXPORTS)[number], supplierMapping: () => Response) {
+  async function drain(
+    x: (typeof EXPORTS)[number],
+    supplierMapping: () => Response,
+    /** Answers a read of this table in place of its rows. */
+    failedRead?: { table: string; answer: () => Response },
+  ) {
     const requests: ClientRequest[] = [];
     const admin = realSupabaseClient((req) => {
       requests.push(req);
       const path = req.url.pathname.replace(/^\/rest\/v1\//, '');
+      if (req.method === 'GET' && failedRead && path === failedRead.table) return failedRead.answer();
       if (req.method === 'GET' && path === 'org_connections') return json([x.conn]);
       if (req.method === 'GET' && path === 'organization_modules')
         return json([{ organization_id: 'org-1' }]);
@@ -853,6 +900,52 @@ describe('runDrain: a failed supplier mapping read retries the export with backo
       expect(run.result).toEqual({ processed: 1, succeeded: 1, failed: 0, deadlettered: 0 });
       expect(providerFetch).toHaveBeenCalledTimes(1);
       expect(run.outcome[0]).toMatchObject({ status: 'success' });
+    });
+
+    // The attempt's last_error is shown to the organization on its integrations
+    // page: a failed read stores its message alone, as it always did, never
+    // the code, hint, details or network cause a report carries (B85 review).
+    it("a failed read's stored last_error carries no code, hint, details or cause", async () => {
+      const refused = () =>
+        json(
+          {
+            code: '42501',
+            message: 'permission denied for table example_table',
+            hint: 'Grant SELECT on example_table to the role.',
+            details: 'Role example_role has no SELECT privilege.',
+          },
+          403,
+        );
+      const NOT_STORED = /42501|Grant SELECT|example_role|ECONNREFUSED|Caused by|hint|code/;
+
+      // The supplier mapping read (the drainer's getMapping).
+      const mapping = await drain(x, refused);
+      expect(mapping.outcome[0]?.last_error).toBe(
+        'connection_mappings select: permission denied for table example_table',
+      );
+
+      // The export's own read of the purchase order (QuickBooks, Sage Intacct).
+      const po = await drain(x, () => json([{ external_id: 'VENDOR-7', external_meta: {} }]), {
+        table: 'purchase_orders',
+        answer: refused,
+      });
+      expect(po.outcome[0]?.last_error).toBe(
+        'purchase_orders select: permission denied for table example_table',
+      );
+
+      // A read that got no answer: postgrest-js puts the network cause in details.
+      const noAnswer = await drain(x, () => {
+        throw new TypeError('fetch failed', {
+          cause: new Error('connect ECONNREFUSED 192.0.2.10:443'),
+        });
+      });
+      const stored = String(noAnswer.outcome[0]?.last_error);
+      expect(stored).toMatch(/^connection_mappings select: \S/);
+      for (const run of [mapping, po, noAnswer]) {
+        expect(run.outcome[0]).toMatchObject({ status: 'error' });
+        expect(String(run.outcome[0]?.last_error)).not.toMatch(NOT_STORED);
+      }
+      expect(providerFetch).not.toHaveBeenCalled();
     });
 
     it.each(FAILED_READS)(
@@ -1654,5 +1747,65 @@ describe('runDrain: every connection gets its turn', () => {
       (call) => ((call as unknown[])[1] as { id: string }).id,
     );
     expect(new Set(drained)).toEqual(new Set(['conn-a', 'conn-b', 'conn-c']));
+  });
+});
+
+describe('runDrain: a failed last-synced write after a success is reported', () => {
+  it('reports the org_connections write error and still counts the export as delivered', async () => {
+    vi.mocked(reportError).mockClear();
+    const admin = makeFakeAdmin({
+      conns: [
+        {
+          id: 'conn-1',
+          organization_id: 'org-1',
+          provider_id: 'quickbooks',
+          status: 'active',
+          secret_id: 'sec-1',
+          settings: {},
+        },
+      ],
+      events: [
+        {
+          id: 'evt-1',
+          organization_id: 'org-1',
+          topic: 'receipt.posted',
+          aggregate_type: 'receipt',
+          aggregate_id: 'r1',
+          payload: {},
+          created_at: new Date().toISOString(),
+        },
+      ],
+      errors: { 'org_connections:update': 'connection reset' },
+    });
+    const res = await runDrain(admin as any, { quickbooks: okConnector() } as any, new Date());
+    expect(res.succeeded).toBe(1);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'org_connections last_synced_at update: connection reset',
+      }),
+      expect.objectContaining({
+        tag: 'cron.drain-outbox.last-synced',
+        extra: { connectionId: 'conn-1' },
+      }),
+    );
+  });
+});
+
+describe('runDrain: past 1000 active connections', () => {
+  it('reads every active connection, so each one is drained', async () => {
+    const conns = Array.from({ length: 1200 }, (_, i) => ({
+      id: `conn-${String(i).padStart(4, '0')}`,
+      organization_id: `org-${i}`,
+      provider_id: 'quickbooks',
+      status: 'active',
+      secret_id: `sec-${i}`,
+      settings: {},
+    }));
+    const admin = makeFakeAdmin({ conns, events: [] });
+
+    await runDrain(admin as any, { quickbooks: okConnector() } as any, new Date());
+
+    const calls = (admin as any).__candidateCalls as Array<{ args: any }>;
+    expect(new Set(calls.map((c) => c.args.p_connection_id)).size).toBe(1200);
   });
 });

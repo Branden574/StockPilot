@@ -14,6 +14,7 @@ import {
   partialActionMovedOnCopy,
   readinessCheckedAtCopy,
   type ActionResult,
+  type LocalPickShortItem,
   type OrderReadinessResult,
   type PartialPreview,
   type PartialResultCopy,
@@ -81,11 +82,16 @@ type Step =
  * item that moved warehouse, nothing free to resume: the page's stock gates
  * already disable the button for each) shows core's reason and offers no
  * confirm.
+ *
+ * 0496: under the items, before Confirm, one line per item the order's own
+ * warehouse cannot pick in full (core localPickShortItems, snapshot with the
+ * preview). A warning only: Confirm commits exactly as before.
  */
 export function ApprovePartialDialog({
   orderId,
   orderStatus,
   preview,
+  localShort = [],
   timeZone,
   open,
   onOpenChange,
@@ -96,6 +102,9 @@ export function ApprovePartialDialog({
   orderStatus: string;
   /** The preview as it was when the dialog opened (core previewPartialFulfilment). */
   preview: PartialPreview;
+  /** What this warehouse cannot pick in full, for the same step (core
+   *  localPickShortItems), as it was when the dialog opened. */
+  localShort?: readonly LocalPickShortItem[];
   /** The org's zone, for "Checked at" (the strip's zone). */
   timeZone: string;
   open: boolean;
@@ -232,6 +241,18 @@ export function ApprovePartialDialog({
                 </li>
               ))}
             </ul>
+            {localShort.length > 0 && (
+              <ul
+                className="text-warning space-y-0.5 text-[12.5px]"
+                data-testid="approve-partial-local-short"
+              >
+                {localShort.map((x) => (
+                  <li key={x.itemId} data-testid="approve-partial-local-short-item">
+                    {x.message}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="text-muted-foreground text-[12.5px]" data-testid="approve-partial-note">
               {copy.note}
             </p>

@@ -5,13 +5,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 
-import { TOOL_CATALOG, toolDeclarations } from './tools';
+import { offeredTool, toolDeclarations } from './tools';
 import {
   executeToolCall,
   MAX_HISTORY_TURNS,
   MAX_TOOL_CALLS_PER_ROUND,
   MAX_TOOL_HOPS,
   newTurnOriginRegistry,
+  markToolRound,
   runWithUntrustedOrigins,
   scrubDataTags,
   SYSTEM_PROMPT,
@@ -33,9 +34,9 @@ import type { ServiceContext } from '@/server/services/context';
  * JSON type strings), so it drops straight into Anthropic's `input_schema`.
  */
 
-/** The catalog, converted to Anthropic tool specs (declarations reused as-is). */
-function anthropicTools(): Anthropic.Tool[] {
-  return toolDeclarations().map((d) => ({
+/** The tools offered to this member, converted to Anthropic tool specs (declarations reused as-is). */
+function anthropicTools(ctx: ServiceContext): Anthropic.Tool[] {
+  return toolDeclarations(ctx).map((d) => ({
     name: d.name,
     description: d.description ?? '',
     input_schema: (d.parameters ?? { type: 'object', properties: {} }) as Anthropic.Tool.InputSchema,
@@ -88,7 +89,7 @@ export async function* streamChatClaude(
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const system = opts.snapshot ? `${SYSTEM_PROMPT}\n\n${opts.snapshot}` : SYSTEM_PROMPT;
   const model = env.ANTHROPIC_MODEL;
-  const tools = anthropicTools();
+  const tools = anthropicTools(ctx);
 
   const trimmedHistory =
     history.length > MAX_HISTORY_TURNS ? history.slice(-MAX_HISTORY_TURNS) : history;
@@ -214,12 +215,15 @@ export async function* streamChatClaude(
     messages.push({ role: 'assistant', content: assistantContent });
 
     // Run accepted tools in parallel (max-of-tool-times, not sum).
+    // Before any call starts: which round this is (adjustStock's go-ahead is
+    // accepted in round 0 only, untrusted.ts userGoAheadAllowedThisRound).
+    markToolRound(origins, hop);
     const settled = await Promise.all(
       acceptedCalls.map(async (call): Promise<Anthropic.ToolResultBlockParam> => {
         if (signal?.aborted) {
           return { type: 'tool_result', tool_use_id: call.id, content: 'aborted', is_error: true };
         }
-        const tool = TOOL_CATALOG[call.name];
+        const tool = offeredTool(call.name, ctx);
         if (!tool) {
           return {
             type: 'tool_result',

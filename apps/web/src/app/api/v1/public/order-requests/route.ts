@@ -6,11 +6,15 @@ import { z } from 'zod';
 import { clientIpFromRequest } from '@/lib/client-ip';
 import { sendOrderRequestEmail } from '@/lib/email/order-requests';
 import { reportError } from '@/lib/error-reporter';
+import {
+  PAYLOAD_TOO_LARGE,
+  PUBLIC_FORM_BODY_LIMIT,
+  readJsonLimited,
+} from '@/lib/http/read-json-limited';
 import { hasArrayLongerThan } from '@/lib/oversized-array';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
-import { publishOutboxEventForResolvedOrganization } from '@/server/lib/outbox-events';
 import { isLinkOpen } from '@/server/services/public-catalog';
 
 import type { OrderRequestRow } from '@/server/services/order-requests';
@@ -126,19 +130,21 @@ const ONE_HOUR_MS = 60 * 60 * 1000;
 const MAX_TOTAL_QTY = 10_000;
 
 export async function POST(req: NextRequest) {
-  // 1. Parse + validate body BEFORE touching the admin client.
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'invalid_json' }, { status: 400 });
+  // 1. Parse + validate body BEFORE touching the admin client. A body over
+  // PUBLIC_FORM_BODY_LIMIT is refused before it is parsed.
+  const read = await readJsonLimited(req, PUBLIC_FORM_BODY_LIMIT);
+  if (!read.ok) {
+    return read.reason === 'too_large'
+      ? NextResponse.json(PAYLOAD_TOO_LARGE, { status: 413 })
+      : NextResponse.json({ error: 'invalid_json' }, { status: 400 });
   }
-  // GHSA-mrhx-c7xc-m3w5: zod 3 still parses every element of an over-long
-  // array, one issue per bad element (lib/oversized-array.ts), so a body with
-  // any array longer than MAX_LINES, at any depth, is refused before
-  // safeParse. The form (public-cart-rail.tsx) sends no array but `lines`.
-  // The words are the ones zod gives an over-long `lines`, which is what the
-  // form shows today for a cart of more than 100 items.
+  const raw = read.value;
+  // GHSA-mrhx-c7xc-m3w5, a second layer behind the zod patch
+  // (lib/oversized-array.ts): a body with any array longer than MAX_LINES, at
+  // any depth, is refused before safeParse. The form (public-cart-rail.tsx)
+  // sends no array but `lines`. The words are the ones zod gives an over-long
+  // `lines`, which is what the form shows today for a cart of more than 100
+  // items.
   //
   // Checking a body must never answer 500: this runs before the rate limiter,
   // for anyone. The check walks without recursion and the schema hands
@@ -270,9 +276,11 @@ export async function POST(req: NextRequest) {
     // submissions (or the absence of complaints). `reportError` at
     // `warning` level routes to the same webhook/console sink as the
     // rest of the app. Extras are non-PII: which bucket tripped, the
-    // current count, and a token prefix only (never the full token,
-    // requester email, or raw IP). Best-effort — never let the metric
-    // throw and turn a clean 429 into a 500.
+    // current count, and the first 8 characters of the token's sha256
+    // (the same digest the token bucket is keyed on, so repeated hits on
+    // one link still line up), never the token itself or any part of it,
+    // the requester email, or the raw IP. Best-effort — never let the
+    // metric throw and turn a clean 429 into a 500.
     const trippedBucket = !ipLimit.allowed
       ? 'ip'
       : !emailLimit.allowed
@@ -285,7 +293,8 @@ export async function POST(req: NextRequest) {
         bucket: trippedBucket,
         count: denied.count,
         retryAfterSeconds: retryAfter,
-        tokenPrefix: body.token.slice(0, 8),
+        // Prefix of the HASH, never of the presented credential.
+        tokenPrefix: tokenKey.slice(0, 8),
       },
     });
     return NextResponse.json(
@@ -703,27 +712,9 @@ export async function POST(req: NextRequest) {
   }
   const header = headerRow as OrderRequestRow;
 
-  // Zendesk shell: a new public order request opens a support ticket
-  // (best-effort; dormant until a zendesk connection is active). NOTE: fires at
-  // submit, before email confirmation — acceptable for v1; a follow-up could
-  // move this to the confirmation RPC to avoid unconfirmed/bot submissions.
-  // Recorded through the service client by the one export-event helper
-  // (server/lib/outbox-events.ts), in the link's organization resolved above;
-  // it never throws, so a failed write never fails the submission, and it
-  // reports one.
-  await publishOutboxEventForResolvedOrganization(
-    { organizationId, resolvedBy: 'public_request_link' },
-    {
-      topic: 'public_request.created',
-      aggregateId: header.id,
-      payload: {
-        orderRequestId: header.id,
-        requesterEmail,
-        requesterName: body.requesterName,
-        status: 'pending_confirmation',
-      },
-    },
-  );
+  // No support-ticket event here: the request's public_request.created event
+  // (a Zendesk ticket) is recorded when the request is confirmed, by the
+  // confirm route (app/r/confirm/submit/route.ts).
 
   // 7. Send the confirm-click email. The row is sitting at
   // `pending_confirmation`; until the recipient clicks the link the

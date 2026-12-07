@@ -21,9 +21,9 @@ import { err, ok, type ActionResult } from '@stockpilot/core';
  *   1. parses input with zod,
  *   2. asserts `public_links:manage` explicitly (the service's gate() asserts
  *      it again — belt and suspenders, and RLS re-enforces on every write),
- *   3. delegates to the service, which audits and revalidates the
- *      `public-catalog-<linkId>` cache tag itself.
- * Cache-tag invalidation NEVER happens here — the service owns it.
+ *   3. delegates to the service, which audits and drops the link's kept
+ *      public catalog itself (forgetPublicCatalog).
+ * Dropping the kept catalog NEVER happens here — the service owns it.
  */
 
 function toResult<T>(error: unknown): ActionResult<T> {

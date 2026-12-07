@@ -1,6 +1,9 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isRefusedBeforeAnyWrite } from '@stockpilot/core';
+
+import { markMfaPolicyUnread } from '@/lib/auth/mfa-policy';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -181,6 +184,52 @@ describe('POST /api/v1/items/[id]/adjust — the phone item screen, end to end t
     expect(rpc!.args).not.toHaveProperty('p_mode');
   });
 
+  // 2026-12: a phone that shows the reason list sends reasonCode. The stored
+  // reason is composed on the server from the code and details; the `reason`
+  // the phone also sends (for a server without this change) is not used.
+  it('a body with reasonCode stores the composed reason, through the by-hand path', async () => {
+    const stub = stubFor();
+    asCaller(stub);
+
+    const { status, body } = await post({
+      quantityChange: -1,
+      movementType: 'remove',
+      reason: 'Damaged or lost: Cracked lid',
+      reasonCode: 'damaged_or_lost',
+      reasonText: 'Cracked lid',
+    });
+
+    expect(status).toBe(200);
+    expect(body).toEqual({ ok: true, quantityOnHand: 3 });
+    expect(stub.rpcCalls.find((c) => c.name === 'adjust_stock')!.args).toMatchObject({
+      p_quantity_change: -1,
+      p_reason: 'Damaged or lost: Cracked lid',
+      p_mode: 'any',
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        extra: expect.objectContaining({
+          manual_entry: { reason_code: 'damaged_or_lost', open_po_check: 'not_checked_removal' },
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('a body with an empty reasonCode is refused 400 with the sentence, nothing written', async () => {
+    const stub = stubFor();
+    asCaller(stub);
+
+    const { status, body } = await post({ quantityChange: 1, reasonCode: '' });
+
+    expect(status).toBe(400);
+    expect(body).toMatchObject({
+      error: 'validation_error',
+      message: 'Choose a reason for this stock change.',
+    });
+    expect(stub.rpcCalls).toEqual([]);
+  });
+
   it('a member whose stock:adjust was revoked is refused 403 before anything is written', async () => {
     const stub = stubFor();
     // A staffer with a 0207 override: the effective set lacks stock:adjust.
@@ -218,6 +267,40 @@ describe('POST /api/v1/items/[id]/adjust — the phone item screen, end to end t
     expect(body.details).toEqual({ reason: 'aal2_required' });
     expect(typeof body.message).toBe('string');
     expect(stub.rpcCalls).toEqual([]);
+  });
+
+  it("a member with no authenticator under a policy that was read gets 403 'mfa_required', and nothing is written", async () => {
+    const stub = stubFor();
+    asCaller(stub, { mfaRequired: true, mfaSatisfied: false, mfaEnrolled: false });
+
+    const { status, body } = await post(QUEUED_MINUS_ONE);
+
+    expect(status).toBe(403);
+    expect(body.details).toEqual({ reason: 'mfa_required' });
+    expect(stub.rpcCalls).toEqual([]);
+  });
+
+  it('the same member when the policy could not be read gets the marker: the phone keeps the change and sends it again', async () => {
+    const stub = stubFor();
+    vi.mocked(withApiContext).mockResolvedValue(
+      markMfaPolicyUnread({
+        ...makeServiceContext(stub.client, {
+          role: 'staff',
+          mfaRequired: true,
+          mfaSatisfied: false,
+        }),
+        mfaEnrolled: false,
+      }) as never,
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const { status, body } = await post(QUEUED_MINUS_ONE);
+
+    expect(status).toBe(503);
+    expect(isRefusedBeforeAnyWrite({ status, code: body.error, details: body.details })).toBe(true);
+    expect(JSON.stringify(body)).not.toContain('mfa_required');
+    expect(stub.rpcCalls).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it('a -1 the holdings cannot cover is a 400 with the holdings sentence, never a 500', async () => {

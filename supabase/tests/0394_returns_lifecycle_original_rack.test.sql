@@ -1,4 +1,7 @@
 -- supabase/tests/0394_returns_lifecycle_original_rack.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 -- pgTAP proof for migration 0394 (returns and exchanges, slice RX-1): every
 -- RMA transition runs through a gated SECURITY DEFINER function, the database
 -- follows returns:manage, raw API writes keep only the old tabs' shapes, and a
@@ -816,10 +819,13 @@ select is(
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.close_return(%L)', :'rG'))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.plan_return_dispositions(%L, ''[]''::jsonb)', :'rG'))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :mgrNo, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oX, pg_temp.one(:lX1, 1)::text)))
-  || ',' || pg_temp.attempt('authenticated', :mgrNo, format('select public.process_return_disposition(%L)', :'rG')),
+  -- Docket S21 (0516): a member no longer runs the wrapper directly, so the
+  -- body's own check is asked from where close_return calls it: as the
+  -- owner, with the member's claims.
+  || ',' || pg_temp.attempt('postgres', :mgrNo, format('select public.process_return_disposition(%L)', :'rG')),
   '42501:returns_manage,42501:returns_manage,42501:returns_manage,42501:returns_manage,'
   || '42501:returns_manage,42501:returns_manage,42501:returns_manage,42501:-:forbidden',
-  'B5: a manager whose returns:manage is revoked is refused by every RMA function and by the restated body behind the frozen wrapper (effective permission, not role)');
+  'B5: a manager whose returns:manage is revoked is refused by every RMA function and by the restated body behind the wrapper, asked as close_return asks it (effective permission, not role)');
 select is(
   pg_temp.attempt('authenticated', :mgrNo,
     format($q$insert into public.returns (organization_id, order_request_id, status, source) values (%L, %L, 'requested', 'internal')$q$, :orgA, :oX))
@@ -836,9 +842,9 @@ select is(
   pg_temp.err(pg_temp.try_rpc('authenticated', :stfRmNoWh, format('select public.approve_return(%L, 0, %L::jsonb)', :'rG',
                   pg_temp.dec(:'rGl', 'restock', 'staging')::text))) || ','
   || pg_temp.err(pg_temp.try_rpc('authenticated', :stfRmNoWh, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oX, pg_temp.one(:lX1, 1)::text)))
-  || ',' || pg_temp.attempt('authenticated', :stfRmNoWh, format('select public.process_return_disposition(%L)', :'rG')),
+  || ',' || pg_temp.attempt('postgres', :stfRmNoWh, format('select public.process_return_disposition(%L)', :'rG')),
   '42501:warehouse_write,42501:warehouse_write,42501:warehouse_write:forbidden',
-  'B8: the same grant without write access to the order''s warehouse is refused warehouse_write, by the RPCs and by the restated body behind the frozen wrapper (D27)');
+  'B8: the same grant without write access to the order''s warehouse is refused warehouse_write, by the RPCs and by the restated body behind the wrapper, asked as close_return asks it (D27)');
 select is(
   pg_temp.call_as('authenticated', :stfRd, format('select count(*)::text from public.return_decisions where return_id = %L', :'rG')) || ','
   || pg_temp.call_as('authenticated', :stf, format('select count(*)::text from public.return_decisions where return_id = %L', :'rG')) || ','
@@ -1280,11 +1286,11 @@ select pg_temp.snap(:itScr) as "snapScr1" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.close_return(%L)', :'rScr'))::text as "jG4" \gset
 select is(
   ((:'jG4'::jsonb)->>'changed')
-  || ',' || pg_temp.attempt('authenticated', :mgr, format('select public.process_return_disposition(%L)', :'rScr'))
+  || ',' || pg_temp.attempt('postgres', :mgr, format('select public.process_return_disposition(%L)', :'rScr'))
   || ',' || (pg_temp.snap(:itScr) = :'snapScr1')::text
   || ',' || (select trim_scale(returned_quantity)::text from public.order_request_lines where id = :lScr),
   'false,P0001:-:invalid_status_transition,true,1',
-  'G4: a repeated close answers already closed, the frozen wrapper refuses it, nothing moves again');
+  'G4: a repeated close answers already closed, the body behind the wrapper (asked as close_return asks it) refuses it, nothing moves again');
 select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oG,
           pg_temp.one(:lG, 1, 'scrap')::text))->>'returnId') as "rG16" \gset
 select pg_temp.rpc('authenticated', :mgr, format('select public.approve_return(%L, 0, %L::jsonb, true)', :'rG16',
@@ -1432,16 +1438,18 @@ select is(
   'received,moved_warehouse,not_a_placement,warehouse_inactive,item_deleted',
   'I5: a rack moved to another warehouse, turned into a Site, in a closed warehouse, or a deleted item: each refuses the close with its rule');
 -- Every refusal the close answers carries a hint (desk check F7): the
--- restated body's bare tokens are raised again by close_return; the frozen
--- wrapper an old tab calls keeps today's bare token.
+-- restated body's bare tokens are raised again by close_return; the wrapper
+-- itself (asked as close_return asks it: as the owner, with the member's
+-- claims; docket S21, 0516, leaves a member no direct call) keeps its bare
+-- token.
 select is(
   pg_temp.err(pg_temp.try_rpc('authenticated', :mgr, format('select public.close_return(%L)', :'rN'),
      format('update public.order_request_lines set returned_quantity = quantity_fulfilled where id = %L', :lX1)))
-  || ',' || pg_temp.attempt('authenticated', :mgr, format('select public.process_return_disposition(%L)', :'rN'),
+  || ',' || pg_temp.attempt('postgres', :mgr, format('select public.process_return_disposition(%L)', :'rN'),
      format('update public.order_request_lines set returned_quantity = quantity_fulfilled where id = %L', :lX1))
   || ',' || (select status from public.returns where id = :'rN'),
   'P0001:return_exceeds_fulfilled,P0001:-:return_exceeds_fulfilled,received',
-  'I6: a close the restated body refuses (a forged budget) answers with the hint the app maps; the frozen wrapper keeps its bare token; nothing changed (F7)');
+  'I6: a close the restated body refuses (a forged budget) answers with the hint the app maps; the wrapper itself keeps its bare token; nothing changed (F7)');
 -- oW's pick drew from 51-B in the second warehouse. stfRm writes only the
 -- main warehouse (the order's): it may manage the RMA, not stock that rack.
 select (pg_temp.rpc('authenticated', :mgr, format('select public.create_return_request(%L, %L::jsonb, gen_random_uuid())', :oW,
@@ -1619,11 +1627,14 @@ select pg_temp.write_as('authenticated', :mgr,
 select (select (approved_at > now() - interval '1 minute')::text from public.returns where id = :kOld) as "tK7" \gset
 select pg_temp.write_as('authenticated', :mgr,
     format($q$update public.returns set status = 'received', received_by = %L, received_at = now() where id = %L and status = 'approved'$q$, :mgr, :kOld)) as "wK7d" \gset
-select pg_temp.call_as('authenticated', :mgr, format('select (public.process_return_disposition(%L)).status', :kOld)) as "wK7e" \gset
+-- Docket S21 (0516): the wrapper is no longer a member's to call (no tab that
+-- called it is left), so the RMA those raw writes made is closed through
+-- close_return, the one path.
+select pg_temp.call_as('authenticated', :mgr, format('select public.close_return(%L)->>''status''', :kOld)) as "wK7e" \gset
 select is(
   :'wK7a' || ',' || :'wK7b' || ',' || :'wK7c' || ',' || :'tK7' || ',' || :'wK7d' || ',' || :'wK7e',
   'ok:1,ok:1,ok:1,true,ok:1,closed',
-  'K7: the old tab''s raw create, approve (its time made now()), receive and wrapper close of a return-only RMA still work');
+  'K7: the old tab''s raw create, approve (its time made now()) and receive of a return-only RMA still work, and close_return closes it');
 select pg_temp.write_as('authenticated', :mgr,
     format($q$insert into public.returns (id, organization_id, order_request_id, return_number, status, source, requested_by) values (%L, %L, %L, 'RMA-OLDTAB-0002', 'requested', 'internal', %L), (%L, %L, %L, 'RMA-OLDTAB-0003', 'requested', 'internal', %L)$q$,
            :kOld2, :orgA, :oX, :mgr, :kOld3, :orgA, :oX, :mgr)) as "wK8a" \gset
@@ -1637,11 +1648,11 @@ select is(
   || ',' || pg_temp.attempt('authenticated', :mgr, format($q$update public.returns set approved_by = %L where id = %L$q$, :own, :kOld3)),
   'ok:2,ok:1,ok:1,42501:return_stamp_forged:return_stamp_forged,42501:return_stamp_forged:return_stamp_forged',
   'K8: the old tab''s deny and cancel work; a stamp naming someone else, or a stamp changed without an edge, is refused');
-select pg_temp.call_as('authenticated', :mgr, format('select (public.process_return_disposition(%L)).status', :'rV')) as "wK9" \gset
+select pg_temp.call_as('authenticated', :mgr, format('select public.close_return(%L)->>''status''', :'rV')) as "wK9" \gset
 select is(
   :'wK9' || '|' || pg_temp.held(:itV, :r41)::text || '|' || pg_temp.held(:itV, :'stA')::text || '|' || pg_temp.balanced(:itV)::text,
   'closed|2|0|true',
-  'K9: an old tab closing through the frozen wrapper honours the planned original rack (41-A +1)');
+  'K9: the close of an RMA approved before this slice honours the planned original rack (41-A +1)');
 -- returns:manage is fully grantable, so the warehouse bounds the raw paths
 -- too (F2): stfRm writes only the main warehouse; rB is the second's.
 select is(
@@ -1712,7 +1723,11 @@ select is(
      from (values
        ('public.process_return_disposition(uuid)',                    '7ec76cc98b9cefc31707590071ac14d9'),
        ('ledger.apply_holding_delta(uuid,uuid,numeric)',              'f135bb5c02eb9c919cb8c0d8f8d62faa'),
-       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '9c3301fedd607398dccc72c7b4cfe371'),
+       -- Re-pinned by 0495 (was 9c3301fedd607398dccc72c7b4cfe371): lines tagged -- pick-rack only
+       -- (0495 P1); a pick with chosen racks still records a placed draw, which J and K read.
+       -- Re-pinned by 0496 (was 6a9420130554a73e02d6578c2845d46b): lines tagged -- pick-local only
+       -- (0496 P1); a pick still records a placed draw, now from its own warehouse, which J and K read.
+       ('ledger.apply_level_delta_for(uuid,numeric,text,boolean,uuid)', '5a9f4b48539f205d405b56967608fefe'),
        ('public.location_in_org(uuid,uuid)',                          'b39dcfeb29d7083d049882e18d6b2a8f'),
        ('public.caller_can_write_location(uuid)',                     '188634bf8552a0064bfbf1ebfecf814f'),
        ('public.caller_can_read_item(uuid)',                          '80523d2cc0fafe7fc6b3599903d7f014'),
@@ -1725,31 +1740,43 @@ select is(
        -- 438e676429dda6fb9d2b8faee8d6dd59): the New order request alert follows
        -- orders:approve and warehouse write, and the requester is pinged only
        -- while a member; no check in this suite reads who is told.
-       ('public._notify_order_request_changes()',                     'ca103ffa6669cdb7b885099c9a794fb5'),
+       -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
+       -- audience asks the definer-only twin (0508 R3); no check in this suite reads who
+       -- is told.
+       ('public._notify_order_request_changes()',                     '28ebc201defa5d57d8ea10ee34c4521e'),
        ('public._validate_order_request_status_transition()',         'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.tg_order_requests_insert_guard()',                    'caf69f8a23d03b9bfa6ea87a9cf94077'),
        ('public.tg_order_request_lines_guard()',                      'd899924c0f8fc1dfae4e8be7bd4c5cad'),
        ('public.create_order_request(jsonb,jsonb)',                   '4d65cef6c569a8c2c699fd9d5c8b77d5'),
        ('public.assign_order_request_number()',                       '03097df3cded3d0ea42676855abc6a25'),
-       ('public.complete_picking(uuid)',                              'b8f1ef1fb01efa5c04c916c178129541'),
+       -- Re-pinned by 0496 (was b8f1ef1fb01efa5c04c916c178129541): lines tagged -- pick-local raise
+       -- stockpilot.pick_local around each line's draw and cap a one-click batch at what is here (0496 P2); the RMA picks here stay in one warehouse.
+       -- Re-pinned by 0497 (was 52486d2d1661a8667ab3153c8b4e914a): lines tagged -- same-item lock the
+       -- items before the line loop and re-read on hand per one-click line (0497 P1); an RMA pick, one line an item, is unchanged.
+       ('public.complete_picking(uuid)',                              '5fa9ac1daa95f6d803287baf478c3f79'),
        -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver
        -- branch also requires a member with Orders on (0395 R3); the hand-over
        -- accounting is unchanged.
-       ('public.confirm_physical_signature(uuid,text)',               'c0d1c11d31dd86e072f05b72f299535c'),
+       ('public.confirm_physical_signature(uuid,text)',               '2954db8b4084e9700afa224bfda85612'),
        -- Re-pinned by the notice audience migration (S36a; was
        -- 679e6193e3dbe5644055e835e8209043): one added line leaves an Act-as seat
        -- out; no check in this suite reads who is told.
        ('public._notify_recipients(uuid)',                            '7b53d7d107211e42620800cb1de7d476'),
        ('public._dispatch_push_for_notification()',                   '17f00da160feb6a7d6609cca4fb6337e'),
        ('public.has_permission(uuid,text)',                           'cc0accdad7e2fdf4f88aa82aa887e85f'),
-       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      '8a214b77e32a052ca3bf07a2be39a8ae'),
+       -- Re-pinned by 0505 (was 8a214b77e32a052ca3bf07a2be39a8ae): the act-as expiry term
+       -- in its member CTE (docket S47); real members are answered as before.
+       -- Re-pinned by 0508 (S53; was f80f6ad98ba24e160661117f2c146091): it answers only for
+       -- the caller, an admin or the service role (0508 R2); every caller here asks about
+       -- itself.
+       ('public.user_can_access_inventory(uuid,uuid,uuid,text)',      'b265555a641983bf4a708eb7c4c0a75f'),
        ('public.is_org_member(uuid)',                                 '76492a6556e9f6a7c33d942aa9726f9f'),
        -- Re-pinned by 0416 (was 40ca0878733b08a649773fe9b7efd4e0): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R2: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. The replacement issuer calls it only after asking write
        -- access to the original order's warehouse itself, where it places the replacement.
-       ('public.approve_partial(uuid)',                               '897c53295f88b0bac7dcc03edd07211f'),
+       ('public.approve_partial(uuid)',                               '155e9e7985033b6030248760261a6a9c'),
        -- Re-pinned by 0395 (was 47cabcd1fe4f52fb7b2b6b6b64b68da1): the requester's
        -- window and the restock link (0395 R1); the linked restocks are 'return'
        -- movements, which the pick reads ('transfer', quantity < 0) never match.
@@ -1761,9 +1788,11 @@ select is(
        -- RMA cancel of a replacement runs as an approver who passed the RMA's own write
        -- check on the original order's warehouse, where the replacement is placed and the
        -- header guard keeps it.
-       ('public.cancel_order_request(uuid,text)',                     'dfbd31ed1083df82ae6de3cbb13b6c27'),
+       ('public.cancel_order_request(uuid,text)',                     'bf4aefeecb77b031edfda0414a507be8'),
        ('public.hold_order_stock(uuid)',                              '3b0691d604823164daaa7f248616f00f'),
-       ('public.order_readiness_facts(uuid)',                         '2f3fb057bacda8143377ecd9c2c5e6e2'),
+       -- Re-pinned by 0496 (was 2f3fb057bacda8143377ecd9c2c5e6e2): archived places no longer
+       -- count as here or elsewhere (0496 P3); nothing here reads an archived place.
+       ('public.order_readiness_facts(uuid)',                         '3939dd4a28f21d25850dd700b6d029ca'),
        -- Re-pinned by 0395 (was 293ce0e76d195bb13105cfd1c067de82): its movements
        -- carry the order (0395 R2); they put stock back (quantity > 0), which the
        -- pick reads never match, and the reopened rule still reads the reason.
@@ -1771,12 +1800,12 @@ select is(
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R5: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
-       ('public.reopen_picking(uuid,text)',                           'b62fbb68ee0d0eb44a9e641921a757e5'),
+       ('public.reopen_picking(uuid,text)',                           '83afabedd62b92a87569d1fd31dbdeb6'),
        -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R4: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
-       ('public.resume_fulfillment(uuid)',                            'ce593a9203c41c1a7311b1af27d4cbd3'),
+       ('public.resume_fulfillment(uuid)',                            '2358dd33a5230f3719bb9d72c52f01fb'),
        ('public.order_items_orderable(uuid,uuid[])',                  'b4df95d74e32850923a430769f96f246')
      ) x(sig, want)
      left join pg_proc p on p.oid = to_regprocedure(x.sig)

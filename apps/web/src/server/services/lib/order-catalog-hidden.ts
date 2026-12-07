@@ -9,8 +9,10 @@ import { fetchAllRows } from './paginate';
 /**
  * ORDERING VISIBILITY FRESHNESS (design 7.2, migration 0413).
  *
- * The requester catalogs (Place an Order on the web and the phone, a public
- * request link's page) are served from unstable_cache entries. Expiring a tag
+ * The requester catalogs (Place an Order on the web and the phone) are served
+ * from unstable_cache entries. (A public request link's page does not use
+ * this: it asks the eligibility predicate on every view, public-catalog.ts.)
+ * Expiring a tag
  * is not enough to promise "a fresh request after Hide commits never offers
  * the hidden item": unstable_cache serves a stale entry once while it
  * recomputes, and a recompute that READ before the hide but STORED after the
@@ -51,8 +53,10 @@ export const ORDER_CATALOG_HIDE_MARGIN_MS = 30_000;
 /** The ordering catalog's per-organization cache tag. Every entry of the
  *  organization carries it; a Show or Hide expires it (with `{ expire: 0 }`,
  *  never 'max') only when its answer did not name the warehouses it touched.
- *  The global tag 'orders-new-v2-catalog' stays on every entry for the
- *  existing callers. */
+ *  An order write, a grouping write and a category grant change expire it or
+ *  the warehouse tag below (orders-catalog-expiry.ts). The global tag
+ *  'orders-new-v2-catalog' stays on every entry, but nothing expires it now:
+ *  one organization's write must not mark every organization's catalog. */
 export function ordersCatalogTag(organizationId: string): string {
   return `orders-new-v2-catalog:${organizationId}`;
 }

@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-stock-guards (2026-12-01): the stock entry guards
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the maintenance photos link release. Its first two entries reach whoever
+ * can adjust stock (the second also needs the purchase orders module), carry no
+ * link, and say what changed in plain words. The third is a fix with no
+ * audience.
+ */
+const ID = 'stock-entry-guards-2026-12';
+const MAINT_ID = 'maintenance-photos-link-2026-12';
+const AT = '2026-12-01T16:30:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the stock entry guards release', () => {
+  it('is published once, at revision 1, directly below the rack and crate release and above the maintenance photos link release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[27]?.id).toBe(ID);
+    expect(RELEASES[28]?.id).toBe(MAINT_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated its own whole minute, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the rack and crate release.
+    // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T02:03:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === MAINT_ID)!.publishedAt),
+    );
+  });
+
+  it('has the reason entry, the open purchase order entry and the auto-archive fix, in that order, with no links', () => {
+    expect(release().entries.map((e) => [e.id, e.category])).toEqual([
+      ['stock-changes-need-a-reason', 'improved'],
+      ['open-purchase-order-check-on-add', 'new'],
+      ['auto-archive-skips-deleted-items', 'fixed'],
+    ]);
+    for (const entry of release().entries) expect(entry.link).toBeUndefined();
+    const [reason, check, archive] = release().entries;
+    expect(reason!.audience).toEqual({ anyPermission: ['stock:adjust'] });
+    expect(check!.audience).toEqual({ anyPermission: ['stock:adjust'], modules: ['purchase_orders'] });
+    expect(archive!.audience).toBeUndefined();
+  });
+
+  it('says what changed, in the words given', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Every stock change made by hand now asks for a reason',
+      'Delivery received without a purchase order, Found during a count, Damaged or lost, Correction of an earlier entry, or Other.',
+      'Adding stock by hand first checks for an open purchase order',
+      'or choose Add by hand anyway.',
+      'no longer picks up items that were already deleted',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

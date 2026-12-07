@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import type { createAdminClient } from '@/lib/supabase/admin';
 import { ownAddressVerdict } from '@/server/lib/current-member';
@@ -107,10 +108,10 @@ export async function resolveRequesterContact(
     await reportError(own.failure, {
       tag: report.tag,
       level: 'warning',
+      userIdHash: accountIdHash(order.requester_user_id),
       extra: {
         orderId: report.orderId,
         organizationId: order.organization_id,
-        userId: order.requester_user_id,
       },
     });
   }

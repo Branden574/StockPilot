@@ -5,7 +5,12 @@ import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { requireOrgContext } from '@/lib/auth/session';
 import { readWarehousesForRequest } from '@/lib/dashboard/request-cache';
-import { isManagerOrAbove, isWarehouseScoped, type Role } from '@stockpilot/core';
+import {
+  isManagerOrAbove,
+  isWarehouseScoped,
+  WAREHOUSE_ACCESS_REFUSED_COPY,
+  type Role,
+} from '@stockpilot/core';
 
 /**
  * Minimal context shape the warehouse helpers actually use. Both
@@ -121,8 +126,37 @@ function accessWhenUnreadable(role: Role): WarehouseAccess {
  *     A read that THROWS rejects this promise, which every caller already
  *     treats as a failure (none of them turns a rejection into access).
  */
-export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<WarehouseAccess> => {
-  const c = ctx ?? (await requireOrgContext());
+export const getWarehouseAccess = cache(
+  async (ctx?: WarehouseCtxLike): Promise<WarehouseAccess> => {
+    const c = ctx ?? (await requireOrgContext());
+    return getWarehouseAccessFor(c);
+  },
+);
+
+/**
+ * getWarehouseAccess() for a caller that already holds its context, with no
+ * fallback: it never asks requireOrgContext(). A dashboard layout uses it with
+ * the context it holds (a layout must not ask requireOrgContext(), whose
+ * set-up redirect no layout may throw). The same answer, request-cached per
+ * context object: a context without a client of its own is answered on the
+ * request's cookie session, so the layout's call and a page's
+ * getWarehouseAccess() share one answer (both hold the same cached context).
+ */
+export function getWarehouseAccessFor(ctx: WarehouseCtxLike): Promise<WarehouseAccess> {
+  return ctx.supabase ? accessWithOwnClient(ctx) : accessOnCookieSession(ctx);
+}
+
+const accessOnCookieSession = cache((c: WarehouseCtxLike): Promise<WarehouseAccess> =>
+  accessFor(c, undefined),
+);
+const accessWithOwnClient = cache((c: WarehouseCtxLike): Promise<WarehouseAccess> =>
+  accessFor(c, c),
+);
+
+async function accessFor(
+  c: WarehouseCtxLike,
+  ctx: WarehouseCtxLike | undefined,
+): Promise<WarehouseAccess> {
   // Prefer the caller's own authed client (Bearer API routes) — the cookie
   // client is anon on cookie-less requests and would return zero rows. Only
   // an explicitly PASSED ctx can carry one (the requireOrgContext fallback
@@ -223,9 +257,7 @@ export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<
 
   const readableIds = (assignments ?? []).map((a: { warehouse_id: string }) => a.warehouse_id);
   const writableIds = c.role === 'viewer' ? [] : readableIds;
-  const primaryAssignment = (assignments ?? []).find(
-    (a: { is_primary: boolean }) => a.is_primary,
-  );
+  const primaryAssignment = (assignments ?? []).find((a: { is_primary: boolean }) => a.is_primary);
   return {
     readableIds,
     writableIds,
@@ -233,7 +265,7 @@ export const getWarehouseAccess = cache(async (ctx?: WarehouseCtxLike): Promise<
     primaryWarehouseId:
       (primaryAssignment?.warehouse_id as string | undefined) ?? readableIds[0] ?? null,
   };
-});
+}
 
 /**
  * Throws a forbidden error if the user can't access the given warehouse for
@@ -270,9 +302,10 @@ export async function assertWarehouseAccess(
     // all-warehouses flag) decides anything; see warehouseInActiveOrganization.
     // The refusal is the one a member outside the warehouse gets, word for
     // word, so it says nothing about whether the id exists anywhere else.
+    // One sentence for read and write, with no warehouse id in it (B89).
     const inOrg = await warehouseInActiveOrganization(warehouseId, c, ctx, access);
     if (inOrg === true) return;
-    throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`, {
+    throw new ForbiddenError(WAREHOUSE_ACCESS_REFUSED_COPY, {
       accessUnreadable: inOrg === 'unreadable',
     });
   }
@@ -283,7 +316,7 @@ export async function assertWarehouseAccess(
     // own access (accessWhenUnreadable), not from their real scope, so a
     // caller can say it could not be checked instead of naming a scope. Still
     // a refusal either way.
-    throw new ForbiddenError(`User does not have ${op} access to warehouse ${warehouseId}.`, {
+    throw new ForbiddenError(WAREHOUSE_ACCESS_REFUSED_COPY, {
       accessUnreadable: access.unreadable === true,
     });
   }
@@ -341,8 +374,21 @@ async function warehouseInActiveOrganization(
  * This is the *defense* against URL/API tampering: the API never trusts a
  * `warehouse_id` from request input for warehouse-scoped users — it derives
  * it from this function instead.
+ *
+ * When the caller's own access could not be read (getWarehouseAccess's
+ * `unreadable` answer), there is no primary warehouse either, but saying
+ * "no warehouse assignment" would be false: the refusal says the access
+ * could not be checked. It carries `accessUnreadable` (the retryable answer,
+ * whose words say nothing was changed) only when the caller passes
+ * `retryableWhenUnreadable`, which a caller may do only when this call comes
+ * before every write of the request. Callers that can reach it after a write
+ * (a loop that already created or changed records) leave it off, and the
+ * refusal stays a final one with the truthful sentence.
  */
-export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string | null> {
+export async function forcedWarehouseId(
+  ctx?: WarehouseCtxLike,
+  opts: { retryableWhenUnreadable?: boolean } = {},
+): Promise<string | null> {
   const c = ctx ?? (await requireOrgContext());
   if (!isWarehouseScoped(c.role as Role)) return null;
   const access = await getWarehouseAccess(c);
@@ -350,10 +396,23 @@ export async function forcedWarehouseId(ctx?: WarehouseCtxLike): Promise<string 
   // warehouse — forcing primary would wrongly narrow their queries.
   if (access.hasAllAccess) return null;
   if (!access.primaryWarehouseId) {
+    if (access.unreadable === true) {
+      throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, {
+        accessUnreadable: opts.retryableWhenUnreadable === true,
+      });
+    }
     throw new ForbiddenError('User has no warehouse assignment.');
   }
   return access.primaryWarehouseId;
 }
+
+/**
+ * forcedWarehouseId's refusal when the caller's own access could not be read.
+ * It neither says nothing was changed nor asks for another try: a caller that
+ * reaches it after a write shows these words as they are.
+ */
+export const WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE =
+  "Your warehouse access couldn't be checked just now.";
 
 export class ForbiddenError extends Error {
   readonly code = 'forbidden' as const;

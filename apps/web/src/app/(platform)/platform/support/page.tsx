@@ -4,7 +4,11 @@ import { SupportTriage } from '@/components/admin/support-triage';
 import { PageHeader } from '@/components/patterns/page-header';
 import { PlatformPage } from '@/components/platform/platform-page';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
-import { createAttachmentSignedUrls, listSupportTickets } from '@/server/services/support-tickets';
+import {
+  SUPPORT_TICKETS_LIMIT,
+  createAttachmentSignedUrls,
+  listSupportTickets,
+} from '@/server/services/support-tickets';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css), then the console's own frame (pages/platform.css): every
@@ -25,7 +29,11 @@ export default async function PlatformSupportPage() {
   // service-role read of EVERY tenant's support tickets.
   await requirePlatformAdmin();
 
-  const tickets = await listSupportTickets();
+  // The list reads one ticket past its limit: more than the limit means the
+  // list was cut. Only the first SUPPORT_TICKETS_LIMIT are shown.
+  const read = await listSupportTickets();
+  const reachedLimit = read.length > SUPPORT_TICKETS_LIMIT;
+  const tickets = reachedLimit ? read.slice(0, SUPPORT_TICKETS_LIMIT) : read;
   const open = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
 
   // Screenshots live in a PRIVATE bucket with no read policy — mint 1-hour
@@ -46,6 +54,12 @@ export default async function PlatformSupportPage() {
         subline={`${open} open · ${tickets.length} total — submitted from the public support page.`}
       />
       <SupportTriage tickets={tickets} attachmentUrls={attachmentUrls} />
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">
+          Showing the first {SUPPORT_TICKETS_LIMIT} support tickets.
+        </p>
+      ) : null}
     </PlatformPage>
   );
 }

@@ -1,8 +1,9 @@
 // apps/web/src/app/api/v1/me/permissions/route.ts
 import { NextResponse } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,8 +23,10 @@ export const dynamic = 'force-dynamic';
  * StockPilot may have denied this member.
  */
 export async function GET(req: Request): Promise<Response> {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
   if (!ctx.permissions) throw new PermissionsUnavailableError();
 
   return NextResponse.json(

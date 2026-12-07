@@ -25,6 +25,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  fileNotSentMessage,
+  fileReadTookTooLongMessage,
+  isGatewayTimeoutStatus,
+} from '@/lib/books/isbn-file-read-errors';
 import { resolveListReturnHref } from '@/lib/last-list-url';
 import { useUnsavedWork } from '@/lib/unsaved-work';
 import { cn } from '@/lib/utils';
@@ -102,7 +107,15 @@ export function BulkIsbnImport({
       fd.append('file', file);
       const endpoint =
         mode === 'ai' ? '/api/books/extract-isbns-ai' : '/api/books/extract-isbns';
-      const res = await fetch(endpoint, { method: 'POST', body: fd });
+      let res: Response;
+      try {
+        res = await fetch(endpoint, { method: 'POST', body: fd });
+      } catch {
+        // No answer at all (a dropped connection): our sentence, not the
+        // browser's "Failed to fetch".
+        toast.error(fileNotSentMessage(file.name));
+        return;
+      }
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         isbns?: string[];
@@ -112,7 +125,12 @@ export function BulkIsbnImport({
         message?: string;
       };
       if (!res.ok || !json.ok) {
-        toast.error(json.message ?? `Couldn't parse "${file.name}" (${res.status}). Try a different file.`);
+        toast.error(
+          json.message ??
+            (isGatewayTimeoutStatus(res.status)
+              ? fileReadTookTooLongMessage(file.name)
+              : `Couldn't parse "${file.name}" (${res.status}). Try a different file.`),
+        );
         return;
       }
       const found = json.isbns ?? [];

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
@@ -170,9 +172,10 @@ describe('POST /api/v1/public/order-requests — rate limiting', () => {
     expect(ctx.level).toBe('warning');
     const extra = ctx.extra as Record<string, unknown>;
     expect(extra.bucket).toBe('ip');
-    // Non-PII: token is truncated to a prefix, never the full token /
-    // requester email / raw IP.
-    expect(String(extra.tokenPrefix).length).toBeLessThanOrEqual(8);
+    // Non-PII: the first 8 characters of the token's sha256, never the full
+    // token or any part of it / requester email / raw IP.
+    expect(extra.tokenPrefix).toBe(createHash('sha256').update(TOKEN).digest('hex').slice(0, 8));
+    expect(JSON.stringify(ctx)).not.toContain(TOKEN.slice(0, 8));
     expect(JSON.stringify(ctx)).not.toContain('jane@school.edu');
     expect(JSON.stringify(ctx)).not.toContain(TOKEN);
     expect(err).toBeInstanceOf(Error);
@@ -304,9 +307,9 @@ describe('POST /api/v1/public/order-requests — the track token lives in order_
   });
 });
 
-// The public_request.created export event: recorded through the service
-// client by the one export-event helper (server/lib/outbox-events.ts), in the
-// organization the token resolved to, after the request was written.
+// The public_request.created export event (the support ticket) is recorded
+// when the request is confirmed (app/r/confirm/submit/route.ts), not here
+// (S70).
 describe('POST /api/v1/public/order-requests: the public_request.created export event', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -317,67 +320,13 @@ describe('POST /api/v1/public/order-requests: the public_request.created export 
     }));
   });
 
-  const EVENT = {
-    p_org_id: 'org-1',
-    p_topic: 'public_request.created',
-    p_aggregate_type: 'order_request',
-    p_aggregate_id: 'req-1',
-    p_payload: {
-      orderRequestId: 'req-1',
-      requesterEmail: 'jane@school.edu',
-      requesterName: 'Jane Teacher',
-      status: 'pending_confirmation',
-    },
-    p_dedupe_key: 'public_request.created:req-1',
-  };
-
-  it('records the event once, after the request was written, as it has always been sent', async () => {
+  it('a submitted request records no export event; the confirm email is still sent', async () => {
     const stub = wireHappyAdmin();
     const res = await POST(buildRequest(validBody({ requesterEmail: 'Jane@School.edu' })));
     expect(res.status).toBe(200);
     const names = stub.rpcCalls.map((c) => c.name);
-    expect(names.indexOf('publish_outbox')).toBeGreaterThan(
-      names.indexOf('insert_order_request_with_lines'),
-    );
-    const events = stub.rpcCalls.filter((c) => c.name === 'publish_outbox');
-    expect(events).toEqual([{ name: 'publish_outbox', args: EVENT }]);
-    expect(JSON.stringify(events[0]!.args)).toBe(JSON.stringify(EVENT));
-  });
-
-  it('a request that was not written records no event', async () => {
-    const stub = wireHappyAdmin();
-    stub.client.rpc.mockImplementation((name: string) =>
-      Promise.resolve(
-        name === 'insert_order_request_with_lines'
-          ? { data: null, error: { message: 'insert failed', code: 'XX000' } }
-          : { data: null, error: null },
-      ),
-    );
-    const res = await POST(buildRequest(validBody()));
-    expect(res.status).toBe(500);
-    expect(stub.client.rpc.mock.calls.map((c: unknown[]) => c[0])).not.toContain('publish_outbox');
-  });
-
-  it('a failed write is reported and the submission still succeeds', async () => {
-    const stub = wireHappyAdmin();
-    stub.client.rpc.mockImplementation((name: string) =>
-      Promise.resolve(
-        name === 'publish_outbox'
-          ? { data: null, error: { message: 'publish failed', code: 'XX000' } }
-          : name === 'insert_order_request_with_lines'
-            ? {
-                data: { id: 'req-1', organization_id: 'org-1', warehouse_id: WAREHOUSE_ID },
-                error: null,
-              }
-            : { data: null, error: null },
-      ),
-    );
-    const res = await POST(buildRequest(validBody()));
-    expect(res.status).toBe(200);
-    expect(reportErrorMock).toHaveBeenCalledWith(
-      { message: 'publish failed', code: 'XX000' },
-      expect.objectContaining({ tag: 'outbox.publish', organizationId: 'org-1' }),
-    );
+    expect(names).toContain('insert_order_request_with_lines');
+    expect(names).not.toContain('publish_outbox');
     expect(sendOrderRequestEmailMock).toHaveBeenCalledTimes(1);
   });
 });

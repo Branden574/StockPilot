@@ -17,7 +17,11 @@ import {
 } from './context';
 import { keepAlive } from './lib/defer';
 import { listRows } from './lib/list-rows';
-import { isPermanentRefusal, postgrestErrorText } from './lib/postgrest-error';
+import {
+  isPermanentRefusal,
+  postgrestErrorText,
+  type PostgrestLikeError,
+} from './lib/postgrest-error';
 
 /**
  * Outbound event delivery — the engine behind generic webhooks + Slack/Teams
@@ -386,15 +390,32 @@ async function claimDelivery(admin: Admin, delivery: DeliveryRow): Promise<numbe
   return attempts;
 }
 
+/**
+ * When the delivery may be working until: `clock` is the clock the drain's
+ * deadline is measured with, `deadlineAt` that deadline (none for the
+ * immediate attempt dispatch makes).
+ */
+interface DeliveryTiming {
+  clock: () => number;
+  deadlineAt?: number;
+}
+
 // ── Send one delivery + update its row ──────────────────────────────────────
 /** `claimed:false` = another worker owns this row; nothing was sent. */
 async function attemptDelivery(
   admin: Admin,
   endpoint: EndpointRow,
   delivery: DeliveryRow,
+  timing: DeliveryTiming = { clock: Date.now },
 ): Promise<{ claimed: boolean; ok: boolean }> {
+  // The time this delivery has: its claim's lease, and never past the drain's
+  // deadline. Taken before the claim, so it never runs later than the lease
+  // the claim stamps.
+  const claimedAt = timing.clock();
+  const finishBy = Math.min(claimedAt + CLAIM_LEASE_MS, timing.deadlineAt ?? Infinity);
   const attempts = await claimDelivery(admin, delivery);
   if (attempts === null) return { claimed: false, ok: false };
+  const writeTiming = { clock: timing.clock, finishBy };
 
   const envelope = {
     id: delivery.id,
@@ -426,11 +447,18 @@ async function attemptDelivery(
     // MAX_ATTEMPTS (docket B49).
     errorMsg = deliveryFailureText(e, endpoint.type);
     if (isSsrfRefusal(e)) {
-      await finalize(admin, endpoint, delivery, { ok: false, code: null, error: errorMsg, dead: true }, attempts);
+      await finalize(
+        admin,
+        endpoint,
+        delivery,
+        { ok: false, code: null, error: errorMsg, dead: true },
+        attempts,
+        writeTiming,
+      );
       return { claimed: true, ok: false };
     }
   }
-  await finalize(admin, endpoint, delivery, { ok, code, error: errorMsg, dead: false }, attempts);
+  await finalize(admin, endpoint, delivery, { ok, code, error: errorMsg, dead: false }, attempts, writeTiming);
   return { claimed: true, ok };
 }
 
@@ -449,6 +477,7 @@ async function finalize(
   delivery: DeliveryRow,
   r: { ok: boolean; code: number | null; error: string | null; dead: boolean },
   attempts: number,
+  timing: { clock: () => number; finishBy: number },
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   const status = r.ok
@@ -467,20 +496,114 @@ async function finalize(
   // CAS on the state we claimed. If our lease expired and another worker has
   // already re-claimed (attempts moved) or settled (status moved) this row, we
   // match 0 rows and write NOTHING — a stale result must never win.
-  const { data: settled } = await admin
-    .from('integration_deliveries')
-    .update(patch)
-    .eq('id', delivery.id)
-    .eq('status', 'pending')
-    .eq('attempts', attempts)
-    .select('id')
-    .maybeSingle();
+  //
+  // A write that answers an error is tried again, FINALIZE_RETRY_DELAYS_MS
+  // apart (docket B85). Trying again is safe: a first try that committed with
+  // its answer lost has moved a settled row on (the next try matches 0 rows),
+  // and a retryable outcome writes the same values again.
+  //
+  // Every write is stopped after FINALIZE_WRITE_TIMEOUT_MS, and a try (its
+  // wait included) starts only when it can end by `finishBy`: the end of the
+  // claim's lease, never past the drain's deadline. So the tries never run
+  // into a later drain's claim of the row, and a delivery the drain started
+  // late still ends inside the cron's run however slowly its writes fail.
+  // When every try fails, or no time is left for another, the row is left as
+  // the claim wrote it, and the failure is reported with what happens next:
+  //
+  // The row keeps status pending, `attempts` the claimed number, and
+  // next_attempt_at the end of the claim's lease (CLAIM_LEASE_MS after the
+  // claim). So the first drain after the lease ends claims it again and sends
+  // it again: when the endpoint had accepted this attempt, that is a second
+  // send. A signed webhook carries the same envelope id (the delivery id) both
+  // times, so its receiver can tell; a Slack or Teams post cannot be told
+  // apart. When this attempt was the row's last, the drain still makes that
+  // one more attempt, then marks the row dead or delivered. Making the second
+  // send impossible needs the outcome stored before the send can be retried
+  // (a schema change); the retries make it rarer.
+  let settled: unknown = null;
+  let writeErr: PostgrestLikeError | null = null;
+  let tries = 0;
+  let outOfTime = false;
+  for (;;) {
+    tries++;
+    const res = await admin
+      .from('integration_deliveries')
+      .update(patch)
+      .eq('id', delivery.id)
+      .eq('status', 'pending')
+      .eq('attempts', attempts)
+      .select('id')
+      .abortSignal(AbortSignal.timeout(FINALIZE_WRITE_TIMEOUT_MS))
+      .maybeSingle();
+    settled = res.data;
+    writeErr = res.error;
+    const delay = FINALIZE_RETRY_DELAYS_MS[tries - 1];
+    if (!writeErr || delay === undefined) break;
+    if (timing.clock() + delay + FINALIZE_WRITE_TIMEOUT_MS > timing.finishBy) {
+      outOfTime = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  if (writeErr) {
+    const unrecorded = outOfTime
+      ? `was not recorded in ${tries} ${tries === 1 ? 'try' : 'tries'}, with no time left in its claim lease for another`
+      : `was not recorded in ${tries} tries`;
+    const next = r.ok
+      ? `Attempt ${attempts} was accepted by the endpoint but ${unrecorded}: unless a try was written without its answer, the row stays pending, and the first drain after its claim lease sends it again (a second send).`
+      : `Attempt ${attempts} failed and ${unrecorded}: unless a try was written without its answer, the row stays pending, and the first drain after its claim lease tries it again.`;
+    void reportError(
+      new Error(`integration_deliveries finalize: ${postgrestErrorText(writeErr)}. ${next}`),
+      {
+        tag: 'integration-events.finalize',
+        organizationId: endpoint.organization_id,
+        extra: {
+          deliveryId: delivery.id,
+          endpointId: endpoint.id,
+          attempt: attempts,
+          sent: r.ok,
+          outcome: status,
+          tries,
+          outOfTime,
+        },
+      },
+    );
+    return;
+  }
   if (!settled) return;
-  await admin
+  const { error: endpointErr } = await admin
     .from('integration_endpoints')
     .update({ last_delivery_at: nowIso, last_status: r.ok ? 'success' : (r.error ?? 'failed') })
-    .eq('id', endpoint.id);
+    .eq('id', endpoint.id)
+    .abortSignal(AbortSignal.timeout(FINALIZE_WRITE_TIMEOUT_MS));
+  if (endpointErr) {
+    // The delivery's own row is settled; only the endpoint's "last delivery"
+    // on the Integrations page is behind until its next delivery.
+    void reportError(
+      new Error(`integration_endpoints last status update: ${postgrestErrorText(endpointErr)}`),
+      { tag: 'integration-events.finalize', organizationId: endpoint.organization_id },
+    );
+  }
 }
+
+/**
+ * How long finalize waits before it tries its write again: three tries at
+ * most, about 1 s of waiting. A try starts only when it can end inside the
+ * claim's lease and before the drain's deadline (finalize), so with the send
+ * at its full 8 s timeout and a slow first write there is no second try.
+ */
+export const FINALIZE_RETRY_DELAYS_MS = [250, 750];
+
+/**
+ * How long one finalize write (the delivery's outcome, then the endpoint's
+ * last status) may take before it is stopped. A stopped write is a failed
+ * write: it may still have been applied, which the compare-and-set makes safe
+ * to try again. The send (8 s) and a first write that is stopped end 2 s
+ * inside the claim's lease, so a delivery the drain starts with
+ * CLAIM_LEASE_MS left ends by its deadline, and its endpoint status write at
+ * most this long after it, inside the cron's spare time.
+ */
+export const FINALIZE_WRITE_TIMEOUT_MS = 3_000;
 
 /**
  * Fan a domain event out to every enabled endpoint subscribed to it. Best-effort
@@ -716,11 +839,21 @@ export async function drainIntegrationDeliveries(
     }
     // ONE batch update for all orphans (was a sequential per-row update).
     if (deadIds.length > 0) {
-      await admin
+      const deadRes = await admin
         .from('integration_deliveries')
         .update({ status: 'dead', error: 'endpoint removed' })
         // in-list-bound: at most `limit` (100) due deliveries per tick
         .in('id', deadIds);
+      if (deadRes.error) {
+        // The rows stay pending and are read as due again next tick, where
+        // they take places in the tick's batch until a write succeeds.
+        void reportError(
+          new Error(
+            `integration_deliveries endpoint-removed update: ${postgrestErrorText(deadRes.error, deadRes)}`,
+          ),
+          { tag: 'integration-events.drain', extra: { deliveries: deadIds.length } },
+        );
+      }
     }
     // Attempt due deliveries CONCURRENTLY (was sequential — a single slow/hung
     // webhook blocked every later row for up to the 8s timeout), at most
@@ -734,7 +867,7 @@ export async function drainIntegrationDeliveries(
         return { claimed: false, ok: false, leftForTime: true };
       }
       try {
-        return await attemptDelivery(admin, epById.get(d.endpoint_id)!, d);
+        return await attemptDelivery(admin, epById.get(d.endpoint_id)!, d, { clock, deadlineAt });
       } catch {
         return { claimed: false, ok: false };
       }

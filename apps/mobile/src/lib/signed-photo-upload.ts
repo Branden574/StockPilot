@@ -48,10 +48,13 @@ import { trackWrite } from './update-prompt-holds';
  *     bytes" may not.
  *   - 'rate_limited': the mint step's own rate limiter tripped. The fix is
  *     "wait a bit", not "pick a different photo".
+ *   - 'unconfirmed': the bytes are on the server but the answer to finalize
+ *     was lost (no answer, a 5xx, "being saved"): the photo may or may not be
+ *     recorded, so a retry must finalize the SAME upload, never send a new one.
  */
 export class UploadError extends Error {
   constructor(
-    public kind: 'upload_failed' | 'rejected' | 'rate_limited',
+    public kind: 'upload_failed' | 'rejected' | 'rate_limited' | 'unconfirmed',
     message: string,
   ) {
     super(message);

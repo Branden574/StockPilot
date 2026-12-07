@@ -29,7 +29,6 @@ import * as React from 'react';
 import {
   Alert,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,6 +37,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useDeleteAccountConfirm } from '@/components/delete-account-confirm-sheet';
 import { Avatar } from '@/components/ui/avatar';
 import { Card, Hair } from '@/components/ui/card';
 import { GlassHeading, GlassSubline, GlassTile } from '@/components/ui/glass/parts';
@@ -63,7 +63,6 @@ import { useAppearance } from '@/lib/appearance/provider';
 import { useAuth } from '@/lib/auth-context';
 import { getBiometricCapability, type BiometricCapability } from '@/lib/biometric';
 import { deleteOrgData } from '@/lib/db';
-import { DELETE_ACCOUNT_CONFIRM_COPY } from '@/lib/deleted-user-labels';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { clearOfflineCache } from '@/lib/offline-cache';
@@ -75,6 +74,7 @@ import { settingsRolePill } from '@/lib/role-pill';
 import { refreshEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
 import { useRole } from '@/lib/use-role';
+import { usePermissionAccess } from '@/lib/use-screen-access';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 import { refreshWarehouseScope } from '@/lib/warehouse-scope';
@@ -125,10 +125,19 @@ export default function Settings() {
   const lg = useGlass();
   const appearance = useAppearance();
   const router = useRouter();
-  const { isAdmin, role } = useRole();
+  // Delete my account: the sheet confirms as the website does (the password
+  // or an emailed code, with the typed word; the typed word alone only for an
+  // account whose session entered its authenticator code), in Classic and
+  // Liquid Glass alike (delete-account-confirm-sheet.tsx, account-delete.ts).
+  const deleteAccount = useDeleteAccountConfirm({ signOut });
+  const { role } = useRole();
   const rolePill = settingsRolePill(role);
   const enabledModules = useEnabledModules();
-  const showIntegrations = enabledModules.has('integrations') && isAdmin;
+  // The Integrations row shows with the module on and integrations:manage
+  // held (the permission the web's Integrations page checks), from what this
+  // account saved, never by role (use-screen-access.ts).
+  const canManageIntegrations = usePermissionAccess('integrations:manage') === 'allowed';
+  const showIntegrations = enabledModules.has('integrations') && canManageIntegrations;
   const navigation = useNavigation();
   const { fontScale } = useWindowDimensions();
   // The identity Card is a fixed three-up row — Avatar, name/email column,
@@ -593,7 +602,7 @@ export default function Settings() {
             title="Delete my account"
             detail="Permanent"
             chevron
-            onPress={() => confirmDeleteAccount(signOut)}
+            onPress={deleteAccount.open}
           />
         </Section>
 
@@ -679,6 +688,7 @@ export default function Settings() {
           </Mono>
         </View>
       </ScrollView>
+      {deleteAccount.sheet}
     </View>
   );
 }
@@ -779,103 +789,6 @@ function SettingRow({
       {inner}
     </Pressable>
   );
-}
-
-/**
- * Two-step destructive confirm for the App Store-required in-app
- * account deletion. Apple requires that the user can fully delete
- * their account from inside the app — not via a website link.
- *
- * Step 1: warn what will happen, offer Cancel.
- * Step 2: type-DELETE prompt — calls /api/v1/account/delete, which asks
- *         the database first and then deletes the auth user (0388).
- * On success, the auth context is torn down via signOut so the app
- * lands back at the sign-in screen. Any refusal (the only owner of an
- * organization with other members, a platform admin, try again, a failed
- * delete) arrives as a non-2xx with a message: it is shown and the app
- * stays signed in. Since 0393 every member can delete their account; the
- * last owner is pointed to the web Team page (O-A3-8).
- */
-/** useAuth().signOut: after a deletion it is called to discard, not to ask. */
-type SignOutFn = (opts?: { afterAccountDeleted?: boolean }) => Promise<void> | void;
-
-function confirmDeleteAccount(signOut: SignOutFn): void {
-  Alert.alert(
-    'Delete your account?',
-    DELETE_ACCOUNT_CONFIRM_COPY,
-    [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Continue',
-        style: 'destructive',
-        onPress: () => promptDeleteConfirmation(signOut),
-      },
-    ],
-  );
-}
-
-async function performDelete(signOut: SignOutFn) {
-  try {
-    const { api } = await import('@/lib/api');
-    await api<{ ok: true }>('/api/v1/account/delete', {
-      method: 'POST',
-      body: { confirm: 'DELETE' },
-    });
-    // The account is gone, so its queued changes can never be sent: nothing
-    // to ask about, they are discarded with the sign-out.
-    await signOut({ afterAccountDeleted: true });
-    Alert.alert('Account deleted', 'Your account has been removed. Thanks for trying StockPilot.');
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Unknown error';
-    Alert.alert('Could not delete account', msg);
-  }
-}
-
-function promptDeleteConfirmation(signOut: SignOutFn): void {
-  // Alert.prompt is iOS-only — RN's Android impl is a no-op. On
-  // Android we substitute a second yes/no confirm with the same
-  // safety phrasing (App Store cares about iOS; Android Play Store
-  // requires deletion but doesn't mandate the type-to-confirm UX).
-  if (Platform.OS === 'ios') {
-    Alert.prompt(
-      'Type DELETE to confirm',
-      'This is your last chance to back out. Type DELETE (all caps) to permanently delete your account.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete forever',
-          style: 'destructive',
-          // `input?: string` is annotated, not inferred: RN 0.81 widened
-          // AlertButton.onPress to a UNION of `(value?: string) => void` and
-          // `(value?: {login,password}) => void` (for 'login-password'
-          // prompts). TypeScript cannot contextually type a parameter against
-          // a union of signatures, so an un-annotated `input` is an implicit
-          // `any` under `strict`. This prompt is 'plain-text', so string.
-          onPress: (input?: string) => {
-            if ((input ?? '').trim() !== 'DELETE') {
-              Alert.alert('Not deleted', 'You did not type DELETE exactly. Your account is unchanged.');
-              return;
-            }
-            void performDelete(signOut);
-          },
-        },
-      ],
-      'plain-text',
-    );
-  } else {
-    Alert.alert(
-      'Final confirmation',
-      'Tap “Delete forever” to permanently remove your account. There is no undo.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete forever',
-          style: 'destructive',
-          onPress: () => void performDelete(signOut),
-        },
-      ],
-    );
-  }
 }
 
 /** The iOS minimum tap target, in points. */

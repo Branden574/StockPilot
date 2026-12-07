@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
@@ -121,7 +122,7 @@ describe('createNotification — disabled accounts', () => {
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(vi.mocked(reportError).mock.calls[0]![1]).toEqual({
       tag: 'notifications.create_disabled_check',
-      extra: { userId: 'user-unknown' },
+      userIdHash: accountIdHash('user-unknown'),
     });
   });
 });
@@ -205,8 +206,10 @@ describe('createNotification — current members of the organization only (docke
       .mock.calls.filter(([, c]) => c?.tag === 'notifications.create_member_check');
     expect(reports).toHaveLength(1);
     expect(reports[0]![1]).toMatchObject({
-      extra: { organizationId: 'org-1', userId: 'user-unreadable' },
+      extra: { organizationId: 'org-1' },
+      userIdHash: accountIdHash('user-unreadable'),
     });
+    expect(JSON.stringify(reports[0]![1])).not.toContain('user-unreadable');
   });
 
   it('a current member of any role is written to, once', async () => {

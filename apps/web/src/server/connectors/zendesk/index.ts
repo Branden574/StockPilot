@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { Connector, ConnectorDeps, PushResult } from '@stockpilot/core';
 
-import { ZendeskApiError, ZendeskClient } from './client';
+import { ZENDESK_IDEMPOTENCY_MISMATCH, ZendeskApiError, ZendeskClient } from './client';
 
 type TopicBuilder = (payload: Record<string, unknown>) => {
   subject: string;
@@ -103,8 +103,15 @@ async function orderRequesterOnTicket(
  *
  * Retry classification (the drainer uses PushResult.retryable for backoff /
  * dead-letter): 5xx + 429 are transient → retryable; other 4xx are caller
- * errors → dead-letter; an unknown (network) throw is retryable; an unsupported
- * topic or a missing-config connection is non-retryable (retrying won't fix it).
+ * errors → dead-letter; an unknown (network) throw, a timeout included, is
+ * retryable; an unsupported topic or a missing-config connection is
+ * non-retryable (retrying won't fix it).
+ *
+ * Each create carries the outbox event's id as its idempotency key, so a retry
+ * of a create Zendesk did take (a timeout, a lost answer) gets the same ticket
+ * back instead of a second one. A retry whose ticket reads differently (the
+ * requester check below dropped the requester in between) is refused by
+ * Zendesk under the same key: that is not retried, so no second ticket is made.
  */
 export const zendeskConnector: Connector = {
   id: 'zendesk',
@@ -144,9 +151,16 @@ export const zendeskConnector: Connector = {
     });
 
     try {
-      const ticketId = await client.createTicket(build(payload));
+      const ticketId = await client.createTicket(build(payload), event.id);
       return { ok: true, externalId: String(ticketId) };
     } catch (e) {
+      if (e instanceof ZendeskApiError && e.zendeskError === ZENDESK_IDEMPOTENCY_MISMATCH) {
+        return {
+          ok: false,
+          retryable: false,
+          error: 'Zendesk 400: this ticket was already requested with different details, so it is not sent again',
+        };
+      }
       if (e instanceof ZendeskApiError) {
         const retryable = e.status >= 500 || e.status === 429;
         return { ok: false, retryable, error: `Zendesk ${e.status}` };

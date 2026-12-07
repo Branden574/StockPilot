@@ -78,6 +78,7 @@ import {
   isNeededByRevisable,
   isPickingSettled,
   lineOwedUnits,
+  localPickShortItems,
   ORDER_LINE_HIDDEN_ITEM_NAME,
   ORDER_RETURN_SUMMARY_NOTE,
   orderCancelOffer,
@@ -102,11 +103,13 @@ import {
   shouldOfferHoldStock,
   UNPICKED_SHORTFALL_TITLE,
   type DepartureLine,
+  type LocalPickShortItem,
   type OrderReadinessResult,
   type OrderReturnView,
   type OrderStockCheck,
   type OrgEmailRoutingReadState,
   type PartialPreview,
+  type PickRackOption,
   type RequesterTrackingReturn,
   type Role,
   type ShortLineActions,
@@ -150,6 +153,7 @@ import { trackingForOrder } from '@/server/services/returns-requester';
 import { actionsPanelOffersReads } from '@/lib/orders/actions-panel-reads';
 import { formatNeededBy } from '@/lib/orders/needed-by-format';
 import { neededByChangeView } from '@/lib/orders/needed-by-change';
+import { readPickRacksForConfirm } from '@/lib/orders/pick-racks-read';
 import type { ShortfallPoOffer } from '@/lib/orders/shortfall-po';
 import { cn, formatNumber, formatRelative } from '@/lib/utils';
 import { PageTour } from '@/components/onboarding/page-tour';
@@ -333,6 +337,15 @@ export default async function OrderDetailPage({
     (ATTACHABLE_ORDER_STATUSES as readonly string[]).includes(request.status);
   const isOwnRequest =
     request.requester_user_id !== null && request.requester_user_id === ctx.userId;
+  // Which cancel this person is offered, if any (core's orderCancelOffer).
+  // The header draws the button from it, and the button words its dialog by it.
+  const cancelOffer = orderCancelOffer({
+    status: request.status,
+    canApprove,
+    canWriteOrderWarehouse: approverWritesHere,
+    isOwnRequest,
+    canRequest: can(ctx, 'orders:request'),
+  });
   // Add-items entry point. Mirrors OrderRequestsService.addLines one-for-one:
   // requester-or-approver, and only before the order ships or dies. Gating here
   // rather than letting the server 409 means nobody opens the picker, stages
@@ -389,6 +402,16 @@ export default async function OrderDetailPage({
   // manager+ → pick/complete/reassign/release).
   const isPickingStatus =
     request.status === 'pick_slip_generated' || request.status === 'picking_in_progress';
+  // Who is shown the racks in the "Mark picking complete" confirm: someone
+  // the digital pick lets pick (a manager or above, or the claimant) who also
+  // gets the confirm (a manager or above, or items:update), less the
+  // warehouse write both ask, which the batch below reads first.
+  const pickRacksGate =
+    isPickingStatus &&
+    (isManagerOrAbove(ctx.role) ||
+      (request.assigned_picker_id !== null &&
+        request.assigned_picker_id === ctx.userId &&
+        can(ctx, 'items:update')));
   // Slice E: an approver outside the order's warehouse is offered none of the
   // panel's steps (every approval step and the notes ask write access; the
   // hand-over follows the same rule), so the panel is not shown to them for
@@ -550,6 +573,7 @@ export default async function OrderDetailPage({
     orderReturns,
     zoneFacts,
     neededByWarehouseAccess,
+    pickRacks,
   ] = await Promise.all([
     // Picking claim/lock — whether THIS viewer can actually pick THIS order.
     // Only the picking phase reads it, so the extra warehouse-access query is
@@ -799,9 +823,37 @@ export default async function OrderDetailPage({
     neededByChangeGate && approverWarehouseAccess
       ? approverWarehouseAccess.catch(() => null)
       : Promise.resolve(null),
+
+    // THE RACKS (0495) for the confirm before "Mark picking complete": where
+    // each line will be taken from, and "Change racks". Read only for someone
+    // who can pick here, exactly as the digital pick decides it: the gate
+    // above, then write access to the order's warehouse (the same
+    // request-cached access read as slot 1, so no query of its own). An
+    // optional read: bounded (PICK_RACKS_READ_LIMIT_MS) and never rejecting,
+    // so it can neither hold the page nor fail it; a refusal, a fault or a
+    // late answer is 'failed', and the confirm says the racks couldn't be
+    // loaded while completion works as before.
+    pickRacksGate
+      ? getWarehouseAccess(ctx).then(
+          (wa): Promise<PickRackOption[] | 'failed'> | null =>
+            wa.hasAllAccess || wa.writableIds.includes(request.warehouse_id)
+              ? readPickRacksForConfirm(
+                  () =>
+                    OrderRequestsService.forCurrentUser().then((racksSvc) =>
+                      racksSvc.pickRackOptions(id),
+                    ),
+                  ctx.organizationId,
+                )
+              : null,
+          () => null,
+        )
+      : Promise.resolve<PickRackOption[] | 'failed' | null>(null),
   ]);
 
   let viewerCanPick = true;
+  // The digital pick's gate exactly (orders/[id]/pick canPick): who is shown
+  // the racks and "Change racks" in the completion confirm.
+  let viewerOpensPick = false;
   if (isPickingStatus) {
     // Fail CLOSED if the batched access read is ever absent for a picking
     // order: a pick-authorization hint must not default to permissive just
@@ -812,6 +864,7 @@ export default async function OrderDetailPage({
       ? warehouseAccess.hasAllAccess || warehouseAccess.writableIds.includes(request.warehouse_id)
       : false;
     viewerCanPick = (isManagerOrAbove(ctx.role) || can(ctx, 'items:update')) && hasWhWrite;
+    viewerOpensPick = pickRacksGate && hasWhWrite;
   }
   // Fold the routing read into the delivery-request gate: the button needs a
   // routable pair, and `deliveryRecipientsForRouting` is the whole fallback
@@ -964,9 +1017,14 @@ export default async function OrderDetailPage({
   // no round trip), core's sentence to anyone on the full strip who is not a
   // manager holding purchase_orders:manage. The dialog is mounted once at the
   // top of the page with the page's view, so it opens at once; supplier names
-  // are read only when it opens.
+  // are read only when it opens. purchase_orders:read too (the drafts' insert
+  // needs it), so the dialog is offered only to someone the database will
+  // accept.
   const shortfallView = readinessAssessment ? shortfallPoView(readinessAssessment) : null;
-  const shortfallDrafterRole = isManagerOrAbove(ctx.role) && can(ctx, 'purchase_orders:manage');
+  const shortfallDrafterRole =
+    isManagerOrAbove(ctx.role) &&
+    can(ctx, 'purchase_orders:manage') &&
+    can(ctx, 'purchase_orders:read');
   const viewerCanDraftShortfall =
     shortfallView !== null && shortfallView.draftableCount > 0 && shortfallDrafterRole
       ? await contextStarted
@@ -1011,6 +1069,19 @@ export default async function OrderDetailPage({
     approverWritesHere && partialAction
       ? previewPartialFulfilment(readinessNow, partialAction)
       : null;
+  // 0496: a pick draws only live places in the order's warehouse (or at
+  // organization level), while approval still decides on stock on record
+  // across the organization. Before an approval step, one line per item this
+  // warehouse cannot pick in full (core localPickShortItems, readiness's own
+  // `pickable`, the facts 0496 counts over exactly the places a pick draws).
+  // A warning only: the step is offered and committed as before. Approvers
+  // here only; only this warehouse's pickable number and the order's need.
+  const approveLocalShort: LocalPickShortItem[] =
+    approverWritesHere && request.status === 'pending_approval'
+      ? localPickShortItems(readinessNow, 'approve')
+      : [];
+  const partialLocalShort: LocalPickShortItem[] =
+    approverWritesHere && partialAction ? localPickShortItems(readinessNow, partialAction) : [];
 
   // ── F2-2: held, and caught before it leaves. Everything below is computed
   // from what the page already read (the order, its lines, the readiness
@@ -1033,14 +1104,20 @@ export default async function OrderDetailPage({
   // describeCompletionConfirm. Only for a viewer who can pick (the button is
   // theirs alone; its numbers are stock numbers). A failed or missing read is
   // a confirm too ("Stock couldn't be checked"): never skipped for want of
-  // facts.
+  // facts. For a viewer the digital pick lets pick, it also lists where each
+  // line will be taken from (the racks read above; 'failed' says they
+  // couldn't be loaded) and offers "Change racks".
   const completionProjection =
     isPickingStatus && readinessNow?.state === 'ok'
       ? projectCompletePicking(readinessNow.assessment)
       : null;
   const completionConfirm =
     isPickingStatus && viewerCanPick
-      ? describeCompletionConfirm(completionProjection, completionProjection === null)
+      ? describeCompletionConfirm(
+          completionProjection,
+          completionProjection === null,
+          viewerOpensPick ? pickRacks : null,
+        )
       : null;
 
   // The lines as the departure confirm reads them (core describeDepartureRisk
@@ -1444,14 +1521,11 @@ export default async function OrderDetailPage({
                 every cancel needs orders:request (desk check F3). core's
                 orderCancelOffer is that rule, shared with the phone.
                 Returns RX-2: a replacement is cancelled only from its RMA. */}
-            {!isReplacement &&
-              orderCancelOffer({
-                status: request.status,
-                canApprove,
-                canWriteOrderWarehouse: approverWritesHere,
-                isOwnRequest,
-                canRequest: can(ctx, 'orders:request'),
-              }) !== null && <CancelOrderButton orderId={id} status={request.status} />}
+            {!isReplacement && cancelOffer !== null && (
+              // B51: the offer picks the dialog's words (an approver's, or
+              // the requester's own), as it does on the phone.
+              <CancelOrderButton orderId={id} status={request.status} offer={cancelOffer} />
+            )}
             <ReportProblemButton
               moduleEnabled={maintenanceModuleEnabled}
               canSubmit={maintenanceGate}
@@ -2051,7 +2125,9 @@ export default async function OrderDetailPage({
                 canAssignDelivery={canAssignDelivery}
                 stockGates={stockGates}
                 approveNotice={approveNotice}
+                approveLocalShort={approveLocalShort}
                 partialPreview={partialPreview}
+                partialLocalShort={partialLocalShort}
                 completionConfirm={completionConfirm}
                 departureLines={departureLines}
                 orderId={id}
@@ -2167,7 +2243,11 @@ export default async function OrderDetailPage({
           {/* The facts rail (the tour's `main aside`): label and value rows
             (DESIGN-SPEC 6.7). Below the two-column width it follows the main
             column, as before. */}
-          <aside data-glass="order-detail-aside" className="flex min-w-0 flex-col gap-4">
+          <aside
+            aria-label="Order details"
+            data-glass="order-detail-aside"
+            className="flex min-w-0 flex-col gap-4"
+          >
             <DetailSection title="Dates" flush>
               <KeyValueList>
                 {(neededBy || neededByChangeInDates) && (

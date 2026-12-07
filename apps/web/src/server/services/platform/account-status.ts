@@ -8,6 +8,7 @@ import {
   type DisableReasonInput,
 } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/account-id-hash';
 import { isPlatformAdmin } from '@/lib/auth/platform-admin';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -209,7 +210,7 @@ async function readDisabledFlag(admin: AdminClient, userId: string): Promise<boo
     if (error) {
       await reportError(new Error(error.message), {
         tag: 'platform.account-status.verify',
-        extra: { userId },
+        userIdHash: accountIdHash(userId),
       });
     }
     return null;
@@ -262,7 +263,7 @@ export async function disableUserAccount(
   if (casError) {
     await reportError(new Error(casError.message), {
       tag: 'platform.account-disable.cas',
-      extra: { targetUserId: input.targetUserId },
+      userIdHash: accountIdHash(input.targetUserId),
     });
     // A CONCURRENCY outcome, not an authorization one: the actor's allowlist
     // membership was verified above, so nothing that fails here means "you may
@@ -283,7 +284,7 @@ export async function disableUserAccount(
   if (banError) {
     await reportError(new Error(banError.message), {
       tag: 'platform.account-disable.ban',
-      extra: { targetUserId: input.targetUserId },
+      userIdHash: accountIdHash(input.targetUserId),
     });
   }
   let banned = !banError;
@@ -305,7 +306,7 @@ export async function disableUserAccount(
     if (undoError) {
       await reportError(new Error(undoError.message), {
         tag: 'platform.account-disable.reconcile',
-        extra: { targetUserId: input.targetUserId },
+        userIdHash: accountIdHash(input.targetUserId),
       });
       banLiftFailed = true;
     } else {
@@ -425,7 +426,7 @@ export async function reenableUserAccount(
   if (casError) {
     await reportError(new Error(casError.message), {
       tag: 'platform.account-reenable.cas',
-      extra: { targetUserId: input.targetUserId },
+      userIdHash: accountIdHash(input.targetUserId),
     });
     // Same reasoning as the disable path: a lost write is a concurrent change,
     // never a permission problem.
@@ -443,7 +444,7 @@ export async function reenableUserAccount(
   if (banError) {
     await reportError(new Error(banError.message), {
       tag: 'platform.account-reenable.unban',
-      extra: { targetUserId: input.targetUserId },
+      userIdHash: accountIdHash(input.targetUserId),
     });
   }
   let banned = !!banError;
@@ -462,7 +463,7 @@ export async function reenableUserAccount(
     if (redoError) {
       await reportError(new Error(redoError.message), {
         tag: 'platform.account-reenable.reconcile',
-        extra: { targetUserId: input.targetUserId },
+        userIdHash: accountIdHash(input.targetUserId),
       });
       banReapplyFailed = true;
     } else {

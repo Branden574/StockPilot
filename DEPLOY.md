@@ -61,20 +61,49 @@ The database schema comes only from the migrations in `supabase/migrations`, app
 
 If you ever need to start from scratch, apply the migrations: `supabase db reset` (`pnpm db:reset`) for a local database, or `supabase link` and `supabase db push` for a new, empty hosted project. There is no single-file bundle of the schema, so never build a database by pasting SQL from one. See [`supabase/setup/README.md`](./supabase/setup/README.md).
 
-## 5. First deploy
+## 5. Deploying: pushing to main
+
+Merging a pull request into `main` is the deploy. Vercel builds every push to `main` and promotes it to production; there is no separate deploy command and no second trigger to run. Pull request branches are not built: `apps/web/vercel.json` has an `ignoreCommand` that skips preview builds.
 
 ```bash
-git push origin main
+git push origin main     # normally this is the merge of a reviewed pull request
 ```
 
-Vercel auto-builds on every push to `main` (production) and every PR (preview). The build runs:
+The build runs:
 
 ```
 pnpm install --frozen-lockfile           # at repo root
 cd apps/web && next build                # in the project subdir
 ```
 
-Build target is ~8 seconds plus install time.
+Nothing else ships by itself. A change is only fully out when the parts it touches have gone out too, in this order:
+
+1. **Database first.** A pull request that adds a migration under `supabase/migrations` needs it applied before the code that uses it goes live (see "Applying a migration" below).
+2. **The website**, by the merge to `main` above.
+3. **The phone app**, if the change touches `apps/mobile` or the API the phone calls (see "The phone app" below).
+4. **What's New**, if people can see the change (see "What's New" below).
+
+### Applying a migration
+
+Checklist for `supabase db push` against the hosted project:
+
+1. The migration is merged, its number is the next one in `supabase/migrations`, and it was written to apply in filename order. Never cherry-pick or reorder.
+2. `pnpm db:test` passed against a local stack (the pgTAP suite in `supabase/tests`).
+3. `supabase migration list` shows exactly which migrations the linked project has and which are pending; read it before you push.
+4. Take a backup first when the migration changes or deletes data (`docs/runbooks/disaster-recovery.md`).
+5. Run `pnpm db:push` (`supabase db push`) from the repository root, then run `supabase migration list` again and confirm nothing is pending.
+6. When the migration changes a table or function signature, regenerate the types with `pnpm db:types` and commit them.
+
+### The phone app
+
+Two kinds of release, chosen by whether native code changed (`docs/runbooks/mobile-ota.md` has the rule):
+
+- **JavaScript only: `pnpm release:ota`**, from `apps/mobile`, on an up-to-date, clean `main`. It publishes an over-the-air update. `EXPO_PUBLIC_API_URL` must reach the bundle (the script loads it with the rest of `apps/mobile/.env.local`); an update bundled without it points phones at localhost. The command also needs `EXPO_PUBLIC_LIQUID_GLASS` set to the rollout phones have now. Every step and check is in `docs/runbooks/mobile-ota.md`.
+- **A new native build: `pnpm release:ios`**, from `apps/mobile`. It builds on EAS and submits to TestFlight. See `docs/runbooks/mobile-release.md`.
+
+### What's New
+
+A change people can see needs a release note in `apps/web/src/lib/releases/registry.ts`, published by a reviewed pull request, after the phones have the update when the change reaches the phone. The steps and the wording rules are in `docs/releases/PUBLISHING.md`.
 
 ## 6. Post-deploy smoke test
 

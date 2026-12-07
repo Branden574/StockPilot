@@ -42,9 +42,14 @@ const { issueLinkMock, maintenanceShareLinksEnabledMock } = vi.hoisted(() => ({
   })),
   maintenanceShareLinksEnabledMock: vi.fn(async () => true),
 }));
+const issueLinkMustNotRun = vi.hoisted(() => vi.fn(async () => {
+  throw new Error('resolve() must not call issueLink');
+}));
 vi.mock('@/server/services/maintenance-share-links', () => ({
   MaintenanceShareLinksService: class {
-    issueLink = issueLinkMock;
+    linkForResolvedEmail = issueLinkMock;
+    // resolve() must never use the explicit hand-out (it may end a link).
+    issueLink = issueLinkMustNotRun;
   },
   maintenanceShareLinksEnabled: maintenanceShareLinksEnabledMock,
 }));
@@ -349,6 +354,83 @@ describe('create', () => {
  *  `?charterId=` deep-link param (readUuidParam only checks UUID shape) —
  *  so they get the identical describe-block treatment below.
  */
+describe('create — the web form rule (opts.webForm) and the phone rule (default)', () => {
+  const CH = '44444444-4444-4444-4444-444444444444';
+  const WEB = {
+    ...VALID,
+    category: 'Facilities',
+    charterId: CH,
+    building: 'Main building',
+    roomOrArea: 'Room 204',
+    department: 'Math',
+    requesterPhone: '555-010-0199',
+  };
+  const INSERT_OK = {
+    'user_profiles.select': { data: PROFILE, error: null },
+    'maintenance_requests.insert': {
+      data: { id: 'r1', request_number: 1, created_at: '2026-08-05T16:15:00Z' },
+      error: null,
+    },
+  };
+
+  it('saves a complete web request when the organization has a matching site', async () => {
+    const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: { id: CH }, error: null, count: 1 } });
+    await new MaintenanceRequestsService(ctx).create(WEB, { webForm: true });
+    const insert = stub.chainArgs.get('maintenance_requests.insert')![0]![0] as Record<string, unknown>;
+    expect(insert.charter_id).toBe(CH);
+    expect(insert.building).toBe('Main building');
+    expect(insert.requester_phone_snapshot).toBe('555-010-0199');
+  });
+
+  it.each(['category', 'charterId', 'building', 'roomOrArea', 'department', 'requesterPhone'])(
+    'refuses a web request without %s, and saves nothing',
+    async (key) => {
+      const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: { id: CH }, error: null, count: 1 } });
+      const { [key]: _gone, ...without } = WEB as Record<string, unknown>;
+      await expect(new MaintenanceRequestsService(ctx).create(without, { webForm: true })).rejects.toMatchObject({
+        code: 'validation_error',
+      });
+      expect(stub.chainArgs.get('maintenance_requests.insert')).toBeUndefined();
+    },
+  );
+
+  it('refuses a web request whose site is not one of this organization sites (resolved to nothing), saving nothing', async () => {
+    const { stub, ctx } = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 1 } });
+    await expect(new MaintenanceRequestsService(ctx).create(WEB, { webForm: true })).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Choose the site.',
+    });
+    expect(stub.chainArgs.get('maintenance_requests.insert')).toBeUndefined();
+  });
+
+  it('an organization with no active sites: the site is not required, the rest still is', async () => {
+    const { charterId: _c, ...noSite } = WEB;
+    const ok = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 0 } });
+    await expect(new MaintenanceRequestsService(ok.ctx).create(noSite, { webForm: true })).resolves.toMatchObject({
+      id: 'r1',
+    });
+    const bad = build({ ...INSERT_OK, 'charters.select': { data: null, error: null, count: 0 } });
+    await expect(
+      new MaintenanceRequestsService(bad.ctx).create({ ...noSite, building: ' ' }, { webForm: true }),
+    ).rejects.toMatchObject({ code: 'validation_error' });
+  });
+
+  it('without opts (the phone route, the escalation) the fields stay optional, and the site is never counted', async () => {
+    const { stub, ctx } = build(INSERT_OK);
+    await expect(new MaintenanceRequestsService(ctx).create(VALID)).resolves.toMatchObject({ id: 'r1' });
+    expect(stub.fromCalls).not.toContain('charters');
+  });
+});
+
+describe('update — opts.webForm', () => {
+  it('a field that is sent cannot be blanked on the web path, while the phone path (no opts) is unchanged', async () => {
+    const a = build({ 'maintenance_requests.select': { data: BASE_ROW, error: null } });
+    await expect(
+      new MaintenanceRequestsService(a.ctx).update('r1', { building: '  ' }, { webForm: true }),
+    ).rejects.toMatchObject({ code: 'validation_error', message: 'Enter the building.' });
+  });
+});
+
 describe('create — related-record ids are re-derived against THIS org, never trusted verbatim', () => {
   const ITEM_UUID = '44444444-4444-4444-8444-444444444444';
   const ORDER_UUID = '55555555-5555-4555-8555-555555555555';
@@ -1663,7 +1745,7 @@ describe('resolve', () => {
     );
   });
 
-  it('issueLink is called only when photoCount > 0 AND the org setting allows', async () => {
+  it('linkForResolvedEmail is called only when photoCount > 0 AND the org setting allows', async () => {
     const { ctx } = build(
       {
         'maintenance_requests.select': { data: RESOLVE_HEADER, error: null },
@@ -1676,6 +1758,9 @@ describe('resolve', () => {
     await new MaintenanceRequestsService(ctx).resolve('r1', NOTE_INPUT);
     expect(issueLinkMock).toHaveBeenCalledTimes(1);
     expect(issueLinkMock).toHaveBeenCalledWith('r1');
+    // REQUIREMENT (review finding 1): resolve() never takes the explicit
+    // path, which may end a link already in a sent email.
+    expect(issueLinkMustNotRun).not.toHaveBeenCalled();
   });
 
   it('mig 0330 threading — the PLAINTEXT token issueLink minted is passed to maybeSendMaintenanceResolvedEmail as opts.shareToken (the sender cannot read it back from the DB)', async () => {
@@ -1711,7 +1796,7 @@ describe('resolve', () => {
     expect(call[2]).toMatchObject({ shareToken: null });
   });
 
-  it('issueLink is NOT called when photoCount is 0', async () => {
+  it('linkForResolvedEmail is NOT called when photoCount is 0', async () => {
     const { ctx } = build(
       {
         'maintenance_requests.select': { data: RESOLVE_HEADER, error: null },
@@ -1725,7 +1810,7 @@ describe('resolve', () => {
     expect(issueLinkMock).not.toHaveBeenCalled();
   });
 
-  it('issueLink is NOT called when the org setting disallows share links, even with photos', async () => {
+  it('linkForResolvedEmail is NOT called when the org setting disallows share links, even with photos', async () => {
     maintenanceShareLinksEnabledMock.mockResolvedValueOnce(false);
     const { ctx } = build(
       {
@@ -1740,7 +1825,7 @@ describe('resolve', () => {
     expect(issueLinkMock).not.toHaveBeenCalled();
   });
 
-  it('a ServiceError from issueLink degrades silently — resolve() still succeeds', async () => {
+  it('a ServiceError from linkForResolvedEmail degrades silently — resolve() still succeeds', async () => {
     issueLinkMock.mockRejectedValueOnce(new ServiceError('forbidden', 'no'));
     const { ctx } = build(
       {
@@ -2612,5 +2697,52 @@ describe('create: an insert whose answer never came (F1-5)', () => {
     );
     expect((e as ServiceError).code).toBe('internal_error');
     expect((e as ServiceError).details).toBeUndefined();
+  });
+});
+
+/**
+ * The authenticator answer on every change: when the organization's policy
+ * requires an authenticator and the session has not satisfied it, update,
+ * cancel and recordDraftOpened refuse with the answer assertPermission gives
+ * (mfaGateError), before they read or write anything. A session that has
+ * satisfied it writes the change.
+ */
+describe('update, cancel and recordDraftOpened give the authenticator answer first', () => {
+  const OWN = {
+    'maintenance_requests.select': { data: BASE_ROW, error: null },
+    'maintenance_requests.update': { data: { id: 'r1' }, error: null },
+  };
+  const calls: Array<[string, (svc: MaintenanceRequestsService) => Promise<unknown>]> = [
+    ['update', (svc) => svc.update('r1', { subject: 'Broken chair leg, second note' })],
+    ['cancel', (svc) => svc.cancel('r1')],
+    ['recordDraftOpened', (svc) => svc.recordDraftOpened('r1')],
+  ];
+
+  it.each(calls)(
+    '%s: required and not satisfied is refused with mfa_required, and nothing is read or written',
+    async (_name, run) => {
+      const { stub, ctx } = build(OWN, {
+        permissions: new Set(['maintenance_requests:submit', 'maintenance_requests:manage']),
+        mfaRequired: true,
+        mfaSatisfied: false,
+      });
+      await expect(run(new MaintenanceRequestsService(ctx))).rejects.toMatchObject({
+        code: 'forbidden',
+        details: { reason: 'mfa_required' },
+      });
+      expect(stub.fromCalls).toEqual([]);
+      expect(stub.rpcCalls).toEqual([]);
+      expect(createAdminClientMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(calls)('%s: required and satisfied writes the change', async (_name, run) => {
+    const { stub, ctx } = build(OWN, {
+      permissions: new Set(['maintenance_requests:submit']),
+      mfaRequired: true,
+      mfaSatisfied: true,
+    });
+    await run(new MaintenanceRequestsService(ctx));
+    expect(stub.chainArgs.get('maintenance_requests.update')).toContainEqual(['id', 'r1']);
   });
 });

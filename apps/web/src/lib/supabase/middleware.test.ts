@@ -40,10 +40,16 @@ const getUser = vi.fn();
 // Captured per updateSession() call so tests can simulate the auth client
 // writing refreshed cookies through the middleware's setAll plumbing.
 let cookieAdapter: CookieAdapter | null = null;
+let clientGlobal: { fetch?: typeof fetch } | undefined;
 
 vi.mock('@supabase/ssr', () => ({
-  createServerClient: (_url: unknown, _key: unknown, opts: { cookies: CookieAdapter }) => {
+  createServerClient: (
+    _url: unknown,
+    _key: unknown,
+    opts: { cookies: CookieAdapter; global?: { fetch?: typeof fetch } },
+  ) => {
     cookieAdapter = opts.cookies;
+    clientGlobal = opts.global;
     return { auth: { getClaims, getUser } };
   },
 }));
@@ -98,6 +104,33 @@ function mockSignedOut() {
 beforeEach(() => {
   vi.clearAllMocks();
   cookieAdapter = null;
+});
+
+describe('updateSession — the browser agent on a refresh', () => {
+  it("carries the request's agent to Auth only, so a refresh keeps the session's label", async () => {
+    mockSignedInClaims();
+    const calls: Array<{ url: string; agent: string | null }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), agent: new Headers(init?.headers).get('user-agent') });
+        return new Response('{}', { status: 200 });
+      }),
+    );
+    await updateSession(req('/dashboard', { 'user-agent': 'Mozilla/5.0 Chrome/142.0.0.0' }));
+    await clientGlobal!.fetch!('https://test.supabase.co/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+    });
+    await clientGlobal!.fetch!('https://test.supabase.co/rest/v1/items');
+    vi.unstubAllGlobals();
+    expect(calls.map((c) => c.agent)).toEqual(['Mozilla/5.0 Chrome/142.0.0.0', null]);
+  });
+
+  it('sends nothing extra when the request has no usable agent', async () => {
+    mockSignedInClaims();
+    await updateSession(req('/dashboard'));
+    expect(clientGlobal?.fetch).toBeUndefined();
+  });
 });
 
 describe('updateSession — fast path (local getClaims verify)', () => {

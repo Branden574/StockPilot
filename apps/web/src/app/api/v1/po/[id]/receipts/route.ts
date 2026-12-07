@@ -7,7 +7,8 @@ import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { ReceivingService } from '@/server/services/receiving';
 import { ServiceError } from '@/server/services/context';
 
-import { postReceiptSchema } from '@stockpilot/core';
+import { postReceiptFields, withEntryBudget } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,8 @@ export const dynamic = 'force-dynamic';
  */
 
 /**
- * The body is the shared `postReceiptSchema` with two deliberate deltas:
+ * The body is the shared receipt schema (`postReceiptFields`, behind the
+ * request entry budget like `postReceiptSchema`) with two deliberate deltas:
  *
  *  1. `purchaseOrderId` comes from the PATH, not the body, so a caller can
  *     never receive against a different PO than the URL it posted to.
@@ -56,9 +58,11 @@ export const dynamic = 'force-dynamic';
  * Everything else (the per-line refine, the serial `.trim()` landmine, lots)
  * is inherited so the two clients cannot drift.
  */
-const bodySchema = postReceiptSchema
-  .omit({ purchaseOrderId: true, idempotencyKey: true })
-  .extend({ idempotencyKey: z.string().trim().min(8).max(200) });
+const bodySchema = withEntryBudget(
+  postReceiptFields
+    .omit({ purchaseOrderId: true, idempotencyKey: true })
+    .extend({ idempotencyKey: z.string().trim().min(8).max(200) }),
+);
 
 /**
  * The mobile screen's recovery policy differs for exactly ONE of the three
@@ -95,7 +99,7 @@ export async function POST(
 ) {
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id: poId } = await params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(poId)) {
@@ -140,9 +144,11 @@ export async function POST(
       // Every code the service can actually raise is mapped. An unmapped one
       // falling through to 500 reads to the phone as "the server is broken,
       // retry" — and a retry loop on a permanent refusal is exactly the
-      // failure mode recurring pattern #28 describes. Mirrors the sibling
-      // receive-line route: a module/plan refusal is an ACCESS answer (403),
-      // not a state conflict.
+      // failure mode recurring pattern #28 describes. A module/plan refusal
+      // is an ACCESS answer (403) here, not a state conflict. (The sibling
+      // receive-line route, which the phone's outbox sends, answers a plan
+      // limit 409 so the outbox parks it: B158 v. The phone sends this route
+      // while online and shows the answer.)
       const status =
         e.code === 'conflict'
           ? 409

@@ -1,6 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
+import {
+  MANUAL_STOCK_QUANTITY_MIN,
+  MANUAL_STOCK_REASON_CODE_MAX,
+  MANUAL_STOCK_REASON_REQUIRED_COPY,
+  MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
+} from '@stockpilot/core';
+
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -8,6 +16,7 @@ import { apiContextGate } from '@/server/lib/api-context-gate';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
 import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ADJUST_WAREHOUSE_WRITE_REFUSED, InventoryService } from '@/server/services/inventory';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,12 +91,37 @@ export const maxDuration = 30;
  *   4. The RPC writes no audit row and fires no `stock.low` webhook; the
  *      service does both.
  *
- * Body: { quantityChange, movementType?, reason?, notes? }. No `locationId`:
- * this is the quick-adjust surface, and letting the service resolve the
- * location is precisely rule 2 above. A location-scoped draw-down is the
- * remove-stock route; a move is the transfer route.
+ * Body: { quantityChange, movementType?, reason?, notes?, reasonCode?,
+ * reasonText?, acknowledgedPurchaseOrderIds? }. No `locationId`: this is the
+ * quick-adjust surface, and letting the service resolve the location is
+ * precisely rule 2 above. A location-scoped draw-down is the remove-stock
+ * route; a move is the transfer route.
+ *
+ * ═══ THE BY-HAND GUARDS (2026-12), SWITCHED ON BY THE CLIENT THAT CAN SHOW THEM ═══
+ *
+ * A phone that shows the reason list sends `reasonCode` (and `reasonText`
+ * when the person typed details). For such a request the route runs
+ * InventoryService.adjustStockByHand: the reason is required and checked
+ * (400 with the sentence, nothing written), and an ADD of an item on an open
+ * purchase order the member may open is refused with a 409 whose
+ * details.reason is `open_purchase_order` and whose details carry the orders,
+ * until the same request comes back with `acknowledgedPurchaseOrderIds`
+ * naming every order the warning names (the person saw that list and chose
+ * "Add by hand anyway"; core everyOpenPurchaseOrderAcknowledged). The stored
+ * reason is composed on the server from the code and details; a `reason` sent
+ * alongside is ignored (the phone sends the same words there only so a server
+ * without this change still stores them).
+ *
+ * A request WITHOUT `reasonCode` is an installed phone that has not taken the
+ * update: it is handled exactly as before (reason optional, "Mobile detail" /
+ * "Mobile scan" from the phone, no warning), because it has no way to show
+ * either guard; it never meets a refusal it cannot explain. Its audit row is
+ * marked `manual_entry.legacy_client`, so a read-only query can tell when
+ * such phones are gone and this path can be closed. The phone's version
+ * headers are NOT used for this: they are for counting only
+ * (lib/app-version-headers.ts).
  */
-const bodySchema = z.object({
+const bodyFields = z.object({
   // `.finite()` rejects "Infinity"/"NaN" that coerce would otherwise pass; the
   // ±1,000,000 bound mirrors packages/core adjustStockSchema (the numeric(14,4)
   // column bound). A ZERO delta is refused here rather than silently writing a
@@ -103,6 +137,35 @@ const bodySchema = z.object({
   movementType: z.enum(['add', 'remove', 'adjust']).optional(),
   reason: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(2000).optional(),
+  // The by-hand guards (header). The code is checked by the service against
+  // core's list, so an unknown one gets the plain "Choose a reason" sentence;
+  // the details' own limit (400) is the service's too.
+  reasonCode: z
+    .string()
+    .trim()
+    .max(MANUAL_STOCK_REASON_CODE_MAX, MANUAL_STOCK_REASON_REQUIRED_COPY)
+    .optional(),
+  reasonText: z.string().max(2000).optional(),
+  // The orders the warning showed, sent back by "Add by hand anyway". Only
+  // compared with what the member's own read finds; never looked up.
+  acknowledgedPurchaseOrderIds: z
+    .array(z.string().uuid())
+    .max(OPEN_PURCHASE_ORDER_WARNING_MAX)
+    .optional(),
+});
+
+const bodySchema = bodyFields.superRefine((v, ctx) => {
+  // The by-hand path only (a request with a reason code): a change smaller
+  // than the column's four decimals would be stored as 0, a movement that
+  // moves nothing (core MANUAL_STOCK_QUANTITY_MIN, as the web action). An
+  // older phone (no reason code) keeps today's rule.
+  if (v.reasonCode !== undefined && Math.abs(v.quantityChange) < MANUAL_STOCK_QUANTITY_MIN) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: MANUAL_STOCK_QUANTITY_TOO_SMALL_COPY,
+      path: ['quantityChange'],
+    });
+  }
 });
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -112,7 +175,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const gate = await apiContextGate(req);
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   // Per-user throttle — defense-in-depth on top of the service's stock:adjust
   // gate. 60/min is far above a human tapping +1 on a scanned item.
@@ -151,16 +214,33 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // adjustStock asserts it again (defense in depth).
     assertPermission(ctx, 'stock:adjust');
 
-    const item = (await new InventoryService(ctx).adjustStock({
-      itemId: id,
-      quantityChange: body.quantityChange,
-      // Default from the SIGN, not zod's 'adjust': a phone tap of −1 is a
-      // removal in the item history, and mislabelling it would corrupt the
-      // movement-kind filters that Activity and the exports read.
-      movementType: body.movementType ?? (body.quantityChange > 0 ? 'add' : 'remove'),
-      reason: body.reason,
-      notes: body.notes,
-    })) as { quantity_on_hand?: number } | null;
+    const svc = new InventoryService(ctx);
+    // Default from the SIGN, not zod's 'adjust': a phone tap of −1 is a
+    // removal in the item history, and mislabelling it would corrupt the
+    // movement-kind filters that Activity and the exports read.
+    const movementType = body.movementType ?? (body.quantityChange > 0 ? 'add' : 'remove');
+    const item = (
+      body.reasonCode !== undefined
+        ? await svc.adjustStockByHand({
+            itemId: id,
+            quantityChange: body.quantityChange,
+            movementType,
+            reasonCode: body.reasonCode,
+            reasonText: body.reasonText,
+            notes: body.notes,
+            acknowledgedPurchaseOrderIds: body.acknowledgedPurchaseOrderIds,
+          })
+        : await svc.adjustStock(
+            {
+              itemId: id,
+              quantityChange: body.quantityChange,
+              movementType,
+              reason: body.reason,
+              notes: body.notes,
+            },
+            { auditExtra: () => ({ manual_entry: { reason_code: null, legacy_client: true } }) },
+          )
+    ) as { quantity_on_hand?: number } | null;
 
     // The adjustment changes the on-hand total shown in the cached Items/Books
     // views — refresh the org cache, same as every other stock write.

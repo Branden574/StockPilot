@@ -296,3 +296,17 @@ describe('setOrgEmailRoutingAction — what a failure says (S31)', () => {
     expect(reportError).not.toHaveBeenCalled();
   });
 });
+
+describe('setOrgEmailRoutingAction: a malformed call is a validation refusal, not a throw', () => {
+  const call = setOrgEmailRoutingAction as unknown as (input: unknown) => ReturnType<
+    typeof setOrgEmailRoutingAction
+  >;
+
+  it.each([
+    ['no argument', undefined],
+    ['null', null],
+  ])('%s', async (_label, input) => {
+    const res = await call(input);
+    expect(res).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+  });
+});

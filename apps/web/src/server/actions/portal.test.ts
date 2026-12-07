@@ -37,10 +37,11 @@ vi.mock('@/server/services/returns', () => ({
 }));
 const exchangeOptionsForPortal = vi.fn();
 const loadPortalReturnSheet = vi.fn();
-vi.mock('@/server/services/returns-requester', () => ({
+vi.mock('@/server/services/returns-requester-cached-photos', () => ({
   exchangeOptionsForPortal: (...a: unknown[]) => exchangeOptionsForPortal(...a),
   loadPortalReturnSheet: (...a: unknown[]) => loadPortalReturnSheet(...a),
 }));
+vi.mock('@/server/services/returns-requester', () => ({}));
 
 import { reportError } from '@/lib/error-reporter';
 import { portalSubmitOrder } from '@/server/services/portal';

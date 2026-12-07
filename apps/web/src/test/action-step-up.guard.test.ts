@@ -59,13 +59,16 @@ const GATE = `${SESSION}#requireOrgContext`;
 const PLATFORM_GATES = [
   'lib/auth/platform-admin.ts#checkPlatformAdmin',
   'lib/auth/platform-admin.ts#currentUserIsPlatformAdmin',
+  // The console's own rule for a read the open console polls: aal2 outright,
+  // so stricter than the two above (platform-admin.console-read.test.ts).
+  'lib/auth/platform-admin.ts#checkPlatformConsoleRead',
 ];
 const PORTAL_GATE = 'server/services/portal.ts#resolvePortalContext';
 
 type Kind =
   /** Part of signing in: it must run on a session that has not entered its code. */
   | 'before-the-code'
-  /** The platform console: gated by checkPlatformAdmin or currentUserIsPlatformAdmin. */
+  /** The platform console: gated by checkPlatformAdmin, currentUserIsPlatformAdmin or checkPlatformConsoleRead. */
   | 'platform'
   /** The customer portal: asks resolvePortalContext() first, which applies the same rule. */
   | 'portal'
@@ -105,7 +108,12 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/actions/auth.ts#completePasswordResetAction': {
     kind: 'before-the-code',
     reason:
-      'Sets the new password on the recovery session the emailed link created; it asks an enrolled account for its code itself.',
+      'Sets the new password on the recovery session the emailed link created; it asks an enrolled account for its code, or its passkey (stage 5), itself.',
+  },
+  'server/actions/mfa.ts#stepUpMethodsAction': {
+    kind: 'before-the-code',
+    reason:
+      "Lists the account's own verified authenticator apps, without the passkey bridge, for the step-up modal; it reads the account from the verified token, counts each call in two closed limits (this address, the account), and changes nothing but ending a session that changed accounts.",
   },
   'server/actions/mfa.ts#challengeFactorAction': {
     kind: 'before-the-code',
@@ -131,6 +139,64 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'before-the-code',
     reason:
       "Counts the caller's own recovery codes (two numbers), for the Security page and the code page.",
+  },
+  // Passkeys (stage 4, server/security/passkeys.ts). Each reads the account
+  // from the verified token itself. The gates by level (decision A): ADDING
+  // a passkey needs the site, the bridge key, both passkey switches and every
+  // organization of the member; USING one as the second step (and Finish
+  // setup's repair of an existing holder) needs the site, the key and the
+  // platform switch only; listing, renaming and removing one's own passkeys
+  // need the site and an aal2 session, whatever the switches say.
+  'server/actions/passkeys.ts#startSecondStepAction': {
+    kind: 'before-the-code',
+    reason:
+      "The passkey prompt on the code page and in the step-up modal: a session that has not given its second step yet (the site, the key and the platform switch), limited per account and address. It writes a one-use challenge or, when the account's state is a removal the member started (judged by the database's rule) and the session signed in with the password (never one an emailed link opened), finishes that removal instead: it deletes the bridge factor at Auth, then its row. It only ever takes a second step away, never adds one.",
+  },
+  'server/actions/passkeys.ts#finishSecondStepAction': {
+    kind: 'before-the-code',
+    reason:
+      'The passkey answer on the code page and in the step-up modal: the step that takes THIS session to aal2, after the one-use challenge, the account, the site, the counter and a required audit row.',
+  },
+  // Stage 5: the password reset's passkey prompt.
+  'server/actions/passkeys.ts#startPasswordResetPasskeyAction': {
+    kind: 'before-the-code',
+    reason:
+      'The passkey prompt on the password reset page: only on a session an emailed link opened within the hour (its amr), for an account whose passkey serves now (the site, the key and the platform switch), limited per account and address. It writes a one-use challenge for this account, this session and the reset, nothing else; its answer is read only inside completePasswordResetAction.',
+  },
+  'server/actions/passkeys.ts#startConfirmAddAction': {
+    kind: 'own-rule',
+    reason:
+      "A member who has a passkey proves it before adding another: a one-use challenge, nothing else. This start does not need aal2; the add's own rule (aal2 with a verified factor) applies at the add, where the answer is spent.",
+  },
+  'server/actions/passkeys.ts#startAddPasskeyAction': {
+    kind: 'own-rule',
+    reason:
+      "Starts adding one of the caller's own passkeys: an account with a verified factor must be at aal2 and prove it again (the app code or a passkey); an account with none proves its password.",
+  },
+  'server/actions/passkeys.ts#finishAddPasskeyAction': {
+    kind: 'own-rule',
+    reason:
+      'Stores the passkey its start allowed, on the same session, challenge and browser; nothing about an organization.',
+  },
+  'server/actions/passkeys.ts#startPasskeySetupAction': {
+    kind: 'own-rule',
+    reason:
+      "The prompt for Finish setup of the caller's own passkey whose bridge is missing or does not open: a one-use challenge, nothing else. This start does not need aal2; its finish does, when the account has any verified factor. A repair for an existing holder, an add (every condition) otherwise.",
+  },
+  'server/actions/passkeys.ts#finishPasskeySetupAction': {
+    kind: 'own-rule',
+    reason:
+      "Finish setup of the caller's own passkey: aal2 when the account has any verified factor, the passkey answer first.",
+  },
+  'server/actions/passkeys.ts#removePasskeyAction': {
+    kind: 'own-rule',
+    reason:
+      "Removes one of the caller's own passkeys: needs an aal2 session whatever the switches say, and keeps the last second-step method a policy requires (apps and passkeys that can serve now).",
+  },
+  'server/actions/passkeys.ts#renamePasskeyAction': {
+    kind: 'own-rule',
+    reason:
+      "Renames one of the caller's own passkeys: needs an aal2 session, whatever the switches say.",
   },
   'server/actions/team.ts#acceptInviteAction': {
     kind: 'before-the-code',
@@ -176,6 +242,96 @@ const REVIEWED: Record<string, Reviewed> = {
     reason:
       "Ends the caller's own temporary membership; currentUserIsPlatformAdmin refuses an allowlisted account that owes its code.",
   },
+  'server/actions/platform/item-thumbnails.ts#makeMissingThumbnailsAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/item-thumbnails.ts#readMissingThumbnailsAction': {
+    kind: 'platform',
+    reason:
+      "The count of photos without a thumbnail, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/held-uploads.ts#readHeldUploadsAction': {
+    kind: 'platform',
+    reason:
+      "Held files' next page, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/held-uploads.ts#readHeldUploadHistoryAction': {
+    kind: 'platform',
+    reason:
+      "A held file's history, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/held-uploads.ts#releaseHeldUploadAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word RELEASE.',
+  },
+  'server/actions/platform/held-uploads.ts#removeHeldUploadAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word REMOVE.',
+  },
+  'server/actions/platform/auto-response.ts#readAutoResponseAction': {
+    kind: 'platform',
+    reason:
+      "Automatic response's read: checkPlatformConsoleRead first, the console page's own rule (the verified allowlisted email and aal2 outright), answering one fixed refusal.",
+  },
+  'server/actions/platform/auto-response.ts#releaseAllOffAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word ARM; the setter checks the step-up age again.',
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseModeAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only: a fresh step-up for an on (with the typed kind and a review) and for lowering a preservation; the safe directions one tap behind checkPlatformConsoleRead (aal2 outright). The setter holds the same rules.',
+  },
+  'server/actions/platform/auto-response.ts#resumeAutoResponseKindAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/auto-response.ts#setAutoResponseCapAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only: a fresh step-up to raise a limit or lower a preservation's; lowering one tap behind checkPlatformConsoleRead (aal2 outright). The setter holds the same rules.",
+  },
+  'server/actions/platform/auto-response.ts#undoAutoResponseAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only: undoing a restriction one tap behind checkPlatformConsoleRead (aal2 outright); a preservation with a fresh step-up, which the undo function checks again.',
+  },
+  'server/actions/platform/auto-response.ts#undoEverythingInForceAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp) and the typed word UNDO.',
+  },
+  'server/actions/platform/passkeys.ts#setNewPasskeysSwitchAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/passkeys.ts#setOrganizationPasskeysAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/passkeys.ts#setPasskeysKillSwitchAction': {
+    kind: 'platform',
+    reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
+  },
+  'server/actions/platform/security-alerts.ts#readPlatformSecurityAlertsAction': {
+    kind: 'platform',
+    reason:
+      "The security alerts' Check again, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/security-map.ts#pollPlatformSecurityMapAction': {
+    kind: 'platform',
+    reason:
+      "The attack map's poll, a read: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
+  'server/actions/platform/security-event-samples.ts#readSecurityEventSamplesAction': {
+    kind: 'platform',
+    reason:
+      "What was asked for, a read for the how-to-respond panel: checkPlatformConsoleRead first, which is the console page's own rule (the verified allowlisted email and aal2 outright, with or without an authenticator on the account) and answers one fixed refusal.",
+  },
   'server/actions/platform/permission-exceptions.ts#setOrderItemsAccessAction': {
     kind: 'platform',
     reason: 'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp).',
@@ -192,6 +348,51 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'platform',
     reason:
       'Platform admins only; no fresh step-up, but checkPlatformAdmin refuses an allowlisted account that owes its code.',
+  },
+  // The session tools on a member's security details (S5-R2b): the service
+  // each calls asks checkPlatformAdmin({ requireStepUp: true }) first.
+  'server/actions/platform/session-tools.ts#endMemberSessionAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/session-tools.ts#endAllMemberSessionsAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the member's typed email.",
+  },
+  'server/actions/platform/session-tools.ts#forceMemberPasswordResetAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the member's typed email.",
+  },
+  // The organization tools on an organization's security details (S5-R2b
+  // part 2): the service each calls asks checkPlatformAdmin({ requireStepUp:
+  // true }) first.
+  'server/actions/platform/organization-tools.ts#pauseOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/organization-tools.ts#releaseOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
+  },
+  'server/actions/platform/organization-tools.ts#revokeOrgApiKeyAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the key's typed prefix.",
+  },
+  'server/actions/platform/organization-tools.ts#requireOrgAuthenticatorAction': {
+    kind: 'platform',
+    reason:
+      "Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service) and the organization's typed name.",
+  },
+  'server/actions/platform/organization-tools.ts#restoreOrgAuthenticatorRuleAction': {
+    kind: 'platform',
+    reason:
+      'Platform admins only, with a fresh step-up (checkPlatformAdmin requireStepUp, asked first by its service).',
   },
   'server/actions/support-tickets.ts#updateSupportTicketAction': {
     kind: 'platform',
@@ -219,6 +420,11 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'own-rule',
     reason:
       "Cancels the caller's own pending email change: it only withdraws a change, and returns no data.",
+  },
+  'server/actions/profile.ts#requestAccountDeletionCodeAction': {
+    kind: 'own-rule',
+    reason:
+      "Emails the caller's own account a code that confirms deleting it, to its current sign-in address, only when the account has no authenticator (an account with one is answered that its code confirms instead); the session must verify as the validated account. Returns a challenge that holds no code, and no organization data.",
   },
   'server/actions/mfa-recovery.ts#generateMfaRecoveryCodesAction': {
     kind: 'own-rule',
@@ -260,15 +466,10 @@ const REVIEWED: Record<string, Reviewed> = {
   },
 
   // ── best effort ──
-  'server/actions/delivery-request.ts#recordDeliveryRequestDraftedAction': {
-    kind: 'best-effort',
-    reason:
-      "Writes one audit row through audit()'s own context, which is requireOrgContext(): for a session that owes its code no row is written, and nothing is returned.",
-  },
   'server/actions/revalidate-inventory-view.ts#revalidateInventoryViewAction': {
     kind: 'best-effort',
     reason:
-      'Marks the list cache of the organization withContext() resolves as stale: for a session that owes its code nothing is marked, and it answers false.',
+      "Re-renders the caller's page and, for a manager or above on Items or Books, marks the list cache of the organization withContext() resolves as stale: for a session that owes its code nothing is marked or re-rendered, and it answers false.",
   },
 
   // ── self only ──
@@ -290,7 +491,7 @@ const REVIEWED: Record<string, Reviewed> = {
  */
 const ASKS_LATER: Record<string, string> = {
   'server/actions/mfa.ts#unenrollFactorAction': `requireSession() and the cookie client come first, and neither reads anything; withContext() is next, before the session's level, the policy or the factor is looked at.`,
-  'server/actions/profile.ts#deleteOwnAccountAction': `requireSession() comes first because an account with no organization must be able to delete itself; one with a membership then goes through withContext() (gateMfaForSelfService), and the deletion itself asks an account that has an authenticator for aal2 (docket S50a).`,
+  'server/actions/profile.ts#deleteOwnAccountAction': `requireSession() comes first because an account with no organization, or one that must still set up an authenticator, must be able to delete itself. Its own confirmation comes next, before anything else is read about the account: an account with an authenticator needs a session at aal2, one with none its password or the emailed code (server/lib/account-deletion-credential); the last check before the delete asks the same again. withContext() is asked only for the organization the audit row is filed under.`,
 };
 
 /* ───────────────────────────── the reading ───────────────────────────── */
@@ -477,6 +678,7 @@ describe('every Server Action is held to the step-up rule (docket S43c)', () => 
     const admin = REAL.abs('lib/auth/platform-admin.ts');
     expect(REAL.graph.hasExport(admin, 'checkPlatformAdmin')).toBe(true);
     expect(REAL.graph.hasExport(admin, 'currentUserIsPlatformAdmin')).toBe(true);
+    expect(REAL.graph.hasExport(admin, 'checkPlatformConsoleRead')).toBe(true);
     // The portal's funnel, which the 'portal' entries rely on, asks the rule
     // itself, and every action of the portal module is such an entry.
     const byUser = REAL.graph.reach([
@@ -517,7 +719,8 @@ describe('self-test: a planted violation of each rule is reported', () => {
     export const withContext = cache(async () => requireOrgContext());`;
   const PLATFORM_SRC = `
     export async function checkPlatformAdmin() { return { ok: true }; }
-    export async function currentUserIsPlatformAdmin() { return true; }`;
+    export async function currentUserIsPlatformAdmin() { return true; }
+    export async function checkPlatformConsoleRead() { return { ok: true }; }`;
   const PORTAL_SRC = `
     export async function resolvePortalContext() { return null; }`;
   const base = {

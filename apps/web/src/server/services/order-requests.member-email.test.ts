@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModuleId } from '@stockpilot/core';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 /**
@@ -327,8 +328,10 @@ describe('order status emails (resolveRecipient)', () => {
     expect(reports).toHaveLength(1);
     expect(reports[0]![1]).toMatchObject({
       level: 'warning',
-      extra: { orderId: 'ord-1', organizationId: ORG, userId: REQUESTER },
+      userIdHash: accountIdHash(REQUESTER),
+      extra: { orderId: 'ord-1', organizationId: ORG },
     });
+    expect(JSON.stringify(reports[0]![1])).not.toContain(REQUESTER);
   });
 
   it("is decided against the order's own organization, not the active one", async () => {

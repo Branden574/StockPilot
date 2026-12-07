@@ -270,6 +270,7 @@ export function Sidebar({
   return (
     <aside
       id={id}
+      aria-label="Main sidebar"
       data-glass="sidebar"
       className={cn(
         'border-border bg-background flex h-full w-[228px] shrink-0 flex-col border-r',

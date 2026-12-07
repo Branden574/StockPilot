@@ -36,9 +36,10 @@ import { drawerOffers } from './drawer-nav';
  *
  * The role's default permissions decide nothing a screen reads or shows from
  * the phone. They may still decide whether a create control is offered
- * (createControlOffer), because the server checks the write. Otherwise the
- * role only matters to a link kept for admins, where a role not known yet
- * counts as no admin: it can close such a link, never open one.
+ * (createControlOffer), because the server checks the write. No side-menu
+ * link is kept by role: the Admin links ask organization:update like any
+ * other permission, so an admin without it is refused and a member granted it
+ * is let in.
  *
  * Display only, like every gate on the phone: the server decides every read
  * and write it is asked for.
@@ -88,10 +89,31 @@ function beforeDeciding(
 export function drawerEntryAccess(href: string, input: ScreenAccessInputs): ScreenAccess {
   const early = beforeDeciding(input);
   if (early !== null) return early;
-  // A saved set decides every permission; the role only matters to a link
-  // kept for admins, and one not known yet is not an admin.
+  // A saved set decides every permission (the Admin links included); the
+  // role is passed only because the menu's rule takes one, and decides
+  // nothing once a saved set is given.
   const role: Role = input.role ?? 'viewer';
   return drawerOffers(href, role, input.modules.modules, input.saved.permissions)
+    ? 'allowed'
+    : 'denied';
+}
+
+/**
+ * Whether a screen that needs a module on and one permission held opens
+ * (Settings > Integrations: the integrations module and integrations:manage),
+ * decided as drawerEntryAccess is, with the saved module set too: a phone that
+ * has not synced this workspace is not synced yet, never "the module is off".
+ * 'denied' when the module is off or the permission is not held; the screen
+ * tells the two apart from the saved module set.
+ */
+export function modulePermissionAccess(
+  module: ModuleId,
+  permission: Permission,
+  input: ScreenAccessInputs,
+): ScreenAccess {
+  const early = beforeDeciding(input);
+  if (early !== null) return early;
+  return input.modules.modules.has(module) && input.saved.permissions!.has(permission)
     ? 'allowed'
     : 'denied';
 }

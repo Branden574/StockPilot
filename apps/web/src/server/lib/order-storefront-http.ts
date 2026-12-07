@@ -10,6 +10,7 @@ import {
 
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The answers of the phone storefront's three read routes (phone ordering
@@ -37,14 +38,15 @@ export function storefrontJson(body: unknown, status = 200, extra: Record<string
   return NextResponse.json(body, { status, headers: { ...STOREFRONT_NO_STORE, ...extra } });
 }
 
-export function storefrontUnauthenticated() {
-  return storefrontJson(
+export function storefrontUnauthenticated(req: Request) {
+  return signedOutAnswer(
+    req,
     {
       error: 'unauthenticated',
       message: ORDER_STOREFRONT_SIGN_IN_COPY,
       details: { reason: 'unauthenticated' },
     },
-    401,
+    STOREFRONT_NO_STORE,
   );
 }
 
