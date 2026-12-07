@@ -76,10 +76,21 @@ function layoutsAbove(loadingDir: string): string[] {
   return upward(loadingDir).filter((d) => d !== '.' && has(d, 'layout.tsx'));
 }
 
+/** True when a layout's default export is async (the function form or, see T16, an arrow). */
+const isAsyncSource = (source: string): boolean => {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  // `export default async function`, `export default async () =>`, `export default async x =>`.
+  if (/export\s+default\s+async\b/.test(code)) return true;
+  // `export default Name;` where Name is declared async.
+  const named = /export\s+default\s+(\w+)\s*;?\s*$/m.exec(code)?.[1];
+  if (named === undefined) return false;
+  return new RegExp(
+    `\\basync\\s+function\\s+${named}\\b|\\b(?:const|let|var)\\s+${named}\\s*(?::[^=]+)?=\\s*async\\b`,
+  ).test(code);
+};
+
 const isAsyncLayout = (layoutDir: string) =>
-  /export default async function/.test(
-    readFileSync(path.join(DASH, layoutDir, 'layout.tsx'), 'utf8'),
-  );
+  isAsyncSource(readFileSync(path.join(DASH, layoutDir, 'layout.tsx'), 'utf8'));
 
 /**
  * Only an ASYNC layout holds its loading.tsx back: a synchronous one renders at
@@ -163,6 +174,10 @@ describe('routes that rely on the late skeleton', () => {
       'orders/manage-items/page.tsx',
       'orders/page.tsx',
       'page.tsx',
+      // Policy sign-off (security tools part 8): no loading.tsx on purpose; the
+      // late skeleton draws the generic page shape.
+      'policies/[id]/page.tsx',
+      'policies/page.tsx',
       'support/page.tsx',
     ]);
   });
@@ -205,12 +220,33 @@ describe('routes that rely on the late skeleton', () => {
     }
   });
 
+  it('T16 the async check sees every async default-export form', () => {
+    const async_ = [
+      'export default async function Layout() {}',
+      'export default async function () {}',
+      'export default async () => null;',
+      'export default async (props: P) => null;',
+      'export default async props => null;',
+      'const Layout = async () => null;\nexport default Layout;',
+      'async function Layout() { return null; }\nexport default Layout;',
+    ];
+    for (const src of async_) expect(isAsyncSource(src), src).toBe(true);
+    const sync = [
+      'export default function Layout() { return null; }',
+      'export default () => null;',
+      'const Layout = () => null;\nexport default Layout;',
+      'export async function helper() {}\nexport default function Layout() { return null; }',
+      '// export default async function Layout() {}\nexport default function Layout() {}',
+    ];
+    for (const src of sync) expect(isAsyncSource(src), src).toBe(false);
+  });
+
   it('D4 the sections with an async layout above their loading.tsx are exactly admin, purchase-orders and reports', () => {
     expect(ASYNC_LAYOUT_SECTIONS).toEqual(['admin', 'purchase-orders', 'reports']);
     for (const section of ASYNC_LAYOUT_SECTIONS) {
       for (const layoutDir of layoutsAbove(section)) {
         const layout = readFileSync(path.join(DASH, layoutDir, 'layout.tsx'), 'utf8');
-        expect(layout, `${layoutDir}/layout.tsx`).toMatch(/export default async function/);
+        expect(isAsyncSource(layout), `${layoutDir}/layout.tsx`).toBe(true);
       }
     }
   });

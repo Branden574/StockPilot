@@ -367,7 +367,7 @@ describe('the one-time "new look" card on Home (R13, item 39)', () => {
       '<ScrollView contentContainerStyle={ lg ? [GLASS_HOME.scroll, { paddingBottom: tabBarHeight + 24 }] : { paddingBottom: tabBarHeight + 24 } }',
     );
     const card = home.indexOf('<AppearanceIntroNotice />');
-    const firstContent = home.indexOf('{loading && !noWorkspace ? (');
+    const firstContent = home.indexOf('{notInWorkspace ? (');
     expect(scroll).toBeGreaterThan(-1);
     expect(card).toBeGreaterThan(scroll);
     expect(card).toBeLessThan(firstContent);

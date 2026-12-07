@@ -446,7 +446,9 @@ describe('Book Order Totals screens: the per-mode palette', () => {
       ),
     );
     // Liquid Glass: the iOS search field.
-    expect(list).toContain('lg && glassSearchBox(lg), ]} > <Search size={16} color={c.ink3} strokeWidth={1.4} />');
+    expect(list).toContain(
+      'lg && glassSearchBox(lg), ]} > <Search size={16} color={c.ink3} strokeWidth={1.4} />',
+    );
     expect(list).toContain('placeholder="Title, SKU or ISBN" placeholderTextColor={c.ink3}');
   });
 
@@ -577,7 +579,7 @@ describe('Reports hub: the look', () => {
     expect(attr(label.el, 'numberOfLines', sf)).toBeUndefined();
     expect(attr(label.el, 'maxFontSizeMultiplier', sf)).toBeUndefined();
     expect(hub).toContain(
-      "<WebReportLink onPress={() => Linking.openURL('https://stockpilotusa.com/dashboard/reports').catch(() => undefined) } />",
+      "<WebReportLink onPress={() => Linking.openURL(webLink('/dashboard/reports')).catch(() => undefined) } />",
     );
   });
 
@@ -784,7 +786,7 @@ describe('Settings: the account screen', () => {
       });
     expect(run(false, 0, 0, 0)).toBe('None');
     expect(run(true, 0, 0, 0)).toBeUndefined();
-    expect(run(false, 3, 1, 1)).toBe('2 never sent · 1 not confirmed · 1 from another account');
+    expect(run(false, 3, 1, 1)).toBe('2 not sent · 1 not confirmed · 1 from another account');
     expect(run(true, 3, 1, 1)).toBeUndefined();
     // Each catch marks this read failed; the flag is set once all three
     // counts have answered or failed, so a read that answers clears it.
@@ -803,19 +805,19 @@ describe('Settings: the account screen', () => {
     expect(settings).toContain('const [countsFailed, setCountsFailed] = React.useState(false);');
   });
 
-  it('keeps every row, web page, confirmation and the account deletion with the typed DELETE', () => {
+  it('keeps every row, web page, confirmation and the account deletion through the delete sheet', () => {
     for (const words of [
       '<Eyebrow>SETTINGS</Eyebrow>',
       'Account<Em>.</Em>',
       'title="Workspaces" detail="View sites"',
       "router.push('/locations?return=/settings')",
-      "Linking.openURL('https://stockpilotusa.com/dashboard/settings/profile')",
+      "Linking.openURL(webLink('/dashboard/settings/profile'))",
       "router.push('/settings/change-email' as never)",
       "router.push('/notifications?return=/settings')",
       'title="Send test push" detail="To this device"',
       "'/api/v1/push/test'",
       "router.push('/settings/integrations' as never)",
-      "Linking.openURL('https://stockpilotusa.com/dashboard/settings/security')",
+      "Linking.openURL(webLink('/dashboard/settings/security'))",
       'title="Customize tab bar" detail="Home + up to 5"',
       "router.push('/settings/customize-tabs' as never)",
       // The Theme row ("Auto", an alert) is Appearance while Liquid Glass is
@@ -828,17 +830,17 @@ describe('Settings: the account screen', () => {
       "router.push('/settings/rejected-work' as never)",
       'title="Offline cache" detail="Tap to clear"',
       'title="Delete my account" detail="Permanent"',
-      'onPress={() => confirmDeleteAccount(signOut)}',
+      // Delete my account opens the password-or-code sheet
+      // (settings-delete-account-sheet.test.ts).
+      'onPress={deleteAccount.open}',
+      'const deleteAccount = useDeleteAccountConfirm({ signOut });',
+      '{deleteAccount.sheet}',
       "Linking.openURL('mailto:hello@stockpilot.app?subject=StockPilot%20mobile%20support')",
-      "Linking.openURL('https://stockpilotusa.com/privacy')",
-      "Linking.openURL('https://stockpilotusa.com/terms')",
+      "Linking.openURL(webLink('/privacy'))",
+      "Linking.openURL(webLink('/terms'))",
       'title="What\'s new" detail={`v${APP_VERSION}`}',
-      "'Type DELETE to confirm'",
-      "if ((input ?? '').trim() !== 'DELETE') {",
-      "body: { confirm: 'DELETE' },",
-      "'Delete forever'",
-      'DELETE_ACCOUNT_CONFIRM_COPY',
-      "const showIntegrations = enabledModules.has('integrations') && isAdmin;",
+      "const canManageIntegrations = usePermissionAccess('integrations:manage') === 'allowed';",
+      "const showIntegrations = enabledModules.has('integrations') && canManageIntegrations;",
     ]) {
       // A trailing comma is layout once printed (flatNorm drops it before a bracket).
       expect(classicCode(SETTINGS)).toContain(flatNorm(words.replace(/,$/, '')));
@@ -1069,9 +1071,12 @@ describe('Settings: Integrations', () => {
 
   it('keeps the gates, the states, the mapping and the destructive confirm', () => {
     for (const words of [
-      "const allowed = enabled.has('integrations') && isAdmin;",
-      "'Integrations isn’t enabled.'",
-      "'Admins only.'",
+      "const access = useModulePermissionAccess('integrations', 'integrations:manage');",
+      "const gate = useAccessGate(access, 'refresh');",
+      "const allowed = gate.view.kind === 'open';",
+      "'Integrations is not enabled.'",
+      "'No access.'",
+      "'You do not have permission to manage integrations in this workspace. Ask someone who manages roles to change your access.'",
       'title="Access denied."',
       'NOT CONNECTED',
       'QuickBooks Online',
@@ -1173,7 +1178,7 @@ describe('Settings: Unsent work', () => {
       'Unsent <Em>work.</Em>',
       '{`QUEUED BY ANOTHER ACCOUNT · ${held.length}`}',
       '{`NOT CONFIRMED · ${unconfirmedRows.length}`}',
-      '{`NEVER SENT · ${neverSentRows.length}`}',
+      '{`NOT SENT · ${neverSentRows.length}`}',
       "'Clear this list?'",
       "'Discard this change?'",
       'Nothing was left unsent.',
@@ -1193,7 +1198,9 @@ const ADMIN_USERS = 'app/(drawer)/admin/users.tsx';
 
 /**
  * The six read-only admin lists: each one's failed-read words, the eyebrow it
- * shows without a count, and its Restricted words (kept as they were).
+ * shows without a count, and its restricted heading (the five organization:update
+ * lists share ADMIN_RESTRICTED_TITLE, admin-gate-view.ts; the audit log keeps
+ * its own).
  */
 const ADMIN_LISTS = [
   {
@@ -1210,7 +1217,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · BINS',
     title: 'Could not load bins.',
     empty: 'No bins yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/charters.tsx',
@@ -1218,7 +1225,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · CHARTERS',
     title: 'Could not load charters.',
     empty: 'No charters yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/uom-conversions.tsx',
@@ -1226,7 +1233,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · UOM',
     title: 'Could not load conversions.',
     empty: 'No conversions yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/vendor-mappings.tsx',
@@ -1234,7 +1241,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · VENDOR MAPPINGS',
     title: 'Could not load mappings.',
     empty: 'No mappings yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
   {
     file: 'app/(drawer)/admin/warehouses.tsx',
@@ -1242,7 +1249,7 @@ const ADMIN_LISTS = [
     neutral: 'ADMIN · WAREHOUSES',
     title: 'Could not load warehouses.',
     empty: 'No warehouses yet.',
-    restricted: 'Admin only.',
+    restricted: 'ADMIN_RESTRICTED_TITLE',
   },
 ];
 
@@ -1308,7 +1315,10 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
         ...load.matchAll(
           /if \((?:!read \|\| read\.error|whResp\.error)\) \{([\s\S]*?)return;\s*\}/g,
         ),
-        ...load.matchAll(/\} catch \{\s*(setList[\s\S]*?)return;\s*\}/g),
+        // B124: a catch may first drop an answer a newer read replaced.
+        ...load.matchAll(
+          /\} catch \{\s*(?:if \(!guard\.current\.isCurrent\(token\)\) return;\s*)?(setList[\s\S]*?)return;\s*\}/g,
+        ),
       ].map((m) => m[1]!);
       expect(failurePaths.length, list.file).toBeGreaterThanOrEqual(1);
       for (const path of failurePaths) {
@@ -1317,7 +1327,9 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
         expect(path).not.toContain('setList({');
       }
       // A thrown read is a failure too, never a spinner that turns forever.
-      expect(load).toMatch(/\} catch \{\s*(read = null;|setList\()/);
+      expect(load).toMatch(
+        /\} catch \{\s*(read = null;|setList\(|if \(!guard\.current\.isCurrent\(token\)\) return;\s*setList\()/,
+      );
       // Run the screen's own updater: this workspace's rows stay, another's go.
       const updater = new Function(
         'prev',
@@ -1334,7 +1346,11 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
       expect(load).toMatch(
         /setFailed\((false|chartersFailed && whRows\.length > 0 \? 'charters' : null)\);/,
       );
-      expect(body).toContain('const rows = list?.rows ?? NO_ROWS;');
+      // B124: only rows read for the workspace on screen are drawn
+      // (admin-lists-workspace.test.ts runs each screen's load).
+      expect(body).toContain(
+        'const rows = list !== null && list.orgId === orgId ? list.rows : NO_ROWS;',
+      );
     },
   );
 
@@ -1349,17 +1365,33 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
     );
   });
 
-  it.each(ADMIN_LISTS)('$file keeps its Restricted state, its title and its read', (list) => {
-    const src = flatCode(list.file);
-    expect(src).toContain('title="Restricted" italic="access."');
-    expect(src).toContain(`emptyTitle="${list.restricted}"`);
-    expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
-  });
+  it.each(ADMIN_LISTS)(
+    '$file keeps its restricted state under its own title, and its read',
+    (list) => {
+      const { sf, el } = listScreen(list.file);
+      // The restricted screen keeps the page title of the list itself; its
+      // heading is ADMIN_RESTRICTED_TITLE (admin-gate-view.ts, words pinned in
+      // admin-screens-permission.wiring.test.ts), or the audit log's own.
+      const restricted = elementsIn(sf).filter(
+        (n) =>
+          tagOf(n.el, sf) === 'DataListScreen' &&
+          attrText(n.el, 'emptyTitle', sf) === list.restricted,
+      );
+      expect(restricted, list.file).toHaveLength(1);
+      expect(attrText(restricted[0]!.el, 'title', sf)).toBe(attrText(el, 'title', sf));
+      expect(attrText(restricted[0]!.el, 'italic', sf)).toBe(attrText(el, 'italic', sf));
+      const src = flatCode(list.file);
+      expect(src).not.toContain('title="Restricted"');
+      expect(src).toMatch(/\.limit\(200\)|\.order\('name', \{ ascending: true \}\)/);
+    },
+  );
 
-  it('the audit log keeps its wider gate: admins, or anyone with Activity logs, or while permissions load', () => {
-    expect(flatCode('app/(drawer)/admin/audit.tsx')).toContain(
-      "const canView = isAdmin || perms === undefined || perms.has('activity_logs:read');",
-    );
+  it('the audit log opens on Activity logs as the side menu does, never by role or while access is unknown', () => {
+    const audit = flatCode('app/(drawer)/admin/audit.tsx');
+    expect(audit).toContain("const gate = useAdminGate('/admin/audit');");
+    expect(audit).toContain("const canView = gate.view.kind === 'open';");
+    expect(audit).not.toContain('isAdmin');
+    expect(audit).not.toContain('perms === undefined');
   });
 });
 
@@ -1418,7 +1450,7 @@ describe('Admin overview', () => {
     );
   });
 
-  it('keeps every link, the module filter and the Restricted state; Reconciliation stays gone', () => {
+  it('keeps every link, the side-menu filter and the Restricted state; Reconciliation stays gone', () => {
     for (const href of [
       '/admin/charters',
       '/admin/warehouses',
@@ -1431,10 +1463,16 @@ describe('Admin overview', () => {
     ]) {
       expect(index).toContain(`href: '${href}'`);
     }
-    expect(index).toContain("module: 'cycle_counts' }");
-    expect(index).toContain('LINKS.filter((l) => !l.module || enabledModules.has(l.module))');
-    expect(index).toContain('title="Restricted" italic="access."');
-    expect(index).toContain('emptyTitle="Admin only."');
+    // A link shows only when the side menu would open it (its module on and
+    // its permission held): Count history with cycle counts, Audit log with
+    // Activity logs.
+    expect(index).toContain('const linkAccess = useDrawerEntriesAccess(LINK_HREFS);');
+    expect(index).toContain("return LINKS.filter((_, i) => access[i] === 'allowed');");
+    // Restricted keeps the overview's own title, with the shared heading.
+    expect(index).not.toContain('title="Restricted"');
+    expect(index).toContain(
+      'title="System" italic="settings." emptyIcon={Network} emptyTitle={ADMIN_RESTRICTED_TITLE}',
+    );
     expect(classicCode(ADMIN_INDEX)).toContain(
       flatNorm('eyebrow="ADMIN OVERVIEW" title="System" italic="settings."'),
     );

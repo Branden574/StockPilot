@@ -13,11 +13,13 @@ import {
 import {
   digitalPickCompletionConfirm,
   lineOwedUnits,
+  orderLineItemName,
   READINESS_NEEDS_CONNECTION_COPY,
   type OrderReadinessResult,
 } from '@stockpilot/core';
 
 import { MIN_TAP } from '@/components/item-verification-card';
+import { PickRackChooser } from '@/components/pick-rack-chooser';
 import {
   GlassPickHead,
   glassOrderStyles,
@@ -28,12 +30,44 @@ import { Body, Eyebrow, Mono } from '@/components/ui/text';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
 import {
   getOrderDetail,
+  getPickRackOptions,
   recordPickedLine,
   transitionOrder,
   type OrderDetailLine,
 } from '@/lib/orders-api';
 import { completionConfirmButtons, completionConfirmMessage } from '@/lib/pick-completion';
-import { mergePickQuantities, seedSavedQuantities } from '@/lib/pick-quantities';
+import {
+  choiceDropped,
+  chosenPickRacks,
+  createCompleteGate,
+  PICK_RACKS_SESSION_START,
+  pickCompleteBody,
+  pickCompleteRefusal,
+  pickCompletionRacks,
+  pickingFor,
+  pickLineSaveSentence,
+  pickLinesLoadSentence,
+  pickRacksReducer,
+  rackChoiceHoldsUpdate,
+  racksByLine,
+  racksForConfirm,
+  racksOnScreen,
+  racksUnavailable,
+  racksUnavailableSentence,
+  rackToLandOn,
+  rereadOnReconnect,
+  sameItemLines,
+  withPickRacks,
+  type CompleteGate,
+  type PickRackChoices,
+  type PickRackLine,
+  type PickRefusalFocus,
+} from '@/lib/pick-racks';
+import {
+  mergePickQuantities,
+  pickedFromText,
+  seedSavedQuantities,
+} from '@/lib/pick-quantities';
 import {
   PICK_QTY_FIELD_MIN_WIDTH,
   PICK_QTY_FONT_SIZE,
@@ -66,6 +100,19 @@ import { useTheme } from '@/lib/use-theme';
  * picker typed, so the count is what to check first. The line's own fixes
  * (lower, remove) stay on the order screen, where a line short by readiness
  * offers them.
+ *
+ * Racks (0495/0496, the web pick screen's): each line shows the racks holding
+ * its item in the order's warehouse, the suggested one first
+ * (components/pick-rack-chooser.tsx); once a quantity is entered the picker
+ * may take it from another rack or split it across racks, by tap (there is no
+ * scan path here). A line left alone sends nothing and is drawn by the
+ * server's rule, as before. Complete then always asks first, listing where the
+ * stock will come from, with "Change racks" to go back. The racks are read
+ * beside the lines; when they cannot be read (offline, refused, a fault) the
+ * screen says so in core's sentence and the pick works as before, with no
+ * rack choice. Nothing is queued: Complete needs a connection, and the server
+ * checks every chosen rack against the stock at that moment
+ * (lib/pick-racks.ts).
  *
  * The redesign look: each line on the reference's card (DESIGN-SPEC 6.7), its
  * SKU and figures in muted mono (ink3, AA), the charter on the accent wash,
@@ -136,10 +183,52 @@ export function DigitalPick({
   // Each line's quantity field, so "Review short lines" can take the picker
   // straight to it.
   const inputs = React.useRef<Record<string, TextInput | null>>({});
+  // The racks for this pick and what the picker chose per line (0495), as
+  // one state (lib/pick-racks.ts pickRacksReducer, tested on its own). A
+  // choice lives only here until Complete sends it.
+  const [racksSession, dispatchRacks] = React.useReducer(
+    pickRacksReducer,
+    PICK_RACKS_SESSION_START,
+  );
+  const rackChoice = racksSession.choices;
+  // Each line's split quantity fields, by line then rack, so a refused rack
+  // lands on the line's racks.
+  const rackInputs = React.useRef<Record<string, Record<string, TextInput | null>>>({});
+  // Only the newest read of the racks is kept (a reload after an add can
+  // overtake the first read).
+  const racksRead = React.useRef(0);
+  // Complete picking runs once: one confirmation, one request (lib/pick-racks.ts).
+  const gateRef = React.useRef<CompleteGate | null>(null);
+  function completeGate(): CompleteGate {
+    return (gateRef.current ??= createCompleteGate());
+  }
+
+  // Resolves true when this read answered and was still the newest, so the
+  // racks on screen are the ones it read (a refusal may then say so).
+  const loadRacks = React.useCallback(async (): Promise<boolean> => {
+    const seq = ++racksRead.current;
+    try {
+      const options = await getPickRackOptions(orderId);
+      if (seq !== racksRead.current) return false;
+      // A choice whose racks are all still listed is kept; one naming a rack
+      // no longer listed goes back to the suggestion, and its line says so.
+      dispatchRacks({ type: 'read_ok', options });
+      return true;
+    } catch {
+      if (seq !== racksRead.current) return false;
+      // Not readable: the screen says so. Racks read well before stay, with
+      // the choices made on them (the server re-checks them at Complete);
+      // with none read yet, every line is drawn by the server's rule.
+      dispatchRacks({ type: 'read_failed' });
+      return false;
+    }
+  }, [orderId]);
 
   const load = React.useCallback(
     async (preserveTyped = false) => {
       setError(null);
+      // The racks are read beside the lines; their failure never stops the pick.
+      void loadRacks();
       try {
         const detail = await getOrderDetail(orderId);
         setLines(detail.lines);
@@ -151,10 +240,10 @@ export function DigitalPick({
         setQty((prev) => mergePickQuantities(prev, detail.lines, preserveTyped));
         setSaved(seedSavedQuantities(detail.lines));
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not load order lines.');
+        setError(pickLinesLoadSentence(e));
       }
     },
-    [orderId],
+    [orderId, loadRacks],
   );
 
   React.useEffect(() => {
@@ -171,17 +260,100 @@ export function DigitalPick({
     void load(true);
   }, [reloadToken, load]);
 
+  // Racks that could not be read are read again when the connection comes
+  // back (or on "Tap to retry"). Only on the change from offline to online: a
+  // read that fails while online is not retried here, so it cannot loop.
+  const wasOffline = React.useRef(offline);
+  React.useEffect(() => {
+    const reread = rereadOnReconnect(wasOffline.current, offline, racksSession.read);
+    wasOffline.current = offline;
+    if (reread) void loadRacks();
+  }, [offline, racksSession.read, loadRacks]);
+
+  // A line's picked quantity from its field (lib/pick-quantities.ts: a saved
+  // fractional quantity is read as saved, typed digits as whole units).
   function clampFor(line: OrderDetailLine, raw: string): number {
-    const n = Math.floor(Number(raw.replace(/[^0-9]/g, '')) || 0);
-    return Math.max(0, Math.min(n, Number(line.quantity_requested) || 0));
+    return pickedFromText(raw, Number(line.quantity_requested) || 0);
   }
 
   function isDirty(line: OrderDetailLine): boolean {
     return clampFor(line, qty[line.id] ?? '0') !== (saved[line.id] ?? 0);
   }
 
-  // A picked quantity not yet saved: the phone update pop-up waits (B44).
-  useHoldUpdatePrompt((lines ?? []).some(isDirty), 'pick');
+  /**
+   * What a line takes at completion: complete_picking's min(entered, owed)
+   * (core lineOwedUnits, the one definition of owed, pattern #26).
+   */
+  function linePicking(line: OrderDetailLine): number {
+    return pickingFor(
+      clampFor(line, qty[line.id] ?? '0'),
+      lineOwedUnits({
+        quantityRequested: line.quantity_requested,
+        quantityFulfilled: line.quantity_fulfilled,
+      }),
+    );
+  }
+
+  /** Each line as the rack helpers read it. */
+  function pickLines(): PickRackLine[] {
+    return (lines ?? []).map((l) => ({
+      id: l.id,
+      // The line's item_id (as the web reads it), even when the item is not readable.
+      itemId: l.item_id ?? l.item?.id ?? null,
+      itemName: orderLineItemName(l.item),
+      picking: linePicking(l),
+    }));
+  }
+
+  const optionsByLine = React.useMemo(
+    () => racksByLine(racksOnScreen(racksSession)),
+    [racksSession],
+  );
+  // Lines whose item is on another line of the order (all its lines): no rack
+  // choice, a plain list (sameItemLines; the send check, the update hold and
+  // the confirmation apply the same rule).
+  const sameItem = sameItemLines(pickLines());
+
+  // A picked quantity not yet saved, or a rack chosen on a line that picks
+  // something and not yet sent: the phone update pop-up waits (B44).
+  useHoldUpdatePrompt((lines ?? []).some(isDirty) || rackChoiceHoldsUpdate(rackChoice, pickLines()), 'pick');
+
+  /** A line's quantity typed: a quantity cleared (or 0) drops its rack choice. */
+  function typeQuantity(line: OrderDetailLine, text: string) {
+    setQty((q) => ({ ...q, [line.id]: text }));
+    dispatchRacks({
+      type: 'quantity',
+      lineId: line.id,
+      picking: pickingFor(
+        clampFor(line, text),
+        lineOwedUnits({
+          quantityRequested: line.quantity_requested,
+          quantityFulfilled: line.quantity_fulfilled,
+        }),
+      ),
+    });
+  }
+
+  /**
+   * After a refusal: the line's quantity, or its racks: the first ticked
+   * rack's quantity of a split (one that can be typed in). A single rack:
+   * nothing to type in; the alert names the item.
+   */
+  function landOn(focus: PickRefusalFocus | null, choices: PickRackChoices) {
+    if (!focus) return;
+    if (focus.on === 'quantity') {
+      inputs.current[focus.lineId]?.focus();
+      return;
+    }
+    // A split lands on the rack that gives more than it holds, else its first
+    // ticked rack (rackToLandOn).
+    const rack = rackToLandOn(
+      choices[focus.lineId],
+      optionsByLine.get(focus.lineId) ?? [],
+      focus.locationId,
+    );
+    if (rack) rackInputs.current[focus.lineId]?.[rack]?.focus();
+  }
 
   async function saveLine(line: OrderDetailLine) {
     const n = clampFor(line, qty[line.id] ?? '0');
@@ -191,14 +363,35 @@ export function DigitalPick({
       setSaved((s) => ({ ...s, [line.id]: n }));
       setQty((q) => ({ ...q, [line.id]: String(n) }));
     } catch (e) {
-      Alert.alert('Could not save pick', e instanceof Error ? e.message : 'Please try again.');
+      Alert.alert('Could not save pick', pickLineSaveSentence(e));
     } finally {
       setSavingLine(null);
     }
   }
 
+  // Runs with the screen as it was when the confirmation opened (this
+  // render's lines, quantities, racks and choices): what is sent is what the
+  // confirmation showed. The server re-checks every rack.
   async function complete() {
-    if (!lines) return;
+    const gate = completeGate();
+    if (!gate.send()) return;
+    if (!lines) {
+      gate.done();
+      return;
+    }
+    const picks = pickLines();
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
+    if (!chosen.ok) {
+      gate.done();
+      Alert.alert('Could not complete picking', chosen.message, [
+        {
+          text: 'OK',
+          onPress: () =>
+            landOn({ lineId: chosen.lineId, on: 'racks', locationId: chosen.locationId }, rackChoice),
+        },
+      ]);
+      return;
+    }
     setCompleting(true);
     try {
       // Flush any typed-but-unsaved quantities first so complete_picking sees
@@ -210,22 +403,56 @@ export function DigitalPick({
           setSaved((s) => ({ ...s, [l.id]: n }));
         }
       }
-      await transitionOrder(orderId, { action: 'complete_picking' });
+      await transitionOrder(orderId, pickCompleteBody(chosen.racks));
+      // Sent: nothing is left to hold the update pop-up for.
+      dispatchRacks({ type: 'sent' });
       onCompleted();
     } catch (e) {
-      Alert.alert('Could not complete picking', e instanceof Error ? e.message : 'Please try again.');
+      // A refused rack names its line's item and lands on its racks; this
+      // warehouse short (0496) lands on the line's quantity; both read the
+      // racks again (stock moved) before saying so. The words that say the
+      // racks shown are up to date are used only when that read answered.
+      // No answer from the server: the app's connection sentence, never the
+      // network library's own text. Anything else: its message, as before.
+      const refusal = pickCompleteRefusal(e, picks);
+      const refreshed = refusal.rereadRacks ? await loadRacks() : false;
+      Alert.alert(
+        'Could not complete picking',
+        refreshed ? refusal.message : refusal.unrefreshedMessage,
+        [{ text: 'OK', onPress: () => landOn(refusal.focus, rackChoice) }],
+      );
     } finally {
       setCompleting(false);
+      gate.done();
     }
   }
 
   // The completion confirm (F2-2, the SO-000100 fix): core's words, over
   // what the picker entered. Shown whenever a line comes up short, the pick
-  // would fail, or stock could not be checked (never skipped then); with
-  // nothing to say, picking completes at once.
+  // would fail, or stock could not be checked (never skipped then). With the
+  // racks (0495) it also says where the stock will come from, so it is shown
+  // every time; a rack choice that does not add up is refused first, in the
+  // server's words, before anything is asked or saved. One confirmation at a
+  // time: a second tap while one is open (or the request is out) does
+  // nothing; closing it without completing lets Complete be tapped again.
   function onCompleteClick() {
     if (!lines) return;
-    const confirm = digitalPickCompletionConfirm(
+    const gate = completeGate();
+    if (!gate.ask()) return;
+    const picks = pickLines();
+    const chosen = chosenPickRacks(picks, rackChoice, optionsByLine);
+    if (!chosen.ok) {
+      gate.close();
+      Alert.alert('Could not complete picking', chosen.message, [
+        {
+          text: 'OK',
+          onPress: () =>
+            landOn({ lineId: chosen.lineId, on: 'racks', locationId: chosen.locationId }, rackChoice),
+        },
+      ]);
+      return;
+    }
+    const core = digitalPickCompletionConfirm(
       lines.map((l) => {
         // The one definition of owed (core lineOwedUnits, pattern #26).
         const owedBefore = lineOwedUnits({
@@ -241,6 +468,10 @@ export function DigitalPick({
       }),
       readiness,
     );
+    const confirm = withPickRacks(
+      core,
+      pickCompletionRacks(picks, racksForConfirm(racksSession), rackChoice),
+    );
     if (confirm) {
       Alert.alert(
         confirm.title,
@@ -248,7 +479,9 @@ export function DigitalPick({
         completionConfirmButtons(confirm, {
           onReview: reviewLine,
           onComplete: () => void complete(),
+          onClose: gate.close,
         }),
+        { onDismiss: gate.close },
       );
       return;
     }
@@ -342,9 +575,26 @@ export function DigitalPick({
           </Text>
         </Pressable>
       </View>
+      {racksUnavailable(racksSession) ? (
+        <View style={{ gap: 2 }}>
+          <Body size={12.5} muted>
+            {racksUnavailableSentence(racksSession, pickLines())}
+          </Body>
+          <Pressable
+            onPress={() => void loadRacks()}
+            accessibilityRole="button"
+            style={{ minHeight: MIN_TAP, justifyContent: 'center', alignSelf: 'flex-start' }}
+          >
+            <Text style={inkAction} maxFontSizeMultiplier={ACTION_CAP}>
+              Tap to retry
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
       {lines.map((line) => {
         const requested = Number(line.quantity_requested) || 0;
         const dirty = isDirty(line);
+        const lineRacks = optionsByLine.get(line.id) ?? [];
         return (
           <View
             key={line.id}
@@ -409,7 +659,7 @@ export function DigitalPick({
                 }}
                 accessibilityLabel={`Picked, ${line.item?.name ?? 'Item'}, of ${requested}`}
                 value={qty[line.id] ?? '0'}
-                onChangeText={(t) => setQty((q) => ({ ...q, [line.id]: t }))}
+                onChangeText={(t) => typeQuantity(line, t)}
                 onBlur={() =>
                   setQty((q) => ({ ...q, [line.id]: String(clampFor(line, q[line.id] ?? '0')) }))
                 }
@@ -483,6 +733,21 @@ export function DigitalPick({
                 </Text>
               </Pressable>
             </View>
+            {lineRacks.length > 0 ? (
+              <PickRackChooser
+                itemName={orderLineItemName(line.item)}
+                options={lineRacks}
+                picking={linePicking(line)}
+                state={rackChoice[line.id]}
+                onChange={(next) => dispatchRacks({ type: 'choose', lineId: line.id, state: next })}
+                disabled={completing}
+                splitInputRef={(locationId, el) => {
+                  (rackInputs.current[line.id] ??= {})[locationId] = el;
+                }}
+                choice={!sameItem.has(line.id)}
+                choiceDropped={choiceDropped(racksSession, line.id)}
+              />
+            ) : null}
           </View>
         );
       })}

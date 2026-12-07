@@ -93,6 +93,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: authStub })),
 }));
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { readVerifiedSessionClaims } from '@/lib/auth/verified-claims';
 import { verifyPasswordSideChannel } from '@/lib/auth/verify-password';
 import { reportError } from '@/lib/error-reporter';
@@ -184,6 +185,7 @@ describe('verifyEnrollmentAction — password re-confirm is mandatory', () => {
     expect(verifyPasswordSideChannel).toHaveBeenCalledWith(
       'u@example.test',
       ACCOUNT_VALUE,
+      'user-1',
     );
     expect(mfaStub.challenge).toHaveBeenCalledWith({ factorId: 'f1' });
     expect(mfaStub.verify).toHaveBeenCalledWith({
@@ -932,7 +934,7 @@ describe('verifyEnrollmentAction — confirms only for the account whose passwor
       expect.objectContaining({
         tag: 'actions.mfa.verify_enrollment_unconfirmed',
         level: 'warning',
-        extra: { userId: 'user-1' },
+        userIdHash: accountIdHash('user-1'),
       }),
     );
   });

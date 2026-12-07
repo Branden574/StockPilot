@@ -20,10 +20,11 @@
 --       undone attempt) the guards still refuse an insert at a later status,
 --       a forged stamp and a raw close.
 --   K6  The guards and the four write policies are still installed.
---   K7  Recorded on purpose (RX4-NOTES B3): the frozen wrapper
---       public.process_return_disposition keeps EXECUTE for authenticated
---       (plan 1.5, P30). If a later slice revokes it, this line changes with
---       it.
+--   K7  The wrapper public.process_return_disposition: RX-4 kept its EXECUTE
+--       for authenticated on purpose (RX4-NOTES B3; plan 1.5, P30) and said
+--       this line changes with a later revoke. Docket S21 (0516) is that
+--       revoke: no member role holds it; close_return is the one path
+--       (supabase/tests/0516_*.test.sql proves the close and the refusal).
 --
 -- MUTATION TABLE (each must fail the named lines; the test stage's
 -- mutate-0398.py):
@@ -287,12 +288,12 @@ select is(
   || 'return_lines.return_lines_insert,return_lines.return_lines_update,returns.returns_insert,returns.returns_update',
   'K6: both API guards and the four write policies stay installed (defence in depth; Mutation M3)');
 
--- ══ K7. Recorded on purpose: the frozen wrapper's grants ══════════════════
+-- ══ K7. The wrapper's grants (revoked by 0516, docket S21) ═════════════════
 select is(
   has_function_privilege('authenticated', 'public.process_return_disposition(uuid)', 'EXECUTE')::text
   || ':' || has_function_privilege('anon', 'public.process_return_disposition(uuid)', 'EXECUTE')::text,
-  'true:false',
-  'K7: the frozen 0359 wrapper keeps EXECUTE for authenticated (plan 1.5 P30; RX-4 records it as an accepted residual in INV-C6) and none for anon');
+  'false:false',
+  'K7: the 0359 wrapper holds no EXECUTE for authenticated or anon since 0516 (the residual RX-4 recorded in INV-C6 is closed; close_return is the one path)');
 
 select * from finish();
 rollback;

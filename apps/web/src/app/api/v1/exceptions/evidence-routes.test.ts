@@ -38,6 +38,17 @@ vi.mock('@/lib/auth/warehouse', () => {
     }),
   };
 });
+const decoderBusy = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/image-decode', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/image-decode')>();
+  return {
+    ...real,
+    withCappedImage: (...args: Parameters<typeof real.withCappedImage>) =>
+      decoderBusy.on
+        ? Promise.reject(new real.DecodeBusy('made-up full slot'))
+        : real.withCappedImage(...args),
+  };
+});
 const adminHolder = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn(() => adminHolder.client) }));
 
@@ -330,6 +341,34 @@ describe('POST /api/v1/exceptions/[id]/evidence/finalize', () => {
   it('400 for a body without the path or the type', async () => {
     ctxWith();
     expect((await FINALIZE(bearer(F, json({ path: PATH })), params(OCC))).status).toBe(400);
+  });
+
+  it('503 server_busy with Retry-After when the picture decoder is busy, keeping the upload; the same finalize then records it', async () => {
+    const { storage, admin } = ctxWith();
+    decoderBusy.on = true;
+    try {
+      const res = await FINALIZE(
+        bearer(F, json({ path: PATH, declaredMime: 'image/jpeg' })),
+        params(OCC),
+      );
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('5');
+      expect(await res.json()).toEqual({
+        error: 'server_busy',
+        message: 'Something went wrong. Please try again.',
+      });
+      expect(storage.remove).not.toHaveBeenCalled();
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(admin.rpcCalls).toEqual([]);
+    } finally {
+      decoderBusy.on = false;
+    }
+    ctxWith();
+    const again = await FINALIZE(
+      bearer(F, json({ path: PATH, declaredMime: 'image/jpeg' })),
+      params(OCC),
+    );
+    expect(again.status).toBe(201);
   });
 });
 

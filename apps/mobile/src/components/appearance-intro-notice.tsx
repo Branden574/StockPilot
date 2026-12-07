@@ -1,11 +1,12 @@
 import { X } from 'lucide-react-native';
 import * as React from 'react';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { AccessibilityInfo, StyleSheet, useWindowDimensions } from 'react-native';
 
 import { AppearanceNoticeCard } from '@/components/appearance-fallback-notice';
 import { Button } from '@/components/ui/button';
 import { IconChip } from '@/components/ui/row';
 import { INTRO_NOTICE } from '@/lib/appearance/labels';
+import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { useAppearance } from '@/lib/appearance/provider';
 
 /**
@@ -26,6 +27,13 @@ import { useAppearance } from '@/lib/appearance/provider';
  */
 export function AppearanceIntroNotice() {
   const { introVisible, chooseStyle, keepGlass, dismissIntro } = useAppearance();
+  // A live text-size change left the card's title, words and buttons at their
+  // old measured size, cut off (the same stale measurement as docket B10,
+  // React Native's). The card carries this key, so a new size remounts and
+  // measures it afresh. This component stays mounted, so the announcement
+  // below is said once, not again at each size.
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
 
   React.useEffect(() => {
     if (introVisible) {
@@ -36,6 +44,7 @@ export function AppearanceIntroNotice() {
   if (!introVisible) return null;
   return (
     <AppearanceNoticeCard
+      key={`intro-${scaleKey}`}
       title={INTRO_NOTICE.title}
       body={INTRO_NOTICE.body}
       style={styles.card}

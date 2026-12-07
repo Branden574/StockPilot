@@ -10,10 +10,25 @@ import {
   digitalPickCompletionConfirm,
   lineOwedUnits,
   orderLineItemName,
+  PICK_RACK_REFUSAL_CODES,
+  PICK_RACKS_UNAVAILABLE_COPY,
+  PICK_SHORT_IN_WAREHOUSE,
+  pickRackRefusalSentence,
+  pickRacksTotal,
+  roundPickQuantity,
+  sameItemLineIds,
   type OrderReadinessResult,
+  type PickRackLineChoice,
+  type PickRackOption,
 } from '@stockpilot/core';
 
 import { FefoLotHint } from '@/components/orders/fefo-lot-hint';
+import {
+  PickRackChooser,
+  pickRackGroupId,
+  pickRackTakes,
+  type PickRackLineState,
+} from '@/components/orders/pick-rack-chooser';
 import { StatePanel } from '@/components/patterns/state-panel';
 import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
 import { Button } from '@/components/ui/button';
@@ -54,6 +69,18 @@ interface DigitalPickProps {
    */
   readiness: OrderReadinessResult | null;
   lotSerial?: { enabled: boolean; fefoByItemId: Record<string, FefoSuggestion[]> };
+  /**
+   * The racks holding each line's item (0495 pick_rack_options), read by the
+   * pick page for a viewer who picks. A line with racks shows where it will be
+   * taken from (the suggested rack first and preselected) and lets the picker
+   * choose another or split it; a line left alone is drawn in the automatic
+   * order, as before. A line whose item is on another line of the order
+   * (core sameItemLineIds) only lists what each rack holds: no choice, and
+   * nothing sent, so it is always drawn in the usual order. null: the read
+   * failed (the pick still works, and says so). Left out: no rack choice on
+   * this screen.
+   */
+  rackOptions?: PickRackOption[] | null;
 }
 
 export function DigitalPick({
@@ -63,8 +90,26 @@ export function DigitalPick({
   assignedPickerName,
   readiness,
   lotSerial,
+  rackOptions,
 }: DigitalPickProps) {
   const router = useRouter();
+  // The racks per line, in the draw order, and what the picker chose (0495).
+  const racksByLine = React.useMemo(() => {
+    const m = new Map<string, PickRackOption[]>();
+    for (const o of rackOptions ?? []) {
+      const list = m.get(o.lineId) ?? [];
+      list.push(o);
+      m.set(o.lineId, list);
+    }
+    return m;
+  }, [rackOptions]);
+  // Lines sharing their item with another line: no rack choice (what a later
+  // line finds depends on what the earlier ones take, which no read can know).
+  const sameItemLines = React.useMemo(
+    () => sameItemLineIds(initialLines.map((l) => ({ lineId: l.id, itemId: l.item_id }))),
+    [initialLines],
+  );
+  const [rackChoice, setRackChoice] = React.useState<Record<string, PickRackLineState | undefined>>({});
   const [picked, setPicked] = React.useState<Record<string, number>>(() => {
     const out: Record<string, number> = {};
     for (const l of initialLines) {
@@ -86,7 +131,61 @@ export function DigitalPick({
     return true;
   }
 
+  /**
+   * What a line takes at completion: complete_picking's min(entered, owed),
+   * at four decimal places as the database compares it.
+   */
+  function linePicking(line: OrderRequestLineWithItem): number {
+    const owed = lineOwedUnits({
+      quantityRequested: line.quantity_requested,
+      quantityFulfilled: line.quantity_fulfilled,
+    });
+    return roundPickQuantity(Math.max(0, Math.min(picked[line.id] ?? 0, owed)));
+  }
+
+  function focusRacks(lineId: string | null | undefined) {
+    const el = lineId ? document.getElementById(pickRackGroupId(lineId)) : null;
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    el.focus({ preventScroll: true });
+  }
+
+  /**
+   * The racks the picker chose, per line they changed (and that picks
+   * something), checked as the server checks them: they add up to what the
+   * line picks, and no rack gives more than it holds. A refusal is the
+   * server's own sentence, and lands on the line.
+   */
+  function chosenRacks(): { ok: true; racks: PickRackLineChoice[] } | { ok: false } {
+    const out: PickRackLineChoice[] = [];
+    for (const line of initialLines) {
+      const state = rackChoice[line.id];
+      const picking = linePicking(line);
+      if (!state || !(picking > 0) || sameItemLines.has(line.id)) continue;
+      const takes = pickRackTakes(state, picking);
+      const name = orderLineItemName(line.item);
+      const chosen = pickRacksTotal(takes);
+      if (chosen !== picking) {
+        toast.error(pickRackRefusalSentence('pick_racks_sum_mismatch', { chosen, picking }, name));
+        focusRacks(line.id);
+        return { ok: false };
+      }
+      for (const t of takes) {
+        const holds = racksByLine.get(line.id)?.find((o) => o.locationId === t.locationId)?.quantity;
+        if (holds !== undefined && t.quantity > holds) {
+          toast.error(pickRackRefusalSentence('pick_rack_short', { holds, chosen: t.quantity }, name));
+          focusRacks(line.id);
+          return { ok: false };
+        }
+      }
+      out.push({ lineId: line.id, racks: takes });
+    }
+    return { ok: true, racks: out };
+  }
+
   async function complete() {
+    const chosen = chosenRacks();
+    if (!chosen.ok) return;
     setCompleting(true);
 
     // Flush any unsaved line quantities BEFORE calling
@@ -118,9 +217,37 @@ export function DigitalPick({
       }
     }
 
-    const res = await completePickingAction({ id: orderId });
+    const res = await completePickingAction({
+      id: orderId,
+      ...(chosen.racks.length > 0 ? { racks: chosen.racks } : {}),
+    });
     setCompleting(false);
     if (!res.ok) {
+      // A refused rack choice names its line's item and lands on its racks.
+      const reason = res.error.details?.reason;
+      const lineId = res.error.details?.lineId;
+      const line =
+        typeof reason === 'string' &&
+        (PICK_RACK_REFUSAL_CODES as readonly string[]).includes(reason) &&
+        typeof lineId === 'string'
+          ? initialLines.find((l) => l.id === lineId)
+          : undefined;
+      if (line) {
+        toast.error(`${orderLineItemName(line.item)}: ${res.error.message}`);
+        focusRacks(line.id);
+        return;
+      }
+      // 0496: this warehouse cannot cover a line. The sentence already names
+      // the item; land on the line's quantity (pick fewer is one remedy).
+      if (reason === PICK_SHORT_IN_WAREHOUSE) {
+        toast.error(res.error.message);
+        const input = typeof lineId === 'string' ? document.getElementById(pickLineInputId(lineId)) : null;
+        if (input) {
+          input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+          input.focus({ preventScroll: true });
+        }
+        return;
+      }
       toast.error(res.error.message);
       return;
     }
@@ -210,6 +337,14 @@ export function DigitalPick({
       data-glass="card"
       data-glass-role="order-pick"
     >
+      {rackOptions === null ? (
+        <p
+          className="border-border text-muted-foreground border-b px-[18px] py-2.5 text-[12.5px] leading-[18px]"
+          data-testid="pick-racks-unavailable"
+        >
+          {PICK_RACKS_UNAVAILABLE_COPY}
+        </p>
+      ) : null}
       <ul className="divide-border divide-y">
         {initialLines.map((line) => {
           const requested = Number(line.quantity_requested);
@@ -272,6 +407,18 @@ export function DigitalPick({
                   </Button>
                 </div>
               </div>
+              {(racksByLine.get(line.id)?.length ?? 0) > 0 ? (
+                <PickRackChooser
+                  lineId={line.id}
+                  itemName={orderLineItemName(line.item)}
+                  options={racksByLine.get(line.id) ?? []}
+                  picking={linePicking(line)}
+                  state={rackChoice[line.id]}
+                  onChange={(next) => setRackChoice((c) => ({ ...c, [line.id]: next }))}
+                  disabled={completing}
+                  choice={!sameItemLines.has(line.id)}
+                />
+              ) : null}
               {lotSerial?.enabled && line.item?.tracking_type === 'lot' && (
                 <FefoLotHint
                   orderId={orderId}

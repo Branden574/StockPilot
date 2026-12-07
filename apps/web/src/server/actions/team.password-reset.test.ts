@@ -28,7 +28,10 @@ const sessionState = {
   role: 'owner' as 'owner' | 'admin' | 'manager' | 'staff' | 'viewer',
 };
 
-type MaybeSingleResult = { data: Record<string, unknown> | null; error: { message: string } | null };
+type MaybeSingleResult = {
+  data: Record<string, unknown> | null;
+  error: { message: string } | null;
+};
 
 const dbState: { member: MaybeSingleResult; profile: MaybeSingleResult } = {
   member: { data: null, error: null },
@@ -126,6 +129,7 @@ describe('sendMemberPasswordResetAction', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('forbidden');
     expect(ctxSupabase.from).not.toHaveBeenCalled();
+    expect(checkRateLimit).not.toHaveBeenCalled();
     expect(generateLink).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });
@@ -137,6 +141,8 @@ describe('sendMemberPasswordResetAction', () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('not_found');
+    // Another organization's member (or none): refused before any limiter.
+    expect(checkRateLimit).not.toHaveBeenCalled();
     expect(generateLink).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
   });
@@ -180,11 +186,16 @@ describe('sendMemberPasswordResetAction', () => {
     // es registry sender for the security family.
     expect(msg.from).toBe('StockPilot Security <security@stockpilotusa.com>');
 
-    // Same key family + budget as the self-serve form so an admin can't
-    // blast a member past the public rate limit.
+    // Keys of its own, apart from the form's shared per-address key.
     expect(checkRateLimit).toHaveBeenCalledWith(
-      'pwreset-req:member@example.com',
+      `pwreset-admin:org-1:${TARGET}`,
       3,
+      15 * 60_000,
+      'closed',
+    );
+    expect(checkRateLimit).toHaveBeenCalledWith(
+      'pwreset-admin-by:admin-1',
+      20,
       15 * 60_000,
       'closed',
     );
@@ -207,6 +218,65 @@ describe('sendMemberPasswordResetAction', () => {
     if (!res.ok) expect(res.error.code).toBe('rate_limited');
     expect(generateLink).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('succeeds when the self-serve per-address key is fully spent', async () => {
+    checkRateLimit.mockImplementation(async (key: string) => ({
+      allowed: !key.startsWith('pwreset-req:'),
+    }));
+
+    const res = await sendMemberPasswordResetAction(TARGET);
+
+    expect(res.ok).toBe(true);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    for (const call of checkRateLimit.mock.calls) {
+      expect(String(call[0]).startsWith('pwreset-req:')).toBe(false);
+    }
+  });
+
+  it('is refused past its own per-member limit with the member wording, and sends nothing', async () => {
+    checkRateLimit.mockImplementation(async (key: string) => ({
+      allowed: !key.startsWith('pwreset-admin:'),
+    }));
+
+    const res = await sendMemberPasswordResetAction(TARGET);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('rate_limited');
+      expect(res.error.message).toBe(
+        'Too many reset emails for this member. Try again in 15 minutes.',
+      );
+    }
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('is refused past the acting admin limit with its own wording, never touching the member key', async () => {
+    checkRateLimit.mockImplementation(async (key: string) => ({
+      allowed: !key.startsWith('pwreset-admin-by:'),
+    }));
+
+    const res = await sendMemberPasswordResetAction(TARGET);
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('rate_limited');
+      expect(res.error.message).toBe(
+        'You have sent too many reset emails. Try again in a few minutes.',
+      );
+    }
+    const keys = checkRateLimit.mock.calls.map((c) => String(c[0]));
+    expect(keys).toEqual(['pwreset-admin-by:admin-1']);
+    expect(generateLink).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('checks the acting admin first, then the member, keyed by user id and never by address', async () => {
+    await sendMemberPasswordResetAction(TARGET);
+    const keys = checkRateLimit.mock.calls.map((c) => String(c[0]));
+    expect(keys).toEqual(['pwreset-admin-by:admin-1', `pwreset-admin:org-1:${TARGET}`]);
+    expect(keys.join(' ')).not.toContain('@');
   });
 
   it('surfaces a real send failure (unlike the anti-enumeration public form)', async () => {

@@ -37,7 +37,10 @@ import { canChangeMemberRoles, interpretMemberRoleWrite } from '@/lib/member-rol
 import { joinMemberProfiles, loadOrgMembers } from '@/lib/org-members';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
+import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
+import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useRole } from '@/lib/use-role';
+import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
 import { FONT, SHADOW } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -61,6 +64,8 @@ interface UserRow {
     disabled_at: string | null;
   } | null;
 }
+
+const NO_ROWS: UserRow[] = [];
 
 const ROLE_PILL: Record<string, { label: string; status: 'ok' | 'warn' | 'crit' | 'default' }> = {
   owner: { label: 'OWNER', status: 'ok' },
@@ -100,17 +105,37 @@ const ROLE_DESCRIPTION: Record<AssignableRole, string> = {
  */
 export default function UsersAdmin() {
   const { user } = useAuth();
+  const userId = user?.id ?? null;
   // Liquid Glass (inferred from Routes-Gallery-2's team rows): the members as
   // one grouped surface, and the role picker as the iOS sheet.
   const lg = useGlass();
   const { orgId } = useOrg();
-  const { role, isAdmin, loading: roleLoading } = useRole();
+  const { role } = useRole();
+  // Opens for the member the side menu offers it to (organization:update,
+  // the permission the web's Admin pages check), never by role
+  // (use-screen-access.ts useAdminGate).
+  const gate = useAdminGate('/admin/users');
+  const allowed = gate.view.kind === 'open';
+  const waiting = gate.view.kind === 'wait';
   // Effective (override-aware) permission set — the same source the drawer
   // gates its nav on. See canChangeMemberRoles for why the role is the
   // fallback while it loads.
   const permissions = useEffectivePermissions();
   const canChangeRoles = canChangeMemberRoles(role, permissions);
-  const [rows, setRows] = React.useState<UserRow[]>([]);
+  // The rows with the workspace and the account they were read for, drawn
+  // only for both: after a switch, never the previous workspace's members
+  // while this one's read is out, or after it failed; and never one
+  // account's read for the next (a sign-in with the screen still open).
+  const [list, setList] = React.useState<{
+    orgId: string;
+    userId: string | null;
+    rows: UserRow[];
+  } | null>(null);
+  const rows =
+    list !== null && list.orgId === orgId && list.userId === userId ? list.rows : NO_ROWS;
+  // Only the newest read changes the list: an older one that lands last
+  // (the previous workspace's, or a slow refresh) is dropped.
+  const guard = React.useRef(createSequenceGuard());
   // The member list did not load. An empty list here is then an error, not
   // "No users yet.", and no row (so no role change) is offered. Set by every
   // load that completes (not cleared at its start, which would flash "No
@@ -118,13 +143,37 @@ export default function UsersAdmin() {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
-  const [editing, setEditing] = React.useState<UserRow | null>(null);
+  // The member whose role sheet is open, with the workspace and the account it
+  // was opened in: a switch, or another account's sign-in, closes it.
+  const [editingFor, setEditingFor] = React.useState<{
+    orgId: string;
+    userId: string | null;
+    row: UserRow;
+  } | null>(null);
+  function roleSheetRow(): UserRow | null {
+    return editingFor !== null && editingFor.orgId === orgId && editingFor.userId === userId
+      ? editingFor.row
+      : null;
+  }
+  const editing = roleSheetRow();
+  const setEditing = (row: UserRow | null) =>
+    setEditingFor(row !== null && orgId ? { orgId, userId, row } : null);
+  // The account and workspace on screen: a role change answered after either
+  // changed says nothing to the next account.
+  const shownFor = `${userId ?? ''}:${orgId ?? ''}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
 
   const load = React.useCallback(async () => {
-    if (!orgId || !isAdmin) {
+    const token = guard.current.next();
+    if (!orgId || !allowed) {
       setLoading(false);
       return;
     }
+    const forOrg = orgId;
+    const forUser = userId;
     // The embed `profile:user_profiles!user_id (...)` previously resolved
     // to zero rows because `organization_members` has TWO foreign keys
     // into `user_profiles` (`user_id` and `invited_by`). PostgREST
@@ -146,8 +195,11 @@ export default function UsersAdmin() {
         email: string | null;
         disabled_at: string | null;
       }>(supabase, orgId, { profileColumns: 'id, full_name, avatar_url, email, disabled_at' });
-      setRows(
-        joinMemberProfiles(members, profiles).map(({ member: m, profile: p }) => ({
+      if (!guard.current.isCurrent(token)) return;
+      setList({
+        orgId: forOrg,
+        userId: forUser,
+        rows: joinMemberProfiles(members, profiles).map(({ member: m, profile: p }) => ({
           user_id: m.user_id,
           role: m.role,
           accepted_at: m.accepted_at,
@@ -162,20 +214,21 @@ export default function UsersAdmin() {
               }
             : null,
         })),
-      );
+      });
       setLoadFailed(false);
     } catch (e) {
+      if (!guard.current.isCurrent(token)) return;
       console.warn('[admin/users] members load failed:', e instanceof Error ? e.message : e);
-      setRows([]);
+      setList(null);
       setLoadFailed(true);
     }
     setLoading(false);
-  }, [orgId, isAdmin]);
+  }, [orgId, userId, allowed]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await except the pre-await guard that resolves loading for the unauthorized; the effect synchronizes with the server
-    if (!roleLoading) void load();
-  }, [load, roleLoading]);
+    if (!waiting) void load();
+  }, [load, waiting]);
 
   async function refresh() {
     setRefreshing(true);
@@ -183,17 +236,41 @@ export default function UsersAdmin() {
     setRefreshing(false);
   }
 
-  if (!roleLoading && !isAdmin) {
+  if (gate.view.kind === 'restricted') {
     return (
       <DataListScreen
         eyebrow={lg ? 'Admin · Users' : 'ADMIN · USERS'}
-        title="Restricted"
-        italic="access."
+        title="Users"
+        italic="."
         emptyIcon={Users}
-        emptyTitle="Admin only."
-        emptyBody=""
+        emptyTitle={ADMIN_RESTRICTED_TITLE}
+        emptyBody={ADMIN_NOT_AVAILABLE['/admin/users']}
+        centerStateHeadings
         data={[]}
         loading={false}
+        keyExtractor={() => ''}
+        renderItem={() => <View />}
+      />
+    );
+  }
+
+  // Not synced yet for this member, or the saved access could not be read:
+  // said under the screen's own title; a pull syncs or reads it again.
+  if (gate.view.kind === 'message') {
+    return (
+      <DataListScreen
+        eyebrow={lg ? 'Admin · Users' : 'ADMIN · USERS'}
+        title="Users"
+        italic="."
+        emptyIcon={Users}
+        emptyTitle=""
+        emptyBody=""
+        failed={{ title: gate.view.title, body: gate.view.body }}
+        centerStateHeadings
+        data={[]}
+        loading={false}
+        refreshing={gate.retrying}
+        onRefresh={gate.retry}
         keyExtractor={() => ''}
         renderItem={() => <View />}
       />
@@ -237,6 +314,7 @@ export default function UsersAdmin() {
       return;
     }
     setEditing(null);
+    const startedFor = shownForRef.current;
     // ROW-PROOF (recurring pattern #2). PostgREST answers a row-count-0 UPDATE
     // with 204 and error === null, so the previous `const { error } = await …`
     // treated an RLS refusal — or a member removed a moment earlier — as
@@ -251,14 +329,24 @@ export default function UsersAdmin() {
       .eq('user_id', member.user_id)
       .select('user_id')
       .maybeSingle();
+    if (shownForRef.current !== startedFor) return;
     const result = interpretMemberRoleWrite(written);
     if (!result.ok) {
       console.warn('[admin/users] role update failed:', result.message);
       Alert.alert('Could not change role', result.message);
       return;
     }
-    setRows((prev) =>
-      prev.map((r) => (r.user_id === member.user_id ? { ...r, role: nextRole } : r)),
+    // Only into the list of the workspace the change was made in.
+    const changedIn = orgId;
+    setList((prev) =>
+      prev !== null && prev.orgId === changedIn && prev.userId === userId
+        ? {
+            ...prev,
+            rows: prev.rows.map((r) =>
+              r.user_id === member.user_id ? { ...r, role: nextRole } : r,
+            ),
+          }
+        : prev,
     );
   }
 
@@ -288,7 +376,7 @@ export default function UsersAdmin() {
             : null
         }
         data={rows}
-        loading={loading || roleLoading}
+        loading={loading || waiting}
         refreshing={refreshing}
         onRefresh={refresh}
         keyExtractor={(u, i) => u.user_id || `pending-${i}`}
@@ -346,7 +434,7 @@ function UserCard({
   const { c } = useTheme();
   const lg = useGlass();
   const pending = !user.accepted_at;
-  // Screen-level `isAdmin` gate (see UsersAdmin above) already decides who
+  // Screen-level access gate (see UsersAdmin above) already decides who
   // reaches this card at all — same predicate the row's edit affordance
   // (canEdit below) relies on. No further per-row gate needed for a status
   // pill that isn't itself an admin action.

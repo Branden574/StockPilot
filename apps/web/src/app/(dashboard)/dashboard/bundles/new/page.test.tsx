@@ -62,6 +62,12 @@ describe('New bundle page', () => {
     expect(formProps).toHaveBeenCalledWith({});
   });
 
+  it('staff granted bundles:manage are redirected to the list too (B158 t)', async () => {
+    as('staff');
+    ctx.permissions = effectivePermissions('staff', [{ permission: 'bundles:manage', granted: true }]);
+    await expect(NewBundlePage()).rejects.toThrow('redirect:/dashboard/bundles');
+  });
+
   it('without bundles:manage it redirects to the list', async () => {
     as('staff');
     await expect(NewBundlePage()).rejects.toThrow('redirect:/dashboard/bundles');

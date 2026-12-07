@@ -78,6 +78,7 @@ import {
   type DepartureAction,
   type DepartureLine,
   type DepartureRisk,
+  type LocalPickShortItem,
   type OrderStockGates,
   type PartialAction,
   type PartialPreview,
@@ -164,6 +165,13 @@ interface Props {
    *  Approve will be refused. Use Approve partial or change the lines." */
   approveNotice?: string | null;
   /**
+   * 0496: the items this order's own warehouse cannot pick in full, one line
+   * each under Approve (core localPickShortItems: readiness's `pickable`,
+   * exactly what a pick draws, against what Approve holds). A warning only:
+   * Approve is offered and commits as before. Omitted: none.
+   */
+  approveLocalShort?: readonly LocalPickShortItem[];
+  /**
    * What "Approve partial" (pending_approval) or "Resume fulfillment"
    * (backordered) would hold now, per item (F2-3, core
    * previewPartialFulfilment), built by the page from the same readiness read
@@ -173,6 +181,12 @@ interface Props {
    * confirm.
    */
   partialPreview?: PartialPreview | null;
+  /**
+   * 0496: the same warning for the step `partialPreview` is for (Approve
+   * partial or Resume fulfillment), shown in its dialog before Confirm.
+   * Omitted: none.
+   */
+  partialLocalShort?: readonly LocalPickShortItem[];
   /**
    * The confirm before "Mark picking complete" (F2-2, the SO-000100 button):
    * core describeCompletionConfirm over projectCompletePicking, built by the
@@ -261,6 +275,9 @@ type BusyKey =
   | 'release-early'
   | null;
 
+/** No item this warehouse cannot pick: nothing to warn about. */
+const NO_LOCAL_SHORT: readonly LocalPickShortItem[] = [];
+
 /** No stock check: nothing to offer, nothing to say. */
 const NO_STOCK_GATES: OrderStockGates = {
   approvePartial: 'hidden',
@@ -291,7 +308,9 @@ export function ManagerActionsPanel({
   canAssignDelivery = false,
   stockGates = NO_STOCK_GATES,
   approveNotice = null,
+  approveLocalShort = NO_LOCAL_SHORT,
   partialPreview = null,
+  partialLocalShort = NO_LOCAL_SHORT,
   completionConfirm,
   departureLines,
   viewerRole,
@@ -383,6 +402,7 @@ export function ManagerActionsPanel({
       ? stockGates.notice
       : null;
   const shortNotice = approves && status === 'pending_approval' ? approveNotice : null;
+  const localShort = approves && status === 'pending_approval' ? approveLocalShort : NO_LOCAL_SHORT;
   const isPickingPhase = status === 'pick_slip_generated' || status === 'picking_in_progress';
   const pickingStatus = derivePickingStatus(status, assignedPickerId);
   const [sigOpen, setSigOpen] = React.useState(false);
@@ -455,6 +475,7 @@ export function ManagerActionsPanel({
   // are UI only (decision D17); the fixes live on the lines (D18), so their
   // "go back" buttons close the dialog and land on the first short line.
   const [completionOpen, setCompletionOpen] = React.useState(false);
+  const completeConfirmRef = React.useRef<HTMLButtonElement>(null);
   const [departure, setDeparture] = React.useState<{
     risk: DepartureRisk;
     proceed: () => void;
@@ -470,6 +491,7 @@ export function ManagerActionsPanel({
   // never starts on the last one's result.
   const [partial, setPartial] = React.useState<{
     preview: PartialPreview;
+    localShort: readonly LocalPickShortItem[];
     open: boolean;
     session: number;
   } | null>(null);
@@ -480,11 +502,10 @@ export function ManagerActionsPanel({
    * arrives. Only the dialog's Confirm calls the action.
    */
   function openPartial(action: PartialAction) {
-    const preview =
-      partialPreview && partialPreview.action === action
-        ? partialPreview
-        : previewPartialFulfilment(null, action);
-    setPartial((p) => ({ preview, open: true, session: (p?.session ?? 0) + 1 }));
+    const own = partialPreview !== null && partialPreview.action === action;
+    const preview = own ? partialPreview : previewPartialFulfilment(null, action);
+    const localShort = own ? partialLocalShort : NO_LOCAL_SHORT;
+    setPartial((p) => ({ preview, localShort, open: true, session: (p?.session ?? 0) + 1 }));
   }
 
   function landOnLineAfterClose(e: Event) {
@@ -604,7 +625,9 @@ export function ManagerActionsPanel({
    * "Mark picking complete" (the SO-000100 button: it zeroed a short line and
    * nobody was told). When the page's projection of complete_picking says a
    * line will come up short, the pick would fail, or stock could not be
-   * checked, the confirm says so first; otherwise picking completes at once.
+   * checked, the confirm says so first; for someone who can open the digital
+   * pick it also says where each line will be taken from. Otherwise picking
+   * completes at once.
    */
   function requestCompletePicking() {
     if (completionConfirm) {
@@ -802,6 +825,7 @@ export function ManagerActionsPanel({
               variant="default"
               onClick={approve}
               disabled={busy !== null}
+              aria-describedby={localShort.length > 0 ? 'approve-local-short' : undefined}
               data-glass-role="order-primary"
             >
               {busy === 'approve' ? (
@@ -1235,6 +1259,23 @@ export function ManagerActionsPanel({
           {shortNotice}
         </p>
       )}
+      {/* 0496: what this warehouse cannot pick in full, one line per item,
+          read before Approve (it commits on the click, so this is where the
+          approver sees it). A warning only. */}
+      {localShort.length > 0 && (
+        <ul
+          id="approve-local-short"
+          className="text-warning space-y-0.5 text-[12.5px]"
+          data-testid="approve-local-short"
+          data-glass="order-notice"
+        >
+          {localShort.map((x) => (
+            <li key={x.itemId} data-testid="approve-local-short-item">
+              {x.message}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {approves && (
         <div className="border-border -mx-[18px] space-y-1.5 border-t px-[18px] pt-3">
@@ -1277,6 +1318,7 @@ export function ManagerActionsPanel({
           orderId={orderId}
           orderStatus={status}
           preview={partial.preview}
+          localShort={partial.localShort}
           timeZone={orgTimeZone}
           open={partial.open}
           onOpenChange={(v) => setPartial((p) => (p ? { ...p, open: v } : p))}
@@ -1287,7 +1329,11 @@ export function ManagerActionsPanel({
           would stop the pick, what could not be checked, in core's words.
           "Review short lines" closes it and lands on the first short line,
           where Lower and Remove are; "Complete picking" goes ahead (the
-          server decides, as always). */}
+          server decides, as always). For someone who can open the digital
+          pick it also lists where each line will be taken from (core
+          completionRackTakes, the server's own split) and offers "Change
+          racks", which opens the digital pick; "Review short lines" shows
+          only when there is something above the list to review. */}
       <Dialog
         open={completionOpen && completionConfirm !== null}
         onOpenChange={(v) => {
@@ -1298,6 +1344,13 @@ export function ManagerActionsPanel({
         <DialogContent
           className="max-w-md"
           data-testid="completion-confirm"
+          // Focus starts on "Complete picking", the step the person asked
+          // for: Enter completes, Escape closes with nothing done. "Change
+          // racks" and "Review short lines" are the other ways out.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            completeConfirmRef.current?.focus();
+          }}
           onCloseAutoFocus={landOnLineAfterClose}
         >
           <DialogHeader data-glass="dialog-header">
@@ -1307,21 +1360,48 @@ export function ManagerActionsPanel({
                 {completionConfirm?.paragraphs.map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
+                {completionConfirm?.racks?.heading ? (
+                  <div data-testid="completion-racks">
+                    <p>{completionConfirm.racks.heading}</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {completionConfirm.racks.lines.map((l, i) => (
+                        <li key={i}>{l}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {completionConfirm?.racks?.unavailable ? (
+                  <p data-testid="completion-racks-unavailable">
+                    {completionConfirm.racks.unavailable}
+                  </p>
+                ) : null}
               </div>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter data-glass="dialog-footer">
+            {/* A link, so never disabled: "Complete picking" closes this
+                dialog before it starts, so it is never open while busy. */}
+            {completionConfirm?.racks?.changeLabel ? (
+              <Button variant="outline" asChild>
+                <Link href={`/dashboard/orders/${orderId}/pick`}>
+                  {completionConfirm.racks.changeLabel}
+                </Link>
+              </Button>
+            ) : null}
+            {completionConfirm && completionConfirm.paragraphs.length > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  focusLineAfterClose.current = completionConfirm?.focusLineId ?? null;
+                  setCompletionOpen(false);
+                }}
+                disabled={busy === 'complete-picking'}
+              >
+                {completionConfirm.reviewLabel}
+              </Button>
+            ) : null}
             <Button
-              variant="outline"
-              onClick={() => {
-                focusLineAfterClose.current = completionConfirm?.focusLineId ?? null;
-                setCompletionOpen(false);
-              }}
-              disabled={busy === 'complete-picking'}
-            >
-              {completionConfirm?.reviewLabel}
-            </Button>
-            <Button
+              ref={completeConfirmRef}
               variant="default"
               onClick={() => {
                 setCompletionOpen(false);

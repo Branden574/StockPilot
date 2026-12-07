@@ -138,7 +138,10 @@ export default async function RentalDetailPage({ params }: { params: Promise<{ i
           />
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <aside
+          aria-label="Rental details"
+          className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+        >
           {/* Which emails the borrower gets, and the overdue reminder's real state */}
           <RentalEmailsCard
             rental={rental}

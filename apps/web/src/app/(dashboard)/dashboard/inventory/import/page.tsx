@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
 import { CsvImport } from '@/components/inventory/csv-import';
+import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { requireOrgContext } from '@/lib/auth/session';
-import { forcedWarehouseId } from '@/lib/auth/warehouse';
+import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { moduleAnswer } from '@/lib/modules/module-state';
 import { createClient } from '@/lib/supabase/server';
 import { WarehousesService } from '@/server/services/warehouses';
 
@@ -35,16 +37,33 @@ export default async function ImportPage() {
   // one: the screen offered no destination at all, so every row failed on
   // "A warehouse must be selected before creating an item." Same three inputs
   // the bulk-ISBN import already takes.
-  const [{ enabled: sportsEnabled }, warehousesSvc, forced, orgRow] = await Promise.all([
-    checkModuleAccess('sports'),
+  // moduleAnswer: a state that could not be read is this page's error state
+  // with Try again, never a template drawn as if the module were off.
+  const [sportsEnabled, warehousesSvc, forcedAnswer, orgRow] = await Promise.all([
+    checkModuleAccess('sports').then(moduleAnswer),
     WarehousesService.forCurrentUser(),
-    forcedWarehouseId(),
+    forcedWarehouseForPage(),
     supabase
       .from('organizations')
       .select('terminology')
       .eq('id', ctx.organizationId)
       .maybeSingle(),
   ]);
+  // A staff member with no warehouse, or one whose access could not be read,
+  // sees why instead of the form (forcedWarehouseForPage); the writes behind
+  // the form keep forcedWarehouseId's refusal.
+  if (forcedAnswer.blocked) {
+    return (
+      <WarehouseBlockedPage
+        className={PAGE}
+        title="Import items"
+        back={<PageHeaderBackLink href="/dashboard/inventory">← Back to inventory</PageHeaderBackLink>}
+        reason={forcedAnswer.reason}
+        message={forcedAnswer.message}
+      />
+    );
+  }
+  const forced = forcedAnswer.forced;
   const warehouses = await warehousesSvc.listNames();
   const term = resolveTerminology(
     (orgRow.data?.terminology as Partial<{ warehouse_singular: string }> | null) ?? null,

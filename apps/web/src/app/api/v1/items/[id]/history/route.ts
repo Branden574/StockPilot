@@ -1,14 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
-import { withApiContext } from '@/lib/auth/api-context';
-import { ForbiddenError } from '@/lib/auth/warehouse';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { reportError } from '@/lib/error-reporter';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { InventoryService } from '@/server/services/inventory';
 
 import { can } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,8 +34,10 @@ const querySchema = z.object({
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const ctx = await withApiContext(req);
-    if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    const read = await apiReadContext(req);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
     // Route-level gate matching the web page: RLS alone would return an empty
     // history rather than refuse, which reads as "nothing ever happened"
@@ -85,18 +86,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     return NextResponse.json(page, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      return NextResponse.json(
-        { error: e.code, message: e.message },
-        { status: serviceErrorStatus(e.code) },
-      );
-    }
-    // getWarehouseAccess and friends throw ForbiddenError, not ServiceError —
-    // several v1 routes have previously let it fall through to a generic 500.
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: 'forbidden', message: e.message }, { status: 403 });
-    }
-    void reportError(e, { tag: 'api.v1.items.history' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    // A refusal keeps its status and words; a fault is reported and answered
+    // with the fixed sentence. itemMovementHistory refuses an item outside the
+    // caller's warehouses (403), and, when the caller's own access could not
+    // be read, says so with the access-unreadable mark: the retryable 503.
+    return serviceErrorResponse(e, 'api.v1.items.history');
   }
 }

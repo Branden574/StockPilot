@@ -42,6 +42,18 @@ export interface CreateBinInput {
  */
 const BIN_CODE_RE = /^[A-Z0-9_-]+$/;
 
+/**
+ * The `bins_write` row policy lets only managers and above add or archive a
+ * bin, while the app gate is `locations:manage`, which can be granted below
+ * manager. The database's refusal is answered in these words: an insert it
+ * refused (permission-denied, 42501) or an archive that changed no row of a
+ * bin that was just read. Who may write is unchanged.
+ */
+export const BINS_MANAGERS_ONLY_COPY = 'Only managers can add or archive bins.';
+
+/** PostgreSQL's permission-denied code, which a refused insert answers with. */
+const PERMISSION_DENIED = '42501';
+
 export class BinsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -148,6 +160,9 @@ export class BinsService {
           `A bin with code "${code}" already exists in this warehouse.`,
         );
       }
+      if (error.code === PERMISSION_DENIED) {
+        throw new ServiceError('forbidden', BINS_MANAGERS_ONLY_COPY);
+      }
       throw new ServiceError('internal_error', error.message);
     }
     const id = data.id as string;
@@ -218,10 +233,17 @@ export class BinsService {
       .eq('id', id)
       .select('id')
       .maybeSingle();
-    if (error) throw new ServiceError('internal_error', error.message);
-    // Fail closed: a 0-row update means the bin vanished between the read
-    // above and the write — don't audit an archive that didn't land.
-    if (!row) throw new ServiceError('not_found', 'Bin not found.');
+    if (error) {
+      if (error.code === PERMISSION_DENIED) {
+        throw new ServiceError('forbidden', BINS_MANAGERS_ONLY_COPY);
+      }
+      throw new ServiceError('internal_error', error.message);
+    }
+    // Fail closed: don't audit an archive that didn't land. The bin was read
+    // just above, in this organization, and the app has no path that deletes
+    // a bin, so a 0-row update is the row policy refusing the write (it lets
+    // only managers and above write bins), not a missing bin.
+    if (!row) throw new ServiceError('forbidden', BINS_MANAGERS_ONLY_COPY);
 
     // B2: emit a bin.archived audit event. Previously this method had
     // no audit at all, so an archive could fly under the radar.

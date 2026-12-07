@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
 import { sha256Hex } from '@/lib/token-hash';
+import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
 /**
@@ -35,6 +36,7 @@ const ORG = 'org-l4l';
 
 function world(column: string, side: string | null, org = ORG) {
   adminHolder.client = makeSupabaseStub({
+    'rpc:order_for_signature_token': signatureLookupLikeDatabase([{ id: ORDER_ID, signature_token: column }]),
     'order_requests.select': servedLikePostgrest([{ id: ORDER_ID, organization_id: org, signature_token: column }]),
     'order_request_secrets.select': servedLikePostgrest(
       side === null ? [] : [{ order_request_id: ORDER_ID, signature_token: side }],

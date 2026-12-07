@@ -101,6 +101,30 @@ export function storedSessionUserId(raw: string | null): string | null {
   return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
+/** The tokens of a persisted session, and whose it is (storedSessionTokens). */
+export interface StoredSessionTokens {
+  userId: string;
+  accessToken: string;
+  refreshToken: string;
+}
+
+/**
+ * The account and both tokens of a persisted session value, or null when it
+ * names no account or lacks either token (storedSessionUserId's test, with
+ * the tokens as text). Read only to match a request the auth server refused
+ * to the session it was sent for (session-refusal.ts).
+ */
+export function storedSessionTokens(raw: string | null): StoredSessionTokens | null {
+  const userId = storedSessionUserId(raw);
+  if (!userId || !raw) return null;
+  const s = JSON.parse(raw) as { access_token?: unknown; refresh_token?: unknown };
+  const accessToken = s.access_token;
+  const refreshToken = s.refresh_token;
+  if (typeof accessToken !== 'string' || !accessToken) return null;
+  if (typeof refreshToken !== 'string' || !refreshToken) return null;
+  return { userId, accessToken, refreshToken };
+}
+
 /**
  * Read the persisted session. REJECTS when the storage cannot be read (a
  * locked Keychain): the caller decides which way to fail, and every caller

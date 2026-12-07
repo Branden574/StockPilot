@@ -31,6 +31,7 @@ import {
   type UngroupSelectedOutcome,
 } from '@stockpilot/core';
 
+import { previewMayRetry } from '@/components/inventory/ungroup-preview-retry';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -93,11 +94,6 @@ type Loaded = UngroupSelectedReview & { organizationId: string; actorUserId: str
 
 /** Send the same body again only for these refusals. */
 const RETRY_SAME = new Set(['busy', 'rate_limited', 'sku_generation_failed']);
-
-function previewMayRetry(error: { code: string; details?: Record<string, unknown> }): boolean {
-  const reason = typeof error.details?.reason === 'string' ? error.details.reason : error.code;
-  return error.code === 'internal_error' || error.code === 'rate_limited' || reason === 'busy';
-}
 
 function failureWords(): string {
   return typeof navigator !== 'undefined' && navigator.onLine === false

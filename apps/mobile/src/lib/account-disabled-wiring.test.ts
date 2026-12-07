@@ -51,6 +51,8 @@ const rememberedIdentitySrc = read('./remembered-identity.ts');
 const queueSrc = read('./queue.ts');
 const rejectedWorkScreen = read('../../app/(drawer)/settings/rejected-work.tsx');
 
+const signOutSrc = read('./account-disabled-sign-out.ts');
+
 describe('the eviction listener is mounted where every screen can see it', () => {
   it('RootGate owns useSessionRevocation', () => {
     expect(rootLayout).toContain(
@@ -101,13 +103,43 @@ describe('a revoked device can still find out what happened', () => {
 
   it('the gate believes the reason only when the probe corroborates it', () => {
     expect(gate).toContain("import { isDisableRevocation } from '@stockpilot/core'");
-    expect(gate).toContain('gateForRevocation(');
+    // gateForRevocation, through revocationRaisesDisabled
+    // (account-disabled-sign-out.ts), which also asks that the probed
+    // session still stands.
+    expect(gate).toContain('revocationRaisesDisabled(claimsDisable, result, probed)');
+    expect(code(signOutSrc)).toContain(
+      "if (gateForRevocation(claimsDisable, result) !== 'disabled') return false;",
+    );
     // A bare `if (isDisableRevocation(payload)) setAccountGateState('disabled')`
     // would let anyone holding the shipped anon key and a user's uuid forge a
     // disabled screen AND a terminal rejection of that user's queued work.
     expect(flat(gate)).not.toMatch(
       /if \(isDisableRevocation\([a-zA-Z]+\)\) \{? ?setAccountGateState\('disabled'\)/,
     );
+  });
+
+  it('both probes sign out, and raise the disabled gate, only for the session they probed', () => {
+    const g = flat(gate);
+    expect(g).toContain('const probed = await readUserReadSubject();');
+    expect(g).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(g).toContain(
+      'const { result, gate } = await forTheSessionProbed(probed, settled); if (gate) setAccountGateState(gate); return { result, probed };',
+    );
+    expect(g).toContain(
+      'if (!(await revocationRaisesDisabled(claimsDisable, result, probed))) return false; setAccountGateState(\'disabled\'); return true;',
+    );
+    const a = flat(authContext);
+    expect(a).toContain('const probed = subjectOfSession(s);');
+    expect(a).toContain(
+      "async () => { if (!(await stillTheSessionProbed(probed))) return; await supabase.auth.signOut({ scope: 'local' }); },",
+    );
+    expect(a).toContain(
+      '.then((settled) => forTheSessionProbed(probed, settled)) .then(({ gate }) => { if (cancelled || !gate) return; setAccountGateState(gate); });',
+    );
+    // A new session forgets the last refused read's sign-out.
+    expect(a).toContain('forgetRefusedUserReadSignOut(event);');
   });
 
   it('a dead session signs out locally and asks for a sign-in', () => {
@@ -424,7 +456,9 @@ describe('the paths that can raise the gate', () => {
 
   it('every failed request rings the bus, which filters to 401 itself', () => {
     expect(apiSrc).toContain("import { notifyUnauthorized } from './account-eviction'");
-    expect(apiSrc).toContain('notifyUnauthorized({ status: res.status });');
+    expect(apiSrc).toContain(
+      'notifyUnauthorized({ status: res.status, reason, userId: auth.userId });',
+    );
   });
 
   it('every request is cancellable, and always released', () => {
@@ -563,5 +597,50 @@ describe('the init failure log names the subsystem that actually failed', () => 
   it('distinguishes a prune failure from a db-init failure', () => {
     expect(rootLayout).toContain("'[init] db init failed'");
     expect(rootLayout).toContain("'[init] rejected-work prune failed'");
+  });
+});
+
+/**
+ * The 401 bus (review of docket #598 A25): every 401 does what it did before,
+ * the user probe, throttled; a 401 whose body says the request's own account
+ * is disabled signs the phone out at once through the involuntary path. No
+ * session refresh is ever forced: the web API cannot tell an auth server that
+ * did not answer from a refused token, and auth-js removes the session on a
+ * 500 or a 429, so a forced refresh during an auth server problem would have
+ * signed healthy accounts out.
+ */
+describe('a 401 probes; a 401 naming a disabled account signs out; nothing forces a refresh', () => {
+  it('the handler: a disabled signal for a named account signs out, anything else probes', () => {
+    const src = flat(gate);
+    expect(src).toContain(
+      'setUnauthorizedHandler((signal) => { if (signal.accountDisabled && signal.userId) { void signOutDisabledAccount(signal.userId); return; } void probeNow(); });',
+    );
+    expect(src).toMatch(
+      /import \{[^}]*\bsignOutDisabledAccount\b[^}]*\} from '\.\/account-disabled-sign-out';/,
+    );
+  });
+
+  it('the disabled sign-out is the involuntary one: local scope, the queue kept, nothing wiped', () => {
+    const src = flat(read('./account-disabled-sign-out.ts'));
+    expect(src).toContain('signOutForDisabledAnswer({');
+    expect(src).toContain("await supabase.auth.signOut({ scope: 'local' });");
+    expect(src).toContain('if (gate) setAccountGateState(gate);');
+    expect(src).not.toMatch(/rejectAllPending|wipeFor|setAccountGateState\('disabled'\)/);
+    // It settles as a session the server ended (account-eviction.ts).
+    expect(flat(evictionSrc)).toContain(
+      "const gate = await settleProbeResult(deps.current(), 'signed-out', deps.signOutLocal);",
+    );
+  });
+
+  it('no session refresh is asked for on the 401 path, the gate, the bus or the account check', () => {
+    for (const [name, src] of [
+      ['use-account-gate.ts', gate],
+      ['account-eviction.ts', evictionSrc],
+      ['api.ts', apiSrc],
+      ['account-disabled-sign-out.ts', read('./account-disabled-sign-out.ts')],
+      ['set-up-inputs-source.ts', read('./set-up-inputs-source.ts')],
+    ] as const) {
+      expect(code(src), name).not.toMatch(/refreshSession|forced-refresh-budget|classifyForcedRefresh/);
+    }
   });
 });

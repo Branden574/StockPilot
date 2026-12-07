@@ -185,7 +185,9 @@ vi.mock('@/components/po/recurring-templates-seed-loader', () => ({
 }));
 
 import { PageHeader } from '@/components/patterns/page-header';
+import { PoAccessDenied } from '@/components/po/po-access-denied';
 import { RecurringTemplatesSeedLoader } from '@/components/po/recurring-templates-seed-loader';
+import { requireOrgContext } from '@/lib/auth/session';
 import { reportDegradedRead } from '@/server/services/lib/fetch-by-ids';
 
 import RecurringPosPage from './page';
@@ -211,6 +213,21 @@ beforeEach(() => {
 });
 
 describe('Recurring POs page', () => {
+  it('a manager holding manage without View purchase orders gets the purchase order access message, and no template is read', async () => {
+    vi.mocked(requireOrgContext).mockResolvedValueOnce({
+      organizationId: 'org-1',
+      userId: 'u1',
+      role: 'manager',
+      permissions: new Set(['purchase_orders:manage']),
+    } as never);
+
+    const tree = await page();
+
+    expect(React.isValidElement(tree) && tree.type).toBe(PoAccessDenied);
+    expect(templatesList).not.toHaveBeenCalled();
+    expect(inventoryList).not.toHaveBeenCalled();
+  });
+
   it('the template picker does not offer a kit (excludeBundles)', async () => {
     await page();
     expect(inventoryList).toHaveBeenCalledWith(

@@ -13,10 +13,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * (scrollWidth 390 at 390, P5.3 note).
  */
 
-const h = vi.hoisted(() => ({ gate: vi.fn() }));
+const h = vi.hoisted(() => ({ gate: vi.fn(), note: vi.fn(async () => undefined) }));
 
 vi.mock('@/lib/auth/platform-admin', () => ({
   requirePlatformAdmin: (...a: unknown[]) => h.gate(...a),
+}));
+vi.mock('@/server/security/auto-response/admin-network', () => ({
+  noteAdminNetworkAfterConsoleGate: () => h.note(),
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/platform' }));
 
@@ -39,6 +42,15 @@ describe('platform console shell', () => {
     expect(h.gate).toHaveBeenCalledTimes(1);
   });
 
+  it("notes the admin's network only after the gate has passed", async () => {
+    h.note.mockClear();
+    h.gate.mockRejectedValueOnce(new Error('NEXT_HTTP_ERROR_FALLBACK;404'));
+    await expect(PlatformLayout({ children: <p>secret</p> })).rejects.toThrow(/404/);
+    expect(h.note).not.toHaveBeenCalled();
+    await renderLayout();
+    expect(h.note).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the mark, the console nav, the marker, the email and the way back', async () => {
     await renderLayout();
     const banner = screen.getByRole('banner');
@@ -51,7 +63,7 @@ describe('platform console shell', () => {
       within(nav)
         .getAllByRole('link')
         .map((a) => a.textContent),
-    ).toEqual(['Organizations', 'Provision', 'Support', 'Audit']);
+    ).toEqual(['Organizations', 'Provision', 'Support', 'Audit', 'Security']);
     expect(within(banner).getByText('Platform admin')).toBeInTheDocument();
     expect(within(banner).getByText('god@stockpilotusa.com')).toBeInTheDocument();
     expect(within(banner).getByRole('link', { name: '← My workspace' })).toHaveAttribute(

@@ -253,6 +253,7 @@ describe('executeToolCall: write auditing', () => {
       tool: 'fakeWrite',
       args: { itemId: '8f14e45f-ceea-467a-9b9d-c1e0e5f0a1b2', delta: -2, reason: 'shrinkage' },
       ok: true,
+      result: 'done',
     });
   });
 
@@ -416,11 +417,11 @@ describe('classifyToolErrorMessage: a refusal from the app is told by its type a
     ['a viewer who writes', new ForbiddenError('Read-only auditor cannot perform write operations.')],
     [
       'a warehouse the member does not work in',
-      new ForbiddenError(`User does not have write access to warehouse ${WAREHOUSE_ID}.`),
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."),
     ],
     [
       'warehouse access that could not be read',
-      new ForbiddenError(`User does not have read access to warehouse ${WAREHOUSE_ID}.`, {
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       }),
     ],
@@ -451,7 +452,7 @@ describe('classifyToolErrorMessage: a refusal from the app is told by its type a
   /** What the services the tools call say for each code. */
   const SERVICE_WORDS: Record<keyof typeof SENTENCE_BY_CODE, string[]> = {
     forbidden: [
-      `User does not have write access to warehouse ${WAREHOUSE_ID}.`,
+      "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
       'Missing permission: stock:adjust',
       'Permission denied',
       "You do not have write access to this item's warehouse.",
@@ -875,6 +876,34 @@ describe('a failed tool call: what the model reads, at every layer between the f
         SENTENCE_BY_CODE[code],
       ],
     ),
+    // The usual shape in the services: a refusal built with its code and its
+    // words and no details at all. Its words are marked like any other field
+    // the model may not read (a validation error keeps the words it may).
+    ...(Object.keys(SENTENCE_BY_CODE) as Array<ServiceError['code']>).map(
+      (code): [string, () => unknown, string] => [
+        `a service refusal with code ${code} and no details`,
+        () =>
+          dressed(
+            new ServiceError(
+              code,
+              code === 'validation_error' ? VALIDATION_WORDS : marked(`${code}-bare-message`),
+            ),
+            `${code}-bare`,
+          ),
+        SENTENCE_BY_CODE[code],
+      ],
+    ),
+    [
+      'a forbidden service refusal whose details carry a name and no reason',
+      () =>
+        dressed(
+          new ServiceError('forbidden', marked('forbidden-named-message'), {
+            name: marked('forbidden-named-details-name'),
+          }),
+          'forbidden-named',
+        ),
+      TOOL_PERMISSION_MESSAGE,
+    ],
     [
       'the multi-factor gate for a member with a factor',
       () => gate(true, 'gate-enrolled'),

@@ -6,6 +6,8 @@ import { env } from '@/lib/env';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
+import { runPasskeyDetector } from '@/server/security/passkey-detector';
 import {
   detectExportAbuse,
   detectFailedLoginBursts,
@@ -15,6 +17,8 @@ import {
   detectRefusedCodeBursts,
   type AuditRow,
 } from '@/server/security/monitors';
+
+import { autoResponseMinuteRef } from '@stockpilot/core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,6 +55,86 @@ const WATCHED_EVENTS = [
   'mfa.recovery.failed',
 ] as const;
 
+/** The delete and archive events detectMassMutations counts. */
+const MASS_MUTATION_EVENTS = new Set(['inventory.item.deleted', 'inventory.item.archived']);
+
+/**
+ * Automatic response, record only (stage 5, release S5-R3a): for each
+ * organization with a mass delete or archive this run, what the decision
+ * module would do: pause its archive clean-up (pause_auto_delete) and keep
+ * its newest restore point from before the burst (keep_restore_point; the
+ * decision module reads which one, and asks nothing when there is none).
+ * Decided after the response through scheduleAutoResponseDecision alone.
+ * Before the burst means first before the START OF THIS RUN'S WINDOW: always
+ * the older, safe choice, which also covers a burst that began in the hour
+ * before. When the organization has no restore point from before that, the
+ * decision module falls back to the newest before the organization's
+ * EARLIEST COUNTED delete or archive (a scheduled job's rows are not counted,
+ * as detectMassMutations leaves them out). That time is found in ONE pass
+ * over the rows already read, for all flagged people at once. Never throws
+ * and returns at once.
+ */
+function askAutoResponseAboutMassMutations(
+  found: Array<{ organizationId: string; userId: string }>,
+  rows: AuditRow[],
+  windowStart: string,
+): void {
+  try {
+    const flagged = new Set<string>();
+    const earliest = new Map<string, number>();
+    for (const f of found) {
+      flagged.add(`${f.organizationId}|${f.userId}`);
+      earliest.set(f.organizationId, Number.POSITIVE_INFINITY);
+    }
+    for (const r of rows) {
+      if (
+        MASS_MUTATION_EVENTS.has(r.event) &&
+        r.organization_id !== null &&
+        r.metadata?.is_system !== true &&
+        flagged.has(`${r.organization_id}|${r.user_id}`)
+      ) {
+        const at = Date.parse(r.created_at);
+        const first = earliest.get(r.organization_id);
+        if (Number.isFinite(at) && first !== undefined && at < first) {
+          earliest.set(r.organization_id, at);
+        }
+      }
+    }
+    const before = new Date(windowStart).toISOString();
+    const signalRef = autoResponseMinuteRef('mass_mutation', new Date());
+    for (const [organizationId, first] of earliest) {
+      try {
+        scheduleAutoResponseDecision({
+          kind: 'pause_auto_delete',
+          signalReason: 'mass_mutation',
+          signalRef,
+          targetOrgId: organizationId,
+          lifeSeconds: 604_800,
+        });
+      } catch {
+        // A decision that could not be asked is none; the next is still asked.
+      }
+      try {
+        scheduleAutoResponseDecision({
+          kind: 'keep_restore_point',
+          signalReason: 'mass_mutation',
+          signalRef,
+          targetOrgId: organizationId,
+          restorePointBefore: before,
+          ...(Number.isFinite(first)
+            ? { restorePointFallbackBefore: new Date(first).toISOString() }
+            : {}),
+          lifeSeconds: 2_592_000,
+        });
+      } catch {
+        // As above.
+      }
+    }
+  } catch {
+    // The run's answer and reports are as they were.
+  }
+}
+
 /** Constant-time secret compare. Matches cron/auth-anomalies. */
 function secretsEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
@@ -74,6 +158,18 @@ function secretsEqual(a: string, b: string): boolean {
  * Every run that reads the window logs one summary line of counts (never a
  * row), so the logs show the detectors ran also in an hour with no finding.
  *
+ * The passkey detector (server/security/passkey-detector.ts: sessions
+ * raised by a passkey bridge with no raise row of ours; it reports and
+ * records a security event, and only while
+ * platform_settings.passkey_check_ends_sessions is on (off by default) ends
+ * that one session; turning it on affects raises found from then on) runs
+ * alongside, started after the secret check. It never throws and never
+ * changes this answer.
+ *
+ * Each mass delete or archive also asks automatic response (record only) what
+ * it would do for that organization, after everything above and after the
+ * response (askAutoResponseAboutMassMutations); it changes nothing here.
+ *
  * Schedule: "0 *\/1 * * *" (hourly) — see apps/web/vercel.json.
  * Auth: Bearer ${CRON_SECRET} — fail-closed.
  */
@@ -86,6 +182,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
+  const passkeyCheck = runPasskeyDetector();
   const admin = createAdminClient();
   const windowStart = new Date(Date.now() - WINDOW_MINUTES * 60 * 1000).toISOString();
   const rows: AuditRow[] = [];
@@ -107,6 +204,7 @@ export async function GET(req: Request) {
         void reportError(new Error(`audit-anomalies query: ${error.message}`), {
           tag: 'cron.audit-anomaly',
         });
+        await passkeyCheck;
         return NextResponse.json({ error: 'query_failed' }, { status: 500 });
       }
 
@@ -202,8 +300,13 @@ export async function GET(req: Request) {
     // detectors ran (the JSON body below is read by nobody).
     console.info('[cron.audit-anomaly] summary', JSON.stringify(summary));
 
+    // Last: automatic response, record only (after the response).
+    askAutoResponseAboutMassMutations(massMutations, rows, windowStart);
+
+    await passkeyCheck;
     return NextResponse.json(summary);
   } catch (err) {
+    await passkeyCheck;
     return internalErrorResponse(err, 'cron.audit-anomaly');
   }
 }

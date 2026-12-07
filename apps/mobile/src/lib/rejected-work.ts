@@ -89,8 +89,9 @@ export function rejectedWhen(at: number, now: number): string {
  *
  * `unconfirmed` (default 0) is the part of `rejected` that is a stock
  * adjustment sent from the outbox whose answer never came back
- * (adjust-outbox.ts). It MAY have been applied, so it is not called "never
- * sent".
+ * (adjust-outbox.ts). It MAY have been applied, so it is not called "not
+ * sent". The rest reads "N not sent", as the sync badge says it
+ * (sync-badge.ts) and as Unsent work heads its group.
  */
 export function unsentWorkDetail(counts: {
   rejected: number;
@@ -100,7 +101,7 @@ export function unsentWorkDetail(counts: {
   const unconfirmed = Math.min(Math.max(counts.unconfirmed ?? 0, 0), counts.rejected);
   const neverSent = counts.rejected - unconfirmed;
   const parts: string[] = [];
-  if (neverSent > 0) parts.push(`${neverSent} never sent`);
+  if (neverSent > 0) parts.push(`${neverSent} not sent`);
   if (unconfirmed > 0) parts.push(`${unconfirmed} not confirmed`);
   if (counts.held > 0) parts.push(`${counts.held} from another account`);
   return parts.length > 0 ? parts.join(' · ') : 'None';

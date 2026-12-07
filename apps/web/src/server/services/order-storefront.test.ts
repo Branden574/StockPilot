@@ -105,7 +105,7 @@ function item(id: string, over: Partial<CatalogItem> = {}): CatalogItem {
 const CATALOG: CatalogItem[] = [
   item('i1'),
   item('i2', { categoryId: CAT_Y, categoryName: 'Apparel', charterId: CHARTER, charterName: 'North', charterCode: 'N' }),
-  item('i3', { categoryId: null, categoryName: null, price: 9.99 }),
+  item('i3', { categoryId: null, categoryName: null, price: 4567.89 }),
 ];
 
 function ctxFor(
@@ -583,8 +583,25 @@ describe('GET catalog', () => {
     });
     const text = JSON.stringify(out);
     expect(text).not.toMatch(/price|unit_?cost|lqip|imageUrl/i);
+    // The fixture prices (123.45, 4567.89) have more digits before the dot
+    // than any timestamp, count or uuid fragment can, so a raw-text hit is
+    // always a real leak (a short value like 9.99 matched ".994Z").
     expect(text).not.toContain('123.45');
-    expect(text).not.toContain('9.99');
+    expect(text).not.toContain('4567.89');
+    // Structural check: no cost/price key at any depth of the parsed response.
+    const forbidden = /^(price|unit_?cost|cost|lqip|imageUrl)$/i;
+    const leaked: string[] = [];
+    const walk = (v: unknown, path: string): void => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      else if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) {
+          if (forbidden.test(k)) leaked.push(`${path}.${k}`);
+          walk(x, `${path}.${k}`);
+        }
+      }
+    };
+    walk(JSON.parse(text), '$');
+    expect(leaked).toEqual([]);
   });
 
   it('truncated at the 10,000-row ceiling', async () => {

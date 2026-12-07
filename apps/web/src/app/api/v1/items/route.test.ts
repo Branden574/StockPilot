@@ -4,6 +4,8 @@ import type { ModuleId } from '@stockpilot/core';
 import { createItemSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { reportError } from '@/lib/error-reporter';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
@@ -127,6 +129,7 @@ describe('POST /api/v1/items', () => {
     // A body without `confirmNewRack` is the phone in the field, which asks on
     // its own screen: it keeps creating the rack as before (2026-10-24).
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'Nike Pegasus 41' }), {
+      retryableWhenAccessUnreadable: true,
       allowUnconfirmedNewRack: true,
     });
   });
@@ -168,7 +171,7 @@ describe('POST /api/v1/items', () => {
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input).not.toHaveProperty('confirmNewRack');
       expect(input.binLocation).toBe('1-B');
-      expect(opts).toEqual({ allowUnconfirmedNewRack: true });
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true, allowUnconfirmedNewRack: true });
     });
 
     it('a client that answers no gets the strict rule, and the refusal reaches it whole (409 + details)', async () => {
@@ -195,7 +198,7 @@ describe('POST /api/v1/items', () => {
       });
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input.confirmNewRack).toBe(false);
-      expect(opts).toEqual({});
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true });
     });
 
     it('a client that answers yes passes the answer on, with no legacy allowance', async () => {
@@ -207,7 +210,7 @@ describe('POST /api/v1/items', () => {
       expect(res.status).toBe(201);
       const [input, opts] = create.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
       expect(input.confirmNewRack).toBe(true);
-      expect(opts).toEqual({});
+      expect(opts).toEqual({ retryableWhenAccessUnreadable: true });
     });
   });
 
@@ -226,7 +229,9 @@ describe('POST /api/v1/items', () => {
   });
 
   it('returns 400 when the sports profile rejects a missing required attribute (e.g. shoe size)', async () => {
-    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ enabledModules: new Set<ModuleId>(['sports']) }));
+    vi.mocked(withApiContext).mockResolvedValueOnce(
+      buildCtx({ enabledModules: new Set<ModuleId>(['sports']) }),
+    );
     const create = vi.fn(async () => {
       throw new ServiceError('validation_error', 'Size is required for this subcategory.', {
         code: 'SPORTS_MISSING_SIZE',
@@ -257,6 +262,33 @@ describe('POST /api/v1/items', () => {
     const res = await POST(buildRequest(VALID_BODY));
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe('internal_error');
+  });
+
+  it('answers a module state that could not be read with the fixed try-again sentence at warning level', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    const create = vi.fn(async () => {
+      throw new ModulesUnavailableError();
+    });
+    vi.mocked(InventoryService).mockImplementationOnce(function () {
+      return { create } as unknown as InstanceType<typeof InventoryService>;
+    });
+
+    const res = await POST(buildRequest(VALID_BODY));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [err, context] = vi.mocked(reportError).mock.calls[0]!;
+    expect(err).toBeInstanceOf(ModulesUnavailableError);
+    expect(context).toEqual(
+      expect.objectContaining({
+        tag: 'api.v1.items.create.module_state',
+        level: 'warning',
+        organizationId: 'org-1',
+      }),
+    );
   });
 
   it('parses a representative payload with the SAME createItemSchema the web action uses', () => {

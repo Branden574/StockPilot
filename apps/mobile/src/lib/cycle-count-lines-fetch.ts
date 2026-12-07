@@ -45,8 +45,11 @@ export const MAX_CYCLE_COUNT_LINE_PAGES = 50;
  * linked-exceptions answer worked out "where the difference lands" from, and
  * shows that destination only while both describe the same line; otherwise it
  * says the destination shows once the count syncs, never a stale one.
+ *
+ * `reason` and `notes` (the line's own, 200 and 2000 characters at most) are
+ * what the counter wrote; a finished count shows them under the line.
  */
-export const CYCLE_COUNT_LINES_SELECT = `id, expected_quantity, counted_quantity, counted_at, updated_at, captured_at, counted_location_id,
+export const CYCLE_COUNT_LINES_SELECT = `id, expected_quantity, counted_quantity, counted_at, updated_at, captured_at, counted_location_id, reason, notes,
            item:inventory_items!item_id (id, name, sku, barcode, variant_size, jersey_number)`;
 
 /** Minimal shape of a PostgREST query awaited to `{ data, error }`. */

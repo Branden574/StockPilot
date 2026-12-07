@@ -2,11 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { isUuid } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { apiContextGate } from '@/server/lib/api-context-gate';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
+import { refusalReasonDetails } from '@/server/lib/refusal-reason';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,9 +32,14 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string; lineId: string }> },
 ) {
-  const ctx = await withApiContext(req);
+  // First, before anything else: a context that could not be built because
+  // the caller's access could not be checked answers the 503 the phone may
+  // send again (server/lib/api-context-gate.ts).
+  const gate = await apiContextGate(req);
+  if ('response' in gate) return gate.response;
+  const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id, lineId } = await params;
   if (!isUuid(id) || !isUuid(lineId)) {
@@ -63,13 +70,21 @@ export async function POST(
       // with its code, which the phone's drain treats as final; anything else
       // is a 5xx it sends again. An internal error's message is generic (S13).
       return NextResponse.json(
-        { error: e.code, message: e.message },
+        {
+          error: e.code,
+          message: e.message,
+          // Only a string `details.reason`, and never for an internal_error
+          // (server/lib/refusal-reason.ts).
+          ...refusalReasonDetails(e),
+        },
         { status: serviceErrorStatus(e.code) },
       );
     }
     // A warehouse refusal (assertSessionAccess's ForbiddenError) is a 403,
-    // final on the phone, or a 503 when the access could not be read;
-    // anything else is the fixed sentence, and reported (S16).
+    // which the phone's outbox parks once it has made sure the refusal is
+    // not the authenticator answer (drain-failure.ts; until then it keeps the
+    // row), or a 503 when the access could not be read; anything else is the
+    // fixed sentence, and reported (S16).
     return forbiddenOrInternalResponse(e, 'api.v1.cycle_counts.clear', {
       organizationId: ctx.organizationId,
     });

@@ -3,17 +3,22 @@ import { z } from 'zod';
 
 import { RETURNS_COPY } from '@stockpilot/core';
 
+import { clientIpFromRequest } from '@/lib/client-ip';
 import { reportError } from '@/lib/error-reporter';
+import {
+  PAYLOAD_TOO_LARGE,
+  PUBLIC_FORM_BODY_LIMIT,
+  readJsonLimited,
+} from '@/lib/http/read-json-limited';
 import { checkRateLimit } from '@/lib/rate-limit';
 import {
-  publicRequestIp,
   RETURN_OPTIONS_PER_IP_PER_HOUR,
   RETURN_OPTIONS_PER_TOKEN_PER_HOUR,
   returnOptionsIpBucketKey,
   returnOptionsTokenBucketKey,
 } from '@/lib/returns/public-limits';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { exchangeOptionsForToken } from '@/server/services/returns-requester';
+import { exchangeOptionsForToken } from '@/server/services/returns-requester-cached-photos';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,21 +63,22 @@ const CLOSED_DOOR = {
 const bodySchema = z.object({ token: z.string().uuid() });
 
 export async function POST(req: NextRequest) {
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    return NextResponse.json(
-      { error: 'invalid_json', message: 'Check the form and try again.' },
-      { status: 400, headers: NO_STORE },
-    );
+  // A body over PUBLIC_FORM_BODY_LIMIT is refused before it is parsed.
+  const read = await readJsonLimited(req, PUBLIC_FORM_BODY_LIMIT);
+  if (!read.ok) {
+    return read.reason === 'too_large'
+      ? NextResponse.json(PAYLOAD_TOO_LARGE, { status: 413, headers: NO_STORE })
+      : NextResponse.json(
+          { error: 'invalid_json', message: 'Check the form and try again.' },
+          { status: 400, headers: NO_STORE },
+        );
   }
-  const parsed = bodySchema.safeParse(raw);
+  const parsed = bodySchema.safeParse(read.value);
   // A missing or malformed token is an unknown token: the same 404.
   if (!parsed.success) return NextResponse.json(CLOSED_DOOR, { status: 404, headers: NO_STORE });
   const token = parsed.data.token;
 
-  const ip = publicRequestIp(req.headers);
+  const ip = clientIpFromRequest(req);
   const [ipLimit, tokenLimit] = await Promise.all([
     checkRateLimit(returnOptionsIpBucketKey(ip), RETURN_OPTIONS_PER_IP_PER_HOUR, ONE_HOUR_MS, 'closed'),
     checkRateLimit(returnOptionsTokenBucketKey(token), RETURN_OPTIONS_PER_TOKEN_PER_HOUR, ONE_HOUR_MS, 'closed'),

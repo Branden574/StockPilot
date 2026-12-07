@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-po-import-number (2026-12-01): the PO import number
+ * release is published at the top, directly below the Liquid Glass draft and
+ * above the bundle component search release. Its two entries reach whoever can
+ * manage purchase orders, carry no link, and say what changed in plain words.
+ */
+const ID = 'po-import-keeps-number-2026-11';
+const BUNDLE_ID = 'bundle-component-search-2026-11';
+const AT = '2026-12-01T00:17:00Z';
+// Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: the Liquid Glass placeholder taking AT): the maintenance photos link release is published above this one, so the placeholder is its minute, 2026-12-01T11:08:00Z.
+// Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
+const PLACEHOLDER_AT = '2026-12-07T02:03:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the PO import number release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the bundle component search release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[29]?.id).toBe(ID);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[30]?.id).toBe(BUNDLE_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the maintenance photos link release.
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === BUNDLE_ID)!.publishedAt),
+    );
+  });
+
+  it('has two entries for whoever can manage purchase orders, with no link', () => {
+    expect(release().entries.map((e) => e.id)).toEqual([
+      'po-import-keeps-number-on-document',
+      'po-import-type-the-number',
+    ]);
+    for (const entry of release().entries) {
+      expect(entry.link).toBeUndefined();
+      expect(entry.audience).toEqual({ anyPermission: ['purchase_orders:manage'] });
+    }
+  });
+
+  it('says what changed, in the words given', () => {
+    const text = JSON.stringify(release());
+    for (const words of [
+      'Imported purchase orders keep the PO number on the document',
+      'A purchase order made from a scanned or imported PO now keeps the PO number printed on the document, through Purchase Orders and receiving, until someone changes it.',
+      'Type the PO number yourself',
+      'The scan screen and the review screen have a PO number box, on the web and in the phone app. A number you type wins over the one read from the document, and clearing the box on review gives a generated number. If the number is already on another purchase order, approval stops and tells you.',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('keeps to plain words: no technical terms, no exclamation marks and no mention of how it was built', () => {
+    const text = JSON.stringify(release()).toLowerCase();
+    for (const word of ['server', 'route', 'api', 'retry', 'race', 'book', '!', 'claude', 'anthropic']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

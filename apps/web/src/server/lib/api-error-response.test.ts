@@ -5,10 +5,14 @@ import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
 
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 
 import {
+  answerModuleState,
   forbiddenOrInternalResponse,
   internalErrorResponse,
   UNEXPECTED_ERROR_MESSAGE,
@@ -79,6 +83,62 @@ describe('internalErrorResponse', () => {
       message: 'Account status could not be verified. Please try again.',
     });
     expect(reportError).toHaveBeenCalledWith(e, { tag: 'api.test.route', level: 'warning' });
+  });
+
+  it('answers a membership read that did not answer with its own sentence and the route status, as a warning', async () => {
+    const e = new MembershipUnavailableError();
+    const res = internalErrorResponse(e, 'api.test.route', { status: 503 });
+    // A 5xx the phone retries: never the 401 it words as signed out.
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(e, { tag: 'api.test.route', level: 'warning' });
+  });
+
+  it('answers a module state that could not be read with its own sentence and the route status, as a warning', async () => {
+    const e = new ModulesUnavailableError();
+    const res = internalErrorResponse(e, 'api.test.route');
+    // A 5xx: the phone's outbox sends it again. Never the 403 an off module gets.
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(e, { tag: 'api.test.route', level: 'warning' });
+  });
+
+  it('answers an organization row that could not be read with the access sentence and the route status, as a warning', async () => {
+    const e = new OrganizationRowUnavailableError();
+    const res = internalErrorResponse(e, 'api.test.route', { status: 503 });
+    // A 5xx the phone retries, with the sentence a module state that could
+    // not be read gets: never "Something went wrong".
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(e, { tag: 'api.test.route', level: 'warning' });
+  });
+
+  it('answerModuleState answers only a module state that could not be read, and throws anything else on', async () => {
+    const e = new ModulesUnavailableError();
+    const res = answerModuleState(e, 'api.test.route', {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+    expect(res.status).toBe(500);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Your access could not be checked. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(e, { tag: 'api.test.route', level: 'warning' });
+
+    const other = new Error('something else');
+    expect(() => answerModuleState(other, 'api.test.route')).toThrow(other);
+    const permissions = new PermissionsUnavailableError();
+    expect(() => answerModuleState(permissions, 'api.test.route')).toThrow(permissions);
   });
 
   it("answers the fixed sentence, never the error's text", async () => {
@@ -242,7 +302,7 @@ describe('forbiddenOrInternalResponse', () => {
   });
 
   it('an access check that could not be read is a 503 with Retry-After (sent again), claims no scope, and is reported', async () => {
-    const err = new ForbiddenError('User does not have write access to warehouse w-1.', {
+    const err = new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
       accessUnreadable: true,
     });
     const res = forbiddenOrInternalResponse(err, 'api.test.route', { organizationId: 'org-1' });
@@ -302,5 +362,29 @@ describe('unreadableRequestResponse', () => {
     expect(UNREADABLE_REQUEST_MESSAGE).toBe('The request could not be read.');
     // A body the caller sent wrong is the caller's to fix, not ours to page on.
     expect(reportError).not.toHaveBeenCalled();
+  });
+});
+
+describe('a busy server (ServerBusyError)', () => {
+  it('answers 503 server_busy with Retry-After and the try-again sentence, keeping the route headers, reported as a warning', async () => {
+    const { ServerBusyError } = await import('@/server/lib/server-busy');
+    const e = new ServerBusyError();
+    const res = forbiddenOrInternalResponse(e, 'api.test.busy', {
+      organizationId: 'org-1',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('retry-after')).toBe('5');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      error: 'server_busy',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(reportError).toHaveBeenCalledWith(
+      e,
+      expect.objectContaining({ tag: 'api.test.busy', level: 'warning', organizationId: 'org-1' }),
+    );
+    const direct = internalErrorResponse(new ServerBusyError(), 'api.test.busy');
+    expect(direct.status).toBe(503);
   });
 });

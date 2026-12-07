@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { can } from '@/lib/auth/permissions';
 import {
+  answerModuleState,
   UNREADABLE_REQUEST_MESSAGE,
   unreadableRequestResponse,
 } from '@/server/lib/api-error-response';
@@ -23,6 +24,7 @@ import {
   getSession,
   listMessages,
 } from '@/lib/ai/sessions';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -155,8 +157,10 @@ const MAX_HISTORY_TURNS = 40;
  * so the client can branch on Content-Type.
  */
 export async function POST(req: Request) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const read = await apiReadContext(req, 'read');
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // Module gate — the AI Assistant is an optional module. Enforce it here
   // since there's no AI service class to host the gate; the org's
@@ -167,7 +171,9 @@ export async function POST(req: Request) {
     if (e instanceof ServiceError && e.code === 'module_disabled') {
       return NextResponse.json({ error: 'module_disabled', message: e.message }, { status: 403 });
     }
-    throw e;
+    // A module state that could not be read (docket S81); anything else is
+    // thrown on, as before.
+    return answerModuleState(e, 'ai.chat.module_state');
   }
 
   // Route-level role gate. The write tools each assertPermission too,

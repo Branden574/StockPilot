@@ -1,4 +1,10 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
 
 /**
  * GET /m/[token]/photo/[n] is the fix for C1: the ONLY way a photo byte
@@ -40,6 +46,31 @@ import { GET } from './route';
 
 const TOKEN = 'e'.repeat(64);
 
+/** Location and camera details, as a phone writes them (made-up values). */
+const GPS_EXIF = {
+  IFD0: { Make: 'PinCam', Model: 'Privacy 1' },
+  IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '37/1 46/1 30/1', GPSLongitudeRef: 'W', GPSLongitude: '122/1 25/1 10/1' },
+};
+
+/** A small real photo of `format` that still carries GPS: what an upload
+ *  stored before finalize began re-encoding (#279) can look like. */
+async function photoWithGps(format: 'jpeg' | 'png' | 'webp'): Promise<Uint8Array> {
+  let img = sharp({ create: { width: 40, height: 20, channels: 3, background: { r: 20, g: 120, b: 200 } } });
+  img = format === 'jpeg' ? img.jpeg() : format === 'png' ? img.png() : img.webp();
+  return new Uint8Array(await img.withExif(GPS_EXIF).toBuffer());
+}
+
+/** A photo with no metadata: what finalize stores since #279. */
+async function cleanPhoto(): Promise<Uint8Array> {
+  return new Uint8Array(
+    await sharp({ create: { width: 40, height: 20, channels: 3, background: '#336699' } }).jpeg().toBuffer(),
+  );
+}
+
+function hasGpsIfd(buf: Buffer): boolean {
+  return buf.includes(Buffer.from([0x25, 0x88])) || buf.includes(Buffer.from([0x88, 0x25]));
+}
+
 function blobFor(bytes: Uint8Array) {
   return { arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
 }
@@ -68,8 +99,7 @@ describe('GET /m/[token]/photo/[n]', () => {
       mimeType: 'image/jpeg',
       filename: 'break-room.jpg',
     });
-    const bytes = new Uint8Array([1, 2, 3, 4]);
-    downloadMock.mockResolvedValue({ data: blobFor(bytes), error: null });
+    downloadMock.mockResolvedValue({ data: blobFor(await cleanPhoto()), error: null });
 
     const res = await callRoute(TOKEN, '0');
 
@@ -77,8 +107,11 @@ describe('GET /m/[token]/photo/[n]', () => {
     expect(res.headers.get('content-type')).toBe('image/jpeg');
     expect(res.headers.get('content-disposition')).toBe('inline; filename="break-room-jpg.jpg"');
     expect(res.headers.get('cache-control')).toBe('private, no-store');
-    const body = new Uint8Array(await res.arrayBuffer());
-    expect(Array.from(body)).toEqual([1, 2, 3, 4]);
+    const body = Buffer.from(await res.arrayBuffer());
+    // A cleaned photo is served: the same picture, as a JPEG.
+    const meta = await sharp(body).metadata();
+    expect(meta.format).toBe('jpeg');
+    expect([meta.width, meta.height]).toEqual([40, 20]);
     expect(downloadMock).toHaveBeenCalledWith('org/req/att-1.jpg');
     expect(storageFromMock).toHaveBeenCalledWith('maintenance-photos');
   });
@@ -89,12 +122,104 @@ describe('GET /m/[token]/photo/[n]', () => {
       mimeType: 'image/webp',
       filename: 'hallway',
     });
-    downloadMock.mockResolvedValue({ data: blobFor(new Uint8Array([9])), error: null });
+    downloadMock.mockResolvedValue({ data: blobFor(await photoWithGps('webp')), error: null });
 
     const res = await callRoute(TOKEN, '1');
 
     expect(res.headers.get('content-type')).toBe('image/webp');
     expect(res.headers.get('content-disposition')).toBe('inline; filename="hallway.webp"');
+  });
+
+  it.each(['jpeg', 'png', 'webp'] as const)(
+    'finding 5 — a stored %s that still carries GPS and camera details is served WITHOUT them (whatever its age)',
+    async (format) => {
+      const stored = await photoWithGps(format);
+      // The fixture really carries what must not leave (a vacuous test proves nothing).
+      expect(hasGpsIfd(Buffer.from(stored))).toBe(true);
+      expect(Buffer.from(stored).includes(Buffer.from('PinCam'))).toBe(true);
+      resolveMaintenanceSharePhotoMock.mockResolvedValue({
+        storagePath: `org/req/att-old.${format}`,
+        mimeType: `image/${format}`,
+        filename: 'old-photo',
+      });
+      downloadMock.mockResolvedValue({ data: blobFor(stored), error: null });
+
+      const res = await callRoute(TOKEN, '0');
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe(`image/${format}`);
+      expect(res.headers.get('location')).toBeNull();
+      const body = Buffer.from(await res.arrayBuffer());
+      const meta = await sharp(body).metadata();
+      expect(meta.format).toBe(format);
+      expect(meta.exif).toBeUndefined();
+      expect(meta.xmp).toBeUndefined();
+      expect(meta.iptc).toBeUndefined();
+      expect(hasGpsIfd(body)).toBe(false);
+      expect(body.includes(Buffer.from('PinCam'))).toBe(false);
+      expect(body.includes(Buffer.from('Exif\0\0'))).toBe(false);
+    },
+  );
+
+  it('finding 5 — fails closed: bytes that cannot be re-encoded are never served (404, no body bytes, no redirect)', async () => {
+    resolveMaintenanceSharePhotoMock.mockResolvedValue({
+      storagePath: 'org/req/att-bad.jpg',
+      mimeType: 'image/jpeg',
+      filename: 'bad',
+    });
+    // A JPEG start followed by GPS-looking text: not decodable.
+    const junk = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, ...Buffer.from('Exif\0\0PinCam GPS')]);
+    downloadMock.mockResolvedValue({ data: blobFor(junk), error: null });
+    const res = await callRoute(TOKEN, '0');
+    expect(res.status).toBe(404);
+    expect(res.headers.get('location')).toBeNull();
+    const body = Buffer.from(await res.arrayBuffer());
+    expect(body.includes(Buffer.from('PinCam'))).toBe(false);
+  });
+
+  it('L1 — an old JPEG with GPS whose last bytes were cut off is served as a clean image, not a 404', async () => {
+    const raw = Buffer.alloc(320 * 240 * 3);
+    for (let i = 0; i < raw.length; i += 1) raw[i] = (i * 7919 + (i >> 5) * 31) % 256;
+    const whole = await sharp(raw, { raw: { width: 320, height: 240, channels: 3 } })
+      .jpeg({ quality: 90 })
+      .withExif(GPS_EXIF)
+      .toBuffer();
+    expect(hasGpsIfd(whole)).toBe(true);
+    const cut = whole.subarray(0, whole.length - Math.floor(whole.length / 10));
+    resolveMaintenanceSharePhotoMock.mockResolvedValue({ storagePath: 'org/req/att-cut.jpg', mimeType: 'image/jpeg', filename: 'cut' });
+    downloadMock.mockResolvedValue({ data: blobFor(new Uint8Array(cut)), error: null });
+    const res = await callRoute(TOKEN, '0');
+    expect(res.status).toBe(200);
+    const body = Buffer.from(await res.arrayBuffer());
+    expect((await sharp(body).metadata()).exif).toBeUndefined();
+    // No EXIF block at all (a two-byte tag pair can occur by chance inside
+    // 50 KB of compressed pixels, so the GPS pointer is not searched here).
+    expect(body.includes(Buffer.from('Exif\0\0'))).toBe(false);
+    expect(body.includes(Buffer.from('PinCam'))).toBe(false);
+  });
+
+  it('finding 5 — a stored type outside JPEG, PNG and WEBP is never served', async () => {
+    resolveMaintenanceSharePhotoMock.mockResolvedValue({
+      storagePath: 'org/req/att.gif',
+      mimeType: 'image/gif',
+      filename: 'odd',
+    });
+    downloadMock.mockResolvedValue({ data: blobFor(await photoWithGps('jpeg')), error: null });
+    expect((await callRoute(TOKEN, '0')).status).toBe(404);
+  });
+
+  it('finding 5 — the stored type names the output: a PNG row whose bytes are a JPEG is served as a clean PNG, never the stored bytes', async () => {
+    resolveMaintenanceSharePhotoMock.mockResolvedValue({
+      storagePath: 'org/req/att.png',
+      mimeType: 'image/png',
+      filename: 'mixed',
+    });
+    downloadMock.mockResolvedValue({ data: blobFor(await photoWithGps('jpeg')), error: null });
+    const res = await callRoute(TOKEN, '0');
+    expect(res.status).toBe(200);
+    const body = Buffer.from(await res.arrayBuffer());
+    expect((await sharp(body).metadata()).format).toBe('png');
+    expect(hasGpsIfd(body)).toBe(false);
   });
 
   it('404s (generic) for a too-short or oversized token, BEFORE spending any rate-limit budget or resolving', async () => {
@@ -178,5 +303,23 @@ describe('GET /m/[token]/photo/[n]', () => {
     const res = await callRoute(TOKEN, '0');
     expect(res.status).toBe(404);
     expect(resolveMaintenanceSharePhotoMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('finding 5 — only the public link re-encodes on the way out; the signed-in app is unchanged', () => {
+  it('stripMetadataForServing is used by this route alone (signed-in views keep their signed URLs as today)', () => {
+    const src = path.resolve(__dirname, '../../../../..');
+    const users: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && readFileSync(full, 'utf8').includes('stripMetadataForServing')) {
+          users.push(path.relative(src, full));
+        }
+      }
+    };
+    walk(src);
+    expect(users.sort()).toEqual(['app/m/[token]/photo/[n]/route.ts', 'lib/image-reencode.ts']);
   });
 });

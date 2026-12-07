@@ -1,7 +1,7 @@
 import QRCode from 'qrcode';
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { closedOrderSlipAnswer } from '@/lib/orders/slip-availability';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { handOverMfaBlock, mayHandOverOrder, signatureLinkToken } from '@/server/lib/order-secrets';
@@ -17,6 +17,7 @@ import { ItemImagesService } from '@/server/services/item-images';
 import { OrderRequestsService } from '@/server/services/order-requests';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { fetchRackHoldingsByItem } from '@/server/services/rack-holdings';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,9 +35,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A malformed id is a 400 before anything is read or spent (B63).
   const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
@@ -186,7 +189,9 @@ export async function GET(
       itemIds,
       200,
     );
-    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries());
+    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries(), {
+      signal: req.signal,
+    });
     const imageUrlByItemId = new Map<string, string>();
     for (const [itemId, dataUri] of dataUriByItem) {
       if (dataUri) imageUrlByItemId.set(itemId, dataUri);

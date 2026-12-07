@@ -69,6 +69,7 @@ describe('InventoryService.list', () => {
   it('applies default product filter + active status when no filters passed', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -101,6 +102,7 @@ describe('InventoryService.list', () => {
   it('applies q filter via .or() with name/sku/barcode ilike', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -119,6 +121,7 @@ describe('InventoryService.list', () => {
     'existed but the select string never asked for it, so every export always read 0)', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -133,6 +136,7 @@ describe('InventoryService.list', () => {
   it('skips item_type filter when itemType is "all"', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -156,6 +160,7 @@ describe('InventoryService.list', () => {
     });
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [{ id: 'should-not-leak' }], error: null, count: 1 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(
       makeServiceContext(stub.client, { role: 'staff' }),
@@ -174,6 +179,7 @@ describe('InventoryService.list', () => {
     });
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(
       makeServiceContext(stub.client, { role: 'staff' }),
@@ -189,21 +195,35 @@ describe('InventoryService.list', () => {
     expect(args[inIdx]![1]).toEqual(['wh-a', 'wh-b']);
   });
 
-  it('post-filters lowStock results by qty <= reorder_point', async () => {
+  it('filters lowStock in the database (is_low_stock), so the page is full and the total is the exact count', async () => {
+    // The stub plays the database: these are the rows and the count it gave
+    // for a request that asked is_low_stock=eq.true. list() keeps every row
+    // and the count as they are, with no second judgement in code.
     const rows = [
       { id: 'a', quantity_on_hand: 1, reorder_point: 5 },
-      { id: 'b', quantity_on_hand: 10, reorder_point: 5 },
+      { id: 'b', quantity_on_hand: 0, reorder_point: 0 },
     ];
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: rows, error: null, count: 99 },
+      'rpc:inventory_list_value': { data: 12.5, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
-    const result = await svc.list({ lowStock: true });
-    expect(result.items).toHaveLength(1);
-    expect((result.items[0] as { id: string }).id).toBe('a');
-    // total reflects the filtered length, not the wire count.
-    expect(result.total).toBe(1);
+    const result = await svc.list({ lowStock: true, limit: 2 });
+    const chain = stub.chainsAll.get('inventory_items.select')![0]!;
+    const args = stub.chainArgsAll.get('inventory_items.select')![0]!;
+    expect(chain.map((m, i) => [m, ...(args[i] ?? [])])).toContainEqual(['eq', 'is_low_stock', true]);
+    // The old two-column pre-filter is gone: the database applies the rule.
+    expect(chain).not.toContain('or');
+    expect(result.items.map((i) => (i as { id: string }).id)).toEqual(['a', 'b']);
+    expect(result.total).toBe(99);
+    expect(result.valueOnHand).toBe(12.5);
+    expect(stub.rpcCalls).toEqual([
+      {
+        name: 'inventory_list_value',
+        args: { p_organization_id: 'org-test', p_filters: expect.objectContaining({ low_stock: true }) },
+      },
+    ]);
   });
 
   it('throws ServiceError when supabase returns error', async () => {
@@ -220,6 +240,7 @@ describe('InventoryService.list', () => {
   it('applies .eq("auto_archived", true) when autoArchived filter is set', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -238,6 +259,7 @@ describe('InventoryService.list', () => {
   it('omits the auto_archived filter when the flag is not set', async () => {
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [], error: null, count: 0 },
+      'rpc:inventory_list_value': { data: 0, error: null },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
@@ -806,7 +828,7 @@ describe('InventoryService.adjustStock — warehouse write refusal is a ServiceE
   it("refuses with 'forbidden' and the fixed sentence, and never reaches the RPC", async () => {
     vi.mocked(assertWarehouseAccess).mockImplementation(async (_wh, op) => {
       if (op === 'write') {
-        throw new ForbiddenError('User does not have write access to warehouse wh-b.');
+        throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
       }
     });
     try {
@@ -946,15 +968,15 @@ describe('InventoryService.transferStock — audit capture', () => {
   });
 });
 
-// Movement/Activity P3 Task 1: archive() and softDelete() deliberately
-// PRESERVE quantity_on_hand — no stock physically moves — but a previous
+// Movement/Activity P3 Task 1: archive() deliberately
+// PRESERVES quantity_on_hand — no stock physically moves — but a previous
 // version ALSO inserted a fictional `stock_movements` row
-// (movement_type='adjust', reason='item_archived'/'item_deleted') driving
+// (movement_type='adjust', reason='item_archived') driving
 // on-hand to 0 whenever the item had stock. Nothing ever reversed that row
 // on restore, which double-counted historical qty in the dashboard-history
 // reconstruction. These tests prove the insert is gone while the audit
 // event (the correct way to record the lifecycle transition) still fires.
-describe('InventoryService.archive / softDelete — no fictional stock_movements row', () => {
+describe('InventoryService.archive — no fictional stock_movements row', () => {
   const ITEM_WITH_STOCK = {
     id: 'itm-stock',
     organization_id: 'org-test',
@@ -999,52 +1021,6 @@ describe('InventoryService.archive / softDelete — no fictional stock_movements
     const payload = updateArgs[0]![0] as Record<string, unknown>;
     expect(payload.status).toBe('archived');
     expect(payload).not.toHaveProperty('quantity_on_hand');
-  });
-
-  // L15: softDelete() now refuses an item that still holds stock, with the
-  // archive guard's words (the refusal is pinned below). The original
-  // property is proved on an item with nothing on record.
-  it('softDelete() writes NO stock_movements row and still emits inventory.item.deleted', async () => {
-    const stub = makeSupabaseStub({
-      'inventory_items.select': {
-        data: { ...ITEM_WITH_STOCK, quantity_on_hand: 0 },
-        error: null,
-      },
-      'inventory_items.update': { data: null, error: null },
-    });
-    const svc = new InventoryService(makeServiceContext(stub.client));
-
-    await svc.softDelete('itm-stock');
-
-    expect(stub.fromCalls).not.toContain('stock_movements');
-    expect(stub.chains.has('stock_movements.insert')).toBe(false);
-
-    expect(audit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: 'inventory.item.deleted',
-        entityType: 'inventory_item',
-        entityId: 'itm-stock',
-        warehouseId: 'wh-a',
-      }),
-      expect.anything(),
-    );
-
-    const updateArgs = stub.chainArgs.get('inventory_items.update') ?? [];
-    const payload = updateArgs[0]![0] as Record<string, unknown>;
-    expect(payload).toHaveProperty('deleted_at');
-    expect(payload).not.toHaveProperty('quantity_on_hand');
-  });
-
-  it('softDelete() refuses an item that still has stock on record, and writes nothing', async () => {
-    const stub = makeSupabaseStub({
-      'inventory_items.select': { data: ITEM_WITH_STOCK, error: null },
-      'item_stock_levels.select': { data: [], error: null },
-      'inventory_items.update': { data: null, error: null },
-    });
-    const svc = new InventoryService(makeServiceContext(stub.client));
-
-    await expect(svc.softDelete('itm-stock')).rejects.toMatchObject({ code: 'validation_error' });
-    expect(stub.chains.has('inventory_items.update')).toBe(false);
   });
 
   it('archive() on an item with ZERO stock also writes no stock_movements row (unchanged behavior)', async () => {

@@ -13,6 +13,7 @@ type Invite = {
   role: string;
   expires_at: string;
   accepted_at: string | null;
+  revoked_at?: string | null;
 } | null;
 
 let invite: Invite = null;
@@ -21,6 +22,8 @@ let session: { email: string; userId?: string } | null = null;
 let membership: { accepted_at: string | null } | null | 'read-fails' = null;
 /** How many times the page read a membership. */
 let membershipReads = 0;
+/** The columns the page asked of organization_invites. */
+let inviteColumns: unknown = null;
 
 vi.mock('@/lib/env', () => ({ env: { NEXT_PUBLIC_APP_URL: 'https://app.example.test' } }));
 vi.mock('@/lib/auth/session', () => ({ getServerSession: async () => session }));
@@ -28,14 +31,33 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
+      let cols: string[] = [];
       const chain = {
-        select: () => chain,
+        select: (selected: string) => {
+          if (table === 'organization_invites') inviteColumns = selected;
+          cols = selected.split(',').map((c) => c.trim());
+          return chain;
+        },
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           return chain;
         },
         maybeSingle: async () => {
-          if (table === 'organization_invites') return { data: invite, error: null };
+          if (table === 'organization_invites') {
+            // Only the columns the page's select names come back, as from
+            // PostgREST: a state the page reads from a column it never
+            // selected fails here.
+            return {
+              data: invite
+                ? Object.fromEntries(
+                    cols
+                      .filter((c) => c in invite!)
+                      .map((c) => [c, invite![c as keyof NonNullable<Invite>]]),
+                  )
+                : null,
+              error: null,
+            };
+          }
           if (table === 'organization_members') {
             membershipReads += 1;
             // Only the invite's own addressee is ever looked up.
@@ -86,6 +108,7 @@ function makeInvite(extra: Partial<NonNullable<Invite>> = {}): Invite {
     role: 'staff',
     expires_at: FUTURE,
     accepted_at: null,
+    revoked_at: null,
     ...extra,
   };
 }
@@ -99,6 +122,7 @@ beforeEach(() => {
   session = null;
   membership = null;
   membershipReads = 0;
+  inviteColumns = null;
 });
 
 describe('/invite/[token]', () => {
@@ -127,6 +151,35 @@ describe('/invite/[token]', () => {
     expect(
       screen.getByText('Ask someone at Lab Charter School to invite you again.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeInTheDocument();
+  });
+
+  it('revoked, expiry still ahead: shown as expired, with no form and no accept control (S11-A)', async () => {
+    invite = makeInvite({ revoked_at: PAST });
+    session = { email: 'new.person@example.test', userId: 'user-1' };
+    await open();
+    expect(String(inviteColumns)).toContain('revoked_at');
+    expect(screen.getByRole('heading', { level: 1, name: 'Invite expired' })).toBeInTheDocument();
+    expect(screen.getByText(/to invite you again\.$/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
+    expect(membershipReads).toBe(0);
+  });
+
+  it('withdrawn (B94 review): the expired answer even when an old Resend moved the expiry ahead', async () => {
+    // Removing a member or deleting an account withdraws the invitations the
+    // person sent (revoked_at). A Resend from a page loaded before that used
+    // to renew expires_at; the invitation must stay closed anyway.
+    invite = makeInvite({ revoked_at: PAST, expires_at: FUTURE });
+    session = { email: 'new.person@example.test' };
+    await open();
+    expect(screen.getByRole('heading', { level: 1, name: 'Invite expired' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Ask someone at Lab Charter School to invite you again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
+    expect(screen.queryByRole('form')).toBeNull();
     expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeInTheDocument();
   });
 

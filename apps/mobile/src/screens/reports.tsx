@@ -37,6 +37,7 @@ import { GLASS_OPS, glassGrayCapsule, glassIconWell } from '@/components/ui/glas
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { IconChip } from '@/components/ui/row';
 import { StatCard } from '@/components/ui/stat-card';
+import { StatGrid } from '@/components/ui/stat-grid';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
 import { isRole, showBookReportEntry } from '@/lib/book-order-totals-view';
@@ -46,6 +47,7 @@ import { FONT, type Palette } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useTheme } from '@/lib/use-theme';
 import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
+import { webLink } from '@/lib/web-links';
 
 interface ReportSummary {
   itemCount: number;
@@ -287,20 +289,12 @@ export default function ReportsScreen() {
           <ActivityIndicator color={c.ink} style={{ marginTop: 40 }} />
         ) : (
           <>
-            <View style={styles.grid}>
-              <View style={styles.col}>
-                <StatCard label="ITEMS" value={summary.itemCount.toLocaleString()} unit="SKUs" />
-              </View>
-              <View style={styles.col}>
-                <StatCard label="VALUE" value={value.value} unit={value.unit} />
-              </View>
-              <View style={styles.col}>
-                <StatCard label="LOW" value={summary.lowStockCount.toLocaleString()} unit="SKUs" />
-              </View>
-              <View style={styles.col}>
-                <StatCard label="OUT" value={summary.outOfStockCount.toLocaleString()} unit="SKUs" />
-              </View>
-            </View>
+            <StatGrid gap={12}>
+              <StatCard label="ITEMS" value={summary.itemCount.toLocaleString()} unit="SKUs" />
+              <StatCard label="VALUE" value={value.value} unit={value.unit} />
+              <StatCard label="LOW" value={summary.lowStockCount.toLocaleString()} unit="SKUs" />
+              <StatCard label="OUT" value={summary.outOfStockCount.toLocaleString()} unit="SKUs" />
+            </StatGrid>
 
             <Card hero style={styles.activityCard}>
               <Eyebrow>LAST 30 DAYS</Eyebrow>
@@ -317,7 +311,7 @@ export default function ReportsScreen() {
               </Body>
               <WebReportLink
                 onPress={() =>
-                  Linking.openURL('https://stockpilotusa.com/dashboard/reports').catch(() => undefined)
+                  Linking.openURL(webLink('/dashboard/reports')).catch(() => undefined)
                 }
               />
             </Card>
@@ -474,12 +468,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   head: { paddingHorizontal: 20, paddingTop: 9, paddingBottom: 4 },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  col: { flexBasis: '48%', flexGrow: 1 },
   entryIcon: {
     width: 32,
     height: 32,

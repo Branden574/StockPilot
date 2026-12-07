@@ -297,3 +297,48 @@ describe('BulkIsbnImport covers', () => {
     expect(without!.querySelector('[data-slot="missing-photo"]')).not.toBeNull();
   });
 });
+
+describe('BulkIsbnImport reading a file that fails', () => {
+  const FILE_NAME = 'term-books.csv';
+
+  function attach(mode: 'regex' | 'ai') {
+    const { container } = renderImport();
+    const inputs = container.querySelectorAll('input[type="file"]');
+    const input = inputs[mode === 'regex' ? 0 : 1] as HTMLInputElement;
+    const file = new File(['9780306406157'], FILE_NAME, { type: 'text/csv' });
+    fireEvent.change(input, { target: { files: [file] } });
+  }
+
+  function answerExtract(answer: 'no answer' | { status: number; message?: string }) {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/books/extract-isbns')) {
+        if (answer === 'no answer') throw new TypeError('Failed to fetch');
+        return answer.message === undefined
+          ? new Response('<html>Gateway Timeout</html>', { status: answer.status })
+          : new Response(JSON.stringify({ ok: false, message: answer.message }), {
+              status: answer.status,
+            });
+      }
+      return new Response('{}', { status: 404 });
+    });
+  }
+
+  it.each([
+    ['regex', 'not answered', 'no answer', `Couldn't read "${FILE_NAME}". Check your connection and try again.`],
+    ['ai', 'not answered', 'no answer', `Couldn't read "${FILE_NAME}". Check your connection and try again.`],
+    ['regex', 'timed out (504)', { status: 504 }, `Reading "${FILE_NAME}" took too long. Try again in a moment.`],
+    ['ai', 'timed out (504)', { status: 504 }, `Reading "${FILE_NAME}" took too long. Try again in a moment.`],
+    ['ai', 'timed out (503)', { status: 503 }, `Reading "${FILE_NAME}" took too long. Try again in a moment.`],
+    ['ai', 'timed out (502)', { status: 502 }, `Reading "${FILE_NAME}" took too long. Try again in a moment.`],
+    ['ai', 'refused (504) with a message', { status: 504, message: 'The AI reader is busy.' }, 'The AI reader is busy.'],
+    ['ai', 'refused (500) with no message', { status: 500 }, `Couldn't parse "${FILE_NAME}" (500). Try a different file.`],
+    ['regex', 'refused (422) with a message', { status: 422, message: 'This file type is not supported.' }, 'This file type is not supported.'],
+  ] as const)('%s extract, %s: one plain error toast', async (mode, _, answer, said) => {
+    answerExtract(answer);
+    attach(mode);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(said);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(list()).toHaveValue('');
+  });
+});

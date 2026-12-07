@@ -142,6 +142,22 @@ export async function saveWorkspace(
 }
 
 /**
+ * Forget the saved workspace: this build's value and the older builds' key,
+ * in one call, so neither is left to stand in for the other
+ * (readSavedWorkspace reads the older key when this build's is absent).
+ * Requests then name no workspace (api.ts orgHeader) and queued work is
+ * stamped with none (ownSavedWorkspace) until a workspace load saves one.
+ * Both are signals that the cache may hold another workspace's rows, so the
+ * caller records the repair owed first (use-workspace.ts
+ * forgetLeftWorkspace). Throws when storage does.
+ */
+export async function forgetSavedWorkspace(storage: {
+  multiRemove(keys: readonly string[]): Promise<void>;
+}): Promise<void> {
+  await storage.multiRemove([SAVED_WORKSPACE_STORAGE_KEY, LEGACY_ACTIVE_ORG_STORAGE_KEY]);
+}
+
+/**
  * A CACHE REPAIR OWED (docket B10, integrator decision cache_clear_order).
  *
  * The workspace load clears the cache when it may hold another workspace's

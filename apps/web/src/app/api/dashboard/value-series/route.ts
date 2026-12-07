@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
-import { reportError } from '@/lib/error-reporter';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { ServiceError } from '@/server/services/context';
+import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import {
   getDashboardValueComparison,
   type ValueBasis,
@@ -11,6 +10,7 @@ import {
 } from '@/server/services/movements';
 
 import { isManagerOrAbove } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,9 +38,11 @@ const BASES: ValueBasis[] = ['cost', 'retail'];
  */
 export async function GET(request: Request) {
   try {
-    const ctx = await withApiContext(request);
+    const read = await apiReadContext(request);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
     if (!ctx) {
-      return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+      return signedOutAnswer(request, { error: 'unauthenticated' });
     }
     if (!isManagerOrAbove(ctx.role)) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
@@ -107,16 +109,6 @@ export async function GET(request: Request) {
       headers: { 'Cache-Control': 'no-store' },
     });
   } catch (e) {
-    if (e instanceof ServiceError) {
-      const status =
-        e.code === 'module_disabled' || e.code === 'forbidden'
-          ? 403
-          : e.code === 'validation_error'
-            ? 400
-            : 500;
-      return NextResponse.json({ error: e.code, message: e.message }, { status });
-    }
-    void reportError(e, { tag: 'dashboard.value-series' });
-    return NextResponse.json({ error: 'internal_error' }, { status: 500 });
+    return serviceErrorResponse(e, 'dashboard.value-series');
   }
 }
