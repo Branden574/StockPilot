@@ -131,7 +131,7 @@ describe('TagsManager', () => {
     render(<TagsManager initial={ROWS} />);
     await user.click(screen.getByRole('button', { name: 'Delete Unused' }));
     expect(
-      await screen.findByText('This tag will be removed from your workspace.'),
+      await screen.findByText('This tag will be removed from your organization.'),
     ).toBeInTheDocument();
   });
 

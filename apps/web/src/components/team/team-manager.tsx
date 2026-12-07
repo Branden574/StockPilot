@@ -406,7 +406,7 @@ function MemberRow({
       return;
     }
     setRemoveOpen(false);
-    toast.success(`"${displayName}" removed from the workspace.`);
+    toast.success(`"${displayName}" removed from the organization.`);
     router.refresh();
   }
 
@@ -445,7 +445,7 @@ function MemberRow({
     setTransferPassword('');
     setTransferAck(false);
     toast.success(
-      `Ownership transferred to ${displayName}. You are now an admin in this workspace.`,
+      `Ownership transferred to ${displayName}. You are now an admin in this organization.`,
     );
     router.refresh();
   }
@@ -665,10 +665,10 @@ function MemberRow({
             <DialogHeader>
               <DialogTitle>Transfer ownership to {displayName}?</DialogTitle>
               <DialogDescription>
-                {displayName} will become the new owner of this workspace. You'll be demoted to{' '}
+                {displayName} will become the new owner of this organization. You'll be demoted to{' '}
                 <strong>admin</strong> and lose owner-only permissions (billing, ownership transfer,
-                deleting the workspace). This action is reversible only if the new owner transfers
-                it back.
+                deleting the organization). This action is reversible only if the new owner
+                transfers it back.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
@@ -690,7 +690,7 @@ function MemberRow({
               >
                 <span>
                   I understand I will be demoted to admin and {displayName} will control billing,
-                  role policy, and ownership of this workspace going forward.
+                  role policy, and ownership of this organization going forward.
                 </span>
               </Checkbox>
             </div>
@@ -1295,7 +1295,7 @@ function InviteDialog({
         <DialogHeader>
           <DialogTitle>Invite a member</DialogTitle>
           <DialogDescription>
-            They&apos;ll get an email with a link to accept and join your workspace.
+            They&apos;ll get an email with a link to accept and join your organization.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>

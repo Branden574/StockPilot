@@ -21,7 +21,7 @@ import { createClient } from '@/lib/supabase/server';
 import '@/styles/liquid-glass/pages/access.css';
 
 export const metadata: Metadata = {
-  title: 'Workspace access',
+  title: 'Organization access',
 };
 
 /**
@@ -138,13 +138,13 @@ function ProvisionLink() {
 function CreateWorkspaceCard() {
   return (
     <AuthCard
-      title="Create your workspace"
+      title="Create your organization"
       description="We'll set you up with a default location so you can start adding inventory right away."
     >
       <CreateOrganizationForm />
       <p className="text-muted-foreground text-[12.5px]">
-        Setting up a customer? Use <ProvisionLink />. It creates their account and their workspace,
-        and makes them the owner.
+        Setting up a customer? Use <ProvisionLink />. It creates their account and their
+        organization, and makes them the owner.
       </p>
     </AuthCard>
   );
@@ -171,14 +171,14 @@ function InviteOnlyCard({
       title="Invite-only access"
       description={
         signedInAs
-          ? `You're signed in as ${signedInAs}, and this account isn't part of a workspace yet.`
-          : "This account isn't part of a workspace yet."
+          ? `You're signed in as ${signedInAs}, and this account isn't part of an organization yet.`
+          : "This account isn't part of an organization yet."
       }
     >
       <div className="bg-sunk text-ink-2 flex items-start gap-3 rounded-md p-3 text-[13px]">
         <Mail className="text-muted-foreground mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         <p>
-          StockPilot workspaces are invite-only. Ask your administrator to invite this email
+          StockPilot organizations are invite-only. Ask your administrator to invite this email
           address, then open the invite email and choose{' '}
           <span className="text-foreground font-medium">Accept invitation</span>. If you already
           have an invite, open its link again.
@@ -188,9 +188,9 @@ function InviteOnlyCard({
         // Plain text, no link: aal2_required also covers an AAL1 session, and
         // at AAL1 every /platform page answers 404 (requirePlatformAdmin).
         <p className="text-muted-foreground text-[12.5px]">
-          You&apos;re a platform admin. To create a workspace here, sign out and sign in again with
-          your authenticator; the form shows for 15 minutes after that. After you sign in again,
-          Platform &gt; Provision sets up a customer&apos;s workspace.
+          You&apos;re a platform admin. To create an organization here, sign out and sign in again
+          with your authenticator; the form shows for 15 minutes after that. After you sign in
+          again, Platform &gt; Provision sets up a customer&apos;s organization.
         </p>
       ) : null}
       <p className="text-muted-foreground text-[12.5px]">
@@ -215,9 +215,9 @@ function InviteOnlyCard({
 function MembershipUnreadableCard() {
   return (
     <AuthCard
-      eyebrow="Workspace access"
-      title="Your workspace"
-      description="We couldn't load your workspace. Check your connection and try again."
+      eyebrow="Organization access"
+      title="Your organization"
+      description="We couldn't load your organization. Check your connection and try again."
     >
       {/* A member lands on the dashboard once the read works; anyone else comes back here. */}
       <Button asChild className="h-11 w-full text-[14px]">

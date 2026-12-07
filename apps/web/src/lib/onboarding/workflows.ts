@@ -106,7 +106,7 @@ export const WORKFLOW_GUIDES: WorkflowGuide[] = [
   },
   {
     id: 'customize-workspace',
-    name: 'Make the workspace yours (admins)',
+    name: 'Make the organization yours (admins)',
     summary:
       'Rename terminology, switch off unused modules, and tune roles so the app matches how your team already works.',
     steps: [

@@ -41,7 +41,7 @@ export function OrgNameEditor({ current }: { current: string }) {
           placeholder="Your organization"
         />
         <p className="text-muted-foreground text-[12px]">
-          Shown in the sidebar header and on every email sent from your workspace.
+          Shown in the sidebar header and on every email sent from your organization.
         </p>
       </div>
       <div className="flex justify-end">

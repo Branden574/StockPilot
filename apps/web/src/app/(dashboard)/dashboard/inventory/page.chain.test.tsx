@@ -883,7 +883,7 @@ describe('Items page: a filter that leaves nothing is the table, with its filter
       cta?: unknown;
     };
     expect(props.title).toBe('No items yet');
-    expect(props.description).toContain('No items have been added to this workspace yet.');
+    expect(props.description).toContain('No items have been added to this organization yet.');
     expect(props.cta).toBeUndefined();
   });
 

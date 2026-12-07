@@ -181,7 +181,7 @@ export function TagsManager({
         description={
           deleteTarget && deleteTarget.usage_count > 0
             ? `This tag is currently applied to ${deleteTarget.usage_count} item${deleteTarget.usage_count === 1 ? '' : 's'} — those links will be removed. The items themselves stay intact.`
-            : 'This tag will be removed from your workspace.'
+            : 'This tag will be removed from your organization.'
         }
         confirmLabel="Delete"
         pending={deleteBusy}

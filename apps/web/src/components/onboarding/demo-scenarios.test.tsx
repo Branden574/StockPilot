@@ -19,7 +19,7 @@ describe('DemoScenarios', () => {
     expect(screen.getByRole('heading', { name: 'Explore the demo' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'This workspace is sample data — try anything, break nothing. Five guided scenarios:',
+        'This organization is sample data — try anything, break nothing. Five guided scenarios:',
       ),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
