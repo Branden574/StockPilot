@@ -8,8 +8,11 @@ import { NAV_ICONS } from '@/components/dashboard/icons';
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { setNavOverridesAction } from '@/server/actions/nav-settings';
 
@@ -145,6 +148,9 @@ export function NavCustomizer({ baseSections, initialOverrides }: NavCustomizerP
     (initialOverrides?.custom ?? []).map((c) => ({ ...c })),
   );
   const [saving, startTransition] = React.useTransition();
+  // Reset to default asks first (B54); a refusal shows inside the question.
+  const [resetOpen, setResetOpen] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
 
   // New-custom-link form state.
   const [newLabel, setNewLabel] = React.useState('');
@@ -285,15 +291,31 @@ export function NavCustomizer({ baseSections, initialOverrides }: NavCustomizerP
     });
   }
 
+  function askReset() {
+    setResetError(null);
+    setResetOpen(true);
+  }
+
   function reset() {
+    setResetError(null);
     startTransition(async () => {
-      const res = await setNavOverridesAction(null);
-      if (res.ok) {
-        setSections(buildInitialState(baseSections, null));
-        setCustom([]);
-        toast.success('Navigation reset to default.');
-      } else {
-        toast.error(res.error.message);
+      try {
+        const res = await setNavOverridesAction(null);
+        if (res.ok) {
+          setResetOpen(false);
+          setSections(buildInitialState(baseSections, null));
+          setCustom([]);
+          toast.success('Navigation reset to default.');
+        } else {
+          // Shown inside the open dialog: a toast would sit behind it.
+          setResetError(res.error.message);
+        }
+      } catch (e) {
+        // A redirect (the session ended): the router is already navigating.
+        if (isControlFlow(e)) return;
+        // The action answers every refusal with a result: a rejection is no
+        // answer, never words to show (B107).
+        setResetError(SERVER_UNREACHABLE_COPY);
       }
     });
   }
@@ -477,10 +499,22 @@ export function NavCustomizer({ baseSections, initialOverrides }: NavCustomizerP
         <Button type="button" onClick={save} disabled={saving}>
           {saving ? 'Saving…' : 'Save changes'}
         </Button>
-        <Button type="button" variant="outline" onClick={reset} disabled={saving}>
+        <Button type="button" variant="outline" onClick={askReset} disabled={saving}>
           Reset to default
         </Button>
       </div>
+
+      <DestructiveConfirm
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title="Reset navigation to default?"
+        description="Your saved menu is replaced with the standard one."
+        confirmLabel="Reset"
+        cancelLabel="Keep my menu"
+        pending={saving}
+        error={resetError}
+        onConfirm={reset}
+      />
     </div>
   );
 }
