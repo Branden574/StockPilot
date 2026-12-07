@@ -32,7 +32,8 @@
  *      part). Any other table argument (a variable, a template with a part, a
  *      concatenation, a call, a value read from the environment or JSON)
  *      fails, because the name it carries cannot be read, unless the call sits
- *      in one of the DYNAMIC_SITES below (file and function), each a read
+ *      in one of the DYNAMIC_SITES below (file and function), each a read,
+ *      or a write to a table set that cannot hold stock_movements,
  *      checked by hand. Storage buckets (`.storage.from(`) and Array.from and
  *      the like are not table builders.
  *   4. No scanned file imports a test or spec file (import, export from,
@@ -64,7 +65,10 @@ const READ_HELPER = {
 
 /**
  * Table builders whose table is a variable, each pinned to its file and the
- * function it sits in. Each reads only (select, or a head count).
+ * function it sits in. Each reads only (select, or a head count), except the
+ * two marked WRITES, whose table is one of a fixed set that does not hold
+ * stock_movements (the set is named in the reason; a change to it is a change
+ * to check here).
  */
 const DYNAMIC_SITES: ReadonlyArray<{ file: string; fn: string; why: string }> = [
   { file: 'apps/mobile/src/lib/id-batches.ts', fn: 'idReadSelect', why: 'reads rows by id in batches' },
@@ -74,9 +78,11 @@ const DYNAMIC_SITES: ReadonlyArray<{ file: string; fn: string; why: string }> = 
   { file: READ_HELPER.file, fn: READ_HELPER.name, why: 'reads one row in the active organization' },
   { file: 'apps/web/src/server/services/maintenance-requests.ts', fn: 'resolveRelatedId', why: 'reads one related row' },
   { file: 'apps/web/src/server/services/recovery.ts', fn: 'listDeleted', why: 'lists archived rows' },
-  { file: 'apps/web/src/server/services/recovery.ts', fn: 'restore', why: 'restores an archived row of an allow-listed table' },
-  { file: 'apps/web/src/server/services/restore-points.ts', fn: 'matchRefMap', why: 'reads rows to match a restore point' },
-  { file: 'apps/web/src/server/services/restore-points.ts', fn: 'ensureRefMap', why: 'reads rows to match a restore point' },
+  { file: 'apps/web/src/server/services/recovery.ts', fn: 'restore', why: 'WRITES: clears deleted_at on an archived row of one of the four ENTITY_TABLE tables (the ledger is not one; it has no archive)' },
+  { file: 'apps/web/src/server/services/restore-points.ts', fn: 'matchRefMap', why: 'reads categories or suppliers by name to match a restore point' },
+  { file: 'apps/web/src/server/services/restore-points.ts', fn: 'ensureRefMap', why: 'WRITES: adds a missing category or supplier (its table is typed to those two)' },
+  { file: 'apps/web/src/lib/auth/passkey-bridge.ts', fn: 'readPasskeyBridge', why: 'reads the passkey bridge record (a constant table name)' },
+  { file: 'apps/web/src/server/services/upload-still-named.ts', fn: 'uploadObjectsStillNamed', why: 'reads whether a row of one of seven upload tables still names a file' },
 ];
 
 /** A specifier that names a test or spec file. */
