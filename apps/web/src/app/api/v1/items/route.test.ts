@@ -9,6 +9,7 @@ import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+import { openItemStockOrThrow } from '@/server/services/opening-stock';
 import { createItemAction } from '@/server/actions/inventory';
 
 import { POST } from './route';
@@ -27,6 +28,7 @@ vi.mock('@/server/services/inventory', () => ({
 
 vi.mock('@/server/loaders/inventory-list', () => ({ revalidateInventoryList: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
+vi.mock('@/server/services/lib/inventory-list-cache', () => ({ invalidateInventoryListAfterWrite: vi.fn() }));
 
 // createItemAction pulls in 'use server' + next/cache revalidatePath, neither
 // of which resolve in this route-handler test's environment. It's imported
@@ -66,6 +68,35 @@ const VALID_BODY = {
   reorderPoint: 0,
   reorderQuantity: 0,
 };
+
+
+/**
+ * The refusal the create paths throw when an item was saved but its opening
+ * quantity was not recorded, made by the real helper (open_item_stock answers
+ * as it does for a member without stock rights).
+ */
+async function openingRefusal(itemIds: string[], subject: string, pronoun: 'its' | 'their') {
+  const ctx = {
+    organizationId: 'org-1',
+    userId: 'u-1',
+    supabase: {
+      rpc: async () => ({ data: null, error: { code: '42501', hint: 'stock:adjust', message: 'forbidden' } }),
+    },
+  } as unknown as Parameters<typeof openItemStockOrThrow>[0];
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await openItemStockOrThrow(
+      ctx,
+      itemIds.map((itemId) => ({ itemId, quantity: 2 })),
+      { tag: '[test]', subject, pronoun, invalidateLabel: 'item.open_stock' },
+    );
+  } catch (e) {
+    return e as ServiceError;
+  } finally {
+    quiet.mockRestore();
+  }
+  throw new Error('the helper did not refuse');
+}
 
 describe('POST /api/v1/items', () => {
   beforeEach(() => {
@@ -248,6 +279,35 @@ describe('POST /api/v1/items', () => {
     const body = await res.json();
     expect(body.error).toBe('validation_error');
     expect(body.details).toEqual({ code: 'SPORTS_MISSING_SIZE' });
+  });
+
+  it('an item saved with zero on hand answers 409 with the sentence and details.reason (what the phone reads)', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    const refusal = await openingRefusal(['itm-1'], 'This item was', 'its');
+    const create = vi.fn(async () => {
+      throw refusal;
+    });
+    vi.mocked(InventoryService).mockImplementationOnce(function () {
+      return { create } as unknown as InstanceType<typeof InventoryService>;
+    });
+
+    const res = await POST(buildRequest({ ...VALID_BODY, quantityOnHand: 2 }));
+
+    // Not a 500 with the general sentence: the item exists, and the answer says so.
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toBe('conflict');
+    expect(body.message).toBe(refusal.message);
+    expect(body.message).toContain('saved with zero on hand');
+    expect(body.details).toEqual({
+      reason: 'opening_stock_not_recorded',
+      cause: 'no_stock_permission',
+      outcome: 'zero',
+      itemIds: ['itm-1'],
+      notOpened: 1,
+      total: 1,
+    });
+    expect(body.id).toBeUndefined();
   });
 
   it('maps an unexpected thrown error to 500 and reports it', async () => {

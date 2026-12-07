@@ -1477,6 +1477,52 @@ describe('restore points and ordering visibility (version 3)', () => {
     expect(bySku.get('SH-S')).toEqual({ allowUnconfirmedNewRack: true });
   });
 
+  // A re-created record goes through InventoryService.create(), so its stock
+  // is opened by the database function (0518). When that opening is refused,
+  // create() has already saved the record with zero on hand and throws
+  // (inventory.openingMovement.test.ts pins that half). The restore must count
+  // it as a failure, never as re-created, and go on with the other records.
+  it('a re-created record whose opening stock was refused is counted as a failure, and the next restore reconciles it', async () => {
+    const snapshot: RestoreSnapshot = {
+      version: 3,
+      capturedAt: '2026-10-26T00:00:00.000Z',
+      items: [
+        item({ id: A, sku: 'SH-XS', quantityOnHand: 2 }),
+        item({ id: B, sku: 'SH-S', quantityOnHand: 4 }),
+      ],
+    };
+    h.create.mockRejectedValueOnce(
+      Object.assign(new Error('This item was saved with zero on hand.'), {
+        code: 'conflict',
+        details: {
+          reason: 'opening_stock_not_recorded',
+          cause: 'no_stock_permission',
+          outcome: 'zero',
+          itemIds: ['new-xs'],
+          notOpened: 1,
+          total: 1,
+        },
+      }),
+    );
+    const first = harness({ snapshot, active: [] });
+    const res = await restoreSnapshot(first.ctx, { id: POINT, confirm: 'RESTORE' });
+    expect(h.create).toHaveBeenCalledTimes(2);
+    expect(res).toMatchObject({ recreated: 1, failures: 1, updated: 0 });
+
+    // The record the first restore left at zero is found by its SKU and rack,
+    // and its stock goes back through adjust_stock: nothing is created twice.
+    vi.clearAllMocks();
+    const second = harness({
+      snapshot,
+      active: [row('new-xs', 'SH-XS', null, 0), row('new-s', 'SH-S', null, 4)],
+    });
+    const again = await restoreSnapshot(second.ctx, { id: POINT, confirm: 'RESTORE' });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.adjustStock).toHaveBeenCalledTimes(1);
+    expect(h.adjustStock.mock.calls[0]?.[0]).toMatchObject({ itemId: 'new-xs', quantityChange: 2 });
+    expect(again).toMatchObject({ recreated: 0, failures: 0, updated: 2, quantityAdjusted: 1 });
+  });
+
   it('version 3 still matches by id, and a matched record keeps its live choice', async () => {
     const { ctx } = harness({
       snapshot: {
