@@ -828,7 +828,7 @@ describe('InventoryService.adjustStock — warehouse write refusal is a ServiceE
   it("refuses with 'forbidden' and the fixed sentence, and never reaches the RPC", async () => {
     vi.mocked(assertWarehouseAccess).mockImplementation(async (_wh, op) => {
       if (op === 'write') {
-        throw new ForbiddenError('User does not have write access to warehouse wh-b.');
+        throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
       }
     });
     try {

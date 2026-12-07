@@ -148,7 +148,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
   });
 
   it('no write access to the warehouse: 403 with the one warehouse sentence, never a 500', async () => {
-    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError('User does not have write access to warehouse wh-1.'));
+    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."));
     const stub = asCaller({ data: {}, error: null });
     const res = await POST(req({ action: 'hold_stock' }), { params });
     expect(res.status).toBe(403);
@@ -171,7 +171,7 @@ describe('POST /api/v1/orders/[id]/transition — hold_stock', () => {
 
 describe('POST /api/v1/orders/[id]/transition — a warehouse refusal is 403 for every action', () => {
   it('approve by a caller without write access to the order warehouse: 403, not a reported 500', async () => {
-    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError('User does not have write access to warehouse wh-1.'));
+    vi.mocked(assertWarehouseAccess).mockRejectedValueOnce(new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."));
     asCaller({ data: null, error: null });
     const res = await POST(req({ action: 'approve' }), { params });
     expect(res.status).toBe(403);

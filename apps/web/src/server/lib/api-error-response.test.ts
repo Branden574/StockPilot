@@ -302,7 +302,7 @@ describe('forbiddenOrInternalResponse', () => {
   });
 
   it('an access check that could not be read is a 503 with Retry-After (sent again), claims no scope, and is reported', async () => {
-    const err = new ForbiddenError('User does not have write access to warehouse w-1.', {
+    const err = new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
       accessUnreadable: true,
     });
     const res = forbiddenOrInternalResponse(err, 'api.test.route', { organizationId: 'org-1' });

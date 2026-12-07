@@ -207,10 +207,10 @@ function signIn(over: Partial<World> = {}, role: 'staff' | 'manager' = 'staff') 
   return new ScheduleService(ctx as never);
 }
 
-const outOfScope = (id: string) =>
-  new ForbiddenError(`User does not have write access to warehouse ${id}.`);
-const unreadable = (id: string) =>
-  new ForbiddenError(`User does not have write access to warehouse ${id}.`, {
+const outOfScope = (_id: string) =>
+  new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.");
+const unreadable = (_id: string) =>
+  new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
     accessUnreadable: true,
   });
 
