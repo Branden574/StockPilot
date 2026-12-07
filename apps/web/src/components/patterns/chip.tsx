@@ -127,20 +127,32 @@ export const chipActionClass =
 export interface MetaChipProps extends React.ComponentProps<'span'> {
   /** A text action beside the chip ("Add to group"); a button the page renders. */
   action?: React.ReactNode;
+  /**
+   * The chip's words may wrap inside its column (a table cell, whose width
+   * the chip must not set): between words, and inside a word longer than the
+   * column. Without it the chip stays on one line and is cut off at its end,
+   * which needs a container with a width of its own (a Grid card).
+   */
+  wrap?: boolean;
 }
 
-export function MetaChip({ action, className, children, ...props }: MetaChipProps) {
+export function MetaChip({ action, wrap = false, className, children, ...props }: MetaChipProps) {
   const chip = (
     <span
       data-slot="meta-chip"
       data-glass="meta-chip"
       className={cn(
-        'text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full border border-[var(--ed-line-strong)] px-1.5 text-[11px] leading-[16.5px]',
+        'text-muted-foreground inline-flex min-w-0 max-w-full items-center gap-1 border border-[var(--ed-line-strong)] px-1.5 text-[11px] leading-[16.5px]',
+        // 9 px is the pill's own end on one line (the chip is 18.5 px tall),
+        // and a plain rounded corner once the words take two.
+        wrap ? 'whitespace-normal rounded-[9px]' : 'whitespace-nowrap rounded-full',
         action ? null : className,
       )}
       {...(action ? {} : props)}
     >
-      <span className="min-w-0 truncate">{children}</span>
+      <span className={cn('min-w-0', wrap ? '[overflow-wrap:anywhere]' : 'truncate')}>
+        {children}
+      </span>
     </span>
   );
   if (!action) return chip;
