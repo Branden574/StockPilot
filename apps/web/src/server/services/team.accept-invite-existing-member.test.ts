@@ -76,7 +76,12 @@ function stubFor(
     claim?: 'row' | 'none' | 'fails';
     /** What giving the claim back finds: its row, no row (closed meanwhile), or a failed write. */
     release?: 'row' | 'none' | 'fails';
-    memberWriteFails?: boolean;
+    /** true: an ordinary write failure. 'foreign_key': a row the write names is gone (23503). */
+    memberWriteFails?: boolean | 'foreign_key';
+    /** Whether the invite's sender still has a membership row here (default: yes). */
+    senderIsMember?: boolean;
+    /** The read of the sender's membership fails. */
+    senderReadFails?: boolean;
     signedInEmail?: string;
   } = {},
 ): SupabaseStub {
@@ -108,11 +113,26 @@ function stubFor(
         .filter((f): f is [string, unknown] => f !== null);
       const asksOrg = filters.some(([c, v]) => c === 'organization_id' && v === ORG);
       const asksUser = filters.some(([c, v]) => c === 'user_id' && v === USER);
+      // The give-back's read of the invite's sender.
+      const sender = invite.invited_by as string | null;
+      if (asksOrg && sender && filters.some(([c, v]) => c === 'user_id' && v === sender)) {
+        if (options.senderReadFails) return { data: null, error: { message: 'sender read reset' } };
+        return { data: options.senderIsMember === false ? [] : [{ id: 'member-sender' }], error: null };
+      }
       return { data: asksOrg && asksUser && membership.row ? [membership.row] : [], error: null };
     },
-    'organization_members.insert': options.memberWriteFails
-      ? { data: null, error: { message: 'relation "organization_members" connection reset' } }
-      : { data: null, error: null },
+    'organization_members.insert':
+      options.memberWriteFails === 'foreign_key'
+        ? {
+            data: null,
+            error: {
+              code: '23503',
+              message: 'insert or update on table "organization_members" violates foreign key constraint',
+            },
+          }
+        : options.memberWriteFails
+          ? { data: null, error: { message: 'relation "organization_members" connection reset' } }
+          : { data: null, error: null },
     'organization_members.update': { data: null, error: null },
     'warehouses.select': { data: [{ id: WH1 }, { id: WH2 }], error: null },
     'user_warehouse_assignments.select': { data: null, error: null },
@@ -492,6 +512,73 @@ describe('acceptInviteWithToken: the invite is claimed while it is still open', 
     expect(reportError).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({ tag: 'team.invite.accept_membership', organizationId: ORG }),
+    );
+  });
+
+  it('a give-back matches the invite only while it still names the sender it was read with', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true });
+    await acceptInviteWithToken('tok', USER).catch(() => undefined);
+
+    const release = (stub.chainArgsAll.get('organization_invites.update') ?? [])[1]!;
+    expect(release).toContainEqual(['invited_by', 'inviter-1']);
+  });
+
+  it('a give-back for an invite read with no sender matches only a row that still has none', async () => {
+    const stub = stubFor(inviteRow({ invited_by: null }), { row: null }, { memberWriteFails: true });
+    await acceptInviteWithToken('tok', USER).catch(() => undefined);
+
+    const release = (stub.chainArgsAll.get('organization_invites.update') ?? [])[1]!;
+    const methods = (stub.chainsAll.get('organization_invites.update') ?? [])[1]!;
+    const at = release.findIndex((a) => a?.[0] === 'invited_by');
+    expect(at).toBeGreaterThan(-1);
+    expect(release[at]).toEqual(['invited_by', null]);
+    expect(methods[at]).toBe('is');
+  });
+
+  it('keeps the claim when the membership write fails because a row it names is gone', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: 'foreign_key' });
+
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Invite has expired',
+    });
+    // The claim and nothing else: no give-back.
+    expect(inviteUpdates(stub)).toEqual([{ accepted_at: expect.any(String) }]);
+    expect(writesTo(stub, 'user_warehouse_assignments')).toEqual([]);
+    expect(writesTo(stub, 'user_profiles')).toEqual([]);
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'team.invite.accept_membership', organizationId: ORG }),
+    );
+  });
+
+  it('keeps the claim when the invite\'s sender has no membership here any more', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true, senderIsMember: false });
+
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'Invite has expired',
+    });
+    expect(inviteUpdates(stub)).toEqual([{ accepted_at: expect.any(String) }]);
+    expect(writesTo(stub, 'audit_logs')).toEqual([]);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'team.invite.accept_membership', organizationId: ORG }),
+    );
+  });
+
+  it('keeps the claim when the sender\'s membership cannot be read, with the fixed sentence', async () => {
+    const stub = stubFor(inviteRow(), { row: null }, { memberWriteFails: true, senderReadFails: true });
+
+    await expect(acceptInviteWithToken('tok', USER)).rejects.toMatchObject({
+      code: 'internal_error',
+      message: 'An internal error occurred. Please try again.',
+    });
+    expect(inviteUpdates(stub)).toEqual([{ accepted_at: expect.any(String) }]);
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'team.invite.accept_release_claim', organizationId: ORG }),
     );
   });
 

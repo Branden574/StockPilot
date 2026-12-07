@@ -1453,10 +1453,12 @@ async function claimInvite(
  * Gives a claim back when the membership could not be written, so the link
  * can be pressed again. Only this acceptance's own claim is cleared
  * (accepted_at equal to the claim time), only accepted_at is written, and
- * only on a row that is still not revoked and not expired, asked back
- * (pattern #2). 'closed': no such row, so the invite stays claimed and is
- * never reopened by this write. 'failed': the write itself failed (reported);
- * the invite stays claimed.
+ * only on a row that is still not revoked, not expired and still names the
+ * sender it was read with, asked back (pattern #2). The sender must still
+ * have a membership row in the organization; when they have none the claim
+ * is kept. 'closed': no such row or no such sender, so the invite stays
+ * claimed and is never reopened by this write. 'failed': a read or the write
+ * itself failed (reported); the invite stays claimed.
  *
  * No count bounds the give-backs: one happens only when no membership was
  * written, and it leaves the invite exactly as it was before the attempt
@@ -1467,14 +1469,32 @@ async function releaseInviteClaim(
   inviteId: string,
   organizationId: string,
   claimedAt: string,
+  sender: string | null,
 ): Promise<'released' | 'closed' | 'failed'> {
-  const res = await admin
+  if (sender) {
+    const senderRow = await admin
+      .from('organization_members')
+      .select('id')
+      .eq('organization_id', organizationId)
+      .eq('user_id', sender)
+      .maybeSingle();
+    if (senderRow.error) {
+      void reportError(
+        new Error(`invite claim release failed: ${postgrestErrorText(senderRow.error, senderRow)}`),
+        { tag: 'team.invite.accept_release_claim', organizationId, extra: { inviteId } },
+      );
+      return 'failed';
+    }
+    if (!senderRow.data) return 'closed';
+  }
+  const open = admin
     .from('organization_invites')
     .update({ accepted_at: null })
     .eq('id', inviteId)
     .eq('accepted_at', claimedAt)
     .is('revoked_at', null)
-    .gt('expires_at', new Date().toISOString())
+    .gt('expires_at', new Date().toISOString());
+  const res = await (sender ? open.eq('invited_by', sender) : open.is('invited_by', null))
     .select('id')
     .maybeSingle();
   if (res.error) {
@@ -1592,10 +1612,22 @@ export async function acceptInviteWithToken(
       { onConflict: 'organization_id,user_id' },
     );
   if (memberErr) {
-    const release = await releaseInviteClaim(admin, invite.id as string, orgId, now);
+    // 23503: a row the membership names (the person, the organization or
+    // the invite's sender) is gone. The claim is kept, never given back.
+    const release =
+      memberErr.code === '23503'
+        ? 'closed'
+        : await releaseInviteClaim(
+            admin,
+            invite.id as string,
+            orgId,
+            now,
+            (invite.invited_by as string | null) ?? null,
+          );
     if (release === 'closed') {
-      // Revoked or expired since the claim: it stays claimed, and the answer
-      // is the closed-invite one. The membership failure is still reported.
+      // Closed since the claim, or not to be given back: it stays claimed, and
+      // the answer is the closed-invite one. The membership failure is still
+      // reported.
       void reportError(
         new Error(`invite membership write failed: ${postgrestErrorText(memberErr)}`),
         { tag: 'team.invite.accept_membership', organizationId: orgId, extra: { inviteId: invite.id } },
