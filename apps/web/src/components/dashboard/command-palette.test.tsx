@@ -210,3 +210,32 @@ describe('CommandPalette lists only what the person can open', () => {
     expect(group('Quick actions')).toBeNull();
   });
 });
+
+/**
+ * B8: "No matches." was drawn but never announced: cmdk's empty state is not
+ * a live region. The same words are now in a status region that is on the
+ * page before the list empties.
+ */
+describe('CommandPalette "No matches."', () => {
+  it('is read aloud when nothing matches, once, and is silent otherwise', () => {
+    render(<CommandPalette open onOpenChange={() => {}} access={OWNER} />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toHaveTextContent('');
+    expect(screen.queryByText('No matches.')).toBeNull();
+
+    const input = screen.getByPlaceholderText(/Search items, POs, suppliers/);
+    // One letter: the lists are filtered in the browser, and nothing matches.
+    fireEvent.change(input, { target: { value: '~' } });
+    expect(status).toHaveTextContent('No matches.');
+    // The words on screen are unchanged, and hidden from a screen reader so
+    // they are not read a second time.
+    const shown = screen.getAllByText('No matches.').filter((el) => el !== status);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(shown[0]!.closest('[cmdk-empty]')).not.toBeNull();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(status).toHaveTextContent('');
+  });
+});

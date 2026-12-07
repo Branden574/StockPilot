@@ -1,6 +1,6 @@
 'use client';
 
-import { Command } from 'cmdk';
+import { Command, useCommandState } from 'cmdk';
 import {
   BookOpen,
   Boxes,
@@ -158,6 +158,25 @@ export interface CommandPaletteProps {
   access: ShellAccess;
 }
 
+/** The words the empty list shows, and the words a screen reader is told. */
+const NO_MATCHES = 'No matches.';
+
+/**
+ * Says "No matches." aloud (B8). cmdk's own empty state is drawn only once
+ * the list is empty, and it is not a live region, so a screen reader heard
+ * nothing when a search found nothing. This region is always here, empty
+ * until the list is, so the words are announced as they arrive. The visible
+ * line below is hidden from assistive tech, so they are not read twice.
+ */
+function NoMatchesAnnouncement() {
+  const empty = useCommandState((state) => state.filtered.count === 0);
+  return (
+    <div role="status" aria-live="polite" className="sr-only">
+      {empty ? NO_MATCHES : ''}
+    </div>
+  );
+}
+
 /**
  * The palette itself, loaded on demand. It is controlled: the open state and
  * the ⌘K / Ctrl+K listener live in CommandPaletteLauncher, which ships in the
@@ -272,7 +291,7 @@ export function CommandPalette({ open, onOpenChange, access }: CommandPalettePro
 
           <Command.List className="max-h-[60vh] overflow-y-auto p-1.5">
             <Command.Empty className="text-muted-foreground py-10 text-center text-[13.5px]">
-              No matches.
+              <span aria-hidden="true">{NO_MATCHES}</span>
             </Command.Empty>
 
             {showSearchHits && results.items.length > 0 && (
@@ -384,6 +403,7 @@ export function CommandPalette({ open, onOpenChange, access }: CommandPalettePro
               ))}
             </Command.Group>
           </Command.List>
+          <NoMatchesAnnouncement />
 
           <div className="border-border bg-sunk text-muted-foreground flex items-center justify-between border-t px-4 py-2 text-[12px]">
             <span>
