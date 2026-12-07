@@ -18,6 +18,7 @@ import { KeyValueList, KeyValueRow } from '@/components/patterns/key-value-row';
 import { PageHeaderBackLink } from '@/components/patterns/page-header';
 import { Badge } from '@/components/ui/badge';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { photosNotLoadedCopy } from '@/lib/maintenance-photos-not-loaded-copy';
 import { formatRelative } from '@/lib/utils';
 import { ServiceError, withContext } from '@/server/services/context';
 import { MaintenanceAttachmentsService } from '@/server/services/maintenance-attachments';
@@ -110,7 +111,10 @@ export default async function MaintenanceRequestDetailPage({
   // visibility) picks it up automatically.
   const closed = Boolean(detail.archivedAt || detail.cancelledAt || detail.resolvedAt);
 
-  const photos = await new MaintenanceAttachmentsService(ctx).signedViewUrls(id);
+  // B110: a photo that cannot be loaded is left out and counted; the request
+  // still opens, and the Photos card says how many are missing.
+  const { photos, notLoadedCount } = await new MaintenanceAttachmentsService(ctx).viewPhotos(id);
+  const photosNotLoaded = photosNotLoadedCopy(notLoadedCount);
   // Proof-photo kind split (spec §4.1). `kind` is a NOT NULL column
   // defaulting to 'requester' at the DB (migration 0317), so the `??` here
   // is defensive only — real rows always carry a kind. The requester card
@@ -284,6 +288,11 @@ export default async function MaintenanceRequestDetailPage({
             ) : null}
 
             <DetailSection title={`Photos (${requesterPhotos.length})`}>
+              {photosNotLoaded ? (
+                <p role="status" className="text-muted-foreground mb-3 text-[12.5px]">
+                  {photosNotLoaded}
+                </p>
+              ) : null}
               {closed ? (
                 requesterPhotos.length === 0 ? (
                   <p className="text-muted-foreground text-[13.5px]">

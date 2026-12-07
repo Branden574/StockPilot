@@ -60,7 +60,7 @@ interface ActionsProps {
   /** Interpolated into the resolve dialog's disclosure copy. */
   requesterName: string;
   /** Fix wave (Important 2): the page's own server-computed kind='resolution'
-   *  rows (page.tsx ~line 118, the SAME signedViewUrls() call that seeds the
+   *  rows (page.tsx ~line 118, the SAME viewPhotos() call that seeds the
    *  Resolution proof card), prop-threaded straight into ResolveRequestDialog
    *  instead of that dialog minting its own client GET on every open/change.
    *  A plain serializable array, never a function. */
