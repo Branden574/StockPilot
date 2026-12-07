@@ -12,11 +12,11 @@ const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
 describe('the clearer confirmations and messages release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe('cycle-count-access-2026-12');
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('cycle-count-access-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -24,7 +24,7 @@ describe('the clearer confirmations and messages release', () => {
   it('is dated a whole minute in the past and after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
   });
 
   it('has the twelve entries, each told only to the people who can use the page', () => {

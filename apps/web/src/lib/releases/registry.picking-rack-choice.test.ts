@@ -13,15 +13,15 @@ import { RELEASES } from './registry';
 const ID = 'picking-rack-choice-2026-12';
 const PHONE_WS_ID = 'phone-workspaces-and-unsent-work-2026-12';
 const AT = '2026-12-04T02:58:00Z';
-const PLACEHOLDER_AT = '2026-12-07T04:12:00Z';
+const PLACEHOLDER_AT = '2026-12-07T06:20:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the choosing the rack when picking release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone workspaces release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[14]?.id).toBe(ID);
-    expect(RELEASES[15]?.id).toBe(PHONE_WS_ID);
+    expect(RELEASES[15]?.id).toBe(ID);
+    expect(RELEASES[16]?.id).toBe(PHONE_WS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
