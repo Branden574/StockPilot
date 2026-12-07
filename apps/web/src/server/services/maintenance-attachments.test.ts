@@ -88,6 +88,7 @@ import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/tes
 import { audit } from './audit';
 import { MaintenanceAttachmentsService } from './maintenance-attachments';
 import { reportError } from '@/lib/error-reporter';
+import { MAINTENANCE_PHOTO_ROWS_MAX } from '@/lib/maintenance-photo-paths';
 
 // `maintenance_requests` is `defaultOnFor: []` (0314) so it is NOT part of
 // DEFAULT_MODULE_IDS — every test that expects success must opt it in
@@ -1024,11 +1025,23 @@ describe('finalize', () => {
   });
 });
 
+// Photo paths as finalize records them: {org}/{request}/{uuid}.{ext}, and the
+// thumbnail beside its photo.
+const PHOTO_DIR = `org-test/${REQ_ID}`;
+const PHOTO_A = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`;
+const PHOTO_A_THUMB = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-thumb.webp`;
+const PHOTO_B = `${PHOTO_DIR}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`;
+const PHOTO_C = `${PHOTO_DIR}/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg`;
+// A request whose id has letters, and a photo of it.
+const LETTER_REQ = 'abcdefab-1111-4111-8111-111111111111';
+const LETTER_PHOTO = `org-test/${LETTER_REQ}/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee.jpg`;
+const LETTER_THUMB = `org-test/${LETTER_REQ}/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee-thumb.webp`;
+
 describe('remove', () => {
   it('deletes the row (row-confirmed) + both storage objects, then audits', async () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
-        data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: 'org-test/req/a-thumb.webp' },
+        data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: PHOTO_A_THUMB },
         error: null,
       },
       'maintenance_request_attachments.delete': { data: { id: 'att-1' }, error: null },
@@ -1036,7 +1049,7 @@ describe('remove', () => {
 
     await new MaintenanceAttachmentsService(ctx).remove(REQ_ID, 'att-1');
 
-    expect(adminRemoveMock).toHaveBeenCalledWith(['org-test/req/a.jpg', 'org-test/req/a-thumb.webp']);
+    expect(adminRemoveMock).toHaveBeenCalledWith([PHOTO_A, PHOTO_A_THUMB]);
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({ event: 'maintenance_request.attachment_removed', entityId: REQ_ID }),
       ctx,
@@ -1046,7 +1059,7 @@ describe('remove', () => {
   it('MUTATION GUARD — NO fail-open: when the DELETE affects zero rows (RLS refused it), throws conflict and never removes storage or audits (row-confirm before every write/audit)', async () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
-        data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null },
+        data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null },
         error: null,
       },
       // Pre-read found the row, but the delete itself affects 0 rows —
@@ -1064,7 +1077,7 @@ describe('remove', () => {
   it('Minor 12 — when DELETE affects zero rows due to a closed request (archived_at or cancelled_at set), uses the same specific message as the ownership gate', async () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
-        data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null },
+        data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null },
         error: null,
       },
       // Pre-read found the row, but delete affects zero rows.
@@ -1087,7 +1100,7 @@ describe('remove', () => {
   it('M2 fix wave — when DELETE affects zero rows due to a RESOLVED request (resolved_at set, archived_at/cancelled_at both null), uses the SAME specific closed-request message rather than the generic catch-all', async () => {
     const { ctx } = build({
       'maintenance_request_attachments.select': {
-        data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null },
+        data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null },
         error: null,
       },
       // Pre-read found the row, but delete affects zero rows.
@@ -1122,7 +1135,7 @@ describe('remove', () => {
     const { stub, ctx } = build(
       {
         'maintenance_request_attachments.select': {
-          data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null },
+          data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null },
           error: null,
         },
         'maintenance_request_attachments.delete': { data: { id: 'att-1' }, error: null },
@@ -1162,8 +1175,8 @@ describe('remove', () => {
             data: photoOnRequest
               ? {
                   id: 'att-1',
-                  storage_path: 'org-test/req/a.jpg',
-                  thumbnail_path: 'org-test/req/a-thumb.webp',
+                  storage_path: PHOTO_A,
+                  thumbnail_path: PHOTO_A_THUMB,
                 }
               : null,
             error: null,
@@ -1231,7 +1244,7 @@ describe('remove', () => {
       const { stub, ctx } = build(
         {
           'maintenance_request_attachments.select': {
-            data: { id: 'att-1', storage_path: 'org-test/req/a.jpg', thumbnail_path: null },
+            data: { id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null },
             error: null,
           },
           'maintenance_request_attachments.delete': { data: { id: 'att-1' }, error: null },
@@ -1256,8 +1269,8 @@ describe('remove', () => {
     ) {
       expect(stub.chainsAll.get('maintenance_request_attachments.delete')).toHaveLength(1);
       expect(adminRemoveMock).toHaveBeenCalledWith([
-        'org-test/req/a.jpg',
-        'org-test/req/a-thumb.webp',
+        PHOTO_A,
+        PHOTO_A_THUMB,
       ]);
       expect(audit).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1292,8 +1305,8 @@ describe('remove', () => {
           'maintenance_request_attachments.select': {
             data: {
               id: 'att-1',
-              storage_path: 'org-test/req/a.jpg',
-              thumbnail_path: 'org-test/req/a-thumb.webp',
+              storage_path: PHOTO_A,
+              thumbnail_path: PHOTO_A_THUMB,
             },
             error: null,
           },
@@ -1325,15 +1338,71 @@ describe('remove', () => {
       expect(audit).not.toHaveBeenCalled();
     });
   });
-});
 
-// Photo paths as finalize records them: {org}/{request}/{uuid}.{ext}, and the
-// thumbnail beside its photo.
-const PHOTO_DIR = `org-test/${REQ_ID}`;
-const PHOTO_A = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`;
-const PHOTO_A_THUMB = `${PHOTO_DIR}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa-thumb.webp`;
-const PHOTO_B = `${PHOTO_DIR}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg`;
-const PHOTO_C = `${PHOTO_DIR}/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg`;
+  // Photo paths are checked against the request's own folder before they are
+  // deleted from storage. The row itself is always deleted.
+  describe('photo paths are checked against the request\'s own folder before they are deleted', () => {
+    const OTHER = `org-test/22222222-2222-4222-8222-222222222222/dddddddd-dddd-4ddd-8ddd-dddddddddddd`;
+    const removeRow = async (storage_path: string, thumbnail_path: string | null) => {
+      const { ctx, stub } = build({
+        'maintenance_request_attachments.select': {
+          data: { id: 'att-1', storage_path, thumbnail_path },
+          error: null,
+        },
+        'maintenance_request_attachments.delete': { data: { id: 'att-1' }, error: null },
+      });
+      vi.mocked(reportError).mockClear();
+      await new MaintenanceAttachmentsService(ctx).remove(REQ_ID, 'att-1');
+      return { ctx, stub };
+    };
+    const rowWasDeleted = (stub: { chainArgs: Map<string, unknown[][]> }) =>
+      expect(stub.chainArgs.get('maintenance_request_attachments.delete')).toContainEqual(['id', 'att-1']);
+
+    it.each([
+      ['a different first folder', `org-elsewhere/${REQ_ID}/dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg`],
+      ['a different second folder', `${OTHER}.jpg`],
+      ['a folder that is not a name', `org-test/./${REQ_ID}/dddddddd-dddd-4ddd-8ddd-dddddddddddd.jpg`],
+      ['a name an upload never has', `${PHOTO_DIR}/cover.jpg`],
+    ])('a row with %s: the row is deleted, nothing is deleted from storage, and it is reported with ids only', async (_what, path) => {
+      const { stub, ctx } = await removeRow(path, `${OTHER}-thumb.webp`);
+      rowWasDeleted(stub);
+      expect(adminRemoveMock).not.toHaveBeenCalled();
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'maintenance_request.attachment_removed' }),
+        ctx,
+      );
+      const reports = vi.mocked(reportError).mock.calls.filter(
+        ([, c]) => c.tag === 'maintenance.photos.remove_path_skipped',
+      );
+      expect(reports).toHaveLength(1);
+      expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentId: 'att-1' });
+      expect(JSON.stringify(reports[0])).not.toContain('dddddddd');
+    });
+
+    it('a thumbnail that is not the photo\'s own is left alone; the photo is deleted', async () => {
+      const { stub } = await removeRow(PHOTO_A, PHOTO_B);
+      rowWasDeleted(stub);
+      expect(adminRemoveMock).toHaveBeenCalledWith([PHOTO_A]);
+    });
+
+    it('a thumbnail in another folder is left alone; the photo is deleted', async () => {
+      await removeRow(PHOTO_A, `${OTHER}-thumb.webp`);
+      expect(adminRemoveMock).toHaveBeenCalledWith([PHOTO_A]);
+    });
+
+    it('a request id typed in uppercase still deletes the photo and its thumbnail', async () => {
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: { id: 'att-1', storage_path: LETTER_PHOTO, thumbnail_path: LETTER_THUMB },
+          error: null,
+        },
+        'maintenance_request_attachments.delete': { data: { id: 'att-1' }, error: null },
+      });
+      await new MaintenanceAttachmentsService(ctx).remove(LETTER_REQ.toUpperCase(), 'att-1');
+      expect(adminRemoveMock).toHaveBeenCalledWith([LETTER_PHOTO, LETTER_THUMB]);
+    });
+  });
+});
 
 describe('viewPhotos', () => {
   it('mints signed URLs via the ADMIN client and is NOT module-gated — attachment reads ride RLS + signed URLs, matching maintenance-requests.ts list()/get() (0314 Q3)', async () => {
@@ -1447,7 +1516,7 @@ describe('viewPhotos', () => {
       ([, context]) => context.tag === 'maintenance.photos.sign_row_failed',
     );
     expect(reports).toHaveLength(1);
-    expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2' });
+    expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2', notLoaded: 1 });
     expect(JSON.stringify(reports[0])).not.toContain('org-test/');
     expect(JSON.stringify(reports[0])).not.toContain('b.jpg');
   });
@@ -1509,13 +1578,13 @@ describe('viewPhotos', () => {
     const NAME = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
     it.each([
-      ['another organization\'s folder', `org-other/${REQ_ID}/${NAME}.jpg`],
-      ['another request\'s folder', `org-test/${OTHER_REQUEST}/${NAME}.jpg`],
-      ['a folder below the request\'s', `${PHOTO_DIR}/extra/${NAME}.jpg`],
-      ['a path that steps out of the folder', `${PHOTO_DIR}/../${OTHER_REQUEST}/${NAME}.jpg`],
-      ['a name that is not an upload\'s', `${PHOTO_DIR}/cover.jpg`],
+      ['a different first folder', `org-other/${REQ_ID}/${NAME}.jpg`],
+      ['a different second folder', `org-test/${OTHER_REQUEST}/${NAME}.jpg`],
+      ['more folders than an upload has', `${PHOTO_DIR}/extra/${NAME}.jpg`],
+      ['a folder that is not a name', `${PHOTO_DIR}/../${OTHER_REQUEST}/${NAME}.jpg`],
+      ['a name an upload never has', `${PHOTO_DIR}/cover.jpg`],
       ['a file type photos never have', `${PHOTO_DIR}/${NAME}.svg`],
-    ])('a row naming %s is not signed, is counted as not loaded, and the rest still load', async (_what, path) => {
+    ])('a row with %s is not signed, is counted as not loaded, and the rest still load', async (_what, path) => {
       const { ctx } = build({
         'maintenance_request_attachments.select': {
           data: [row('att-1', PHOTO_A, PHOTO_A_THUMB), row('att-2', path)],
@@ -1533,7 +1602,7 @@ describe('viewPhotos', () => {
         ([, c]) => c.tag === 'maintenance.photos.sign_row_failed',
       );
       expect(reports).toHaveLength(1);
-      expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2' });
+      expect(reports[0]![1].extra).toEqual({ requestId: REQ_ID, attachmentIds: 'att-2', notLoaded: 1 });
     });
 
     it('when no row is in the request\'s folder, nothing is signed and every photo is counted', async () => {
@@ -1577,5 +1646,98 @@ describe('viewPhotos', () => {
       expect(res.photos).toHaveLength(4);
       expect(res.photos.every((p) => p.thumbUrl !== null)).toBe(true);
     });
+  });
+
+  it('a request id typed in uppercase still loads its photos', async () => {
+    const { ctx } = build({
+      'maintenance_request_attachments.select': {
+        data: [{ id: 'att-1', storage_path: LETTER_PHOTO, thumbnail_path: LETTER_THUMB, original_filename: 'a.jpg', width: null, height: null, kind: 'requester' }],
+        error: null,
+      },
+    });
+    const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(LETTER_REQ.toUpperCase());
+    expect(res.notLoadedCount).toBe(0);
+    expect(res.photos.map((p) => p.id)).toEqual(['att-1']);
+    expect(adminCreateSignedUrlsMock).toHaveBeenCalledWith([LETTER_PHOTO, LETTER_THUMB], 3600);
+  });
+
+  describe('the row read is bounded', () => {
+    const manyRows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `att-${i}`,
+        // In the request's folder, with no file behind it.
+        storage_path: `${PHOTO_DIR}/${String(i).padStart(8, '0')}-0000-4000-8000-000000000000.jpg`,
+        thumbnail_path: null,
+        original_filename: `${i}.jpg`,
+        width: null,
+        height: null,
+        kind: 'requester',
+      }));
+
+    it('reads at most MAINTENANCE_PHOTO_ROWS_MAX rows, ordered as before, with the count of all of them', async () => {
+      const { ctx, stub } = build({
+        'maintenance_request_attachments.select': { data: [], error: null, count: 0 },
+      });
+      await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      const methods = stub.chains.get('maintenance_request_attachments.select')!;
+      const args = stub.chainArgs.get('maintenance_request_attachments.select')!;
+      expect(args[methods.indexOf('select')]![1]).toEqual({ count: 'exact' });
+      expect(methods.filter((m) => m === 'order').map((_, i) => args[methods.indexOf('order') + i]![0])).toEqual([
+        'sort_order',
+        'created_at',
+      ]);
+      expect(args[methods.indexOf('limit')]).toEqual([MAINTENANCE_PHOTO_ROWS_MAX]);
+      expect(MAINTENANCE_PHOTO_ROWS_MAX).toBe(64);
+    });
+
+    it('rows past the bound are counted as not loaded, and one signing call stays small', async () => {
+      const { ctx } = build({
+        'maintenance_request_attachments.select': {
+          data: manyRows(MAINTENANCE_PHOTO_ROWS_MAX),
+          error: null,
+          count: 700,
+        },
+      });
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res.photos).toHaveLength(MAINTENANCE_PHOTO_ROWS_MAX);
+      expect(res.notLoadedCount).toBe(700 - MAINTENANCE_PHOTO_ROWS_MAX);
+      expect(adminCreateSignedUrlsMock).toHaveBeenCalledTimes(1);
+      expect(adminCreateSignedUrlsMock.mock.calls[0]![0].length).toBeLessThanOrEqual(MAINTENANCE_PHOTO_ROWS_MAX * 2);
+    });
+
+    it('the report lists at most 20 ids and says how many there were', async () => {
+      adminCreateSignedUrlsMock.mockResolvedValueOnce({ data: [], error: null });
+      const { ctx } = build({
+        'maintenance_request_attachments.select': { data: manyRows(30), error: null },
+      });
+      vi.mocked(reportError).mockClear();
+      const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+      expect(res.notLoadedCount).toBe(30);
+      const [report] = vi.mocked(reportError).mock.calls.filter(
+        ([, c]) => c.tag === 'maintenance.photos.sign_row_failed',
+      );
+      const extra = report![1].extra as { attachmentIds: string; notLoaded: number };
+      expect(extra.attachmentIds.split(',')).toHaveLength(20);
+      expect(extra.notLoaded).toBe(30);
+      expect(report![1].organizationId).toBe('org-test');
+    });
+  });
+
+  it('a signing call that fails as a whole is reported at error level, with ids and counts only, and the request still opens', async () => {
+    adminCreateSignedUrlsMock.mockResolvedValueOnce({ data: null, error: { message: 'storage unavailable' } });
+    const { ctx } = build({
+      'maintenance_request_attachments.select': {
+        data: [{ id: 'att-1', storage_path: PHOTO_A, thumbnail_path: null, original_filename: 'p.jpg', width: null, height: null }],
+        error: null,
+      },
+    });
+    vi.mocked(reportError).mockClear();
+    const res = await new MaintenanceAttachmentsService(ctx).viewPhotos(REQ_ID);
+    expect(res).toEqual({ photos: [], notLoadedCount: 1 });
+    const [report] = vi.mocked(reportError).mock.calls.filter(([, c]) => c.tag === 'maintenance.photos.sign_failed');
+    expect(report![1].level).toBe('error');
+    expect(report![1].organizationId).toBe('org-test');
+    expect(report![1].extra).toEqual({ requestId: REQ_ID, photos: 1 });
+    expect(JSON.stringify(report)).not.toContain(PHOTO_DIR);
   });
 });

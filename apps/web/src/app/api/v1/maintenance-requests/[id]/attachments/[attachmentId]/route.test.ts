@@ -38,7 +38,7 @@ function arrange(opts: {
 }) {
   const stub = makeSupabaseStub({
     'maintenance_request_attachments.select': {
-      data: { id: PHOTO_ID, storage_path: `org-test/${REQUEST_ID}/a.jpg`, thumbnail_path: null },
+      data: { id: PHOTO_ID, storage_path: `org-test/${REQUEST_ID}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`, thumbnail_path: null },
       error: null,
     },
     // The delete answers as the policy does today: its role arm lets a
@@ -102,7 +102,7 @@ describe('DELETE /api/v1/maintenance-requests/[id]/attachments/[attachmentId]', 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(stub.chainsAll.get('maintenance_request_attachments.delete')).toHaveLength(1);
-    expect(storageRemove).toHaveBeenCalledWith([`org-test/${REQUEST_ID}/a.jpg`]);
+    expect(storageRemove).toHaveBeenCalledWith([`org-test/${REQUEST_ID}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg`]);
   }
 
   it('the requester (staff: submit only) gets 200 and the photo is removed, after one read of the requester of this request in this organization', async () => {
