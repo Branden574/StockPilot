@@ -2409,7 +2409,8 @@ export function InventoryTable({
    * group). `wrap` (the table): the chip's words wrap inside the Item column
    * and Add to group may drop under the chip, instead of widening the column
    * (R9: a long group name scrolled the table sideways at 1440); a Grid card
-   * passes nothing and keeps the chip on one line, cut off at its end.
+   * passes nothing and keeps the chip on one line, cut off at its end, with
+   * Add to group inside the card (under the chip when they do not fit).
    */
   function rowChip(
     entry: Extract<RenderEntry, { kind: 'row' }>,
@@ -6355,20 +6356,25 @@ function DisplayGroupChipView({
   recordName: string;
   onAddToGroup?: () => void;
   /** The table: the chip's words wrap inside the column, and Add to group
-   *  (which stays whole) may drop under the chip. */
+   *  (which stays whole) may drop under the chip. A Grid card passes nothing:
+   *  the chip is one line, cut off at the card's width, and Add to group
+   *  drops under it the same way. */
   wrap?: boolean;
 }) {
   return (
     <MetaChip
       wrap={wrap}
-      className={wrap && onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
+      // With Add to group the row may break before the action, in the table
+      // and in a Grid card alike: the action stays whole and drops under the
+      // chip when the two do not fit side by side.
+      className={onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
       action={
         onAddToGroup ? (
           <button
             type="button"
             onClick={onAddToGroup}
             aria-label={GROUP_COPY.addToGroupFor(name, recordName)}
-            className={cn(touchTargetClass, chipActionClass, wrap && 'whitespace-nowrap')}
+            className={cn(touchTargetClass, chipActionClass, 'whitespace-nowrap')}
           >
             {GROUP_COPY.addToGroup}
           </button>
