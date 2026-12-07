@@ -51,3 +51,25 @@ describe('ZendeskQuickAccess', () => {
     expect(field).not.toHaveClass('border-input');
   });
 });
+
+// B40: Save set `saving`, awaited the action with no catch and cleared it only
+// when it answered. A save that got no answer left the button disabled for
+// good with no message.
+describe('ZendeskQuickAccess when the save gets no answer', () => {
+  it('says to try again and the field saves again', async () => {
+    const { toast } = await import('sonner');
+    h.save.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<ZendeskQuickAccess subdomain={null} canManage />);
+    const input = screen.getByRole('textbox', { name: /Your Zendesk subdomain/ });
+    fireEvent.change(input, { target: { value: 'sampleorg' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't save the Zendesk subdomain. Check your connection and try again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(h.save).toHaveBeenCalledTimes(2));
+  });
+});

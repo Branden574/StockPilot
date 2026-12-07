@@ -62,3 +62,26 @@ describe('SupportTicketForm screenshot preview', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:support-preview');
   });
 });
+
+// B40: Send cleared its spinner when the request got no answer (offline, a
+// server failure, a deploy) but said nothing. The ticket may have been sent.
+describe('SupportTicketForm when the send gets no answer', () => {
+  it('says to check My submissions, keeps what was typed, and Send works again', async () => {
+    const { submitDashboardTicketAction } = await import('@/server/actions/support-tickets');
+    vi.mocked(submitDashboardTicketAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<SupportTicketForm userId="user-1" />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Label printer' } });
+    fireEvent.change(screen.getByLabelText('Details'), {
+      target: { value: 'The label printer prints blank labels.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to StockPilot' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "We couldn't confirm that your request was sent. Check My submissions before trying again.",
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect((screen.getByLabelText('Subject') as HTMLInputElement).value).toBe('Label printer');
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send to StockPilot' })).toBeEnabled(),
+    );
+  });
+});

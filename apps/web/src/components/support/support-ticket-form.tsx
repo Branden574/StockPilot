@@ -18,6 +18,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import { submitDashboardTicketAction } from '@/server/actions/support-tickets';
@@ -130,12 +132,23 @@ export function SupportTicketForm({ userId }: { userId: string }) {
       }
 
       // 2. Create the ticket.
-      const res = await submitDashboardTicketAction({
-        category,
-        subject: subject.trim(),
-        message: message.trim(),
-        attachmentPath,
-      });
+      let res: Awaited<ReturnType<typeof submitDashboardTicketAction>>;
+      try {
+        res = await submitDashboardTicketAction({
+          category,
+          subject: subject.trim(),
+          message: message.trim(),
+          attachmentPath,
+        });
+      } catch (caught) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(caught)) return;
+        // No answer came back, and the ticket may have been sent: a second
+        // send would make a second ticket. What was typed stays; the outer
+        // finally clears the busy state.
+        setError(requestUnconfirmedMessage(caught, 'your request was sent', 'My submissions'));
+        return;
+      }
       if (!res.ok) {
         setError(res.error);
         return;
