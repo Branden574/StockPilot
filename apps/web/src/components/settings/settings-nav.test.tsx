@@ -76,6 +76,41 @@ describe('settings gate table', () => {
     ).toContain('Maintenance requests');
   });
 
+  // B11 part 4c: a tile follows the rule of the page it opens, so nobody is
+  // offered a destination that then turns them away.
+  describe('tiles follow their pages (B11 part 4c)', () => {
+    const titlesFor = (permissions: string[]) =>
+      visibleSettingsGroups({ permissions, modules: [] }).flatMap((g) =>
+        g.entries.map((e) => e.title),
+      );
+
+    it('Public requests shows to someone who manages public links or edits organization details, not to an approver alone', () => {
+      expect(titlesFor(['orders:approve'])).not.toContain('Public requests');
+      expect(titlesFor(['public_links:manage'])).toContain('Public requests');
+      expect(titlesFor(['organization:update'])).toContain('Public requests');
+    });
+
+    it('Backups & restore shows to someone who edits organization details, not to someone who only deletes items', () => {
+      const deleter = titlesFor(['items:delete']);
+      expect(deleter).not.toContain('Backups & restore');
+      // The two destinations whose pages do take items:delete stay.
+      expect(deleter).toEqual(expect.arrayContaining(['Recovery', 'Archived item cleanup']));
+      expect(titlesFor(['organization:update'])).toContain('Backups & restore');
+    });
+
+    it('the sub-nav follows the same table', () => {
+      render(
+        <SettingsSubNav
+          access={{ permissions: ['orders:approve', 'items:delete'], modules: [] }}
+        />,
+      );
+      const nav = screen.getByRole('navigation', { name: 'Settings' });
+      expect(within(nav).queryByRole('link', { name: 'Public requests' })).toBeNull();
+      expect(within(nav).queryByRole('link', { name: 'Backups & restore' })).toBeNull();
+      expect(within(nav).getByRole('link', { name: 'Recovery' })).toBeInTheDocument();
+    });
+  });
+
   it('finds the destination a nested path belongs to', () => {
     const groups = visibleSettingsGroups(everything);
     expect(activeSettingsEntry(groups, '/dashboard/settings/public-requests/abc')?.title).toBe(
