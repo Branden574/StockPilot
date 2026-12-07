@@ -1034,11 +1034,15 @@ describe('the emptied fields and schedule completion release: the code the words
     expect(source(`${DASHBOARD}/admin/layout.tsx`)).toContain(
       "if (!can(ctx, 'organization:update')) redirect('/dashboard');",
     );
+    // Re-pinned by fix/warehouses-admin-only-b99 (2026-12-07; was: each service contains assertPermission(this.ctx, 'organization:update')): the two services now ask the owner or admin role as well, through one gate that still ends on the permission.
     for (const name of ['charters', 'warehouses']) {
       expect(source(`${WEB}/server/services/${name}.ts`), name).toContain(
-        "assertPermission(this.ctx, 'organization:update');",
+        'assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);',
       );
     }
+    expect(source(`${WEB}/server/services/lib/organization-setup-gate.ts`)).toContain(
+      "assertPermission(ctx, 'organization:update');",
+    );
     expect(source(`${DASHBOARD}/locations/page.tsx`)).toContain(
       "const canManage = can(ctx, 'locations:manage');",
     );
