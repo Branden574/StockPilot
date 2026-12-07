@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import { setPlanningParamsAction } from '@/server/actions/planning-settings';
 
@@ -49,8 +51,19 @@ export function PlanningParamsPanel({ initial }: { initial: PlanningParams }) {
       return;
     }
     setBusy(true);
-    const r = await setPlanningParamsAction(params);
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setPlanningParamsAction>>;
+    try {
+      r = await setPlanningParamsAction(params);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The settings are set to what is on screen, so
+      // saving them again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the settings'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

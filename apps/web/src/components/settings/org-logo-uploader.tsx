@@ -7,6 +7,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { createClient } from '@/lib/supabase/client';
 import { setOrgLogoUrlAction } from '@/server/actions/profile';
 
@@ -71,6 +73,13 @@ export function OrgLogoUploader({
       setUrl(cacheBust);
       toast.success('Organization logo updated.');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Each upload is stored under a new name and the
+      // organization is then pointed at it, so uploading again only replaces
+      // the logo again.
+      toast.error(requestFailedMessage(e, 'upload the logo'));
     } finally {
       setBusy(false);
     }
@@ -87,6 +96,12 @@ export function OrgLogoUploader({
       setUrl(null);
       toast.success('Organization logo removed.');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Removing a logo that is already removed changes
+      // nothing.
+      toast.error(requestFailedMessage(e, 'remove the logo'));
     } finally {
       setBusy(false);
     }
