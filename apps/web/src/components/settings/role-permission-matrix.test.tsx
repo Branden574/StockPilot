@@ -28,10 +28,12 @@ vi.mock('@/server/actions/permissions', () => ({
   applyAuditorPresetAction: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock('sonner', () => ({
-  toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn() },
+  toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 
 import { RolePermissionMatrix } from './role-permission-matrix';
+
+import { offline, signInRedirect } from '@/test/rejected-request';
 
 const FIRST = PERMISSIONS[0]!;
 const SECOND = PERMISSIONS[1]!;
@@ -201,5 +203,93 @@ describe('RolePermissionMatrix: the platform-managed Manage order items row', ()
       name: `Sam — ${PERMISSION_META[FIRST].label}`,
     });
     expect(other).toBeEnabled();
+  });
+});
+
+// B40: each save set its box (or the preset button) busy inside a transition,
+// awaited the action with no catch and cleared it only when it answered. A
+// save that got no answer left the spinner in the box for good, the box
+// ticked as if saved, and the "Saving…" toast up.
+describe('RolePermissionMatrix when a save gets no answer', () => {
+  it('a role box goes back, says so in place of "Saving…", and can be ticked again', async () => {
+    const { toast } = await import('sonner');
+    setRole.mockRejectedValueOnce(offline());
+    render(<RolePermissionMatrix roleOverrides={[]} userOverrides={[]} members={[]} />);
+    const box = screen.getByRole('checkbox', { name: label('Viewer', FIRST) });
+    const before = box.getAttribute('aria-checked');
+    await act(async () => {
+      fireEvent.click(box);
+    });
+    expect(toast.error).toHaveBeenCalledWith(
+      "We couldn't save the permission. Check your connection and try again.",
+      { id: 'perm-save' },
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    const after = screen.getByRole('checkbox', { name: label('Viewer', FIRST) });
+    expect(after.getAttribute('aria-checked')).toBe(before);
+    expect(after).not.toBeDisabled();
+  });
+
+  it("a member's box goes back and says so", async () => {
+    const { toast } = await import('sonner');
+    setUser.mockRejectedValueOnce(offline());
+    render(
+      <RolePermissionMatrix
+        roleOverrides={[]}
+        userOverrides={[]}
+        members={[{ userId: 'u-2', name: 'Sam', role: 'staff' }]}
+      />,
+    );
+    const perUser = screen.getByRole('region', { name: 'Permissions for Sam' });
+    const box = within(perUser)
+      .getAllByRole('checkbox')
+      .find((b) => !b.hasAttribute('disabled'))!;
+    const name = box.getAttribute('aria-label') ?? box.textContent;
+    const before = box.getAttribute('aria-checked');
+    await act(async () => {
+      fireEvent.click(box);
+    });
+    expect(toast.error).toHaveBeenCalledWith(
+      "We couldn't save the permission. Check your connection and try again.",
+      { id: 'perm-save' },
+    );
+    const again = within(screen.getByRole('region', { name: 'Permissions for Sam' }))
+      .getAllByRole('checkbox')
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!;
+    expect(again.getAttribute('aria-checked')).toBe(before);
+    expect(again).not.toBeDisabled();
+  });
+
+  it('the Auditor preset says so and its button works again', async () => {
+    const { toast } = await import('sonner');
+    const { applyAuditorPresetAction } = await import('@/server/actions/permissions');
+    vi.mocked(applyAuditorPresetAction).mockRejectedValueOnce(offline());
+    vi.stubGlobal('confirm', () => true);
+    try {
+      render(<RolePermissionMatrix roleOverrides={[]} userOverrides={[]} members={[]} />);
+      const button = screen.getByRole('button', { name: /Auditor preset/ });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't apply the Auditor preset. Check your connection and try again.",
+        { id: 'perm-save' },
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: /Auditor preset/ })).toBeEnabled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('a redirect to sign-in says nothing and takes the "Saving…" toast down', async () => {
+    const { toast } = await import('sonner');
+    setRole.mockRejectedValueOnce(signInRedirect());
+    render(<RolePermissionMatrix roleOverrides={[]} userOverrides={[]} members={[]} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('checkbox', { name: label('Viewer', FIRST) }));
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.dismiss).toHaveBeenCalledWith('perm-save');
   });
 });

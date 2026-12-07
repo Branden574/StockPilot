@@ -27,6 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
   createPublicLinkAction,
@@ -82,8 +84,19 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
   async function setActive(link: PublicLinkRow, active: boolean) {
     setTogglingId(link.id);
     setError(null);
-    const res = await setPublicLinkActiveAction({ id: link.id, active });
-    setTogglingId(null);
+    let res: Awaited<ReturnType<typeof setPublicLinkActiveAction>>;
+    try {
+      res = await setPublicLinkActiveAction({ id: link.id, active });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A link is enabled or disabled, so doing it again
+      // changes nothing more.
+      setError(requestFailedMessage(e, active ? 'enable the link' : 'disable the link'));
+      return;
+    } finally {
+      setTogglingId(null);
+    }
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -95,8 +108,19 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
   async function duplicateLink(link: PublicLinkRow) {
     setDuplicatingId(link.id);
     setError(null);
-    const res = await duplicatePublicLinkAction({ id: link.id });
-    setDuplicatingId(null);
+    let res: Awaited<ReturnType<typeof duplicatePublicLinkAction>>;
+    try {
+      res = await duplicatePublicLinkAction({ id: link.id });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the copy may have been made: pressing again
+      // would make a second one.
+      setError(requestUnconfirmedMessage(e, 'the link was duplicated', 'the list of links'));
+      return;
+    } finally {
+      setDuplicatingId(null);
+    }
     if (!res.ok) {
       setError(res.error.message);
       return;
@@ -114,8 +138,19 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
     }
     setCreating(true);
     setCreateError(null);
-    const res = await createPublicLinkAction({ name });
-    setCreating(false);
+    let res: Awaited<ReturnType<typeof createPublicLinkAction>>;
+    try {
+      res = await createPublicLinkAction({ name });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the link may have been created: pressing
+      // again would make a second one. The dialog stays open with the name.
+      setCreateError(requestUnconfirmedMessage(e, 'the link was created', 'the list of links'));
+      return;
+    } finally {
+      setCreating(false);
+    }
     if (!res.ok) {
       setCreateError(res.error.message);
       return;

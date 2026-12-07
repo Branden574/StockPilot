@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import {
   createIntegrationEndpointAction,
@@ -102,13 +104,25 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
       return;
     }
     setBusy(true);
-    const res = await createIntegrationEndpointAction({
-      type,
-      url: url.trim(),
-      eventTypes: [...selected],
-      description: description.trim() || undefined,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof createIntegrationEndpointAction>>;
+    try {
+      res = await createIntegrationEndpointAction({
+        type,
+        url: url.trim(),
+        eventTypes: [...selected],
+        description: description.trim() || undefined,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the endpoint may have been added: adding it
+      // again would deliver every event to the same URL twice. The form stays
+      // as typed, for after the person has looked.
+      toast.error(requestUnconfirmedMessage(e, 'the endpoint was added', 'the list of endpoints'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

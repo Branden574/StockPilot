@@ -31,6 +31,8 @@ import {
 } from './restore-snapshot-button';
 import { RESTORE_SKU_COPY } from './restore-sku-warning-copy';
 
+import { offline } from '@/test/rejected-request';
+
 const ID = '33333333-3333-4333-8333-333333333333';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -378,5 +380,29 @@ describe('RestorePointTime: one format for the When column and the confirm sente
       if (previous === undefined) delete process.env.TZ;
       else process.env.TZ = previous;
     }
+  });
+});
+
+// B40: Confirm set `busy`, awaited the restore with no catch and cleared it
+// only when it answered. A restore that got no answer left the row saying
+// "Restoring…" for good with no message. It may have run.
+describe('RestoreSnapshotButton when the restore gets no answer', () => {
+  it('says to check the items before trying again, and keeps the row open as typed', async () => {
+    const { toast } = await import('sonner');
+    h.changes.mockResolvedValue(answer({ version: 2, changes: [], more: 0, truncated: false }));
+    h.restore.mockRejectedValueOnce(offline());
+    const user = await open();
+    const input = screen.getByPlaceholderText('RESTORE');
+    await user.type(input, 'RESTORE');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the restore finished. Check your items before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText('RESTORE')).toHaveValue('RESTORE');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled());
   });
 });

@@ -9,6 +9,8 @@ import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import { setAutoArchiveSettingsAction } from '@/server/actions/auto-archive-settings';
 
@@ -40,8 +42,19 @@ export function AutoArchivePanel({ initial, eligibleCount }: Props) {
   async function save() {
     setError(null);
     setBusy(true);
-    const r = await setAutoArchiveSettingsAction({ enabled, dwellDays });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setAutoArchiveSettingsAction>>;
+    try {
+      r = await setAutoArchiveSettingsAction({ enabled, dwellDays });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The settings are set to what is on screen, so
+      // saving them again changes nothing more. Said where a refusal is said.
+      setError(requestFailedMessage(e, 'save the settings'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       setError(r.error.message);
       return;

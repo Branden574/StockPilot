@@ -2,6 +2,8 @@
 
 import { AlertTriangle, Check, Loader2, Lock, RotateCcw } from 'lucide-react';
 import * as React from 'react';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { toast } from 'sonner';
 
 import {
@@ -179,8 +181,29 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     toast.loading('Saving…', { id: SAVE_TOAST });
 
     startTransition(async () => {
-      const res = await setRolePermissionOverrideAction({ role, permission: perm, granted });
-      markBusy(key, false);
+      let res: Awaited<ReturnType<typeof setRolePermissionOverrideAction>>;
+      // Whether the "Saving…" toast was replaced by an answer or a message.
+      let toastReplaced = false;
+      try {
+        res = await setRolePermissionOverrideAction({ role, permission: perm, granted });
+        toastReplaced = true;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing (the
+        // finally takes the "Saving…" toast down).
+        if (isControlFlow(e)) return;
+        // No answer came back: this box goes back, as it does for a refusal.
+        // The permission is granted or not, so ticking it again cannot
+        // double anything.
+        setRoleMap((prev) => revertKey(prev, key, hadOverride, previous));
+        toast.error(requestFailedMessage(e, 'save the permission'), { id: SAVE_TOAST });
+        toastReplaced = true;
+        return;
+      } finally {
+        markBusy(key, false);
+        // The toaster outlives this page: "Saving…" must not stay up on the
+        // way to sign-in.
+        if (!toastReplaced) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         setRoleMap((prev) => revertKey(prev, key, hadOverride, previous)); // revert
         toast.error(res.error.message, { id: SAVE_TOAST });
@@ -212,12 +235,31 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     toast.loading('Saving…', { id: SAVE_TOAST });
 
     startTransition(async () => {
-      const res = await setUserPermissionOverrideAction({
-        userId: member.userId,
-        permission: perm,
-        granted,
-      });
-      markBusy(key, false);
+      let res: Awaited<ReturnType<typeof setUserPermissionOverrideAction>>;
+      // Whether the "Saving…" toast was replaced by an answer or a message.
+      let toastReplaced = false;
+      try {
+        res = await setUserPermissionOverrideAction({
+          userId: member.userId,
+          permission: perm,
+          granted,
+        });
+        toastReplaced = true;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing (the
+        // finally takes the "Saving…" toast down).
+        if (isControlFlow(e)) return;
+        // No answer came back: this box goes back, as it does for a refusal.
+        setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
+        toast.error(requestFailedMessage(e, 'save the permission'), { id: SAVE_TOAST });
+        toastReplaced = true;
+        return;
+      } finally {
+        markBusy(key, false);
+        // The toaster outlives this page: "Saving…" must not stay up on the
+        // way to sign-in.
+        if (!toastReplaced) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
         toast.error(res.error.message, { id: SAVE_TOAST });
@@ -240,8 +282,28 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     setPresetBusy(true);
     toast.loading('Applying Auditor preset…', { id: SAVE_TOAST });
     startTransition(async () => {
-      const res = await applyAuditorPresetAction();
-      setPresetBusy(false);
+      let res: Awaited<ReturnType<typeof applyAuditorPresetAction>>;
+      // Whether the "Saving…" toast was replaced by an answer or a message.
+      let toastReplaced = false;
+      try {
+        res = await applyAuditorPresetAction();
+        toastReplaced = true;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing (the
+        // finally takes the "Saving…" toast down).
+        if (isControlFlow(e)) return;
+        // No answer came back. The preset grants a fixed list (an upsert per
+        // permission, server/actions/permissions.ts), so applying it again
+        // changes nothing more.
+        toast.error(requestFailedMessage(e, 'apply the Auditor preset'), { id: SAVE_TOAST });
+        toastReplaced = true;
+        return;
+      } finally {
+        setPresetBusy(false);
+        // The toaster outlives this page: "Saving…" must not stay up on the
+        // way to sign-in.
+        if (!toastReplaced) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         toast.error(res.error.message, { id: SAVE_TOAST });
       } else {

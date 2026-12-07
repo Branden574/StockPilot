@@ -24,6 +24,8 @@ vi.mock('@/server/actions/order-requests', () => ({
 
 import { PublicRequestsGlobalSettings } from './public-requests-global-settings';
 
+import { offline } from '@/test/rejected-request';
+
 const REFUSED = 'Only owners and admins can change the request page message.';
 
 /** The message box: the textarea the "Public blurb" heading labels. */
@@ -78,5 +80,45 @@ describe('the request page message auto-save', () => {
     expect(h.setBlurb).toHaveBeenCalledTimes(2);
     expect(messageBox()).not.toHaveAttribute('readonly');
     expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+// B40: the auto-save and each warehouse switch set a busy state, awaited the
+// action with no catch and cleared it only when it answered. A call that got
+// no answer left "Saving…" (or the switch's spinner) up for good.
+describe('PublicRequestsGlobalSettings when a save gets no answer', () => {
+  it('the message says so, and the next edit saves again', async () => {
+    h.setBlurb.mockRejectedValueOnce(offline()).mockResolvedValueOnce({ ok: true, data: null });
+    render(<PublicRequestsGlobalSettings initialBlurb="Open Tuesdays" warehouses={[]} />);
+
+    await typeAndWait('Open Tuesdays and Thursdays');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "We couldn't save the public blurb. Check your connection and try again.",
+    );
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument();
+    expect(messageBox()).not.toHaveAttribute('readonly');
+    expect(h.refresh).not.toHaveBeenCalled();
+
+    await typeAndWait('Open Tuesdays and Thursdays only');
+    expect(h.setBlurb).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a warehouse button says so, stays Closed, and can be pressed again', async () => {
+    h.setWarehouse.mockRejectedValueOnce(offline());
+    render(
+      <PublicRequestsGlobalSettings
+        initialBlurb={null}
+        warehouses={[{ id: 'w1', name: 'Main', isPublicOrderable: false }]}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Closed' }));
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "We couldn't save the warehouse setting. Check your connection and try again.",
+    );
+    expect(screen.getByRole('button', { name: 'Closed' })).toBeEnabled();
+    expect(h.refresh).not.toHaveBeenCalled();
   });
 });

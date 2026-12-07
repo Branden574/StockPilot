@@ -15,6 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Switch } from '@/components/ui/switch';
 import { setModuleEnabledAction } from '@/server/actions/module-settings';
 import { computeModuleChangeSet, MODULE_REGISTRY, type ModuleId } from '@stockpilot/core';
@@ -73,8 +75,29 @@ export function ModuleToggles({ modules, enabledIds, comped = false }: ModuleTog
     setSavingId(moduleId);
 
     startTransition(async () => {
-      const res = await setModuleEnabledAction({ moduleId, enabled: next });
-      setSavingId(null);
+      let res: Awaited<ReturnType<typeof setModuleEnabledAction>>;
+      try {
+        res = await setModuleEnabledAction({ moduleId, enabled: next });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back: the switches go back, as they do for a
+        // refusal. A module is on or off, so flipping it again cannot double
+        // anything.
+        setEnabled((prev) => {
+          const reverted = new Set(prev);
+          for (const c of changes) {
+            c.enabled ? reverted.delete(c.moduleId) : reverted.add(c.moduleId);
+          }
+          return reverted;
+        });
+        toast.error(
+          requestFailedMessage(e, `turn ${MODULE_REGISTRY[moduleId].title} ${next ? 'on' : 'off'}`),
+        );
+        return;
+      } finally {
+        setSavingId(null);
+      }
       if (res.ok) {
         setEnabled(new Set(res.data.enabled));
         // Re-render the server tree (dashboard layout → DashboardShell →
