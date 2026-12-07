@@ -118,7 +118,7 @@ const addNote = () =>
 // The sentence the phone shows as it is: the feature's name, never its id
 // (B158 o).
 const KITS_OFF = 'Kits are turned off for this organization.';
-const COUNTS_OFF = 'Cycle counts is turned off for this organization.';
+const COUNTS_OFF = 'Cycle counts are turned off for this organization.';
 
 const ROUTES: Array<[string, string, () => Promise<Response>]> = [
   ['POST /api/v1/bundles/[id]/distribute', KITS_OFF, distribute],

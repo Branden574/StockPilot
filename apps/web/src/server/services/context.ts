@@ -484,16 +484,27 @@ export function isModuleEnabled(
 }
 
 /**
- * The features whose turned-off sentence reads "are": Kits is the name people
- * see for the bundles module, and the other three are the sentences already
- * shown elsewhere in the app (core's NEEDED_BY_MODULE_OFF_COPY,
- * SHORTFALL_PO_PURCHASE_ORDERS_OFF_COPY, the returns error map).
+ * The features whose turned-off sentence reads "are": every feature whose
+ * display name is plural (owner decision 2026-12-07), and Kits, the name
+ * people see for the bundles module. A singular or mass name (Receiving,
+ * Shipping, API access) reads "<name> is".
  */
 const MODULE_OFF_SUBJECT: Partial<Record<ModuleId, string>> = {
+  books: 'Books are',
+  rentals: 'Rentals are',
   bundles: 'Kits are',
   orders: 'Orders are',
+  cycle_counts: 'Cycle counts are',
+  procedures: 'Procedures are',
   purchase_orders: 'Purchase orders are',
+  po_imports: 'PO imports are',
+  suppliers: 'Suppliers are',
+  public_requests: 'Public requests are',
+  integrations: 'Integrations are',
   returns: 'Returns are',
+  b2b_portal: 'B2B customer accounts are',
+  maintenance_requests: 'Maintenance requests are',
+  reports_advanced: 'Advanced reports are',
 };
 
 /**
