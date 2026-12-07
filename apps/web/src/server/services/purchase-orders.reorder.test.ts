@@ -735,15 +735,18 @@ describe('runAutoReorder — a save whose answer was lost or unreadable (B106)',
     save: unknown,
     reread?: { data: unknown; error: unknown } | ((call: MockCall) => { data: unknown; error: unknown }),
   ) =>
-    makeSupabaseStub({
+  {
+    const results: Parameters<typeof makeSupabaseStub>[0] = {
       'inventory_items.select': { data: [belowPar('i-1')], error: null },
       'suppliers.select': { data: [{ id: 'sup-a', name: 'Supplier A' }], error: null },
       'purchase_order_items.select': { data: [], error: null },
       'organization_modules.select': { data: { settings: {} }, error: null },
       'rpc:next_po_number': { data: 'PO-7', error: null },
       'rpc:save_purchase_order_draft': save as never,
-      ...(reread ? { 'purchase_orders.select': reread as never } : {}),
-    });
+    };
+    if (reread) results['purchase_orders.select'] = reread as never;
+    return makeSupabaseStub(results);
+  };
   /** What supabase-js answers when the request itself failed: no SQLSTATE. */
   const LOST = { data: null, error: { message: 'TypeError: fetch failed', code: '', hint: '' } };
   const autoReorderTags = () =>
