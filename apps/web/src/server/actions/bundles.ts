@@ -18,16 +18,15 @@ import { actionErrorResult } from '@/server/lib/action-error-result';
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
 /**
- * Kits (the bundles module) turned off while a kit page was open: "Kits are
- * turned off for this organization.", the same sentence the service's own
- * refusal carries. Every module check in BundlesService is of bundles.
+ * A module_disabled refusal is Kits (the bundles module) turned off while a
+ * kit page was open: "Kits are turned off for this organization.", the same
+ * sentence the service's own refusal carries. Every module check in
+ * BundlesService is of bundles.
  */
-const KITS_TURNED_OFF = moduleTurnedOffMessage('bundles');
-
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
   if (error instanceof ServiceError && error.code === 'module_disabled') {
-    return err('module_disabled', KITS_TURNED_OFF);
+    return err('module_disabled', moduleTurnedOffMessage('bundles'));
   }
   return actionErrorResult(error, 'actions.bundles');
 }
