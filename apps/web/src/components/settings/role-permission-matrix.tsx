@@ -121,12 +121,25 @@ function permissionUnconfirmedMessage(e: unknown): string {
   return requestUnconfirmedReloadMessage(e, 'the permission was saved', 'the permissions');
 }
 
+/** The viewer column with every box the Auditor preset grants ticked. */
+function withAuditorPreset(map: Map<string, boolean>): Map<string, boolean> {
+  const next = new Map(map);
+  for (const perm of AUDITOR_PRESET_PERMISSIONS) next.set(rk('viewer', perm), true);
+  return next;
+}
+
 const uk = (userId: string, perm: string) => `${userId}::${perm}`;
 
 // Single reused toast id so rapid toggles update ONE bottom-right toast
 // (Saving… → Saved / error) instead of stacking — and it's visible no matter
 // how far down the (long) matrix you've scrolled.
 const SAVE_TOAST = 'perm-save';
+
+// The "couldn't confirm" sentence has a toast of its own: on the shared one
+// the next box's "Saving…" and "Saved" would replace it, and the box it was
+// about would then look like any saved tick. It stays until it is dismissed or
+// times out, whatever is saved after it.
+const UNCONFIRMED_TOAST = 'perm-unconfirmed';
 
 export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: Props) {
   const groups = React.useMemo(() => groupedPermissions(), []);
@@ -212,7 +225,6 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
       let res: Awaited<ReturnType<typeof setRolePermissionOverrideAction>> | undefined;
       // True once it is known what the server holds for this box.
       let known = false;
-      let said = false;
       try {
         res = await setRolePermissionOverrideAction({ role, permission: perm, granted });
         known = true;
@@ -226,16 +238,16 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
           known = true;
           setRoleMap((prev) => revertKey(prev, key, hadOverride, previous));
         }
-        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
-        said = true;
+        toast.error(permissionUnconfirmedMessage(e), { id: UNCONFIRMED_TOAST });
         return;
       } finally {
         markBusy(key, false);
         if (!known) {
           setRoleMap((prev) => unconfirmedKey(prev, key, hadOverride, previous, granted));
         }
-        // Nothing replaced "Saving…" (the way to sign-in): take it down.
-        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+        // No answer replaced "Saving…" (the sentence has its own toast, and
+        // the way to sign-in says nothing): take it down.
+        if (res === undefined) toast.dismiss(SAVE_TOAST);
       }
       if (!res.ok) {
         setRoleMap((prev) => revertKey(prev, key, hadOverride, previous)); // revert
@@ -271,7 +283,6 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
       let res: Awaited<ReturnType<typeof setUserPermissionOverrideAction>> | undefined;
       // True once it is known what the server holds for this box.
       let known = false;
-      let said = false;
       try {
         res = await setUserPermissionOverrideAction({
           userId: member.userId,
@@ -289,16 +300,16 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
           known = true;
           setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
         }
-        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
-        said = true;
+        toast.error(permissionUnconfirmedMessage(e), { id: UNCONFIRMED_TOAST });
         return;
       } finally {
         markBusy(key, false);
         if (!known) {
           setUserMap((prev) => unconfirmedKey(prev, key, hadOverride, previous, granted));
         }
-        // Nothing replaced "Saving…" (the way to sign-in): take it down.
-        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+        // No answer replaced "Saving…" (the sentence has its own toast, and
+        // the way to sign-in says nothing): take it down.
+        if (res === undefined) toast.dismiss(SAVE_TOAST);
       }
       if (!res.ok) {
         setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
@@ -323,22 +334,23 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     toast.loading('Applying Auditor preset…', { id: SAVE_TOAST });
     startTransition(async () => {
       let res: Awaited<ReturnType<typeof applyAuditorPresetAction>> | undefined;
-      let said = false;
       try {
         res = await applyAuditorPresetAction();
       } catch (e) {
         // The redirect to sign-in is already under way: say nothing.
         if (isControlFlow(e)) return;
-        // No answer came back, so the preset may or may not have been
-        // applied. The boxes stay as they were and the sentence says to
-        // reload the page to see them.
-        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
-        said = true;
+        // No answer came back, so the preset may have been applied: the
+        // boxes it grants are shown ticked, as after a preset that answered,
+        // so the screen never shows less access than the server may hold,
+        // and the sentence says to reload the page to see them. A page older
+        // than the server sent nothing, so its boxes stay as they were.
+        if (!isActionOutOfDate(e)) setRoleMap(withAuditorPreset);
+        toast.error(permissionUnconfirmedMessage(e), { id: UNCONFIRMED_TOAST });
         return;
       } finally {
         setPresetBusy(false);
-        // Nothing replaced the "Applying…" toast (the way to sign-in).
-        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+        // No answer replaced the "Applying…" toast: take it down.
+        if (res === undefined) toast.dismiss(SAVE_TOAST);
       }
       if (!res.ok) {
         toast.error(res.error.message, { id: SAVE_TOAST });
@@ -346,11 +358,7 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
         // Reflect the persisted grants locally so the viewer column's boxes
         // check immediately — same optimistic-map shape the single toggles
         // maintain (granted=true rows now exist for each preset permission).
-        setRoleMap((prev) => {
-          const next = new Map(prev);
-          for (const perm of AUDITOR_PRESET_PERMISSIONS) next.set(rk('viewer', perm), true);
-          return next;
-        });
+        setRoleMap(withAuditorPreset);
         flashSaved();
         toast.success('Auditor preset applied', { id: SAVE_TOAST, duration: 1500 });
       }

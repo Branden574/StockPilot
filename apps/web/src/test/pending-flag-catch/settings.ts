@@ -91,8 +91,10 @@ export const settings: AreaSites = {
     // Slice 9: Roles and permissions. A save that got no answer may still
     // have been saved, so the box is shown ticked when either its old value
     // or the chosen one was ticked, with the owner's sentence (2026-12-07).
+    // After no answer the Auditor preset shows the boxes it grants ticked.
     // Each finally ends the box's (or the preset button's) busy state and
-    // takes the "Saving…" toast down on the way to sign-in.
+    // takes the "Saving…" toast down when no answer replaced it; the
+    // sentence has a toast of its own.
     { file: `${S}/role-permission-matrix.tsx`, action: 'setRolePermissionOverrideAction' },
     { file: `${S}/role-permission-matrix.tsx`, action: 'setUserPermissionOverrideAction' },
     { file: `${S}/role-permission-matrix.tsx`, action: 'applyAuditorPresetAction' },
