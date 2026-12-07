@@ -173,8 +173,10 @@ export default async function CycleCountDetailPage({
           printable sheet (or, once closed, the variance report). */}
       <PageHeader
         back={
+          // Named apart from the top bar's "Breadcrumb" region (topbar.tsx):
+          // two regions with one name read as one place to a screen reader (B7).
           <nav
-            aria-label="Breadcrumb"
+            aria-label="Cycle count path"
             className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]"
           >
             <BackToCycleCounts className="hover:text-foreground shrink-0 transition-colors" />

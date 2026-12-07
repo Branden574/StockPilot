@@ -259,6 +259,29 @@ describe('status filter', () => {
     expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('aria-current', 'page');
   });
 
+  // R9: seven status tiles left one alone on a row (6 + 1 in windows of about
+  // 1,076 to 1,170 px beside the sidebar, where six 130 px tiles fit). The
+  // strip now tells each width band its columns: four where four, five or six
+  // fit (4 + 3), and where two or three fit the first tile takes the first row
+  // (1 + 3 + 3, 1 + 2 + 2 + 2).
+  it('tells each width band how the seven status tiles sit, so none is alone on a row', async () => {
+    setCtx('manager');
+    list.mockResolvedValueOnce([]);
+    const view = render(await MaintenancePage(args({ scope: 'all' })));
+    const tiles = view.container.querySelector<HTMLElement>('[data-slot="stat-strip"]')!
+      .firstElementChild as HTMLElement;
+    expect(tiles.children).toHaveLength(7);
+    const band = (name: 'cols' | 'first') =>
+      [1, 2, 3, 4, 5, 6].map((m) => tiles.style.getPropertyValue(`--stage-${name}-${m}`));
+    expect(band('cols')).toEqual(['1', '2', '3', '4', '4', '4']);
+    expect(band('first')).toEqual(['auto', '1 / -1', '1 / -1', 'auto', 'auto', 'auto']);
+    expect(tiles).toHaveClass(
+      '@min-[779px]:grid-cols-[repeat(var(--stage-cols-6),minmax(0,1fr))]',
+      '@min-[880px]:flex',
+    );
+    expect(tiles.className).not.toContain('auto-fit');
+  });
+
   it('drops a garbage status param rather than forwarding it', async () => {
     setCtx('manager');
     list.mockResolvedValueOnce([]);
