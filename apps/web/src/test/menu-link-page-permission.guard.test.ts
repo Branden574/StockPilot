@@ -276,10 +276,11 @@ describe('a page asks the permission its sidebar link asks', () => {
     }
   });
 
-  it('an item or a book page asks items:read too, however it was reached', () => {
+  it('an item, a book or a rental item page asks items:read too', () => {
     for (const file of [
       'app/(dashboard)/dashboard/inventory/[id]/page.tsx',
       'app/(dashboard)/dashboard/books/[id]/page.tsx',
+      'app/(dashboard)/dashboard/rentals/items/[id]/page.tsx',
     ]) {
       const text = readReal(file);
       expect(text, file).not.toBeNull();

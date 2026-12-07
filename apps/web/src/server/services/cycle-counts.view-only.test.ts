@@ -1,5 +1,4 @@
-// A view-only member saves nothing on a count, whatever permission they were
-// given and whatever the count's shape. The real warehouse helpers and the
+// A view-only member cannot save anything on a count. The real warehouse helpers and the
 // real count read scope run here; only the database clients, the audit writer
 // and the organization's timezone are stand-ins.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +36,7 @@ const VIEWER_DEFAULTS = [
   'orders:request',
   'maintenance_requests:submit',
 ];
-const WITH_STOCK_ADJUST = new Set([...VIEWER_DEFAULTS, 'stock:adjust']);
+const MEMBER_PERMISSIONS = new Set([...VIEWER_DEFAULTS, 'stock:adjust']);
 
 /** The member's own client: the count header, their profile, their warehouse
  *  assignments and their membership row. */
@@ -75,7 +74,7 @@ function service(
   role: 'viewer' | 'staff' | 'manager' = 'viewer',
 ) {
   return new CycleCountsService(
-    makeServiceContext(stub.client, { role, userId: 'member-1', permissions: WITH_STOCK_ADJUST }),
+    makeServiceContext(stub.client, { role, userId: 'member-1', permissions: MEMBER_PERMISSIONS }),
   );
 }
 
@@ -84,52 +83,52 @@ beforeEach(() => {
   admin.client = null;
 });
 
-describe('a view-only member is refused a count note', () => {
-  const shapes: Array<{
+describe('a view-only member cannot save a count note', () => {
+  const counts: Array<{
     name: string;
     header: Record<string, unknown>;
     allWarehouses: boolean;
     lines: Array<{ warehouse_id: string | null }>;
   }> = [
     {
-      name: 'a count with a warehouse',
+      name: 'count 1',
       header: { id: 'cc-1', warehouse_id: 'wh-a', assigned_to: null, status: 'completed' },
       allWarehouses: true,
       lines: [],
     },
     {
-      name: 'a count with no warehouse whose line has one',
+      name: 'count 2',
       header: { id: 'cc-1', warehouse_id: null, assigned_to: null, status: 'completed' },
       allWarehouses: true,
       lines: [{ warehouse_id: 'wh-a' }],
     },
     {
-      name: 'a count with no warehouse whose only line has none (member with every warehouse)',
+      name: 'count 3',
       header: { id: 'cc-1', warehouse_id: null, assigned_to: null, status: 'completed' },
       allWarehouses: true,
       lines: [{ warehouse_id: null }],
     },
     {
-      name: 'a count with no warehouse and no lines (member with every warehouse)',
+      name: 'count 4',
       header: { id: 'cc-1', warehouse_id: null, assigned_to: null, status: 'canceled' },
       allWarehouses: true,
       lines: [],
     },
     {
-      name: 'a count with no warehouse and no lines that is assigned to the member',
+      name: 'count 5',
       header: { id: 'cc-1', warehouse_id: null, assigned_to: 'member-1', status: 'canceled' },
       allWarehouses: false,
       lines: [],
     },
     {
-      name: 'a count with no warehouse whose line has none, assigned to the member',
+      name: 'count 6',
       header: { id: 'cc-1', warehouse_id: null, assigned_to: 'member-1', status: 'completed' },
       allWarehouses: false,
       lines: [{ warehouse_id: null }],
     },
   ];
 
-  it.each(shapes)('$name: refused with the view-only sentence, nothing written', async (s) => {
+  it.each(counts)('a view-only member cannot save a note ($name)', async (s) => {
     const a = adminClient(s.lines);
     admin.client = a.client;
     const svc = service(memberClient({ header: s.header, allWarehouses: s.allWarehouses }));
@@ -144,7 +143,7 @@ describe('a view-only member is refused a count note', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it('is refused before the line warehouses are read', async () => {
+  it('a view-only member cannot save a note, and no line is read for it', async () => {
     const a = adminClient([{ warehouse_id: null }]);
     admin.client = a.client;
     const svc = service(
@@ -160,19 +159,19 @@ describe('a view-only member is refused a count note', () => {
   });
 });
 
-describe('a view-only member is refused the other count saves the same way', () => {
-  const openNoWarehouse = {
+describe('a view-only member cannot save the other count actions', () => {
+  const openCount = {
     id: 'cc-1',
     warehouse_id: null,
     assigned_to: null,
     status: 'in_progress',
   };
 
-  it('a count entry is refused and no line is written', async () => {
+  it('a view-only member cannot save a count entry', async () => {
     const a = adminClient([{ warehouse_id: null }]);
     admin.client = a.client;
     const member = memberClient({
-      header: openNoWarehouse,
+      header: openCount,
       allWarehouses: true,
       extra: { 'cycle_count_lines.update': { data: null, error: null } },
     });
@@ -182,10 +181,10 @@ describe('a view-only member is refused the other count saves the same way', () 
     expect(member.chainArgsAll.get('cycle_count_lines.update')).toBeUndefined();
   });
 
-  it('the check before an AI shelf scan is refused', async () => {
+  it('a view-only member cannot start an AI shelf scan', async () => {
     const a = adminClient([{ warehouse_id: null }]);
     admin.client = a.client;
-    const member = memberClient({ header: openNoWarehouse, allWarehouses: true });
+    const member = memberClient({ header: openCount, allWarehouses: true });
     await expect(service(member).getLineSetForAiScan('cc-1')).rejects.toMatchObject({
       code: 'forbidden',
       message: VIEW_ONLY_WRITE_REFUSED,
@@ -193,9 +192,40 @@ describe('a view-only member is refused the other count saves the same way', () 
   });
 });
 
+describe('a view-only member cannot release a count', () => {
+  const released = { id: 'cc-1', status: 'in_progress', assigned_to: null };
+
+  it('a view-only member cannot save a release', async () => {
+    const member = memberClient({
+      header: { id: 'cc-1', warehouse_id: 'wh-a', assigned_to: 'member-1', status: 'in_progress' },
+      allWarehouses: false,
+      extra: { 'rpc:release_cycle_count': { data: released, error: null } },
+    });
+    await expect(service(member).release('cc-1', 'Shift ended')).rejects.toMatchObject({
+      code: 'forbidden',
+      message: VIEW_ONLY_WRITE_REFUSED,
+    });
+    expect(member.rpcCalls.filter((c) => c.name === 'release_cycle_count')).toEqual([]);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it.each(['staff', 'manager'] as const)('a %s member still releases a count', async (role) => {
+    const member = memberClient({
+      header: { id: 'cc-1', warehouse_id: 'wh-a', assigned_to: 'member-1', status: 'in_progress' },
+      allWarehouses: false,
+      extra: { 'rpc:release_cycle_count': { data: released, error: null } },
+    });
+    await expect(service(member, role).release('cc-1', 'Shift ended')).resolves.toMatchObject({
+      id: 'cc-1',
+    });
+    expect(member.rpcCalls.filter((c) => c.name === 'release_cycle_count').length).toBe(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('members who may save are not affected', () => {
   it.each(['staff', 'manager'] as const)(
-    'a %s member with every warehouse still adds a note to a count with no warehouse',
+    'a %s member still saves a note',
     async (role) => {
       const a = adminClient([{ warehouse_id: null }]);
       admin.client = a.client;
