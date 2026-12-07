@@ -21,6 +21,7 @@ import {
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
+import { shellAccessFilter, type ShellAccess } from '@/components/dashboard/keyboard-shortcuts';
 import { ItemThumb } from '@/components/items/item-thumb';
 import { PoStatusBadge } from '@/components/po/po-status-badge';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -149,6 +150,12 @@ const ACTION_COMMANDS: PaletteCommand[] = [
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Who is looking. "Jump to" and "Quick actions" list only the pages this
+   * person can open (the rules live beside the g / n shortcuts, which follow
+   * them too).
+   */
+  access: ShellAccess;
 }
 
 /**
@@ -158,8 +165,15 @@ export interface CommandPaletteProps {
  * on the first open or when the browser goes idle. A listener registered in
  * here could not hear a press made before this module arrived.
  */
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({ open, onOpenChange, access }: CommandPaletteProps) {
   const router = useRouter();
+  const { navCommands, actionCommands } = React.useMemo(() => {
+    const canOpen = shellAccessFilter(access);
+    return {
+      navCommands: NAV_COMMANDS.filter((c) => canOpen(c.href)),
+      actionCommands: ACTION_COMMANDS.filter((c) => canOpen(c.href)),
+    };
+  }, [access]);
   const [value, setValue] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [results, setResults] = React.useState<SearchResult>({
@@ -338,22 +352,26 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
               </Command.Group>
             )}
 
-            <Command.Group heading="Quick actions" className={GROUP}>
-              {ACTION_COMMANDS.map((c) => (
-                <Command.Item
-                  key={c.id}
-                  value={`${c.label} ${c.keywords ?? ''}`}
-                  onSelect={() => go(c.href)}
-                  className={ROW}
-                >
-                  <c.Icon className="text-muted-foreground h-3.5 w-3.5" />
-                  <span className="flex-1 truncate">{c.label}</span>
-                </Command.Item>
-              ))}
-            </Command.Group>
+            {/* No heading over nothing: someone who can create none of these
+                sees no "Quick actions" group. */}
+            {actionCommands.length > 0 && (
+              <Command.Group heading="Quick actions" className={GROUP}>
+                {actionCommands.map((c) => (
+                  <Command.Item
+                    key={c.id}
+                    value={`${c.label} ${c.keywords ?? ''}`}
+                    onSelect={() => go(c.href)}
+                    className={ROW}
+                  >
+                    <c.Icon className="text-muted-foreground h-3.5 w-3.5" />
+                    <span className="flex-1 truncate">{c.label}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
 
             <Command.Group heading="Jump to" className={GROUP}>
-              {NAV_COMMANDS.map((c) => (
+              {navCommands.map((c) => (
                 <Command.Item
                   key={c.id}
                   value={`${c.label} ${c.keywords ?? ''}`}
