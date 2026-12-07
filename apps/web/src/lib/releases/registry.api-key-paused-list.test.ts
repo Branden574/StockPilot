@@ -20,10 +20,10 @@ describe('the paused API key list release', () => {
   it('is published once, at revision 1, directly below the photo uploads release (published later) and above the phone lists release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[18]?.id).toBe(ADMIN_ID);
-    expect(RELEASES[19]?.id).toBe(PICTURE_ID);
-    expect(RELEASES[20]?.id).toBe(ID);
-    expect(RELEASES[21]?.id).toBe(PHONELISTS_ID);
+    expect(RELEASES[19]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[20]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[21]?.id).toBe(ID);
+    expect(RELEASES[22]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
