@@ -223,7 +223,7 @@ export default async function OrderPrintPage({
             ) : null}
             <div>
               <div className="text-lg font-semibold leading-tight">
-                {org?.name ?? 'Workspace'}
+                {org?.name ?? 'Organization'}
               </div>
               <div className="text-xs text-neutral-700">
                 {orderLabel(request)}

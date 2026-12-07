@@ -207,10 +207,10 @@ const MEMBER_COPY: Record<
     confirmHeading: 'Unsubscribe from the weekly digest?',
     confirmLead:
       'This stops the weekly inventory digest email for the StockPilot account this email ' +
-      "was sent to. It's an account setting, so the digest stops for every workspace the " +
+      "was sent to. It's an account setting, so the digest stops for every organization the " +
       'account belongs to. To get it again, sign in and open Settings, then Notifications.',
     doneBody:
-      'The weekly inventory digest is off for your account now, in every workspace you ' +
+      'The weekly inventory digest is off for your account now, in every organization you ' +
       'belong to. To turn it back on, sign in to StockPilot and open Settings, then ' +
       'Notifications.',
     expiredBody:
@@ -223,10 +223,10 @@ const MEMBER_COPY: Record<
     confirmLead:
       'This stops the emails sent 24 hours and 1 hour before scheduled events, for the ' +
       "StockPilot account this email was sent to. Reminders in the app and on the phone don't " +
-      "change. It's an account setting, so the emails stop for every workspace the account " +
+      "change. It's an account setting, so the emails stop for every organization the account " +
       'belongs to. To get them again, sign in and open Settings, then Notifications.',
     doneBody:
-      'Schedule reminder emails are off for your account now, in every workspace you belong ' +
+      'Schedule reminder emails are off for your account now, in every organization you belong ' +
       'to. Reminders in the app and on your phone still arrive. To turn the emails back on, ' +
       'sign in to StockPilot and open Settings, then Notifications.',
     expiredBody:

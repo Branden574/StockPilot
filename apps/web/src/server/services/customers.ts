@@ -637,7 +637,7 @@ export class CustomersService {
     if (memberEmails.has(normalized)) {
       throw new ServiceError(
         'validation_error',
-        'That email belongs to a team member of this workspace — portal customers must use a separate account.',
+        'That email belongs to a team member of this organization — portal customers must use a separate account.',
       );
     }
 

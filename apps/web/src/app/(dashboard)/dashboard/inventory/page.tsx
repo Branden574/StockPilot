@@ -1252,7 +1252,7 @@ function inventoryEmptyState({
         description={withScope(
           canCreate
             ? 'Add your first item to start tracking stock, locations, and movements.'
-            : 'No items have been added to this workspace yet.',
+            : 'No items have been added to this organization yet.',
         )}
         cta={
           canCreate ? { label: 'Add your first item', href: '/dashboard/inventory/new' } : undefined

@@ -27,7 +27,7 @@ export function StopActingAsButton() {
 
   return (
     <Button type="button" variant="outline" size="sm" onClick={onClick} disabled={pending}>
-      {pending ? 'Exiting…' : 'Exit — back to my workspace'}
+      {pending ? 'Exiting…' : 'Exit — back to my organization'}
     </Button>
   );
 }

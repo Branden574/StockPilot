@@ -898,7 +898,7 @@ function booksEmptyState({
       description={
         canCreate
           ? 'Add your first book — title, ISBN, author, quantity. Books roll up into the same dashboard totals as regular items.'
-          : 'No books have been added to this workspace yet.'
+          : 'No books have been added to this organization yet.'
       }
       cta={canCreate ? { label: 'Add your first book', href: '/dashboard/books/new' } : undefined}
     />

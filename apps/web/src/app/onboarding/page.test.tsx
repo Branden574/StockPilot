@@ -82,9 +82,9 @@ beforeEach(() => {
 });
 
 function expectNoCreateForm() {
-  expect(screen.queryByLabelText('Workspace name')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Create your workspace' })).toBeNull();
+  expect(screen.queryByLabelText('Organization name')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Create organization' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Create your organization' })).toBeNull();
 }
 
 describe('/onboarding', () => {
@@ -95,7 +95,7 @@ describe('/onboarding', () => {
   });
 
   it('is titled for what it is now: workspace access', () => {
-    expect(metadata.title).toBe('Workspace access');
+    expect(metadata.title).toBe('Organization access');
   });
 
   it('shows an account with no workspace the invite-only card, never the create form', async () => {
@@ -108,12 +108,12 @@ describe('/onboarding', () => {
     expect(screen.getByText('Invite only')).toBeInTheDocument();
     expect(
       screen.getByText(
-        "You're signed in as person@example.test, and this account isn't part of a workspace yet.",
+        "You're signed in as person@example.test, and this account isn't part of an organization yet.",
       ),
     ).toBeInTheDocument();
     // The email's own button name, not the invite page's.
-    expect(screen.getByText(/StockPilot workspaces are invite-only\./)).toHaveTextContent(
-      'StockPilot workspaces are invite-only. Ask your administrator to invite this email address, then open the invite email and choose Accept invitation. If you already have an invite, open its link again.',
+    expect(screen.getByText(/StockPilot organizations are invite-only\./)).toHaveTextContent(
+      'StockPilot organizations are invite-only. Ask your administrator to invite this email address, then open the invite email and choose Accept invitation. If you already have an invite, open its link again.',
     );
     expect(screen.getByRole('button', { name: 'Sign out' })).toHaveAttribute('type', 'submit');
     expect(screen.getByText(/Ordering from a supplier\?/)).toHaveTextContent(
@@ -133,7 +133,7 @@ describe('/onboarding', () => {
   it('leaves out the first clause when the account has no email on its profile', async () => {
     sessionEmail = '';
     render(await OnboardingPage());
-    expect(screen.getByText("This account isn't part of a workspace yet.")).toBeInTheDocument();
+    expect(screen.getByText("This account isn't part of an organization yet.")).toBeInTheDocument();
     expect(screen.queryByText(/You're signed in as/)).toBeNull();
   });
 
@@ -145,14 +145,14 @@ describe('/onboarding', () => {
     expect(reportError.mock.calls[0]![1]).toEqual({ tag: 'onboarding.membership_read' });
     // Nothing else is decided: the admin check never runs.
     expect(checkPlatformAdmin).not.toHaveBeenCalled();
-    expect(screen.getByText('Workspace access')).toBeInTheDocument();
+    expect(screen.getByText('Organization access')).toBeInTheDocument();
     expect(
-      screen.getByText("We couldn't load your workspace. Check your connection and try again."),
+      screen.getByText("We couldn't load your organization. Check your connection and try again."),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/dashboard');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expectNoCreateForm();
-    expect(screen.queryByText(/isn't part of a workspace/)).toBeNull();
+    expect(screen.queryByText(/isn't part of an organization/)).toBeNull();
     expect(screen.queryByText(/invite-only/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
   });
@@ -163,14 +163,14 @@ describe('/onboarding', () => {
 
     expect(checkPlatformAdmin).toHaveBeenCalledWith({ requireStepUp: true });
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Create your workspace' }),
+      screen.getByRole('heading', { level: 1, name: 'Create your organization' }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
         "We'll set you up with a default location so you can start adding inventory right away.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Workspace name')).toHaveAttribute('placeholder', 'Acme Co.');
+    expect(screen.getByLabelText('Organization name')).toHaveAttribute('placeholder', 'Acme Co.');
     const industry = screen.getByLabelText('Industry') as HTMLSelectElement;
     expect(industry.options).toHaveLength(12);
     const size = screen.getByLabelText('Team size') as HTMLSelectElement;
@@ -184,14 +184,14 @@ describe('/onboarding', () => {
     ]);
     expect((screen.getByLabelText('Timezone') as HTMLInputElement).value).not.toBe('');
     expect(screen.getByLabelText('Currency')).toHaveValue('USD');
-    expect(screen.getByRole('button', { name: 'Create workspace' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Create organization' })).toHaveAttribute(
       'type',
       'submit',
     );
     expect(screen.getByRole('button', { name: 'Theme' })).toBeInTheDocument();
     // Provisioning a customer is a different flow, and the line says where.
     expect(screen.getByText(/Setting up a customer\?/)).toHaveTextContent(
-      'Setting up a customer? Use Platform > Provision. It creates their account and their workspace, and makes them the owner.',
+      'Setting up a customer? Use Platform > Provision. It creates their account and their organization, and makes them the owner.',
     );
     expect(screen.getByRole('link', { name: 'Platform > Provision' })).toHaveAttribute(
       'href',
@@ -208,7 +208,7 @@ describe('/onboarding', () => {
       screen.getByRole('heading', { level: 1, name: 'Invite-only access' }),
     ).toBeInTheDocument();
     expect(screen.getByText(/You're a platform admin\./)).toHaveTextContent(
-      "You're a platform admin. To create a workspace here, sign out and sign in again with your authenticator; the form shows for 15 minutes after that. After you sign in again, Platform > Provision sets up a customer's workspace.",
+      "You're a platform admin. To create an organization here, sign out and sign in again with your authenticator; the form shows for 15 minutes after that. After you sign in again, Platform > Provision sets up a customer's organization.",
     );
     // No link into the console: aal2_required also covers an AAL1 session, and
     // at AAL1 every /platform page answers 404 (requirePlatformAdmin).
@@ -225,12 +225,12 @@ describe('/onboarding?workspace=unreadable: a page whose membership read failed 
   it('says the workspace did not load and offers Try again, never the no-workspace card', async () => {
     render(await unreadable());
     expect(
-      screen.getByText("We couldn't load your workspace. Check your connection and try again."),
+      screen.getByText("We couldn't load your organization. Check your connection and try again."),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/dashboard');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expectNoCreateForm();
-    expect(screen.queryByText(/isn't part of a workspace/)).toBeNull();
+    expect(screen.queryByText(/isn't part of an organization/)).toBeNull();
     expect(screen.queryByText(/invite-only/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
   });
