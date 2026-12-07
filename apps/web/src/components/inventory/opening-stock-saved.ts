@@ -22,3 +22,27 @@ export function openingStockSavedHref(error: ActionError, isBook: boolean): stri
     error.details?.total === 1 && Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string';
   return one ? `${base}/${ids[0] as string}` : base;
 }
+
+/**
+ * The one item such a create saved, or null (another refusal, or several
+ * items). The form finishes that item's save with this id: its tags, its
+ * photos, the page it goes to.
+ */
+export function openingStockSavedId(error: ActionError): string | null {
+  if (!isOpeningStockSaved(error)) return null;
+  const ids = error.details?.itemIds;
+  return error.details?.total === 1 && Array.isArray(ids) && ids.length === 1 && typeof ids[0] === 'string'
+    ? ids[0]
+    : null;
+}
+
+/**
+ * Every item a size run saved (details.savedIds: all of the run's rows, the
+ * sizes that asked for no stock too). Empty when the answer does not name
+ * them; the form then sends photos nowhere rather than to a guess.
+ */
+export function openingStockSavedIds(error: ActionError): string[] {
+  if (!isOpeningStockSaved(error)) return [];
+  const ids = error.details?.savedIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}

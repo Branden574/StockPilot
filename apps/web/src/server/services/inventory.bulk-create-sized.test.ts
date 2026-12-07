@@ -671,9 +671,35 @@ describe('InventoryService.bulkCreateSizedVariants: opening failure', () => {
     expect(err.details.itemIds).toEqual(['i-1']);
   });
 
-  it('writes nothing else after a refused opening: no label, no ledger table', async () => {
+  it('a member without stock rights: the sizes keep their primary location label, and the answer names every saved size', async () => {
     const stub = buildStub([], undefined, [], {
       opening: { message: 'forbidden', code: '42501', hint: 'stock:adjust' },
+    });
+    const err = (await makeSvc(stub)
+      .bulkCreateSizedVariants({
+        ...BASE_INPUT,
+        primaryLocationId: 'site-1',
+        variants: [
+          { size: 'S', quantity: 3 },
+          { size: 'M', quantity: 0 },
+        ],
+      })
+      .catch((e: unknown) => e)) as { code: string; details: Record<string, unknown> };
+
+    expect(err.code).toBe('conflict');
+    // Nothing was opened and nothing will be (a refusal, not a lost answer),
+    // so the label the run would have written after its opening is written:
+    // the sizes are as a run added with no quantity would be.
+    expect(stub.itemUpdates).toEqual([{ primary_location_id: 'site-1' }]);
+    // Every row of the run, the size that asked for no stock too: the form
+    // finishes the save (photos) for each of them.
+    expect(err.details.savedIds).toEqual(['i-0', 'i-1']);
+    expect(err.details.itemIds).toEqual(['i-0']);
+  });
+
+  it('a refusal for any other reason writes nothing else: no label, no ledger table', async () => {
+    const stub = buildStub([], undefined, [], {
+      opening: { message: 'opening_stock_refused', code: '42501' },
     });
     await makeSvc(stub)
       .bulkCreateSizedVariants({

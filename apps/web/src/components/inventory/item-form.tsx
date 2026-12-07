@@ -12,7 +12,12 @@ import { toast } from 'sonner';
 import { AddSizedVariantsButton } from '@/components/inventory/add-sized-variants-button';
 import { CustomFieldsInputs } from '@/components/inventory/custom-fields-inputs';
 import { GroupingPreview } from '@/components/inventory/grouping-preview';
-import { openingStockSavedHref } from '@/components/inventory/opening-stock-saved';
+import {
+  isOpeningStockSaved,
+  openingStockSavedHref,
+  openingStockSavedId,
+  openingStockSavedIds,
+} from '@/components/inventory/opening-stock-saved';
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { BatchProgress, uploadWithProgress } from '@/lib/upload-with-progress';
 import {
@@ -1483,6 +1488,25 @@ export function ItemForm({
       });
       if (!res.ok) {
         if (askNewRack(res.error, 'rack')) return;
+        if (isOpeningStockSaved(res.error)) {
+          // The sizes WERE saved, with zero on hand: each still gets its copy
+          // of the staged photos (as a saved run does, below), then the
+          // server's sentence and the list.
+          setRackQuestion(null);
+          if (staged.length > 0) {
+            for (const variantId of openingStockSavedIds(res.error)) {
+              const r = await uploadStagedImages(variantId);
+              handPhotoResultsTo(variantId, r.results);
+            }
+          }
+          savedRef.current = true;
+          toast.error(res.error.message, { duration: 15000 });
+          onDone?.();
+          router.push(
+            resolveListReturnHref(isBook ? '/dashboard/books' : '/dashboard/inventory', returnHref),
+          );
+          return;
+        }
         reportSaveError(res.error);
         return;
       }
@@ -1651,10 +1675,23 @@ export function ItemForm({
             ...(answer.confirmNewRack ? { confirmNewRack: true } : {}),
           });
     const res = await action;
+    // A create that SAVED the item but did not record its opening quantity
+    // (the server's 'opening_stock_not_recorded' conflict names the one id).
+    // The item exists, so every step after a save below runs for it; what
+    // differs is the end: the server's sentence, and the saved record.
+    let savedAtZero: ActionError | null = null;
+    let itemId: string;
     if (!res.ok) {
       if (askNewRack(res.error, isBook ? 'bin' : 'rack')) return;
-      reportSaveError(res.error);
-      return;
+      const zeroId = isEdit ? null : openingStockSavedId(res.error);
+      if (!zeroId) {
+        reportSaveError(res.error);
+        return;
+      }
+      savedAtZero = res.error;
+      itemId = zeroId;
+    } else {
+      itemId = res.data.id;
     }
     setRackQuestion(null);
 
@@ -1664,7 +1701,6 @@ export function ItemForm({
     // item itself was already saved, so we surface a toast and let
     // the user retry from the tags row instead of rolling back the
     // whole submit.
-    const itemId = res.data.id;
 
     // Product analytics (no-op until PostHog is configured).
     if (!isEdit) {
@@ -1720,20 +1756,39 @@ export function ItemForm({
     // Photo uploads are only staged in the create flow; edit flow uses the
     // ImageUploader on the item detail page directly against an existing id.
     if (!isEdit && staged.length > 0) {
-      const { uploaded, failed, results } = await uploadStagedImages(res.data.id);
+      const { uploaded, failed, results } = await uploadStagedImages(itemId);
       if (failed > 0) {
         // The page this form goes to next shows each photo not added, with its
         // sentence, under its uploader; the toast only counts and points there.
-        handPhotoResultsTo(res.data.id, results);
+        handPhotoResultsTo(itemId, results);
         toast.warning(`Item created. ${photoResultsToast(results, 'Images below').text}`);
       } else {
         savedRef.current = true;
-        toast.success(`Item created with ${uploaded} photo${uploaded === 1 ? '' : 's'}.`);
+        // Saved with zero on hand: the server's sentence below is the word on
+        // this save, never a plain "created".
+        if (!savedAtZero) {
+          toast.success(`Item created with ${uploaded} photo${uploaded === 1 ? '' : 's'}.`);
+        }
       }
     } else {
       savedRef.current = true;
-      toast.success(isEdit ? 'Item updated.' : 'Item created.');
+      if (!savedAtZero) toast.success(isEdit ? 'Item updated.' : 'Item created.');
     }
+    if (savedAtZero) {
+      // The sentence says where to set the quantity, so the person is taken
+      // to the saved record itself (a rental item: its rental catalog page),
+      // never back to a list.
+      toast.error(savedAtZero.message, { duration: 15000 });
+      onDone?.();
+      const zeroBase = isRentalFixed
+        ? '/dashboard/rentals/items'
+        : isBook
+          ? '/dashboard/books'
+          : '/dashboard/inventory';
+      router.push(`${zeroBase}/${itemId}`);
+      return;
+    }
+    if (!res.ok) return;
     // Independent of the photo outcome, and now set on BOTH paths. The edit
     // path used to be unable to produce this — setting a rack here relabelled
     // the item and left its stock where it was — which is precisely the bug
@@ -1774,7 +1829,7 @@ export function ItemForm({
       // Rental items redirect to the rental-catalog item detail; regular
       // items redirect to the inventory item detail.
       const detailBase = isRentalFixed ? '/dashboard/rentals/items' : '/dashboard/inventory';
-      router.push(`${detailBase}/${res.data.id}`);
+      router.push(`${detailBase}/${itemId}`);
     } else {
       router.refresh();
     }

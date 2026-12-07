@@ -136,6 +136,43 @@ describe('InventoryService.create: opening stock through open_item_stock', () =>
     expect(directLedgerWrites(stub)).toEqual([]);
   });
 
+  it('a member without stock rights: the saved item keeps its primary location label', async () => {
+    const stub = openingStub({
+      'rpc:open_item_stock': { data: null, error: STOCK_REFUSAL },
+      'inventory_items.update': { data: { primary_location_id: 'loc-site' }, error: null },
+    });
+    const svc = new InventoryService(makeServiceContext(stub.client));
+
+    await expect(svc.create({ ...CREATE_BASE, primaryLocationId: 'loc-site' })).rejects.toMatchObject({
+      code: 'conflict',
+      details: expect.objectContaining({ cause: 'no_stock_permission', itemIds: ['itm-new'] }),
+    });
+    // The insert carried no primary (it is written after the opening); the
+    // refusal opened nothing and nothing will, so the label is written now.
+    expect((insertedPayload(stub) as Record<string, unknown>).primary_location_id).toBeNull();
+    expect(stub.chainArgsAll.get('inventory_items.update')?.map((a) => a[0]?.[0])).toEqual([
+      { primary_location_id: 'loc-site' },
+    ]);
+    expect([...stub.chains.keys()].filter((k) => /^(item_stock_levels|stock_movements)\./.test(k))).toEqual([]);
+  });
+
+  it('an opening that failed for any other reason, or whose answer was lost, writes no label', async () => {
+    for (const answer of [
+      { data: null, error: { message: 'opening_stock_refused', code: '42501' } },
+      { data: null, error: { message: 'fetch failed' } },
+    ]) {
+      const stub = openingStub({
+        'rpc:open_item_stock': answer,
+        'inventory_items.update': { data: { primary_location_id: 'loc-site' }, error: null },
+      });
+      const svc = new InventoryService(makeServiceContext(stub.client));
+      await expect(svc.create({ ...CREATE_BASE, primaryLocationId: 'loc-site' })).rejects.toMatchObject({
+        code: 'conflict',
+      });
+      expect(stub.chainArgsAll.get('inventory_items.update') ?? []).toEqual([]);
+    }
+  });
+
   it('writes the created event before the opening', async () => {
     const stub = openingStub({
       'rpc:open_item_stock': recordedOpening({

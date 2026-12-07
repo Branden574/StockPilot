@@ -117,7 +117,12 @@ import {
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { checkOpenPurchaseOrdersBeforeAdd } from './lib/open-purchase-order-check';
-import { openItemStockOrThrow, openingUnconfirmedError } from './opening-stock';
+import {
+  openItemStockOrThrow,
+  openingRefusedForStockPermission,
+  openingUnconfirmedError,
+  withSavedIds,
+} from './opening-stock';
 import { fetchAllRows } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
 import { audit, auditMany, type AuditEvent, type AuditPayload } from './audit';
@@ -3874,6 +3879,38 @@ export class InventoryService {
       );
     }
 
+    // The primary location as a label (see primaryIsLabelOnly), written by
+    // the step after the opening, and by the opening's catch for a member
+    // without stock rights. Never throws: the item is saved whatever happens
+    // here, so a refusal costs the label, which is reported.
+    const writePrimaryLabel = async (): Promise<void> => {
+      try {
+        const { data: labelled, error: labelErr } = await this.ctx.supabase
+          .from('inventory_items')
+          .update({ primary_location_id: input.primaryLocationId })
+          .eq('organization_id', this.ctx.organizationId)
+          .eq('id', data.id as string)
+          .select('primary_location_id')
+          .maybeSingle();
+        if (labelErr || !labelled) {
+          void reportError(new Error(labelErr ? rawErrorText(labelErr) : 'no row updated'), {
+            tag: 'inventory.create.primary_location_label',
+            level: 'warning',
+            organizationId: this.ctx.organizationId,
+          });
+        } else {
+          (data as { primary_location_id: string | null }).primary_location_id =
+            (labelled as { primary_location_id: string | null }).primary_location_id;
+        }
+      } catch (labelThrew) {
+        void reportError(labelThrew, {
+          tag: 'inventory.create.primary_location_label',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+    };
+
     // Opening stock through the stock ledger: the holding,
     // on-hand and the 'initial' movement attributed to the creator, in one
     // transaction. With a primary that is only a label the insert carried no
@@ -3884,11 +3921,22 @@ export class InventoryService {
     // label write and the auto-place below: neither may run on stock that was
     // never recorded.
     if (input.quantityOnHand > 0) {
-      const opened = await openItemStockOrThrow(
-        this.ctx,
-        [{ itemId: data.id as string, quantity: input.quantityOnHand }],
-        { tag: '[create]', subject: 'This item was', pronoun: 'its', invalidateLabel: 'item.open_stock' },
-      );
+      let opened: Map<string, number>;
+      try {
+        opened = await openItemStockOrThrow(
+          this.ctx,
+          [{ itemId: data.id as string, quantity: input.quantityOnHand }],
+          { tag: '[create]', subject: 'This item was', pronoun: 'its', invalidateLabel: 'item.open_stock' },
+        );
+      } catch (e) {
+        // A member without stock rights: nothing was opened and nothing will
+        // be, so the label that only waited for the opening is written and
+        // the saved item is as one added with no quantity would be. Any other
+        // failure (a lost answer among them) leaves the label unwritten: an
+        // opening that still lands must find no primary on the row.
+        if (primaryIsLabelOnly && openingRefusedForStockPermission(e)) await writePrimaryLabel();
+        throw e;
+      }
       // The helper throws unless this id was opened; set only what it answered.
       const q = opened.get(data.id as string);
       if (q !== undefined) (data as { quantity_on_hand: number }).quantity_on_hand = q;
@@ -3901,25 +3949,7 @@ export class InventoryService {
     // FAIL-SOFT: the item and its stock are saved whatever happens here, so a
     // refusal (a custom role with items:create but not items:update) costs the
     // label, which is reported, never the create.
-    if (primaryIsLabelOnly) {
-      const { data: labelled, error: labelErr } = await this.ctx.supabase
-        .from('inventory_items')
-        .update({ primary_location_id: input.primaryLocationId })
-        .eq('organization_id', this.ctx.organizationId)
-        .eq('id', data.id as string)
-        .select('primary_location_id')
-        .maybeSingle();
-      if (labelErr || !labelled) {
-        void reportError(new Error(labelErr ? rawErrorText(labelErr) : 'no row updated'), {
-          tag: 'inventory.create.primary_location_label',
-          level: 'warning',
-          organizationId: this.ctx.organizationId,
-        });
-      } else {
-        (data as { primary_location_id: string | null }).primary_location_id =
-          (labelled as { primary_location_id: string | null }).primary_location_id;
-      }
-    }
+    if (primaryIsLabelOnly) await writePrimaryLabel();
 
     // ── Manual auto-place (owner request 2026-08-04) ────────────────────────
     // "type a rack, enter a starting quantity, the stock lands on that rack"
@@ -4948,11 +4978,14 @@ export class InventoryService {
       invalidateLabel: 'item.open_stock',
     };
     if (openingRowsUnaccounted(inserted, rows.length, requestedBySku)) {
-      throw openingUnconfirmedError(
-        this.ctx,
-        sizedWording,
+      throw withSavedIds(
+        openingUnconfirmedError(
+          this.ctx,
+          sizedWording,
+          inserted.map((r) => r.id),
+          { sent: rows.length, returned: inserted.length },
+        ),
         inserted.map((r) => r.id),
-        { sent: rows.length, returned: inserted.length },
       );
     }
     const requestedOf = (r: { sku: string }) => requestedBySku.get(r.sku) ?? 0;
@@ -4960,8 +4993,57 @@ export class InventoryService {
     const openingLines = inserted
       .filter((r) => requestedOf(r) > 0)
       .map((r) => ({ itemId: r.id, quantity: requestedOf(r) }));
+    const stockedIds = inserted.filter((r) => requestedOf(r) > 0).map((r) => r.id);
+    // The label write described below, as one step: run after the opening,
+    // and by the opening's catch for a member without stock rights (nothing
+    // was opened and nothing will be, so the sizes are left as a run added
+    // with no quantity would be). Never throws.
+    const writePrimaryLabels = async (): Promise<void> => {
+      try {
+        if (input.primaryLocationId && stockedIds.length > 0) {
+          const { data: labelled, error: labelErr } = await this.ctx.supabase
+            .from('inventory_items')
+            .update({ primary_location_id: input.primaryLocationId })
+            .eq('organization_id', this.ctx.organizationId)
+            // in-list-bound: the ids this call just inserted, at most 60 (schema max)
+            .in('id', stockedIds)
+            .select('id');
+          const labelledIds = new Set(((labelled ?? []) as Array<{ id: string }>).map((r) => r.id));
+          if (labelErr || labelledIds.size !== stockedIds.length) {
+            void reportError(
+              new Error(
+                labelErr
+                  ? rawErrorText(labelErr)
+                  : `labelled ${labelledIds.size} of ${stockedIds.length} variants`,
+              ),
+              {
+                tag: 'inventory.bulk_create_sized.primary_location_label',
+                level: 'warning',
+                organizationId: this.ctx.organizationId,
+              },
+            );
+          }
+          for (const r of inserted) {
+            if (labelledIds.has(r.id)) r.primary_location_id = input.primaryLocationId;
+          }
+        }
+      } catch (labelThrew) {
+        void reportError(labelThrew, {
+          tag: 'inventory.bulk_create_sized.primary_location_label',
+          level: 'warning',
+          organizationId: this.ctx.organizationId,
+        });
+      }
+    };
     if (openingLines.length > 0 || unmatchedIds.length > 0) {
-      const opened = await openItemStockOrThrow(this.ctx, openingLines, sizedWording, unmatchedIds);
+      let opened: Map<string, number>;
+      try {
+        opened = await openItemStockOrThrow(this.ctx, openingLines, sizedWording, unmatchedIds);
+      } catch (e) {
+        if (openingRefusedForStockPermission(e)) await writePrimaryLabels();
+        // Every row of the run was saved: the answer names them all.
+        throw withSavedIds(e, inserted.map((r) => r.id));
+      }
       for (const r of inserted) {
         const q = opened.get(r.id);
         if (q !== undefined) r.quantity_on_hand = q;
@@ -4974,34 +5056,7 @@ export class InventoryService {
     // the stock at the site instead of Unplaced. FAIL-SOFT: the variants and their stock are saved; a refused
     // label is reported, never fatal. `.select('id')` so an update that RLS
     // filtered to zero rows (no error) is reported too, not assumed.
-    const stockedIds = inserted.filter((r) => requestedOf(r) > 0).map((r) => r.id);
-    if (input.primaryLocationId && stockedIds.length > 0) {
-      const { data: labelled, error: labelErr } = await this.ctx.supabase
-        .from('inventory_items')
-        .update({ primary_location_id: input.primaryLocationId })
-        .eq('organization_id', this.ctx.organizationId)
-        // in-list-bound: the ids this call just inserted, at most 60 (schema max)
-        .in('id', stockedIds)
-        .select('id');
-      const labelledIds = new Set(((labelled ?? []) as Array<{ id: string }>).map((r) => r.id));
-      if (labelErr || labelledIds.size !== stockedIds.length) {
-        void reportError(
-          new Error(
-            labelErr
-              ? rawErrorText(labelErr)
-              : `labelled ${labelledIds.size} of ${stockedIds.length} variants`,
-          ),
-          {
-            tag: 'inventory.bulk_create_sized.primary_location_label',
-            level: 'warning',
-            organizationId: this.ctx.organizationId,
-          },
-        );
-      }
-      for (const r of inserted) {
-        if (labelledIds.has(r.id)) r.primary_location_id = input.primaryLocationId;
-      }
-    }
+    await writePrimaryLabels();
 
     // ── Size-run auto-place (owner report 2026-08-10) ────────────────────────
     // "type a rack, enter quantities per size, the stock lands on that rack" —

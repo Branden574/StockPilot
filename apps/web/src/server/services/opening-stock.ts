@@ -267,6 +267,35 @@ export function openingUnconfirmedError(
 }
 
 /**
+ * True when `e` is this helper's refusal for a member without stock rights
+ * (42501 with hint stock:adjust). That answer is definite: the database wrote
+ * nothing and no call is still under way, so the caller may finish the parts
+ * of the save that only had to wait for the opening (the primary location
+ * label). False for every other failure, a lost answer among them, where an
+ * opening may still land.
+ */
+export function openingRefusedForStockPermission(e: unknown): boolean {
+  return (
+    e instanceof ServiceError &&
+    e.details?.reason === OPENING_NOT_RECORDED &&
+    e.details?.cause === ('no_stock_permission' satisfies OpeningCause)
+  );
+}
+
+/**
+ * Names every row a run saved on this helper's refusal (details.savedIds),
+ * the rows that asked for no stock too, so a screen can finish the save for
+ * each of them. `itemIds` stays the rows whose quantity was not opened. Any
+ * other error is returned as it is.
+ */
+export function withSavedIds(e: unknown, savedIds: readonly string[]): unknown {
+  if (e instanceof ServiceError && e.details?.reason === OPENING_NOT_RECORDED) {
+    e.details = { ...e.details, savedIds: [...savedIds] };
+  }
+  return e;
+}
+
+/**
  * After a lost response, or for lines an answer did not name: re-read the batch's on-hand. All at their quantity
  * means the call committed (marked opened); all at 0 means it did not ('zero',
  * and every later batch was never sent). Anything else, or a failed read, is
