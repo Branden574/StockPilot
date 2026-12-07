@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { setPortalPricingModeAction } from '@/server/actions/customers';
 
 import type { PortalPricingMode } from '@stockpilot/core';
@@ -47,8 +49,19 @@ export function PortalPricingModePanel({ initial }: { initial: PortalPricingMode
   async function save() {
     if (!dirty) return;
     setBusy(true);
-    const r = await setPortalPricingModeAction(mode);
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setPortalPricingModeAction>>;
+    try {
+      r = await setPortalPricingModeAction(mode);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving the same choice again sets the same
+      // value, so it is safe to repeat.
+      toast.error(requestFailedMessage(e, 'save the pricing mode'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

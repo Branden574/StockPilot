@@ -19,6 +19,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createTagAction, deleteTagAction, updateTagAction } from '@/server/actions/tags';
 
 import { TAG_DEFAULT_COLOR, tagColor } from './tag-color';
@@ -90,8 +92,19 @@ export function TagsManager({
   async function confirmDelete() {
     if (!deleteTarget) return;
     setDeleteBusy(true);
-    const res = await deleteTagAction(deleteTarget.id);
-    setDeleteBusy(false);
+    let res: Awaited<ReturnType<typeof deleteTagAction>>;
+    try {
+      res = await deleteTagAction(deleteTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A tag cannot be deleted twice: a second try
+      // answers that it is not there.
+      toast.error(requestFailedMessage(e, `delete "${deleteTarget.name}"`));
+      return;
+    } finally {
+      setDeleteBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -228,9 +241,21 @@ function TagDialog({
       name: values.name,
       color: values.color || null,
     };
-    const res = editing
-      ? await updateTagAction(editing.id, payload)
-      : await createTagAction(payload);
+    let res: Awaited<ReturnType<typeof updateTagAction | typeof createTagAction>>;
+    try {
+      res = editing ? await updateTagAction(editing.id, payload) : await createTagAction(payload);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An edit saved again writes the same values; a
+      // create may have gone through, so the person is told to look first.
+      toast.error(
+        editing
+          ? requestFailedMessage(e, 'save the tag')
+          : requestUnconfirmedMessage(e, 'the tag was created', 'the list of tags'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

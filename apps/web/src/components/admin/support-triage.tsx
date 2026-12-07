@@ -12,6 +12,8 @@ import { StatePanel } from '@/components/patterns/state-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import { cn } from '@/lib/utils';
 import { updateSupportTicketAction } from '@/server/actions/support-tickets';
@@ -186,13 +188,26 @@ function TicketCard({
   async function save() {
     const sent = draft;
     setBusy(true);
-    const res = await updateSupportTicketAction({
-      id: ticket.id,
-      status: sent.status,
-      priority: sent.priority,
-      adminNotes: sent.notes,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof updateSupportTicketAction>>;
+    try {
+      res = await updateSupportTicketAction({
+        id: ticket.id,
+        status: sent.status,
+        priority: sent.priority,
+        adminNotes: sent.notes,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again sets the same status, priority and
+      // notes, and the resolved notice goes out only when a ticket first
+      // becomes resolved (server/services/support-tickets.ts
+      // updateSupportTicket), so the press is safe to repeat.
+      toast.error(requestFailedMessage(e, 'save the ticket'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) return toast.error(res.error.message);
     toast.success('Ticket updated.');
     onSaved(sent);

@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { setUserCategoryAccessAction } from '@/server/actions/user-categories';
 
 interface Props {
@@ -55,10 +57,21 @@ export function CategoryAccessCard({
 
   function save() {
     startTransition(async () => {
-      const result = await setUserCategoryAccessAction({
-        userId: targetUserId,
-        categoryIds: [...granted],
-      });
+      let result: Awaited<ReturnType<typeof setUserCategoryAccessAction>>;
+      try {
+        result = await setUserCategoryAccessAction({
+          userId: targetUserId,
+          categoryIds: [...granted],
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. Saving the same ticks again leaves the member
+        // with exactly those (set_user_category_access, migration 0503,
+        // writes only what changes), so it is safe to repeat.
+        toast.error(requestFailedMessage(e, 'save category access'));
+        return;
+      }
       if (!result.ok) {
         toast.error(result.error.message);
         return;
