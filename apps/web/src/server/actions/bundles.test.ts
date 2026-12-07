@@ -116,15 +116,14 @@ describe('bundle actions: at least one required component', () => {
 
 /**
  * The Kits (bundles) module turned off while a kit page was open: every kit
- * action answered the service's own text, "Module not enabled for this
- * organization: bundles", with the module's id. It answers the approved
- * sentence instead.
+ * action answers the approved sentence, never a line that carries the
+ * module's id.
  */
 describe('bundle actions: Kits turned off', () => {
-  const OFF = 'Kits are turned off for this workspace.';
+  const OFF = 'Kits are turned off for this organization.';
   const W = '44444444-4444-4444-8444-444444444444';
   const moduleOff = () =>
-    new ServiceError('module_disabled', 'Module not enabled for this organization: bundles');
+    new ServiceError('module_disabled', 'Kits are turned off for this organization.');
 
   it.each([
     ['create', () => createBundleAction({ name: 'Kit', components: [{ itemId: A, quantity: 1 }] }), 'create'],

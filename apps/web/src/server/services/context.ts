@@ -483,9 +483,33 @@ export function isModuleEnabled(
   return MODULE_REGISTRY[moduleId]?.tier === 'core';
 }
 
+/**
+ * The features whose turned-off sentence reads "are": Kits is the name people
+ * see for the bundles module, and the other three are the sentences already
+ * shown elsewhere in the app (core's NEEDED_BY_MODULE_OFF_COPY,
+ * SHORTFALL_PO_PURCHASE_ORDERS_OFF_COPY, the returns error map).
+ */
+const MODULE_OFF_SUBJECT: Partial<Record<ModuleId, string>> = {
+  bundles: 'Kits are',
+  orders: 'Orders are',
+  purchase_orders: 'Purchase orders are',
+  returns: 'Returns are',
+};
+
+/**
+ * What a person reads when a feature is turned off for their organization
+ * (B158 o). It names the feature by its display name, never by the module's
+ * id: this text reaches toasts and the phone's alerts as it is. Code decides
+ * on the `module_disabled` code, never on this sentence.
+ */
+export function moduleTurnedOffMessage(moduleId: ModuleId): string {
+  const subject = MODULE_OFF_SUBJECT[moduleId] ?? `${MODULE_REGISTRY[moduleId].title} is`;
+  return `${subject} turned off for this organization.`;
+}
+
 export function assertModuleEnabled(ctx: ServiceContext, moduleId: ModuleId): void {
   if (isModuleEnabled(ctx, moduleId)) return;
-  throw new ServiceError('module_disabled', `Module not enabled for this organization: ${moduleId}`);
+  throw new ServiceError('module_disabled', moduleTurnedOffMessage(moduleId));
 }
 
 export function serviceErrorStatus(code: ServiceError['code']): number {

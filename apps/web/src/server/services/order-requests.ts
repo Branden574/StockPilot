@@ -103,6 +103,7 @@ import {
   assertPermission,
   isModuleEnabled,
   mfaGateError,
+  moduleTurnedOffMessage,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -687,7 +688,7 @@ function deliveryWriteError(
   const msg = error.message ?? '';
   if (msg === 'order_request_not_found') return new ServiceError('not_found', 'Order not found');
   if (msg === 'module_disabled') {
-    return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+    return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
   }
   if (error.code === '42501' && msg === 'unauthenticated') {
     return new ServiceError('unauthenticated', 'Sign in again to change this order.');
@@ -878,7 +879,7 @@ function packingSlipMintError(error: {
   }
   if (msg === 'order_request_not_found') return new ServiceError('not_found', 'Order not found');
   if (msg === 'module_disabled') {
-    return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+    return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
   }
   if (error.code === '42501' && msg === 'unauthenticated') {
     return new ServiceError('unauthenticated', 'Sign in again to generate packing slips.');
@@ -2320,7 +2321,7 @@ export class OrderRequestsService {
       case 'warehouse_read':
         return new ForbiddenError(ORDER_WAREHOUSE_WRITE_REFUSED_COPY);
       case 'module_disabled':
-        return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+        return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
       case 'unauthenticated':
         return new ServiceError('unauthenticated', 'Sign in again to change this order.');
       default:

@@ -115,13 +115,18 @@ const addNote = () =>
     params: Promise.resolve({ id: COUNT }),
   });
 
+// The sentence the phone shows as it is: the feature's name, never its id
+// (B158 o).
+const KITS_OFF = 'Kits are turned off for this organization.';
+const COUNTS_OFF = 'Cycle counts is turned off for this organization.';
+
 const ROUTES: Array<[string, string, () => Promise<Response>]> = [
-  ['POST /api/v1/bundles/[id]/distribute', 'bundles', distribute],
-  ['POST /api/v1/cycle-counts/[id]/lines/[lineId]/record', 'cycle_counts', record],
+  ['POST /api/v1/bundles/[id]/distribute', KITS_OFF, distribute],
+  ['POST /api/v1/cycle-counts/[id]/lines/[lineId]/record', COUNTS_OFF, record],
   // The count's manager actions answer the same way.
-  ['POST /api/v1/cycle-counts/[id]/reassign', 'cycle_counts', reassign],
-  ['POST /api/v1/cycle-counts/[id]/release', 'cycle_counts', release],
-  ['POST /api/v1/cycle-counts/[id]/notes', 'cycle_counts', addNote],
+  ['POST /api/v1/cycle-counts/[id]/reassign', COUNTS_OFF, reassign],
+  ['POST /api/v1/cycle-counts/[id]/release', COUNTS_OFF, release],
+  ['POST /api/v1/cycle-counts/[id]/notes', COUNTS_OFF, addNote],
 ];
 
 /** Each answer of the module rows read that leaves the module state unread. */
@@ -130,7 +135,7 @@ const UNREAD_ROWS: Array<[string, Partial<LegacyContextWorld>]> = [
   ['the rows read answered no list', { moduleRowsNoList: true }],
 ];
 
-describe.each(ROUTES)('%s', (_route, moduleId, send) => {
+describe.each(ROUTES)('%s', (_route, turnedOff, send) => {
   it('the module really off: 403 module_disabled, final on the phone, and no work', async () => {
     // Another optional module on, this one off.
     world.moduleRows = ['orders'];
@@ -138,7 +143,7 @@ describe.each(ROUTES)('%s', (_route, moduleId, send) => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'module_disabled',
-      message: `Module not enabled for this organization: ${moduleId}`,
+      message: turnedOff,
     });
     expect(routeWork(world)).toEqual([]);
   });

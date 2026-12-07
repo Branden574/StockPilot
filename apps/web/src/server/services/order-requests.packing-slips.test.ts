@@ -81,7 +81,7 @@ describe('generatePackingSlips (0389)', () => {
       'This order has already been signed and completed. Re-generating packing slips would invalidate the signed record.',
     ],
     [{ message: 'order_request_not_found', code: 'P0002' }, 'not_found', 'Order not found'],
-    [{ message: 'module_disabled', code: 'P0001', hint: 'module_disabled' }, 'module_disabled', 'Module not enabled for this organization: orders'],
+    [{ message: 'module_disabled', code: 'P0001', hint: 'module_disabled' }, 'module_disabled', 'Orders are turned off for this organization.'],
     [{ message: 'forbidden', code: '42501', hint: 'orders_approve' }, 'forbidden', 'Missing permission: orders:approve'],
     [{ message: 'forbidden', code: '42501', hint: 'warehouse_write' }, 'forbidden', "You do not have write access to this order's warehouse."],
     [{ message: 'unauthenticated', code: '42501' }, 'unauthenticated', 'Sign in again to generate packing slips.'],
