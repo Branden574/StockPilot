@@ -13,7 +13,7 @@ type Invite = {
   role: string;
   expires_at: string;
   accepted_at: string | null;
-  revoked_at: string | null;
+  revoked_at?: string | null;
 } | null;
 
 let invite: Invite = null;
@@ -31,9 +31,11 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const filters: Record<string, unknown> = {};
+      let cols: string[] = [];
       const chain = {
-        select: (columns: unknown) => {
-          if (table === 'organization_invites') inviteColumns = columns;
+        select: (selected: string) => {
+          if (table === 'organization_invites') inviteColumns = selected;
+          cols = selected.split(',').map((c) => c.trim());
           return chain;
         },
         eq: (column: string, value: unknown) => {
@@ -41,7 +43,21 @@ vi.mock('@/lib/supabase/admin', () => ({
           return chain;
         },
         maybeSingle: async () => {
-          if (table === 'organization_invites') return { data: invite, error: null };
+          if (table === 'organization_invites') {
+            // Only the columns the page's select names come back, as from
+            // PostgREST: a state the page reads from a column it never
+            // selected fails here.
+            return {
+              data: invite
+                ? Object.fromEntries(
+                    cols
+                      .filter((c) => c in invite!)
+                      .map((c) => [c, invite![c as keyof NonNullable<Invite>]]),
+                  )
+                : null,
+              error: null,
+            };
+          }
           if (table === 'organization_members') {
             membershipReads += 1;
             // Only the invite's own addressee is ever looked up.
@@ -149,6 +165,22 @@ describe('/invite/[token]', () => {
     expect(screen.queryByRole('form')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
     expect(membershipReads).toBe(0);
+  });
+
+  it('withdrawn (B94 review): the expired answer even when an old Resend moved the expiry ahead', async () => {
+    // Removing a member or deleting an account withdraws the invitations the
+    // person sent (revoked_at). A Resend from a page loaded before that used
+    // to renew expires_at; the invitation must stay closed anyway.
+    invite = makeInvite({ revoked_at: PAST, expires_at: FUTURE });
+    session = { email: 'new.person@example.test' };
+    await open();
+    expect(screen.getByRole('heading', { level: 1, name: 'Invite expired' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Ask someone at Lab Charter School to invite you again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Go to sign in' })).toBeInTheDocument();
   });
 
   it('valid, signed out: the signup form and the Sign in link that comes back here', async () => {

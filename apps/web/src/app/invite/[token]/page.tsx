@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { IconMark } from '@/components/ui/icon-mark';
 import { getServerSession } from '@/lib/auth/session';
 import { env } from '@/lib/env';
+import { inviteIsClosed } from '@/lib/people/invite-closed';
 import { createAdminClient } from '@/lib/supabase/admin';
 // Liquid Glass's card on this page (styles/liquid-glass/pages/access.css): inert in Classic.
 import '@/styles/liquid-glass/pages/access.css';
@@ -80,11 +81,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   }
 
   const session = await getServerSession();
-  // A revoked invite shows as expired, whatever its expiry says (0393 also
-  // moves its expiry into the past; this is the second check).
-  const expired = invite
-    ? Boolean(invite.revoked_at) || new Date(invite.expires_at as string).getTime() < Date.now()
-    : false;
+  // A withdrawn invitation (revoked_at) shows as expired too (inviteIsClosed).
+  const expired = invite ? inviteIsClosed(invite) : false;
   const accepted = Boolean(invite?.accepted_at);
 
   // NO auto-accept during render. Two reasons:

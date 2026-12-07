@@ -1522,6 +1522,21 @@ PGTAP_TESTS=(
   # rls_orgs_with_module, the module helper later slices call. The lock
   # footprint is scripts/db-concurrency/0514_migration_lock_footprint.sh.
   supabase/tests/0514_invite_resend_and_live_location_rules.test.sql
+  # Member removal releases open work (0515, B94): an
+  # AFTER DELETE trigger on organization_members (SECURITY DEFINER, owned by
+  # postgres, EXECUTE for nobody) releases the deleted row's person's counts
+  # in progress, picks, open deliveries, scheduled events, maintenance local
+  # owner, escalation claims and warehouse manager in THAT organization only,
+  # on every path that deletes the row (Team, a member leaving, an Act-as
+  # seat ended), and returns at once inside an organization or account
+  # deletion. It audits each release with reason null and a cause, keys the
+  # actor on auth.uid() (never current_user), touches no stock, and agrees
+  # with account deletion's release (PAR). member_open_work, the Remove
+  # dialog's read (EXECUTE to authenticated only), answers only an admin
+  # holding members:remove in the row's organization. The race and lock
+  # proofs are scripts/db-concurrency/0515_member_release_race.sh and
+  # 0515_migration_lock_footprint.sh.
+  supabase/tests/0515_member_removal_releases_open_work.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

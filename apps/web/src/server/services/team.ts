@@ -13,9 +13,12 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { revokeAllSessionsForUser } from '@/server/services/platform/sessions';
 import { fetchAllRowsByIds } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING } from '@/server/services/lib/lookup-ceiling';
+import { inviteIsClosed } from '@/lib/people/invite-closed';
+import { orderBusyRefusal } from '@/server/services/lib/order-busy';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 
 import { type Role } from '@stockpilot/core';
+import { z } from 'zod';
 
 import { audit, insertAuditRowReported } from './audit';
 import { dispatchEvent } from './integration-events';
@@ -49,6 +52,59 @@ function formatInviteExpiry(iso: string): string {
 
 const INVITE_CANNOT_BE_RESENT = 'This invite can no longer be resent. Send a new invite.';
 const INVITE_COULD_NOT_BE_RENEWED = 'Could not renew this invite, so nothing was sent. Try again.';
+
+/**
+ * B94 review: a withdrawn invitation (revoked_at set by a removal, 0515, or
+ * an account deletion, 0393) is terminal, whatever its expiry says. Resend
+ * refuses it with this answer.
+ */
+const WITHDRAWN_INVITE_MESSAGE =
+  'This invite was withdrawn when the person who sent it left the workspace. Send a new invite instead.';
+
+/**
+ * B94: what removing one member releases in this organization, per kind, as
+ * public.member_open_work (migration 0515) counts it with the release's own
+ * predicates, and how many invitations they sent there that are still
+ * pending: not accepted, not withdrawn and not expired, as Pending invites
+ * lists them (the removal withdraws them, as account deletion does, and the
+ * expired ones too). The
+ * Remove dialog names the first three, and the maintenance requests,
+ * warehouses and invitations when there are any.
+ */
+export interface MemberOpenWork {
+  cycleCounts: number;
+  picks: number;
+  deliveries: number;
+  scheduleEvents: number;
+  maintenanceRequests: number;
+  escalationClaims: number;
+  warehouses: number;
+  pendingInvites: number;
+}
+
+/**
+ * The dialog's read: the numbers, a refusal, a read that failed, or no read
+ * function at all ("unavailable": migration 0515 not pushed yet, or rolled
+ * back; its trigger and its read are created and dropped together, so then
+ * removing releases nothing and the dialog must not say it does).
+ */
+export type MemberOpenWorkResult =
+  | { kind: 'ok'; counts: MemberOpenWork }
+  | { kind: 'forbidden' }
+  | { kind: 'failed' }
+  | { kind: 'unavailable' };
+
+const openWorkCount = z.number().int().nonnegative();
+const memberOpenWorkSchema = z.object({
+  cycleCounts: openWorkCount,
+  picks: openWorkCount,
+  deliveries: openWorkCount,
+  scheduleEvents: openWorkCount,
+  maintenanceRequests: openWorkCount,
+  escalationClaims: openWorkCount,
+  warehouses: openWorkCount,
+  pendingInvites: openWorkCount,
+});
 
 export class TeamService {
   constructor(private readonly ctx: ServiceContext) {}
@@ -439,13 +495,10 @@ export class TeamService {
     const { data: invite, error: fetchErr } = await this.ctx.supabase
       .from('organization_invites')
       .select(
-        `id, email, role, token, accepted_at, organizations:organization_id (name)`,
+        `id, email, role, token, accepted_at, revoked_at, organizations:organization_id (name)`,
       )
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', inviteId)
-      // A revoked invite (0393: its sender's account was deleted) is terminal
-      // (0098), so it is never resent.
-      .is('revoked_at', null)
       .maybeSingle();
     if (fetchErr) throw new ServiceError('internal_error', fetchErr.message);
     if (!invite) throw new ServiceError('not_found', 'Invite not found');
@@ -454,6 +507,14 @@ export class TeamService {
         'conflict',
         'This invite has already been accepted — no need to resend.',
       );
+    }
+    // A withdrawn invitation is terminal (0098): removing the member who sent
+    // it (0515) or deleting their account (0393) set revoked_at and moved
+    // expires_at into the past. Renewing the expiry here would bring it back
+    // with the role and warehouse the removed person chose, so a Team page
+    // loaded before the removal must not be able to.
+    if (invite.revoked_at) {
+      throw new ServiceError('conflict', WITHDRAWN_INVITE_MESSAGE);
     }
 
     // Refresh the expiry so a recipient who acts on a re-sent email
@@ -689,12 +750,43 @@ export class TeamService {
       );
     }
     const removedUserId = target.user_id as string;
-    const { error } = await this.ctx.supabase
+    // B94: the delete also releases the person's open work in this
+    // organization (migration 0515's trigger, in the same statement), so it
+    // can wait on a count or order row another request holds: lock_timeout
+    // 5 s gives 55P03, nothing is kept, and the same press is safe to repeat.
+    // It returns the row it removed, because 0 rows is not a success
+    // (pattern #2): the row policy refused it (members:remove granted below
+    // admin; 0140's delete policy needs admin), or another admin removed the
+    // person first. Both answers come before any side effect below.
+    const { data: deleted, error } = await this.ctx.supabase
       .from('organization_members')
       .delete()
       .eq('organization_id', this.ctx.organizationId)
-      .eq('id', memberId);
-    if (error) throw new ServiceError('internal_error', error.message);
+      .eq('id', memberId)
+      .select('id');
+    if (error) throw orderBusyRefusal(error) ?? new ServiceError('internal_error', error.message);
+    if ((deleted ?? []).length === 0) {
+      const { data: still, error: stillError } = await this.ctx.supabase
+        .from('organization_members')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', memberId)
+        .maybeSingle();
+      // A re-read that failed answers neither question: never tell an admin
+      // only an owner or admin can remove a member because a read failed.
+      // Nothing was written, so busy is safe to repeat (orderBusyRefusal).
+      if (stillError) {
+        const detail = `[team.removeMember] the delete removed no row and the re-read failed for ${memberId}: ${postgrestErrorText(stillError)}`;
+        console.error(detail);
+        throw orderBusyRefusal(stillError) ?? new ServiceError('internal_error', detail);
+      }
+      if (!still) {
+        throw new ServiceError('not_found', 'This member was already removed.');
+      }
+      // The Remove dialog says the same when its read is refused
+      // (REMOVE_MEMBER_COPY.forbidden).
+      throw new ServiceError('forbidden', 'Only an owner or admin can remove a member.');
+    }
 
     // Belt-and-braces cleanup of per-warehouse access grants for the
     // removed user inside THIS organization. Most other org-scoped
@@ -843,6 +935,43 @@ export class TeamService {
         this.ctx,
       );
     }
+  }
+
+  /**
+   * B94: what Remove would release, read when the dialog opens. The database
+   * decides who may ask (an admin holding members:remove in the row's
+   * organization, as the removal itself needs), so a refusal is its own
+   * answer. A missing function (PGRST202 from PostgREST's schema cache, 42883
+   * from Postgres) is "unavailable": migration 0515 is not there (the web
+   * live before the push, or a rollback, which drops the read and the release
+   * trigger together), so removing releases nothing and the dialog says
+   * nothing about releasing. Any other failure (a network error, an answer of
+   * the wrong shape) fails closed (pattern #1): logged, "failed", never a
+   * throw and never a zero.
+   */
+  async openWork(memberId: string): Promise<MemberOpenWorkResult> {
+    const { data, error } = await this.ctx.supabase.rpc('member_open_work', {
+      p_member_id: memberId,
+    });
+    if (error) {
+      if (error.code === '42501' && error.message === 'forbidden') return { kind: 'forbidden' };
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        console.warn('[team.openWork] member_open_work is missing (migration 0515 not applied)');
+        return { kind: 'unavailable' };
+      }
+      console.error(
+        `[team.openWork] member_open_work failed for ${memberId}: ${postgrestErrorText(error)}`,
+      );
+      return { kind: 'failed' };
+    }
+    const parsed = memberOpenWorkSchema.safeParse(data);
+    if (!parsed.success) {
+      console.error(
+        `[team.openWork] member_open_work answered an unexpected shape for ${memberId}`,
+      );
+      return { kind: 'failed' };
+    }
+    return { kind: 'ok', counts: parsed.data };
   }
 
   /**
@@ -1417,9 +1546,9 @@ export async function acceptInviteWithToken(
   if (inviteErr) throw new ServiceError('internal_error', inviteErr.message);
   if (!invite) throw new ServiceError('not_found', 'Invite not found');
   if (invite.accepted_at) throw new ServiceError('conflict', 'Invite already accepted');
-  // A revoked invite answers as an expired one, whatever its expiry says
-  // (0393 also moves its expiry into the past; this is the second check).
-  if (invite.revoked_at || new Date(invite.expires_at as string).getTime() < Date.now()) {
+  // Withdrawn (revoked_at) or past its expiry: both answer as expired, as
+  // the invite page shows them (inviteIsClosed).
+  if (inviteIsClosed(invite)) {
     throw new ServiceError('validation_error', 'Invite has expired');
   }
 

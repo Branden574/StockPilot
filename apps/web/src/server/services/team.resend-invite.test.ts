@@ -122,15 +122,13 @@ const OPEN_INVITE = {
 describe('TeamService.resendInvite — only a renewed invite is resent (S11-A)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('reads only an invite that is not revoked, and asks the renewed row back', async () => {
+  it('reads the invite with revoked_at (a withdrawn one gets the withdrawn answer), and asks the renewed row back', async () => {
     const stub = makeStub();
     const svc = new TeamService(makeServiceContext(stub.client, { role: 'admin' }));
     await svc.resendInvite('invite-1');
 
-    const read = stub.chains.get('organization_invites.select')!;
     const readArgs = stub.chainArgs.get('organization_invites.select')!;
-    expect(read[read.indexOf('is')]).toBe('is');
-    expect(readArgs[read.indexOf('is')]).toEqual(['revoked_at', null]);
+    expect(String(readArgs[0]?.[0])).toContain('revoked_at');
 
     const write = stub.chains.get('organization_invites.update')!;
     const writeArgs = stub.chainArgs.get('organization_invites.update')!;
