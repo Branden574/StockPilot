@@ -547,3 +547,82 @@ describe('what stays as it was', () => {
     );
   });
 });
+
+/** A server report that names the step and the error's code, and nothing of the database's text. */
+function expectOneWriteReport(step: string, code: string, dbText: string) {
+  expect(reportError).toHaveBeenCalledTimes(1);
+  const [error, context] = reportError.mock.calls[0]! as [Error, unknown];
+  expect(error.message).toBe(`${step} failed: code ${code}`);
+  expect(context).toEqual({
+    tag: 'organization_setup.write',
+    level: 'warning',
+    extra: { step, code },
+  });
+  expect(JSON.stringify([error.message, context])).not.toContain(dbText);
+}
+
+describe('WarehousesService reports a write that failed after the check passed (review M1)', () => {
+  const FK_TEXT =
+    'insert or update on table "warehouse_charters" violates foreign key constraint "warehouse_charters_charter_fk"';
+  const FK_FAILED: QueryResult = { data: null, error: { message: FK_TEXT, code: '23503' } };
+
+  it('create: a warehouse INSERT the policy refuses is reported, then answers W3', async () => {
+    const DB_TEXT = 'new row violates row-level security policy for table "warehouses"';
+    const { stub } = stubWith({
+      warehouseInsert: { data: null, error: { message: DB_TEXT, code: '42501' } },
+    });
+
+    await expect(
+      new WarehousesService(memberCtx(stub, 'admin')).create({
+        name: 'Overflow',
+        code: 'OVF',
+        charterIds: [],
+        status: 'active',
+      }),
+    ).rejects.toMatchObject({ code: 'conflict', message: W3 });
+
+    expectOneWriteReport('warehouse insert', '42501', DB_TEXT);
+  });
+
+  it('create: any failure of the link INSERT after the warehouse landed is reported, then answers W4', async () => {
+    const { stub } = stubWith({ linkInsert: FK_FAILED });
+
+    const refusal = await new WarehousesService(memberCtx(stub, 'admin'))
+      .create({ name: 'Overflow', code: 'OVF', charterIds: [C1], status: 'active' })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+    expect(refusal).toMatchObject({ code: 'conflict', message: W4 });
+    expect((refusal as Error).message).not.toContain('foreign key');
+    expect(auditEvents()).toEqual(['warehouse.created']);
+    expectOneWriteReport('new warehouse charter links insert', '23503', FK_TEXT);
+  });
+
+  it('update: a link write that fails after the row landed is reported, then answers W4', async () => {
+    const { stub } = stubWith({ links: [C1], linkInsert: FK_FAILED });
+
+    const refusal = await new WarehousesService(memberCtx(stub, 'admin'))
+      .update(WH, editorSave([C1, C2], 'Renamed'))
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+    expect(refusal).toMatchObject({ code: 'conflict', message: W4 });
+    expect((refusal as Error).message).not.toContain('foreign key');
+    expect(auditEvents()).toEqual(['warehouse.updated']);
+    expectOneWriteReport('warehouse charter links after the row update', 'internal_error', FK_TEXT);
+  });
+
+  it('update: a link INSERT the policy refuses after the row landed is reported once, where it was refused', async () => {
+    const { stub } = stubWith({ links: [C1], linkInsert: REFUSED_BY_POLICY });
+
+    await expect(
+      new WarehousesService(memberCtx(stub, 'admin')).update(WH, editorSave([C1, C2], 'Renamed')),
+    ).rejects.toMatchObject({ code: 'conflict', message: W4 });
+
+    expectOneWriteReport('warehouse charter links insert', '42501', 'row-level security');
+  });
+});

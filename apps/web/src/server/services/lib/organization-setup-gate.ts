@@ -1,5 +1,7 @@
 import { isAdminRole } from '@stockpilot/core';
 
+import { reportError } from '@/lib/error-reporter';
+
 import { assertPermission, mfaGateError, ServiceError, type ServiceContext } from '../context';
 
 /**
@@ -55,6 +57,33 @@ export function setupNothingSaved(): ServiceError {
 /** W4 as the error a service throws. */
 export function setupPartlySaved(): ServiceError {
   return new ServiceError('conflict', SETUP_PARTLY_SAVED_COPY);
+}
+
+/** Whether an error is W3 or W4: a refusal whose cause its thrower already reported. */
+export function isSetupRefusal(e: unknown): boolean {
+  return (
+    e instanceof ServiceError &&
+    e.code === 'conflict' &&
+    (e.message === SETUP_NOTHING_SAVED_COPY || e.message === SETUP_PARTLY_SAVED_COPY)
+  );
+}
+
+/**
+ * The server report for a write that failed after the owner-or-admin check
+ * passed, sent before the person is answered W3 or W4. Past that check a
+ * refused or failed write is not the expected member below admin: it is a
+ * missing grant, a changed policy, a bad id or a lost connection, and W3 and
+ * W4 are conflicts, which the actions do not report. It carries the step and
+ * the error's code only: never the database's text, which can quote a row's
+ * values, and no id.
+ */
+export function reportSetupWriteFailure(step: string, code: string | null | undefined): void {
+  const known = code ? code : 'none';
+  void reportError(new Error(`${step} failed: code ${known}`), {
+    tag: 'organization_setup.write',
+    level: 'warning',
+    extra: { step, code: known },
+  });
 }
 
 /** A write the row policy refused (an INSERT, or an UPDATE's new row). */

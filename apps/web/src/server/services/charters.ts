@@ -14,6 +14,7 @@ import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import {
   assertCanEditOrganizationSetup,
   isPolicyRefusal,
+  reportSetupWriteFailure,
   setupNothingSaved,
   WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY,
 } from './lib/organization-setup-gate';
@@ -315,7 +316,10 @@ export class ChartersService {
       .select('id')
       .single();
     if (error) {
-      if (isPolicyRefusal(error)) throw setupNothingSaved();
+      if (isPolicyRefusal(error)) {
+        reportSetupWriteFailure('charter insert', error.code);
+        throw setupNothingSaved();
+      }
       throwCodeWriteError(error);
     }
     await audit({ event: 'charter.created', entityType: 'charter', entityId: data.id as string, after: input }, this.ctx);

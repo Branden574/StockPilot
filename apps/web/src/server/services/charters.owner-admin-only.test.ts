@@ -229,3 +229,36 @@ describe('ChartersService.create', () => {
     });
   });
 });
+
+/** A server report that names the step and the error's code, and nothing of the database's text. */
+function expectOneWriteReport(step: string, code: string, dbText: string) {
+  expect(reportError).toHaveBeenCalledTimes(1);
+  const [error, context] = reportError.mock.calls[0]! as [Error, unknown];
+  expect(error.message).toBe(`${step} failed: code ${code}`);
+  expect(context).toEqual({
+    tag: 'organization_setup.write',
+    level: 'warning',
+    extra: { step, code },
+  });
+  expect(JSON.stringify([error.message, context])).not.toContain(dbText);
+}
+
+describe('ChartersService.create reports a write refused after the check passed (review M1)', () => {
+  it("an admin's INSERT the policy refuses is reported with the step and the code, then answers W3", async () => {
+    const DB_TEXT = 'new row violates row-level security policy for table "charters"';
+    const { stub } = stubWith({
+      insert: { data: null, error: { message: DB_TEXT, code: '42501' } },
+    });
+
+    const refusal = await new ChartersService(memberCtx(stub, 'admin'))
+      .create({ name: 'North campus', status: 'active' })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
+
+    expect(refusal).toMatchObject({ code: 'conflict', message: W3 });
+    expect((refusal as Error).message).not.toContain(DB_TEXT);
+    expectOneWriteReport('charter insert', '42501', DB_TEXT);
+  });
+});

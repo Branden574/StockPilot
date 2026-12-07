@@ -1,11 +1,10 @@
--- B99 pin (scratch candidate for supabase/tests/warehouse_writes_owner_admin_only.test.sql).
+-- B99 pin.
 -- A member below admin who holds organization:update ('Edit organization details'), by a
 -- per-member grant (manager) or a role grant (staff), cannot write warehouses, charters,
 -- warehouse_charters or the organization row: UPDATE and DELETE are silent 0-row no-ops (no
 -- error) and INSERT is refused with 42501. The grant does not widen which warehouses staff
--- can read. An admin's same writes land, RETURNING included. An admin whose
--- organization:update was revoked still writes: the policies ask the role only, so the app
--- check is the only thing that enforces that revoke.
+-- can read. An admin's same writes land, RETURNING included, whatever the permission
+-- overrides say: the policies ask the role.
 begin;
 select plan(32);
 
@@ -163,19 +162,19 @@ with attempt as (
 select is((select count(*) from attempt), 1::bigint, 'admin: public request message changes 1 row');
 reset role;
 
--- ── an admin whose organization:update was REVOKED: the database still lets them ─
+-- ── an admin with an organization:update override: the policy asks the role ─────
 insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
   (:org, :adm, 'organization:update', false);
 set local "request.jwt.claim.sub" to 'b9900000-0000-4000-8000-0000000000a1';
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
 select ok(not public.has_permission('b9900000-0000-4000-8000-0000000000aa'::uuid, 'organization:update'),
-  'revoked admin: has_permission organization:update is false');
+  'admin with the override: has_permission organization:update is false');
 with attempt as (
-  update public.warehouses set notes = 'revoked admin wrote this' where id = :wh returning id
+  update public.warehouses set notes = 'changed by the admin with the override' where id = :wh returning id
 )
 select is((select count(*) from attempt), 1::bigint,
-  'revoked admin: warehouse UPDATE still lands (the policy asks the role only; the app check is the only enforcer of the revoke)');
+  'admin with an organization:update override: the warehouse UPDATE lands (the policy asks the role)');
 reset role;
 
 select is((select count(*) from public.warehouse_charters where warehouse_id = :wh and charter_id = :c2), 1::bigint,

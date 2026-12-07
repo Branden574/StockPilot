@@ -449,3 +449,28 @@ describe('updateWarehouseAction', () => {
     expect(res).toEqual({ ok: false, error: { code: 'conflict', message: W4 } });
   });
 });
+
+/** A server report that names the step and the error's code, and nothing of the database's text. */
+function expectOneWriteReport(step: string, code: string, dbText: string) {
+  expect(reportError).toHaveBeenCalledTimes(1);
+  const [error, context] = reportError.mock.calls[0]! as [Error, unknown];
+  expect(error.message).toBe(`${step} failed: code ${code}`);
+  expect(context).toEqual({
+    tag: 'organization_setup.write',
+    level: 'warning',
+    extra: { step, code },
+  });
+  expect(JSON.stringify([error.message, context])).not.toContain(dbText);
+}
+
+describe('a link INSERT refused after the check passed is reported (review M1)', () => {
+  it('setForWarehouse: the report names the step and the code, then the answer is W3', async () => {
+    const { stub } = stubWith({ links: [C1], linkInsert: REFUSED_BY_POLICY });
+
+    await expect(
+      new WarehouseChartersService(memberCtx(stub, 'admin')).setForWarehouse(WH, [C1, C2]),
+    ).rejects.toMatchObject({ code: 'conflict', message: W3 });
+
+    expectOneWriteReport('warehouse charter links insert', '42501', 'row-level security');
+  });
+});

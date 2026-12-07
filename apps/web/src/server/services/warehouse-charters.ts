@@ -9,6 +9,7 @@ import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import {
   assertCanEditOrganizationSetup,
   isPolicyRefusal,
+  reportSetupWriteFailure,
   setupNothingSaved,
   setupPartlySaved,
   WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY,
@@ -186,7 +187,10 @@ export class WarehouseChartersService {
           })),
         );
         if (insErr) {
-          if (isPolicyRefusal(insErr)) throw setupNothingSaved();
+          if (isPolicyRefusal(insErr)) {
+            reportSetupWriteFailure('warehouse charter links insert', insErr.code);
+            throw setupNothingSaved();
+          }
           throw new ServiceError('internal_error', insErr.message);
         }
       }

@@ -17,6 +17,8 @@ import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
 import {
   assertCanEditOrganizationSetup,
   isPolicyRefusal,
+  isSetupRefusal,
+  reportSetupWriteFailure,
   setupNothingSaved,
   setupPartlySaved,
   WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY,
@@ -441,7 +443,10 @@ export class WarehousesService {
       .select('id')
       .single();
     if (error) {
-      if (isPolicyRefusal(error)) throw setupNothingSaved();
+      if (isPolicyRefusal(error)) {
+        reportSetupWriteFailure('warehouse insert', error.code);
+        throw setupNothingSaved();
+      }
       throwCodeWriteError(error);
     }
     const newId = data.id as string;
@@ -456,6 +461,7 @@ export class WarehousesService {
       );
       if (linkErr) {
         // The warehouse exists; its links do not.
+        reportSetupWriteFailure('new warehouse charter links insert', linkErr.code);
         await audit(
           {
             event: 'warehouse.created',
@@ -554,6 +560,15 @@ export class WarehousesService {
         await applyCharters();
       } catch (e) {
         if (!rowLanded) throw e;
+        // A refusal the link writes made was reported where it was made; any
+        // other failure is reported here, because the answer below is a
+        // conflict, which the action does not report.
+        if (!isSetupRefusal(e)) {
+          reportSetupWriteFailure(
+            'warehouse charter links after the row update',
+            e instanceof ServiceError ? e.code : 'unknown',
+          );
+        }
         // The row change is saved; the charter list is not, or only in part
         // (the link writes record what landed of it themselves).
         await audit(
