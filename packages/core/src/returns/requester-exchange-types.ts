@@ -117,6 +117,21 @@ export interface RequesterTrackingItem {
 /** The stored state of one line's exchange. */
 export type RequesterExchangeLineState = 'requested' | 'approved' | 'declined' | 'cancelled';
 
+/**
+ * How much of an approved line's replacement was handed over (B102): the
+ * stored state stays 'approved' after the hand-over, so the server reads it
+ * from the replacement order's own lines.
+ */
+export type RequesterReplacementHandOver = 'all' | 'part';
+
+/**
+ * How far the returned item has come, in the requester's terms (B102):
+ * waiting for it, received, or returned to stock. A unit the warehouse wrote
+ * off stays 'received' (the owner's choice, 2026-12-07): the requester is
+ * told nothing more. Never a rack, Staging or the warehouse's decision.
+ */
+export type RequesterReturningState = 'waiting' | 'received' | 'returned';
+
 export interface RequesterTrackingExchange {
   state: RequesterExchangeLineState;
   /** What comes back: the approved item once approved, else the item asked
@@ -125,12 +140,19 @@ export interface RequesterTrackingExchange {
   /** The warehouse approved another item than the one asked for (the
    *  screens say "Changed by the warehouse"). */
   substituted: boolean;
+  /** B102: all or part of this line's replacement was handed over; null
+   *  until then. The server always sends it; a payload read by an app from
+   *  before B102 has none, which reads as the stored state. */
+  handedOver?: RequesterReplacementHandOver | null;
 }
 
 export interface RequesterTrackingLine {
   returning: RequesterTrackingItem;
   /** Null for a return only. */
   exchange: RequesterTrackingExchange | null;
+  /** B102: how far the returned item has come; null when the request was
+   *  denied or cancelled. The server always sends it (see handedOver). */
+  returningState?: RequesterReturningState | null;
 }
 
 /** One of the requester's own requests (an RMA they made) on the order. */
@@ -181,8 +203,8 @@ export const REQUESTER_EXCHANGE_OPTION_KEYS = ['itemId', 'name', 'sizeLabel', 'a
 export const REQUESTER_EXCHANGE_LINE_KEYS = ['orderRequestLineId', 'options'] as const;
 export const REQUESTER_EXCHANGE_OPTIONS_ANSWER_KEYS = ['exchangesEnabled', 'lines'] as const;
 export const REQUESTER_TRACKING_ITEM_KEYS = ['name', 'sizeLabel', 'quantity'] as const;
-export const REQUESTER_TRACKING_EXCHANGE_KEYS = ['state', 'replacement', 'substituted'] as const;
-export const REQUESTER_TRACKING_LINE_KEYS = ['returning', 'exchange'] as const;
+export const REQUESTER_TRACKING_EXCHANGE_KEYS = ['state', 'replacement', 'substituted', 'handedOver'] as const;
+export const REQUESTER_TRACKING_LINE_KEYS = ['returning', 'exchange', 'returningState'] as const;
 export const REQUESTER_TRACKING_RETURN_KEYS = [
   'returnNumber',
   'createdAt',
@@ -335,7 +357,8 @@ export interface RequesterTrackingLineWords {
   returning: string;
   /** What comes back instead; null for a return only. */
   replacement: string | null;
-  /** The line's exchange state ("Requested", "Approved", "Declined", "Cancelled"); null for a return only. */
+  /** The line's exchange state ("Requested", "Approved", "Declined", "Cancelled", or once the
+   *  replacement was handed over "Handed over" or "Partly handed over"); null for a return only. */
   state: string | null;
   /** "Changed by the warehouse" when another item than the one asked for was approved. */
   changed: string | null;
@@ -364,9 +387,49 @@ export function requesterTrackingLineWords(line: RequesterTrackingLine): Request
   return {
     returning: trackingItemWords(line.returning),
     replacement,
-    state: exchangeLineStatusLabel(x.state),
+    state: trackingExchangeStateWords(x),
     changed: x.substituted ? RETURNS_COPY.replacementChangedByWarehouse : null,
   };
+}
+
+/**
+ * B102: an approved line whose replacement was handed over says so (the
+ * manager's words, "Handed over" and "Partly handed over"); every other line
+ * keeps its stored state. It read "Approved" under "Exchange completed.".
+ */
+function trackingExchangeStateWords(x: RequesterTrackingExchange): string {
+  if (x.state === 'approved' && x.handedOver === 'all') return RETURNS_COPY.replacementHandedOver;
+  if (x.state === 'approved' && x.handedOver === 'part') return RETURNS_COPY.replacementPartlyHandedOver;
+  return exchangeLineStatusLabel(x.state);
+}
+
+/**
+ * How far one returned line has come, for the requester (B102). The server
+ * decides it from the return's status and the line's own record, and sends
+ * only the answer:
+ *   - a denied or cancelled request says nothing (null);
+ *   - a line put back in stock is 'returned';
+ *   - a line the warehouse wrote off stays 'received', and nothing more;
+ *   - otherwise 'received' once the return was received, else 'waiting'.
+ */
+export function requesterReturningState(input: {
+  returnStatus: ReturnStatus;
+  /** The line's decision was carried out. */
+  applied: boolean;
+  /** The decision carried out put the unit back in stock. */
+  restocked: boolean;
+}): RequesterReturningState | null {
+  if (input.returnStatus === 'denied' || input.returnStatus === 'cancelled') return null;
+  if (input.applied) return input.restocked ? 'returned' : 'received';
+  return input.returnStatus === 'received' ? 'received' : 'waiting';
+}
+
+/** The words under RETURNING: "Waiting", "Received" or "Returned to stock"; null with no state. */
+export function requesterReturningStateLabel(state: RequesterReturningState | null | undefined): string | null {
+  if (state === 'waiting') return RETURNS_COPY.inboundWaiting;
+  if (state === 'received') return RETURNS_COPY.inboundReceived;
+  if (state === 'returned') return RETURNS_COPY.requesterReturnedToStock;
+  return null;
 }
 
 // ── After a refusal (token page, portal, phone) ─────────────────────────────

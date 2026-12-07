@@ -241,6 +241,9 @@ export const RETURNS_COPY = {
   inboundInStaging: 'In Staging',
   inboundScrapped: 'Scrapped',
   inboundNotReturned: 'Not returned',
+  // B102: the requester's own tracking, once their returned unit is back in
+  // stock. Never a rack or Staging: a requester sees neither.
+  requesterReturnedToStock: 'Returned to stock',
 
   // Offline (phone)
   needsConnection: 'Needs a connection.',

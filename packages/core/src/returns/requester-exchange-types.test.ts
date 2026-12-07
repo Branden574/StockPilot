@@ -24,6 +24,8 @@ import {
   REQUESTER_TRACKING_RETURN_KEYS,
   requesterAvailability,
   requesterRefusalRecovery,
+  requesterReturningState,
+  requesterReturningStateLabel,
   requesterReturnsView,
   requesterTrackingLineWords,
   type RequesterExchangeLine,
@@ -57,8 +59,8 @@ describe('the requester payload keys', () => {
     expect(exact<RequesterExchangeLine>()(REQUESTER_EXCHANGE_LINE_KEYS)).toHaveLength(2);
     expect(exact<RequesterExchangeOptionsAnswer>()(REQUESTER_EXCHANGE_OPTIONS_ANSWER_KEYS)).toHaveLength(2);
     expect(exact<RequesterTrackingItem>()(REQUESTER_TRACKING_ITEM_KEYS)).toHaveLength(3);
-    expect(exact<RequesterTrackingExchange>()(REQUESTER_TRACKING_EXCHANGE_KEYS)).toHaveLength(3);
-    expect(exact<RequesterTrackingLine>()(REQUESTER_TRACKING_LINE_KEYS)).toHaveLength(2);
+    expect(exact<RequesterTrackingExchange>()(REQUESTER_TRACKING_EXCHANGE_KEYS)).toHaveLength(4);
+    expect(exact<RequesterTrackingLine>()(REQUESTER_TRACKING_LINE_KEYS)).toHaveLength(3);
     expect(exact<RequesterTrackingReturn>()(REQUESTER_TRACKING_RETURN_KEYS)).toHaveLength(7);
     expect(exact<RequesterReturnSheet>()(REQUESTER_RETURN_SHEET_KEYS)).toHaveLength(5);
   });
@@ -418,5 +420,61 @@ describe('the requester sheet words both screens share', () => {
   it('after a request: the reference, then that the warehouse reviews it', () => {
     expect(requesterSentWords('RMA-20261011-ABC123')).toBe('Your reference is RMA-20261011-ABC123. The warehouse will review it.');
     expect(requesterSentWords(null)).toBe('The warehouse will review it.');
+  });
+});
+
+// B102 (2026-12-07): under "Exchange completed." every line of the
+// requester's tracking still read "Approved" (the stored line status never
+// moves on after a hand-over), and the returning item said nothing of how far
+// it had come. The server names each line's real state and both read here.
+describe('B102: each tracking line names its real state', () => {
+  const polo: RequesterTrackingItem = { name: "Women's Polo", sizeLabel: 'L', quantity: 1 };
+  const exchangeLine = (exchange: RequesterTrackingExchange): RequesterTrackingLine => ({
+    returning: { name: "Women's Polo", sizeLabel: 'M', quantity: 1 },
+    exchange,
+  });
+
+  it('the replacement reads "Handed over" or "Partly handed over" once it was, else its stored state', () => {
+    const state = (handedOver: RequesterTrackingExchange['handedOver']) =>
+      requesterTrackingLineWords(exchangeLine({ state: 'approved', replacement: polo, substituted: false, handedOver })).state;
+    expect(state('all')).toBe('Handed over');
+    expect(state('part')).toBe('Partly handed over');
+    expect(state(null)).toBe('Approved');
+    // A payload from before B102 (the phone's own parse) has no such field.
+    expect(state(undefined)).toBe('Approved');
+  });
+
+  it('only an approved line can read as handed over', () => {
+    for (const s of ['requested', 'declined', 'cancelled'] as const) {
+      const words = requesterTrackingLineWords(exchangeLine({ state: s, replacement: polo, substituted: false, handedOver: 'all' }));
+      expect(words.state, s).not.toMatch(/handed over/i);
+    }
+  });
+
+  it('the returning item: Waiting, then Received, then Returned to stock', () => {
+    expect(requesterReturningState({ returnStatus: 'requested', applied: false, restocked: false })).toBe('waiting');
+    expect(requesterReturningState({ returnStatus: 'approved', applied: false, restocked: false })).toBe('waiting');
+    expect(requesterReturningState({ returnStatus: 'received', applied: false, restocked: false })).toBe('received');
+    expect(requesterReturningState({ returnStatus: 'closed', applied: true, restocked: true })).toBe('returned');
+    expect(requesterReturningStateLabel('waiting')).toBe('Waiting');
+    expect(requesterReturningStateLabel('received')).toBe('Received');
+    expect(requesterReturningStateLabel('returned')).toBe('Returned to stock');
+  });
+
+  it('a unit that was written off reads "Received" and nothing more', () => {
+    expect(requesterReturningState({ returnStatus: 'closed', applied: true, restocked: false })).toBe('received');
+    expect(requesterReturningState({ returnStatus: 'received', applied: true, restocked: false })).toBe('received');
+  });
+
+  it('a denied or cancelled request says nothing about the item, and no state has no words', () => {
+    expect(requesterReturningState({ returnStatus: 'denied', applied: false, restocked: false })).toBeNull();
+    expect(requesterReturningState({ returnStatus: 'cancelled', applied: false, restocked: false })).toBeNull();
+    expect(requesterReturningStateLabel(null)).toBeNull();
+    expect(requesterReturningStateLabel(undefined)).toBeNull();
+  });
+
+  it('the state codes and their words name no rack, Staging or write-off', () => {
+    const all = (['waiting', 'received', 'returned'] as const).flatMap((s) => [s, requesterReturningStateLabel(s) ?? '']);
+    expect(all.filter((w) => /rack|staging|scrap|restock|written|dispos/i.test(w))).toEqual([]);
   });
 });

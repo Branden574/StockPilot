@@ -131,6 +131,53 @@ describe('RequesterTracking', () => {
     expect(screen.getByText(RETURNS_COPY.replacementApproved)).toBeInTheDocument();
   });
 
+  // B102 (2026-12-07): under "Exchange completed." each line still read
+  // "Approved", and the returning item said nothing of how far it had come.
+  it('B102: after the hand-over the replacement reads "Handed over" and the returned unit "Returned to stock", never "Approved"', () => {
+    const done: RequesterTrackingReturn = {
+      ...SUBSTITUTED,
+      returnStatus: 'closed',
+      exchangeStatus: 'completed',
+      sentences: requesterTrackingSentences({ returnStatus: 'closed', exchangeStatus: 'completed' }),
+      lines: [
+        {
+          returning: SUBSTITUTED.lines[0]!.returning,
+          exchange: { ...SUBSTITUTED.lines[0]!.exchange!, handedOver: 'all' },
+          returningState: 'returned',
+        },
+        // A unit the warehouse wrote off: "Received" and nothing more.
+        { returning: { name: 'Pencil Pack', sizeLabel: null, quantity: 1 }, exchange: null, returningState: 'received' },
+      ],
+    };
+    const { container } = render(<RequesterTracking requests={[done]} />);
+    expect(screen.getByText('Handed over')).toBeInTheDocument();
+    expect(screen.getByText('Returned to stock')).toBeInTheDocument();
+    expect(screen.getByText('Received')).toBeInTheDocument();
+    expect(screen.queryByText(RETURNS_COPY.replacementApproved)).not.toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/scrap|written off|not returned|staging|rack/i);
+  });
+
+  it('B102: part handed over, and a returning item still waited for', () => {
+    const part: RequesterTrackingReturn = {
+      ...SUBSTITUTED,
+      lines: [
+        {
+          returning: SUBSTITUTED.lines[0]!.returning,
+          exchange: { ...SUBSTITUTED.lines[0]!.exchange!, handedOver: 'part' },
+          returningState: 'waiting',
+        },
+      ],
+    };
+    render(<RequesterTracking requests={[part]} />);
+    expect(screen.getByText('Partly handed over')).toBeInTheDocument();
+    expect(screen.getByText('Waiting')).toBeInTheDocument();
+  });
+
+  it('B102: a line with no state for the returning item adds no words under it', () => {
+    const { container } = render(<RequesterTracking requests={[DECLINED]} />);
+    expect(container.textContent).not.toMatch(/Waiting|Received|Returned to stock/);
+  });
+
   it('keeps the newest first, as the server sent them, under a level-3 heading when asked', () => {
     render(<RequesterTracking requests={[DECLINED, REVIEW, SUBSTITUTED]} headingLevel={3} density="compact" />);
     expect(screen.getByRole('heading', { level: 3, name: RETURNS_COPY.requesterYourRequests })).toBeInTheDocument();
