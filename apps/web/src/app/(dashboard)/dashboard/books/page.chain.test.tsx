@@ -1098,6 +1098,60 @@ describe('Books page: Cycle count in the bulk bar only for someone who can start
 });
 
 /**
+ * B11 part 4, the bulk bar: the edit actions answer only items:update, and
+ * Create draft POs only purchase_orders:manage and purchase_orders:read with
+ * the Purchase orders module on. The page says so to the table.
+ */
+describe('Books page: the bulk bar edit actions and Create draft POs follow the member', () => {
+  it('a manager gets both (the instant table)', async () => {
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('a manager gets both (over the cap, the live list)', async () => {
+    m.loadInventoryDataset.mockImplementation(() => logged('dataset', async () => null));
+    render(await callPage());
+    expect(m.inventoryList).toHaveBeenCalled();
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('staff (items:update, no purchase_orders:manage) get the edit actions only', async () => {
+    h.role = 'staff';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+
+  it('a viewer gets neither', async () => {
+    h.role = 'viewer';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: false,
+      canDraftPos: false,
+    });
+  });
+
+  it('a manager whose organization turned Purchase orders off gets no Create draft POs', async () => {
+    m.checkModuleAccess.mockImplementation((id: string) =>
+      logged(`module:${id}`, async () => ({ enabled: id !== 'purchase_orders', canManage: true })),
+    );
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+});
+
+/**
  * CLASSIC PARITY (Liquid Glass stage 3, items lane; IMPLEMENTATION-PLAN.md
  * 4.6 and 4.7 item 3). The page's own markup (its frame, header and notices;
  * the table is mocked here and has its own parity file in

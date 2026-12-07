@@ -41,6 +41,8 @@ vi.mock('@/server/actions/purchase-orders', () => ({ createDraftPosFromItemsActi
 function renderBar(onClear = vi.fn()) {
   render(
     <BulkActions
+      canEditItems
+      canDraftPos
       selectedIds={['a', 'b', 'c']}
       categories={[]}
       suppliers={[]}

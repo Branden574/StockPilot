@@ -1353,6 +1353,69 @@ describe('Items page: Cycle count in the bulk bar only for someone who can start
 });
 
 /**
+ * B11 part 4, the bulk bar: Set category, Set supplier, the tag actions, Set
+ * location, Set rack, Archive and Restore answer only items:update, and
+ * Create draft POs only purchase_orders:manage and purchase_orders:read with
+ * the Purchase orders module on. The page says so to the table, at both of
+ * its table calls, from the request-cached module set.
+ */
+describe('Items page: the bulk bar edit actions and Create draft POs follow the member', () => {
+  beforeEach(() => {
+    vi.mocked(getModulesForRequest).mockImplementation(
+      async () => new Set(['orders', 'purchase_orders']) as never,
+    );
+  });
+  afterEach(() => {
+    vi.mocked(getModulesForRequest).mockImplementation(async () => new Set(['orders']) as never);
+  });
+
+  it('a manager gets both (the default view)', async () => {
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('a manager gets both (a deep link, the instant table)', async () => {
+    h.datasetGate = Promise.resolve({ items: [ROW], placement: {} });
+    render(await callPage({ sort: 'name_asc' }));
+    expect(m.tableProps.mock.calls[0]![0]).toHaveProperty('instant');
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: true,
+    });
+  });
+
+  it('staff (items:update, no purchase_orders:manage) get the edit actions only', async () => {
+    h.role = 'staff';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+
+  it('a viewer gets neither', async () => {
+    h.role = 'viewer';
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: false,
+      canDraftPos: false,
+    });
+  });
+
+  it('a manager whose organization turned Purchase orders off gets no Create draft POs', async () => {
+    vi.mocked(getModulesForRequest).mockImplementation(async () => new Set(['orders']) as never);
+    render(await callPage());
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({
+      canEditItems: true,
+      canDraftPos: false,
+    });
+  });
+});
+
+/**
  * CLASSIC PARITY (Liquid Glass stage 3, items lane; IMPLEMENTATION-PLAN.md
  * 4.6 and 4.7 item 3). The page's own markup (its frame, header and notices;
  * the table is mocked here and has its own parity file in

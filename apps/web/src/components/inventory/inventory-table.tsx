@@ -443,6 +443,16 @@ export interface InventoryTableProps {
    *  answer (B68). Shows Export in the toolbar and in the bulk bar. Page
    *  passes can(ctx, 'items:export'). Default false → hidden. */
   canExport?: boolean;
+  /** Viewer holds items:update, which the bulk update asks (B11 part 4).
+   *  Shows the bulk bar's Set category, Set supplier, Add tags, Remove tags,
+   *  Set location, Set rack, Archive and Restore. Page passes
+   *  can(ctx, 'items:update'). Default false → hidden. */
+  canEditItems?: boolean;
+  /** Viewer can draft purchase orders from a selection (B11 part 4): the
+   *  purchase orders module is on and they hold purchase_orders:manage and
+   *  purchase_orders:read. Shows the bulk bar's Create draft POs. Default
+   *  false → hidden. */
+  canDraftPos?: boolean;
   /** Viewer can start a cycle count (core countStartAllowed: a manager with
    *  cycle_counts:assign and stock:adjust, the module on). Enables the bulk
    *  'Cycle count' shortcut (B42). Default false → hidden. */
@@ -815,6 +825,8 @@ export function InventoryTable({
   canSetPublicVisibility = false,
   canStartOrder = false,
   canExport = false,
+  canEditItems = false,
+  canDraftPos = false,
   canStartCount = false,
   canUngroup = false,
   canUnlinkFamilies = false,
@@ -3243,6 +3255,8 @@ export function InventoryTable({
             tags={tags}
             canSetPublicVisibility={canSetPublicVisibility}
             canExport={canExport}
+            canEditItems={canEditItems}
+            canDraftPos={canDraftPos}
             // Books tab and Items tab share this table (see the onCycleCount
             // itemType inference below) — thread the same signal into the
             // bulk Export dialog so a books bulk-selection gets ISBN/Author/
