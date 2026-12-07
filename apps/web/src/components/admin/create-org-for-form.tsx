@@ -8,7 +8,17 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createOrgForCustomerAction } from '@/server/actions/platform-admin';
+
+/**
+ * What the form says when its request got no answer (B40; the owner's
+ * sentence for this one place, 2026-12-07). The organization may have been
+ * created and its invite sent, and a second press may create a second one.
+ */
+export const ORGANIZATION_UNCONFIRMED_COPY =
+  "We couldn't confirm that the organization was created. Check the list of organizations before trying again.";
 
 const TIMEZONES = [
   'America/Los_Angeles',
@@ -36,14 +46,32 @@ export function CreateOrgForForm() {
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     startTransition(async () => {
-      const res = await createOrgForCustomerAction({
-        email: form.email,
-        name: form.name,
-        slug: form.slug || undefined,
-        timezone: form.timezone,
-        industry: form.industry || null,
-        size: form.size || null,
-      });
+      let res: Awaited<ReturnType<typeof createOrgForCustomerAction>>;
+      try {
+        res = await createOrgForCustomerAction({
+          email: form.email,
+          name: form.name,
+          slug: form.slug || undefined,
+          timezone: form.timezone,
+          industry: form.industry || null,
+          size: form.size || null,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The form keeps what was typed and stays on
+        // this page. A page older than the server sent nothing at all.
+        toast.error(
+          isActionOutOfDate(e)
+            ? requestUnconfirmedMessage(
+                e,
+                'the organization was created',
+                'the list of organizations',
+              )
+            : ORGANIZATION_UNCONFIRMED_COPY,
+        );
+        return;
+      }
       if (!res.ok) {
         toast.error(res.error.message);
         return;

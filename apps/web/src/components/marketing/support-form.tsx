@@ -9,7 +9,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createSupportTicketAction } from '@/server/actions/support-tickets';
+
+/**
+ * What the form says when Send ticket got no answer (B40; the owner's
+ * sentence for this one place, 2026-12-07). The ticket may have been sent, a
+ * second send makes a second ticket, and a visitor has nowhere to look.
+ */
+export const SUPPORT_TICKET_UNCONFIRMED_COPY =
+  "We couldn't confirm that your ticket was sent. If you don't hear from us in 2 business days, send it again.";
 
 const CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'bug', label: "Something's broken" },
@@ -149,17 +159,32 @@ export function SupportForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res = await createSupportTicketAction({
-      name: name.trim() || undefined,
-      email: email.trim(),
-      category: category as never,
-      priority: priority as never,
-      subject: subject.trim(),
-      message: message.trim(),
-      pageUrl: typeof document !== 'undefined' ? document.referrer || undefined : undefined,
-      company: company || undefined,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof createSupportTicketAction>>;
+    try {
+      res = await createSupportTicketAction({
+        name: name.trim() || undefined,
+        email: email.trim(),
+        category: category as never,
+        priority: priority as never,
+        subject: subject.trim(),
+        message: message.trim(),
+        pageUrl: typeof document !== 'undefined' ? document.referrer || undefined : undefined,
+        company: company || undefined,
+      });
+    } catch (e) {
+      // A redirect is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the ticket may have been sent. The form
+      // keeps what was typed. A page older than the server sent nothing.
+      toast.error(
+        isActionOutOfDate(e)
+          ? requestUnconfirmedMessage(e, 'your ticket was sent', 'your email')
+          : SUPPORT_TICKET_UNCONFIRMED_COPY,
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
