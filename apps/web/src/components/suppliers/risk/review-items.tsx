@@ -23,6 +23,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import {
   SUPPLIER_RISK_OWNER_NOT_ADMIN,
   supplierRiskDay,
@@ -265,8 +267,21 @@ function ItemEditor({
       action: action !== item.action ? action : null,
       reason: accepting && reason ? reason : null,
     };
-    const res = await sendWithStepUp(() => updateSupplierRiskItemAction(input), stepUp.ensure);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof updateSupplierRiskItemAction>>;
+    try {
+      res = await sendWithStepUp(() => updateSupplierRiskItemAction(input), stepUp.ensure);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40). Saving again is safe: the item's status,
+      // owner, date and action are set to what is on the form
+      // (supplier_risk_item_update, migration 0481). Said where a refusal is
+      // said, and the form stays.
+      setOutcome({ text: requestFailedMessage(e, 'save the item'), setUp: false, conflict: false });
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       setOutcome(supplierRiskOutcomeOf(res.error));
       return;

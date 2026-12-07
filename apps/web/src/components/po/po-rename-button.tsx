@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { renamePoNumberAction } from '@/server/actions/purchase-orders';
 
 /**
@@ -44,8 +46,20 @@ export function PoRenameButton({ poId, currentNumber }: { poId: string; currentN
       return;
     }
     setBusy(true);
-    const res = await renamePoNumberAction(poId, next);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof renamePoNumberAction>>;
+    try {
+      res = await renamePoNumberAction(poId, next);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again is safe: a purchase order that
+      // already has this number answers as saved, with nothing written
+      // (PurchaseOrdersService.renamePoNumber, the no-op return).
+      toast.error(requestFailedMessage(e, 'save the PO number'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
