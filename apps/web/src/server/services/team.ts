@@ -1487,16 +1487,30 @@ async function releaseInviteClaim(
     }
     if (!senderRow.data) return 'closed';
   }
-  const open = admin
-    .from('organization_invites')
-    .update({ accepted_at: null })
-    .eq('id', inviteId)
-    .eq('accepted_at', claimedAt)
-    .is('revoked_at', null)
-    .gt('expires_at', new Date().toISOString());
-  const res = await (sender ? open.eq('invited_by', sender) : open.is('invited_by', null))
-    .select('id')
-    .maybeSingle();
+  const nowIso = new Date().toISOString();
+  // Two whole chains, one per sender shape, so each select reads from its
+  // own .from().
+  const res = sender
+    ? await admin
+        .from('organization_invites')
+        .update({ accepted_at: null })
+        .eq('id', inviteId)
+        .eq('accepted_at', claimedAt)
+        .is('revoked_at', null)
+        .gt('expires_at', nowIso)
+        .eq('invited_by', sender)
+        .select('id')
+        .maybeSingle()
+    : await admin
+        .from('organization_invites')
+        .update({ accepted_at: null })
+        .eq('id', inviteId)
+        .eq('accepted_at', claimedAt)
+        .is('revoked_at', null)
+        .gt('expires_at', nowIso)
+        .is('invited_by', null)
+        .select('id')
+        .maybeSingle();
   if (res.error) {
     void reportError(
       new Error(`invite claim release failed: ${postgrestErrorText(res.error, res)}`),
