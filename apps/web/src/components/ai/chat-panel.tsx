@@ -17,6 +17,7 @@ import {
   fileReadTookTooLongMessage,
   isGatewayTimeoutStatus,
 } from '@/lib/books/isbn-file-read-errors';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 
 interface ChatTurn {
@@ -356,9 +357,11 @@ export function ChatPanel() {
     } catch (err) {
       // No toast for a chat the person has moved on from (B84).
       if (askRef.current !== ask) return;
+      // Never the error's own words (the browser's "Failed to fetch"): a read
+      // that got no answer says so (C21 part 2).
       toast.error(
-        err instanceof Error
-          ? err.message
+        isNoAnswer(err)
+          ? SERVER_UNREACHABLE_COPY
           : "Couldn't load that chat session. Try again or pick a different one.",
       );
     }
@@ -403,7 +406,9 @@ export function ChatPanel() {
       if (openIdRef.current === id) startNewChat();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Couldn't delete this chat. Try again in a moment.",
+        isNoAnswer(err)
+          ? SERVER_UNREACHABLE_COPY
+          : "Couldn't delete this chat. Try again in a moment.",
       );
     }
   }
@@ -486,12 +491,10 @@ export function ChatPanel() {
       // race; send() flips its own busy flag.
       setUploading(false);
       await send(synthetic);
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Couldn't upload the file. Check your network and try again.",
-      );
+    } catch {
+      // The file read's own failures are said above, and send() says its
+      // own, so nothing thrown here carries words for the screen.
+      toast.error("Couldn't upload the file. Check your network and try again.");
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -674,10 +677,11 @@ export function ChatPanel() {
         void refreshSessions();
         return;
       }
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Couldn't reach the assistant. Check your network and try again.";
+      // Never the error's own words: a message that got no answer, or an
+      // answer cut off by a dropped connection, says so (C21 part 2).
+      const msg = isNoAnswer(err)
+        ? SERVER_UNREACHABLE_COPY
+        : "Couldn't reach the assistant. Check your network and try again.";
       // Said even after a chat change when no answer began (B84): the message
       // may not have reached the route at all.
       toast.error(msg);

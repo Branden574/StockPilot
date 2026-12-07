@@ -8,6 +8,7 @@ vi.mock('sonner', () => ({
 import { toast } from 'sonner';
 
 import { ASSISTANT_ISBN_LIST_TOO_LONG } from '@/lib/books/assistant-isbn-limit';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 
 import { ChatPanel, jumpLinkFor } from './chat-panel';
 
@@ -362,7 +363,9 @@ function answerStream(sessionId: string) {
   };
 }
 
-type ChatAnswer = 'stream' | 'no answer' | { status: number; message: string };
+type ChatAnswer = 'stream' | 'no answer' | 'unexpected' | { status: number; message: string };
+/** What a failure that is not a dropped connection throws: never shown. */
+const UNEXPECTED = 'Cannot read properties of undefined';
 /**
  * How the file read answers: the ISBNs found, a refusal (a JSON message, or
  * no message and a body that is not JSON), or no answer (a dropped connection).
@@ -377,8 +380,9 @@ type ExtractAnswer = 'isbns' | 'no answer' | { status: number; message?: string 
  * `extract` (the file read) or `chat` (every message). `extractAnswer` says how
  * the file read is answered (the ISBNs if unset). `gone` chats are listed
  * but answer 404, as a chat deleted elsewhere does; `noAnswer` reads fail as a
- * dropped connection does. `chatAnswers` says how each message is answered (a
- * stream if unset).
+ * dropped connection does, and so does a delete named `delete:<id>` there;
+ * `unexpected` names reads and deletes that fail some other way. `chatAnswers`
+ * says how each message is answered (a stream if unset).
  */
 function fakeServer({
   chats = [CHAT_B],
@@ -386,6 +390,7 @@ function fakeServer({
   hold = [],
   gone = [],
   noAnswer = [],
+  unexpected = [],
   chatAnswers = [],
   extractIsbns = ISBNS,
   extractAnswer = 'isbns',
@@ -395,6 +400,7 @@ function fakeServer({
   hold?: string[];
   gone?: string[];
   noAnswer?: string[];
+  unexpected?: string[];
   chatAnswers?: ChatAnswer[];
   extractIsbns?: string[];
   extractAnswer?: ExtractAnswer;
@@ -436,6 +442,7 @@ function fakeServer({
       chatReads.set(chatId, read);
       const answer = () => {
         if (noAnswer.includes(chatId)) throw new TypeError('Failed to fetch');
+        if (unexpected.includes(chatId)) throw new Error(UNEXPECTED);
         const chat = gone.includes(chatId) ? undefined : stored.get(chatId);
         return chat
           ? json({ ok: true, messages: chat.messages })
@@ -452,6 +459,8 @@ function fakeServer({
     }
     if (chatId && method === 'DELETE') {
       await gates.get(`delete:${chatId}`)?.promise;
+      if (noAnswer.includes(`delete:${chatId}`)) throw new TypeError('Failed to fetch');
+      if (unexpected.includes(`delete:${chatId}`)) throw new Error(UNEXPECTED);
       stored.delete(chatId);
       return json({ ok: true });
     }
@@ -471,6 +480,7 @@ function fakeServer({
       chatBodies.push(body);
       await gates.get('chat')?.promise;
       if (answer === 'no answer') throw new TypeError('Failed to fetch');
+      if (answer === 'unexpected') throw new Error(UNEXPECTED);
       // A refusal comes before the route saves anything.
       if (answer !== 'stream') {
         return json({ error: 'refused', message: answer.message }, answer.status);
@@ -700,6 +710,8 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
       await act(async () => answer.cut());
       await answerEnded();
       expect(toast.error).toHaveBeenCalledTimes(1);
+      // Our sentence, not the browser's "network error" (C21 part 2).
+      expect(toast.error).toHaveBeenCalledWith(SERVER_UNREACHABLE_COPY);
       // The same words take the answer's place.
       const said = String(vi.mocked(toast.error).mock.calls[0]![0]);
       expect(within(conversation()).getByText(said)).toBeInTheDocument();
@@ -903,6 +915,7 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
       await act(async () => server.release('chat'));
       await answerEnded();
       expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(toast.error).toHaveBeenCalledWith(SERVER_UNREACHABLE_COPY);
       expect(emptyChat()).toBeInTheDocument();
     });
   });
@@ -1530,5 +1543,87 @@ describe('ChatPanel while an answer is arriving (B84)', () => {
       expect(server.chatBodies).toHaveLength(0);
       expect(emptyChat()).toBeInTheDocument();
     });
+  });
+});
+
+// C21 part 2 with B107's remainder: the panel showed whatever was thrown, so a
+// dropped connection read "Failed to fetch" (Chrome) or "Load failed" (Safari).
+// A request that got no answer now says the shared sentence; any other failure
+// says the sentence that was already the fallback there, never its own text.
+describe("ChatPanel: a failed request never shows the error's own words (C21 part 2)", () => {
+  const neverRaw = () => {
+    for (const [said] of vi.mocked(toast.error).mock.calls) {
+      expect(String(said)).not.toMatch(/Failed to fetch|Cannot read properties/);
+    }
+    expect(screen.queryByText(/Failed to fetch|Cannot read properties/)).toBeNull();
+  };
+
+  it('a message that gets no answer: the sentence as a toast and in the answer bubble', async () => {
+    fakeServer({ chatAnswers: ['no answer'] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    fireEvent.click(screen.getByRole('button', { name: SUGGESTION }));
+    await answerEnded();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(SERVER_UNREACHABLE_COPY);
+    expect(within(conversation()).getByText(SERVER_UNREACHABLE_COPY)).toBeInTheDocument();
+    neverRaw();
+  });
+
+  it('a message that fails some other way: the sentence already there, not the error text', async () => {
+    const fallback = "Couldn't reach the assistant. Check your network and try again.";
+    fakeServer({ chatAnswers: ['unexpected'] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    fireEvent.click(screen.getByRole('button', { name: SUGGESTION }));
+    await answerEnded();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(fallback);
+    expect(within(conversation()).getByText(fallback)).toBeInTheDocument();
+    neverRaw();
+  });
+
+  it('opening a chat that gets no answer', async () => {
+    fakeServer({ chats: [CHAT_A, CHAT_B], noAnswer: [CHAT_B] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    openChat('Chat B');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(SERVER_UNREACHABLE_COPY);
+    neverRaw();
+  });
+
+  it('opening a chat that fails some other way', async () => {
+    fakeServer({ chats: [CHAT_A, CHAT_B], unexpected: [CHAT_B] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    openChat('Chat B');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Couldn't load that chat session. Try again or pick a different one.",
+    );
+    neverRaw();
+  });
+
+  it('deleting a chat that gets no answer: the sentence, and the chat stays listed', async () => {
+    fakeServer({ chats: [CHAT_A, CHAT_B], noAnswer: [`delete:${CHAT_B}`] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    deleteChat('Chat B');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(SERVER_UNREACHABLE_COPY);
+    expect(within(rail()).getByText('Chat B')).toBeInTheDocument();
+    neverRaw();
+  });
+
+  it('deleting a chat that fails some other way', async () => {
+    fakeServer({ chats: [CHAT_A, CHAT_B], unexpected: [`delete:${CHAT_B}`] });
+    render(<ChatPanel />);
+    await within(rail()).findByText('Chat B');
+    deleteChat('Chat B');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith("Couldn't delete this chat. Try again in a moment.");
+    expect(within(rail()).getByText('Chat B')).toBeInTheDocument();
+    neverRaw();
   });
 });
