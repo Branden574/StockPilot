@@ -219,7 +219,9 @@ describe('an all-warehouses member (staff) acting in organization A', () => {
     await expect(assertWarehouseAccess(WH_A1, 'read', ctxFor(stub, 'viewer'))).resolves.toBeUndefined();
     await refusal(assertWarehouseAccess(WH_B1, 'read', ctxFor(stub, 'viewer')));
     const e = await refusal(assertWarehouseAccess(WH_A1, 'write', ctxFor(stub, 'viewer')));
-    expect(e.message).toBe('Read-only auditor cannot perform write operations.');
+    expect(e.message).toBe(
+      'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.',
+    );
   });
 });
 
