@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cancelOrderRequestAction } from '@/server/actions/order-requests';
 
 import type { OrderRequestStatus } from '@/server/services/order-requests';
@@ -87,11 +89,26 @@ export function CancelOrderButton({ orderId, status, offer }: Props) {
   async function confirmCancel() {
     setBusy(true);
     const trimmed = reason.trim();
-    const res = await cancelOrderRequestAction({
-      id: orderId,
-      reason: trimmed.length > 0 ? trimmed : undefined,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof cancelOrderRequestAction>>;
+    try {
+      res = await cancelOrderRequestAction({
+        id: orderId,
+        reason: trimmed.length > 0 ? trimmed : undefined,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have been cancelled and its
+      // stock released. Named as the button names it.
+      toast.error(
+        offer === 'requester'
+          ? requestUnconfirmedMessage(e, 'the request was cancelled', 'the request')
+          : requestUnconfirmedMessage(e, 'the order was cancelled', 'the order'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

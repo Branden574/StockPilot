@@ -17,7 +17,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
 import { compressImageVariants } from '@/lib/image-variants';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createClient } from '@/lib/supabase/client';
 import {
   addOrderAttachmentAction,
@@ -97,6 +99,25 @@ export function OrderAttachmentsPanel({
     setBusy(true);
     const supabase = createClient();
     let uploaded = 0;
+    try {
+      uploaded = await addFiles(supabase, files);
+    } finally {
+      // Whatever happened to a file, Add is free again.
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+    if (uploaded > 0) {
+      toast.success(`Added ${uploaded} attachment${uploaded === 1 ? '' : 's'}.`);
+      router.refresh();
+    }
+  }
+
+  /** Uploads each file and records it on the order. Answers how many were added. */
+  async function addFiles(
+    supabase: ReturnType<typeof createClient>,
+    files: FileList,
+  ): Promise<number> {
+    let uploaded = 0;
     for (const rawFile of Array.from(files)) {
       if (rawFile.size > MAX_BYTES) {
         toast.error(`${rawFile.name} is too large (max 15 MB).`);
@@ -125,14 +146,31 @@ export function OrderAttachmentsPanel({
         toast.error(`Upload failed: ${upErr.message}`);
         continue;
       }
-      const r = await addOrderAttachmentAction({
-        orderRequestId: orderId,
-        storagePath: path,
-        fileName: file.name,
-        contentType: file.type || null,
-        sizeBytes: file.size,
-        kind,
-      });
+      let r: Awaited<ReturnType<typeof addOrderAttachmentAction>>;
+      try {
+        r = await addOrderAttachmentAction({
+          orderRequestId: orderId,
+          storagePath: path,
+          fileName: file.name,
+          contentType: file.type || null,
+          sizeBytes: file.size,
+          kind,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return uploaded;
+        // No answer came back, and the attachment may have been recorded: its
+        // uploaded file is kept (a recorded attachment must not lose it), and
+        // the files after it are not sent.
+        toast.error(
+          requestUnconfirmedMessage(
+            e,
+            'the attachment was added',
+            "the order's proof of delivery",
+          ),
+        );
+        return uploaded;
+      }
       if (!r.ok) {
         toast.error(r.error.message);
         // Clean up the orphaned object if the metadata insert was rejected.
@@ -141,19 +179,26 @@ export function OrderAttachmentsPanel({
       }
       uploaded += 1;
     }
-    setBusy(false);
-    if (inputRef.current) inputRef.current.value = '';
-    if (uploaded > 0) {
-      toast.success(`Added ${uploaded} attachment${uploaded === 1 ? '' : 's'}.`);
-      router.refresh();
-    }
+    return uploaded;
   }
 
   async function onDelete(id: string) {
     setDeletingId(id);
-    const r = await deleteOrderAttachmentAction({ attachmentId: id, orderRequestId: orderId });
-    setDeletingId(null);
-    setAskingId(null);
+    let r: Awaited<ReturnType<typeof deleteOrderAttachmentAction>>;
+    try {
+      r = await deleteOrderAttachmentAction({ attachmentId: id, orderRequestId: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Deleting again is safe: an attachment that is
+      // already gone answers "Attachment not found.", and nothing else goes.
+      toast.error(requestFailedMessage(e, 'delete the attachment'));
+      return;
+    } finally {
+      // The question closes whatever the answer, as it does on a refusal.
+      setDeletingId(null);
+      setAskingId(null);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

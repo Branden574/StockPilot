@@ -23,6 +23,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { assignPickingAction } from '@/server/actions/order-requests';
 
 interface Props {
@@ -44,8 +46,18 @@ export function AssignPickerDialog({ orderId, pickers, currentPickerId, trigger 
       return;
     }
     setPending(true);
-    const res = await assignPickingAction({ id: orderId, pickerUserId: selected });
-    setPending(false);
+    let res: Awaited<ReturnType<typeof assignPickingAction>>;
+    try {
+      res = await assignPickingAction({ id: orderId, pickerUserId: selected });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the picker may have been assigned and told.
+      toast.error(requestUnconfirmedMessage(e, 'the picker was assigned', 'the order'));
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

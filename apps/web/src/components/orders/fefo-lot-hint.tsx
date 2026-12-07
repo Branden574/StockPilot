@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { recordLotPicksAction } from '@/server/actions/lots';
 import type { FefoSuggestion } from '@/server/services/lots';
 
@@ -57,13 +59,30 @@ export function FefoLotHint({
       return;
     }
     setSaving(true);
-    const res = await recordLotPicksAction({
-      orderRequestId: orderId,
-      orderRequestLineId: orderLineId,
-      itemId,
-      picks,
-    });
-    setSaving(false);
+    let res: Awaited<ReturnType<typeof recordLotPicksAction>>;
+    try {
+      res = await recordLotPicksAction({
+        orderRequestId: orderId,
+        orderRequestLineId: orderLineId,
+        itemId,
+        picks,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the picks may have been recorded:
+      // recording them again would take them from the lots twice.
+      toast.error(
+        requestUnconfirmedMessage(
+          e,
+          'the picked lots were recorded',
+          "each lot's available quantity",
+        ),
+      );
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
