@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { CategoriesGridSkeleton } from '@/components/categories/categories-grid-skeleton';
@@ -31,6 +32,10 @@ interface CategoriesPageProps {
 }
 
 export default async function CategoriesPage({ searchParams }: CategoriesPageProps) {
+  // The page asks what its sidebar entry asks (categories:read), before the
+  // header paints and before any category is read. The context is the
+  // request-cached one the dashboard layout already read.
+  if (!can(await requireOrgContext(), 'categories:read')) redirect('/dashboard');
   // The heading follows a Settings > Navigation rename of this page's sidebar
   // entry, as the sidebar and the crumb do (PLAN rule 10). The lookup reads
   // the request-cached context and org row the dashboard layout already read,

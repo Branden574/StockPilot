@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Boxes } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = { title: 'Inventory' };
@@ -216,10 +217,21 @@ export default async function InventoryPage({
   // plain async function called here, the table's reads run alongside the
   // header's, and the page (one reveal: it streams nothing until all of it is
   // ready) waits for the slower of the two instead of their sum.
+  //
+  // THE PAGE ASKS WHAT ITS SIDEBAR ENTRY ASKS (items:read) before any of
+  // those reads start: a member without it is sent to the dashboard and no
+  // rack, saved view or item is read. The service for the racks read starts
+  // beside the question, not after it: it builds the service context (which
+  // every read below waits for anyway) and reads no item, so the answer adds
+  // no round trip in front of the reads. Its rejection is observed here
+  // because a refusal returns before anything awaits it.
+  const inventoryService = InventoryService.forCurrentUser();
+  inventoryService.catch(() => {});
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
   const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/inventory', 'Inventory'),
-    InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: rackScope })),
+    inventoryService.then((svc) => svc.listDistinctRacks({ scope: rackScope })),
     inventoryTableSection({ params, lifecycleStatus, itemType }),
     hasNoWarehouseToAddTo(),
   ]);

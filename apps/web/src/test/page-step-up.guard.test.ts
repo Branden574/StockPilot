@@ -99,16 +99,6 @@ const REVIEWED: Record<string, Reviewed> = {
     kind: 'redirect-only',
     reason: 'An old address: it only redirects to /dashboard/audit, carrying the filters.',
   },
-  'app/(dashboard)/dashboard/books/[id]/page.tsx': {
-    kind: 'delegates',
-    reason:
-      'Reads nothing itself: it checks the id and renders ItemDetail, which builds its context with withContext() before any read.',
-  },
-  'app/(dashboard)/dashboard/inventory/[id]/page.tsx': {
-    kind: 'delegates',
-    reason:
-      'Reads nothing itself: it checks the id and renders ItemDetail, which builds its context with withContext() before any read.',
-  },
   'app/(dashboard)/dashboard/settings/layout.tsx': {
     kind: 'delegates',
     reason:
@@ -125,9 +115,7 @@ const REVIEWED: Record<string, Reviewed> = {
  * Promise.all, and everything else the page does, is held to rule 1.
  * Reviewed 2026-11-13 (docket S43c).
  */
-const ALLOWED_BESIDE: Record<string, string> = {
-  'lib/warehouse-filter.ts#getActiveWarehouseFilter': `It reads only the caller's own filter cookie, and looks a warehouse up only through getWarehouseAccess(), which asks requireOrgContext() before any read. The Inventory page's table section and the Locations page start it beside requireOrgContext() so the cookie is read while the context resolves.`,
-};
+const ALLOWED_BESIDE: Record<string, string> = {};
 
 /* ───────────────────────────── the reading ───────────────────────────── */
 

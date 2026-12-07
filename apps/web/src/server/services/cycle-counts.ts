@@ -17,7 +17,12 @@ import {
 } from '@stockpilot/core';
 
 import { countScopeWarehouseIds, mayReadCount } from '@/lib/auth/count-read-scope';
-import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
+import {
+  assertWarehouseAccess,
+  ForbiddenError,
+  getWarehouseAccess,
+  VIEW_ONLY_WRITE_REFUSED,
+} from '@/lib/auth/warehouse';
 import { getCachedOrgTimezone } from '@/lib/dashboard/cached-org';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -745,6 +750,10 @@ export class CycleCountsService {
       if (!(e instanceof ServiceError && e.code === 'not_found')) throw e;
       await this.assertAssigneeInActiveOrg(id);
     }
+    // A view-only member saves nothing on a count: the same answer, with the
+    // same sentence, as the saves behind assertSessionAccess. After the count
+    // is found, so a count the member cannot see is still not found.
+    if (this.ctx.role === 'viewer') throw new ForbiddenError(VIEW_ONLY_WRITE_REFUSED);
     const { data, error } = await this.ctx.supabase.rpc('release_cycle_count', {
       p_count_id: id,
       p_reason: reason,
@@ -1526,8 +1535,9 @@ export class CycleCountsService {
 
   /**
    * Loads the session's warehouse_id and asserts the caller can write
-   * to it. Called by every mutator (record/clear/cancel/post) so a
-   * manager can't tamper with a warehouse they don't have access to,
+   * to it. Called by the seven saves keyed by a count id (recordCount,
+   * getLineSetForAiScan, insertAiScan, clearCount, cancel, addNote, post)
+   * so a manager can't tamper with a warehouse they don't have access to,
    * even if they hold the cycle-count id.
    */
   private async assertSessionAccess(cycleCountId: string): Promise<void> {
@@ -1539,6 +1549,10 @@ export class CycleCountsService {
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Cycle count not found.');
+    // A view-only member saves nothing on a count: the answer and the
+    // sentence assertWarehouseAccess gives. Only saves pass through here:
+    // reading a count (get, list, the PDF) never calls this.
+    if (this.ctx.role === 'viewer') throw new ForbiddenError(VIEW_ONLY_WRITE_REFUSED);
     const wh = (data as { warehouse_id: string | null }).warehouse_id;
     if (wh) {
       await assertWarehouseAccess(wh, 'write', this.ctx);

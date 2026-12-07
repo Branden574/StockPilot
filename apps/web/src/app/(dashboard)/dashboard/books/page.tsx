@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { BookOpen } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = { title: 'Books' };
@@ -183,6 +184,11 @@ export default async function BooksPage({
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="books" access={moduleAccess} />;
   }
+  // The page asks what its sidebar entry asks (items:read) before any rack,
+  // saved view or book is read: a member without it is sent to the dashboard.
+  // The context is request-cached, and the service context started above is
+  // already on its way, so the question adds no round trip.
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
 
   const lifecycleStatus =
     params.status === 'archived' ||
