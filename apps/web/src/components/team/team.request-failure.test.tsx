@@ -10,10 +10,17 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // sentence. Those that change who has access and cannot be told to have
 // happened or not (invite, resend, revoke, remove, transfer) say to look at
 // the Team page first.
+//
+// Slice 9: a change of role or of a member's access (warehouse, charter,
+// category) may have been saved when no answer came back, and the page then
+// shows the old value, so those four say to reload the page and look before
+// trying again; Send password reset says to check with the member.
 
 const h = vi.hoisted(() => ({ refresh: vi.fn() }));
 
-vi.mock('next/navigation', () => ({
+// The real unstable_rethrow is kept so isControlFlow recognises a redirect.
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
   useRouter: () => ({ push: vi.fn(), refresh: h.refresh, back: vi.fn() }),
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
@@ -40,6 +47,7 @@ import {
   removeMemberAction,
   resendInviteAction,
   revokeInviteAction,
+  sendMemberPasswordResetAction,
   setMemberChartersAction,
   setMemberDriverAction,
   setMemberWarehouseAccessAction,
@@ -47,7 +55,12 @@ import {
   updateMemberRoleAction,
 } from '@/server/actions/team';
 import { setUserCategoryAccessAction } from '@/server/actions/user-categories';
-import { offline, outOfDate, recordEscapedRejections } from '@/test/rejected-request';
+import {
+  offline,
+  outOfDate,
+  recordEscapedRejections,
+  signInRedirect,
+} from '@/test/rejected-request';
 
 import { CategoryAccessCard } from './category-access-card';
 import { TeamManager } from './team-manager';
@@ -71,6 +84,9 @@ beforeEach(() => {
     data: { kind: 'failed' },
   } as never);
 });
+
+const OUT_OF_DATE =
+  'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.';
 
 function renderTeam(currentUserRole: Role = 'admin') {
   return render(
@@ -131,15 +147,98 @@ async function expectSaid(sentence: string) {
 /** A timer turn, so a rejection nobody handled has been reported. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** On the way to sign-in: nothing is said, nothing refreshes, nothing escapes. */
+async function expectSaidNothing(action: unknown) {
+  await waitFor(() => expect(action).toHaveBeenCalled());
+  await settle();
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(h.refresh).not.toHaveBeenCalled();
+  expect(escaped).toEqual([]);
+}
+
 describe('Team member actions when the request gets no answer', () => {
-  it('Change role says to try again, and nothing escapes', async () => {
+  it('Change role says to reload the page and look, the row keeps the old role, and nothing escapes', async () => {
     vi.mocked(updateMemberRoleAction).mockRejectedValueOnce(offline());
     renderTeam();
     const user = await openMenu();
     await user.click(screen.getByRole('menuitem', { name: 'Manager' }));
-    await expectSaid("We couldn't change the role. Check your connection and try again.");
+    await expectSaid(
+      "We couldn't confirm that the role was changed. Reload the page to see the member's role before trying again.",
+    );
     await settle();
     expect(escaped).toEqual([]);
+    // The menu is free again and still offers the role that was chosen.
+    await user.click(screen.getByRole('button', { name: 'Actions for Sam Example' }));
+    expect(await screen.findByRole('menuitem', { name: 'Manager' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Staff' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('Change role on a page older than the server says nothing was changed and to reload', async () => {
+    vi.mocked(updateMemberRoleAction).mockRejectedValueOnce(outOfDate());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: 'Manager' }));
+    await expectSaid(OUT_OF_DATE);
+  });
+
+  it('Change role on the way to sign-in says nothing', async () => {
+    vi.mocked(updateMemberRoleAction).mockRejectedValueOnce(signInRedirect());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: 'Manager' }));
+    await expectSaidNothing(updateMemberRoleAction);
+  });
+
+  it('Send password reset says to check with the member, and the dialog stays open and free', async () => {
+    vi.mocked(sendMemberPasswordResetAction).mockRejectedValueOnce(offline());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Send password reset/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Send reset link' }));
+    await expectSaid(
+      "We couldn't confirm that the reset link was sent. Check with the member before trying again.",
+    );
+    expect(sendMemberPasswordResetAction).toHaveBeenCalledTimes(1);
+    expect(sendMemberPasswordResetAction).toHaveBeenCalledWith('u-1');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Send reset link' })).toBeEnabled(),
+    );
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('Send password reset on a page older than the server says nothing was changed and to reload', async () => {
+    vi.mocked(sendMemberPasswordResetAction).mockRejectedValueOnce(outOfDate());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Send password reset/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Send reset link' }));
+    await expectSaid(OUT_OF_DATE);
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Send reset link' })).toBeEnabled(),
+    );
+  });
+
+  it('Send password reset on the way to sign-in says nothing, and the spinner ends', async () => {
+    vi.mocked(sendMemberPasswordResetAction).mockRejectedValueOnce(signInRedirect());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Send password reset/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Send reset link' }));
+    await expectSaidNothing(sendMemberPasswordResetAction);
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Send reset link' })).toBeEnabled(),
+    );
   });
 
   it('Mark as delivery driver says to try again, and nothing escapes', async () => {
@@ -200,28 +299,80 @@ describe('Team member actions when the request gets no answer', () => {
     );
   });
 
-  it('Site access: Save says to try again, and the dialog can be closed again', async () => {
+  it('Site access: Save says to reload the page and look, and the dialog stays open with the choice', async () => {
     vi.mocked(setMemberWarehouseAccessAction).mockRejectedValueOnce(offline());
     renderTeam();
     const user = await openMenu();
     await user.click(screen.getByRole('menuitem', { name: /Site access/ }));
     const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: /All sites/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await expectSaid("We couldn't save the site access. Check your connection and try again.");
+    await expectSaid(
+      "We couldn't confirm that the site access was saved. Reload the page to see the member's access before trying again.",
+    );
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: /All sites/ })).toBeChecked();
   });
 
-  it('Charters: Save says to try again, and the dialog can be closed again', async () => {
+  it('Site access: Save on a page older than the server says nothing was changed and to reload', async () => {
+    vi.mocked(setMemberWarehouseAccessAction).mockRejectedValueOnce(outOfDate());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Site access/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await expectSaid(OUT_OF_DATE);
+  });
+
+  it('Site access: Save on the way to sign-in says nothing, and the spinner ends', async () => {
+    vi.mocked(setMemberWarehouseAccessAction).mockRejectedValueOnce(signInRedirect());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Site access/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await expectSaidNothing(setMemberWarehouseAccessAction);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+
+  it('Charters: Save says to reload the page and look, and the dialog stays open with the ticks', async () => {
     vi.mocked(setMemberChartersAction).mockRejectedValueOnce(offline());
     renderTeam();
     const user = await openMenu();
     await user.click(screen.getByRole('menuitem', { name: /Charters/ }));
     const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Harbor/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await expectSaid("We couldn't save the charter access. Check your connection and try again.");
+    await expectSaid(
+      "We couldn't confirm that the charter access was saved. Reload the page to see the member's access before trying again.",
+    );
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: /Harbor/ })).toBeChecked();
+  });
+
+  it('Charters: Save on a page older than the server says nothing was changed and to reload', async () => {
+    vi.mocked(setMemberChartersAction).mockRejectedValueOnce(outOfDate());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Charters/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await expectSaid(OUT_OF_DATE);
+  });
+
+  it('Charters: Save on the way to sign-in says nothing, and the spinner ends', async () => {
+    vi.mocked(setMemberChartersAction).mockRejectedValueOnce(signInRedirect());
+    renderTeam();
+    const user = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: /Charters/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await expectSaidNothing(setMemberChartersAction);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
   });
 });
 
@@ -276,7 +427,7 @@ describe('Pending invites when the request gets no answer', () => {
 });
 
 describe('CategoryAccessCard when the request gets no answer', () => {
-  it('Save changes says to try again, keeps the ticks, and can be pressed again', async () => {
+  it('Save changes says to reload the page and look, keeps the ticks, and can be pressed again', async () => {
     vi.mocked(setUserCategoryAccessAction).mockRejectedValueOnce(offline());
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(
@@ -289,10 +440,39 @@ describe('CategoryAccessCard when the request gets no answer', () => {
     );
     await user.click(screen.getByRole('checkbox', { name: 'Tech' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await expectSaid("We couldn't save category access. Check your connection and try again.");
+    await expectSaid(
+      "We couldn't confirm that the category access was saved. Reload the page to see the member's access before trying again.",
+    );
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled());
     expect(screen.getByRole('checkbox', { name: 'Tech' })).toHaveAttribute('aria-checked', 'true');
     await settle();
     expect(escaped).toEqual([]);
+  });
+
+  function renderCard() {
+    render(
+      <CategoryAccessCard
+        targetUserId="u-9"
+        targetUserName="Vera Example"
+        allCategories={[{ id: 'c-1', name: 'Tech' }]}
+        initiallyGranted={[]}
+      />,
+    );
+    return userEvent.setup({ pointerEventsCheck: 0 });
+  }
+
+  it('Save changes on a page older than the server says nothing was changed and to reload', async () => {
+    vi.mocked(setUserCategoryAccessAction).mockRejectedValueOnce(outOfDate());
+    const user = renderCard();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await expectSaid(OUT_OF_DATE);
+  });
+
+  it('Save changes on the way to sign-in says nothing, and the button is free', async () => {
+    vi.mocked(setUserCategoryAccessAction).mockRejectedValueOnce(signInRedirect());
+    const user = renderCard();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await expectSaidNothing(setUserCategoryAccessAction);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled());
   });
 });

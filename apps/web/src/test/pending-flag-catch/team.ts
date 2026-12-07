@@ -24,17 +24,13 @@ export const team: AreaSites = {
       action: 'setUserCategoryAccessAction',
       busy: 'none',
     },
+    // Slice 9: Send password reset, with the owner's sentence for it
+    // (2026-12-07). What is sent did not change.
+    { file: 'components/team/team-manager.tsx', action: 'sendMemberPasswordResetAction' },
     // Already in this shape from B94: a read, and a rejected call shows the
     // Remove dialog's own "could not be checked" words.
     { file: 'components/team/team-manager.tsx', action: 'getMemberOpenWorkAction', busy: 'none' },
   ],
-  unconverted: [
-    {
-      file: 'components/team/team-manager.tsx',
-      action: 'sendMemberPasswordResetAction',
-      waitsFor:
-        'its own item: sending a password reset is a password action, which the B40 slices leave alone. It needs shape (b), for example "We couldn\'t confirm that the reset link was sent. Check with the member before trying again."',
-    },
-  ],
+  unconverted: [],
   ownShape: [],
 };

@@ -11,7 +11,8 @@ const security = (file: string, ...actions: string[]): UnconvertedSite[] =>
 /**
  * Settings (components/settings): slice 5 converted the calls its list named
  * that are not on a sign-in or security screen, and slice 8 the calls the
- * scanner did not list (they have no busy state of their own). Not yet a
+ * scanner did not list (they have no busy state of their own), and slice 9
+ * the Roles and permissions matrix. Not yet a
  * whole area: the security screens and the calls that handle a credential
  * are listed under `unconverted`, each with why it waits.
  */
@@ -87,6 +88,15 @@ export const settings: AreaSites = {
     },
     { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction', busy: 'none' },
 
+    // Slice 9: Roles and permissions. A save that got no answer may still
+    // have been saved, so the box is shown ticked when either its old value
+    // or the chosen one was ticked, with the owner's sentence (2026-12-07).
+    // Each finally ends the box's (or the preset button's) busy state and
+    // takes the "Saving…" toast down on the way to sign-in.
+    { file: `${S}/role-permission-matrix.tsx`, action: 'setRolePermissionOverrideAction' },
+    { file: `${S}/role-permission-matrix.tsx`, action: 'setUserPermissionOverrideAction' },
+    { file: `${S}/role-permission-matrix.tsx`, action: 'applyAuditorPresetAction' },
+
     // In the shape before this slice (their own PRs), listed so it stays.
     { file: `${S}/restore-button.tsx`, action: 'restoreDeletedAction' },
     // The check that runs when a restore row opens: its state is a value
@@ -130,19 +140,7 @@ export const settings: AreaSites = {
       'finishAddPasskeyAction',
       'generateMfaRecoveryCodesAction',
     ),
-    // Roles and permissions: a save that got no answer may still have been
-    // saved, so what the box then shows needs its own wording decision.
-    ...security(
-      'role-permission-matrix.tsx',
-      'setRolePermissionOverrideAction',
-      'setUserPermissionOverrideAction',
-      'applyAuditorPresetAction',
-    ),
-    ...security(
-      'sign-in-alert-answers.tsx',
-      'confirmSignInAlertAction',
-      'reportSignInAlertAction',
-    ),
+    ...security('sign-in-alert-answers.tsx', 'confirmSignInAlertAction', 'reportSignInAlertAction'),
 
     // Calls that handle a stored credential: left exactly as they are.
     // QuickBooks: Connect starts the OAuth hand-off (it stores the state the

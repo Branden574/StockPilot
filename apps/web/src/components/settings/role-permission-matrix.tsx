@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { AUDITOR_PRESET_PERMISSIONS } from '@/lib/auditor-preset';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 
 import {
@@ -91,6 +93,34 @@ function revertKey(
   else next.delete(key);
   return next;
 }
+
+/**
+ * One cell after a save that got no answer. The save may have reached the
+ * server, so the value it holds is not known, and the box is shown TICKED when
+ * either the value it had or the value just chosen was ticked: the screen
+ * never shows less access than the server may hold. A box only ever saves the
+ * opposite of what it showed, so a chosen tick stays, and a chosen untick goes
+ * back to the tick it had.
+ */
+function unconfirmedKey(
+  map: Map<string, boolean>,
+  key: string,
+  hadOverride: boolean,
+  previous: boolean | undefined,
+  chosen: boolean,
+): Map<string, boolean> {
+  if (chosen) return new Map(map).set(key, true);
+  return revertKey(map, key, hadOverride, previous);
+}
+
+/**
+ * What the matrix says when a save got no answer (B40; the owner's sentence,
+ * 2026-12-07). A page older than the server says that nothing was changed.
+ */
+function permissionUnconfirmedMessage(e: unknown): string {
+  return requestUnconfirmedReloadMessage(e, 'the permission was saved', 'the permissions');
+}
+
 const uk = (userId: string, perm: string) => `${userId}::${perm}`;
 
 // Single reused toast id so rapid toggles update ONE bottom-right toast
@@ -179,8 +209,34 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     toast.loading('Saving…', { id: SAVE_TOAST });
 
     startTransition(async () => {
-      const res = await setRolePermissionOverrideAction({ role, permission: perm, granted });
-      markBusy(key, false);
+      let res: Awaited<ReturnType<typeof setRolePermissionOverrideAction>> | undefined;
+      // True once it is known what the server holds for this box.
+      let known = false;
+      let said = false;
+      try {
+        res = await setRolePermissionOverrideAction({ role, permission: perm, granted });
+        known = true;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // A page older than the server sent nothing: the box goes back. Any
+        // other rejection is no answer at all, and the finally below shows the
+        // box by the rule of unconfirmedKey.
+        if (isActionOutOfDate(e)) {
+          known = true;
+          setRoleMap((prev) => revertKey(prev, key, hadOverride, previous));
+        }
+        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
+        said = true;
+        return;
+      } finally {
+        markBusy(key, false);
+        if (!known) {
+          setRoleMap((prev) => unconfirmedKey(prev, key, hadOverride, previous, granted));
+        }
+        // Nothing replaced "Saving…" (the way to sign-in): take it down.
+        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         setRoleMap((prev) => revertKey(prev, key, hadOverride, previous)); // revert
         toast.error(res.error.message, { id: SAVE_TOAST });
@@ -212,12 +268,38 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     toast.loading('Saving…', { id: SAVE_TOAST });
 
     startTransition(async () => {
-      const res = await setUserPermissionOverrideAction({
-        userId: member.userId,
-        permission: perm,
-        granted,
-      });
-      markBusy(key, false);
+      let res: Awaited<ReturnType<typeof setUserPermissionOverrideAction>> | undefined;
+      // True once it is known what the server holds for this box.
+      let known = false;
+      let said = false;
+      try {
+        res = await setUserPermissionOverrideAction({
+          userId: member.userId,
+          permission: perm,
+          granted,
+        });
+        known = true;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // As in toggleRole: a page older than the server sent nothing, so the
+        // box goes back; no answer at all is shown by the rule of
+        // unconfirmedKey in the finally below.
+        if (isActionOutOfDate(e)) {
+          known = true;
+          setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
+        }
+        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
+        said = true;
+        return;
+      } finally {
+        markBusy(key, false);
+        if (!known) {
+          setUserMap((prev) => unconfirmedKey(prev, key, hadOverride, previous, granted));
+        }
+        // Nothing replaced "Saving…" (the way to sign-in): take it down.
+        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         setUserMap((prev) => revertKey(prev, key, hadOverride, previous));
         toast.error(res.error.message, { id: SAVE_TOAST });
@@ -240,8 +322,24 @@ export function RolePermissionMatrix({ roleOverrides, userOverrides, members }: 
     setPresetBusy(true);
     toast.loading('Applying Auditor preset…', { id: SAVE_TOAST });
     startTransition(async () => {
-      const res = await applyAuditorPresetAction();
-      setPresetBusy(false);
+      let res: Awaited<ReturnType<typeof applyAuditorPresetAction>> | undefined;
+      let said = false;
+      try {
+        res = await applyAuditorPresetAction();
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the preset may or may not have been
+        // applied. The boxes stay as they were and the sentence says to
+        // reload the page to see them.
+        toast.error(permissionUnconfirmedMessage(e), { id: SAVE_TOAST });
+        said = true;
+        return;
+      } finally {
+        setPresetBusy(false);
+        // Nothing replaced the "Applying…" toast (the way to sign-in).
+        if (res === undefined && !said) toast.dismiss(SAVE_TOAST);
+      }
       if (!res.ok) {
         toast.error(res.error.message, { id: SAVE_TOAST });
       } else {
@@ -547,7 +645,8 @@ function LockNote() {
 /**
  * One permission box. While its save is out the box stays where it is (so a
  * keyboard user keeps focus on it and Space cannot fire a second save) and a
- * spinner covers it; a refused save puts the old value back. A `locked` box
+ * spinner covers it; a refused save puts the old value back, and a save that
+ * got no answer leaves the box ticked (unconfirmedKey). A `locked` box
  * (a platform-managed permission) is shown and never saves.
  */
 function Cell({
