@@ -27,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { RACKS_LIST_LIMIT_COPY } from '@/lib/list-limit-copy';
 import { cn } from '@/lib/utils';
 import { archiveBinAction, createBinAction } from '@/server/actions/bins';
 
@@ -37,9 +38,12 @@ const BIN_TYPES: BinType[] = ['receiving', 'storage', 'qa_hold', 'damaged', 'rej
 export function BinsManager({
   warehouses,
   bins,
+  reachedLimit = false,
 }: {
   warehouses: Array<{ id: string; name: string }>;
   bins: BinRow[];
+  /** The organization holds more of these than the page read (B55). */
+  reachedLimit?: boolean;
 }) {
   const router = useRouter();
   const [warehouseId, setWarehouseId] = React.useState(warehouses[0]?.id ?? '');
@@ -254,6 +258,10 @@ export function BinsManager({
           </DetailSection>
         );
       })}
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">{RACKS_LIST_LIMIT_COPY}</p>
+      ) : null}
 
       <DestructiveConfirm
         open={archiveTarget !== null}

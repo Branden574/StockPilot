@@ -157,3 +157,32 @@ describe('ScheduleService.listInRange reads only the events that touch the range
     ]);
   });
 });
+
+/**
+ * B55: the calendar says when a month holds more events than the 500 it
+ * reads. countInRange counts with listInRange's own filters and no cap.
+ */
+describe('ScheduleService.countInRange', () => {
+  it('counts every event the range holds, with the filters listInRange uses', async () => {
+    const calls: MockCall[] = [];
+    const stub = makeSupabaseStub({
+      'schedule_events.select': (call: MockCall) => {
+        calls.push(call);
+        return { data: null, error: null, count: 612 };
+      },
+    });
+    const ctx = makeServiceContext(stub.client, {
+      enabledModules: new Set<ModuleId>([...DEFAULT_MODULE_IDS, 'schedule' as ModuleId]),
+    });
+    expect(await new ScheduleService(ctx as never).countInRange(FROM, TO)).toBe(612);
+    const call = calls[0]!;
+    const arg = (method: string) => call.args[call.methods.indexOf(method)];
+    expect(arg('select')![1]).toEqual({ count: 'exact', head: true });
+    expect(arg('eq')).toEqual(['organization_id', 'org-test']);
+    expect(arg('lt')).toEqual(['starts_at', TO.toISOString()]);
+    expect(arg('or')).toEqual([
+      `and(ends_at.is.null,starts_at.gte.${FROM.toISOString()}),ends_at.gte.${FROM.toISOString()}`,
+    ]);
+    expect(call.methods).not.toContain('limit');
+  });
+});
