@@ -15,7 +15,7 @@ for one operator working alone, because that is the real staffing.
 Read section 0 first. It contains the three stack-specific facts that most often
 turn a contained incident into a prolonged one.
 
-**Reporting inbound**: `branden574@gmail.com`, subject `[security] StockPilot`,
+**Reporting inbound**: `hello@stockpilotusa.com`, subject `[security] StockPilot`,
 acknowledged within 48 hours. Vulnerabilities are not filed as public GitHub
 issues (`SECURITY.md`).
 
