@@ -233,7 +233,9 @@ export const RELEASES: Release[] = [
     // following warehouse access release below is dated 2026-12-06T20:02:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-confirmations-and-messages (2026-12-07; was: '2026-12-06T20:02:00Z'): the clearer
     // confirmations and messages release below is dated 2026-12-07T02:03:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-07T02:03:00Z',
+    // Moved again by docs/whats-new-team-removal-resend (2026-12-07; was: '2026-12-07T02:03:00Z'): the removing a member
+    // and Resend release below is dated 2026-12-07T04:12:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-07T04:12:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -318,6 +320,48 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'team-removal-and-resend-2026-12',
+    revision: 1,
+    // Covers PR #531 (migration 0514) and PR #478 (migration 0515). Web only, no app update.
+    // Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Removing a member hands their open work back',
+    summary:
+      'When an owner or admin removes someone on the Team page, the cycle counts, picks and deliveries that person was holding are released so others can take them over, and invitations they sent that nobody accepted are withdrawn. Resend now tells you when an invitation can no longer be resent.',
+    publishedAt: '2026-12-07T04:12:00Z',
+    entries: [
+      {
+        id: 'removing-a-member-releases-open-work',
+        category: 'improved',
+        area: 'Team',
+        title: 'Removing a member releases their open work',
+        whatChanged:
+          'The Remove question on the Team page now says what the person is holding before you confirm, for example "Removing them releases 1 cycle count in progress, 2 orders being picked and 1 open delivery, so others can take them over." When it applies it adds "It also clears them as the local owner of 1 maintenance request and as the manager of 1 warehouse." and "It also withdraws 1 invitation they sent that has not been accepted." The same release happens when someone leaves the workspace themselves.',
+        whyItMatters:
+          'Work no longer stays assigned to someone who can no longer sign in to the workspace.',
+        howItAffectsYou:
+          'Released counts, picks and deliveries go back to unassigned; nothing is deleted and no stock changes. An order whose driver was removed shows "Delivery driver cleared" in its timeline. The person\'s activity history stays on the record.',
+        whatToDo:
+          'After removing someone, reassign the released work. If they had sent an invitation that is still needed, send a new one.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite', 'members:remove'] },
+      },
+      {
+        id: 'resend-says-when-an-invite-cannot-be-resent',
+        category: 'improved',
+        area: 'Team',
+        title: 'Resend says when an invitation can no longer be resent',
+        whatChanged:
+          'Resend on a pending invitation renews it for 7 days and sends the email again. An invitation that was withdrawn now answers "This invite was withdrawn when the person who sent it left the workspace. Send a new invite instead." Any other invitation that cannot be renewed answers "This invite can no longer be resent. Send a new invite."',
+        whyItMatters: 'You know at once whether the email went out or a new invitation is needed.',
+        howItAffectsYou: 'Nothing changes for invitations that are still open.',
+        whatToDo: 'If you see either sentence, use Invite member to send a new invitation.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite', 'members:remove'] },
       },
     ],
   },
