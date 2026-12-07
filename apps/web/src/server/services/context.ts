@@ -483,9 +483,44 @@ export function isModuleEnabled(
   return MODULE_REGISTRY[moduleId]?.tier === 'core';
 }
 
+/**
+ * The features whose turned-off sentence reads "are": every feature whose
+ * display name is plural (owner decision 2026-12-07), and Kits, the name
+ * people see for the bundles module. A singular or mass name (Receiving,
+ * Shipping, API access) reads "<name> is".
+ */
+const MODULE_OFF_SUBJECT: Partial<Record<ModuleId, string>> = {
+  books: 'Books are',
+  rentals: 'Rentals are',
+  bundles: 'Kits are',
+  orders: 'Orders are',
+  cycle_counts: 'Cycle counts are',
+  procedures: 'Procedures are',
+  purchase_orders: 'Purchase orders are',
+  po_imports: 'PO imports are',
+  suppliers: 'Suppliers are',
+  public_requests: 'Public requests are',
+  integrations: 'Integrations are',
+  returns: 'Returns are',
+  b2b_portal: 'B2B customer accounts are',
+  maintenance_requests: 'Maintenance requests are',
+  reports_advanced: 'Advanced reports are',
+};
+
+/**
+ * What a person reads when a feature is turned off for their organization
+ * (B158 o). It names the feature by its display name, never by the module's
+ * id: this text reaches toasts and the phone's alerts as it is. Code decides
+ * on the `module_disabled` code, never on this sentence.
+ */
+export function moduleTurnedOffMessage(moduleId: ModuleId): string {
+  const subject = MODULE_OFF_SUBJECT[moduleId] ?? `${MODULE_REGISTRY[moduleId].title} is`;
+  return `${subject} turned off for this organization.`;
+}
+
 export function assertModuleEnabled(ctx: ServiceContext, moduleId: ModuleId): void {
   if (isModuleEnabled(ctx, moduleId)) return;
-  throw new ServiceError('module_disabled', `Module not enabled for this organization: ${moduleId}`);
+  throw new ServiceError('module_disabled', moduleTurnedOffMessage(moduleId));
 }
 
 export function serviceErrorStatus(code: ServiceError['code']): number {

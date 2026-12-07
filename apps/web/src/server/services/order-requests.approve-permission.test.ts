@@ -135,7 +135,7 @@ describe('assignDelivery writes through assign_order_delivery (0390)', () => {
     [{ code: 'P0001', message: 'delivery_not_assignable', hint: 'not_staged_for_delivery' }, 'validation_error', 'Delivery can only be assigned to staged-for-delivery orders.'],
     [{ code: 'P0001', message: 'driver_not_member', hint: 'driver_not_member' }, 'validation_error', 'That user is not an active member of this organization.'],
     [{ code: 'P0002', message: 'order_request_not_found' }, 'not_found', 'Order not found'],
-    [{ code: 'P0001', message: 'module_disabled', hint: 'module_disabled' }, 'module_disabled', 'Module not enabled for this organization: orders'],
+    [{ code: 'P0001', message: 'module_disabled', hint: 'module_disabled' }, 'module_disabled', 'Orders are turned off for this organization.'],
     [{ code: '55P03', message: 'canceling statement due to lock timeout' }, 'conflict', 'Someone else is changing this order right now. Try again.'],
     // Returns RX-3 (RX-2 review S4): a deadlock the server resolved is busy too.
     [{ code: '40P01', message: 'deadlock detected' }, 'conflict', 'Someone else is changing this order right now. Try again.'],

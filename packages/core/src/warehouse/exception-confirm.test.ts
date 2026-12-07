@@ -63,7 +63,7 @@ const FACTS = {
 const LEAD = 'CC-000035 found 2 where 100 was on record, and posting it changed the stock on record by -98.';
 const ACK = 'Acknowledging does not clear this.';
 const MODULE_OFF =
-  'Cycle Counts is turned off for this organization, so it cannot be recounted until it is turned on again.';
+  'Cycle counts are turned off for this organization, so it cannot be recounted until it is turned on again.';
 const RECOUNT_IN_PROGRESS =
   'Recount CC-000040 is in progress (1 of 1 counted). When it is posted, this clears if it matches the stock on record, or shows the new numbers if it does not.';
 const RECHECKING =

@@ -267,6 +267,11 @@ async function accessFor(
   };
 }
 
+/** What a view-only member reads when a save is refused (B89). It reaches
+ *  toasts and the phone's Unsent work list as it is. */
+export const VIEW_ONLY_WRITE_REFUSED =
+  'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.';
+
 /**
  * Throws a forbidden error if the user can't access the given warehouse for
  * the requested operation. Use at the top of every service method that takes
@@ -293,7 +298,7 @@ export async function assertWarehouseAccess(
   const access = await (started ?? getWarehouseAccess(c));
 
   if (op === 'write' && c.role === 'viewer') {
-    throw new ForbiddenError('Read-only auditor cannot perform write operations.');
+    throw new ForbiddenError(VIEW_ONLY_WRITE_REFUSED);
   }
 
   if (access.hasAllAccess) {
