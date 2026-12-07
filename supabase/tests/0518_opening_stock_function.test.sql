@@ -1,5 +1,5 @@
--- supabase/tests/0454_opening_stock_function.test.sql
--- Proves migration 0454: opening stock is recorded through the stock ledger's
+-- supabase/tests/0518_opening_stock_function.test.sql
+-- Proves migration 0518: opening stock is recorded through the stock ledger's
 -- opening function, public.open_item_stock, and Duplicate opens its stock
 -- through it.
 --
@@ -35,72 +35,72 @@
 begin;
 select plan(112);
 
-\set orgA    '\'04540000-0000-4000-8000-00000000000a\''
-\set orgB    '\'04540000-0000-4000-8000-00000000000b\''
-\set u_stf   '\'04540000-0000-4000-8000-0000000000a1\''
-\set u_stf2  '\'04540000-0000-4000-8000-0000000000a2\''
-\set u_stw2  '\'04540000-0000-4000-8000-0000000000a3\''
-\set u_vwr   '\'04540000-0000-4000-8000-0000000000a4\''
-\set u_vic   '\'04540000-0000-4000-8000-0000000000a5\''
-\set u_mgr   '\'04540000-0000-4000-8000-0000000000a6\''
-\set u_adm   '\'04540000-0000-4000-8000-0000000000a7\''
-\set u_mgrB  '\'04540000-0000-4000-8000-0000000000b1\''
-\set whA     '\'04540000-0000-4000-8000-0000000000c1\''
-\set whA2    '\'04540000-0000-4000-8000-0000000000c2\''
-\set whB     '\'04540000-0000-4000-8000-0000000000c3\''
-\set siteA   '\'04540000-0000-4000-8000-0000000000d1\''
-\set siteA2  '\'04540000-0000-4000-8000-0000000000d2\''
-\set iSite   '\'04540000-0000-4000-8000-0000000000e1\''
-\set iStg    '\'04540000-0000-4000-8000-0000000000e2\''
-\set iOWh    '\'04540000-0000-4000-8000-0000000000e3\''
-\set iNoWh   '\'04540000-0000-4000-8000-0000000000e4\''
-\set iDec    '\'04540000-0000-4000-8000-0000000000e5\''
-\set iOther  '\'04540000-0000-4000-8000-0000000000e6\''
-\set iOld    '\'04540000-0000-4000-8000-0000000000e7\''
-\set iRecent '\'04540000-0000-4000-8000-0000000000e8\''
-\set iKit    '\'04540000-0000-4000-8000-0000000000e9\''
-\set iDel    '\'04540000-0000-4000-8000-0000000000ea\''
-\set iMov    '\'04540000-0000-4000-8000-0000000000eb\''
-\set iHold   '\'04540000-0000-4000-8000-0000000000ec\''
-\set iStock  '\'04540000-0000-4000-8000-0000000000ed\''
-\set iVwr    '\'04540000-0000-4000-8000-0000000000f1\''
-\set iVic    '\'04540000-0000-4000-8000-0000000000f2\''
-\set iStw2   '\'04540000-0000-4000-8000-0000000000f3\''
-\set iMgr    '\'04540000-0000-4000-8000-0000000000f4\''
-\set iAdm    '\'04540000-0000-4000-8000-0000000000f5\''
-\set iLock   '\'04540000-0000-4000-8000-0000000000f6\''
-\set iLockC  '\'04540000-0000-4000-8000-0000000000f7\''
-\set iB      '\'04540000-0000-4000-8000-0000000000f8\''
-\set iOrig   '\'04540000-0000-4000-8000-000000000101\''
-\set iDupT   '\'04540000-0000-4000-8000-000000000102\''
-\set iSvc    '\'04540000-0000-4000-8000-000000000103\''
-\set iSeed   '\'04540000-0000-4000-8000-000000000104\''
-\set iMissing '\'04540000-0000-4000-8000-0000000009ff\''
-\set u_own   '\'04540000-0000-4000-8000-0000000000a8\''
-\set u_norev '\'04540000-0000-4000-8000-0000000000a9\''
-\set u_pend  '\'04540000-0000-4000-8000-0000000000aa\''
-\set u_dis   '\'04540000-0000-4000-8000-0000000000ab\''
-\set u_exp   '\'04540000-0000-4000-8000-0000000000ac\''
-\set u_vsa   '\'04540000-0000-4000-8000-0000000000ad\''
-\set u_mgrno '\'04540000-0000-4000-8000-0000000000ae\''
-\set u_admno '\'04540000-0000-4000-8000-0000000000af\''
-\set u_stfon '\'04540000-0000-4000-8000-0000000000b0\''
-\set iMgrno  '\'04540000-0000-4000-8000-00000000030c\''
-\set iAdmno  '\'04540000-0000-4000-8000-00000000030d\''
-\set iStfon  '\'04540000-0000-4000-8000-00000000030e\''
-\set iOwn    '\'04540000-0000-4000-8000-000000000301\''
-\set iVsa    '\'04540000-0000-4000-8000-000000000302\''
-\set iVsaW   '\'04540000-0000-4000-8000-000000000303\''
-\set iNorev  '\'04540000-0000-4000-8000-000000000304\''
-\set iPend   '\'04540000-0000-4000-8000-000000000305\''
-\set iDis    '\'04540000-0000-4000-8000-000000000306\''
-\set iExp    '\'04540000-0000-4000-8000-000000000307\''
-\set iTiny   '\'04540000-0000-4000-8000-000000000308\''
-\set iTiny2  '\'04540000-0000-4000-8000-000000000309\''
-\set iUpd    '\'04540000-0000-4000-8000-00000000030a\''
-\set iOnh    '\'04540000-0000-4000-8000-00000000030b\''
-\set poA     '\'04540000-0000-4000-8000-000000000201\''
-\set poLine  '\'04540000-0000-4000-8000-000000000202\''
+\set orgA    '\'05180000-0000-4000-8000-00000000000a\''
+\set orgB    '\'05180000-0000-4000-8000-00000000000b\''
+\set u_stf   '\'05180000-0000-4000-8000-0000000000a1\''
+\set u_stf2  '\'05180000-0000-4000-8000-0000000000a2\''
+\set u_stw2  '\'05180000-0000-4000-8000-0000000000a3\''
+\set u_vwr   '\'05180000-0000-4000-8000-0000000000a4\''
+\set u_vic   '\'05180000-0000-4000-8000-0000000000a5\''
+\set u_mgr   '\'05180000-0000-4000-8000-0000000000a6\''
+\set u_adm   '\'05180000-0000-4000-8000-0000000000a7\''
+\set u_mgrB  '\'05180000-0000-4000-8000-0000000000b1\''
+\set whA     '\'05180000-0000-4000-8000-0000000000c1\''
+\set whA2    '\'05180000-0000-4000-8000-0000000000c2\''
+\set whB     '\'05180000-0000-4000-8000-0000000000c3\''
+\set siteA   '\'05180000-0000-4000-8000-0000000000d1\''
+\set siteA2  '\'05180000-0000-4000-8000-0000000000d2\''
+\set iSite   '\'05180000-0000-4000-8000-0000000000e1\''
+\set iStg    '\'05180000-0000-4000-8000-0000000000e2\''
+\set iOWh    '\'05180000-0000-4000-8000-0000000000e3\''
+\set iNoWh   '\'05180000-0000-4000-8000-0000000000e4\''
+\set iDec    '\'05180000-0000-4000-8000-0000000000e5\''
+\set iOther  '\'05180000-0000-4000-8000-0000000000e6\''
+\set iOld    '\'05180000-0000-4000-8000-0000000000e7\''
+\set iRecent '\'05180000-0000-4000-8000-0000000000e8\''
+\set iKit    '\'05180000-0000-4000-8000-0000000000e9\''
+\set iDel    '\'05180000-0000-4000-8000-0000000000ea\''
+\set iMov    '\'05180000-0000-4000-8000-0000000000eb\''
+\set iHold   '\'05180000-0000-4000-8000-0000000000ec\''
+\set iStock  '\'05180000-0000-4000-8000-0000000000ed\''
+\set iVwr    '\'05180000-0000-4000-8000-0000000000f1\''
+\set iVic    '\'05180000-0000-4000-8000-0000000000f2\''
+\set iStw2   '\'05180000-0000-4000-8000-0000000000f3\''
+\set iMgr    '\'05180000-0000-4000-8000-0000000000f4\''
+\set iAdm    '\'05180000-0000-4000-8000-0000000000f5\''
+\set iLock   '\'05180000-0000-4000-8000-0000000000f6\''
+\set iLockC  '\'05180000-0000-4000-8000-0000000000f7\''
+\set iB      '\'05180000-0000-4000-8000-0000000000f8\''
+\set iOrig   '\'05180000-0000-4000-8000-000000000101\''
+\set iDupT   '\'05180000-0000-4000-8000-000000000102\''
+\set iSvc    '\'05180000-0000-4000-8000-000000000103\''
+\set iSeed   '\'05180000-0000-4000-8000-000000000104\''
+\set iMissing '\'05180000-0000-4000-8000-0000000009ff\''
+\set u_own   '\'05180000-0000-4000-8000-0000000000a8\''
+\set u_norev '\'05180000-0000-4000-8000-0000000000a9\''
+\set u_pend  '\'05180000-0000-4000-8000-0000000000aa\''
+\set u_dis   '\'05180000-0000-4000-8000-0000000000ab\''
+\set u_exp   '\'05180000-0000-4000-8000-0000000000ac\''
+\set u_vsa   '\'05180000-0000-4000-8000-0000000000ad\''
+\set u_mgrno '\'05180000-0000-4000-8000-0000000000ae\''
+\set u_admno '\'05180000-0000-4000-8000-0000000000af\''
+\set u_stfon '\'05180000-0000-4000-8000-0000000000b0\''
+\set iMgrno  '\'05180000-0000-4000-8000-00000000030c\''
+\set iAdmno  '\'05180000-0000-4000-8000-00000000030d\''
+\set iStfon  '\'05180000-0000-4000-8000-00000000030e\''
+\set iOwn    '\'05180000-0000-4000-8000-000000000301\''
+\set iVsa    '\'05180000-0000-4000-8000-000000000302\''
+\set iVsaW   '\'05180000-0000-4000-8000-000000000303\''
+\set iNorev  '\'05180000-0000-4000-8000-000000000304\''
+\set iPend   '\'05180000-0000-4000-8000-000000000305\''
+\set iDis    '\'05180000-0000-4000-8000-000000000306\''
+\set iExp    '\'05180000-0000-4000-8000-000000000307\''
+\set iTiny   '\'05180000-0000-4000-8000-000000000308\''
+\set iTiny2  '\'05180000-0000-4000-8000-000000000309\''
+\set iUpd    '\'05180000-0000-4000-8000-00000000030a\''
+\set iOnh    '\'05180000-0000-4000-8000-00000000030b\''
+\set poA     '\'05180000-0000-4000-8000-000000000201\''
+\set poLine  '\'05180000-0000-4000-8000-000000000202\''
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 create function pg_temp.run(p_as text, p_sub uuid, p_sql text) returns text language plpgsql as $$
@@ -159,28 +159,28 @@ $$;
 
 -- ── Fixtures (as postgres: RLS bypassed, guards exempt) ─────────────────────
 insert into auth.users (id, email, raw_user_meta_data) values
-  (:u_stf,  'stf-0454@test.local',  '{}'::jsonb),
-  (:u_stf2, 'stf2-0454@test.local', '{}'::jsonb),
-  (:u_stw2, 'stw2-0454@test.local', '{}'::jsonb),
-  (:u_vwr,  'vwr-0454@test.local',  '{}'::jsonb),
-  (:u_vic,  'vic-0454@test.local',  '{}'::jsonb),
-  (:u_mgr,  'mgr-0454@test.local',  '{}'::jsonb),
-  (:u_adm,  'adm-0454@test.local',  '{}'::jsonb),
-  (:u_mgrB, 'mgrb-0454@test.local', '{}'::jsonb),
-  (:u_own,  'own-0454@test.local',  '{}'::jsonb),
-  (:u_norev,'norev-0454@test.local','{}'::jsonb),
-  (:u_pend, 'pend-0454@test.local', '{}'::jsonb),
-  (:u_dis,  'dis-0454@test.local',  '{}'::jsonb),
-  (:u_exp,  'exp-0454@test.local',  '{}'::jsonb),
-  (:u_vsa,  'vsa-0454@test.local',  '{}'::jsonb),
-  (:u_mgrno,'mgrno-0454@test.local','{}'::jsonb),
-  (:u_admno,'admno-0454@test.local','{}'::jsonb),
-  (:u_stfon,'stfon-0454@test.local','{}'::jsonb)
+  (:u_stf,  'stf-0518@test.local',  '{}'::jsonb),
+  (:u_stf2, 'stf2-0518@test.local', '{}'::jsonb),
+  (:u_stw2, 'stw2-0518@test.local', '{}'::jsonb),
+  (:u_vwr,  'vwr-0518@test.local',  '{}'::jsonb),
+  (:u_vic,  'vic-0518@test.local',  '{}'::jsonb),
+  (:u_mgr,  'mgr-0518@test.local',  '{}'::jsonb),
+  (:u_adm,  'adm-0518@test.local',  '{}'::jsonb),
+  (:u_mgrB, 'mgrb-0518@test.local', '{}'::jsonb),
+  (:u_own,  'own-0518@test.local',  '{}'::jsonb),
+  (:u_norev,'norev-0518@test.local','{}'::jsonb),
+  (:u_pend, 'pend-0518@test.local', '{}'::jsonb),
+  (:u_dis,  'dis-0518@test.local',  '{}'::jsonb),
+  (:u_exp,  'exp-0518@test.local',  '{}'::jsonb),
+  (:u_vsa,  'vsa-0518@test.local',  '{}'::jsonb),
+  (:u_mgrno,'mgrno-0518@test.local','{}'::jsonb),
+  (:u_admno,'admno-0518@test.local','{}'::jsonb),
+  (:u_stfon,'stfon-0518@test.local','{}'::jsonb)
 on conflict (id) do nothing;
 
 insert into public.organizations (id, name, slug) values
-  (:orgA, 'Opening Org A 0454', 'opening-org-a-0454'),
-  (:orgB, 'Opening Org B 0454', 'opening-org-b-0454');
+  (:orgA, 'Opening Org A 0518', 'opening-org-a-0518'),
+  (:orgB, 'Opening Org B 0518', 'opening-org-b-0518');
 
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:orgA, :u_stf,  'staff',   now()),
@@ -203,19 +203,19 @@ insert into public.organization_members (organization_id, user_id, role, accepte
 -- An act-as seat whose time is up, and a disabled account.
 update public.organization_members set impersonation_expires_at = now() - interval '1 minute'
  where organization_id = :orgA and user_id = :u_exp;
-insert into public.user_profiles (id, email, disabled_at) values (:u_dis, 'dis-0454@test.local', now())
+insert into public.user_profiles (id, email, disabled_at) values (:u_dis, 'dis-0518@test.local', now())
 on conflict (id) do update set disabled_at = excluded.disabled_at;
 
 -- The warehouse trigger creates each warehouse's Staging and Unplaced.
 insert into public.warehouses (id, organization_id, name, code, status) values
-  (:whA,  :orgA, 'Opening WH A 0454',  'O0454A',  'active'),
-  (:whA2, :orgA, 'Opening WH A2 0454', 'O0454A2', 'active'),
-  (:whB,  :orgB, 'Opening WH B 0454',  'O0454B',  'active');
+  (:whA,  :orgA, 'Opening WH A 0518',  'O0518A',  'active'),
+  (:whA2, :orgA, 'Opening WH A2 0518', 'O0518A2', 'active'),
+  (:whB,  :orgB, 'Opening WH B 0518',  'O0518B',  'active');
 
 -- Sites (kind null) in each A warehouse.
 insert into public.locations (id, organization_id, warehouse_id, name, type) values
-  (:siteA,  :orgA, :whA,  'Site A 0454',  'room'),
-  (:siteA2, :orgA, :whA2, 'Site A2 0454', 'room');
+  (:siteA,  :orgA, :whA,  'Site A 0518',  'room'),
+  (:siteA2, :orgA, :whA2, 'Site A2 0518', 'room');
 
 insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id, is_primary) values
   (:orgA, :u_stf,  :whA,  true),
@@ -245,60 +245,60 @@ insert into public.user_permission_overrides (organization_id, user_id, permissi
 insert into public.inventory_items
   (id, organization_id, warehouse_id, primary_location_id, sku, name, quantity_on_hand, status, item_type,
    created_by, created_at) values
-  (:iSite,   :orgA, :whA,  :siteA,  'O0454-SITE',   'Site primary',     0, 'active', 'product', :u_stf,  now()),
-  (:iStg,    :orgA, :whA,  null,    'O0454-STG',    'Staging primary',  0, 'active', 'product', :u_stf,  now()),
-  (:iOWh,    :orgA, :whA,  :siteA2, 'O0454-OWH',    'Other wh primary', 0, 'active', 'product', :u_stf,  now()),
-  (:iNoWh,   :orgA, null,  null,    'O0454-NOWH',   'No warehouse',     0, 'active', 'product', :u_stf,  now()),
-  (:iDec,    :orgA, :whA,  null,    'O0454-DEC',    'Decimal',          0, 'active', 'product', :u_stf,  now()),
-  (:iOther,  :orgA, :whA,  null,    'O0454-OTHER',  'Another member',   0, 'active', 'product', :u_stf2, now()),
-  (:iOld,    :orgA, :whA,  null,    'O0454-OLD',    'Sixteen minutes',  0, 'active', 'product', :u_stf,  now() - interval '16 minutes'),
-  (:iRecent, :orgA, :whA,  null,    'O0454-RECENT', 'Fourteen minutes', 0, 'active', 'product', :u_stf,  now() - interval '14 minutes'),
-  (:iMov,    :orgA, :whA,  null,    'O0454-MOV',    'Has a movement',   0, 'active', 'product', :u_stf,  now()),
-  (:iHold,   :orgA, :whA,  null,    'O0454-HOLD',   'Has a holding',    0, 'active', 'product', :u_stf,  now()),
-  (:iVwr,    :orgA, :whA,  null,    'O0454-VWR',    'Viewer item',      0, 'active', 'product', :u_vwr,  now()),
-  (:iVic,    :orgA, :whA,  null,    'O0454-VIC',    'Items:create item',0, 'active', 'product', :u_vic,  now()),
-  (:iStw2,   :orgA, :whA,  null,    'O0454-STW2',   'Not my warehouse', 0, 'active', 'product', :u_stw2, now()),
-  (:iMgr,    :orgA, :whA,  null,    'O0454-MGR',    'Manager item',     0, 'active', 'product', :u_mgr,  now()),
-  (:iAdm,    :orgA, :whA2, null,    'O0454-ADM',    'Admin item',       0, 'active', 'product', :u_adm,  now()),
-  (:iLock,   :orgA, :whA,  null,    'O0454-LOCK',   'Lock probe',       0, 'active', 'product', :u_mgrB, now()),
-  (:iLockC,  :orgA, :whA,  null,    'O0454-LOCKC',  'Lock control',     0, 'active', 'product', :u_mgrB, now()),
-  (:iB,      :orgB, :whB,  null,    'O0454-B',      'Org B item',       0, 'active', 'product', :u_mgrB, now()),
-  (:iOwn,    :orgA, :whA,  null,    'O0454-OWN',    'Owner item',       0, 'active', 'product', :u_own,  now()),
-  (:iVsa,    :orgA, null,  null,    'O0454-VSA',    'Viewer no wh',     0, 'active', 'product', :u_vsa,  now()),
-  (:iVsaW,   :orgA, :whA,  null,    'O0454-VSAW',   'Viewer in wh',     0, 'active', 'product', :u_vsa,  now()),
-  (:iMgrno,  :orgA, :whA,  null,    'O0454-MGRNO',  'Manager, off',     0, 'active', 'product', :u_mgrno,now()),
-  (:iAdmno,  :orgA, :whA,  null,    'O0454-ADMNO',  'Admin, off',       0, 'active', 'product', :u_admno,now()),
-  (:iStfon,  :orgA, :whA,  null,    'O0454-STFON',  'Staff, granted',   0, 'active', 'product', :u_stfon,now()),
-  (:iNorev,  :orgA, :whA,  null,    'O0454-NOREV',  'Adjust off',       0, 'active', 'product', :u_norev,now()),
-  (:iPend,   :orgA, :whA,  null,    'O0454-PEND',   'Pending',          0, 'active', 'product', :u_pend, now()),
-  (:iDis,    :orgA, :whA,  null,    'O0454-DIS',    'Disabled',         0, 'active', 'product', :u_dis,  now()),
-  (:iExp,    :orgA, :whA,  null,    'O0454-EXP',    'Expired act-as',   0, 'active', 'product', :u_exp,  now()),
-  (:iTiny,   :orgA, :whA,  null,    'O0454-TINY',   'Rounds to 0',      0, 'active', 'product', :u_stf,  now()),
-  (:iTiny2,  :orgA, :whA,  null,    'O0454-TINY2',  'Rounds up',        0, 'active', 'product', :u_stf,  now());
+  (:iSite,   :orgA, :whA,  :siteA,  'O0518-SITE',   'Site primary',     0, 'active', 'product', :u_stf,  now()),
+  (:iStg,    :orgA, :whA,  null,    'O0518-STG',    'Staging primary',  0, 'active', 'product', :u_stf,  now()),
+  (:iOWh,    :orgA, :whA,  :siteA2, 'O0518-OWH',    'Other wh primary', 0, 'active', 'product', :u_stf,  now()),
+  (:iNoWh,   :orgA, null,  null,    'O0518-NOWH',   'No warehouse',     0, 'active', 'product', :u_stf,  now()),
+  (:iDec,    :orgA, :whA,  null,    'O0518-DEC',    'Decimal',          0, 'active', 'product', :u_stf,  now()),
+  (:iOther,  :orgA, :whA,  null,    'O0518-OTHER',  'Another member',   0, 'active', 'product', :u_stf2, now()),
+  (:iOld,    :orgA, :whA,  null,    'O0518-OLD',    'Sixteen minutes',  0, 'active', 'product', :u_stf,  now() - interval '16 minutes'),
+  (:iRecent, :orgA, :whA,  null,    'O0518-RECENT', 'Fourteen minutes', 0, 'active', 'product', :u_stf,  now() - interval '14 minutes'),
+  (:iMov,    :orgA, :whA,  null,    'O0518-MOV',    'Has a movement',   0, 'active', 'product', :u_stf,  now()),
+  (:iHold,   :orgA, :whA,  null,    'O0518-HOLD',   'Has a holding',    0, 'active', 'product', :u_stf,  now()),
+  (:iVwr,    :orgA, :whA,  null,    'O0518-VWR',    'Viewer item',      0, 'active', 'product', :u_vwr,  now()),
+  (:iVic,    :orgA, :whA,  null,    'O0518-VIC',    'Items:create item',0, 'active', 'product', :u_vic,  now()),
+  (:iStw2,   :orgA, :whA,  null,    'O0518-STW2',   'Not my warehouse', 0, 'active', 'product', :u_stw2, now()),
+  (:iMgr,    :orgA, :whA,  null,    'O0518-MGR',    'Manager item',     0, 'active', 'product', :u_mgr,  now()),
+  (:iAdm,    :orgA, :whA2, null,    'O0518-ADM',    'Admin item',       0, 'active', 'product', :u_adm,  now()),
+  (:iLock,   :orgA, :whA,  null,    'O0518-LOCK',   'Lock probe',       0, 'active', 'product', :u_mgrB, now()),
+  (:iLockC,  :orgA, :whA,  null,    'O0518-LOCKC',  'Lock control',     0, 'active', 'product', :u_mgrB, now()),
+  (:iB,      :orgB, :whB,  null,    'O0518-B',      'Org B item',       0, 'active', 'product', :u_mgrB, now()),
+  (:iOwn,    :orgA, :whA,  null,    'O0518-OWN',    'Owner item',       0, 'active', 'product', :u_own,  now()),
+  (:iVsa,    :orgA, null,  null,    'O0518-VSA',    'Viewer no wh',     0, 'active', 'product', :u_vsa,  now()),
+  (:iVsaW,   :orgA, :whA,  null,    'O0518-VSAW',   'Viewer in wh',     0, 'active', 'product', :u_vsa,  now()),
+  (:iMgrno,  :orgA, :whA,  null,    'O0518-MGRNO',  'Manager, off',     0, 'active', 'product', :u_mgrno,now()),
+  (:iAdmno,  :orgA, :whA,  null,    'O0518-ADMNO',  'Admin, off',       0, 'active', 'product', :u_admno,now()),
+  (:iStfon,  :orgA, :whA,  null,    'O0518-STFON',  'Staff, granted',   0, 'active', 'product', :u_stfon,now()),
+  (:iNorev,  :orgA, :whA,  null,    'O0518-NOREV',  'Adjust off',       0, 'active', 'product', :u_norev,now()),
+  (:iPend,   :orgA, :whA,  null,    'O0518-PEND',   'Pending',          0, 'active', 'product', :u_pend, now()),
+  (:iDis,    :orgA, :whA,  null,    'O0518-DIS',    'Disabled',         0, 'active', 'product', :u_dis,  now()),
+  (:iExp,    :orgA, :whA,  null,    'O0518-EXP',    'Expired act-as',   0, 'active', 'product', :u_exp,  now()),
+  (:iTiny,   :orgA, :whA,  null,    'O0518-TINY',   'Rounds to 0',      0, 'active', 'product', :u_stf,  now()),
+  (:iTiny2,  :orgA, :whA,  null,    'O0518-TINY2',  'Rounds up',        0, 'active', 'product', :u_stf,  now());
 -- iUpd: last updated by someone else, so the opening's updated_by shows.
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at, updated_by)
-values (:iUpd, :orgA, :whA, 'O0454-UPD', 'Updated by', 0, 'active', 'product', :u_stf, now(), :u_mgr);
+values (:iUpd, :orgA, :whA, 'O0518-UPD', 'Updated by', 0, 'active', 'product', :u_stf, now(), :u_mgr);
 -- iOnh: on-hand set after the insert, so it has stock on hand but no holding
 -- and no movement (the seed trigger runs on insert only).
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at)
-values (:iOnh, :orgA, :whA, 'O0454-ONH', 'On hand only', 0, 'active', 'product', :u_stf, now());
+values (:iOnh, :orgA, :whA, 'O0518-ONH', 'On hand only', 0, 'active', 'product', :u_stf, now());
 update public.inventory_items set quantity_on_hand = 4 where id = :iOnh;
 update public.inventory_items set primary_location_id =
   (select id from public.locations where warehouse_id = :whA and kind = 'staging')
  where id = :iStg;
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, is_bundle, created_by, created_at)
-values (:iKit, :orgA, :whA, 'O0454-KIT', 'Kit', 0, 'active', 'product', true, :u_stf, now());
+values (:iKit, :orgA, :whA, 'O0518-KIT', 'Kit', 0, 'active', 'product', true, :u_stf, now());
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, deleted_at, created_by, created_at)
-values (:iDel, :orgA, :whA, 'O0454-DEL', 'Deleted', 0, 'active', 'product', now(), :u_stf, now());
+values (:iDel, :orgA, :whA, 'O0518-DEL', 'Deleted', 0, 'active', 'product', now(), :u_stf, now());
 -- iStock is inserted with stock (the seed trigger places it); iMov gets a
 -- movement and iHold a holding without either touching on-hand.
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at)
-values (:iStock, :orgA, :whA, 'O0454-STOCK', 'Already stocked', 5, 'active', 'product', :u_stf, now());
+values (:iStock, :orgA, :whA, 'O0518-STOCK', 'Already stocked', 5, 'active', 'product', :u_stf, now());
 insert into public.stock_movements
   (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, user_id)
 values (:orgA, :iMov, 'adjust', 0, 0, 0, :u_stf);
@@ -309,8 +309,8 @@ values (:orgA, :iHold, (select id from public.locations where warehouse_id = :wh
 -- iDupT: a fresh item of u_stf for the duplicateOf checks.
 insert into public.inventory_items
   (id, organization_id, warehouse_id, primary_location_id, sku, name, quantity_on_hand, status, item_type, created_by) values
-  (:iOrig, :orgA, :whA, :siteA, 'O0454-ORIG', 'Original', 10, 'active', 'product', :u_mgr),
-  (:iDupT, :orgA, :whA, null,   'O0454-DUPT', 'Dup target', 0, 'active', 'product', :u_stf);
+  (:iOrig, :orgA, :whA, :siteA, 'O0518-ORIG', 'Original', 10, 'active', 'product', :u_mgr),
+  (:iDupT, :orgA, :whA, null,   'O0518-DUPT', 'Dup target', 0, 'active', 'product', :u_stf);
 
 -- ═══ PART 1: headers ════════════════════════════════════════════════════════
 select is(
@@ -369,7 +369,7 @@ grant all on w to authenticated;
 insert into w values ('web', null);
 update w set id = (pg_temp.run('authenticated', :u_stf::uuid, format(
   $$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)
-    values (%L, %L, 'O0454-WEB', 'Web create', 0, 'active', 'product', %L) returning id::text$$,
+    values (%L, %L, 'O0518-WEB', 'Web create', 0, 'active', 'product', %L) returning id::text$$,
   :orgA, :whA, :u_stf)))::uuid where k = 'web';
 select is(pg_temp.st((select id from w where k = 'web')), '0.0000|none|0|0',
   'W1: a member''s item inserted at 0 has no holding and no movement');
@@ -392,7 +392,7 @@ insert into w values ('b1', null), ('b2', null), ('b3', null);
 select pg_temp.run('authenticated', :u_stf::uuid, format(
   $$with ins as (
       insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)
-      select %L, %L, 'O0454-RUN-' || n, 'Run ' || n, 0, 'active', 'product', %L from generate_series(1, 3) n
+      select %L, %L, 'O0518-RUN-' || n, 'Run ' || n, 0, 'active', 'product', %L from generate_series(1, 3) n
       returning id, sku)
     update w set id = ins.id from ins where w.k = 'b' || right(ins.sku, 1) returning 1$$,
   :orgA, :whA, :u_stf));
@@ -410,7 +410,7 @@ insert into w values ('c1', null), ('c2', null);
 select pg_temp.run('authenticated', :u_stf::uuid, format(
   $$with ins as (
       insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)
-      select %L, %L, 'O0454-BATCH-' || n, 'Batch ' || n, 0, 'active', 'product', %L from generate_series(1, 2) n
+      select %L, %L, 'O0518-BATCH-' || n, 'Batch ' || n, 0, 'active', 'product', %L from generate_series(1, 2) n
       returning id, sku)
     update w set id = ins.id from ins where w.k = 'c' || right(ins.sku, 1) returning 1$$,
   :orgA, :whA, :u_stf));
@@ -539,7 +539,7 @@ select is(pg_temp.open(:u_mgrB, :orgB, jsonb_build_array(jsonb_build_object('ite
 -- back in a subtransaction leaves xmax set, so the probe sees a lock.
 do $$
 begin
-  perform 1 from public.inventory_items where id = '04540000-0000-4000-8000-0000000000f7' for update;
+  perform 1 from public.inventory_items where id = '05180000-0000-4000-8000-0000000000f7' for update;
   raise exception 'roll back';
 exception when others then null;
 end $$;
@@ -566,7 +566,7 @@ select ok(not has_function_privilege('anon', 'public.duplicate_inventory_item(uu
 -- ═══ PART 5: Duplicate ═════════════════════════════════════════════════════
 insert into w values ('d5', null), ('d0', null);
 update w set id = pg_temp.run('authenticated', :u_stf::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPY5", "quantity": 5, "bin_location": "Copy 5"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPY5", "quantity": 5, "bin_location": "Copy 5"}'::jsonb)::text$$,
     :iOrig))::uuid where k = 'd5';
 select is(pg_temp.st((select id from w where k = 'd5')), '5.0000|5.0000|1|5.0000',
   'L1: a copy with 5 has 5 on hand, held and moved');
@@ -578,19 +578,19 @@ select is(pg_temp.loc((select id from w where k = 'd5')) || '|'
   'site:' || :whA::text || '|true',
   'L3: the copy''s stock is at the original''s site, and the copy is the caller''s');
 update w set id = pg_temp.run('authenticated', :u_stf::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPY0", "quantity": 0, "bin_location": "Copy 0"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPY0", "quantity": 0, "bin_location": "Copy 0"}'::jsonb)::text$$,
     :iOrig))::uuid where k = 'd0';
 select is(pg_temp.st((select id from w where k = 'd0')), '0.0000|none|0|0',
   'L4: a copy with 0 writes no holding and no movement');
 select is(pg_temp.run('authenticated', :u_stf::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPYN", "quantity": -1, "bin_location": "Copy N"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPYN", "quantity": -1, "bin_location": "Copy N"}'::jsonb)::text$$,
     :iOrig)),
   'ERR:22023:quantity_must_not_be_negative::', 'L5: a negative quantity is still refused');
 select is(left(pg_temp.run('authenticated', :u_vic::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPYV", "quantity": 5, "bin_location": "Copy V"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPYV", "quantity": 5, "bin_location": "Copy V"}'::jsonb)::text$$,
     :iOrig)), 28),
   'ERR:P0002:original_not_found', 'L6: a viewer granted items:create copying with stock is refused before anything is written, as before');
-select is((select count(*)::text from public.inventory_items where sku = 'O0454-COPYV'),
+select is((select count(*)::text from public.inventory_items where sku = 'O0518-COPYV'),
   '0', 'L7: and no copy was made');
 select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(
     jsonb_build_object('itemId', :iDupT::uuid, 'quantity', 1, 'duplicateOf', :iDupT::uuid))),
@@ -605,30 +605,30 @@ select is(
 -- ═══ PART 6: the seed trigger, adjustments, receipts ═══════════════════════
 select is(pg_temp.run('service_role', null, format(
     $$insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
-      values (%L, %L, %L, 'O0454-SVC', 'Service stocked', 7, 'active', 'product') returning id::text$$,
+      values (%L, %L, %L, 'O0518-SVC', 'Service stocked', 7, 'active', 'product') returning id::text$$,
     :iSvc, :orgA, :whA)),
   :iSvc::text, 'S1: the service role inserts an item with stock');
 select is(pg_temp.st(:iSvc) || '|' || pg_temp.loc(:iSvc), '7.0000|7.0000|0|0|unplaced:' || :whA::text,
   'S2: the seed trigger places it in the warehouse''s Unplaced, as 0199 did');
 insert into public.inventory_items
   (id, organization_id, warehouse_id, primary_location_id, sku, name, quantity_on_hand, status, item_type)
-values (:iSeed, :orgA, :whA, :siteA, 'O0454-SEED', 'Seeded at site', 4, 'active', 'product');
+values (:iSeed, :orgA, :whA, :siteA, 'O0518-SEED', 'Seeded at site', 4, 'active', 'product');
 select is(pg_temp.st(:iSeed) || '|' || pg_temp.loc(:iSeed), '4.0000|4.0000|0|0|site:' || :whA::text,
   'S3: a stocked insert with a site primary is seeded at the site, as 0199 did');
 select is(pg_temp.run('authenticated', :u_stf::uuid, format(
     $$select (public.adjust_stock(p_item_id => %L, p_quantity_change => 3, p_movement_type => 'add',
-              p_notes => 'after opening 0454')).quantity_on_hand::text$$,
+              p_notes => 'after opening 0518')).quantity_on_hand::text$$,
     (select id from w where k = 'web'))),
   '10.0000', 'R1: an adjustment after the opening works as before');
 select is(pg_temp.st((select id from w where k = 'web')), '10.0000|10.0000|2|10.0000',
   'R2: on-hand, holdings and the movements agree after it');
 insert into public.purchase_orders (id, organization_id, po_number, status)
-values (:poA, :orgA, 'PO-0454-1', 'ordered');
+values (:poA, :orgA, 'PO-0518-1', 'ordered');
 insert into public.purchase_order_items
   (id, organization_id, purchase_order_id, item_id, quantity_ordered, quantity_received, unit_cost)
 values (:poLine, :orgA, :poA, (select id from w where k = 'web'), 4, 0, 1);
 select is(pg_temp.run('authenticated', :u_mgr::uuid, format(
-    $$select (public.post_receipt_v2(%L, %L, %L::jsonb, 'idem-0454', 'hash-0454', null)).status::text$$,
+    $$select (public.post_receipt_v2(%L, %L, %L::jsonb, 'idem-0518', 'hash-0518', null)).status::text$$,
     :poA, :whA, jsonb_build_array(jsonb_build_object('po_line_id', :poLine::uuid, 'qty_received', 4,
                                                      'qty_accepted', 4, 'qty_rejected', 0, 'unit_cost', 1)))),
   'posted', 'R3: a receipt after the opening posts as before');
@@ -636,7 +636,7 @@ select is(pg_temp.st((select id from w where k = 'web')), '14.0000|14.0000|3|14.
   'R4: on-hand, holdings and the movements agree after it');
 select is(
   (select count(*)::int from public.inventory_items i
-    where i.organization_id in (:orgA, :orgB) and i.sku like 'O0454-%'
+    where i.organization_id in (:orgA, :orgB) and i.sku like 'O0518-%'
       and i.id not in (:iStock, :iSvc, :iSeed, :iOrig, :iOnh)
       and i.quantity_on_hand <> coalesce((select sum(m.quantity_change) from public.stock_movements m where m.item_id = i.id), 0)),
   0, 'R5: every item opened here sums its movements to its on-hand');
@@ -703,15 +703,15 @@ select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(
   'ERR:22023:invalid_duplicate_of::' || :iAdm::text,
   'N17: duplicateOf may not name an item of the organization the caller cannot read');
 select is(pg_temp.run('authenticated', :u_norev::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPYR", "quantity": 5, "bin_location": "Copy R"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPYR", "quantity": 5, "bin_location": "Copy R"}'::jsonb)::text$$,
     :iOrig)),
   'ERR:42501:forbidden:stock:adjust:', 'N18: Duplicate with stock by staff whose stock:adjust is off is refused');
-select is((select count(*)::text from public.inventory_items where sku = 'O0454-COPYR'), '0',
+select is((select count(*)::text from public.inventory_items where sku = 'O0518-COPYR'), '0',
   'N19: and the copy was rolled back with the refused opening');
 select ok(pg_temp.run('authenticated', :u_norev::uuid, format(
-    $$select public.duplicate_inventory_item(%L, '{"sku": "O0454-COPYZ", "quantity": 0, "bin_location": "Copy Z"}'::jsonb)::text$$,
+    $$select public.duplicate_inventory_item(%L, '{"sku": "O0518-COPYZ", "quantity": 0, "bin_location": "Copy Z"}'::jsonb)::text$$,
     :iOrig)) ~ '^[0-9a-f-]{36}$', 'N20: the same member copies it with a quantity of 0');
-select is((select string_agg(quantity_on_hand::text || '|' || pg_temp.st(id), ',') from public.inventory_items where sku = 'O0454-COPYZ'),
+select is((select string_agg(quantity_on_hand::text || '|' || pg_temp.st(id), ',') from public.inventory_items where sku = 'O0518-COPYZ'),
   '0.0000|0.0000|none|0|0', 'N21: one copy, with nothing on hand and nothing written');
 select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iOnh::uuid, 'quantity', 5))),
   'ERR:42501:opening_stock_refused::' || :iOnh::text,

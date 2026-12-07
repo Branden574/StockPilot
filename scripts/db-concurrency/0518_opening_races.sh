@@ -20,11 +20,11 @@
 #
 # Runs against a LOCAL stack only (docker container supabase_db_stockpilot by
 # default; CONTAINER=<name> for another local stack) with open_item_stock
-# applied. Fixtures are committed under the 04545555-... namespace and removed
+# applied. Fixtures are committed under the 05185555-... namespace and removed
 # at the start, at the end and by the EXIT trap. Exit status 0 = every check
 # passed.
 #
-# Usage: bash scripts/db-concurrency/0454_opening_races.sh
+# Usage: bash scripts/db-concurrency/0518_opening_races.sh
 
 set -uo pipefail
 
@@ -32,13 +32,13 @@ CONTAINER="${CONTAINER:-supabase_db_stockpilot}"
 PSQL=(docker exec -i "$CONTAINER" psql -U postgres -X -q -v ON_ERROR_STOP=1 -At)
 TMP="$(mktemp -d)"
 
-ORG='04545555-0000-4000-8000-00000000000a'
-U1='04545555-0000-4000-8000-0000000000a1'
-U2='04545555-0000-4000-8000-0000000000a2'
-WH='04545555-0000-4000-8000-0000000000b1'
-I1='04545555-0000-4000-8000-000000000101'
-N1='04545555-0000-4000-8000-000000000201'
-N2='04545555-0000-4000-8000-000000000202'
+ORG='05185555-0000-4000-8000-00000000000a'
+U1='05185555-0000-4000-8000-0000000000a1'
+U2='05185555-0000-4000-8000-0000000000a2'
+WH='05185555-0000-4000-8000-0000000000b1'
+I1='05185555-0000-4000-8000-000000000101'
+N1='05185555-0000-4000-8000-000000000201'
+N2='05185555-0000-4000-8000-000000000202'
 
 FAILS=0
 ok()   { printf 'ok     %s\n' "$*"; }
@@ -125,20 +125,20 @@ st() { # on-hand | holdings | movements | sum of movements
 # warehouse. The organization has no organization-level Unplaced yet.
 if ! "${PSQL[@]}" >/dev/null <<SQL
 insert into auth.users (id, email, raw_user_meta_data) values
-  ('$U1', '0454-2s-u1@test.local', '{}'::jsonb),
-  ('$U2', '0454-2s-u2@test.local', '{}'::jsonb);
-insert into public.organizations (id, name, slug) values ('$ORG', '0454 Two Session Org', '0454-two-session');
+  ('$U1', '0518-2s-u1@test.local', '{}'::jsonb),
+  ('$U2', '0518-2s-u2@test.local', '{}'::jsonb);
+insert into public.organizations (id, name, slug) values ('$ORG', '0518 Two Session Org', '0518-two-session');
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   ('$ORG', '$U1', 'staff', now()),
   ('$ORG', '$U2', 'staff', now());
-insert into public.warehouses (id, organization_id, name, code, status) values ('$WH', '$ORG', '0454 2S Main', 'WH-0454-2S', 'active');
+insert into public.warehouses (id, organization_id, name, code, status) values ('$WH', '$ORG', '0518 2S Main', 'WH-0518-2S', 'active');
 insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id, is_primary) values
   ('$ORG', '$U1', '$WH', true),
   ('$ORG', '$U2', '$WH', true);
 insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at) values
-  ('$I1', '$ORG', '$WH', 'X0454-I1', 'Opened twice',    0, 'active', 'product', '$U1', now()),
-  ('$N1', '$ORG', null,  'X0454-N1', 'No warehouse one', 0, 'active', 'product', '$U1', now()),
-  ('$N2', '$ORG', null,  'X0454-N2', 'No warehouse two', 0, 'active', 'product', '$U2', now());
+  ('$I1', '$ORG', '$WH', 'X0518-I1', 'Opened twice',    0, 'active', 'product', '$U1', now()),
+  ('$N1', '$ORG', null,  'X0518-N1', 'No warehouse one', 0, 'active', 'product', '$U1', now()),
+  ('$N2', '$ORG', null,  'X0518-N2', 'No warehouse two', 0, 'active', 'product', '$U2', now());
 SQL
 then
   echo "fixture setup failed"; exit 1

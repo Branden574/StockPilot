@@ -1552,9 +1552,9 @@ PGTAP_TESTS=(
   # item's warehouse writable unless a manager). duplicate_inventory_item opens a copy's stock
   # through it, and no invoker function outside the ledger schema but the
   # postgres-only dedup helper writes stock_movements. Two-session proof:
-  # scripts/db-concurrency/0454_opening_races.sh; lock footprint and
-  # preflight: scripts/db-concurrency/0454_migration_lock_footprint.sh.
-  supabase/tests/0454_opening_stock_function.test.sql
+  # scripts/db-concurrency/0518_opening_races.sh; lock footprint and
+  # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
+  supabase/tests/0518_opening_stock_function.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

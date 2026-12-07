@@ -1,4 +1,4 @@
--- 0454_opening_stock_function.sql
+-- 0518_opening_stock_function.sql
 --
 -- Opening stock is recorded through one stock-ledger function (docket S8).
 -- A new item is inserted with nothing on hand, and its opening quantity, its
@@ -81,8 +81,8 @@
 -- on a function, and COMMENT ON FUNCTION take no table lock. No trigger is
 -- created or dropped, so there is no prelude. lock_timeout 900ms bounds
 -- anything unforeseen, and is reset at the end. Proof:
--- scripts/db-concurrency/0454_migration_lock_footprint.sh; two openings that
--- meet: scripts/db-concurrency/0454_opening_races.sh.
+-- scripts/db-concurrency/0518_migration_lock_footprint.sh; two openings that
+-- meet: scripts/db-concurrency/0518_opening_races.sh.
 --
 -- ── ERRORS ────────────────────────────────────────────────────────────────
 -- 55000 hint s8a_preflight: drift, or a second run; nothing applied.
@@ -212,7 +212,7 @@ declare
 begin
   if coalesce(new.quantity_on_hand, 0) <= 0 then return new; end if;
 
-  -- 0199's destination rule, shared with open_item_stock (0454).
+  -- 0199's destination rule, shared with open_item_stock (0518).
   v_loc := public._opening_stock_location(new);
 
   insert into public.item_stock_levels(organization_id, item_id, location_id, quantity)
@@ -507,7 +507,7 @@ begin
     v_original.charter_id, v_new_sku, v_original.barcode,
     v_original.name, v_original.description, v_original.category_id,
     v_original.supplier_id, v_original.primary_location_id,
-    -- 0454: the copy starts with nothing on hand; its stock opens below.
+    -- 0518: the copy starts with nothing on hand; its stock opens below.
     v_original.unit_cost, v_original.retail_price, 0,
     v_original.reorder_point, v_original.reorder_quantity,
     v_original.unit_of_measure, v_new_bin, v_original.tracking_type,
@@ -536,7 +536,7 @@ begin
   from public.item_images
   where item_id = p_original_id;
 
-  -- 0454: the opening stock, its holding and its 'initial' movement are
+  -- 0518: the opening stock, its holding and its 'initial' movement are
   -- recorded together by the stock ledger's opening function, as the copy's
   -- creator. The movement names the original (reason duplicate_initial_count,
   -- reference duplicate) as before.
@@ -557,7 +557,7 @@ grant execute on function public.duplicate_inventory_item(uuid, jsonb) to authen
 
 -- ═══ 5. Comments, then the schema reload ═══════════════════════════════════
 comment on function public._opening_stock_location(public.inventory_items) is
-  'Where an item''s opening stock lands (0199''s rule, shared since 0454): the '
+  'Where an item''s opening stock lands (0199''s rule, shared since 0518): the '
   'primary location when it is a live, non-staging location of the item''s '
   'organization and warehouse; else the warehouse''s Unplaced; else the '
   'organization''s Unplaced, created on demand. Executable by the owner only.';
@@ -565,10 +565,10 @@ comment on function public._opening_stock_location(public.inventory_items) is
 comment on function public.tg_seed_initial_level() is
   'AFTER INSERT on inventory_items (0199): an item inserted with stock gets its '
   'first holding at _opening_stock_location. The web app inserts items with '
-  'nothing on hand and opens stock through open_item_stock (0454).';
+  'nothing on hand and opens stock through open_item_stock (0518).';
 
 comment on function public.open_item_stock(uuid, jsonb) is
-  'Opening stock through the stock ledger (0454). p_lines is a JSON array of '
+  'Opening stock through the stock ledger (0518). p_lines is a JSON array of '
   '{itemId, quantity, duplicateOf?}, at most 1,000. For each of the caller''s '
   'own items created in the last 15 minutes that is not a kit and has no stock, '
   'no holding and no movement: the holding at _opening_stock_location, on-hand, '
@@ -579,7 +579,7 @@ comment on function public.open_item_stock(uuid, jsonb) is
 
 comment on function public.duplicate_inventory_item(uuid, jsonb) is
   'Copies an item (0125, 0299, 0413). The copy is inserted with nothing on hand; '
-  'a quantity above 0 is opened through open_item_stock (0454), with the '
+  'a quantity above 0 is opened through open_item_stock (0518), with the '
   'original as the movement''s reference.';
 
 notify pgrst, 'reload schema';

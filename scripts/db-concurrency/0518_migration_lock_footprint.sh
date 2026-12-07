@@ -26,7 +26,7 @@
 # by default; CONTAINER=<name> for another local stack). Exit status 0 = every
 # check passed.
 #
-# Usage: bash scripts/db-concurrency/0454_migration_lock_footprint.sh
+# Usage: bash scripts/db-concurrency/0518_migration_lock_footprint.sh
 # (MIG=<path> runs it against the file under another number after a rename.)
 
 set -uo pipefail
