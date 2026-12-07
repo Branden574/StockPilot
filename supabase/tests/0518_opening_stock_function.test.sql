@@ -25,6 +25,8 @@
 --               pending, disabled, an expired act-as seat), quantities that round to 0,
 --               updated_by, the duplicateOf read check, and Duplicate when the
 --               opening is refused.
+-- PART 9 (X)    An item whose warehouse is another organization's opens in
+--               its own organization's Unplaced (0500's rule, shared).
 --
 -- Roles: every member call runs through pg_temp.run, which sets the role and
 -- the JWT subject, and answers ERR:<sqlstate>:<message>:<hint>:<detail> on a
@@ -33,7 +35,7 @@
 -- Run via `supabase test db` after `supabase db reset`.
 
 begin;
-select plan(112);
+select plan(114);
 
 \set orgA    '\'05180000-0000-4000-8000-00000000000a\''
 \set orgB    '\'05180000-0000-4000-8000-00000000000b\''
@@ -99,6 +101,7 @@ select plan(112);
 \set iTiny2  '\'05180000-0000-4000-8000-000000000309\''
 \set iUpd    '\'05180000-0000-4000-8000-00000000030a\''
 \set iOnh    '\'05180000-0000-4000-8000-00000000030b\''
+\set iXWh    '\'05180000-0000-4000-8000-00000000030f\''
 \set poA     '\'05180000-0000-4000-8000-000000000201\''
 \set poLine  '\'05180000-0000-4000-8000-000000000202\''
 
@@ -648,8 +651,8 @@ select is(
     where n.nspname in ('public', 'ledger') and p.prokind = 'f'
       and p.prosrc ~* $re$(insert\s+into|merge\s+into(\s+only)?|update(\s+only)?|delete\s+from(\s+only)?)\s+("?public"?\s*\.\s*)?"?stock_movements\M$re$
       and n.nspname <> 'ledger' and not p.prosecdef),
-  array['public._dedup_rack_locations'],
-  'G1: outside the ledger schema, the only invoker writer of stock_movements is the postgres-only location dedup helper');
+  array['public._correct_deleted_items_quantity_2026_12', 'public._dedup_rack_locations'],
+  'G1: outside the ledger schema, the invoker writers of stock_movements are the postgres-only location dedup helper and the postgres-only 0490 correction');
 select is(
   (select prosrc ~* $re$insert\s+into\s+public\.stock_movements$re$ from pg_proc
     where oid = 'public.open_item_stock(uuid, jsonb)'::regprocedure)::text || '|'
@@ -717,6 +720,26 @@ select is(pg_temp.open(:u_stf, :orgA, jsonb_build_array(jsonb_build_object('item
   'ERR:42501:opening_stock_refused::' || :iOnh::text,
   'N22: an item with stock on hand and no holding or movement is refused');
 select is(pg_temp.st(:iOnh), '4.0000|none|0|0', 'N23: and is unchanged');
+
+-- ═══ PART 9: a warehouse of another organization (0500's rule) ═════════════
+-- Only the server's client can write such an item (the API's insert rule
+-- refuses it). Its opening lands in its own organization's Unplaced, and
+-- nothing is created in or added to the other organization.
+select count(*)::int as "locB" from public.locations where organization_id = :orgB \gset
+insert into public.inventory_items
+  (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at)
+values (:iXWh, :orgA, :whB, 'O0518-XWH', 'Odd warehouse', 0, 'active', 'product', :u_mgr, now());
+select is(pg_temp.open(:u_mgr, :orgA, jsonb_build_array(jsonb_build_object('itemId', :iXWh::uuid, 'quantity', 5))),
+  '1', 'X1: a manager opens an item of the organization whose warehouse is another organization''s');
+select is(
+  pg_temp.st(:iXWh) || '|'
+  || (select string_agg(l.organization_id::text || '/' || coalesce(l.warehouse_id::text, 'org-level') || '/' || l.kind, ',')
+        from public.item_stock_levels s join public.locations l on l.id = s.location_id where s.item_id = :iXWh)
+  || '|' || ((select count(*)::int from public.locations where organization_id = :orgB) - :locB)::text
+  || '|' || (select count(*)::text from public.item_stock_levels s join public.locations l on l.id = s.location_id
+              where s.item_id = :iXWh and l.organization_id <> :orgA),
+  '5.0000|5.0000|1|5.0000|' || :orgA::text || '/org-level/unplaced|0|0',
+  'X2: the stock lands in its own organization''s Unplaced; no location is created in the other organization and none of its locations holds the stock');
 
 select * from finish();
 rollback;

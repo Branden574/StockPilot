@@ -1551,7 +1551,10 @@ PGTAP_TESTS=(
   # minutes, not a kit, still empty; staff or above with stock:adjust; the
   # item's warehouse writable unless a manager). duplicate_inventory_item opens a copy's stock
   # through it, and no invoker function outside the ledger schema but the
-  # postgres-only dedup helper writes stock_movements. Two-session proof:
+  # postgres-only dedup helper and the postgres-only 0490 correction writes
+  # stock_movements. An item whose warehouse is another organization's opens
+  # in its own organization's Unplaced (0500's rule, which the seed trigger
+  # and open_item_stock now share). Two-session proof:
   # scripts/db-concurrency/0518_opening_races.sh; lock footprint and
   # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
   supabase/tests/0518_opening_stock_function.test.sql

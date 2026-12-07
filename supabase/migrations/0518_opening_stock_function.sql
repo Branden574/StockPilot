@@ -12,16 +12,18 @@
 -- ── WHAT ──────────────────────────────────────────────────────────────────
 --   0. Preflight: refuse (55000, hint s8a_preflight, nothing applied) unless
 --      duplicate_inventory_item is 0413's body and tg_seed_initial_level is
---      0199's (md5 pinned, with their security mode, search_path and owner),
+--      0500's (md5 pinned, with their security mode, search_path and owner),
 --      and no function named open_item_stock or _opening_stock_location
 --      exists in public, with any signature.
 --   1. public._opening_stock_location(item): where an item's opening stock
---      lands. 0199's rule, moved out of the trigger so the trigger and the
---      new function share it: the item's primary location when it is a live,
---      non-staging location of the item's organization (and warehouse);
---      else the warehouse's Unplaced; else the organization's Unplaced,
---      created on demand (two openings that create it at once share the one
---      row: ON CONFLICT DO NOTHING, then read again). SECURITY DEFINER; only
+--      lands. The trigger's rule (0199, as 0500 restated it), moved out of
+--      the trigger so the trigger and the new function share it: the item's
+--      primary location when it is a live, non-staging location of the
+--      item's organization (and warehouse); else the Unplaced location of
+--      the item's warehouse, when that warehouse is the item's
+--      organization's (0500); else the organization's Unplaced, created on
+--      demand (two openings that create it at once share the one row: ON
+--      CONFLICT DO NOTHING, then read again). SECURITY DEFINER; only
 --      the owner may execute it. It stays in public: the ledger schema's
 --      functions are pinned as a set by other tests and queued files, and
 --      with no API role able to execute it, public exposes nothing.
@@ -89,8 +91,8 @@
 -- 55P03: the 900 ms cap; nothing applied, run it again.
 --
 -- ── ORDER ─────────────────────────────────────────────────────────────────
--- After 0413 (whose duplicate_inventory_item body it restates) and 0199,
--- 0359 and 0364. No queued migration restates, drops or pins
+-- After 0413 (whose duplicate_inventory_item body it restates), 0500 (whose
+-- tg_seed_initial_level body it restates), 0359 and 0364. No queued migration restates, drops or pins
 -- duplicate_inventory_item, tg_seed_initial_level or compensate_opening_stock,
 -- or names open_item_stock or _opening_stock_location. The helpers this file
 -- calls (has_org_role, has_permission, user_can_access_warehouse,
@@ -110,7 +112,7 @@ begin
            p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner
       from (values
         ('public.duplicate_inventory_item(uuid,jsonb)', 'da37e0e972ad359c59a0d110576e5560', false),
-        ('public.tg_seed_initial_level()',              '79cff11b3a75138078a439d8ef176b83', true)
+        ('public.tg_seed_initial_level()',              '89639fc38beccfe7d7956181c62eb0b7', true)
       ) v(sig, want_md5, want_definer)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop
@@ -164,10 +166,16 @@ begin
   end if;
 
   -- Else the warehouse's Unplaced location (created with Staging if needed).
-  if v_loc is null and p_item.warehouse_id is not null then
+  -- 0500: only a warehouse of the item's own organization, and only that
+  -- organization's Unplaced location in it; otherwise the organization's
+  -- own Unplaced below.
+  if v_loc is null and p_item.warehouse_id is not null
+     and exists (select 1 from public.warehouses w
+                  where w.id = p_item.warehouse_id and w.organization_id = p_item.organization_id) then
     perform public.ensure_warehouse_placement_locations(p_item.warehouse_id);
     select id into v_loc from public.locations
-      where warehouse_id = p_item.warehouse_id and kind = 'unplaced' and deleted_at is null
+      where warehouse_id = p_item.warehouse_id and organization_id = p_item.organization_id
+        and kind = 'unplaced' and deleted_at is null
       limit 1;
   end if;
 
@@ -212,7 +220,7 @@ declare
 begin
   if coalesce(new.quantity_on_hand, 0) <= 0 then return new; end if;
 
-  -- 0199's destination rule, shared with open_item_stock (0518).
+  -- The destination rule (0199, 0500), shared with open_item_stock (0518).
   v_loc := public._opening_stock_location(new);
 
   insert into public.item_stock_levels(organization_id, item_id, location_id, quantity)
@@ -557,10 +565,11 @@ grant execute on function public.duplicate_inventory_item(uuid, jsonb) to authen
 
 -- ═══ 5. Comments, then the schema reload ═══════════════════════════════════
 comment on function public._opening_stock_location(public.inventory_items) is
-  'Where an item''s opening stock lands (0199''s rule, shared since 0518): the '
+  'Where an item''s opening stock lands (the 0199 and 0500 rule, shared since 0518): the '
   'primary location when it is a live, non-staging location of the item''s '
-  'organization and warehouse; else the warehouse''s Unplaced; else the '
-  'organization''s Unplaced, created on demand. Executable by the owner only.';
+  'organization and warehouse; else the Unplaced of the item''s warehouse when it is '
+  'the organization''s; else the organization''s Unplaced, created on demand. '
+  'Executable by the owner only.';
 
 comment on function public.tg_seed_initial_level() is
   'AFTER INSERT on inventory_items (0199): an item inserted with stock gets its '

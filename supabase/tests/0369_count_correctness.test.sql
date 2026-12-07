@@ -278,9 +278,10 @@ select is(
 
 -- Every stock_movements writer outside the ledger schema that is not SECURITY
 -- DEFINER writes UNTRUSTED rows when a user calls it. Today that is the 0340
--- location dedup helper only: since 0518 duplicate_inventory_item opens a
--- copy's stock through open_item_stock (SECURITY DEFINER). A new invoker
--- writer outside the ledger shows up here.
+-- location dedup helper and the 0490 correction, which only postgres may
+-- run: since 0518 duplicate_inventory_item opens a copy's stock through
+-- open_item_stock (SECURITY DEFINER). A new invoker writer outside the
+-- ledger shows up here.
 -- Changed on purpose by 0395 (L19; was array['public.duplicate_inventory_item']
 -- with the INSERT-only regex 'insert\s+into\s+(public\.)?stock_movements'):
 -- the census now reads 0387's writer forms (INSERT INTO, MERGE INTO [ONLY],
