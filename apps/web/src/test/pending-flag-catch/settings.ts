@@ -71,9 +71,6 @@ export const settings: AreaSites = {
       action: 'setWarehousePublicOrderableAction',
     },
     { file: `${S}/restore-snapshot-button.tsx`, action: 'restoreFromPointAction' },
-    { file: `${S}/role-permission-matrix.tsx`, action: 'setRolePermissionOverrideAction' },
-    { file: `${S}/role-permission-matrix.tsx`, action: 'setUserPermissionOverrideAction' },
-    { file: `${S}/role-permission-matrix.tsx`, action: 'applyAuditorPresetAction' },
     { file: `${S}/webhooks-panel.tsx`, action: 'createIntegrationEndpointAction' },
 
     // In the shape before this slice (their own PRs), listed so it stays.
@@ -118,6 +115,14 @@ export const settings: AreaSites = {
       'startConfirmAddAction',
       'finishAddPasskeyAction',
       'generateMfaRecoveryCodesAction',
+    ),
+    // Roles and permissions: a save that got no answer may still have been
+    // saved, so what the box then shows needs its own wording decision.
+    ...security(
+      'role-permission-matrix.tsx',
+      'setRolePermissionOverrideAction',
+      'setUserPermissionOverrideAction',
+      'applyAuditorPresetAction',
     ),
     ...security(
       'sign-in-alert-answers.tsx',
