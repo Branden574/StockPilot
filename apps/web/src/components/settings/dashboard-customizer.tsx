@@ -5,6 +5,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { cn } from '@/lib/utils';
 import { setDashboardLayoutAction } from '@/server/actions/dashboard-settings';
 
@@ -79,6 +80,9 @@ export function DashboardCustomizer({ widgets, initialLayout }: DashboardCustomi
     buildInitialState(widgets, initialLayout),
   );
   const [saving, startTransition] = React.useTransition();
+  // Reset to default asks first (B54); a refusal shows inside the question.
+  const [resetOpen, setResetOpen] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
 
   function toggleHidden(id: string) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, hidden: !it.hidden } : it)));
@@ -123,14 +127,22 @@ export function DashboardCustomizer({ widgets, initialLayout }: DashboardCustomi
     });
   }
 
+  function askReset() {
+    setResetError(null);
+    setResetOpen(true);
+  }
+
   function reset() {
+    setResetError(null);
     startTransition(async () => {
       const res = await setDashboardLayoutAction(null);
       if (res.ok) {
+        setResetOpen(false);
         setItems(buildInitialState(widgets, null));
         toast.success('Dashboard reset to default.');
       } else {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setResetError(res.error.message);
       }
     });
   }
@@ -193,10 +205,22 @@ export function DashboardCustomizer({ widgets, initialLayout }: DashboardCustomi
         <Button type="button" onClick={save} disabled={saving}>
           {saving ? 'Saving…' : 'Save changes'}
         </Button>
-        <Button type="button" variant="outline" onClick={reset} disabled={saving}>
+        <Button type="button" variant="outline" onClick={askReset} disabled={saving}>
           Reset to default
         </Button>
       </div>
+
+      <DestructiveConfirm
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title="Reset the dashboard to default?"
+        description="Your saved layout is replaced with the standard one."
+        confirmLabel="Reset"
+        cancelLabel="Keep my layout"
+        pending={saving}
+        error={resetError}
+        onConfirm={reset}
+      />
     </div>
   );
 }

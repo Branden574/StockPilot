@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import {
   renameSessionAction,
@@ -50,6 +51,10 @@ export function ActiveSessions({
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState('');
   const [savingId, setSavingId] = React.useState<string | null>(null);
+  // The sign-out question (B54): one device by id, or 'others'. The answer
+  // runs the same action the button ran before; a refusal shows inside it.
+  const [asking, setAsking] = React.useState<string | null>(null);
+  const [askError, setAskError] = React.useState<string | null>(null);
   // Mirrors editingId so an in-flight save can tell whether the user has since
   // moved to a different row (the save closure captures a stale editingId).
   const editingIdRef = React.useRef<string | null>(null);
@@ -80,26 +85,39 @@ export function ActiveSessions({
     });
   }
 
-  async function signOut(id: string) {
+  function ask(target: string) {
+    setAskError(null);
+    setAsking(target);
+  }
+
+  /** `asked`: run from the question, so a refusal shows inside it (a toast
+   *  would sit behind the open dialog) and success closes it. */
+  async function signOut(id: string, asked = false) {
+    if (asked) setAskError(null);
     setBusyId(id);
     const res = await revokeSessionAction({ sessionId: id });
     setBusyId(null);
     if (!res.ok) {
-      toast.error(res.error.message);
+      if (asked) setAskError(res.error.message);
+      else toast.error(res.error.message);
       return;
     }
+    if (asked) setAsking(null);
     toast.success('Signed out of that device.');
     router.refresh();
   }
 
-  async function signOutOthers() {
+  async function signOutOthers(asked = false) {
+    if (asked) setAskError(null);
     setBusyId('others');
     const res = await revokeOtherSessionsAction();
     setBusyId(null);
     if (!res.ok) {
-      toast.error(res.error.message);
+      if (asked) setAskError(res.error.message);
+      else toast.error(res.error.message);
       return;
     }
+    if (asked) setAsking(null);
     toast.success('Signed out of all other devices.');
     router.refresh();
   }
@@ -238,7 +256,7 @@ export function ActiveSessions({
                   variant="outline"
                   size="sm"
                   disabled={busyId === s.id}
-                  onClick={() => signOut(s.id)}
+                  onClick={() => ask(s.id)}
                 >
                   {busyId === s.id ? <Loader2 aria-hidden className="animate-spin" /> : null}
                   Sign out
@@ -250,11 +268,31 @@ export function ActiveSessions({
       </ul>
 
       {others.length > 0 && (
-        <Button variant="outline" size="sm" disabled={busyId === 'others'} onClick={signOutOthers}>
+        <Button variant="outline" size="sm" disabled={busyId === 'others'} onClick={() => ask('others')}>
           {busyId === 'others' ? <Loader2 aria-hidden className="animate-spin" /> : null}
           Sign out all other devices
         </Button>
       )}
+      <DestructiveConfirm
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) setAsking(null);
+        }}
+        title={asking === 'others' ? 'Sign out all other devices?' : 'Sign out this device?'}
+        description={
+          asking === 'others'
+            ? 'Every device except this one will need to sign in again.'
+            : 'It will need to sign in again.'
+        }
+        confirmLabel="Sign out"
+        cancelLabel="Keep signed in"
+        pending={asking !== null && busyId === asking}
+        error={askError}
+        onConfirm={() => {
+          if (asking === 'others') return signOutOthers(true);
+          if (asking) return signOut(asking, true);
+        }}
+      />
       <p className="text-muted-foreground text-[12px]">
         Signing out takes effect immediately on devices that are online; a device that&apos;s
         offline is signed out within the hour.

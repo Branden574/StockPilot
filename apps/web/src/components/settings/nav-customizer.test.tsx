@@ -220,6 +220,7 @@ describe('Save names the links the editor lists', () => {
   it('Reset to default sends null and names no links', async () => {
     render(<NavCustomizer baseSections={sectionsFor(SOME_ON)} initialOverrides={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(setNavOverridesAction).toHaveBeenCalledTimes(1));
     expect(vi.mocked(setNavOverridesAction).mock.calls[0]).toEqual([null]);
   });
@@ -500,5 +501,58 @@ describe('custom links go into any section', () => {
     }
     expect(screen.queryByRole('region', { name: 'Fulfillment' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Tools' })).toBeNull();
+  });
+});
+
+describe('Reset to default asks first', () => {
+  function open() {
+    render(
+      <NavCustomizer
+        baseSections={baseSections()}
+        initialOverrides={{ v: 1, hidden: ['/dashboard/orders'] }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    return screen.getByRole('dialog');
+  }
+
+  it('shows the question and resets nothing until it is answered', () => {
+    const dialog = open();
+    expect(within(dialog).getByText('Reset navigation to default?')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Your saved menu is replaced with the standard one.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep my menu' })).toBeInTheDocument();
+    expect(setNavOverridesAction).not.toHaveBeenCalled();
+  });
+
+  it('Keep my menu closes the question and keeps the menu as edited', async () => {
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep my menu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(setNavOverridesAction).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Show Orders' })).toBeInTheDocument();
+  });
+
+  it('Reset in the question sends null once, closes and shows the standard menu', async () => {
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(setNavOverridesAction).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(setNavOverridesAction).mock.calls[0]).toEqual([null]);
+    expect(screen.getByRole('button', { name: 'Hide Orders' })).toBeInTheDocument();
+  });
+
+  it('a refusal is shown inside the question, which stays open', async () => {
+    vi.mocked(setNavOverridesAction).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'Made-up refusal.' },
+    } as never);
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show Orders', hidden: true })).toBeInTheDocument();
   });
 });

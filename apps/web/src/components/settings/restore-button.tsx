@@ -6,6 +6,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { useHydrated } from '@/lib/use-hydrated';
 import { restoreDeletedAction } from '@/server/actions/recovery';
 
@@ -22,15 +23,25 @@ export function RestoreButton({
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [restoreError, setRestoreError] = React.useState<string | null>(null);
+
+  function askRestore() {
+    setRestoreError(null);
+    setConfirmOpen(true);
+  }
 
   async function restore() {
+    setRestoreError(null);
     setBusy(true);
     try {
       const res = await restoreDeletedAction({ entity, id });
       if (!res.ok) {
-        toast.error(res.error.message);
+        // Shown inside the open dialog: a toast would sit behind it.
+        setRestoreError(res.error.message);
         return;
       }
+      setConfirmOpen(false);
       toast.success(`Restored "${label}".`);
       router.refresh();
     } finally {
@@ -39,14 +50,28 @@ export function RestoreButton({
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={restore} disabled={busy}>
-      {busy ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      ) : (
-        <RotateCcw className="h-3.5 w-3.5" />
-      )}
-      Restore
-    </Button>
+    <>
+      <Button variant="outline" size="sm" onClick={askRestore} disabled={busy}>
+        {busy ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <RotateCcw className="h-3.5 w-3.5" />
+        )}
+        Restore
+      </Button>
+      <DestructiveConfirm
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        tone="primary"
+        title={`Restore ${label}?`}
+        description="It comes back where it was, with its history."
+        confirmLabel="Restore"
+        cancelLabel="Keep in Recovery"
+        pending={busy}
+        error={restoreError}
+        onConfirm={restore}
+      />
+    </>
   );
 }
 
