@@ -1623,11 +1623,11 @@ const REVIEWED: Record<string, Reviewed> = {
       "Moves an order's calendar entry after a gated order step (or the signature link) changed the order.",
     writes: ['schedule_events.update'],
   },
-  'server/services/opening-stock-compensation.ts#compensateOpeningStockOrThrow': {
+  'server/services/opening-stock.ts#openItemStockOrThrow': {
     kind: 'internal',
     reason:
-      'Undoes the opening stock of a create that failed half way; its callers are gated creates.',
-    writes: ['rpc:compensate_opening_stock'],
+      'Opens the stock of items a create has just saved at zero; its callers are gated creates.',
+    writes: ['rpc:open_item_stock'],
   },
   'server/services/po-imports-lines.ts#createItemsFromPoLines': {
     kind: 'internal',
