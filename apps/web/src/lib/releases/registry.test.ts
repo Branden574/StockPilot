@@ -9639,9 +9639,13 @@ describe('the small fixes release (slice 1) is published', () => {
         canRequest: false,
       }),
     ).toBeNull();
+    // B51 (owner decision 2026-12-04): the web's button now words an
+    // approver's cancel as the app does (Cancel order), and keeps Cancel
+    // request for a person cancelling their own request, the people this
+    // entry speaks of.
     const web = readFileSync(resolve(__dirname, '../../components/orders/cancel-order-button.tsx'), 'utf8');
-    expect(web).toContain('confirmLabel="Cancel request"');
-    expect(web).not.toMatch(/Cancel order/);
+    expect(web).toContain("confirmLabel: 'Cancel request'");
+    expect(web).toContain("confirmLabel: 'Cancel order'");
   });
 
   // Publish re-read: a Physical signature that completed the order already

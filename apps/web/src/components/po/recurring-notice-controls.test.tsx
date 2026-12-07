@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -122,6 +122,10 @@ describe('the Recurring purchase orders notification names the controls it sends
     // The button draws an icon and then its name.
     const buttonLabel = buttons[0]!.textContent!.trim();
     fireEvent.click(buttons[0]!);
+    // B54: the button asks first; the question's own button, which carries
+    // the same name, makes the change.
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: buttonLabel }));
     // The run's own change (updateStatus(po.id, 'ordered'), pinned in
     // registry.small-fixes-8.test.ts): the button and the run do the same.
     await waitFor(() => expect(updatePoStatusAction).toHaveBeenCalledWith('po-1', 'ordered'));
