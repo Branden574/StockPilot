@@ -252,6 +252,17 @@ async function notifySupport(t: CreateSupportTicketInput & { id: string }): Prom
   });
 }
 
+/** How many tickets the triage pages show: the newest 500. */
+export const SUPPORT_TICKETS_LIMIT = 500;
+/** How many of their own tickets a member's Support page shows: the newest 50. */
+export const MY_TICKETS_LIMIT = 50;
+
+/**
+ * The newest tickets for triage. Reads ONE row past SUPPORT_TICKETS_LIMIT, so
+ * a page can tell a list that was cut from one that holds exactly the limit:
+ * more rows than the limit means there are more. The page shows only the
+ * first SUPPORT_TICKETS_LIMIT and says the list was cut.
+ */
 export async function listSupportTickets(opts?: {
   status?: TicketStatus;
 }): Promise<SupportTicketRow[]> {
@@ -260,7 +271,7 @@ export async function listSupportTickets(opts?: {
     .from('support_tickets')
     .select('*')
     .order('created_at', { ascending: false })
-    .limit(500);
+    .limit(SUPPORT_TICKETS_LIMIT + 1);
   if (opts?.status) q = q.eq('status', opts.status);
   const { data, error } = await q;
   if (error) throw new Error(`support_tickets list: ${error.message}`);
@@ -271,7 +282,8 @@ export async function listSupportTickets(opts?: {
  * The tickets ONE user submitted from ONE workspace — powers the
  * "My submissions" list on /dashboard/support. Service-role read (RLS has no
  * policies), so BOTH filters are mandatory and must come from the server
- * session, never the client.
+ * session, never the client. Reads ONE row past MY_TICKETS_LIMIT, as
+ * listSupportTickets does, so the page can say when the list was cut.
  */
 export async function listMyTickets(opts: {
   userId: string;
@@ -284,7 +296,7 @@ export async function listMyTickets(opts: {
     .eq('submitted_by', opts.userId)
     .eq('organization_id', opts.organizationId)
     .order('created_at', { ascending: false })
-    .limit(50);
+    .limit(MY_TICKETS_LIMIT + 1);
   if (error) throw new Error(`support_tickets listMyTickets: ${error.message}`);
   return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));
 }

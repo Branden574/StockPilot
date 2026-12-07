@@ -5,7 +5,7 @@ import { SupportTriage } from '@/components/admin/support-triage';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { currentUserIsPlatformAdmin } from '@/lib/auth/platform-admin';
 import { requireOrgContext } from '@/lib/auth/session';
-import { listSupportTickets } from '@/server/services/support-tickets';
+import { SUPPORT_TICKETS_LIMIT, listSupportTickets } from '@/server/services/support-tickets';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -25,7 +25,11 @@ export default async function AdminSupportPage() {
   // auth email, never the user-writable profile column.
   if (!(await currentUserIsPlatformAdmin())) redirect('/dashboard');
 
-  const tickets = await listSupportTickets();
+  // The list reads one ticket past its limit: more than the limit means the
+  // list was cut. Only the first SUPPORT_TICKETS_LIMIT are shown.
+  const read = await listSupportTickets();
+  const reachedLimit = read.length > SUPPORT_TICKETS_LIMIT;
+  const tickets = reachedLimit ? read.slice(0, SUPPORT_TICKETS_LIMIT) : read;
   const open = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
 
   return (
@@ -41,6 +45,12 @@ export default async function AdminSupportPage() {
       />
 
       <SupportTriage tickets={tickets} />
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">
+          Showing the first {SUPPORT_TICKETS_LIMIT} support tickets.
+        </p>
+      ) : null}
     </div>
   );
 }
