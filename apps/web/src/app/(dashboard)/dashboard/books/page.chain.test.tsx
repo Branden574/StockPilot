@@ -1197,3 +1197,74 @@ describe('Books page: the table receives reduced rows and a packed dataset', () 
     );
   });
 });
+
+/**
+ * The page asks what its sidebar entry asks (items:read) before it starts a
+ * read: a member without it is sent to the dashboard, and no rack, saved view
+ * or book is read for them.
+ */
+describe('Books page: only for a member who holds items:read', () => {
+  function signedInAs(role: 'manager' | 'staff' | 'viewer', granted?: boolean) {
+    h.role = role;
+    const permissions = effectivePermissions(
+      role,
+      [],
+      granted === undefined ? [] : [{ permission: 'items:read', granted }],
+    );
+    const ctx = { organizationId: 'org-1', userId: 'u-1', role, permissions };
+    m.requireOrgContext.mockImplementation(() => logged('ctx', async () => ctx));
+    m.withContext.mockImplementation(() => logged('withContext', async () => ctx));
+  }
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s without it is sent to the dashboard, and nothing is read',
+    async (role) => {
+      signedInAs(role, false);
+      const views: Array<Record<string, string>> = [
+        {},
+        { q: 'chrome' },
+        { status: 'archived' },
+        { page: '2' },
+      ];
+      for (const params of views) {
+        const err = (await callPage(params).then(
+          () => null,
+          (e: unknown) => e,
+        )) as { digest?: string } | null;
+        expect(err?.digest).toMatch(/^NEXT_REDIRECT;[^;]*;\/dashboard;/);
+      }
+      await flush();
+      expect(m.listDistinctRacks).not.toHaveBeenCalled();
+      expect(m.savedViewsList).not.toHaveBeenCalled();
+      expect(m.loadInventoryList).not.toHaveBeenCalled();
+      expect(m.loadInventoryDataset).not.toHaveBeenCalled();
+      expect(m.loadInventoryLookups).not.toHaveBeenCalled();
+      expect(m.inventoryList).not.toHaveBeenCalled();
+      expect(m.listPlanRows).not.toHaveBeenCalled();
+      expect(m.tableProps).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    },
+  );
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of their role gets the list',
+    async (role) => {
+      signedInAs(role);
+      render(await callPage());
+      expect(m.tableProps).toHaveBeenCalled();
+    },
+  );
+
+  it('the racks read still starts beside the table, not after the question', async () => {
+    signedInAs('manager');
+    const racks = deferred<string[]>();
+    h.racksGate = racks.promise;
+    const page = callPage();
+    await flush();
+    expect(events).toContain('racks:start');
+    expect(events).not.toContain('racks:end');
+    expect(events).toEqual(expect.arrayContaining(['savedViews:start', 'dataset:start']));
+    racks.resolve(['1-A']);
+    render(await page);
+  });
+});

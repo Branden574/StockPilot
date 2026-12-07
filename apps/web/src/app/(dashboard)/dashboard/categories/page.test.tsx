@@ -25,7 +25,18 @@ const h = vi.hoisted(() => ({
   sportsEnabled: false,
 }));
 
+const redirected = vi.hoisted(() => {
+  class Redirected extends Error {
+    constructor(readonly to: string) {
+      super(`redirect ${to}`);
+    }
+  }
+  return { Redirected };
+});
 vi.mock('next/navigation', () => ({
+  redirect: (to: string) => {
+    throw new redirected.Redirected(to);
+  },
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => '/dashboard/categories',
   useSearchParams: () => new URLSearchParams(),
@@ -70,6 +81,8 @@ vi.mock('@/server/actions/categories', () => ({
 vi.mock('@/server/actions/item-visibility', () => ({
   setCategoryPublicVisibilityAction: vi.fn(),
 }));
+
+import { effectivePermissions } from '@stockpilot/core';
 
 import CategoriesPage, { metadata } from './page';
 
@@ -188,4 +201,44 @@ describe('Categories page', () => {
     render(await streamed());
     expect(screen.getByRole('button', { name: /Set up Sports/ })).toBeInTheDocument();
   });
+});
+
+// The page asks what its sidebar entry asks (categories:read).
+describe('Categories page: only for a member who holds categories:read', () => {
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s without it is sent to the dashboard, and no list is read',
+    async (role) => {
+      h.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-3',
+        role,
+        permissions: effectivePermissions(
+          role,
+          [],
+          [{ permission: 'categories:read', granted: false }],
+        ),
+      };
+      const err = await CategoriesPage({ searchParams: Promise.resolve({}) }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(redirected.Redirected);
+      expect((err as { to: string }).to).toBe('/dashboard');
+      expect(h.list).not.toHaveBeenCalled();
+      expect(h.effectiveNavLabel).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of their role opens it',
+    async (role) => {
+      h.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-3',
+        role,
+        permissions: effectivePermissions(role, [], []),
+      };
+      await expect(CategoriesPage({ searchParams: Promise.resolve({}) })).resolves.toBeTruthy();
+    },
+  );
 });
