@@ -42,6 +42,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[]}
         canModerate={false}
@@ -54,6 +55,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[comment(), comment({ id: 'c2', body: 'Mine', is_own: true })]}
         canModerate={false}
@@ -68,10 +70,32 @@ describe('Procedure discussion', () => {
     expect(mine.getByRole('button', { name: /Delete/ })).toBeInTheDocument();
   });
 
+  // B11 part 4b: posting needs the Manage categories permission, and the
+  // server refuses a comment or a reply without it, so Reply is not offered.
+  it('someone who may not post sees no Reply, and still edits or deletes their own comment', () => {
+    render(
+      <CommentThread
+        procedureId="p1"
+        canPost={false}
+        timeZone="America/Los_Angeles"
+        comments={[
+          comment({ replies: [comment({ id: 'r1', body: 'Good point.', parent_id: 'c1' })] }),
+          comment({ id: 'c2', body: 'Mine', is_own: true }),
+        ]}
+        canModerate={false}
+      />,
+    );
+    expect(screen.queryAllByRole('button', { name: /Reply/ })).toHaveLength(0);
+    const mine = within(rowOf('Mine'));
+    expect(mine.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+    expect(mine.getByRole('button', { name: /Delete/ })).toBeInTheDocument();
+  });
+
   it('an admin may edit and delete anyone’s comment', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[comment()]}
         canModerate
@@ -86,6 +110,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[
           comment({ replies: [comment({ id: 'r1', body: 'Good point.', parent_id: 'c1' })] }),
@@ -101,6 +126,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[
           comment({
@@ -124,6 +150,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[comment({ edited_at: new Date().toISOString() })]}
         canModerate={false}
@@ -137,6 +164,7 @@ describe('Procedure discussion', () => {
     render(
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone="America/Los_Angeles"
         comments={[comment()]}
         canModerate={false}
@@ -172,6 +200,7 @@ describe("Procedure discussion — a comment's time is the organization's", () =
     return (
       <CommentThread
         procedureId="p1"
+        canPost
         timeZone={timeZone}
         comments={[
           comment({

@@ -40,6 +40,12 @@ export interface CommentView {
 interface CommentThreadProps {
   procedureId: string;
   comments: CommentView[];
+  /**
+   * True when the viewer may post (the Manage categories permission, which
+   * the server asks of every comment and reply). Without it Reply is not
+   * offered; a person's own comment keeps Edit and Delete (B11 part 4b).
+   */
+  canPost: boolean;
   /** True when the current viewer is an admin or owner (can moderate). */
   canModerate: boolean;
   /**
@@ -264,6 +270,7 @@ function CommentRow({
 export function CommentThread({
   procedureId,
   comments,
+  canPost,
   canModerate,
   timeZone,
 }: CommentThreadProps) {
@@ -278,7 +285,7 @@ export function CommentThread({
             procedureId={procedureId}
             comment={c}
             canModerate={canModerate}
-            allowReply
+            allowReply={canPost}
             timeZone={timeZone}
           />
         </li>

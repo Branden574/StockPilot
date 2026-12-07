@@ -37,11 +37,6 @@ const ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
     count: 1,
     why: "Reached only after isNoAnswer: an answered export keeps the export's own words (download-export.ts errorFromResponse).",
   },
-  'components/procedures/video-uploader.tsx': {
-    count: 1,
-    why: 'Still to convert (the video uploader change of draft #433 is not on main).',
-  },
-  'components/ai/chat-panel.tsx': { count: 4, why: 'Still to convert (C21 part 2).' },
   'components/books/bulk-isbn-import.tsx': { count: 2, why: 'Still to convert (C21 part 2).' },
   'components/inventory/item-form.tsx': { count: 2, why: 'Still to convert (C21 part 2).' },
 };
@@ -102,13 +97,15 @@ describe("no client module shows an error's own words for a failed request", () 
     expect(actual).toEqual(written);
   });
 
-  it('the camera scanner and the converted screens have none (B107)', () => {
+  it('the camera scanner and the converted screens have none (B107, C21 part 2)', () => {
     for (const file of [
       'components/inventory/isbn-scanner.tsx',
       'components/inventory/barcode-display.tsx',
       'components/books/backfill-covers-button.tsx',
       'components/po-imports/po-scan-form.tsx',
       'components/procedures/procedure-form.tsx',
+      'components/procedures/video-uploader.tsx',
+      'components/ai/chat-panel.tsx',
       'components/reports/lot-trace-search.tsx',
       'components/settings/sage50-import-wizard.tsx',
     ]) {
