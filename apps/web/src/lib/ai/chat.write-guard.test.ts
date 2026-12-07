@@ -417,11 +417,11 @@ describe('classifyToolErrorMessage: a refusal from the app is told by its type a
     ['a viewer who writes', new ForbiddenError('Read-only auditor cannot perform write operations.')],
     [
       'a warehouse the member does not work in',
-      new ForbiddenError(`User does not have write access to warehouse ${WAREHOUSE_ID}.`),
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."),
     ],
     [
       'warehouse access that could not be read',
-      new ForbiddenError(`User does not have read access to warehouse ${WAREHOUSE_ID}.`, {
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       }),
     ],
@@ -452,7 +452,7 @@ describe('classifyToolErrorMessage: a refusal from the app is told by its type a
   /** What the services the tools call say for each code. */
   const SERVICE_WORDS: Record<keyof typeof SENTENCE_BY_CODE, string[]> = {
     forbidden: [
-      `User does not have write access to warehouse ${WAREHOUSE_ID}.`,
+      "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
       'Missing permission: stock:adjust',
       'Permission denied',
       "You do not have write access to this item's warehouse.",

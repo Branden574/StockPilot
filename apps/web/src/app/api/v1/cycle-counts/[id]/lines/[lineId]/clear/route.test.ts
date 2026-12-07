@@ -206,7 +206,7 @@ describe('POST /api/v1/cycle-counts/[id]/lines/[lineId]/clear', () => {
 
   it('a warehouse access check that could not be read is a 503 the phone sends again', async () => {
     mockClear(async () => {
-      throw new ForbiddenError('User does not have write access to warehouse w-1.', {
+      throw new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
         accessUnreadable: true,
       });
     });

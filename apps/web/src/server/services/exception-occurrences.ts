@@ -42,6 +42,7 @@ import {
 } from '@stockpilot/core';
 
 import { mayReadCount } from '@/lib/auth/count-read-scope';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -2010,6 +2011,14 @@ export class ExceptionOccurrencesService {
       await assertWarehouseAccess(row.warehouse_id, 'write', this.ctx);
     } catch (e) {
       if (e instanceof ForbiddenError) {
+        // A failed read of the caller's own access is not a scope: it claims
+        // none and asks for another try. Still refused, nothing is written.
+        if (e.accessUnreadable) {
+          throw new ServiceError('conflict', WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE, {
+            reason: 'failed',
+            retryable: true,
+          });
+        }
         throw new ServiceError('forbidden', 'You do not have write access to this warehouse.');
       }
       throw e;
