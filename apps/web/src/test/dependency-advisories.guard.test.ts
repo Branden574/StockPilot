@@ -86,8 +86,22 @@ import { describe, expect, it } from 'vitest';
  *     all unchanged in 14, and passes no ignore pattern starting with `/`,
  *     the one ignore behaviour 14 changed. #153's dismissal is gone with it.
  *
+ * On 2026-12-06 seven more were opened (#170 to #176). One is fixed here:
+ *
+ *   - dompurify 3.4.17 (GHSA-qm7q-q8h9-jg8q, #174, and GHSA-hrxw-jjj6-2g2j,
+ *     #175): markup that passes the SAFE_FOR_TEMPLATES option and becomes a
+ *     template expression when the output is parsed again. Still asked for
+ *     only by posthog-js's product-tours source, which sanitizes without
+ *     that option; the app imports posthog-js's main bundle, which does not
+ *     contain dompurify. 3.5.0 is the first release that fixes both, and the
+ *     override takes it.
+ *
+ * The other five (glob 7, minimatch 10, node-forge, terser and ws) need a
+ * major version or move packages the phone app's tools resolve, and are
+ * left as they are; this test does not cover them.
+ *
  * WHAT STOPS IT NOW: root package.json overrides set the floors
- * (compression@1 ^1.8.2, dompurify@3 ^3.4.17, source-map-js@1 ^1.2.2,
+ * (compression@1 ^1.8.2, dompurify@3 ^3.5.0, source-map-js@1 ^1.2.2,
  * fast-uri@3 ^3.1.9, vite ^6.4.4, node-forge@1 ^1.4.3,
  * decode-uri-component@<0.5.1 0.5.1, glob@13 ^14.0.6), apps/web asks for
  * happy-dom ^21.0.4 and next ^16.4.5,
@@ -183,16 +197,20 @@ const FLOORS: Floor[] = [
     pkg: 'dompurify',
     // GHSA-cg2g-xh64-v4q7 >=3.4.4 <=3.4.16 -> 3.4.17; GHSA-mrv2-3pqr-j5jr and
     // GHSA-c6gr-qvv4-5v3f <=3.4.16 -> 3.4.17; GHSA-6688-9rhm-gjv2 <=3.4.15 ->
-    // 3.4.16; GHSA-p98j-92pf-mc4p >=3.4.13 <=3.4.15 -> 3.4.16. 3.4.17 is the
-    // first release that fixes all five.
+    // 3.4.16; GHSA-p98j-92pf-mc4p >=3.4.13 <=3.4.15 -> 3.4.16;
+    // GHSA-qm7q-q8h9-jg8q (#174) <3.4.18 -> 3.4.18; GHSA-hrxw-jjj6-2g2j
+    // (#175) <3.5.0 -> 3.5.0. 3.5.0 is the first release that fixes all
+    // seven.
     advisories: [
       'GHSA-cg2g-xh64-v4q7',
       'GHSA-mrv2-3pqr-j5jr',
       'GHSA-c6gr-qvv4-5v3f',
       'GHSA-6688-9rhm-gjv2',
       'GHSA-p98j-92pf-mc4p',
+      'GHSA-qm7q-q8h9-jg8q',
+      'GHSA-hrxw-jjj6-2g2j',
     ],
-    ranges: [{ fixed: '3.4.17' }],
+    ranges: [{ fixed: '3.5.0' }],
   },
   {
     pkg: 'source-map-js',
@@ -674,7 +692,7 @@ describe('the check itself', () => {
   it('flags a vulnerable version, scoped or not, and passes the first fixed one', () => {
     const lock = fixture([
       'compression@1.8.1',
-      'dompurify@3.4.16',
+      'dompurify@3.4.18',
       'source-map-js@1.2.1',
       'image-size@1.2.1',
       'fast-uri@3.1.8',
@@ -690,7 +708,7 @@ describe('the check itself', () => {
     ]);
     expect(vulnerableLocked(lock).map((f) => f.split(' ')[0])).toEqual([
       'compression@1.8.1',
-      'dompurify@3.4.16',
+      'dompurify@3.4.18',
       'source-map-js@1.2.1',
       'image-size@1.2.1',
       'fast-uri@3.1.8',
@@ -707,7 +725,7 @@ describe('the check itself', () => {
       vulnerableLocked(
         fixture([
           'compression@1.8.2',
-          'dompurify@3.4.17',
+          'dompurify@3.5.0',
           'source-map-js@1.2.2',
           'fast-uri@3.1.9',
           'vite@6.4.4',
