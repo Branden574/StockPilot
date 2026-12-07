@@ -228,7 +228,15 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         aria-describedby={undefined}
       >
         <DialogTitle className="sr-only">Search</DialogTitle>
-        <Command shouldFilter={value.trim().length < 2} className="flex h-full flex-col">
+        {/* `label` is the search box's spoken name (B8): cmdk renders it as a
+            visually hidden <label> and points the input's aria-labelledby at
+            it, so an aria-label on the input itself would be ignored. A
+            placeholder is a hint, not a name. */}
+        <Command
+          label="Search StockPilot"
+          shouldFilter={value.trim().length < 2}
+          className="flex h-full flex-col"
+        >
           {/* The focus mark is the row's 2px ink underline, not a ring offset
               around the bare input. pr-12 leaves the dialog's close button
               its own corner. */}
