@@ -36,6 +36,12 @@ vi.mock('next/link', () => ({
   },
 }));
 vi.mock('@/lib/reports/report-page-gate', () => ({ reportPageGate: vi.fn(async () => null) }));
+// The page reads the member once more, for reports:export (the downloads).
+// A manager holds it by default; who is and is not offered a download is
+// held per role in ../report-pages.export.test.tsx.
+vi.mock('@/server/services/context', () => ({
+  withContext: vi.fn(async () => ({ role: 'manager' })),
+}));
 vi.mock('@/components/reports/pdf-download-dropdown', () => ({
   PdfDownloadDropdown: ({ baseUrl }: { baseUrl: string }) => (
     <span data-testid="pdf" data-base-url={baseUrl} />

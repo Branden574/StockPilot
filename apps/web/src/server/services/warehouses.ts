@@ -8,12 +8,21 @@ import { reportError } from '@/lib/error-reporter';
 import { mapWithConcurrency } from '@/lib/supabase/in-filter';
 
 import { audit } from './audit';
-import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import { ServiceError, withContext, type ServiceContext } from './context';
 import { ADMIN_COUNTS_TIME_LIMIT_MS, readAssignmentUserCounts } from './lib/assignment-counts';
 import { throwCodeWriteError } from './lib/duplicate-code';
 import { storedUnderPatchKeys } from './lib/edit-audit';
 import { readInActiveOrg } from './lib/in-active-org';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from './lib/lookup-ceiling';
+import {
+  assertCanEditOrganizationSetup,
+  isPolicyRefusal,
+  isSetupRefusal,
+  reportSetupWriteFailure,
+  setupNothingSaved,
+  setupPartlySaved,
+  WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY,
+} from './lib/organization-setup-gate';
 import { fetchAllRows } from './lib/paginate';
 import { postgrestErrorText } from './lib/postgrest-error';
 
@@ -71,6 +80,13 @@ const WAREHOUSE_PATCH_COLUMNS: Readonly<Record<string, string>> = {
   status: 'status',
 };
 export type UpdateWarehouseInput = z.infer<typeof updateWarehouseSchema>;
+
+/** A save's fields without its charter list: what an audit row may claim when
+ *  the row was written and the links were not. */
+function withoutCharterIds<T extends { charterIds?: unknown }>(input: T): Omit<T, 'charterIds'> {
+  const { charterIds: _charterIds, ...fields } = input;
+  return fields;
+}
 
 export interface WarehouseRow {
   id: string;
@@ -401,8 +417,14 @@ export class WarehousesService {
     };
   }
 
+  /**
+   * Owner or admin only, checked before any write: the write policies ask the
+   * admin role (B99). A refused INSERT says nothing was saved. When the
+   * warehouse is created and its charter links are not, the audit row records
+   * the warehouse without them and the save says part of it was not saved.
+   */
   async create(input: CreateWarehouseInput) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data, error } = await this.ctx.supabase
       .from('warehouses')
       .insert({
@@ -420,7 +442,13 @@ export class WarehousesService {
       })
       .select('id')
       .single();
-    if (error) throwCodeWriteError(error);
+    if (error) {
+      if (isPolicyRefusal(error)) {
+        reportSetupWriteFailure('warehouse insert', error.code);
+        throw setupNothingSaved();
+      }
+      throwCodeWriteError(error);
+    }
     const newId = data.id as string;
 
     if (input.charterIds && input.charterIds.length > 0) {
@@ -431,7 +459,21 @@ export class WarehousesService {
           charter_id,
         })),
       );
-      if (linkErr) throw new ServiceError('internal_error', linkErr.message);
+      if (linkErr) {
+        // The warehouse exists; its links do not.
+        reportSetupWriteFailure('new warehouse charter links insert', linkErr.code);
+        await audit(
+          {
+            event: 'warehouse.created',
+            entityType: 'warehouse',
+            entityId: newId,
+            warehouseId: newId,
+            after: withoutCharterIds(input),
+          },
+          this.ctx,
+        );
+        throw setupPartlySaved();
+      }
     }
 
     await audit(
@@ -447,8 +489,16 @@ export class WarehousesService {
     return { id: newId };
   }
 
+  /**
+   * Owner or admin only, checked before any read or write (B99): the write
+   * policies ask the admin role, so a member below admin given
+   * organization:update is refused here, in plain words, before the row is
+   * read. When the row lands and a link write then fails, the audit row
+   * records the row change without the charter list, and the save says part
+   * of it was not saved.
+   */
   async update(id: string, patch: UpdateWarehouseInput) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     // S41: the warehouse is read in THIS organization before anything else,
     // and a miss refuses. Everything below names the warehouse by id: the
     // charter list's checks and writes, the row's update and the audit row.
@@ -489,6 +539,7 @@ export class WarehousesService {
       applyCharters = await svc.prepareSetForWarehouse(id, patch.charterIds);
     }
 
+    let rowLanded = false;
     if (Object.keys(updates).length > 0) {
       // The changed row is asked back: a warehouse removed between the read
       // above and this write is not found, and nothing is recorded.
@@ -501,9 +552,39 @@ export class WarehousesService {
         .maybeSingle();
       if (error) throwCodeWriteError(error);
       if (!row) throw new ServiceError('not_found', 'Warehouse not found.');
+      rowLanded = true;
     }
 
-    if (applyCharters) await applyCharters();
+    if (applyCharters) {
+      try {
+        await applyCharters();
+      } catch (e) {
+        if (!rowLanded) throw e;
+        // A refusal the link writes made was reported where it was made; any
+        // other failure is reported here, because the answer below is a
+        // conflict, which the action does not report.
+        if (!isSetupRefusal(e)) {
+          reportSetupWriteFailure(
+            'warehouse charter links after the row update',
+            e instanceof ServiceError ? e.code : 'unknown',
+          );
+        }
+        // The row change is saved; the charter list is not, or only in part
+        // (the link writes record what landed of it themselves).
+        await audit(
+          {
+            event: 'warehouse.updated',
+            entityType: 'warehouse',
+            entityId: id,
+            warehouseId: id,
+            before: storedUnderPatchKeys(prior, patch, WAREHOUSE_PATCH_COLUMNS),
+            after: withoutCharterIds(patch),
+          },
+          this.ctx,
+        );
+        throw setupPartlySaved();
+      }
+    }
 
     await audit(
       {
@@ -519,7 +600,7 @@ export class WarehousesService {
   }
 
   async archive(id: string) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ status: 'archived' })
@@ -534,12 +615,12 @@ export class WarehousesService {
 
   /**
    * Restore an archived warehouse — sets status back to 'active' so it
-   * shows up again in pick lists and reports. Same permission gate as
+   * shows up again in pick lists and reports. Same owner-or-admin gate as
    * archive(). Note: we deliberately set 'active' (not 'inactive') —
    * restoring an archived warehouse means it goes back into active use.
    */
   async restore(id: string) {
-    assertPermission(this.ctx, 'organization:update');
+    assertCanEditOrganizationSetup(this.ctx, WAREHOUSE_SETUP_OWNER_ADMIN_ONLY_COPY);
     const { data: row, error } = await this.ctx.supabase
       .from('warehouses')
       .update({ status: 'active' })

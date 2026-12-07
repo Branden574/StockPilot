@@ -8,6 +8,7 @@ import { ScheduleCalendar } from '@/components/schedule/schedule-calendar';
 import { requireOrgContext } from '@/lib/auth/session';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { reportError } from '@/lib/error-reporter';
+import { CALENDAR_EVENTS_LIMIT, CALENDAR_EVENTS_LIMIT_COPY } from '@/lib/list-limit-copy';
 import { navLabelFromOverrides } from '@/lib/nav-labels';
 import { ScheduleService } from '@/server/services/schedule';
 
@@ -108,6 +109,16 @@ export default async function SchedulePage({
 
   const svc = await ScheduleService.forCurrentUser();
   const events = await svc.listInRange(rangeFrom, rangeTo);
+  // B55: listInRange reads at most CALENDAR_EVENTS_LIMIT events. A full read
+  // is counted, so the line below shows only when the range really holds
+  // more than the calendar drew. A count that fails says nothing (the events
+  // that were read still show).
+  const reachedLimit =
+    events.length >= CALENDAR_EVENTS_LIMIT &&
+    (await svc.countInRange(rangeFrom, rangeTo).catch((e: unknown) => {
+      void reportError(e, { tag: 'schedule.calendar.range_count_failed', level: 'warning' });
+      return 0;
+    })) > events.length;
 
   const calendarEvents = events.map((e) => ({
     id: e.id,
@@ -150,6 +161,10 @@ export default async function SchedulePage({
         timeZone={timeZone}
         todayYmd={todayYmd}
       />
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">{CALENDAR_EVENTS_LIMIT_COPY}</p>
+      ) : null}
     </div>
   );
 }

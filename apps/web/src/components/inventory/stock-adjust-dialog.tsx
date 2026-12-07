@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { adjustStockAction } from '@/server/actions/inventory';
 import { cn } from '@/lib/utils';
 
@@ -153,18 +155,28 @@ export function StockAdjustDialog({
       return;
     }
     setSubmitting(true);
-    const res = await adjustStockAction({
-      itemId,
-      quantityChange: change,
-      movementType,
-      reasonCode: reasonCode || undefined,
-      reasonText: details.trim() || undefined,
-      notes: notes || undefined,
-      ...(acknowledged
-        ? { acknowledgedPurchaseOrderIds: purchaseOrderIdsShown(acknowledged) }
-        : {}),
-    });
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof adjustStockAction>>;
+    try {
+      res = await adjustStockAction({
+        itemId,
+        quantityChange: change,
+        movementType,
+        reasonCode: reasonCode || undefined,
+        reasonText: details.trim() || undefined,
+        notes: notes || undefined,
+        ...(acknowledged
+          ? { acknowledgedPurchaseOrderIds: purchaseOrderIdsShown(acknowledged) }
+          : {}),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the adjustment may have been made.
+      toast.error(requestUnconfirmedMessage(e, 'the stock was adjusted', "the item's stock"));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
     if (!res.ok) {
       const openPo = readOpenPurchaseOrderWarning(res.error.details);
       if (openPo) {

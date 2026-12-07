@@ -2,6 +2,7 @@ import 'server-only';
 
 import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
+import { CALENDAR_EVENTS_LIMIT } from '@/lib/list-limit-copy';
 
 import { audit } from './audit';
 import { kitRefusal } from './bundles';
@@ -114,7 +115,7 @@ const SELECT_COLUMNS = `
  * a month with 10k events (unlikely but possible if a bulk-import
  * goes wrong). When hit, we log a warning so we know to paginate.
  */
-const RANGE_LIMIT = 500;
+const RANGE_LIMIT = CALENDAR_EVENTS_LIMIT;
 
 /**
  * The refusals of create() and update(). None names a warehouse id: the
@@ -419,6 +420,24 @@ export class ScheduleService {
       loadDistributedEventIds(this.ctx, ids),
     ]);
     return rows.map((r) => mapRow(r, creators, distributed));
+  }
+
+  /**
+   * How many events listInRange's own filters keep for [from, to), with no
+   * cap (B55). The calendar asks only when listInRange came back full, to
+   * tell a range that holds exactly the cap from one that holds more.
+   */
+  async countInRange(from: Date, to: Date): Promise<number> {
+    assertModuleEnabled(this.ctx, 'schedule');
+    const fromIso = from.toISOString();
+    const { count, error } = await this.ctx.supabase
+      .from('schedule_events')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', this.ctx.organizationId)
+      .lt('starts_at', to.toISOString())
+      .or(`and(ends_at.is.null,starts_at.gte.${fromIso}),ends_at.gte.${fromIso}`);
+    if (error) throw new ServiceError('internal_error', error.message);
+    return count ?? 0;
   }
 
   /** All upcoming events from now forward, capped — used for dashboards. */

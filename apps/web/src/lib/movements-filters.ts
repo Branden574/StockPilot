@@ -1,4 +1,10 @@
-import { movementTypeSchema, resolveOrgTimezone, type MovementType } from '@stockpilot/core';
+import {
+  dayStartInZone,
+  movementTypeSchema,
+  resolveOrgTimezone,
+  wallClockToInstant,
+  type MovementType,
+} from '@stockpilot/core';
 
 /**
  * Shared filter helpers for the global Movements page (`/dashboard/movements`)
@@ -68,53 +74,31 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * reconciliation exported the wrong day too.
  *
  * So callers may now name the zone the user picked the date IN. The offset
- * is asked of `Intl` at that instant rather than stored, because it is not a
- * constant: America/Los_Angeles is UTC-7 in July and UTC-8 in January, and a
- * fixed offset is wrong for half the year.
+ * is not a constant: America/Los_Angeles is UTC-7 in July and UTC-8 in
+ * January, so it is asked of the zone at that date.
  *
- * WHY TWO PASSES: the offset we need is the one in effect AT the local
- * midnight we are still solving for, so the first pass measures the offset
- * near the target and the second re-solves with it. That is what makes the
- * DST-transition days come out right. On the (rare) zones where local
- * midnight does not exist at all — a DST jump AT midnight, e.g. some
- * Southern-Hemisphere zones — this settles on the first instant that does
- * exist that day, which is the correct inclusive lower bound anyway.
+ * The zone maths lives in core (`dayStartInZone`, `wallClockToInstant`), which
+ * handles the DST-transition days and the zones where local midnight does not
+ * exist (it answers the first instant that does, the correct inclusive lower
+ * bound).
  */
 function zonedDayStartMs(dayUtcMs: number, timeZone: string): number {
-  const dtf = new Intl.DateTimeFormat('en-US', {
+  // The calendar date the caller named is the UTC date of `dayUtcMs`. Noon on
+  // that date always exists in the zone, and core's dayStartInZone then
+  // answers the first instant of that day there (DST days included).
+  const d = new Date(dayUtcMs);
+  const noon = wallClockToInstant(
+    {
+      year: d.getUTCFullYear(),
+      month: d.getUTCMonth() + 1,
+      day: d.getUTCDate(),
+      hour: 12,
+      minute: 0,
+    },
     timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-  // Offset (zone wall-clock minus UTC) at a given instant, read back out of
-  // the formatter's own parts — the only source that knows this zone's DST
-  // rules for this date.
-  const offsetAt = (instantMs: number): number => {
-    const parts = dtf.formatToParts(new Date(instantMs));
-    const field = (type: Intl.DateTimeFormatPartTypes): number => {
-      const found = parts.find((p) => p.type === type);
-      return found ? Number(found.value) : 0;
-    };
-    // 'h23' can still surface hour 24 on some ICU builds at exactly midnight.
-    const hour = field('hour') % 24;
-    const asUtc = Date.UTC(
-      field('year'),
-      field('month') - 1,
-      field('day'),
-      hour,
-      field('minute'),
-      field('second'),
-    );
-    return asUtc - instantMs;
-  };
-  let instant = dayUtcMs - offsetAt(dayUtcMs);
-  instant = dayUtcMs - offsetAt(instant);
-  return instant;
+    { strict: false },
+  );
+  return dayStartInZone(noon ?? dayUtcMs, timeZone);
 }
 
 /**

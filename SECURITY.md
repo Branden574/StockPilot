@@ -5,7 +5,7 @@ operators of the production deployment. Last refreshed: 2026-05-09.
 
 ## Reporting a vulnerability
 
-Email **branden574@gmail.com** with subject `[security] StockPilot`.
+Email **hello@stockpilotusa.com** with subject `[security] StockPilot`.
 Please include reproduction steps, the affected URL/endpoint, and
 your contact info. Acknowledged within 48 hours.
 

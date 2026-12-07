@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { offline } from '@/test/rejected-request';
+
 import { checkManualStockReason } from '@stockpilot/core';
 
 /**
@@ -287,5 +289,25 @@ describe('the Liquid Glass keep hook', () => {
       'data-glass-action',
       'adjust',
     );
+  });
+});
+
+// B40: Apply set `submitting`, awaited the action with no catch and cleared it
+// only when it answered. An adjustment that got no answer (offline, a server
+// error, a deploy) left Apply spinning forever with no message.
+describe('StockAdjustDialog when the adjustment gets no answer', () => {
+  it("says to check the item's stock before trying again, and Apply works again", async () => {
+    adjustStockAction.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    open();
+    await chooseReason(user, 'Found during a count');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the stock was adjusted. Check the item's stock before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
   });
 });

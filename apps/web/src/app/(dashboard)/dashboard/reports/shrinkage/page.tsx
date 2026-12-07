@@ -17,6 +17,9 @@ import {
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber, formatRelative } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { withContext } from '@/server/services/context';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
@@ -38,6 +41,10 @@ export default async function ShrinkagePage({
 }) {
   const blocked = await reportPageGate('shrinkage');
   if (blocked) return blocked;
+  // The downloads follow the permission their routes ask for (reports:export),
+  // from the member's effective set. withContext is cached per request, so
+  // this is the context the page gate just read.
+  const canExport = can(await withContext(), 'reports:export');
   const params = await searchParams;
   const requested = Number(params.days);
   const days = (RANGE_OPTIONS as readonly number[]).includes(requested) ? requested : 30;
@@ -74,12 +81,16 @@ export default async function ShrinkagePage({
                 href: `/dashboard/reports/shrinkage?days=${d}`,
               }))}
             />
-            <Button asChild variant="outline">
-              <a href={`/api/reports/shrinkage/csv?days=${days}`}>
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl={`/api/reports/shrinkage/pdf?days=${days}`} />
+            {canExport && (
+              <>
+                <Button asChild variant="outline">
+                  <a href={`/api/reports/shrinkage/csv?days=${days}`}>
+                    <Download className="h-4 w-4" /> CSV
+                  </a>
+                </Button>
+                <PdfDownloadDropdown baseUrl={`/api/reports/shrinkage/pdf?days=${days}`} />
+              </>
+            )}
           </>
         }
       />

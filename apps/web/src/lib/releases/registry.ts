@@ -233,7 +233,11 @@ export const RELEASES: Release[] = [
     // following warehouse access release below is dated 2026-12-06T20:02:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-confirmations-and-messages (2026-12-07; was: '2026-12-06T20:02:00Z'): the clearer
     // confirmations and messages release below is dated 2026-12-07T02:03:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-07T02:03:00Z',
+    // Moved again by docs/whats-new-team-removal-resend (2026-12-07; was: '2026-12-07T02:03:00Z'): the removing a member
+    // and Resend release below is dated 2026-12-07T04:12:00Z, so the placeholder is that same minute.
+    // Moved again by docs/whats-new-wording-1207 (2026-12-07; was: '2026-12-07T04:12:00Z'): the settings ask first
+    // and plainer words release below is dated 2026-12-07T06:20:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-07T06:20:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -318,6 +322,213 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'settings-ask-first-and-plainer-words-2026-12',
+    revision: 1,
+    // Web only (PRs #806, #466, #808, #807, #809); the phone is unchanged until its next update, except
+    // notification titles and sentences the server sends. Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Settings ask first, and plainer words in more places',
+    summary:
+      'StockPilot now asks before it signs a device out, resets your dashboard or menu, or restores from Recovery. Only owners and admins can change warehouses, charters and the public request settings. Returns and exchanges say more about what is happening, a maintenance request opens when a photo cannot be loaded, and several messages are plainer. These are web changes; the phone is unchanged until its next update, except notification titles and sentences the server sends.',
+    publishedAt: '2026-12-07T06:20:00Z',
+    entries: [
+      {
+        id: 'settings-actions-ask-first',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Signing out a device, two resets and Restore now ask first',
+        whatChanged:
+          'Five actions in Settings now ask before they run. Security asks "Sign out this device?" or "Sign out all other devices?" (buttons Sign out and Keep signed in). Dashboard asks "Reset the dashboard to default?" (Reset, Keep my layout) and Navigation asks "Reset navigation to default?" (Reset, Keep my menu). Recovery asks "Restore" followed by the item\'s name and a question mark (Restore, Keep in Recovery). If the change is refused, the reason shows inside the open question.',
+        whyItMatters:
+          'These actions used to happen on the first click, so one stray click could sign a device out or replace a saved layout or menu.',
+        howItAffectsYou:
+          'Each question has one line under it, for example "Your saved layout is replaced with the standard one." for the dashboard and "It comes back where it was, with its history." for Restore. If the server does not answer, the question shows "We couldn\'t reach the server. Check your connection and try again." The actions themselves work as before.',
+        whatToDo:
+          'Choose the first button to go ahead, or the Keep button to change nothing.',
+        link: { href: '/dashboard/settings/security', label: 'Open Security settings' },
+      },
+      {
+        id: 'warehouse-charter-public-request-changes-owners-admins',
+        category: 'fixed',
+        area: 'Warehouses and charters',
+        title: 'Warehouses, charters and the public request settings are changed by owners and admins',
+        whatChanged:
+          'New, Edit, Archive and Restore for warehouses and charters, and the public request message and warehouse switches, are now offered only to owners and admins. On the Warehouses and Charters pages other members see "Only owners and admins can add or change warehouses." (or charters, in your organization\'s own word). A change sent anyway is refused with "Only owners and admins can change warehouses and charters. Nothing was saved." or "Only owners and admins can change the public request settings. Nothing was saved."',
+        whyItMatters:
+          'A manager, staff member or viewer who had been given Edit organization details could press Save and be told the change was made when nothing had changed.',
+        howItAffectsYou:
+          'Owners and admins notice nothing. Other members can still read these pages but cannot change them, and they no longer see the public request message and switches. If a warehouse saves but its charter list does not, you are told "Part of this change was not saved. Reload the page to see what was saved."',
+        whatToDo:
+          'To change a warehouse, a charter or the public request settings, ask an owner or admin.',
+        link: { href: '/dashboard/admin/warehouses', label: 'Open Warehouses in Admin' },
+        audience: { anyPermission: ['organization:update'] },
+      },
+      {
+        id: 'returns-refusals-name-the-action',
+        category: 'improved',
+        area: 'Returns and orders',
+        title: 'A refused replacement action names the action',
+        whatChanged:
+          'When a replacement action is refused for lack of order approval, the sentence now names the action: "Changing the replacement or issuing a new one needs order approval permission.", "Cancelling the replacement needs order approval permission.", "Releasing the replacement before the return is received needs order approval permission.", "Cancelling a return whose exchange was approved needs order approval permission." or "Closing the rest of the replacement needs order approval permission."',
+        whyItMatters:
+          'Every one of these used to read "Approving the replacement needs order approval permission.", even when you were cancelling or releasing it.',
+        howItAffectsYou:
+          'These are web changes; the phone\'s return sheets keep their old sentences until the phone updates.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:manage'], modules: ['returns'] },
+      },
+      {
+        id: 'order-held-stock-says-when-released',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'Held stock on an order says when it is released',
+        whatChanged:
+          'On an order, the Active reservations card now says "Stock is held until picking is complete or the order is cancelled." For a replacement it says "Stock is held until picking is complete or the replacement is cancelled."',
+        whyItMatters:
+          'The card used to say stock was held until the request was delivered, which was not when the stock was released.',
+        howItAffectsYou:
+          'Only the sentence changed; when stock is held and released works as before. This is a web change.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/orders', label: 'Open Orders' },
+        audience: { modules: ['orders'] },
+      },
+      {
+        id: 'returns-requester-tracking-states',
+        category: 'improved',
+        area: 'Returns',
+        title: 'A requester\'s tracking page shows each line\'s real state, and return notices have shorter titles',
+        whatChanged:
+          'On the page where a person follows their own return or exchange, a replacement line now reads Handed over, Partly handed over or Not sent instead of Approved, and a returning line reads Waiting, Received or Returned to stock. Six notices to the requester now start with a short title: "Your replacement is reserved.", "Your replacement is not in stock yet.", "Your replacement was cancelled.", "No replacement will be sent.", "Exchange declined." and "Return approved, replacement added."',
+        whyItMatters:
+          'After a hand-over, every line used to read Approved under "Exchange completed.", and a notice title could run to about 200 characters, which a phone lock screen cut off.',
+        howItAffectsYou:
+          'The return or order number now starts the message under each of those titles, and the rest of each message keeps its words. The tracking page is web only: the requester card on the phone is unchanged until the phone updates. The notice titles reach phones now.',
+        whatToDo:
+          'No action needed.',
+        audience: { modules: ['returns'] },
+      },
+      {
+        id: 'plain-sentences-view-only-and-turned-off',
+        category: 'improved',
+        area: 'Messages',
+        title: 'Plain sentences when a save is refused or a feature is turned off',
+        whatChanged:
+          'A view-only member who tries to save now reads "Your role is view-only, so nothing was saved. Ask an admin if you need to make changes." A feature that is turned off now answers with its own name, for example "Kits are turned off for this organization." or "Receiving is turned off for this organization." Plural names read "are" and the others read "is". These replace sentences that read like code or named the feature\'s internal name.',
+        whyItMatters:
+          'You can tell what happened and who to ask, instead of reading a line meant for developers.',
+        howItAffectsYou:
+          'Only the wording changes; who is refused did not. The sentences come from the server, so the phone shows them where it passes the server\'s sentence on. A few sentences written inside the phone app are unchanged until its next update.',
+        whatToDo:
+          'If you see the view-only sentence and need to make changes, ask an admin. If a feature you need is turned off, ask an owner or admin.',
+      },
+      {
+        id: 'assistant-isbn-import-skips-book-in-recovery',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'The AI Assistant skips a book that is in Recovery when it imports ISBNs',
+        whatChanged:
+          'When the AI Assistant imports ISBNs and one of them matches a book that is in Recovery, it now skips that book instead of adding it a second time. The book\'s row says it was skipped because it is in Recovery, and to restore it from Settings, then Recovery, and import again. A skipped book is counted with the other skipped books.',
+        whyItMatters:
+          'Before, importing an ISBN whose book had been archived made a second record of the same book and said nothing.',
+        howItAffectsYou:
+          'People who import ISBNs through the AI Assistant see the new row sentence. Books that are not in Recovery are handled as before.',
+        whatToDo:
+          'If you want the book back, restore it from Settings, Recovery, then import again.',
+        audience: { anyPermission: ['items:create'], modules: ['ai'] },
+      },
+      {
+        id: 'lists-say-when-they-stop-at-a-limit',
+        category: 'improved',
+        area: 'Admin and Schedule',
+        title: 'More lists say when they stop at a limit',
+        whatChanged:
+          'Units of measure, Vendor mappings and Bins in Admin now show a line under the list when it holds more than it shows: "Showing the first 1,000 units of measure.", "Showing the first 1,000 vendor mappings." and "Showing the first 1,000 racks." The team calendar shows "This month has more than 500 events. Only the first 500 are shown." when a month has more events than it draws.',
+        whyItMatters:
+          'A list that stops at its limit used to look complete.',
+        howItAffectsYou:
+          'A line appears only when the list is really cut off. Nothing shows when the whole list is on screen.',
+        whatToDo:
+          'No action needed.',
+        audience: { anyPermission: ['organization:update', 'schedule:read', 'schedule:manage'] },
+      },
+      {
+        id: 'screen-reader-names-and-camera-sentence',
+        category: 'improved',
+        area: 'Overview and scanning',
+        title: 'Names for screen readers, and one sentence when the camera cannot start',
+        whatChanged:
+          'A screen reader now announces the command search box as "Search StockPilot" and the two Overview charts as "Cost trend chart" and "Movement volume chart". When the camera scanner cannot start the camera, it shows one sentence in place of the browser\'s own words: "The camera could not be started. Allow camera access for this site in your browser, then try again."',
+        whyItMatters:
+          'The search box and charts had no spoken name, and the browser\'s words for a camera problem were often technical.',
+        howItAffectsYou:
+          'The spoken names are heard, not seen, so nothing looks different. The camera sentence appears wherever the web scanner is used for ISBNs.',
+        whatToDo:
+          'If you see the camera sentence, allow camera access for StockPilot in your browser settings and try again.',
+      },
+      {
+        id: 'maintenance-request-opens-without-a-photo',
+        category: 'fixed',
+        area: 'Maintenance',
+        title: 'A maintenance request opens when a photo cannot be loaded',
+        whatChanged:
+          'A maintenance request now opens even when one of its photos cannot be loaded. The photos that can be loaded still show, and a line above them says "1 photo could not be loaded." or, for more than one, "N photos could not be loaded." with the number in place of N.',
+        whyItMatters:
+          'One photo that could not be loaded used to stop the whole request from opening, so nobody could view or resolve it.',
+        howItAffectsYou:
+          'People who open a request on the web see the line only when a photo is missing. The phone shows the line after its next update.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/maintenance', label: 'Open Maintenance' },
+        audience: { anyPermission: ['maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'], modules: ['maintenance_requests'] },
+      },
+    ],
+  },
+  {
+    id: 'team-removal-and-resend-2026-12',
+    revision: 1,
+    // Covers PR #531 (migration 0514) and PR #478 (migration 0515). Web only, no app update.
+    // Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Removing a member hands their open work back',
+    summary:
+      'When an owner or admin removes someone on the Team page, the cycle counts, picks and deliveries that person was holding are released so others can take them over, and invitations they sent that nobody accepted are withdrawn. Resend now tells you when an invitation can no longer be resent.',
+    publishedAt: '2026-12-07T04:12:00Z',
+    entries: [
+      {
+        id: 'removing-a-member-releases-open-work',
+        category: 'improved',
+        area: 'Team',
+        title: 'Removing a member releases their open work',
+        whatChanged:
+          'The Remove question on the Team page now says what the person is holding before you confirm, for example "Removing them releases 1 cycle count in progress, 2 orders being picked and 1 open delivery, so others can take them over." When it applies it adds "It also clears them as the local owner of 1 maintenance request and as the manager of 1 warehouse." and "It also withdraws 1 invitation they sent that has not been accepted." The same release happens when someone leaves the workspace themselves.',
+        whyItMatters:
+          'Work no longer stays assigned to someone who can no longer sign in to the workspace.',
+        howItAffectsYou:
+          'Released counts, picks and deliveries go back to unassigned; nothing is deleted and no stock changes. An order whose driver was removed shows "Delivery driver cleared" in its timeline. The person\'s activity history stays on the record.',
+        whatToDo:
+          'After removing someone, reassign the released work. If they had sent an invitation that is still needed, send a new one.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite', 'members:remove'] },
+      },
+      {
+        id: 'resend-says-when-an-invite-cannot-be-resent',
+        category: 'improved',
+        area: 'Team',
+        title: 'Resend says when an invitation can no longer be resent',
+        whatChanged:
+          'Resend on a pending invitation renews it for 7 days and sends the email again. An invitation that was withdrawn now answers "This invite was withdrawn when the person who sent it left the workspace. Send a new invite instead." Any other invitation that cannot be renewed answers "This invite can no longer be resent. Send a new invite."',
+        whyItMatters: 'You know at once whether the email went out or a new invitation is needed.',
+        howItAffectsYou: 'Nothing changes for invitations that are still open.',
+        whatToDo: 'If you see either sentence, use Invite member to send a new invitation.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite', 'members:remove'] },
       },
     ],
   },

@@ -16,12 +16,13 @@ vi.mock('next/navigation', () => ({
     throw new Error('notFound');
   }),
 }));
+const roleHolder = vi.hoisted(() => ({ current: 'owner' as 'owner' | 'admin' }));
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     organizationId: 'org-1',
     userId: 'u-1',
-    role: 'owner',
-    permissions: effectivePermissions('owner'),
+    role: roleHolder.current,
+    permissions: effectivePermissions(roleHolder.current),
   })),
 }));
 vi.mock('@/server/services/billing', () => ({
@@ -37,8 +38,12 @@ vi.mock('@/server/services/billing', () => ({
     })),
   },
 }));
+const billingActionsProps = vi.hoisted(() => ({ current: null as { canManage?: boolean } | null }));
 vi.mock('@/components/billing/billing-actions', () => ({
-  BillingActions: () => <button type="button">Upgrade</button>,
+  BillingActions: (props: { canManage?: boolean }) => {
+    billingActionsProps.current = props;
+    return <button type="button">Upgrade</button>;
+  },
 }));
 vi.mock('@/components/settings/settings-nav', () => ({
   SettingsPage: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -66,6 +71,8 @@ async function open(status?: string | string[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  roleHolder.current = 'owner';
+  billingActionsProps.current = null;
 });
 
 describe('Billing after a Stripe checkout (B92)', () => {
@@ -88,5 +95,21 @@ describe('Billing after a Stripe checkout (B92)', () => {
       expect(screen.queryByRole('status')).toBeNull();
       expect(screen.getByRole('heading', { level: 1, name: 'Billing' })).toBeInTheDocument();
     }
+  });
+});
+
+// B11 part 4c: the purchase buttons ask for billing:manage on the server, so
+// the page tells the buttons whether the person holds it.
+describe('Billing buttons follow billing:manage (B11 part 4c)', () => {
+  it('tells the buttons an owner can manage billing', async () => {
+    await open();
+    expect(billingActionsProps.current).toMatchObject({ canManage: true });
+  });
+
+  it('tells the buttons an admin, who reads billing but does not manage it, cannot', async () => {
+    roleHolder.current = 'admin';
+    await open();
+    expect(screen.getByRole('heading', { level: 1, name: 'Billing' })).toBeInTheDocument();
+    expect(billingActionsProps.current).toMatchObject({ canManage: false });
   });
 });

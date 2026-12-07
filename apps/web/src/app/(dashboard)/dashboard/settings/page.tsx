@@ -22,7 +22,8 @@ export const metadata: Metadata = { title: 'Settings' };
  * Plan). Which tiles show is decided by the one gate table in
  * components/settings/settings-nav.tsx, which the sub-nav on every settings
  * page shares, from the caller's effective permissions (`can(ctx, ...)`,
- * overrides applied) and, for Maintenance requests, whether that
+ * overrides applied; a tile asks what its page asks) and, for Maintenance
+ * requests, whether that
  * off-by-default module is on (`checkModuleAccess`). Both reads are the
  * request-cached ones the dashboard layout has already made. When the module
  * set could not be read, the tile is not a link and says it could not be

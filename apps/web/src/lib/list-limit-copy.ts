@@ -1,0 +1,26 @@
+/**
+ * Lists that stop at a limit say so (B55). Each line shows only when the list
+ * really holds more than it shows, never for a list that merely fills its
+ * limit.
+ */
+
+/** The most rows an admin list reads in one go: the Data API answers at most
+ *  this many rows to one read, so the lists below ask for exactly that many
+ *  and count the rest. */
+export const ADMIN_LIST_LIMIT = 1000;
+
+/** Admin > Units of measure. */
+export const UOM_LIST_LIMIT_COPY = 'Showing the first 1,000 units of measure.';
+
+/** Admin > Vendor mappings. */
+export const VENDOR_MAPPINGS_LIST_LIMIT_COPY = 'Showing the first 1,000 vendor mappings.';
+
+/** Admin > Racks. */
+export const RACKS_LIST_LIMIT_COPY = 'Showing the first 1,000 racks.';
+
+/** The most events the team calendar reads for one month's grid. */
+export const CALENDAR_EVENTS_LIMIT = 500;
+
+/** The team calendar, when the month's grid holds more events than it reads. */
+export const CALENDAR_EVENTS_LIMIT_COPY =
+  'This month has more than 500 events. Only the first 500 are shown.';

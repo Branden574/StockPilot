@@ -10,7 +10,7 @@ import { UomConversionsService } from '@/server/services/uom-conversions';
 import '@/styles/liquid-glass/pages/admin.css';
 
 export default async function UomConversionsAdminPage() {
-  const [items, conversions, title] = await Promise.all([
+  const [items, { conversions, reachedLimit }, title] = await Promise.all([
     (await InventoryService.forCurrentUser()).list({ limit: 500 }),
     (await UomConversionsService.forCurrentUser()).list(),
     // A Settings > Navigation rename of the sidebar entry reaches the heading
@@ -50,6 +50,7 @@ export default async function UomConversionsAdminPage() {
           sku: i.sku,
           name: i.name,
         }))}
+        reachedLimit={reachedLimit}
       />
     </div>
   );

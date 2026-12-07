@@ -5,6 +5,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { IsbnScanner } from '@/components/inventory/isbn-scanner';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { lookupBookByIsbnAction } from '@/server/actions/books-lookup';
 
 export interface BooksScanShortcutHandle {
@@ -47,6 +49,11 @@ export const BooksScanShortcut = React.forwardRef<BooksScanShortcutHandle>(
           return;
         }
         router.push(`/dashboard/books?q=${encodeURIComponent(isbn)}`);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back (offline, a dropped connection).
+        toast.error(requestFailedMessage(e, 'look up the book'));
       } finally {
         setBusy(false);
       }

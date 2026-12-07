@@ -27,6 +27,8 @@ import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { ReportsService } from '@/server/services/reports';
 
+import { can } from '@stockpilot/core';
+
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
 // [data-glass-page] root and to glass, so Classic never matches it
@@ -185,19 +187,23 @@ export default async function ItemCostHistoryPage({
           </>
         }
         actions={
-          <>
-            <Button asChild variant="outline">
-              <a href={csvUrl}>
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <Button asChild variant="outline">
-              <a href={xlsxUrl}>
-                <Download className="h-4 w-4" /> Excel
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl={pdfBaseUrl} />
-          </>
+          // The downloads follow the permission their routes ask for
+          // (reports:export), from the member's effective set.
+          can(orgCtx, 'reports:export') ? (
+            <>
+              <Button asChild variant="outline">
+                <a href={csvUrl}>
+                  <Download className="h-4 w-4" /> CSV
+                </a>
+              </Button>
+              <Button asChild variant="outline">
+                <a href={xlsxUrl}>
+                  <Download className="h-4 w-4" /> Excel
+                </a>
+              </Button>
+              <PdfDownloadDropdown baseUrl={pdfBaseUrl} />
+            </>
+          ) : undefined
         }
       />
 

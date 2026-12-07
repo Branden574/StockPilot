@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-wording-1207 (2026-12-07): the settings ask first and plainer words release (PRs #806,
+ * #466, #808, #807 and #809, web only) is published at the top, directly below the Liquid Glass draft and above the
+ * removing a member and Resend release.
+ */
+const ID = 'settings-ask-first-and-plainer-words-2026-12';
+const AT = '2026-12-07T06:20:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+describe('the settings ask first and plainer words release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('team-removal-and-resend-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-07T06:03:00Z'));
+  });
+
+  it('has the ten entries, in order, with the refusal words and the held stock sentence apart', () => {
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['settings-actions-ask-first', 'improved', 'Settings'],
+      ['warehouse-charter-public-request-changes-owners-admins', 'fixed', 'Warehouses and charters'],
+      ['returns-refusals-name-the-action', 'improved', 'Returns and orders'],
+      ['order-held-stock-says-when-released', 'fixed', 'Orders'],
+      ['returns-requester-tracking-states', 'improved', 'Returns'],
+      ['plain-sentences-view-only-and-turned-off', 'improved', 'Messages'],
+      ['assistant-isbn-import-skips-book-in-recovery', 'fixed', 'AI Assistant'],
+      ['lists-say-when-they-stop-at-a-limit', 'improved', 'Admin and Schedule'],
+      ['screen-reader-names-and-camera-sentence', 'improved', 'Overview and scanning'],
+      ['maintenance-request-opens-without-a-photo', 'fixed', 'Maintenance'],
+    ]);
+  });
+
+  it('tells each entry only to the people who can use what it names', () => {
+    expect(entry('settings-actions-ask-first').audience).toBeUndefined();
+    expect(entry('warehouse-charter-public-request-changes-owners-admins').audience).toEqual({ anyPermission: ['organization:update'] });
+    expect(entry('returns-refusals-name-the-action').audience).toEqual({ anyPermission: ['returns:manage'], modules: ['returns'] });
+    expect(entry('returns-refusals-name-the-action').link).toEqual({ href: '/dashboard/returns', label: 'Open Returns' });
+    expect(entry('order-held-stock-says-when-released').audience).toEqual({ modules: ['orders'] });
+    expect(entry('order-held-stock-says-when-released').link).toEqual({ href: '/dashboard/orders', label: 'Open Orders' });
+    expect(entry('returns-requester-tracking-states').audience).toEqual({ modules: ['returns'] });
+    expect(entry('maintenance-request-opens-without-a-photo').link).toEqual({ href: '/dashboard/maintenance', label: 'Open Maintenance' });
+  });
+
+  it('keeps the owner-approved sentences', () => {
+    expect(release().title).toBe('Settings ask first, and plainer words in more places');
+    expect(entry('returns-refusals-name-the-action').title).toBe('A refused replacement action names the action');
+    expect(entry('returns-refusals-name-the-action').howItAffectsYou).toBe(
+      "These are web changes; the phone's return sheets keep their old sentences until the phone updates.",
+    );
+    expect(entry('returns-refusals-name-the-action').whatChanged).not.toContain('Stock is held');
+    expect(entry('order-held-stock-says-when-released').title).toBe('Held stock on an order says when it is released');
+    expect(entry('order-held-stock-says-when-released').whatChanged).toBe(
+      'On an order, the Active reservations card now says "Stock is held until picking is complete or the order is cancelled." For a replacement it says "Stock is held until picking is complete or the replacement is cancelled."',
+    );
+    expect(entry('order-held-stock-says-when-released').whyItMatters).toBe(
+      'The card used to say stock was held until the request was delivered, which was not when the stock was released.',
+    );
+    expect(entry('order-held-stock-says-when-released').howItAffectsYou).toBe(
+      'Only the sentence changed; when stock is held and released works as before. This is a web change.',
+    );
+    expect(entry('order-held-stock-says-when-released').whatToDo).toBe('No action needed.');
+  });
+
+  it('writes no angle bracket in any text, so the Recovery sentence is described and not quoted', () => {
+    for (const e of release().entries) {
+      for (const text of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+        expect(text, e.id).not.toContain('>');
+      }
+    }
+    expect(entry('assistant-isbn-import-skips-book-in-recovery').whatChanged).toContain('Settings, then Recovery');
+  });
+});

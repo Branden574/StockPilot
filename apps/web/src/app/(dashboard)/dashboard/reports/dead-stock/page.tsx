@@ -20,6 +20,9 @@ import {
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { withContext } from '@/server/services/context';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
@@ -41,12 +44,22 @@ export default async function DeadStockPage({
 }) {
   const blocked = await reportPageGate('dead-stock');
   if (blocked) return blocked;
+  // The downloads follow the permission their routes ask for (reports:export),
+  // from the member's effective set. withContext is cached per request, so
+  // this is the context the page gate just read.
+  const canExport = can(await withContext(), 'reports:export');
   const daysPromise = searchParams.then((params) => clampDays(params.days));
 
-  return <DaysShell daysPromise={daysPromise} />;
+  return <DaysShell daysPromise={daysPromise} canExport={canExport} />;
 }
 
-async function DaysShell({ daysPromise }: { daysPromise: Promise<number> }) {
+async function DaysShell({
+  daysPromise,
+  canExport,
+}: {
+  daysPromise: Promise<number>;
+  canExport: boolean;
+}) {
   const days = await daysPromise;
 
   return (
@@ -69,12 +82,16 @@ async function DaysShell({ daysPromise }: { daysPromise: Promise<number> }) {
         actions={
           <>
             <DaysPicker current={days} />
-            <Button asChild variant="outline">
-              <a href={`/api/reports/dead-stock/csv?days=${days}`}>
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl={`/api/reports/dead-stock/pdf?days=${days}`} />
+            {canExport && (
+              <>
+                <Button asChild variant="outline">
+                  <a href={`/api/reports/dead-stock/csv?days=${days}`}>
+                    <Download className="h-4 w-4" /> CSV
+                  </a>
+                </Button>
+                <PdfDownloadDropdown baseUrl={`/api/reports/dead-stock/pdf?days=${days}`} />
+              </>
+            )}
           </>
         }
       />

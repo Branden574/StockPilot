@@ -103,6 +103,7 @@ import {
   assertPermission,
   isModuleEnabled,
   mfaGateError,
+  moduleTurnedOffMessage,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -121,6 +122,11 @@ import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
 import { isOrderBusyError, orderBusyRefusal } from './lib/order-busy';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
+import {
+  assertCanEditOrganizationSetup,
+  PUBLIC_REQUEST_SETTINGS_OWNER_ADMIN_ONLY_COPY,
+  setupNothingSaved,
+} from './lib/organization-setup-gate';
 import {
   loadOrderExchangeChips,
   loadReplacementInfo,
@@ -687,7 +693,7 @@ function deliveryWriteError(
   const msg = error.message ?? '';
   if (msg === 'order_request_not_found') return new ServiceError('not_found', 'Order not found');
   if (msg === 'module_disabled') {
-    return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+    return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
   }
   if (error.code === '42501' && msg === 'unauthenticated') {
     return new ServiceError('unauthenticated', 'Sign in again to change this order.');
@@ -878,7 +884,7 @@ function packingSlipMintError(error: {
   }
   if (msg === 'order_request_not_found') return new ServiceError('not_found', 'Order not found');
   if (msg === 'module_disabled') {
-    return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+    return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
   }
   if (error.code === '42501' && msg === 'unauthenticated') {
     return new ServiceError('unauthenticated', 'Sign in again to generate packing slips.');
@@ -2320,7 +2326,7 @@ export class OrderRequestsService {
       case 'warehouse_read':
         return new ForbiddenError(ORDER_WAREHOUSE_WRITE_REFUSED_COPY);
       case 'module_disabled':
-        return new ServiceError('module_disabled', 'Module not enabled for this organization: orders');
+        return new ServiceError('module_disabled', moduleTurnedOffMessage('orders'));
       case 'unauthenticated':
         return new ServiceError('unauthenticated', 'Sign in again to change this order.');
       default:
@@ -5335,8 +5341,10 @@ export class OrderRequestsService {
     // tables whose UPDATE RLS policies require admin+. Previously gated on
     // `orders:approve` (manager+), so a warehouse-scoped manager would pass
     // the service gate and then hit a confusing RLS denial at the DB. Align
-    // service gate with RLS: admin+ only.
-    assertPermission(this.ctx, 'organization:update');
+    // service gate with RLS: admin+ only. organization:update alone did not
+    // do that: it can be given to a member below admin, whose UPDATE then
+    // changed no row with no error (B99). The gate asks the role too.
+    assertCanEditOrganizationSetup(this.ctx, PUBLIC_REQUEST_SETTINGS_OWNER_ADMIN_ONLY_COPY);
     const token = generateToken();
     const tokenHash = sha256Hex(token);
     // Load the CURRENT token hash first: since migration 0261 the /r/<token>
@@ -5356,14 +5364,19 @@ export class OrderRequestsService {
     const oldTokenHash =
       (orgRow as { public_request_token_hash: string | null } | null)
         ?.public_request_token_hash ?? null;
-    const { error } = await this.ctx.supabase
+    // Its row comes back, so an UPDATE that changed nothing refuses before
+    // the link row is touched (B99).
+    const { data: rotatedOrg, error } = await this.ctx.supabase
       .from('organizations')
       .update({
         public_request_token_hash: tokenHash,
         public_request_token_rotated_at: new Date().toISOString(),
       })
-      .eq('id', this.ctx.organizationId);
+      .eq('id', this.ctx.organizationId)
+      .select('id')
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    if (!rotatedOrg) throw setupNothingSaved();
     let linkSynced = false;
     if (oldTokenHash) {
       const { data: updatedLinks, error: linkErr } = await this.ctx.supabase
@@ -5468,7 +5481,8 @@ export class OrderRequestsService {
   async setBlurb(blurb: string | null): Promise<void> {
     assertModuleEnabled(this.ctx, 'public_requests');
     // C1: writes `organizations.public_request_blurb`; RLS requires admin+.
-    assertPermission(this.ctx, 'organization:update');
+    // The gate asks the role as well as organization:update, before any read (B99).
+    assertCanEditOrganizationSetup(this.ctx, PUBLIC_REQUEST_SETTINGS_OWNER_ADMIN_ONLY_COPY);
     // The message it had is read first, to tell whether it changed. The UPDATE asks
     // for its row back: an update the row policy refused changes no row and
     // raises no error, so only the returned row proves the message was saved,
@@ -5515,7 +5529,9 @@ export class OrderRequestsService {
     // RLS requires admin+. Was previously `orders:approve` (manager+) which
     // let a manager-scoped session through the service gate and then trip
     // an RLS denial — confusing for the user.
-    assertPermission(this.ctx, 'organization:update');
+    // organization:update alone let a member below admin through too, so the
+    // gate asks the role as well, before any read (B99).
+    assertCanEditOrganizationSetup(this.ctx, PUBLIC_REQUEST_SETTINGS_OWNER_ADMIN_ONLY_COPY);
     // The setting the warehouse had is read first, for the audit row; a
     // warehouse not in this organization is not found and nothing is written.
     const { data: current, error: readErr } = await this.ctx.supabase
@@ -5810,7 +5826,7 @@ export class OrderRequestsService {
    * member's own address (the order kept none: their profile's) only while
    * they are a current member of the order's organization (docket S36:
    * readCurrentMember, the rule of 0422 and createNotification); a read that
-   * fails sends nothing and is reported.
+   * fails (the membership's or the address's) sends nothing and is reported.
    */
   private async resolveRecipient(
     row: OrderRequestRow,
@@ -5822,7 +5838,7 @@ export class OrderRequestsService {
       return { recipientEmail: row.requester_email, recipientName: row.requester_name ?? null };
     }
     if (row.requester_user_id) {
-      const [verdict, { data }] = await Promise.all([
+      const [verdict, { data, error }] = await Promise.all([
         ownAddressVerdict(
           createAdminClient(),
           {
@@ -5837,6 +5853,16 @@ export class OrderRequestsService {
           .eq('id', row.requester_user_id)
           .maybeSingle(),
       ]);
+      // B98 (E-3): the address read failed, so no email goes out (below: no
+      // data, no recipient). Say so, as the membership read beside it does.
+      if (error) {
+        void reportSrvError(new Error(`requester profile read: ${error.message}`), {
+          tag: 'order-requests.email.requester_profile_read',
+          level: 'warning',
+          extra: { orderId: row.id },
+        });
+        return { recipientEmail: null, recipientName: null };
+      }
       if (verdict !== 'current') return { recipientEmail: null, recipientName: null };
       return {
         recipientEmail: (data?.email as string | null) ?? null,

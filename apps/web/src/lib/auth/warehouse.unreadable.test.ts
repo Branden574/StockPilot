@@ -262,7 +262,9 @@ describe('assertWarehouseAccess and forcedWarehouseId deny on an unreadable answ
       }).client,
     );
     const ro = await assertWarehouseAccess('wh-b', 'write', viewer).catch((x: unknown) => x);
-    expect((ro as Error).message).toBe('Read-only auditor cannot perform write operations.');
+    expect((ro as Error).message).toBe(
+      'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.',
+    );
     expect((ro as ForbiddenError).accessUnreadable).toBe(false);
     expect(new ForbiddenError().accessUnreadable).toBe(false);
   });

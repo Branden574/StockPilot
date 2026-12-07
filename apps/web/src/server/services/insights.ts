@@ -8,7 +8,7 @@ import { env } from '@/lib/env';
 
 import { withContext, type ServiceContext } from './context';
 import { insightsVisibleTo, type InsightSignalKey } from './insights-access';
-import { getDashboardActions, getLowStockItems } from './movements';
+import { getDashboardActions, getDashboardSummary, getLowStockItems } from './movements';
 import { OrderRequestsService } from './order-requests';
 import { PurchaseOrdersService } from './purchase-orders';
 
@@ -59,8 +59,14 @@ export async function gatherInsights(): Promise<InsightsResult> {
  * owner-role system context that is the organization's.
  */
 export async function gatherInsightsForCtx(ctx: ServiceContext): Promise<InsightsResult> {
-  const [lowStock, actions, overdue, pending] = await Promise.all([
+  const [lowStock, lowStockTotal, actions, overdue, pending] = await Promise.all([
     getLowStockItems(8, { ctx }).catch(() => []),
+    // How many items are low, which the short list above cannot say: the
+    // Overview's own number, so the two agree (B72). Unreadable: the list's
+    // length, as before.
+    getDashboardSummary({ ctx })
+      .then((s) => s.lowStockCount)
+      .catch(() => null),
     getDashboardActions({ ctx }).catch(() => ({ openPoCount: 0, openCycleCount: 0, pendingReceipts: 0 })),
     new PurchaseOrdersService(ctx).overdueCount().catch(() => 0),
     new OrderRequestsService(ctx).approvablePendingCount().catch(() => 0),
@@ -71,8 +77,10 @@ export async function gatherInsightsForCtx(ctx: ServiceContext): Promise<Insight
     signals.push({ key: 'pending_approvals', label: pending === 1 ? 'order awaiting approval' : 'orders awaiting approval', count: pending, severity: 'urgent', href: '/dashboard/orders?status=needs_approval' });
   if (overdue > 0)
     signals.push({ key: 'overdue_pos', label: overdue === 1 ? 'overdue inbound PO' : 'overdue inbound POs', count: overdue, severity: 'warn', href: '/dashboard/purchase-orders' });
-  if (lowStock.length > 0)
-    signals.push({ key: 'low_stock', label: 'items at or under their reorder point', count: lowStock.length, severity: 'warn', href: '/dashboard/inventory' });
+  // Never fewer than the items listed under the line.
+  const lowStockCount = Math.max(lowStockTotal ?? 0, lowStock.length);
+  if (lowStockCount > 0)
+    signals.push({ key: 'low_stock', label: 'items at or under their reorder point', count: lowStockCount, severity: 'warn', href: '/dashboard/inventory' });
   if (actions.openCycleCount > 0)
     signals.push({ key: 'open_cycle_counts', label: actions.openCycleCount === 1 ? 'cycle count in progress' : 'cycle counts in progress', count: actions.openCycleCount, severity: 'info', href: '/dashboard/cycle-counts' });
   if (actions.openPoCount > 0)

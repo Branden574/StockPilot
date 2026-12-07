@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +25,7 @@ import { hydrateAcrossClockShift } from '@/test/hydration';
 const getOrgRowForRequest = vi.fn();
 const reportError = vi.fn();
 const listInRange = vi.fn(async () => []);
+const countInRange = vi.fn(async () => 0);
 
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
@@ -54,7 +55,7 @@ vi.mock('@/lib/error-reporter', () => ({
   reportError: (...args: unknown[]) => reportError(...args),
 }));
 vi.mock('@/server/services/schedule', () => ({
-  ScheduleService: { forCurrentUser: vi.fn(async () => ({ listInRange })) },
+  ScheduleService: { forCurrentUser: vi.fn(async () => ({ listInRange, countInRange })) },
 }));
 
 import SchedulePage from './page';
@@ -431,5 +432,71 @@ describe('the team calendar reads and draws the organization’s days', () => {
     } finally {
       run.unmount();
     }
+  });
+});
+
+/**
+ * B55: the calendar reads at most 500 events for a month's grid and drew them
+ * as if they were all of them. It now says so, only when the range really
+ * holds more than it read.
+ */
+describe('the team calendar says when a month holds more events than it shows', () => {
+  const LINE = 'This month has more than 500 events. Only the first 500 are shown.';
+  const events = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `ev-${i}`,
+      title: `Event ${i}`,
+      startsAt: '2026-10-07T18:00:00Z',
+      endsAt: null,
+      allDay: false,
+      status: 'scheduled',
+      locationText: null,
+    }));
+  const open = async () => {
+    render(await pageAt(Date.parse('2026-10-15T19:00:00.000Z'), 'UTC', '2026-10'));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getOrgRowForRequest.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    countInRange.mockResolvedValue(0);
+  });
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('says nothing, and counts nothing, for a month under the limit', async () => {
+    listInRange.mockResolvedValue(events(499) as never);
+    await open();
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(countInRange).not.toHaveBeenCalled();
+  });
+
+  it('says nothing for a month that holds exactly 500', async () => {
+    listInRange.mockResolvedValue(events(500) as never);
+    countInRange.mockResolvedValue(500);
+    await open();
+    expect(screen.queryByText(LINE)).toBeNull();
+    const [from, to] = listInRange.mock.calls[0] as unknown as [Date, Date];
+    expect(countInRange).toHaveBeenCalledWith(from, to);
+  });
+
+  it('says so for a month that holds more than 500', async () => {
+    listInRange.mockResolvedValue(events(500) as never);
+    countInRange.mockResolvedValue(612);
+    await open();
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+  });
+
+  it('still opens, without the line, when the count cannot be read', async () => {
+    listInRange.mockResolvedValue(events(500) as never);
+    countInRange.mockRejectedValue(new Error('count failed'));
+    await open();
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Team calendar' })).toBeInTheDocument();
+    expect(reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'schedule.calendar.range_count_failed' }),
+    );
   });
 });

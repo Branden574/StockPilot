@@ -358,8 +358,8 @@ export function ManagerActionsPanel({
   // Approval-class actions (approve, deny, the pick slip, packing slips,
   // staging, the picker and the driver, in transit, reopen, resume, close,
   // and handing the order over as an approver) all ask warehouse write, which
-  // the app never gives a viewer (assertWarehouseAccess: "Read-only auditor
-  // cannot perform write operations."; the sign route's handOverAllowed
+  // the app never gives a viewer (assertWarehouseAccess refuses it with
+  // VIEW_ONLY_WRITE_REFUSED; the sign route's handOverAllowed
   // refuses a viewer who is not the driver). So a viewer granted
   // orders:approve is offered none of them, as on the phone
   // (orderManagerActions isViewerRole). Internal notes too: since 0395 (L129a)

@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { offline } from '@/test/rejected-request';
+
 // Radix Select needs pointer-capture APIs happy-dom doesn't implement.
 beforeAll(() => {
   Element.prototype.hasPointerCapture ??= () => false;
@@ -21,6 +23,8 @@ vi.mock('@/server/actions/import', () => ({
   importItemsAction: vi.fn(),
   prepareItemImportAction: vi.fn(),
 }));
+
+import { toast } from 'sonner';
 
 import { importItemsAction, prepareItemImportAction } from '@/server/actions/import';
 
@@ -652,5 +656,39 @@ describe('CsvImport — the step cards keep the outline', () => {
       'Step 2 — upload your CSV',
       'Imported 1 item',
     ]);
+  });
+});
+
+// B40: the review set `reviewing`, awaited the action with no catch and
+// cleared it only when it answered, so a review that got no answer (offline, a
+// server error, a deploy) said "Reviewing…" forever and Import stayed off. The
+// import cleared its flag but said nothing at all, so nobody knew whether the
+// rows had been created.
+describe('CsvImport when a request gets no answer', () => {
+  it('a review says the file could not be reviewed, and stops saying Reviewing', async () => {
+    vi.mocked(prepareItemImportAction).mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    render(<CsvImport sportsEnabled={false} warehouses={WH} />);
+    await upload(user);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("We couldn't review the file. Check your connection and try again."),
+    );
+    expect(screen.queryByText('Reviewing…')).toBeNull();
+  });
+
+  it('an import says to check the Items list before trying again, and keeps the file', async () => {
+    vi.mocked(importItemsAction).mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    render(<CsvImport sportsEnabled={false} warehouses={WH} />);
+    await upload(user);
+    await user.click(await screen.findByRole('button', { name: /import 1 item/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the items were imported. Check the Items list before trying again.",
+      ),
+    );
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /import 1 item/i })).toBeEnabled();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

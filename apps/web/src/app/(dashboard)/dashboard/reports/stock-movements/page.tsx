@@ -19,6 +19,9 @@ import {
 import { ReportsService } from '@/server/services/reports';
 import { cn, formatNumber } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { withContext } from '@/server/services/context';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
@@ -40,14 +43,24 @@ export default async function StockMovementsReportPage({
 }) {
   const blocked = await reportPageGate('stock-movements');
   if (blocked) return blocked;
-  return <StockMovementsShell searchParams={searchParams} />;
+  // The downloads follow the permission their routes ask for (reports:export),
+  // from the member's effective set. withContext is cached per request, so
+  // this is the context the page gate just read.
+  const canExport = can(await withContext(), 'reports:export');
+  return <StockMovementsShell searchParams={searchParams} canExport={canExport} />;
 }
 
 /**
  * The header with the range and the exports. It waits only for the URL (no
  * data), so it paints at once and the body streams in under it.
  */
-async function StockMovementsShell({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
+async function StockMovementsShell({
+  searchParams,
+  canExport,
+}: {
+  searchParams: Promise<{ days?: string }>;
+  canExport: boolean;
+}) {
   const params = await searchParams;
   const requested = Number(params.days);
   const days = (RANGE_OPTIONS as readonly number[]).includes(requested) ? requested : 30;
@@ -76,12 +89,16 @@ async function StockMovementsShell({ searchParams }: { searchParams: Promise<{ d
                 href: `/dashboard/reports/stock-movements?days=${d}`,
               }))}
             />
-            <Button asChild variant="outline">
-              <a href={`/api/reports/stock-movements/csv?days=${days}`}>
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl={`/api/reports/stock-movements/pdf?days=${days}`} />
+            {canExport && (
+              <>
+                <Button asChild variant="outline">
+                  <a href={`/api/reports/stock-movements/csv?days=${days}`}>
+                    <Download className="h-4 w-4" /> CSV
+                  </a>
+                </Button>
+                <PdfDownloadDropdown baseUrl={`/api/reports/stock-movements/pdf?days=${days}`} />
+              </>
+            )}
           </>
         }
       />

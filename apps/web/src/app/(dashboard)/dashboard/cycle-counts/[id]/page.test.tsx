@@ -223,6 +223,26 @@ describe('cycle count page header', () => {
     expect(fetchCountAssignees).not.toHaveBeenCalled();
   });
 
+  // B89: every save by a view-only member is refused (lib/auth/warehouse.ts,
+  // and the database's line rule), whatever an owner or admin granted them.
+  // So the page gives them the read-only count, never boxes to fill in.
+  it('a view-only member granted stock adjustment still gets the read-only count', async () => {
+    ctxHolder.current = {
+      role: 'viewer',
+      permissions: new Set<string>(['cycle_counts:read', 'stock:adjust']),
+    };
+    await renderPage();
+    expect(detailProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ role: 'viewer', canAdjust: false }),
+    );
+  });
+
+  it('a view-only member with only the read permission gets the read-only count', async () => {
+    ctxHolder.current = { role: 'viewer', permissions: new Set<string>(['cycle_counts:read']) };
+    await renderPage();
+    expect(detailProps).toHaveBeenLastCalledWith(expect.objectContaining({ canAdjust: false }));
+  });
+
   it('an unknown count is a 404', async () => {
     getDetailPage.mockRejectedValueOnce(new ServiceError('not_found', 'no such count'));
     await expect(

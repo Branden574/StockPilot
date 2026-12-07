@@ -318,7 +318,7 @@ export const CONFIRMED_ONLY_FILTER_LABEL = 'Closed without a second count';
 export const EXCEPTION_NONE_CONFIRMED_COPY = `Nothing was closed without a second count in the last ${EXCEPTION_RESOLVED_WINDOW_DAYS} days.`;
 const ACK = 'Acknowledging does not clear this.';
 const MODULE_OFF =
-  'Cycle Counts is turned off for this organization, so it cannot be recounted until it is turned on again.';
+  'Cycle counts are turned off for this organization, so it cannot be recounted until it is turned on again.';
 const RECHECKING = `A newer count of this item was posted and is being checked. This updates at the next check, within ${EXCEPTION_SYNC_INTERVAL_MINUTES} minutes.`;
 const NOT_COUNTABLE = 'This item can no longer be counted, so this exception closes at the next check.';
 /** The counter, when the act gate refuses them (no stock:adjust, or no write

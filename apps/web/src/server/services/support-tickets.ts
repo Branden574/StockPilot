@@ -443,3 +443,29 @@ async function sendResolvedNotice(
  */
 export const SUPPORT_SCREENSHOT_UNREADABLE_MESSAGE =
   'Your screenshot could not be read. Attach it again and send.';
+
+/**
+ * Kept at the end of this file: kept-address-senders.guard.test.ts pins line
+ * numbers above.
+ *
+ * How many tickets there are in all, and how many of them are open or in
+ * progress: the header of a triage page whose list was cut at
+ * SUPPORT_TICKETS_LIMIT (B55). Two counts and no rows. A count that fails or
+ * comes back without a number is thrown, as the list's own failure is: the
+ * header never prints a number it does not have.
+ */
+export async function countSupportTickets(): Promise<{ total: number; open: number }> {
+  const admin = createAdminClient();
+  const [all, open] = await Promise.all([
+    admin.from('support_tickets').select('id', { count: 'exact', head: true }),
+    admin
+      .from('support_tickets')
+      .select('id', { count: 'exact', head: true })
+      .in('status', ['open', 'in_progress']),
+  ]);
+  for (const read of [all, open]) {
+    if (read.error) throw new Error(`support_tickets count: ${read.error.message}`);
+    if (typeof read.count !== 'number') throw new Error('support_tickets count: no number');
+  }
+  return { total: all.count as number, open: open.count as number };
+}
