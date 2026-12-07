@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   threadProps: vi.fn(),
+  composerProps: vi.fn(),
   orgRow: vi.fn(),
   reportError: vi.fn(),
   procedureGet: vi.fn(),
@@ -64,7 +65,12 @@ vi.mock('@/components/procedures/comment-thread', () => ({
     return null;
   },
 }));
-vi.mock('@/components/procedures/comment-composer', () => ({ CommentComposer: () => null }));
+vi.mock('@/components/procedures/comment-composer', () => ({
+  CommentComposer: (props: Record<string, unknown>) => {
+    h.composerProps(props);
+    return null;
+  },
+}));
 vi.mock('@/components/procedures/archive-button', () => ({ ArchiveButton: () => null }));
 vi.mock('@/components/procedures/video-player', () => ({ VideoPlayer: () => null }));
 vi.mock('@/components/procedures/markdown-body', () => ({ MarkdownBody: () => null }));
@@ -101,6 +107,46 @@ describe("Procedure page: the discussion gets the organization's time zone", () 
       expect.any(Error),
       expect.objectContaining({ level: 'warning' }),
     );
+  });
+});
+
+// B11 part 4b: a comment or a reply needs the Manage categories permission
+// (the service refuses without it), so the discussion offers neither to a
+// person who does not hold it. They still read the thread.
+describe('Procedure page: who is offered New comment and Reply', () => {
+  async function renderWith(role: string, permissions: string[]) {
+    const { requireOrgContext } = await import('@/lib/auth/session');
+    vi.mocked(requireOrgContext).mockResolvedValueOnce({
+      organizationId: 'org-1',
+      userId: 'u1',
+      role,
+      permissions: new Set<string>(permissions),
+    } as never);
+    h.orgRow.mockResolvedValue({ timezone: 'America/New_York' });
+    render(await ProcedureDetailPage({ params: params() }));
+  }
+
+  it.each([
+    ['staff', ['items:update']],
+    ['viewer', []],
+    // The permission decides, not the role: a manager it was taken from.
+    ['manager', ['items:update']],
+  ])('%s without the permission: no composer, and no Reply', async (role, permissions) => {
+    await renderWith(role, permissions);
+    expect(h.composerProps).not.toHaveBeenCalled();
+    expect(h.threadProps).toHaveBeenLastCalledWith(expect.objectContaining({ canPost: false }));
+  });
+
+  it.each([
+    ['manager', ['categories:manage']],
+    // A staff member it was given to.
+    ['staff', ['categories:manage']],
+  ])('%s with the permission: the composer and Reply', async (role, permissions) => {
+    await renderWith(role, permissions);
+    expect(h.composerProps).toHaveBeenCalledWith(
+      expect.objectContaining({ procedureId: PROCEDURE_ID }),
+    );
+    expect(h.threadProps).toHaveBeenLastCalledWith(expect.objectContaining({ canPost: true }));
   });
 });
 

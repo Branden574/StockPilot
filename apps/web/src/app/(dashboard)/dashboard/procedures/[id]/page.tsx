@@ -145,9 +145,14 @@ export default async function ProcedureDetailPage({ params }: { params: Promise<
           className="mt-4 max-w-[680px]"
           bodyClassName="flex flex-col gap-6"
         >
-          <CommentComposer procedureId={procedure.id} />
+          {/* A comment or a reply needs the Manage categories permission
+              (ProcedureCommentsService.create refuses without it), so neither
+              is offered to someone who does not hold it (B11 part 4b). They
+              still read the thread. */}
+          {canEdit && <CommentComposer procedureId={procedure.id} />}
           <CommentThread
             procedureId={procedure.id}
+            canPost={canEdit}
             comments={procedure.comments.map(toView)}
             canModerate={canModerate}
             timeZone={timeZone}
