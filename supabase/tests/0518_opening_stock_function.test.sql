@@ -27,6 +27,9 @@
 --               opening is refused.
 -- PART 9 (X)    An item whose warehouse is another organization's opens in
 --               its own organization's Unplaced (0500's rule, shared).
+-- PART 10 (A)   An archived or discontinued item opens like any other (an
+--               import's inactive rows and a restore point's re-created
+--               records are saved with that status before they are opened).
 --
 -- Roles: every member call runs through pg_temp.run, which sets the role and
 -- the JWT subject, and answers ERR:<sqlstate>:<message>:<hint>:<detail> on a
@@ -35,7 +38,7 @@
 -- Run via `supabase test db` after `supabase db reset`.
 
 begin;
-select plan(114);
+select plan(118);
 
 \set orgA    '\'05180000-0000-4000-8000-00000000000a\''
 \set orgB    '\'05180000-0000-4000-8000-00000000000b\''
@@ -102,6 +105,8 @@ select plan(114);
 \set iUpd    '\'05180000-0000-4000-8000-00000000030a\''
 \set iOnh    '\'05180000-0000-4000-8000-00000000030b\''
 \set iXWh    '\'05180000-0000-4000-8000-00000000030f\''
+\set iArch   '\'05180000-0000-4000-8000-000000000310\''
+\set iDisc   '\'05180000-0000-4000-8000-000000000311\''
 \set poA     '\'05180000-0000-4000-8000-000000000201\''
 \set poLine  '\'05180000-0000-4000-8000-000000000202\''
 
@@ -740,6 +745,24 @@ select is(
               where s.item_id = :iXWh and l.organization_id <> :orgA),
   '5.0000|5.0000|1|5.0000|' || :orgA::text || '/org-level/unplaced|0|0',
   'X2: the stock lands in its own organization''s Unplaced; no location is created in the other organization and none of its locations holds the stock');
+
+-- ═══ PART 10: an archived or discontinued item ═════════════════════════════
+-- The create paths save the item with its final status first and open its
+-- stock second, so the function must not refuse by status. The stock lands by
+-- the same rule and is written once.
+insert into public.inventory_items
+  (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by, created_at)
+values
+  (:iArch, :orgA, :whA, 'O0518-ARCH', 'Archived at create',     0, 'archived',     'product', :u_mgr, now()),
+  (:iDisc, :orgA, :whA, 'O0518-DISC', 'Discontinued at create', 0, 'discontinued', 'product', :u_mgr, now());
+select is(pg_temp.open(:u_mgr, :orgA, jsonb_build_array(
+    jsonb_build_object('itemId', :iArch::uuid, 'quantity', 7),
+    jsonb_build_object('itemId', :iDisc::uuid, 'quantity', 3))),
+  '2', 'A1: a manager opens an archived and a discontinued item in one call');
+select is(pg_temp.st(:iArch), '7.0000|7.0000|1|7.0000', 'A2: the archived item has its stock on hand, held and moved once');
+select is(pg_temp.st(:iDisc), '3.0000|3.0000|1|3.0000', 'A3: so has the discontinued item');
+select is((select string_agg(status, ',' order by sku) from public.inventory_items where id in (:iArch, :iDisc)),
+  'archived,discontinued', 'A4: neither status is changed by the opening');
 
 select * from finish();
 rollback;
