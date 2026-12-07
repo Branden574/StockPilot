@@ -85,6 +85,7 @@ import {
   type SizeRunGroup,
 } from '@stockpilot/core';
 import { rollupStatus, type SkuGroup } from '@/lib/inventory/group-by-sku';
+import { requestFailedMessage } from '@/lib/request-failure';
 import {
   createSavedViewAction,
   deleteSavedViewAction,
@@ -5971,7 +5972,16 @@ function SavedViewChip({
   const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   async function apply() {
-    await setActiveWarehouseAction(view.state.warehouseId ?? null);
+    try {
+      await setActiveWarehouseAction(view.state.warehouseId ?? null);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back: the warehouse was not switched, so the rest of
+      // the view is not applied under the wrong one.
+      toast.error(requestFailedMessage(e, 'apply the view'));
+      return;
+    }
     onApply?.(view.state);
     const next = new URLSearchParams();
     if (view.state.q) next.set('q', view.state.q);
@@ -6000,7 +6010,7 @@ function SavedViewChip({
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
       // No answer came back (offline, a dropped connection).
-      toast.error("We couldn't delete the view. Check your connection and try again.");
+      toast.error(requestFailedMessage(e, 'delete the view'));
       return;
     } finally {
       setDeleting(false);
@@ -6018,8 +6028,18 @@ function SavedViewChip({
     e.stopPropagation();
     const next = !view.isShared;
     setSharing(true);
-    const res = await toggleSavedViewShareAction(view.id, next, scope);
-    setSharing(false);
+    let res: Awaited<ReturnType<typeof toggleSavedViewShareAction>>;
+    try {
+      res = await toggleSavedViewShareAction(view.id, next, scope);
+    } catch (err) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(err)) return;
+      // No answer came back (offline, a dropped connection).
+      toast.error(requestFailedMessage(err, next ? 'share the view' : 'set the view to private'));
+      return;
+    } finally {
+      setSharing(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -6159,7 +6179,7 @@ function SaveCurrentViewButton({
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
       // No answer came back (offline, a dropped connection).
-      toast.error("We couldn't save the view. Check your connection and try again.");
+      toast.error(requestFailedMessage(e, 'save the view'));
       return;
     } finally {
       setSaving(false);

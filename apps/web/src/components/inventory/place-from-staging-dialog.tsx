@@ -50,6 +50,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
 import { crateOnRackNotice, crateOnRackSwitch } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
 import {
@@ -74,6 +75,7 @@ import {
   type ChosenDestination,
   type DestinationFields,
 } from '@/lib/locations/placement-destination';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { placeStockAction } from '@/server/actions/inventory';
 
 /** Non-books only: the dropdown entry that opens the inline rack form. */
@@ -474,24 +476,38 @@ export function PlaceFromStagingDialog({
   ) {
     setSubmitting(true);
     setServerError(null);
-    const res = await placeStockAction({
-      itemId,
-      fromLocationId: sourceLocationId,
-      quantity: qtyNum,
-      notes: notes.trim() || undefined,
-      destination,
-      ...(opts.acknowledged && opts.acknowledged.length > 0
-        ? { acknowledgedCrateChanges: opts.acknowledged }
-        : {}),
-      // ALWAYS SENT, EVEN EMPTY. Its presence is how this client declares it can
-      // answer the rack question at all; omitting it tells the server "cannot
-      // answer", and the server then preserves the rack rather than refusing —
-      // correct for an old client, wrong for this one, which would silently stop
-      // being asked. An empty array on the first request is exactly right: this
-      // dialog cannot predict a rack erasure, so it asks to be told.
-      acknowledgedRackChanges: opts.acknowledgedRacks ?? [],
-    });
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof placeStockAction>>;
+    try {
+      res = await placeStockAction({
+        itemId,
+        fromLocationId: sourceLocationId,
+        quantity: qtyNum,
+        notes: notes.trim() || undefined,
+        destination,
+        ...(opts.acknowledged && opts.acknowledged.length > 0
+          ? { acknowledgedCrateChanges: opts.acknowledged }
+          : {}),
+        // ALWAYS SENT, EVEN EMPTY. Its presence is how this client declares it can
+        // answer the rack question at all; omitting it tells the server "cannot
+        // answer", and the server then preserves the rack rather than refusing —
+        // correct for an old client, wrong for this one, which would silently stop
+        // being asked. An empty array on the first request is exactly right: this
+        // dialog cannot predict a rack erasure, so it asks to be told.
+        acknowledgedRackChanges: opts.acknowledgedRacks ?? [],
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the stock may have been placed. The dialog
+      // stays open with what was entered, and says it in its own error line too.
+      const message = requestUnconfirmedMessage(e, 'the stock was placed', "the item's stock");
+      setPendingConfirm(null);
+      setServerError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setSubmitting(false);
+    }
 
     if (!res.ok) {
       // The server refused because this placement overwrites a crate a human

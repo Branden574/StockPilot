@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { BatchProgress, uploadWithProgress } from '@/lib/upload-with-progress';
 
 // Dynamic + conditional render — the lightbox carousel is 450+
@@ -266,7 +268,16 @@ export function ImageUploader({ itemId, initialImages }: ImageUploaderProps) {
 
   // Variant used by the lightbox toolbar (already confirmed there).
   async function deleteImageById(imageId: string) {
-    const res = await removeImageAction(imageId, itemId);
+    let res: Awaited<ReturnType<typeof removeImageAction>>;
+    try {
+      res = await removeImageAction(imageId, itemId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (offline, a dropped connection): the image stays.
+      toast.error(requestFailedMessage(e, 'remove the image'));
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

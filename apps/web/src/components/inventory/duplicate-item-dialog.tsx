@@ -33,6 +33,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { CRATE_COLORS } from '@/lib/book-storage';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { duplicateItemAction } from '@/server/actions/duplicate-item';
 
 interface Props {
@@ -130,7 +132,22 @@ export function DuplicateItemDialog({ itemId, itemName, itemType }: Props) {
             // Only after the person said yes to creating the new rack.
             ...(answer.confirmNewRack ? { confirmNewRack: true } : {}),
           };
-      const result = await duplicateItemAction(input);
+      let result: Awaited<ReturnType<typeof duplicateItemAction>>;
+      try {
+        result = await duplicateItemAction(input);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, and the copy may have been made.
+        toast.error(
+          requestUnconfirmedMessage(
+            e,
+            'the item was duplicated',
+            isBook ? 'the Books list' : 'the Items list',
+          ),
+        );
+        return;
+      }
       if (!result.ok) {
         const question = isBook ? null : newRackQuestion(result.error);
         setRackQuestion(question);

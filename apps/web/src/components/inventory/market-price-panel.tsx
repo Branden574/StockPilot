@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { fetchItemPriceAction } from '@/server/actions/price-tracking';
 import type { PriceObservationRow } from '@/server/services/price-tracking';
 
@@ -31,8 +33,18 @@ export function MarketPricePanel({
 
   async function refresh() {
     setLoading(true);
-    const res = await fetchItemPriceAction(itemId);
-    setLoading(false);
+    let res: Awaited<ReturnType<typeof fetchItemPriceAction>>;
+    try {
+      res = await fetchItemPriceAction(itemId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (offline, a dropped connection).
+      toast.error(requestFailedMessage(e, 'refresh the market price'));
+      return;
+    } finally {
+      setLoading(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
