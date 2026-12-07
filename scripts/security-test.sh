@@ -1538,6 +1538,14 @@ PGTAP_TESTS=(
   # 0515_migration_lock_footprint.sh.
   supabase/tests/0515_member_removal_releases_open_work.test.sql
 
+  # Return dispositions are applied through close_return only (0516, docket
+  # S21): members do not hold public.process_return_disposition, and a
+  # returns manager's close still applies every disposition. The order behind
+  # a presented signature code is found by order_for_signature_token, which
+  # only the service role may run. The lock footprint is
+  # scripts/db-concurrency/0516_migration_lock_footprint.sh.
+  supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

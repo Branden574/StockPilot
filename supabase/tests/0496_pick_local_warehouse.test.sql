@@ -86,6 +86,12 @@ insert into auth.users (id, email, raw_user_meta_data) values
 insert into public.organizations (id, name, slug) values
   (:org, 'Local Pick Org 0496', 'local-pick-0496') on conflict (id) do nothing;
 update public.organization_modules set enabled = true where organization_id = :org and module_id = 'orders';
+-- Docket S21 (0516): N6 closes its return through close_return, the one path
+-- (a member no longer runs process_return_disposition directly), which asks
+-- for the Returns module.
+insert into public.organization_modules (organization_id, module_id, enabled, tier, settings)
+  values (:org, 'returns', true, 'optional', '{}'::jsonb)
+  on conflict (organization_id, module_id) do update set enabled = true;
 insert into public.organization_members (organization_id, user_id, role, accepted_at) values
   (:org, :mgr,  'manager', now()),
   (:org, :stf,  'staff',   now()),
@@ -594,7 +600,7 @@ select is(
   'SAME no error => k1 A=2,R2=0 qoh=2 [bundle_assembly:-1:R2:-1:placed] ; k2 A=1,ARCH=0 qoh=1 [bundle_assembly:-1:ARCH:-1:placed]',
   'N5: a kit assembly (placed component draws): the same, part one from warehouse two''s rack and part two from the archived rack');
 select is(
-  pg_temp.both(:mgr, format('select public.process_return_disposition(%L)', :ret), array['r']),
+  pg_temp.both(:mgr, format('select public.close_return(%L)', :ret), array['r']),
   'SAME no error => r STG1=3,STG2=3 qoh=6 [loss:-2:STG2:-2:staging_first return:2:STG1:2:increment]',
   'N6: a return scrapped (staging_first): the same, the loss from warehouse two''s larger Staging');
 select is(

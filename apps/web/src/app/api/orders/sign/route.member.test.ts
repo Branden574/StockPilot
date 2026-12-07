@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Hex } from '@/lib/token-hash';
+import { signatureLookupLikeDatabase } from '@/test/signature-lookup-mock';
 import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 import { TINY_PNG } from '@/test/upload-fixtures';
 
@@ -92,6 +93,7 @@ function buildAdmin(w: World) {
     status: w.status,
   });
   return makeSupabaseStub({
+    'rpc:order_for_signature_token': signatureLookupLikeDatabase(() => [order()]),
     'order_requests.select': servedLikePostgrest(() => [order()]),
     'order_request_secrets.select': w.sideError
       ? { data: null, error: { message: 'connection reset' } }

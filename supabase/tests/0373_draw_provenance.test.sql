@@ -1350,8 +1350,14 @@ select is(
 
 -- D22: return with scrap: restock lands in WA Staging; the scrap draws the
 -- LARGEST Staging (WB), exactly as before; nothing crosses legs.
+-- Docket S21 (0516): closed through close_return, the one path (a member no
+-- longer runs process_return_disposition directly); it runs the same stock
+-- body after its own checks, the Returns module among them.
+insert into public.organization_modules (organization_id, module_id, enabled, tier, settings)
+  values (:orgS, 'returns', true, 'optional', '{}'::jsonb)
+  on conflict (organization_id, module_id) do update set enabled = true;
 set local role to 'authenticated';
-select lives_ok(format($$select public.process_return_disposition(%L)$$, :retR),
+select lives_ok(format($$select public.close_return(%L)$$, :retR),
   'D22: a manager closes the scrap return');
 reset role;
 select is(
