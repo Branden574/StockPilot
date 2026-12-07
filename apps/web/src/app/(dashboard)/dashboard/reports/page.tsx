@@ -156,7 +156,13 @@ export default async function ReportsPage() {
         title="Reports"
         subline={<>{reports.length} pre-baked reports.</>}
         tour={<PageTour tour={REPORTS_TOUR} />}
-        actions={<PdfDownloadDropdown baseUrl="/api/reports/inventory-snapshot/pdf" />}
+        actions={
+          // The snapshot PDF follows the permission its route asks for
+          // (reports:export), from the member's effective set.
+          can(ctx, 'reports:export') ? (
+            <PdfDownloadDropdown baseUrl="/api/reports/inventory-snapshot/pdf" />
+          ) : undefined
+        }
       />
 
       {/* Liquid Glass draws the board's grouped hub (Reports.dc.html: the Book

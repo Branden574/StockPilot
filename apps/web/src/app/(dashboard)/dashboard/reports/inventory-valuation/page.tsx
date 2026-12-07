@@ -20,6 +20,9 @@ import { ChartersService } from '@/server/services/charters';
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { withContext } from '@/server/services/context';
+
+import { can } from '@stockpilot/core';
 
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
@@ -38,12 +41,22 @@ export default async function InventoryValuationPage({
 }) {
   const blocked = await reportPageGate('inventory-valuation');
   if (blocked) return blocked;
+  // The downloads follow the permission their routes ask for (reports:export),
+  // from the member's effective set. withContext is cached per request, so
+  // this is the context the page gate just read.
+  const canExport = can(await withContext(), 'reports:export');
   const charterIdPromise = searchParams.then((p) => p.charterId?.trim() || null);
 
-  return <ValuationShell charterIdPromise={charterIdPromise} />;
+  return <ValuationShell charterIdPromise={charterIdPromise} canExport={canExport} />;
 }
 
-async function ValuationShell({ charterIdPromise }: { charterIdPromise: Promise<string | null> }) {
+async function ValuationShell({
+  charterIdPromise,
+  canExport,
+}: {
+  charterIdPromise: Promise<string | null>;
+  canExport: boolean;
+}) {
   const charterId = await charterIdPromise;
   const chartersSvc = await ChartersService.forCurrentUser();
   const charters = await chartersSvc.list();
@@ -82,15 +95,23 @@ async function ValuationShell({ charterIdPromise }: { charterIdPromise: Promise<
           </>
         }
         actions={
-          <>
-            {charters.length > 0 && <CharterFilterSelect charters={charters} current={charterId} />}
-            <Button asChild variant="outline">
-              <a href={csvHref}>
-                <Download className="h-4 w-4" /> CSV
-              </a>
-            </Button>
-            <PdfDownloadDropdown baseUrl={pdfHref} />
-          </>
+          charters.length > 0 || canExport ? (
+            <>
+              {charters.length > 0 && (
+                <CharterFilterSelect charters={charters} current={charterId} />
+              )}
+              {canExport && (
+                <>
+                  <Button asChild variant="outline">
+                    <a href={csvHref}>
+                      <Download className="h-4 w-4" /> CSV
+                    </a>
+                  </Button>
+                  <PdfDownloadDropdown baseUrl={pdfHref} />
+                </>
+              )}
+            </>
+          ) : undefined
         }
       />
 
