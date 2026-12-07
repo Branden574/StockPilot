@@ -90,7 +90,10 @@ export default async function CycleCountDetailPage({
   }
   // Entering counts, clearing lines, cancelling, and posting adjustments all
   // require stock:adjust — read-only visitors get a genuinely read-only view.
-  const canAdjust = can(ctx, 'stock:adjust');
+  // A view-only member gets it too, whatever they were granted: every save of
+  // theirs is refused (assertWarehouseAccess; the line write rule), so boxes
+  // to fill in would only lead to a refusal (B89).
+  const canAdjust = ctx.role !== 'viewer' && can(ctx, 'stock:adjust');
 
   let header, lines, summary, total, pageSize, page;
   try {
