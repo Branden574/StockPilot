@@ -538,6 +538,14 @@ async function inventoryTableSection({
     (await getModulesForRequest(sessionCtx.organizationId)).has('orders');
   // Export (B68): only with items:export, which the export, its sample and export.csv check.
   const canExport = can(sessionCtx, 'items:export');
+  // The bulk bar's Create draft POs (B11 part 4): what drafting asks
+  // (PurchaseOrdersService.createDraftsFromItems), the Purchase orders module
+  // with purchase_orders:manage and purchase_orders:read. The bar's edit
+  // actions take canUngroup below: the same items:update.
+  const canDraftPos =
+    can(sessionCtx, 'purchase_orders:manage') &&
+    can(sessionCtx, 'purchase_orders:read') &&
+    (await getModulesForRequest(sessionCtx.organizationId)).has('purchase_orders');
   // The bulk "Cycle count" shortcut (B42): only for someone who can start a
   // count, by the server's floors (core countStartAllowed: a manager with
   // cycle_counts:assign and stock:adjust, the module on). It had no gate, so
@@ -727,6 +735,8 @@ async function inventoryTableSection({
         canRenameGroups={canRenameGroups}
         canStartOrder={canStartOrder}
         canExport={canExport}
+        canEditItems={canUngroup}
+        canDraftPos={canDraftPos}
         canStartCount={canStartCount}
         categories={lookups.categories.map((c) => ({ id: c.id, name: c.name }))}
         locations={lookups.locations}
@@ -1106,6 +1116,8 @@ async function inventoryTableSection({
       canRenameGroups={canRenameGroups}
       canStartOrder={canStartOrder}
       canExport={canExport}
+      canEditItems={canUngroup}
+      canDraftPos={canDraftPos}
       canStartCount={canStartCount}
       categories={data.categories.map((c) => ({ id: c.id, name: c.name }))}
       locations={data.locations}

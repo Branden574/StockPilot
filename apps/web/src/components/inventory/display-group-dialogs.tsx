@@ -14,6 +14,7 @@ import {
   groupBodyForPlan,
   groupingDecisionsFor,
   groupingPreviewKey,
+  groupChoiceRadioNames,
   groupingRecordLine,
   normalizeGroupName,
   planGrouping,
@@ -37,7 +38,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isControlFlow } from '@/lib/control-flow';
-import { groupChoiceRadioNames } from '@/lib/inventory/grouping-radio-names';
 import { applyGroupingAction, previewGroupingAction } from '@/server/actions/item-grouping';
 import type { GroupingReview, GroupingReviewRecord } from '@/server/services/item-grouping';
 
