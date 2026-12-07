@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError } from '@/server/services/context';
@@ -149,7 +150,7 @@ describe('POST /api/po-imports/scan — failures never answer their own text', (
     expect(reportError).toHaveBeenCalledWith(err, {
       tag: 'po-imports.scan',
       organizationId: 'org-1',
-      userIdHash: 'u-1',
+      userIdHash: accountIdHash('u-1'),
     });
   });
 

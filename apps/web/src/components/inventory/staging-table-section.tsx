@@ -82,12 +82,24 @@ export async function StagingTableSection({
     itemFilter ? Promise.resolve<string | null>(null) : getActiveWarehouseFilter(),
   ]);
 
-  const [worklist, allLocations, warehouses, orderLink] = await Promise.all([
-    inventorySvc.stagedWorklist(
-      itemFilter
-        ? { itemType, itemIds: itemFilter.itemIds }
-        : { itemType, warehouseId: warehouseFilter },
-    ),
+  const worklistRead = inventorySvc.stagedWorklist(
+    itemFilter
+      ? { itemType, itemIds: itemFilter.itemIds }
+      : { itemType, warehouseId: warehouseFilter },
+  );
+  // Where the worklist's items are already placed, for the put-away dialog's
+  // rack-to-crate switch: ONE batched read for the whole list, not one per row.
+  // With an order filter the ids are known now and it runs beside the worklist;
+  // otherwise it starts the moment the worklist returns, still beside the
+  // locations, warehouses and order reads. Never fails the page.
+  const placedRead = itemFilter
+    ? inventorySvc.placedHoldingsForItems(itemFilter.itemIds)
+    : worklistRead.then((rows) =>
+        inventorySvc.placedHoldingsForItems([...new Set(rows.map((r) => r.itemId))]),
+      );
+
+  const [worklist, allLocations, warehouses, orderLink, placedRows] = await Promise.all([
+    worklistRead,
     locationsSvc.list(),
     warehousesSvc.listNames(),
     orderId
@@ -95,6 +107,7 @@ export async function StagingTableSection({
           .then((svc) => svc.orderLinkLabel(orderId))
           .catch((): OrderLink => ({ state: 'failed' }))
       : Promise.resolve<OrderLink | null>(null),
+    placedRead,
   ]);
 
   // The order's warehouse, when the order was read: the rows its pick can use.
@@ -136,6 +149,22 @@ export async function StagingTableSection({
   const destinationsMap: Record<string, DestinationOption[]> = {};
   for (const [wid, dests] of destinationsByWarehouse) {
     destinationsMap[wid] = dests;
+  }
+
+  // itemId → its placed holdings, only in locations that are offered as
+  // destinations (the destinations list is the filter: a holding in a location
+  // this member cannot see is never sent), and only for the rows shown.
+  // Only crates matter to the switch (it looks for a crate on a rack), so a
+  // holding on a bare rack is not sent either.
+  const offeredIds = new Set<string>();
+  for (const dests of Object.values(destinationsMap)) {
+    for (const d of dests) if (d.kind === 'crate') offeredIds.add(d.id);
+  }
+  const shownItemIds = new Set(rows.map((r) => r.itemId));
+  const placedHoldingsByItem: Record<string, Array<{ locationId: string; quantity: number }>> = {};
+  for (const h of placedRows) {
+    if (!shownItemIds.has(h.itemId) || !offeredIds.has(h.locationId)) continue;
+    (placedHoldingsByItem[h.itemId] ??= []).push({ locationId: h.locationId, quantity: h.quantity });
   }
 
   // The chip. An order that is not there (or Orders is off) has nothing to go
@@ -231,6 +260,7 @@ export async function StagingTableSection({
       <StagingTable
         rows={rows}
         destinationsMap={destinationsMap}
+        placedHoldingsByItem={placedHoldingsByItem}
         warehouseNames={warehouseNames}
         canPlace={canPlace}
         canMintDestination={canMintDestination}

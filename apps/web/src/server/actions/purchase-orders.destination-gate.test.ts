@@ -22,9 +22,19 @@ vi.mock('@/server/services/context', async (importOriginal) => {
 });
 
 // Warehouse write-access passes by default; the permission gate runs first.
+const { mockAssertWarehouseAccess, MockForbiddenError } = vi.hoisted(() => {
+  class MockForbiddenError extends Error {
+    readonly accessUnreadable: boolean;
+    constructor(message = 'Forbidden', opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
+  }
+  return { mockAssertWarehouseAccess: vi.fn(), MockForbiddenError };
+});
 vi.mock('@/lib/auth/warehouse', () => ({
-  assertWarehouseAccess: vi.fn(async () => {}),
-  ForbiddenError: class extends Error {},
+  assertWarehouseAccess: mockAssertWarehouseAccess,
+  ForbiddenError: MockForbiddenError,
 }));
 
 // LocationsService resolves an existing site for the warehouse by default (so a
@@ -65,6 +75,7 @@ function ctxWith(opts: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockAssertWarehouseAccess.mockResolvedValue(undefined);
   mockList.mockResolvedValue([{ id: 'loc-1', warehouse_id: WH_ID }]);
   mockCreate.mockResolvedValue({ id: 'loc-new' });
 });
@@ -81,6 +92,28 @@ describe('setPoDestinationWarehouseAction — authorization gate', () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('forbidden');
+    expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
+  });
+
+  it('403s without purchase_orders:read, before any location is looked up or created', async () => {
+    // The PO update needs View purchase orders. Checked first, so the
+    // refusal comes before any site location is created for the warehouse.
+    mockList.mockResolvedValue([]);
+    const { ctx, stub } = ctxWith({
+      role: 'manager',
+      permissions: new Set<Permission>(['purchase_orders:manage']),
+    });
+    mockWithContext.mockResolvedValueOnce(ctx);
+
+    const res = await setPoDestinationWarehouseAction({ poId: PO_ID, warehouseId: WH_ID });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('forbidden');
+      expect(res.error.message).toBe('Missing permission: purchase_orders:read');
+    }
+    expect(mockList).not.toHaveBeenCalled();
+    expect(mockCreate).not.toHaveBeenCalled();
     expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
   });
 
@@ -127,5 +160,50 @@ describe('setPoDestinationWarehouseAction — authorization gate', () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('not_found');
+  });
+});
+
+// B96 (W-2): a failed read of the caller's own warehouse access was worded as
+// a refusal of the warehouse. It is a different answer with its own sentence.
+describe('setPoDestinationWarehouseAction: the warehouse access check', () => {
+  it('a real refusal keeps its sentence and never writes the PO', async () => {
+    mockAssertWarehouseAccess.mockRejectedValue(
+      new MockForbiddenError(`User does not have write access to warehouse ${WH_ID}.`),
+    );
+    const { ctx, stub } = ctxWith({ role: 'staff', permissions: new Set<Permission>(['purchase_orders:manage', 'purchase_orders:read']) });
+    mockWithContext.mockResolvedValueOnce(ctx);
+
+    const res = await setPoDestinationWarehouseAction({ poId: PO_ID, warehouseId: WH_ID });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('forbidden');
+      expect(res.error.message).toBe('You do not have access to receive into that warehouse.');
+    }
+    expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
+  });
+
+  it('an access check that could not be read says so, asks for another try, and never writes the PO', async () => {
+    mockAssertWarehouseAccess.mockRejectedValue(
+      new MockForbiddenError(`User does not have write access to warehouse ${WH_ID}.`, {
+        accessUnreadable: true,
+      }),
+    );
+    const { ctx, stub } = ctxWith({ role: 'staff', permissions: new Set<Permission>(['purchase_orders:manage', 'purchase_orders:read']) });
+    mockWithContext.mockResolvedValueOnce(ctx);
+
+    const res = await setPoDestinationWarehouseAction({ poId: PO_ID, warehouseId: WH_ID });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe('conflict');
+      expect(res.error.message).toBe(
+        "We couldn't check your warehouse access. Try again in a moment.",
+      );
+      expect(res.error.message).not.toContain(WH_ID);
+      expect(res.error.details).toEqual({ reason: 'failed', retryable: true });
+    }
+    expect(mockList).not.toHaveBeenCalled();
+    expect(stub.chainsAll.get('purchase_orders.update')).toBeUndefined();
   });
 });

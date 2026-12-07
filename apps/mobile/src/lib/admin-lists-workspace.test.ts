@@ -90,7 +90,7 @@ function runScreen(file: string) {
     screenCallback<() => Promise<void>>(file, 'load', {
       orgId,
       canView: true,
-      isAdmin: true,
+      allowed: true,
       supabase: clientFor(orgId, gate),
       setList,
       setFailed: () => undefined,

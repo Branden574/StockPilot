@@ -179,3 +179,12 @@ describe('Sidebar — active row look', () => {
     );
   });
 });
+
+// B7: the sidebar is a complementary landmark; a screen reader lists it by
+// name. Only the attribute is new, so nothing visible changes.
+describe('Sidebar — landmark name', () => {
+  it('names the sidebar "Main sidebar"', () => {
+    const { container } = render(<Sidebar {...baseProps} />);
+    expect(container.querySelector('aside')?.getAttribute('aria-label')).toBe('Main sidebar');
+  });
+});

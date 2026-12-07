@@ -101,3 +101,34 @@ describe('Export CSV of the Overdue view', () => {
     expect(text).not.toContain('PO-1');
   });
 });
+
+/**
+ * The download name carries the view only when it is one of the list's own
+ * views (an unknown one exports All, so its file is named like All's).
+ */
+describe('Export CSV: the download file name', () => {
+  const PLAIN = /^attachment; filename="purchase-orders-\d{4}-\d{2}-\d{2}\.csv"$/;
+
+  it.each([
+    ['received', /^attachment; filename="purchase-orders-\d{4}-\d{2}-\d{2}-received\.csv"$/],
+    ['in_transit', /^attachment; filename="purchase-orders-\d{4}-\d{2}-\d{2}-in_transit\.csv"$/],
+    ['overdue', /^attachment; filename="purchase-orders-\d{4}-\d{2}-\d{2}-overdue\.csv"$/],
+    ['all', PLAIN],
+  ])('names the %s view', async (status, expected) => {
+    const { res } = await exportCsv(`status=${status}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toMatch(expected);
+  });
+
+  it.each([
+    ['a double quote', 'open"x'],
+    ['a line break', 'open\r\nX-Test: 1'],
+    ['a slash', 'a/b'],
+    ['non-Latin letters', 'Заказ'],
+    ['all of them', 'Заказ "1"\r\n/2'],
+  ])('answers the All name for a view that is not one of the list views: %s', async (_label, status) => {
+    const { res } = await exportCsv(`status=${encodeURIComponent(status)}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toMatch(PLAIN);
+  });
+});

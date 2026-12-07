@@ -73,11 +73,25 @@ vi.mock('./cycle-count-sync', () => ({ cycleCountSync: { forceSync: vi.fn(async 
 vi.mock('./supabase', () => {
   const members = {
     select: () => members,
+    setHeader: () => members,
     eq: () => members,
+    // Each organization embedded as the real read selects it (name,
+    // mfa_policy). 'optional' asks nothing of staff, so the authenticator
+    // set-up hold (set-up-hold.ts) never holds these loads; a row whose
+    // policy cannot be read is its could-not-check, which reads no
+    // warehouses and pulls nothing.
     not: async () => ({
       data: [
-        { role: 'staff', organization_id: 'org-a', organizations: { name: 'A' } },
-        { role: 'staff', organization_id: 'org-b', organizations: { name: 'B' } },
+        {
+          role: 'staff',
+          organization_id: 'org-a',
+          organizations: { name: 'A', mfa_policy: 'optional' },
+        },
+        {
+          role: 'staff',
+          organization_id: 'org-b',
+          organizations: { name: 'B', mfa_policy: 'optional' },
+        },
       ],
       error: null,
     }),
@@ -97,6 +111,16 @@ vi.mock('./supabase', () => {
       from: (t: string) =>
         t === 'organization_members' ? members : t === 'user_profiles' ? profiles : warehouses,
       auth: {
+        // The membership read goes out under the signed-in user's own token
+        // (membership-read-session.ts).
+        getSession: async () => ({
+          data: {
+            session: auth.user
+              ? { access_token: 'token', expires_at: 4_102_444_800, user: auth.user }
+              : null,
+          },
+          error: null,
+        }),
         onAuthStateChange: (cb: typeof auth.listener) => {
           auth.listener = cb;
           return { data: { subscription: { unsubscribe: () => {} } } };

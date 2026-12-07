@@ -47,6 +47,16 @@ export const ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY =
   "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.";
 
 /**
+ * The warehouse access check's refusal (assertWarehouseAccess), for read and
+ * write alike: the warehouse is not one the caller may use. It names no
+ * warehouse id and no operation, and says who can change it and where. Many
+ * screens show a refusal's own words (the count page, the phone's Unsent
+ * work, Distribute kit), so these are the words a person reads.
+ */
+export const WAREHOUSE_ACCESS_REFUSED_COPY =
+  "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.";
+
+/**
  * The database refuses the delete while the item has stock on record or a
  * non-zero holding on any location, so the sentence says exactly that. Moving
  * stock keeps it on the item, so a move is not offered.

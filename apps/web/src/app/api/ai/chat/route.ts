@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { can } from '@/lib/auth/permissions';
 import {
   answerModuleState,
@@ -24,6 +24,7 @@ import {
   getSession,
   listMessages,
 } from '@/lib/ai/sessions';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -156,8 +157,10 @@ const MAX_HISTORY_TURNS = 40;
  * so the client can branch on Content-Type.
  */
 export async function POST(req: Request) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const read = await apiReadContext(req, 'read');
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
 
   // Module gate — the AI Assistant is an optional module. Enforce it here
   // since there's no AI service class to host the gate; the org's

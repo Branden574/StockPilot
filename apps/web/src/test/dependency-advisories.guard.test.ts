@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -62,10 +62,35 @@ import { describe, expect, it } from 'vitest';
  *     accepts yet, and deepmerge has no fixed release. Their alerts are
  *     dismissed instead, and DISMISSED below checks why.
  *
+ * On 2026-11-11 Dependabot opened five more (#155 to #159):
+ *
+ *   - node-forge 1.4.2 (four advisories, #156 to #159): the same Expo
+ *     command-line tools. 1.4.3 fixes them, and the override takes it.
+ *   - minimatch 10.2.6 (GHSA-g3hv-75wg-m249, #155): the advisory behind
+ *     #154, whose range GitHub narrowed to >=7.0.0 <11.0.1, so #154 was
+ *     withdrawn and #155 opened in its place. 3.1.5 is outside the range now.
+ *     The fix is still 11.x only, and it stays dismissed (see DISMISSED).
+ *
+ * On 2026-12-05 nine more were open (#160 and #162 to #169):
+ *
+ *   - next 16.4.3 (seven advisories, #160 and #162 to #167): 'use cache',
+ *     Cache Components, Edge runtime routes and self-hosted serving (the
+ *     image optimizer and forwarded responses). The app uses none of them
+ *     and runs on Vercel, but 16.4.5, the first fixed 16.x release, takes
+ *     them out; apps/web asks for ^16.4.5.
+ *   - glob 13.0.6 (GHSA-3g3m-2fjr-6pw4 again as #169, after GitHub widened
+ *     its range, and GHSA-qxr8-q827-836c as #168): Expo's command-line and
+ *     config tools, on our own patterns. No 13.x release fixes #168, so the
+ *     override moves glob@13 to ^14.0.6, the line #153's dismissal was
+ *     waiting for. Expo calls glob(), globSync(), sync() and globStream(),
+ *     all unchanged in 14, and passes no ignore pattern starting with `/`,
+ *     the one ignore behaviour 14 changed. #153's dismissal is gone with it.
+ *
  * WHAT STOPS IT NOW: root package.json overrides set the floors
  * (compression@1 ^1.8.2, dompurify@3 ^3.4.17, source-map-js@1 ^1.2.2,
- * fast-uri@3 ^3.1.9, vite ^6.4.4, node-forge@1 ^1.4.2,
- * decode-uri-component@<0.5.1 0.5.1), apps/web asks for happy-dom ^21.0.4,
+ * fast-uri@3 ^3.1.9, vite ^6.4.4, node-forge@1 ^1.4.3,
+ * decode-uri-component@<0.5.1 0.5.1, glob@13 ^14.0.6), apps/web asks for
+ * happy-dom ^21.0.4 and next ^16.4.5,
  * and this test reads every version the lockfile resolves and fails when one
  * is inside an advisory's vulnerable range. A lockfile change that brings one
  * back (a new dependency, a revert, a hand edit) fails CI instead of waiting
@@ -76,8 +101,11 @@ import { describe, expect, it } from 'vitest';
  * alert, which a dismissal never does by itself).
  *
  * NOT COVERED: zod 3 (GHSA-mrhx-c7xc-m3w5, Dependabot #120, #121, #123 and
- * #134) needs zod 4, a change of its own (docket C12; #381 refuses over-long
- * lists on the two public routes until then). A withdrawn advisory
+ * #134) is fixed by zod 4, a change of its own. Until then it is mitigated:
+ * patches/zod@3.25.76.patch makes zod 3 stop at the first over-long list, as
+ * zod 4.6.6 does, and zod-array-bounds.guard.test.ts fails on a request list
+ * with no bound or on a missing patch. The alerts stay open, because the
+ * version they name is still installed. A withdrawn advisory
  * (sprintf-js, GHSA-hp3w-g68c-fv3c) is not a defect.
  *
  * IF THIS FAILS: a lockfile change resolved a vulnerable version, or gave a
@@ -254,7 +282,10 @@ const FLOORS: Floor[] = [
     // none listed by GitHub, but forge's CHANGELOG (tag v1.4.2, 7928054627d)
     // lists its CVE-2026-85393 in the Security section of 1.4.1. The override
     // asks for ^1.4.2 because 1.4.1's pem.decode() threw a TypeError on Buffer
-    // input, which 1.4.2 fixed.
+    // input, which 1.4.2 fixed. Dependabot #156 to #159: GHSA-j8rw-jp99-435v,
+    // GHSA-w4xr-hqv8-ch44 and GHSA-6889-vf6x-f3g5 <=1.4.2 -> 1.4.3;
+    // GHSA-6cv4-p8m7-4r25 >=0.1.2 <=1.4.2 -> 1.4.3. The override asks for
+    // ^1.4.3.
     advisories: [
       'GHSA-5x38-2vff-x55p',
       'GHSA-hqq3-7jhf-c5jx',
@@ -268,8 +299,12 @@ const FLOORS: Floor[] = [
       'GHSA-6wvx-3r32-xmcg',
       'GHSA-4642-5mcj-2rqw',
       'GHSA-86w9-cpqp-85rv',
+      'GHSA-j8rw-jp99-435v',
+      'GHSA-6cv4-p8m7-4r25',
+      'GHSA-w4xr-hqv8-ch44',
+      'GHSA-6889-vf6x-f3g5',
     ],
-    ranges: [{ fixed: '1.4.1' }],
+    ranges: [{ fixed: '1.4.3' }],
   },
   {
     pkg: 'decode-uri-component',
@@ -277,6 +312,36 @@ const FLOORS: Floor[] = [
     // <=0.5.0 -> 0.5.1 (#141).
     advisories: ['GHSA-vcc3-ghjq-m6fr', 'GHSA-qr28-fpjm-wq7f'],
     ranges: [{ fixed: '0.5.1' }],
+  },
+  {
+    pkg: 'next',
+    // GHSA-rhh4-g77r-r9qj (#167) >=16.0.0 <=16.4.4 -> 16.4.5;
+    // GHSA-pc58-hwjq-p385 (#166) <=15.5.28 -> 15.5.29, >=16.0.0 <=16.4.4 ->
+    // 16.4.5; GHSA-7qx7-33qx-rqx2 (#165) and GHSA-f3mh-rxg3-f5g2 (#164)
+    // >=15.0.0 <=15.5.28 -> 15.5.29, >=16.0.0 <=16.4.4 -> 16.4.5;
+    // GHSA-vvgp-ww4w-46vf (#163) >=16.4.0 <=16.4.4 -> 16.4.5;
+    // GHSA-vc7v-qv4w-wrv8 (#162) >=16.2.0 <=16.4.4 -> 16.4.5;
+    // GHSA-mfr8-8qww-v76h (#160) >=16.3.0 <=16.4.4 -> 16.4.5.
+    advisories: [
+      'GHSA-rhh4-g77r-r9qj',
+      'GHSA-pc58-hwjq-p385',
+      'GHSA-7qx7-33qx-rqx2',
+      'GHSA-f3mh-rxg3-f5g2',
+      'GHSA-vvgp-ww4w-46vf',
+      'GHSA-vc7v-qv4w-wrv8',
+      'GHSA-mfr8-8qww-v76h',
+    ],
+    ranges: [{ fixed: '15.5.29' }, { from: '16.0.0', fixed: '16.4.5' }],
+  },
+  {
+    pkg: 'glob',
+    // GHSA-3g3m-2fjr-6pw4 (#169, and #153 before GitHub widened it)
+    // >=9.0.0 <13.0.7 -> 13.0.7, >=14.0.0 <=14.0.1 -> 14.0.2;
+    // GHSA-qxr8-q827-836c (#168) >=13.0.5 <=14.0.5 -> 14.0.6. Together:
+    // every glob from 9.0.0 up to, not including, 14.0.6. glob 7.2.3
+    // (archiver-utils and rimraf, under exceljs) is below the range.
+    advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c'],
+    ranges: [{ from: '9.0.0', fixed: '14.0.6' }],
   },
 ];
 
@@ -349,60 +414,32 @@ type Dismissal = Floor & { alert: number; dependents: string[] };
  * server (through exceljs), are not named, and either of them moving onto a
  * glob inside the range fails the check.
  *
- *   - glob 13.0.6: Expo's build tools, on our own patterns. The advisory is
- *     about a walk that keeps reading directories after it is aborted. The
- *     only walk they abort is the TypeScript check's, in `expo start` and
- *     `expo run`: @expo/cli 57.0.24 gives it AbortSignal.timeout(5000)
- *     (TypeScriptProjectPrerequisite.js:179-181; its anyMatchAsync helper
- *     aborts too, but nothing calls it). That check walks only a project with
- *     no tsconfig.json. apps/mobile has one (checked below), so it never
- *     walks here, and it would only ever walk our own files on a developer
- *     machine. glob 14 changes its API and needs minimatch 11; every Expo
- *     release still asks for ^13.
- *   - minimatch 10.2.6 and 3.1.5: ESLint and its plugins, typescript-eslint,
- *     @expo/fingerprint and glob, on our own patterns, and readdir-glob,
- *     which only archiver uses, inside exceljs, without ever globbing (see
- *     DISMISSAL_CHAINS). 3.1.5 does not hold the flawed code
- *     (firstPhasePreProcess). The fix is 11.x, and no parent accepts it.
+ * glob 13.0.6 was dismissed here too (#153) until the glob@13 override moved
+ * it to the fixed 14 line (2026-12-05); glob is in FLOORS now.
+ *
+ *   - minimatch 10.2.6: typescript-eslint and @expo/fingerprint, on our own
+ *     patterns, and readdir-glob, which only archiver uses, inside exceljs,
+ *     without ever globbing (see DISMISSAL_CHAINS). The flawed code
+ *     (firstPhasePreProcess) runs only at optimizationLevel 2 or higher,
+ *     which none of these asks for (glob 14, which does, depends on
+ *     minimatch 11). The fix is 11.x, which no parent's declared range
+ *     accepts (they ask for ^5.1.0 or ^10.2.2). 3.1.5 (ESLint and its
+ *     plugins, and glob 7.2.3 under archiver-utils and rimraf) is outside
+ *     the advisory's range.
  *   - deepmerge 4.3.1: @expo/config, merging our own app config. No release
  *     is fixed; @expo/config 58 (Expo SDK 58) no longer depends on it.
  *
- * Neither glob, minimatch nor deepmerge is in the phone app's bundle.
+ * Neither minimatch nor deepmerge is in the phone app's bundle.
  */
 const DISMISSED: Dismissal[] = [
   {
-    pkg: 'glob',
-    alert: 153,
-    // GHSA-3g3m-2fjr-6pw4 >=9.0.0 <=14.0.1 -> 14.0.2.
-    advisories: ['GHSA-3g3m-2fjr-6pw4'],
-    ranges: [{ from: '9.0.0', fixed: '14.0.2' }],
-    dependents: [
-      '@expo/cli',
-      '@expo/config',
-      '@expo/config-plugins',
-      '@expo/fingerprint',
-      '@expo/metro-config',
-      'expo-updates',
-    ],
-  },
-  {
     pkg: 'minimatch',
-    alert: 154,
-    // GHSA-g3hv-75wg-m249 <11.0.1 -> 11.0.1.
+    alert: 155,
+    // GHSA-g3hv-75wg-m249 >=7.0.0 <11.0.1 -> 11.0.1 (alert #154 had it as
+    // <11.0.1 before GitHub narrowed the range and withdrew that alert).
     advisories: ['GHSA-g3hv-75wg-m249'],
-    ranges: [{ fixed: '11.0.1' }],
-    dependents: [
-      '@eslint/config-array',
-      '@eslint/eslintrc',
-      '@expo/fingerprint',
-      '@typescript-eslint/typescript-estree',
-      'eslint',
-      'eslint-plugin-import',
-      'eslint-plugin-jsx-a11y',
-      'eslint-plugin-react',
-      'glob',
-      'readdir-glob',
-    ],
+    ranges: [{ from: '7.0.0', fixed: '11.0.1' }],
+    dependents: ['@expo/fingerprint', '@typescript-eslint/typescript-estree', 'readdir-glob'],
   },
   {
     pkg: 'deepmerge',
@@ -418,7 +455,7 @@ const DISMISSED: Dismissal[] = [
 /**
  * Packages a dismissal relies on staying where they are, whatever their
  * version: minimatch 10.2.6 reaches the web server through exceljs >
- * archiver > readdir-glob, and #154 stays dismissed because exceljs adds
+ * archiver > readdir-glob, and #155 stays dismissed because exceljs adds
  * entries only with archiver's append() and file(), while only its
  * directory() and glob() call readdir-glob. Any other dependent of either,
  * our own code included, fails the check.
@@ -562,7 +599,7 @@ function unnamedDependents(lockfile: string, named: Record<string, string[]>): s
 
 /**
  * What a dismissal no longer covers: each dependent of a locked version
- * inside its ranges that it does not name, as `glob@13.0.6 <- some-lib`, and
+ * inside its ranges that it does not name, as `minimatch@10.2.6 <- some-lib`, and
  * a dismissal with no locked version inside its ranges any more (stale: an
  * upgrade took the vulnerable copy out). Throws when a version inside the
  * ranges is locked but nothing seems to depend on it, since that means the
@@ -647,6 +684,7 @@ describe('the check itself', () => {
       'sharp@0.35.4',
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
+      'node-forge@1.4.2',
       'decode-uri-component@0.5.0',
       "'@scope/other@1.0.0'",
     ]);
@@ -662,6 +700,7 @@ describe('the check itself', () => {
       'sharp@0.35.4',
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
+      'node-forge@1.4.2',
       'decode-uri-component@0.5.0',
     ]);
     expect(
@@ -676,7 +715,7 @@ describe('the check itself', () => {
           'happy-dom@21.0.4',
           'sharp@0.35.5',
           'shell-quote@1.11.0',
-          'node-forge@1.4.1',
+          'node-forge@1.4.3',
           'decode-uri-component@0.5.1',
         ]),
       ),
@@ -736,16 +775,6 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
     expect(unnamedDependents(LOCKFILE, DISMISSAL_CHAINS)).toEqual([]);
   });
 
-  it("keeps the phone app's tsconfig.json, without which `expo start` runs the glob walk #153 is about", () => {
-    // Expo's TypeScript check looks for TypeScript files with a glob walk it
-    // aborts when it runs over five seconds, and only in a project with no
-    // tsconfig.json (see DISMISSED).
-    const tsconfig = statSync(join(REPO_ROOT, 'apps', 'mobile', 'tsconfig.json'), {
-      throwIfNoEntry: false,
-    });
-    expect(tsconfig?.isFile()).toBe(true);
-  });
-
   it('reads who depends on what in the real lockfile', () => {
     const all = dependents(LOCKFILE).byName;
     expect(all.size).toBeGreaterThan(1000);
@@ -802,22 +831,23 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
     ].join('\n');
 
   // Today's shape, cut down: the versions inside the ranges, with dependents
-  // the dismissals name; glob 7.2.3, outside glob's range, under
-  // archiver-utils and rimraf; and exceljs > archiver > readdir-glob on the
-  // web server.
+  // the dismissals name; glob 14.0.7 on minimatch 11.0.10, both outside the
+  // ranges; glob 7.2.3 under archiver-utils and rimraf; and exceljs >
+  // archiver > readdir-glob on the web server.
   const web = { 'apps/web': ['exceljs: 4.4.0'] };
   const today: Record<string, Lists> = {
-    "'@expo/cli@57.0.24(expo@57.0.22)'": { dependencies: ['glob: 13.0.6'] },
-    "'@expo/config@57.0.9'": { dependencies: ['deepmerge: 4.3.1', 'glob: 13.0.6'] },
-    "'@expo/fingerprint@0.20.3'": { dependencies: ['glob: 13.0.6', 'minimatch: 10.2.6'] },
+    "'@expo/cli@57.0.24(expo@57.0.22)'": { dependencies: ['glob: 14.0.7'] },
+    "'@expo/config@57.0.9'": { dependencies: ['deepmerge: 4.3.1', 'glob: 14.0.7'] },
+    "'@expo/fingerprint@0.20.13'": { dependencies: ['glob: 14.0.7', 'minimatch: 10.2.6'] },
     'archiver-utils@2.1.0': { dependencies: ['glob: 7.2.3'] },
     'archiver@5.3.2': { dependencies: ['archiver-utils: 2.1.0', 'readdir-glob: 1.1.3'] },
     'deepmerge@4.3.1': {},
     'eslint@9.39.5': { dependencies: ['minimatch: 3.1.5'] },
     'exceljs@4.4.0': { dependencies: ['archiver: 5.3.2', 'rimraf: 2.7.1'] },
-    'glob@13.0.6': { dependencies: ['minimatch: 10.2.6'] },
+    'glob@14.0.7': { dependencies: ['minimatch: 11.0.10'] },
     'glob@7.2.3': { dependencies: ['minimatch: 3.1.5'] },
     'minimatch@10.2.6': {},
+    'minimatch@11.0.10': {},
     'minimatch@3.1.5': {},
     'readdir-glob@1.1.3': { dependencies: ['minimatch: 10.2.6'] },
     'rimraf@2.7.1': { dependencies: ['glob: 7.2.3'] },
@@ -825,28 +855,42 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
 
   it('passes the dependents a dismissal names, and ignores those of a version outside its range', () => {
     expect(undismissed(graph(web, today))).toEqual([]);
+    expect(vulnerableLocked(graph(web, today))).toEqual([]);
     expect(unnamedDependents(graph(web, today), DISMISSAL_CHAINS)).toEqual([]);
+  });
+
+  it('starts the minimatch range at 7.0.0: 6.x is outside it, 7.0.0 is inside', () => {
+    // eslint is not named in the minimatch dismissal, so a copy it depends on
+    // passes only when that copy is below the range.
+    const on = (version: string): string =>
+      graph(web, {
+        ...today,
+        'eslint@9.39.5': { dependencies: [`minimatch: ${version}`] },
+        [`minimatch@${version}`]: {},
+      });
+    expect(undismissed(on('6.2.3'))).toEqual([]);
+    expect(undismissed(on('7.0.0'))).toEqual(['minimatch@7.0.0 <- eslint']);
+    expect(undismissed(on('10.2.6'))).toEqual(['minimatch@10.2.6 <- eslint']);
   });
 
   it('flags a dependent the dismissal does not name, however it is listed', () => {
     // A workspace or a package can list a dependency under an npm alias
-    // (`g: glob@13.0.6`), and both checks follow it to the real package.
+    // (`mm: minimatch@10.2.6`), and both checks follow it to the real package.
     const lock = graph(
       {
-        'apps/web': ['exceljs: 4.4.0', 'minimatch: 10.2.6', 'archiver: 5.3.2'],
-        'packages/core': ['g: glob@13.0.6', 'rg: readdir-glob@1.1.3'],
+        'apps/web': ['exceljs: 4.4.0', 'archiver: 5.3.2'],
+        'packages/core': ['mm: minimatch@10.2.6', 'rg: readdir-glob@1.1.3'],
       },
       {
         ...today,
         'alias-lib@1.0.0': { dependencies: ['arc: archiver@5.3.2'] },
-        'other-lib@1.0.0': { dependencies: ['g: glob@13.0.6', 'readdir-glob: 1.1.3'] },
+        'other-lib@1.0.0': { dependencies: ['mm: minimatch@10.2.6', 'readdir-glob: 1.1.3'] },
         'server-lib@2.0.0': { optionalDependencies: ['deepmerge: 4.3.1(peer-lib@1.0.0)'] },
       },
     );
     expect(undismissed(lock)).toEqual([
-      'glob@13.0.6 <- other-lib',
-      'glob@13.0.6 <- workspace packages/core',
-      'minimatch@10.2.6 <- workspace apps/web',
+      'minimatch@10.2.6 <- other-lib',
+      'minimatch@10.2.6 <- workspace packages/core',
       'deepmerge@4.3.1 <- server-lib',
     ]);
     expect(unnamedDependents(lock, DISMISSAL_CHAINS)).toEqual([
@@ -858,47 +902,53 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
   });
 
   it('flags a dependent that moves onto a version inside the range', () => {
-    // archiver 7 asks for archiver-utils ^5.0.2, which asks for glob ^10.
+    // archiver 7 asks for archiver-utils ^5.0.2, which asks for glob ^10:
+    // glob 10 fails the floor, and the minimatch 9 it asks for is a copy
+    // inside the dismissed range that glob is not named for.
     const lock = graph(web, {
       ...today,
       'archiver@5.3.2': { dependencies: ['archiver-utils: 5.0.2', 'readdir-glob: 1.1.3'] },
       'archiver-utils@5.0.2': { dependencies: ['glob: 10.5.0'] },
-      'glob@10.5.0': { dependencies: ['minimatch: 10.2.6'] },
+      'glob@10.5.0': { dependencies: ['minimatch: 9.0.5'] },
+      'minimatch@9.0.5': {},
     });
-    expect(undismissed(lock)).toEqual(['glob@10.5.0 <- archiver-utils']);
+    expect(vulnerableLocked(lock)).toEqual([
+      'glob@10.5.0 (GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c)',
+    ]);
+    expect(undismissed(lock)).toEqual(['minimatch@9.0.5 <- glob']);
   });
 
   it('reports a dismissal with no locked version inside its range any more', () => {
-    // An Expo release on glob 14, and glob 7.2.3 still under rimraf: none of
-    // the three dismissals has a vulnerable copy left to cover.
+    // An Expo release on glob 14 and minimatch 11, and glob 7.2.3 still under
+    // rimraf: neither dismissal has a vulnerable copy left to cover.
     const lock = graph(web, {
-      "'@expo/cli@58.1.18'": { dependencies: ['glob: 14.0.3'] },
+      "'@expo/cli@58.1.18'": { dependencies: ['glob: 14.0.7'] },
       'exceljs@4.4.0': { dependencies: ['rimraf: 2.7.1'] },
-      'glob@14.0.3': {},
+      'glob@14.0.7': { dependencies: ['minimatch: 11.0.10'] },
       'glob@7.2.3': {},
+      'minimatch@11.0.10': {},
       'rimraf@2.7.1': { dependencies: ['glob: 7.2.3'] },
     });
     expect(undismissed(lock)).toEqual([
-      'glob: no locked version is inside the dismissed range any more: remove this entry and re-check alert #153',
-      'minimatch: no locked version is inside the dismissed range any more: remove this entry and re-check alert #154',
+      'minimatch: no locked version is inside the dismissed range any more: remove this entry and re-check alert #155',
       'deepmerge: no locked version is inside the dismissed range any more: remove this entry and re-check alert #140',
     ]);
   });
 
   it('fails closed when it cannot read who asks for a version it checks', () => {
-    // Something asks for glob 7.2.3, but nothing for 13.0.6.
+    // Something asks for minimatch 3.1.5, but nothing for 10.2.6.
     expect(() =>
       undismissed(
         graph(
           {},
           {
-            'glob@13.0.6': {},
-            'glob@7.2.3': {},
-            'rimraf@2.7.1': { dependencies: ['glob: 7.2.3'] },
+            'minimatch@10.2.6': {},
+            'minimatch@3.1.5': {},
+            'eslint@9.39.5': { dependencies: ['minimatch: 3.1.5'] },
           },
         ),
       ),
-    ).toThrow(/glob@13\.0\.6 is locked but nothing depends on it/);
+    ).toThrow(/minimatch@10\.2\.6 is locked but nothing depends on it/);
     expect(() =>
       unnamedDependents(graph({}, { 'readdir-glob@1.1.3': {} }), DISMISSAL_CHAINS),
     ).toThrow(/nothing depends on it/);

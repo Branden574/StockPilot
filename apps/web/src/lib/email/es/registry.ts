@@ -251,6 +251,181 @@ export const ES_EMAILS: readonly EsEmailDefinition[] = [
     motionAsset: 'pulse',
     footer: 'ess',
   }),
+  // Outside the design package (2026-11-21, sign-in alerts): what follows a
+  // member's "This was not me". The member is told every session ended and
+  // asked to reset the password; the owners and admins of each organization
+  // the member belongs to are told who reported it and on which kind of
+  // device (the family, never the member's own label). No motion: a plain
+  // record of what was done. Neither subject says "signed out everywhere" (a
+  // device already open keeps its pass until it expires), and the admins'
+  // subject is fixed words: the member's own name is in the body only.
+  d({
+    id: 'signin-signed-out',
+    family: 'security',
+    name: 'Sessions Ended',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'The member said a sign-in alert was not them; every session of the account was ended',
+    to: 'Account holder',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'We ended every session of your StockPilot account',
+    preheader: () =>
+      'You said a sign-in was not you, so every session of your account has been ended. Reset your password now.',
+    badge: { variant: 'sec', label: () => 'Sessions ended' },
+    cta: 'Reset my password',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  d({
+    id: 'signin-reported',
+    family: 'security',
+    name: 'Sign-In Reported',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A member said a sign-in alert was not them (sent to the owners and admins of each organization they belong to)',
+    to: 'Organization owners and admins',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'A member reported a sign-in they did not make',
+    preheader: () =>
+      'Every session of their account has been ended. See the sign-in alerts of your organization.',
+    badge: { variant: 'sec', label: () => 'Reported sign-in' },
+    cta: 'Review sign-in alerts',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // Outside the design package (2026-11-15): the code that confirms deleting
+  // an account with no authenticator. The code is in the body only, never in
+  // the subject or the preheader (a dry-run send logs the subject).
+  d({
+    id: 'account-delete-code',
+    family: 'security',
+    name: 'Account Deletion Code',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A person with no authenticator asks for a code to confirm deleting their account',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'Your code to delete your StockPilot account',
+    preheader: (p: { codeExpiry: string }) =>
+      `Enter this code to confirm deleting your account. It works for ${p.codeExpiry}. If you did not ask, nothing happens unless the code is used.`,
+    badge: { variant: 'sec', label: () => 'Delete account' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // Outside the design package (2026-11-21, passkeys, plan 2.8): a passkey
+  // added to or removed from the account. Never the member's name for the
+  // passkey (review 1 F5): "a passkey" and the kind of device our server read.
+  d({
+    id: 'passkey-added',
+    family: 'security',
+    name: 'Passkey Added',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A passkey was added to the account (Settings, Security)',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'A passkey was added to your StockPilot account',
+    preheader: (p: { device: string }) =>
+      `A passkey was added from ${p.device}. If this was not you, remove it in Settings, Security, and change your password.`,
+    badge: { variant: 'sec', label: () => 'Passkey added' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  d({
+    id: 'passkey-removed',
+    family: 'security',
+    name: 'Passkey Removed',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A passkey was removed from the account (Settings, Security)',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'A passkey was removed from your StockPilot account',
+    preheader: () =>
+      'A passkey was removed and your other devices were signed out. If this was not you, change your password now.',
+    badge: { variant: 'sec', label: () => 'Passkey removed' },
+    cta: 'Contact support',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // A sign-in ended by the hourly passkey check (integrator decision C,
+  // 2026-11-21): its second step was answered by a code our server did not
+  // send. At most one a day per account (server/security/passkey-detector.ts).
+  // Sent only when the check really ended the sign-in, which it does only
+  // while platform_settings.passkey_check_ends_sessions is on (off by
+  // default: report only, review 3 A7).
+  d({
+    id: 'passkey-sign-in-ended',
+    family: 'security',
+    name: 'Sign-in Ended',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger:
+      'The hourly passkey check ended a sign-in whose second step did not come from the member\'s passkey (at most one a day)',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: () => 'We ended a sign-in to your StockPilot account',
+    preheader: () =>
+      'We could not confirm a sign-in to your account was you, so we ended it. Reset your password now.',
+    badge: { variant: 'sec', label: () => 'Sign-in ended' },
+    cta: 'Reset your password',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
+  // A recovery code was used (2026-11-21, answers Q6 and Q7 of the passkey
+  // plan): every authenticator app (and passkey) of the account was removed
+  // and its other sessions ended. Sent to every account that spends a code.
+  // The subject takes two flags only, so nothing a member typed reaches it:
+  // when a method could not be removed (the review of stage 5, finding 1),
+  // or the code removed nothing (REVIEW-STAGE-6B finding 2), it says only
+  // that a code was used.
+  d({
+    id: 'recovery-code-used',
+    family: 'security',
+    name: 'Sign-in Methods Removed',
+    status: 'live',
+    category: 'ess',
+    tag: 'Security',
+    trigger: 'A recovery code was used on the code page or in Settings, Security',
+    to: 'Account holder (current address)',
+    from: 'StockPilot Security <security@stockpilotusa.com>',
+    replyTo: 'Not monitored — support link inside',
+    subject: (p: { methodsLeft?: boolean; nothingRemoved?: boolean } = {}) =>
+      p.methodsLeft || p.nothingRemoved
+        ? 'A recovery code was used on your StockPilot account'
+        : 'Your StockPilot sign-in methods were removed',
+    preheader: () =>
+      'A recovery code was used on your account. If this was not you, reset your password now.',
+    badge: {
+      variant: 'sec',
+      label: (p: { methodsLeft?: boolean; nothingRemoved?: boolean } = {}) =>
+        p.methodsLeft || p.nothingRemoved ? 'Recovery code used' : 'Methods removed',
+    },
+    cta: 'Reset your password',
+    motionNote: 'None',
+    motionAsset: null,
+    footer: 'ess',
+  }),
 
   // ── Invitations ───────────────────────────────────────────────────
   d({

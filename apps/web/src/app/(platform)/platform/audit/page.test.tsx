@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The platform audit, redesigned as a ledger table (P5.3). Pinned: the gate
- * runs before the read, the newest-200 read and its ?org= filter (only a
+ * runs before the read, the newest-200 read (one row past it is asked for,
+ * to know when the list was cut) and its ?org= filter (only a
  * UUID), the filter note with Show all, the six columns, the action labels
  * with "(superseded)", the target and reason fallbacks, the empty words, and
  * the table living in a keyboard-reachable scroll region.
@@ -60,10 +61,10 @@ beforeEach(() => {
 });
 
 describe('platform audit', () => {
-  it('gates before reading, and reads the newest 200', async () => {
+  it('gates before reading, and reads the newest 200 and one row past them', async () => {
     await renderPage();
     expect(h.order).toEqual(['gate', 'read']);
-    expect(h.list).toHaveBeenCalledWith({ limit: 200, organizationId: undefined });
+    expect(h.list).toHaveBeenCalledWith({ limit: 201, organizationId: undefined });
     expect(screen.getByRole('heading', { level: 1, name: 'Platform audit' })).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -74,7 +75,7 @@ describe('platform audit', () => {
 
   it('filters to one org only for a UUID, says so, and offers Show all', async () => {
     const { unmount } = await renderPage(ORG);
-    expect(h.list).toHaveBeenLastCalledWith({ limit: 200, organizationId: ORG });
+    expect(h.list).toHaveBeenLastCalledWith({ limit: 201, organizationId: ORG });
     expect(screen.getByText('Filtered to one organization.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Show all' })).toHaveAttribute(
       'href',
@@ -83,7 +84,7 @@ describe('platform audit', () => {
     unmount();
 
     await renderPage('not-a-uuid');
-    expect(h.list).toHaveBeenLastCalledWith({ limit: 200, organizationId: undefined });
+    expect(h.list).toHaveBeenLastCalledWith({ limit: 201, organizationId: undefined });
     expect(screen.queryByText('Filtered to one organization.')).toBeNull();
   });
 
@@ -175,6 +176,89 @@ describe('platform audit', () => {
     // A detail this build cannot read prints the label alone, never a guess.
     expect(within(second).getByText('Order items access changed')).toBeInTheDocument();
     expect(second).not.toHaveTextContent('→');
+  });
+
+  it('labels the passkey switches and shows which one and what it changed from and to', async () => {
+    h.list.mockResolvedValue([
+      row({
+        id: 'k1',
+        action: 'passkeys_switched',
+        targetUserId: null,
+        targetUserEmail: null,
+        targetOrganizationId: null,
+        detail: { setting: 'passkeys_on', from: false, to: true },
+      }),
+      row({
+        id: 'k2',
+        action: 'passkeys_switched',
+        targetUserId: null,
+        targetUserEmail: null,
+        targetOrganizationId: null,
+        detail: { setting: 'passkey_adds_on', from: true, to: false },
+      }),
+      row({
+        id: 'k3',
+        action: 'org_passkeys_switched',
+        targetUserId: null,
+        targetUserEmail: null,
+        detail: { from: true, to: false },
+      }),
+      row({
+        id: 'k5',
+        action: 'passkeys_switched',
+        targetUserId: null,
+        targetUserEmail: null,
+        targetOrganizationId: null,
+        detail: { setting: 'passkeys_on', from: true, to: false, not_applied: true },
+      }),
+      row({
+        id: 'k4',
+        action: 'passkeys_switched',
+        targetUserId: null,
+        targetUserEmail: null,
+        detail: { setting: 'something_else', from: 'no', to: 1 },
+      }),
+    ]);
+    await renderPage();
+    const region = screen.getByRole('region', { name: 'Platform audit' });
+    const [, first, second, third, notApplied, fourth] = within(region).getAllByRole(
+      'row',
+    ) as HTMLElement[];
+    // A second row that marks a press whose write failed after its record.
+    expect(
+      within(notApplied!).getByText('Passkeys for everyone: On → Off (not applied)'),
+    ).toBeInTheDocument();
+    expect(within(first!).getByText('Switched passkeys')).toBeInTheDocument();
+    expect(within(first!).getByText('Passkeys for everyone: Off → On')).toBeInTheDocument();
+    expect(within(second!).getByText('New passkeys: On → Off')).toBeInTheDocument();
+    expect(within(third!).getByText("Switched an organization's passkeys")).toBeInTheDocument();
+    expect(within(third!).getByText('On → Off')).toBeInTheDocument();
+    expect(third).toHaveTextContent(ORG);
+    // A detail this build cannot read prints the label alone, never a guess.
+    expect(within(fourth!).getByText('Switched passkeys')).toBeInTheDocument();
+    expect(fourth).not.toHaveTextContent('→');
+  });
+
+  it('a trail past 200 shows the newest 200 and says so (B55)', async () => {
+    h.list.mockResolvedValue(Array.from({ length: 201 }, (_, i) => row({ id: `r${i}` })));
+    await renderPage();
+    const region = screen.getByRole('region', { name: 'Platform audit' });
+    // The header row and 200 events: the row read past the limit is not shown.
+    expect(within(region).getAllByRole('row')).toHaveLength(201);
+    expect(screen.getByText('Showing the first 200 audit events.')).toBeInTheDocument();
+  });
+
+  it('a trail of exactly 200, or fewer, has no such line (B55)', async () => {
+    h.list.mockResolvedValue(Array.from({ length: 200 }, (_, i) => row({ id: `r${i}` })));
+    const { unmount } = await renderPage();
+    const region = screen.getByRole('region', { name: 'Platform audit' });
+    expect(within(region).getAllByRole('row')).toHaveLength(201);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    unmount();
+
+    h.list.mockResolvedValue([row()]);
+    await renderPage();
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
   });
 
   it('keeps the empty words', async () => {

@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { accountIdHash } from '@/lib/auth/passkey-bridge';
 import { reportError } from '@/lib/error-reporter';
 import { listRows } from '@/server/services/lib/list-rows';
 
@@ -144,7 +145,8 @@ export async function ownAddressVerdict(
   await reportError(failure, {
     tag: report.tag,
     level: 'warning',
-    extra: { ...report.extra, organizationId: person.organizationId, userId: person.userId },
+    userIdHash: accountIdHash(person.userId),
+    extra: { ...report.extra, organizationId: person.organizationId },
   });
   return 'unreadable';
 }

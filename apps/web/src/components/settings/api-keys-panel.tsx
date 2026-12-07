@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { LocalDateTime } from '@/components/ui/local-datetime';
 import { useHydrated } from '@/lib/use-hydrated';
 import { createApiKeyAction, revokeApiKeyAction } from '@/server/actions/api-keys';
 
@@ -31,6 +32,42 @@ export interface PanelApiKey {
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  /** StockPilot paused the key: since when (null: not paused). */
+  pausedAt: string | null;
+  /** When StockPilot's pause is due to end (null: until StockPilot releases it). */
+  pausedUntil: string | null;
+}
+
+/**
+ * A key StockPilot paused (and that is not revoked: a revoked key keeps the
+ * pause only as its record). The pause is StockPilot's: nothing here can
+ * lift it, and the database refuses any change to it from this organization.
+ * The key can still be revoked, which is final either way.
+ */
+function PausedNote({ k, hydrated }: { k: PanelApiKey; hydrated: boolean }) {
+  // An end that has passed is not "ended": the key stays refused until
+  // StockPilot's release runs, so it reads "release pending". Decided once
+  // hydrated (the viewer's clock, as the times are in the viewer's zone).
+  const ended = hydrated && k.pausedUntil !== null && Date.parse(k.pausedUntil) <= Date.now();
+  return (
+    <p className="text-muted-foreground mt-1 text-[12px] [overflow-wrap:anywhere]">
+      <LocalDateTime iso={k.pausedAt!} prefix="Paused since " />
+      {k.pausedUntil === null ? (
+        hydrated ? (
+          ' · until StockPilot releases it'
+        ) : null
+      ) : (
+        <LocalDateTime iso={k.pausedUntil} prefix=" · until " />
+      )}
+      {ended ? ' · release pending' : null}
+      {hydrated ? (
+        <>
+          . Requests that use this key are refused while it is paused. Only StockPilot can lift the
+          pause; you can still revoke the key.
+        </>
+      ) : null}
+    </p>
+  );
 }
 
 export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
@@ -189,6 +226,10 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
                     <Badge variant="destructive" dot>
                       Revoked
                     </Badge>
+                  ) : k.pausedAt ? (
+                    <Badge variant="warning" dot>
+                      Paused by StockPilot
+                    </Badge>
                   ) : (
                     <Badge variant="success" dot>
                       Active
@@ -203,6 +244,7 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
                       : null
                     : ' · never used'}
                 </div>
+                {!k.revokedAt && k.pausedAt ? <PausedNote k={k} hydrated={hydrated} /> : null}
               </div>
               {!k.revokedAt && (
                 <Button

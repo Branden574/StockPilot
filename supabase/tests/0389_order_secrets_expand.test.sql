@@ -1,4 +1,7 @@
 -- supabase/tests/0389_order_secrets_expand.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
 --
 -- Proves migration 0389 (slice B, order secrets expand): a newly minted order
 -- signature token is stored as its sha256 on the order row every member
@@ -574,7 +577,7 @@ select is(
   'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13\n'
   -- Re-pinned by 0395 (was f7a14a46d2c70f635c3da844c786ce67): the driver branch also
   -- requires a member with Orders on (0395 R3); the hand-over accounting is unchanged.
-  'confirm_physical_signature(uuid,text)|c0d1c11d31dd86e072f05b72f299535c\n'
+  'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612\n'
   -- Re-pinned by 0390 (was a7fabd5fb3d07467135006b56581e46c and
   -- e0f2ae5d7d3564cdad3b36ba4cf5aa8c): slice D removes the manager-by-role
   -- term from each gate and nothing else (0390 R8, R9, R11); the secret
@@ -584,11 +587,11 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R5:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'reopen_picking(uuid,text)|b62fbb68ee0d0eb44a9e641921a757e5\n'
+  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6\n'
   -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R4:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'resume_fulfillment(uuid)|ce593a9203c41c1a7311b1af27d4cbd3\n'
+  'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb\n'
   -- Re-pinned by 0392 (was 1b109d535811e9a21c43d01dcc344892, 0365's body): the
   -- insert guard also refuses an admin-client (service_role) insert carrying
   -- a return token, a track token or a signature image (0392 suite G23);

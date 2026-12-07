@@ -170,3 +170,31 @@ export async function assignCycleCountAction(input: {
     return toResult(e);
   }
 }
+
+const addNoteSchema = z.object({
+  id: z.string().uuid(),
+  text: z
+    .string()
+    .trim()
+    .min(1, 'Write a note first.')
+    .max(1000, 'A note can be at most 1000 characters.'),
+});
+
+/** Adds a note to a completed or canceled count; returns the count's whole notes. */
+export async function addCycleCountNoteAction(input: {
+  id: string;
+  text: string;
+}): Promise<ActionResult<{ notes: string }>> {
+  const parsed = addNoteSchema.safeParse(input);
+  if (!parsed.success)
+    return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
+  try {
+    const svc = await CycleCountsService.forCurrentUser();
+    const result = await svc.addNote(parsed.data.id, parsed.data.text);
+    revalidatePath('/dashboard/cycle-counts');
+    revalidatePath(`/dashboard/cycle-counts/${parsed.data.id}`);
+    return ok(result);
+  } catch (e) {
+    return toResult(e);
+  }
+}

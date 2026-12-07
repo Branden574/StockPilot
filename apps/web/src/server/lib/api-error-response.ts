@@ -7,11 +7,17 @@ import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { reportError, type ErrorContext } from '@/lib/error-reporter';
 import { asReportableError } from '@/lib/error-text';
+import {
+  SERVER_BUSY_CODE,
+  SERVER_BUSY_RETRY_AFTER_SECONDS,
+  ServerBusyError,
+} from '@/server/lib/server-busy';
 
 /**
  * The sentence an API route answers for a failure it did not expect: the one
@@ -73,7 +79,12 @@ export interface InternalErrorResponseOptions {
  * answering "no membership"). A module state that could not be read
  * (ModulesUnavailableError, thrown when a route asks about a module whose
  * state withApiContext could not read, S81) is answered the same way: a 5xx
- * the phone retries, never the 403 a module that is off gets.
+ * the phone retries, never the 403 a module that is off gets. So is the
+ * cookie session's organization row read that did not answer
+ * (OrganizationRowUnavailableError, lib/dashboard/request-cache.ts); the API
+ * context reads the row its own way and holds a failed read to the strictest
+ * policy and the module state as unknown, so a route meets this class only
+ * through a cookie-session helper.
  *
  * The guard app/api/no-raw-error-text.guard.test.ts fails an API route that
  * answers an error's own text again.
@@ -84,11 +95,13 @@ export function internalErrorResponse(
   opts: InternalErrorResponseOptions = {},
 ): NextResponse {
   rethrowControlFlow(e);
+  if (e instanceof ServerBusyError) return serverBusyResponse(e, tag, opts);
   if (
     e instanceof PermissionsUnavailableError ||
     e instanceof AccountStatusUnavailableError ||
     e instanceof MembershipUnavailableError ||
-    e instanceof ModulesUnavailableError
+    e instanceof ModulesUnavailableError ||
+    e instanceof OrganizationRowUnavailableError
   ) {
     void reportError(e, reportContext(tag, { ...opts, level: 'warning' }));
     return NextResponse.json(
@@ -104,6 +117,27 @@ export function internalErrorResponse(
       message: opts.message ?? UNEXPECTED_ERROR_MESSAGE,
     },
     { status: opts.status ?? 500, ...(opts.headers ? { headers: opts.headers } : {}) },
+  );
+}
+
+/**
+ * The answer to a request the server could not take on now, with nothing
+ * written (ServerBusyError, server/lib/server-busy.ts): 503 `server_busy`
+ * with Retry-After and the try-again sentence, reported as a warning. The
+ * phone sends a 503 again (its outbox and photo uploads read 5xx as "not
+ * done, try again"); the request may be sent again as it was.
+ */
+export function serverBusyResponse(
+  e: ServerBusyError,
+  tag: string,
+  opts: InternalErrorResponseOptions = {},
+): NextResponse {
+  void reportError(e, reportContext(tag, { ...opts, level: 'warning' }));
+  const headers = new Headers(opts.headers);
+  headers.set('Retry-After', String(SERVER_BUSY_RETRY_AFTER_SECONDS));
+  return NextResponse.json(
+    { ...opts.body, error: SERVER_BUSY_CODE, message: UNEXPECTED_ERROR_MESSAGE },
+    { status: 503, headers },
   );
 }
 
@@ -138,8 +172,9 @@ export function answerModuleState(
  *
  *   - outside the caller's warehouses: 403 with its own words (app text), as
  *     v1/cycle-counts/route.ts and v1/items/route.ts answer it. The phone's
- *     outbox treats a 403 as final (drain-failure.ts), where the 500 this
- *     used to be was sent again for ever;
+ *     outbox parks a 403 once it has made sure the refusal is not the
+ *     authenticator answer, keeping the row until then (drain-failure.ts),
+ *     where the 500 this used to be was sent again for ever;
  *   - the caller's own access could not be read (accessUnreadable): 503 with
  *     Retry-After and core's sentence, which claims no scope. Another try may
  *     work, and the outbox sends it again. Reported as a warning: the failed

@@ -8,6 +8,8 @@ import {
   type NeededByRevisionOutcome,
   type NeededBySchedule,
   type PartialAction,
+  type PickRackLineChoice,
+  type PickRackOption,
   type ShortfallPoResult,
 } from '@stockpilot/core';
 
@@ -15,6 +17,7 @@ import { api } from './api';
 import type { ReviseNeededByBody } from './order-needed-by';
 import type { DraftShortfallPoBody } from './order-shortfall-po';
 import type { CreateReturnBody } from './order-returns';
+import { parsePickRackOptions } from './pick-racks';
 
 /**
  * Typed wrapper over the mobile `api()` client for ADVANCING an order through
@@ -48,7 +51,10 @@ export type OrderAction =
   | { action: 'claim_picking' }
   | { action: 'assign_picking'; pickerUserId: string }
   | { action: 'release_picking' }
-  | { action: 'complete_picking' }
+  // `racks` (0495): the racks the picker took each changed line from (core
+  // pickRacksChoiceSchema); left out, every line is drawn in the automatic
+  // order. Built by lib/pick-racks.ts pickCompleteBody.
+  | { action: 'complete_picking'; racks?: PickRackLineChoice[] }
   // Manager override: rewind a picked/packed (pre-signature) order to picking
   // so a miscount can be fixed. Reason required; the server refuses once signed.
   | { action: 'reopen_picking'; reason: string }
@@ -248,6 +254,12 @@ export async function listOrderDrivers(orderId: string): Promise<OrderDriver[]> 
 /** One order line as returned by GET /api/v1/orders/<id>, for digital picking. */
 export interface OrderDetailLine {
   id: string;
+  /**
+   * order_request_lines.item_id. Present even when the item itself is not
+   * readable (item null); the digital pick's same-item rule reads it, as the
+   * web does.
+   */
+  item_id?: string | null;
   quantity_requested: number;
   quantity_picked: number | null;
   quantity_fulfilled: number | null;
@@ -282,6 +294,20 @@ export interface OrderDetail {
 /** Fetch an order's header + per-line items so the app can pick line-by-line. */
 export async function getOrderDetail(orderId: string): Promise<OrderDetail> {
   return api<OrderDetail>(`/api/v1/orders/${orderId}`);
+}
+
+/**
+ * The racks for a pick (0495, GET /api/v1/orders/<id>/pick-racks, the web
+ * pick screen's read): per order line, the places in the order's warehouse
+ * holding its item that the caller may see, in the order the pick takes them,
+ * with the database's automatic split. The route gates it as the web does
+ * (orders module, read access to the order's warehouse; 404 an order the
+ * caller cannot open). Throws on a refusal, no answer, or an answer this build
+ * cannot read (lib/pick-racks.ts parsePickRackOptions): the pick then goes on
+ * with no rack choice.
+ */
+export async function getPickRackOptions(orderId: string): Promise<PickRackOption[]> {
+  return parsePickRackOptions(await api<unknown>(`/api/v1/orders/${orderId}/pick-racks`));
 }
 
 /**

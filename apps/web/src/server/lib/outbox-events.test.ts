@@ -147,7 +147,7 @@ describe('publishOutboxEvent: a signed-in member action', () => {
 describe('publishOutboxEventForResolvedOrganization: a requester return or a public request', () => {
   it.each([
     ['return.created', 'return', 'requester_return'],
-    ['public_request.created', 'order_request', 'public_request_link'],
+    ['public_request.created', 'order_request', 'public_request_confirmation'],
   ] as const)(
     'records %s on the service client in the resolved organization',
     async (topic, aggregateType, resolvedBy) => {
@@ -177,7 +177,7 @@ describe('publishOutboxEventForResolvedOrganization: a requester return or a pub
     'refuses %s, which only a member action records, and reports it',
     async (topic) => {
       await publishOutboxEventForResolvedOrganization(
-        { organizationId: 'org-resolved', resolvedBy: 'public_request_link' },
+        { organizationId: 'org-resolved', resolvedBy: 'public_request_confirmation' },
         { topic: topic as never, aggregateId: ID, payload: {} },
       );
       expect(holder.creates).toBe(0);
@@ -212,7 +212,10 @@ describe('the dedupe key names the document in lower case', () => {
   });
 
   it('a member-free event for an upper-case id has the same key as for the lower-case id', async () => {
-    const resolved = { organizationId: 'org-resolved', resolvedBy: 'public_request_link' } as const;
+    const resolved = {
+      organizationId: 'org-resolved',
+      resolvedBy: 'public_request_confirmation',
+    } as const;
     await publishOutboxEventForResolvedOrganization(resolved, {
       topic: 'public_request.created',
       aggregateId: UPPER,
@@ -268,7 +271,7 @@ describe('a failed write is reported and never thrown', () => {
     });
     await expect(
       publishOutboxEventForResolvedOrganization(
-        { organizationId: 'org-resolved', resolvedBy: 'public_request_link' },
+        { organizationId: 'org-resolved', resolvedBy: 'public_request_confirmation' },
         { topic: 'public_request.created', aggregateId: ID, payload: {} },
       ),
     ).resolves.toBeUndefined();
@@ -283,5 +286,40 @@ describe('a failed write is reported and never thrown', () => {
     await publishOutboxEvent(ctx(), event);
     expect(admin.rpcCalls).toHaveLength(1);
     expect(reportErrorMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('publishOutboxEvent answers whether this call recorded the event', () => {
+  const event = {
+    topic: 'receipt.posted' as const,
+    aggregateId: ID,
+    payload: { receiptNumber: 'RCV-000001' },
+  };
+
+  it('true when publish_outbox returns the new id', async () => {
+    useAdmin({ 'rpc:publish_outbox': { data: 'evt-1', error: null } });
+    await expect(publishOutboxEvent(ctx(), event)).resolves.toBe(true);
+  });
+
+  it('false when the key was already held (no id back, no error)', async () => {
+    useAdmin({ 'rpc:publish_outbox': { data: null, error: null } });
+    await expect(publishOutboxEvent(ctx(), event)).resolves.toBe(false);
+  });
+
+  it('not known (undefined) on an error answer, a thrown call, an odd answer or a refused context', async () => {
+    useAdmin({ 'rpc:publish_outbox': { data: null, error: { message: 'publish failed' } } });
+    await expect(publishOutboxEvent(ctx(), event)).resolves.toBeUndefined();
+    useAdmin({
+      'rpc:publish_outbox': () => {
+        throw new Error('fetch failed');
+      },
+    });
+    await expect(publishOutboxEvent(ctx(), event)).resolves.toBeUndefined();
+    useAdmin({ 'rpc:publish_outbox': { data: undefined, error: null } });
+    await expect(publishOutboxEvent(ctx(), event)).resolves.toBeUndefined();
+    useAdmin();
+    await expect(
+      publishOutboxEvent(ctx({ permissions: new Set() }), event),
+    ).resolves.toBeUndefined();
   });
 });

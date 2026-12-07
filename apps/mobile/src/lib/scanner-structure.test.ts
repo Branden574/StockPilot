@@ -936,10 +936,12 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
         attrText(el, 'disabled', sf),
       ]),
     ).toEqual([
-      ['−1', '() => void adjust(-1)', 'busy'],
-      ['+1', '() => void adjust(1)', 'busy'],
-      ['+5', '() => void adjust(5)', 'busy'],
-      ['+25', '() => void adjust(25)', 'busy'],
+      // 2026-12: each opens the reason sheet with its change filled in (every
+      // by-hand change needs a reason); the sheet saves through adjust().
+      ['−1', '() => setAdjustDelta(-1)', 'busy'],
+      ['+1', '() => setAdjustDelta(1)', 'busy'],
+      ['+5', '() => setAdjustDelta(5)', 'busy'],
+      ['+25', '() => setAdjustDelta(25)', 'busy'],
     ]);
     // All four sit together under the gate.
     expect(code).toMatch(

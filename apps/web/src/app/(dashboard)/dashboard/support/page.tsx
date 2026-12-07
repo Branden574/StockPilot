@@ -9,6 +9,7 @@ import { LocalDate } from '@/components/ui/local-date';
 import { requireOrgContext } from '@/lib/auth/session';
 import { utcDateLabel } from '@/lib/utc-date-label';
 import {
+  MY_TICKETS_LIMIT,
   listMyTickets,
   type TicketCategory,
   type TicketStatus,
@@ -51,10 +52,14 @@ const STATUS_BADGE: Record<TicketStatus, 'secondary' | 'warning' | 'success' | '
  */
 export default async function DashboardSupportPage() {
   const ctx = await requireOrgContext();
-  const tickets = await listMyTickets({
+  // The list reads one ticket past its limit: more than the limit means the
+  // list was cut. Only the first MY_TICKETS_LIMIT are shown.
+  const read = await listMyTickets({
     userId: ctx.userId,
     organizationId: ctx.organizationId,
   });
+  const reachedLimit = read.length > MY_TICKETS_LIMIT;
+  const tickets = reachedLimit ? read.slice(0, MY_TICKETS_LIMIT) : read;
 
   return (
     <div
@@ -113,6 +118,11 @@ export default async function DashboardSupportPage() {
             ))}
           </ul>
         )}
+        {reachedLimit ? (
+          <p className="text-muted-foreground border-border border-t px-[18px] py-3 text-[12px] leading-[18px]">
+            Showing the first {MY_TICKETS_LIMIT} tickets.
+          </p>
+        ) : null}
       </DetailSection>
     </div>
   );

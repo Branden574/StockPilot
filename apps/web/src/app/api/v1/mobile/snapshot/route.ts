@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { can, isManagerOrAbove } from '@stockpilot/core';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { countReadFilter, countReadScope } from '@/lib/auth/count-read-scope';
 import { getWarehouseAccess, type WarehouseAccess } from '@/lib/auth/warehouse';
@@ -13,6 +13,7 @@ import { fetchAllRowsByIds, settleAsDataError } from '@/server/services/lib/fetc
 import { fetchAllRows } from '@/server/services/lib/paginate';
 import { ModulesUnavailableError, moduleSetUnreadable } from '@/lib/modules/module-state';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * Funnels every supabase error in this route through reportError() and
@@ -221,9 +222,11 @@ export const GET = handler;
  * (never "remove everything").
  */
 async function snapshotGET(req: NextRequest) {
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A context without an effective permission set is refused before anything
   // else, as /api/v1/me/permissions refuses it and as withApiContext refuses

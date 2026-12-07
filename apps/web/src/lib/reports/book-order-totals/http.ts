@@ -10,6 +10,7 @@ import {
   parseBookReportQuery,
   type BookReportQuery,
 } from '@stockpilot/core';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const BOOK_REPORT_NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
 
@@ -49,10 +50,11 @@ export function bookReportErrorResponse(
 }
 
 /** No session: 401 in the same shape. */
-export function bookReportUnauthenticatedResponse(): NextResponse {
-  return NextResponse.json(
+export function bookReportUnauthenticatedResponse(req: Request): NextResponse {
+  return signedOutAnswer(
+    req,
     { error: 'unauthenticated', message: 'Your session ended. Sign in again.' },
-    { status: 401, headers: BOOK_REPORT_NO_STORE },
+    BOOK_REPORT_NO_STORE,
   );
 }
 

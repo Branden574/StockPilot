@@ -66,7 +66,9 @@ vi.mock('@/components/po/po-receive-dialog', () => ({
   ),
 }));
 vi.mock('@/components/po/po-set-destination', () => ({
-  PoSetDestination: () => <div data-testid="set-destination" />,
+  PoSetDestination: ({ canSet }: { canSet?: boolean }) => (
+    <div data-testid="set-destination" data-can-set={String(canSet)} />
+  ),
 }));
 vi.mock('@/components/po/make-recurring-button', () => ({
   MakeRecurringButton: () => null,
@@ -287,5 +289,52 @@ describe('PO detail page — receiving follows stock:adjust', () => {
     expect(queryByTestId('receive-dialog')).not.toBeNull();
     expect(getByTestId('receipt-history').getAttribute('data-can-reverse')).toBe('true');
     expect(queryByText(RECEIVE_NOTE)).toBeNull();
+  });
+});
+
+/**
+ * B11: setPoDestinationWarehouseAction asks purchase_orders:manage, so the
+ * banner offers its picker only to someone who holds it, by the same
+ * permission check (core can() over the request's effective set).
+ */
+describe('PO detail page — setting the destination follows purchase_orders:manage', () => {
+  async function asCaller(role: string, permissions: Set<string> | null) {
+    const { requireOrgContext } = await import('@/lib/auth/session');
+    vi.mocked(requireOrgContext).mockResolvedValueOnce({
+      organizationId: 'org-1',
+      userId: 'u1',
+      role,
+      permissions,
+    } as never);
+  }
+
+  it('staff (purchase_orders:read only) get the banner without the picker', async () => {
+    poGet.mockResolvedValue(poRow(null));
+    await asCaller('staff', new Set(['purchase_orders:read', 'items:read', 'stock:adjust']));
+    const { getByTestId } = await renderPage();
+    expect(getByTestId('set-destination').getAttribute('data-can-set')).toBe('false');
+  });
+
+  it('staff granted purchase_orders:manage get the picker', async () => {
+    poGet.mockResolvedValue(poRow(null));
+    await asCaller(
+      'staff',
+      new Set(['purchase_orders:read', 'purchase_orders:manage', 'items:read']),
+    );
+    const { getByTestId } = await renderPage();
+    expect(getByTestId('set-destination').getAttribute('data-can-set')).toBe('true');
+  });
+
+  it('a manager whose purchase_orders:manage was revoked does not', async () => {
+    poGet.mockResolvedValue(poRow(ORPHAN.id));
+    await asCaller('manager', new Set(['purchase_orders:read', 'items:read']));
+    const { getByTestId } = await renderPage();
+    expect(getByTestId('set-destination').getAttribute('data-can-set')).toBe('false');
+  });
+
+  it('the owner gets the picker', async () => {
+    poGet.mockResolvedValue(poRow(null));
+    const { getByTestId } = await renderPage();
+    expect(getByTestId('set-destination').getAttribute('data-can-set')).toBe('true');
   });
 });

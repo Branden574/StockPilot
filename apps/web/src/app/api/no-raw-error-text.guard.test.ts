@@ -116,7 +116,7 @@ import { describe, expect, it } from 'vitest';
  * `while`, the test of `?:`); read after `instanceof ServiceError`,
  * `instanceof ForbiddenError`, `instanceof PermissionsUnavailableError`,
  * `instanceof AccountStatusUnavailableError`, `instanceof ModulesUnavailableError`,
- * `instanceof MembershipUnavailableError` or `instanceof ToolRefusal` (the app wrote those words); or
+ * `instanceof MembershipUnavailableError`, `instanceof OrganizationRowUnavailableError` or `instanceof ToolRefusal` (the app wrote those words); or
  * held in a const (or a destructured name) whose every use is one of these.
  * The left side of `=` is a write, never a read.
  *
@@ -141,10 +141,6 @@ const NOT_READ = /^server\/(?:services|actions)\//;
  * Each line was read: none of them reaches an API caller.
  */
 const ALLOWED: Record<string, { lines: number; why: string }> = {
-  'app/api/admin/backfill-item-thumbs/route.ts': {
-    lines: 3,
-    why: "per-row results for the BACKFILL_ADMIN_SECRET holder, who needs them to diagnose a row (kept by the owner's default, S16 decision 2); the route's own failures answer through the helper",
-  },
   'app/api/v1/mobile/snapshot/route.ts': {
     lines: 1,
     why: "the items read's failure, which goes to dbError: it reports the text and answers only the query's name",
@@ -164,6 +160,10 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
   'lib/email/resend.ts': {
     lines: 1,
     why: "sendEmail's result for its caller: the API routes and the helpers they import count it or report it, never answer it",
+  },
+  'lib/error-text.ts': {
+    lines: 1,
+    why: 'reportedMessage is the text an error report carries (docket C21): read only by lib/error-reporter-core.ts, never answered. Read in this scope (it was in the services list) since the drain-outbox cron imports nonErrorText for a report line (B85)',
   },
   'server/connectors/drainer.ts': {
     lines: 1,
@@ -193,8 +193,7 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
 
 /**
  * The Server Action scope's lines (S31), with the number of lines and the
- * reason. Each line was read: none of them reaches a person as it is, except
- * the two listed for D3a, which fixes them with its own tests.
+ * reason. Each line was read: none of them reaches a person as it is.
  */
 const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
   'lib/ai/embeddings.ts': {
@@ -205,17 +204,13 @@ const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: "sendEmail's result: digest.ts reports it and answers EMAIL_NOT_SENT_MESSAGE; platform-admin.ts reports it and answers its own sentence",
   },
-  'server/actions/auth.ts': {
-    lines: 1,
-    why: "changePasswordAction's GoTrue refusal: docket D3a replaces it with B50's classifier and its own tests; listed until then, so a second line still fails",
-  },
   'server/actions/email-routing-settings.ts': {
     lines: 1,
     why: "the recipient guard's own sentence about an address the admin typed (packages/core email/org-email-routing.ts and outlook-compose.ts), never an error's text",
   },
   'server/actions/team.ts': {
-    lines: 2,
-    why: "transferRefusal compares transfer_org_ownership's own RAISE text (0393) and answers the action's sentences; acceptInviteWithSignupAction's createUser refusal: docket D3a maps it (an existing email, a weak password) with its own tests; listed until then",
+    lines: 1,
+    why: "transferRefusal compares transfer_org_ownership's own RAISE text (0393) and answers the action's sentences",
   },
   'server/lib/account-deletion.ts': {
     lines: 4,
@@ -233,6 +228,10 @@ const ALLOWED_ACTIONS: Record<string, { lines: number; why: string }> = {
  * the app's own sentences.
  */
 const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
+  'server/services/platform/item-thumbnails-backfill.ts': {
+    lines: 5,
+    why: "the thumbnail backfill's engine (moved out of app/api/admin/backfill-item-thumbs): per-row results go whole only to the BACKFILL_ADMIN_SECRET holder, who needs them to diagnose a row (kept by the owner's default, S16 decision 2), and a read's failure goes only into the route's internalErrorResponse report; the platform console's run answers counts and fixed sentences, never a row's result or a read's text",
+  },
   'server/services/bundles.ts': {
     lines: 4,
     why: "undoCreate's failure goes only into reportError's extra; the assemble and distribute mappers turn our RAISE codes into app sentences (kitRefusal) and anything else into internal_error",
@@ -265,10 +264,6 @@ const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: 'mapRecountError matches our RAISE codes and hints and answers app sentences, else internal_error',
   },
-  'lib/error-text.ts': {
-    lines: 1,
-    why: 'reportedMessage is the text an error report carries (docket C21): read only by lib/error-reporter-core.ts, never answered',
-  },
   'lib/ssrf-guard.ts': {
     lines: 1,
     why: "a failed host lookup's text in SsrfLookupFailedError, for the server: the webhook test and the ISBN lookup answer their own sentences",
@@ -278,8 +273,8 @@ const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
     why: "rawErrorText's body (2) is for server logs: every caller passes it to reportError, new Error or an internal_error ServiceError; writeInIdBatches' result.error (2) and settleAsDataError's error.message (1) are read by callers as a database error field, which this census counts wherever it is answered: a returned or thrown object, a JSON body, err(), and a non-internal ServiceError's or a ForbiddenError's words (S31 review); every caller today passes it only to an internal_error ServiceError, reportError, new Error or console",
   },
   'server/services/lib/postgrest-error.ts': {
-    lines: 1,
-    why: 'postgrestErrorText feeds internal_error ServiceErrors, reports and console lines only',
+    lines: 2,
+    why: "postgrestErrorText feeds internal_error ServiceErrors, reports and console lines only; postgrestMessageText is the message alone, which the connectors throw for the drain to store as an attempt's last_error, as it always stored the message (B85 review)",
   },
   'server/services/notification-preferences.ts': {
     lines: 2,
@@ -518,7 +513,8 @@ const SERVER_ONLY_PROPERTY = 'internalDetail';
 /**
  * Classes whose message the app wrote (ServiceError: generic for internal_error,
  * S13). PermissionsUnavailableError, AccountStatusUnavailableError,
- * ModulesUnavailableError (S81) and MembershipUnavailableError (S90) pass one
+ * ModulesUnavailableError (S81), MembershipUnavailableError (S90) and
+ * OrganizationRowUnavailableError pass one
  * fixed sentence to super and take no argument (pinned below). ToolRefusal
  * (lib/ai/tool-errors.ts, S30) is an AI chat tool's refusal in the tool's own
  * words, which the model reads: it is built only under lib/ai (pinned below),
@@ -531,6 +527,7 @@ const APP_ERRORS = new Set([
   'AccountStatusUnavailableError',
   'ModulesUnavailableError',
   'MembershipUnavailableError',
+  'OrganizationRowUnavailableError',
   'ToolRefusal',
 ]);
 const BUILTIN_ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError']);
@@ -542,6 +539,8 @@ const BUILTIN_ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError
  *   nonErrorText        lib/error-text.ts: a non-Error's message, code and hint
  *   postgrestErrorText  server/services/lib/postgrest-error.ts: a PostgREST
  *                       error's message, else its status, code, details, hint
+ *   postgrestMessageText server/services/lib/postgrest-error.ts: a PostgREST
+ *                       error's message alone
  *   reportedMessage     lib/error-text.ts: an internal error's internalDetail
  *   errorText           lib/ai/embeddings.ts (module-local): a PostgREST
  *                       error's message, else String(value)
@@ -555,6 +554,7 @@ const ERROR_TEXT_HELPERS = new Set([
   'rawErrorText',
   'nonErrorText',
   'postgrestErrorText',
+  'postgrestMessageText',
   'reportedMessage',
   'errorText',
 ]);
@@ -1741,12 +1741,13 @@ describe("Server Actions and services never answer an error's own text (S31)", (
     expect(unread.map((file) => path.relative(SRC, file))).toEqual([]);
   });
 
-  it('the permission, account-status, module-state and membership errors pass one fixed sentence and take no argument (why APP_ERRORS lists them)', () => {
+  it('the permission, account-status, module-state, membership and organization-row errors pass one fixed sentence and take no argument (why APP_ERRORS lists them)', () => {
     for (const [file, name] of [
       ['lib/auth/effective-permissions.ts', 'PermissionsUnavailableError'],
       ['lib/auth/account-status.ts', 'AccountStatusUnavailableError'],
       ['lib/modules/module-state.ts', 'ModulesUnavailableError'],
       ['lib/auth/membership-unavailable.ts', 'MembershipUnavailableError'],
+      ['lib/auth/organization-row-unavailable.ts', 'OrganizationRowUnavailableError'],
     ] as const) {
       const sf = parse(file, readFileSync(path.join(SRC, file), 'utf8'));
       const cls = sf.statements.find(

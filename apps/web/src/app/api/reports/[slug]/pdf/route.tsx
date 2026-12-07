@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { Readable } from 'node:stream';
 import { renderToStream } from '@react-pdf/renderer';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { prefetchImagesAsDataUris, prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { REPORT_PDF_SECTIONS } from '@/lib/pdf/report-configs';
@@ -90,8 +90,10 @@ export async function GET(
     // a session (401); reports:export with the MFA step-up (403); a known
     // report (404); reports:read and the report's modules (403); the request
     // (400); then the export limit (429). Same order as the CSV dispatcher.
-    ctx = await withApiContext(request);
-    if (!ctx) return reportExportUnauthenticated();
+    const read = await apiReadContext(request);
+    if ('response' in read) return read.response;
+    ctx = read.ctx;
+    if (!ctx) return reportExportUnauthenticated(request);
     assertPermission(ctx, 'reports:export');
     if (!PDF_REPORTS.has(slug)) {
       return reportExportNotFound();
@@ -170,7 +172,7 @@ export async function GET(
         ? `as of ${formatDateForPdf(new Date())} · Charter: ${charterLabel}`
         : `as of ${formatDateForPdf(new Date())}`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['inventory-valuation']![0]!,
@@ -197,7 +199,7 @@ export async function GET(
       subtitle = `Last ${days} days`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.topMovers.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['stock-movements']![0]!,
@@ -230,7 +232,7 @@ export async function GET(
       title = 'Reorder forecast';
       subtitle = `as of ${formatDateForPdf(new Date())}`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['reorder-forecast']![0]!,
@@ -286,7 +288,7 @@ export async function GET(
       subtitle = `Last ${days} days · A=${data.summary.A} B=${data.summary.B} C=${data.summary.C} D=${data.summary.D}`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['velocity-class']![0]!,
@@ -315,7 +317,7 @@ export async function GET(
       subtitle = `Stagnant ${days}+ days · total carrying ${formatCurrencyForPdf(data.totalCarryingValue)}`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['dead-stock']![0]!,
@@ -366,7 +368,7 @@ export async function GET(
       subtitle = `Last ${days} days`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['bundle-shortages']![0]!,
@@ -390,7 +392,7 @@ export async function GET(
       subtitle = `Last ${days} days · total units ${formatNumberForPdf(data.totalUnits)} · cost impact ${formatCurrencyForPdf(data.totalCost)}`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds);
+      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
         {
           ...REPORT_PDF_SECTIONS['shrinkage']![0]!,
@@ -542,6 +544,7 @@ const PDF_IMAGE_ROW_CAP = 1000;
 async function primaryThumbsByItemId(
   imagesSvc: ItemImagesService,
   itemIds: string[],
+  signal: AbortSignal,
 ): Promise<Map<string, string>> {
   const unique = Array.from(new Set(itemIds.filter((v): v is string => Boolean(v))));
   if (unique.length === 0) return new Map();
@@ -556,7 +559,7 @@ async function primaryThumbsByItemId(
   // Phase 2: parallel-fetch into base64 data URIs. Failed fetches
   // are simply omitted from the prefetched map; the row falls back
   // to the placeholder square in the PDF.
-  const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries());
+  const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries(), { signal });
   const out = new Map<string, string>();
   for (const [itemId, dataUri] of dataUriByItem) {
     if (dataUri) out.set(itemId, dataUri);

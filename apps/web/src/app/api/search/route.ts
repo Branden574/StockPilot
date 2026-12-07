@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ItemImagesService } from '@/server/services/item-images';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,8 +16,19 @@ export const dynamic = 'force-dynamic';
  * the org. Suppliers are org-scoped.
  */
 export async function GET(req: Request) {
-  const ctx = await withApiContext(req);
-  if (!ctx) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' });
+
+  // The read wrapper above answers a member who must set up an authenticator
+  // first (server/lib/api-read-context.ts); the palette on the pages open
+  // before set-up shows no results for any refusal. A session that owes its
+  // code gets withApiContext's 401. This check refuses any other context whose
+  // requirement is not met, so nothing is searched for one.
+  if (ctx.mfaRequired && !ctx.mfaSatisfied) {
+    return NextResponse.json({ error: 'mfa_required' }, { status: 403 });
+  }
 
   // Per-user rate limit before the 4-table ilike fan-out (open mode: an authed
   // convenience endpoint shouldn't hard-fail on a limiter blip).
@@ -78,7 +90,9 @@ export async function GET(req: Request) {
         .limit(5)
     : ctx.supabase
         .from('purchase_orders')
-        .select('id, po_number, status, destination:locations!destination_location_id!inner (warehouse_id)')
+        .select(
+          'id, po_number, status, destination:locations!destination_location_id!inner (warehouse_id)',
+        )
         .eq('organization_id', ctx.organizationId)
         // in-list-bound: the caller's readable warehouses (an org's handful of sites)
         .in('destination.warehouse_id', access.readableIds)
@@ -123,7 +137,9 @@ export async function GET(req: Request) {
     ['warehouses', warehouses],
   ] as const) {
     if (res.error) {
-      console.warn(`[search] ${group} query failed: ${(res.error as { code?: string }).code || 'unknown'}`);
+      console.warn(
+        `[search] ${group} query failed: ${(res.error as { code?: string }).code || 'unknown'}`,
+      );
     }
   }
 

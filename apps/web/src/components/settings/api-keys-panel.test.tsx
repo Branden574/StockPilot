@@ -34,6 +34,8 @@ const KEYS: PanelApiKey[] = [
     createdAt: '2026-09-01T17:00:00.000Z',
     lastUsedAt: LAST_USED,
     revokedAt: null,
+    pausedAt: null,
+    pausedUntil: null,
   },
   {
     id: 'k2',
@@ -43,6 +45,8 @@ const KEYS: PanelApiKey[] = [
     createdAt: '2026-09-02T17:00:00.000Z',
     lastUsedAt: null,
     revokedAt: null,
+    pausedAt: null,
+    pausedUntil: null,
   },
 ];
 
@@ -101,5 +105,110 @@ describe('ApiKeysPanel names its icon buttons and keeps its scope boxes (CONFLIC
     await waitFor(() => expect(screen.getByText('sk_live_example')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Copy API key' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+  });
+});
+
+describe('ApiKeysPanel: a key StockPilot paused', () => {
+  const PAUSED_AT = '2026-11-29T18:00:00.000Z';
+  const key = (over: Partial<PanelApiKey>): PanelApiKey => ({ ...KEYS[1]!, ...over });
+
+  it('says "Paused by StockPilot" (not Active), since when and until when, that only StockPilot can lift it, and still offers Revoke', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-29T19:00:00.000Z'));
+    try {
+      render(
+        <ApiKeysPanel
+          apiKeys={[key({ pausedAt: PAUSED_AT, pausedUntil: '2026-11-30T18:00:00.000Z' })]}
+        />,
+      );
+      expect(screen.getByText('Paused by StockPilot')).toBeInTheDocument();
+      expect(screen.queryByText('Active')).toBeNull();
+      const since = new Date(PAUSED_AT).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+      const note = screen.getByText(/Paused since/).closest('p')!;
+      expect(note).toHaveTextContent(`Paused since ${since} · until `);
+      expect(note).toHaveTextContent(
+        'Requests that use this key are refused while it is paused. Only StockPilot can lift the pause; you can still revoke the key.',
+      );
+      expect(note).not.toHaveTextContent('release pending');
+      // Revoking stays the organization's own control (final either way); nothing lifts the pause.
+      expect(screen.getByRole('button', { name: 'Revoke Spare' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /resume|release|unpause|lift/i })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('with no end: until StockPilot releases it; with an end that has passed: release pending, never "ended"', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-11-29T19:00:00.000Z'));
+    try {
+      render(
+        <ApiKeysPanel
+          apiKeys={[
+            key({ id: 'k3', name: 'Open', pausedAt: PAUSED_AT, pausedUntil: null }),
+            key({
+              id: 'k4',
+              name: 'Due',
+              pausedAt: PAUSED_AT,
+              pausedUntil: '2026-11-29T18:30:00.000Z',
+            }),
+          ]}
+        />,
+      );
+      const [open, due] = screen.getAllByText(/Paused since/).map((e) => e.closest('p')!);
+      expect(open).toHaveTextContent('· until StockPilot releases it.');
+      expect(due).toHaveTextContent('· release pending');
+      expect(due).not.toHaveTextContent(/ended/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a revoked key that was paused reads Revoked only (the pause is only its record)', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    render(
+      <ApiKeysPanel
+        apiKeys={[key({ revokedAt: '2026-11-29T18:30:00.000Z', pausedAt: PAUSED_AT })]}
+      />,
+    );
+    expect(screen.getByText('Revoked')).toBeInTheDocument();
+    expect(screen.queryByText('Paused by StockPilot')).toBeNull();
+    expect(screen.queryByText(/Paused since/)).toBeNull();
+  });
+
+  it('hydrates with the server in UTC and the browser in Los Angeles with no error, the times printed once hydrated', async () => {
+    const run = await hydrateAcrossClockShift(
+      () => (
+        <ApiKeysPanel
+          apiKeys={[key({ pausedAt: PAUSED_AT, pausedUntil: '2026-11-29T18:30:00.000Z' })]}
+        />
+      ),
+      {
+        serverNow: Date.parse('2026-11-29T19:00:00.000Z'),
+        browserNow: Date.parse('2026-11-29T19:01:00.000Z'),
+      },
+    );
+    try {
+      expect(run.errors).toEqual([]);
+      // The server prints no time and no clock-dependent words.
+      expect(run.html).not.toContain('Paused since');
+      expect(run.html).not.toContain('release pending');
+      expect(run.html).toContain('Paused by StockPilot');
+      expect(
+        within(run.container)
+          .getByText(/Paused since/)
+          .closest('p'),
+      ).toHaveTextContent('release pending');
+    } finally {
+      run.unmount();
+    }
   });
 });

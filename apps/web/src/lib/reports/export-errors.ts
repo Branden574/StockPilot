@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /** Exports are never cached anywhere, answers or refusals. */
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
@@ -39,8 +40,8 @@ export function reportExportErrorResponse(
 }
 
 /** No session: 401 in the same shape. */
-export function reportExportUnauthenticated(): NextResponse {
-  return NextResponse.json({ error: 'unauthenticated' }, { status: 401, headers: NO_STORE });
+export function reportExportUnauthenticated(req: Request): NextResponse {
+  return signedOutAnswer(req, { error: 'unauthenticated' }, NO_STORE);
 }
 
 /** A report the dispatcher does not serve: 404, one shape for the CSV and

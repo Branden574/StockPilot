@@ -171,7 +171,7 @@ export async function runReturnStepsAction(input: {
     revalidateReturn(input.id);
     if (result.ran.some((r) => r.step === 'process' && r.outcome === 'done')) {
       revalidatePath('/dashboard/inventory');
-      revalidatePath('/dashboard/staging');
+      revalidatePath('/dashboard/inventory/staging');
       await revalidateInventoryListForCurrentOrg();
       revalidatePath('/dashboard');
     }
@@ -242,7 +242,7 @@ export async function cancelReturnReplacementAction(input: {
     revalidateReplacement(input.id, [answer.cancelledOrderId]);
     if (answer.drawn) {
       revalidatePath('/dashboard/inventory');
-      revalidatePath('/dashboard/staging');
+      revalidatePath('/dashboard/inventory/staging');
       await revalidateInventoryListForCurrentOrg();
     }
     return ok({ answer, workbench: await svc.workbench(input.id) });

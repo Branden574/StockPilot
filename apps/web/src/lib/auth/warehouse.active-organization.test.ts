@@ -39,6 +39,10 @@ const WH_A2 = '0000000a-0000-4000-8000-0000000000a2';
 const WH_A_ARCHIVED = '0000000a-0000-4000-8000-0000000000a9';
 const WH_B1 = '0000000b-0000-4000-8000-0000000000b1';
 const WH_NOWHERE = '0000000c-0000-4000-8000-0000000000c1';
+
+/** B89: the one refusal sentence, for read and write alike, with no id. */
+const REFUSED =
+  "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.";
 const USER = '0000000d-0000-4000-8000-000000000001';
 
 /** Every warehouse the caller's client can see: a member of both A and B sees both. */
@@ -99,7 +103,8 @@ describe.each(['owner', 'admin', 'manager'] as const)(
       async (op) => {
         const stub = stubFor();
         const e = await refusal(assertWarehouseAccess(WH_B1, op, ctxFor(stub, role)));
-        expect(e.message).toBe(`User does not have ${op} access to warehouse ${WH_B1}.`);
+        expect(e.message).toBe(REFUSED);
+        expect(e.message).not.toContain(WH_B1);
         expect(e.accessUnreadable).toBe(false);
       },
     );
@@ -200,7 +205,8 @@ describe('an all-warehouses member (staff) acting in organization A', () => {
   it.each(['read', 'write'] as const)('is refused %s on a warehouse of organization B', async (op) => {
     const stub = stubFor({ assignments, allWarehouses: true });
     const e = await refusal(assertWarehouseAccess(WH_B1, op, ctxFor(stub, 'staff')));
-    expect(e.message).toBe(`User does not have ${op} access to warehouse ${WH_B1}.`);
+    expect(e.message).toBe(REFUSED);
+    expect(e.message).not.toContain(WH_B1);
   });
 
   it.each(['read', 'write'] as const)('may %s a warehouse of organization A', async (op) => {
@@ -225,8 +231,16 @@ describe('a member scoped to some warehouses (unchanged)', () => {
     await expect(assertWarehouseAccess(WH_A1, 'write', ctxFor(stub, 'staff'))).resolves.toBeUndefined();
     const other = await refusal(assertWarehouseAccess(WH_A2, 'write', ctxFor(stub, 'staff')));
     const elsewhere = await refusal(assertWarehouseAccess(WH_B1, 'write', ctxFor(stub, 'staff')));
-    expect(other.message).toBe(`User does not have write access to warehouse ${WH_A2}.`);
-    expect(elsewhere.message).toBe(`User does not have write access to warehouse ${WH_B1}.`);
+    expect(other.message).toBe(REFUSED);
+    expect(elsewhere.message).toBe(REFUSED);
+    // The sentence never names a warehouse: no id of any shape appears in it.
+    for (const e of [other, elsewhere]) {
+      expect(e.message).not.toContain(WH_A2);
+      expect(e.message).not.toContain(WH_B1);
+      expect(e.message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+    }
+    const read = await refusal(assertWarehouseAccess(WH_A2, 'read', ctxFor(stub, 'staff')));
+    expect(read.message).toBe(REFUSED);
     // No warehouse read for a scoped member: the assignments decide.
     expect(stub.chainArgsAll.get('warehouses.select') ?? []).toHaveLength(0);
   });

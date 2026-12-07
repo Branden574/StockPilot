@@ -34,20 +34,23 @@ function makeCtx(opts: {
     }),
     from(table: string) {
       if (table === 'user_category_assignments') {
-        // The service now reads assignments with two .eq() filters
-        // (user_id + organization_id). Mock that chain shape.
+        // The service reads assignments with two .eq() filters (user_id +
+        // organization_id), paged by id (B90: .order('id').range(from, to)).
+        // Mock that chain shape.
+        const answer = {
+          then: (cb: (v: { data: Array<{ category_id: string }>; error: null }) => void) =>
+            cb({
+              data: (opts.existingAssignments ?? []).map((c, i) => ({
+                id: `a-${i}`,
+                category_id: c,
+              })),
+              error: null,
+            }),
+        };
         return {
           select: () => ({
             eq: () => ({
-              eq: () => ({
-                then: (
-                  cb: (v: { data: Array<{ category_id: string }>; error: null }) => void,
-                ) =>
-                  cb({
-                    data: (opts.existingAssignments ?? []).map((c) => ({ category_id: c })),
-                    error: null,
-                  }),
-              }),
+              eq: () => ({ order: () => ({ range: () => answer }) }),
             }),
           }),
         };
@@ -155,6 +158,18 @@ describe('UserCategoriesService.setUserCategoryAccess', () => {
     await expect(
       svc.setUserCategoryAccess('user-2', ['cat-a']),
     ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('maps the RPC refusal of a category outside the organization to validation_error, not forbidden', async () => {
+    const { ctx } = makeCtx({
+      targetUserOrgId: 'org-1',
+      rpcError: { code: '42501', message: 'A category is not part of this organization.' },
+    });
+    const svc = new UserCategoriesService(ctx);
+    await expect(svc.setUserCategoryAccess('user-2', ['cat-a'])).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'One of these categories is not part of this organization. Reload the page and try again.',
+    });
   });
 });
 

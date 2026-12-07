@@ -175,4 +175,26 @@ describe('images in PDFs (S45)', () => {
     },
     30_000,
   );
+
+  // S63: pdfkit unfilters a see-through PNG's rows in JavaScript, so one of
+  // more rows than a 400 px RGBA 16-bit photo is re-made, not passed as stored.
+  it('logo: a 1024 x 1024 see-through PNG is re-made at 512 px, and the header renders it', async () => {
+    const logo = await sharp({
+      create: {
+        width: 1024,
+        height: 1024,
+        channels: 4,
+        background: { r: 200, g: 30, b: 30, alpha: 0.5 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const src = await boundary('logo', logo, 'image/png');
+    expect(src).not.toBeNull();
+    expect(isStored(src, logo)).toBe(false);
+    const made = Buffer.from((src as string).split(',')[1] ?? '', 'base64');
+    expect((await sharp(made).metadata()).width).toBe(512);
+    const pdf = await render('logo', src);
+    expect(countInPdf(pdf, '/Subtype /Image')).toBeGreaterThan(0);
+  }, 30_000);
 });

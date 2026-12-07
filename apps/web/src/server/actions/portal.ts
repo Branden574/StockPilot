@@ -15,7 +15,10 @@ import {
   type PortalSubmitInput,
 } from '@/server/services/portal';
 import { createPortalReturn } from '@/server/services/returns';
-import { exchangeOptionsForPortal, loadPortalReturnSheet } from '@/server/services/returns-requester';
+import {
+  exchangeOptionsForPortal,
+  loadPortalReturnSheet,
+} from '@/server/services/returns-requester-cached-photos';
 import { ServiceError } from '@/server/services/context';
 
 import {

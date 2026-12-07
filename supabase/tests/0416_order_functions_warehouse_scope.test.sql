@@ -1,4 +1,10 @@
 -- supabase/tests/0416_order_functions_warehouse_scope.test.sql
+-- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
+-- Each of those bodies gained one block, before its row lock, that looks the order
+-- up in the caller's organizations first (0499's test R1 proves it is the only change).
+-- Also re-pinned by 0499: another organization's manager (outZ), a member of no
+-- organization, a removed member, a disabled account and a portal customer now
+-- get P0002 order_request_not_found where they got 42501 forbidden (W, C3, C5).
 -- pgTAP proof for migration 0416 (security slice E): the six order functions
 -- that asked orders:approve alone now ask write access to the order's
 -- warehouse too (cancel: on the approver's path only), and cancel no longer
@@ -385,8 +391,11 @@ select is(
   'adm=true mgr=true mgrNo=false nobody=false outZ=false own=true req=false stf=false stfAB=true stfAp=true vwr=false vwrAp=true',
   'F1: orders:approve is held by the owner, the admin, the manager and the three granted members; not by the revoked manager, the requester, plain staff, the viewer, another organization''s manager or a member of no organization');
 select is(
-  (select string_agg(p.who || '=' || public.user_can_access_warehouse(p.id, :whA, 'write')::text
-                     || '/' || public.user_can_access_warehouse(p.id, :whB, 'write')::text, ' ' order by p.who collate "C")
+  -- Re-pinned by 0508 (S53; asked public.user_can_access_warehouse): the public gate
+  -- answers a session with no sign-in false about anyone since S53, so this fixture
+  -- check asks its definer-only twin, the same rule answered about any subject (0508 R2).
+  (select string_agg(p.who || '=' || public._subject_can_access_warehouse(p.id, :whA, 'write')::text
+                     || '/' || public._subject_can_access_warehouse(p.id, :whB, 'write')::text, ' ' order by p.who collate "C")
      from persona p),
   'adm=true/true mgr=true/true mgrNo=true/true nobody=false/false outZ=false/false own=true/true req=true/false '
   'stf=true/false stfAB=true/true stfAp=true/false vwr=false/false vwrAp=false/false',
@@ -453,7 +462,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.approve_order_request(uuid)')),
-  '0fb614dd15db280a97641ae0ac2673b0|7883f466ae2642cbb4664ebc473e571b',
+  '96e1b3bac997a88e9ac7e230d14f43af|1b299ee4d3c420335fde7bc5ca7d21bd',
   'R1: approve_order_request has slice E''s body (md5 0fb614dd), and removing the added text gives production''s body exactly (7883f466): the warehouse term is the only change');
 
 select is(
@@ -471,7 +480,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.approve_partial(uuid)')),
-  '897c53295f88b0bac7dcc03edd07211f|40ca0878733b08a649773fe9b7efd4e0',
+  '155e9e7985033b6030248760261a6a9c|c986c4f7f427844a885f36247c4ccdaa',
   'R2: approve_partial has slice E''s body (md5 897c5329), and removing the added text gives production''s body exactly (40ca0878): the warehouse term is the only change');
 
 select is(
@@ -489,7 +498,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.close_partial(uuid)')),
-  '44852737eedc1959e887b8621925d157|a519c3e58fb577c3ff1b30fb3a6cc0ad',
+  'f0097da454213eaad6e384b3b0e59e4a|2da8ee5604a0ee23663c2a7fcb7a36e5',
   'R3: close_partial has slice E''s body (md5 44852737), and removing the added text gives production''s body exactly (a519c3e5): the warehouse term is the only change');
 
 select is(
@@ -507,7 +516,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.resume_fulfillment(uuid)')),
-  'ce593a9203c41c1a7311b1af27d4cbd3|2e2d5aab1db5392250879bfa9ff4bccd',
+  '2358dd33a5230f3719bb9d72c52f01fb|06dd54081043ff9192bcc676f7497e27',
   'R4: resume_fulfillment has slice E''s body (md5 ce593a92), and removing the added text gives production''s body exactly (2e2d5aab): the warehouse term is the only change');
 
 select is(
@@ -525,7 +534,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.reopen_picking(uuid, text)')),
-  'b62fbb68ee0d0eb44a9e641921a757e5|14e49293fa670dc2e05a1c1b6930bce5',
+  '83afabedd62b92a87569d1fd31dbdeb6|0f1120eae0cd88e9513b75fc16cd0545',
   'R5: reopen_picking has slice E''s body (md5 b62fbb68), and removing the added text gives production''s body exactly (14e49293): the warehouse term is the only change');
 
 select is(
@@ -565,7 +574,7 @@ $b2$, ''), $b1$
   end if;
 $b1$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.cancel_order_request(uuid, text)')),
-  'dfbd31ed1083df82ae6de3cbb13b6c27|535fc49935f15adc8d7dfa78836a06af',
+  'bf4aefeecb77b031edfda0414a507be8|ea056e514df264f4a846c0f5301c5030',
   'R6: cancel_order_request has slice E''s body (md5 dfbd31ed), and removing the added text gives production''s body exactly (535fc499): the requester-account fix, the requester''s permission term and the approver''s warehouse term are the only changes');
 
 -- ══ P. The six keep their posture; the comments say the rule ══════════════
@@ -621,8 +630,8 @@ select is(
                format('select public.approve_order_request(%L)', :oApB),
                format('select status from public.order_requests where id = %L', :oApB)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:approved, '
-  'mgr=ok:1:approved, adm=ok:1:approved, own=ok:1:approved, mgrNo=42501:-:forbidden, outZ=42501:-:forbidden',
-  'W1: approve_order_request on warehouse B''s order: the scoped approver and the viewer approver are refused (42501, hint warehouse_write); an approver assigned to B, a manager with no assignment, the admin and the owner approve it; the revoked manager and another organization''s manager are refused by the permission gate as before');
+  'mgr=ok:1:approved, adm=ok:1:approved, own=ok:1:approved, mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found',
+  'W1: approve_order_request on warehouse B''s order: the scoped approver and the viewer approver are refused (42501, hint warehouse_write); an approver assigned to B, a manager with no assignment, the admin and the owner approve it; the revoked manager is refused by the permission gate as before, and another organization''s manager gets not found (0499)');
 select is(
   pg_temp.each(array['stfAp', 'vwrAp'], format('select public.approve_order_request(%L)', :oApA),
                format('select status from public.order_requests where id = %L', :oApA)),
@@ -634,7 +643,7 @@ select is(
                format('select public.approve_partial(%L)', :oApB),
                format('select status from public.order_requests where id = %L', :oApB)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:approved, '
-  'mgr=ok:1:approved, adm=ok:1:approved, own=ok:1:approved, mgrNo=42501:-:forbidden, outZ=42501:-:forbidden',
+  'mgr=ok:1:approved, adm=ok:1:approved, own=ok:1:approved, mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found',
   'W3: approve_partial on warehouse B''s order: the same matrix as W1');
 select is(
   pg_temp.each(array['stfAp', 'vwrAp'], format('select public.approve_partial(%L)', :oApA),
@@ -647,7 +656,7 @@ select is(
                format('select public.close_partial(%L)', :oBkB),
                format('select status from public.order_requests where id = %L', :oBkB)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:completed, '
-  'mgr=ok:1:completed, adm=ok:1:completed, own=ok:1:completed, mgrNo=42501:-:forbidden, outZ=42501:-:forbidden',
+  'mgr=ok:1:completed, adm=ok:1:completed, own=ok:1:completed, mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found',
   'W5: close_partial on warehouse B''s backorder: the same matrix');
 select is(
   pg_temp.each(array['stfAp', 'vwrAp'], format('select public.close_partial(%L)', :oBkA),
@@ -661,7 +670,7 @@ select is(
                format('select status from public.order_requests where id = %L', :oBkB)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:pick_slip_generated, '
   'mgr=ok:1:pick_slip_generated, adm=ok:1:pick_slip_generated, own=ok:1:pick_slip_generated, '
-  'mgrNo=42501:-:forbidden, outZ=42501:-:forbidden',
+  'mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found',
   'W7: resume_fulfillment on warehouse B''s backorder: the same matrix');
 select is(
   pg_temp.each(array['stfAp', 'vwrAp'], format('select public.resume_fulfillment(%L)', :oBkA),
@@ -677,7 +686,7 @@ select is(
                   format('select status from public.order_requests where id = %L', :oPc0B)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:picking_in_progress, '
   'mgr=ok:1:picking_in_progress, adm=ok:1:picking_in_progress, own=ok:1:picking_in_progress, '
-  'mgrNo=42501:-:forbidden, outZ=42501:-:forbidden / '
+  'mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found / '
   'stfAp=42501:warehouse_write:forbidden, mgr=ok:1:picking_in_progress',
   'W9: reopen_picking on warehouse B''s picked order: the same matrix, answered by the function''s own term first (before 0416 the scoped approver met only ledger.adjust_stock''s location check, 0365, with no hint); and on a warehouse B order with nothing picked, where no stock moves and that check never runs');
 select is(
@@ -691,7 +700,7 @@ select is(
                format($q$select public.cancel_order_request(%L, 'Not needed')$q$, :oAppB),
                format('select status from public.order_requests where id = %L', :oAppB)),
   'stfAp=42501:warehouse_write:forbidden, vwrAp=42501:warehouse_write:forbidden, stfAB=ok:1:cancelled, '
-  'mgr=ok:1:cancelled, adm=ok:1:cancelled, own=ok:1:cancelled, mgrNo=42501:-:forbidden, outZ=42501:-:forbidden',
+  'mgr=ok:1:cancelled, adm=ok:1:cancelled, own=ok:1:cancelled, mgrNo=42501:-:forbidden, outZ=P0002:-:order_request_not_found',
   'W11: cancel_order_request of someone else''s approved order in warehouse B: the same matrix (an approver''s cancel)');
 select is(
   pg_temp.each(array['stfAp', 'vwrAp'], format($q$select public.cancel_order_request(%L, 'Not needed')$q$, :oAppA),
@@ -717,9 +726,9 @@ select is(
   || pg_temp.each(array['stf', 'outZ', 'nobody'],
                   format($q$select public.cancel_order_request(%L, 'Not mine')$q$, :oDelA)),
   'stf=42501:-:forbidden, vwr=42501:-:forbidden, req=42501:-:forbidden, mgrNo=42501:-:forbidden, '
-  'outZ=42501:-:forbidden, nobody=42501:-:forbidden / '
-  'stf=42501:-:forbidden, outZ=42501:-:forbidden, nobody=42501:-:forbidden',
-  'C3: a pending order with no requester account (placed through a public link, or its requester deleted their account) is nobody''s own order: staff, a viewer, a requester of other orders, the revoked manager, another organization''s manager and a member of no organization are all refused (42501 forbidden). Before slice E each of them cancelled it');
+  'outZ=P0002:-:order_request_not_found, nobody=P0002:-:order_request_not_found / '
+  'stf=42501:-:forbidden, outZ=P0002:-:order_request_not_found, nobody=P0002:-:order_request_not_found',
+  'C3: a pending order with no requester account (placed through a public link, or its requester deleted their account) is nobody''s own order: staff, a viewer, a requester of other orders, the revoked manager, another organization''s manager and a member of no organization are all refused (42501 forbidden; the last two, outside the organization, get not found since 0499). Before slice E each of them cancelled it');
 select is(
   pg_temp.each(array['mgr', 'stfAp'], format($q$select public.cancel_order_request(%L, 'Duplicate')$q$, :oNulA),
                format('select status from public.order_requests where id = %L', :oNulA)) || ' / '
@@ -738,7 +747,10 @@ select is(
                      format('select status from public.order_requests where id = %L', :oNoRqA)) || ' / '
   || pg_temp.attempt('authenticated', :ptl, format($q$select public.cancel_order_request(%L, 'Changed my mind')$q$, :oPtlA), null,
                      format('select status from public.order_requests where id = %L', :oPtlA)),
-  '42501:-:forbidden / 42501:-:forbidden / 42501:-:forbidden / 42501:-:forbidden',
+  -- Re-pinned by 0499 (S88; was 42501 for all four): the removed member, the
+  -- disabled account and the portal customer are outside the organization and
+  -- get not found; M9 shows the requester's term still refuses them alone.
+  'P0002:-:order_request_not_found / P0002:-:order_request_not_found / 42501:-:forbidden / P0002:-:order_request_not_found',
   'C5: the requester''s cancel asks that the person who placed the order may still place orders in its organization (orders:request, which the service asserts for every cancel): a member removed from the organization, a disabled account, a member whose orders:request was revoked and a portal customer (no member; the portal offers no cancel) are refused their own pending order (42501 forbidden). Before this each of them cancelled it, writing the order''s reason');
 select is(
   pg_temp.attempt('authenticated', :apNoRq, format($q$select public.cancel_order_request(%L, 'Changed my mind')$q$, :oApNqB), null,
@@ -882,7 +894,23 @@ $c$)),
 
 select is(
   (select string_agg(pg_temp.attempt('authenticated', c.sub, format($q$select public.cancel_order_request(%L, 'Changed my mind')$q$, c.ord),
-             format('select pg_temp.unpatch(%L, %L)', 'public.cancel_order_request(uuid, text)', $c$  -- Slice E: the requester's cancel is for someone who may still place
+             -- Re-pinned by 0499 (S88): the S88 lookup block is cut first, so the
+             -- requester's term is shown to hold on its own.
+             format('select pg_temp.unpatch(%L, %L); ', 'public.cancel_order_request(uuid, text)', $s88$  -- S88: the order is looked up first in the organizations the caller is
+  -- an active member of (is_org_member, the rule that reads orders). An
+  -- order outside them gets the answer an id that does not exist gets,
+  -- with nothing locked; the status and permission checks below come
+  -- after this one.
+  if not exists (
+    select 1
+      from public.order_requests o
+     where o.id = p_id
+       and public.is_org_member(o.organization_id)
+  ) then
+    raise exception 'order_request_not_found' using errcode = 'P0002';
+  end if;
+$s88$)
+             || format('select pg_temp.unpatch(%L, %L)', 'public.cancel_order_request(uuid, text)', $c$  -- Slice E: the requester's cancel is for someone who may still place
   -- orders in the order's organization: has_permission 'orders:request',
   -- which place_order_request asks to place one and the service asserts
   -- before every cancel. It is false without an accepted membership of an

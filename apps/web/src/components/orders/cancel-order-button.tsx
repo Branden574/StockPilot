@@ -18,9 +18,52 @@ const TERMINAL: OrderRequestStatus[] = ['completed', 'denied', 'cancelled'];
 interface Props {
   orderId: string;
   status: OrderRequestStatus;
+  /**
+   * Which cancel this person is offered (core's orderCancelOffer, which the
+   * page asks before it draws this button). The words follow it, as they do on
+   * the phone.
+   */
+  offer: 'approver' | 'requester';
 }
 
-export function CancelOrderButton({ orderId, status }: Props) {
+interface CancelWords {
+  label: string;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  keepLabel: string;
+}
+
+/**
+ * B51: the words of the phone's cancel (apps/mobile order-cancel-action.ts),
+ * so the two say the same thing. Someone who approves orders is told what
+ * happens to the stock, and for a backordered order that delivered items are
+ * not put back. A person cancelling their own request, which they may only do
+ * while it waits for approval, keeps the request's words.
+ */
+function cancelWords(offer: Props['offer'], status: OrderRequestStatus): CancelWords {
+  if (offer === 'requester') {
+    return {
+      label: 'Cancel request',
+      title: 'Cancel this order request?',
+      body: 'The request is marked cancelled and any stock reservations attached to it are released back to available stock. The request stays on the record for the audit trail.',
+      confirmLabel: 'Cancel request',
+      keepLabel: 'Keep request',
+    };
+  }
+  return {
+    label: 'Cancel order',
+    title: 'Cancel this order?',
+    body:
+      status === 'backordered'
+        ? 'The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released.'
+        : 'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record.',
+    confirmLabel: 'Cancel order',
+    keepLabel: 'Keep order',
+  };
+}
+
+export function CancelOrderButton({ orderId, status, offer }: Props) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [open, setOpen] = React.useState(false);
@@ -38,6 +81,8 @@ export function CancelOrderButton({ orderId, status }: Props) {
   }, [open]);
 
   if (TERMINAL.includes(status)) return null;
+
+  const words = cancelWords(offer, status);
 
   async function confirmCancel() {
     setBusy(true);
@@ -64,19 +109,15 @@ export function CancelOrderButton({ orderId, status }: Props) {
         ) : (
           <X className="h-3.5 w-3.5" />
         )}
-        Cancel request
+        {words.label}
       </Button>
       <DestructiveConfirm
         open={open}
         onOpenChange={setOpen}
-        title="Cancel this order request?"
+        title={words.title}
         description={
           <div className="space-y-3">
-            <p>
-              The request is marked cancelled and any stock reservations
-              attached to it are released back to available stock. The
-              request stays on the record for the audit trail.
-            </p>
+            <p>{words.body}</p>
             <div className="space-y-1.5">
               <Label htmlFor="cancel-order-reason">
                 Reason
@@ -96,8 +137,8 @@ export function CancelOrderButton({ orderId, status }: Props) {
             </div>
           </div>
         }
-        confirmLabel="Cancel request"
-        cancelLabel="Keep request"
+        confirmLabel={words.confirmLabel}
+        cancelLabel={words.keepLabel}
         pending={busy}
         onConfirm={confirmCancel}
       />

@@ -7,6 +7,7 @@ import { isUuid } from '@stockpilot/core';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { apiContextGate } from '@/server/lib/api-context-gate';
+import { ordersCatalogTag } from '@/server/services/lib/order-catalog-hidden';
 import { UserCategoriesService } from '@/server/services/user-categories';
 
 import {
@@ -14,6 +15,7 @@ import {
   membersErrorResponse,
   membersRateLimitedResponse,
 } from '../../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -60,9 +62,9 @@ const bodySchema = z
  *       anything is read, and the phone answers the 401 by asking for the
  *       code;
  *   403 `forbidden`, with the service's words: `details.reason` mfa_required
- *       when the organization requires an authenticator the caller has not
- *       set up (aal2_required only when the organization's rule could not be
- *       read, which is held to the strictest);
+ *       for a caller with no authenticator when the organization requires
+ *       one, or when its rule could not be read and is held to the strictest
+ *       (a session at aal2 with an authenticator still passes);
  *   404 `not_found`: no such member, or no such category, in the caller's
  *       organization;
  *   409 `conflict`: the grant changed meanwhile; reload and try again;
@@ -81,7 +83,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
   if (!isUuid(id)) {
@@ -134,7 +136,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // The change is saved by now, so a refresh that fails is reported, never
     // answered.
     try {
-      revalidateTag('orders-new-v2-catalog', 'max');
+      // This organization's catalog entries only ('max': see the web action
+      // in actions/user-categories.ts; the access key is resolved live).
+      revalidateTag(ordersCatalogTag(ctx.organizationId), 'max');
       revalidatePath('/dashboard/inventory');
       revalidatePath('/dashboard/books');
       revalidatePath('/dashboard/team');

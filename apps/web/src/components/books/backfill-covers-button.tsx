@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { backfillBookCoversAction } from '@/server/actions/books-backfill-covers';
 
 /**
@@ -44,7 +45,9 @@ export function BackfillCoversButton() {
     } catch (err) {
       // A redirect (the session ended): the router is already navigating.
       if (isControlFlow(err)) return;
-      toast.error(err instanceof Error ? err.message : "Couldn't backfill covers. Try again in a moment.");
+      // The action answers every refusal with a result: a rejection is no
+      // answer, never words to show (B107).
+      toast.error(SERVER_UNREACHABLE_COPY);
     } finally {
       setBusy(false);
     }

@@ -310,6 +310,10 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'around creating the service client alone: only a server without its key throws there',
   },
+  'mfa-recovery.ts#removeFactors': {
+    count: 2,
+    why: 'the factor list and one factor delete, after the recovery code is spent: a throw is read as a method that may be left, said so to the member and reported (stage 5 review, finding 1)',
+  },
   'mfa.ts#challengeFactorAction': {
     count: 1,
     why: "around the read of the account's own factor list alone (an Auth call): no organization context",
@@ -350,13 +354,21 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     count: 2,
     why: 'around creating the service client, and one account of a clean-up loop (counted and reported): the platform console, no organization context',
   },
+  'platform/auto-response.ts#set': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
+  'platform/auto-response.ts#setAutoResponseModeAction': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
+  'platform/auto-response.ts#undo': {
+    count: 1,
+    why: "around creating the service client alone, in the platform console (no organization context): the press answers the console's own words",
+  },
   'portal.ts#submitPortalOrderAction': {
     count: 1,
     why: 'around the page-cache refresh after the order is placed: it reports the error and still answers the order (a refusal there would free the cart and invite a second order); the service call is in a try that reaches the shared mapping',
-  },
-  'profile.ts#resolveSessionMfaPosture': {
-    count: 1,
-    why: "around the read of the account's own factor list alone: an unreadable list is held as MFA required",
   },
   'profile.ts#removeOrphanAvatar': {
     count: 1,
@@ -383,8 +395,8 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     why: 'the public contact form: no session and no organization context',
   },
   'support-tickets.ts#submitDashboardTicketAction': {
-    count: 1,
-    why: 'a ticket insert with its own result shape and words; no module is asked',
+    count: 2,
+    why: 'a ticket insert with its own result shape and words, and the screenshot finalize check (part 6), which answers the upload check sentence; no module is asked in either',
   },
   'support-tickets.ts#updateSupportTicketAction': {
     count: 1,

@@ -6,6 +6,7 @@ import { apiContextGate } from '@/server/lib/api-context-gate';
 import { ExceptionEscalationService } from '@/server/services/exception-escalation';
 
 import { exceptionsErrorResponse, exceptionsRateLimitedResponse } from '../../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const gate = await apiContextGate(req, { modules: ['maintenance_requests'] });
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
-  if (!ctx) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+  if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
   const { id } = await params;
   if (!z.string().uuid().safeParse(id).success) {

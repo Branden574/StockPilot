@@ -31,7 +31,7 @@ const ANNOTATION = /\/\/\s*sign-bound:\s*(\S.{9,})$/;
 
 /** Files that sign in chunks: the number of calls each holds and the constant it slices by. */
 const CHUNKED: Readonly<Record<string, { calls: number; constant: string }>> = {
-  'server/services/item-images.ts': { calls: 1, constant: 'SIGN_PATHS_PER_CALL' },
+  'server/services/lib/item-image-signing.ts': { calls: 1, constant: 'SIGN_PATHS_PER_CALL' },
   'server/loaders/orders-new-catalog.ts': { calls: 1, constant: 'SIGN_PATHS_PER_CALL' },
   'server/loaders/orders-phone-catalog.ts': { calls: 1, constant: 'PHONE_SIGN_PATHS_PER_CALL' },
   'server/services/lib/exception-evidence-read.ts': { calls: 1, constant: 'SIGN_PATHS_PER_CALL' },

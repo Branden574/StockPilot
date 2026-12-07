@@ -8,6 +8,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { orgMayUseModule } from '@/lib/modules/org-may-use-module';
+import { recordSecurityEvent } from '@/server/security/events';
 import { keepAlive } from '@/server/services/lib/defer';
 
 /**
@@ -90,10 +91,21 @@ export async function withApiKey(req: Request): Promise<ApiKeyResult> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from('api_keys')
-    .select('id, organization_id, scopes, revoked_at, expires_at')
+    .select('id, organization_id, scopes, revoked_at, expires_at, platform_paused_at')
     .eq('key_hash', hashApiKey(m[1]))
     .maybeSingle();
-  if (error || !data) return { ok: false, status: 401, error: 'Invalid API key.' };
+  if (error || !data) {
+    // A well-formed key that matches no key is a security event (an unknown
+    // key: a guess, or a revoked key's hash long gone); a read that failed is
+    // not one. No organization: the key names none.
+    if (!error) {
+      await recordSecurityEvent(
+        { category: 'password_guessing', outcome: 'blocked', reason: 'unknown_api_key', source: 'api' },
+        req.headers,
+      );
+    }
+    return { ok: false, status: 401, error: 'Invalid API key.' };
+  }
 
   const row = data as {
     id: string;
@@ -101,8 +113,15 @@ export async function withApiKey(req: Request): Promise<ApiKeyResult> {
     scopes: string[] | null;
     revoked_at: string | null;
     expires_at: string | null;
+    platform_paused_at: string | null;
   };
   if (row.revoked_at) return { ok: false, status: 401, error: 'API key revoked.' };
+  // A key paused by the platform (migration 0486) is refused for as long as
+  // its pause is set. There is no clock check here: a pause with an end stays
+  // in force until the release job or a platform admin clears it, so a release
+  // that has not run yet keeps the key refused. The answer is the same as an
+  // expired key's and says nothing of who paused it or until when.
+  if (row.platform_paused_at) return { ok: false, status: 401, error: 'API key expired.' };
   if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) {
     return { ok: false, status: 401, error: 'API key expired.' };
   }

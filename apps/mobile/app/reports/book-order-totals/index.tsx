@@ -149,7 +149,7 @@ import {
 } from '@/lib/book-order-totals-view';
 import { showWriteCtaForRole } from '@/lib/cta-gating';
 import { createDebouncedScheduler } from '@/lib/debounced-list-load';
-import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { isOfflineState } from '@/lib/exceptions-api';
 import { exportAndShareReport } from '@/lib/report-export-download';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -234,7 +234,16 @@ export default function BookOrderTotalsScreen() {
   const canExport = showWriteCtaForRole(role, perms, 'reports:export');
   const exportMode = bookReportExportMode(Platform.OS);
   const offline = isOfflineState(useNetworkState());
-  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const { fontScale } = useWindowDimensions();
+  const stacked = shouldStackRow(fontScale);
+  // A live text-size change left the title, the search line, the summary, the
+  // rows and the pager at their old measured size with the text drawn at the
+  // new one, so they clipped until the screen was opened again (the same
+  // stale measurement as docket B10, React Native's). What is laid out at one
+  // size carries this key, so a new size remounts and measures it afresh. The
+  // list keeps its place; the search words, filters, page and open sections
+  // are this screen's state, and nothing is read again.
+  const scaleKey = fontScaleKey(fontScale);
 
   const [initial] = React.useState(() => bookReportQueryFromParams(params));
   const [query, setQuery] = React.useState<BookReportQuery>(initial.query);
@@ -604,7 +613,7 @@ export default function BookOrderTotalsScreen() {
       <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
         {lg ? <SceneBackground /> : null}
         <TopBar onBack={goBack} />
-        <View style={lg ? [styles.pad, GLASS_RECORD_PAD] : styles.pad}>
+        <View key={`pad-${scaleKey}`} style={lg ? [styles.pad, GLASS_RECORD_PAD] : styles.pad}>
           <Card padding={16}>
             <Body size={14.5} accessibilityRole="alert">
               Your workspace could not be loaded, so this report cannot be shown. Check your
@@ -642,7 +651,7 @@ export default function BookOrderTotalsScreen() {
   const charterEmptyHint = answer ? bookReportCharterEmptyHint(answer) : null;
 
   const header = (
-    <View style={{ gap: 14 }}>
+    <View key={`header-${scaleKey}`} style={{ gap: 14 }}>
       {linkWasReset ? (
         <Card padding={12}>
           <Body size={13.5} accessibilityRole="alert">
@@ -774,7 +783,7 @@ export default function BookOrderTotalsScreen() {
         accessibilityLabel="Loading Book Order Totals"
       />
     ) : view.kind === 'error' ? (
-      <Card padding={16}>
+      <Card key={`empty-${scaleKey}`} padding={16}>
         {view.offline ? (
           <Body size={15} accessibilityRole="alert" style={{ fontFamily: FONT.display }}>
             {view.error.detail}
@@ -814,7 +823,7 @@ export default function BookOrderTotalsScreen() {
         </View>
       </Card>
     ) : answer && answer.totalCount === 0 ? (
-      <Card padding={16}>
+      <Card key={`empty-${scaleKey}`} padding={16}>
         <Body size={15} style={{ fontFamily: FONT.display }}>
           {BOOK_REPORT_EMPTY}
         </Body>
@@ -843,7 +852,7 @@ export default function BookOrderTotalsScreen() {
 
   const footer =
     data && answer && answer.totalCount > 0 ? (
-      <View style={styles.footer}>
+      <View key={`footer-${scaleKey}`} style={styles.footer}>
         <Mono
           size={11.5}
           tracking={0.02}
@@ -912,7 +921,7 @@ export default function BookOrderTotalsScreen() {
             : undefined
         }
       />
-      <View style={lg ? GLASS_LIST.head : styles.head}>
+      <View key={`head-${scaleKey}`} style={lg ? GLASS_LIST.head : styles.head}>
         {lg ? null : <Eyebrow>REPORTS</Eyebrow>}
         <Display
           size={lg ? 34 : 30}
@@ -943,6 +952,7 @@ export default function BookOrderTotalsScreen() {
         }
         renderItem={({ item }) => (
           <BookRow
+            key={`row-${scaleKey}`}
             row={item}
             cover={
               (covers.orgId === orgId ? covers.urls[item.itemId.toLowerCase()] : undefined) ??

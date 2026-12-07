@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { withApiContext } from '@/lib/auth/api-context';
+import { apiReadContext } from '@/server/lib/api-read-context';
 import { closedOrderSlipAnswer } from '@/lib/orders/slip-availability';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
@@ -12,6 +12,8 @@ import { ItemImagesService } from '@/server/services/item-images';
 import { OrderRequestsService } from '@/server/services/order-requests';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { fetchRackHoldingsByItem } from '@/server/services/rack-holdings';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
+import { pickRackHoldingsByItem } from '@stockpilot/core';
 
 // @react-pdf/renderer needs Node APIs (Buffer, fs-style streams) — Edge
 // runtime is a non-starter. `force-dynamic` keeps Vercel from trying to
@@ -28,9 +30,11 @@ export async function GET(
   // requireOrgContext() — using withApiContext here means the auth
   // failure path returns a clean 401 instead of throwing NEXT_REDIRECT
   // (which the try/catch below would mis-classify as internal_error).
-  const ctx = await withApiContext(req);
+  const read = await apiReadContext(req);
+  if ('response' in read) return read.response;
+  const ctx = read.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   // A malformed id is a 400 before anything is read or spent (B63).
   const invalidId = invalidPathIdResponse(id, 'That order id is not valid.');
@@ -91,7 +95,9 @@ export async function GET(
     }
     const imagesSvc = new ItemImagesService(ctx);
     const urlByItem = await imagesSvc.primaryImagesForServerDecoding(itemIds, 200);
-    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries());
+    const dataUriByItem = await prefetchImagesAsDataUris(urlByItem.entries(), {
+      signal: req.signal,
+    });
     const imageUrlByItemId = new Map<string, string>();
     for (const [itemId, dataUri] of dataUriByItem) {
       if (dataUri) imageUrlByItemId.set(itemId, dataUri);
@@ -104,11 +110,20 @@ export async function GET(
     // full breakdown in the LOCATION column instead of a single
     // (possibly stale/misleading) bin_location label — see locationFor
     // in lib/pdf/pick-slip.tsx.
-    const rackHoldingsByItemId = await fetchRackHoldingsByItem(
-      ctx,
-      itemIds,
-      detail.request.warehouse_id,
-    );
+    //
+    // Draw order (0495): a split item's racks are listed in the order the pick
+    // takes them (pick_rack_options, the pick screen's read), so the picker
+    // walks to the first rack first. Racks and crates only, as before. If that
+    // read fails the slip keeps the name order from the plain holdings read.
+    const drawOrder = await (async () => svc.pickRackOptions(id))().catch((e: unknown) => {
+      if (!(e instanceof ServiceError) || e.code === 'internal_error') {
+        void reportError(e, { tag: 'pdf.pick_slip_draw_order', level: 'warning' });
+      }
+      return null;
+    });
+    const rackHoldingsByItemId = drawOrder
+      ? pickRackHoldingsByItem(drawOrder)
+      : await fetchRackHoldingsByItem(ctx, itemIds, detail.request.warehouse_id);
 
     const orgTimezone = await getCachedOrgTimezone(ctx.organizationId);
     const pdf = await renderPickSlipPdf(detail, {

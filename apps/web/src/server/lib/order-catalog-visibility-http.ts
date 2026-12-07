@@ -7,6 +7,7 @@ import { ORDER_ITEMS_INTERNAL_COPY, ORDER_ITEMS_LOAD_FAILED_COPY } from '@stockp
 import { reportError } from '@/lib/error-reporter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ORDER_ITEMS_RATE_LIMITED_COPY } from '@/server/services/order-catalog-visibility';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 /**
  * The answers of the Manage order items routes (ordering visibility, 0413;
@@ -39,14 +40,15 @@ export function manageJson(body: unknown, status = 200, extra: Record<string, st
   return NextResponse.json(body, { status, headers: { ...MANAGE_NO_STORE, ...extra } });
 }
 
-export function manageUnauthenticated() {
-  return manageJson(
+export function manageUnauthenticated(req: Request) {
+  return signedOutAnswer(
+    req,
     {
       error: 'unauthenticated',
       message: ORDER_ITEMS_SIGN_IN_COPY,
       details: { reason: 'unauthenticated' },
     },
-    401,
+    MANAGE_NO_STORE,
   );
 }
 

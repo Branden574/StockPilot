@@ -165,6 +165,8 @@ describe('acceptInviteWithToken — all-warehouse invites', () => {
       },
       // No pre-existing assignment rows.
       'user_warehouse_assignments.select': { data: null, error: null },
+      // The claim on the open invite (it is asked back).
+      'organization_invites.update': { data: [{ id: 'invite-1' }], error: null },
     });
     vi.mocked(createAdminClient).mockReturnValue(stub.client);
 
@@ -197,6 +199,8 @@ describe('acceptInviteWithToken — all-warehouse invites', () => {
         error: null,
       },
       'user_warehouse_assignments.select': { data: null, error: null },
+      // The claim on the open invite (it is asked back).
+      'organization_invites.update': { data: [{ id: 'invite-1' }], error: null },
     });
     vi.mocked(createAdminClient).mockReturnValue(stub.client);
 

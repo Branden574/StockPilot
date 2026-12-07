@@ -1,7 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { endAccountEpoch } from './account-epoch';
 import { cycleCountSync } from './cycle-count-sync';
+import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError, REPLACED_BY_LATER_COUNT } from './outbox-scope';
+import {
+  PARKED_NOT_A_MEMBER,
+  PARKED_SENT_NOT_CONFIRMED,
+  PARKED_SERVER_REFUSED,
+} from './parked-access-words';
+import {
+  beginSetUpRead,
+  keptRefusalCountForTests,
+  noteServerReadUser,
+  recordMembershipInputs,
+  REMOVAL_CONFIRM_AFTER_MS,
+  resetSetUpInputsForTests,
+} from './set-up-inputs';
+import { requestSyncBadgeRecount, syncBadgeState } from './sync-badge';
 
 /**
  * The cycle-count drain (engine 2), EXECUTED — the twin of sync.drain.test.ts.
@@ -37,6 +53,9 @@ type Row = {
   status: string;
   organizationId: string | null;
   userId: string | null;
+  /** What its sends were answered (cycle-count-cache outboxQueued). */
+  sendsOpen?: number | null;
+  sendsRefused?: number | null;
   /** Backoff elapsed (cycle-count-cache outboxQueued). */
   due: boolean;
 };
@@ -422,6 +441,157 @@ describe('the snapshot the header badge reads', () => {
 });
 
 /**
+ * The badge's counts follow a sign-in and the other drain (sync-badge.ts):
+ * sync.ts asks for a new count when a sync starts and ends, and the engine
+ * answers while it runs. Before, the counts were read only on the engine's
+ * own turns, so right after a sign-in the badge kept the signed-out count
+ * (nothing) and said "All synced" over the account's queued changes.
+ */
+describe('the badge counts again when the other drain asks', () => {
+  /** What the badge says from the engine's snapshot now. */
+  const label = () => syncBadgeState(cycleCountSync.snapshot()).label;
+  /** The live account's queued rows, as totalPendingCount counts them. */
+  const queuedFor: Record<string, number> = {};
+  /** Start the engine and let its first turn (and any turn still running) finish. */
+  const startSettled = async () => {
+    cycleCountSync.start();
+    await cycleCountSync.forceSync();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  beforeEach(() => {
+    cacheMock.rows = [];
+    for (const key of Object.keys(queuedFor)) delete queuedFor[key];
+    cacheMock.totalPendingCount.mockReset().mockImplementation(async () => {
+      return live.userId ? (queuedFor[live.userId] ?? 0) : 0;
+    });
+  });
+
+  afterEach(() => {
+    cycleCountSync.stop();
+    cacheMock.totalPendingCount.mockReset().mockImplementation(async () => 1);
+  });
+
+  it('after a sign-in with two changes queued for the account: "2 pending", not "All synced"', async () => {
+    live.userId = null;
+    queuedFor.u1 = 2;
+    await startSettled();
+    expect(label()).toBe('All synced');
+
+    // u1 signs in; the sync useSync starts asks for a count first.
+    live.userId = 'u1';
+    requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('2 pending'));
+  });
+
+  it('after the other drain sent the rows: "All synced" again', async () => {
+    queuedFor.u1 = 1;
+    await startSettled();
+    expect(label()).toBe('1 pending');
+
+    queuedFor.u1 = 0;
+    requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('All synced'));
+  });
+
+  it('a count that cannot be read keeps the last one and throws nothing out of the request', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    expect(label()).toBe('3 pending');
+
+    cacheMock.totalPendingCount.mockRejectedValueOnce(new Error('database is locked'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(() => requestSyncBadgeRecount()).not.toThrow();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(label()).toBe('3 pending');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a burst of five requests costs at most two counts, and the label ends with the newest value', async () => {
+    queuedFor.u1 = 1;
+    await startSettled();
+    cacheMock.totalPendingCount.mockClear();
+
+    queuedFor.u1 = 2;
+    requestSyncBadgeRecount(); // the first count starts, and reads 2
+    queuedFor.u1 = 5; // a change queued while it runs
+    for (let i = 0; i < 4; i += 1) requestSyncBadgeRecount();
+    await vi.waitFor(() => expect(label()).toBe('5 pending'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(cacheMock.totalPendingCount).toHaveBeenCalledTimes(2);
+    expect(label()).toBe('5 pending');
+  });
+
+  it('when the signed-in account changes, the count of the account that left goes at once: Syncing… until the new one is read', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    expect(label()).toBe('3 pending');
+
+    live.userId = 'u2';
+    queuedFor.u2 = 2;
+    endAccountEpoch();
+    expect(cycleCountSync.snapshot()).toMatchObject({
+      status: 'syncing',
+      pendingCount: 0,
+      rejectedCount: 0,
+      unconfirmedCount: 0,
+      lastError: null,
+      lastSyncAt: null,
+    });
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('2 pending'));
+  });
+
+  it('after a sign-out the label never shows the account that left', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    live.userId = null;
+    endAccountEpoch();
+    expect(label()).toBe('Syncing…');
+    await vi.waitFor(() => expect(label()).toBe('All synced'));
+  });
+
+  it('a count read for the previous account that lands after the change is never shown', async () => {
+    queuedFor.u1 = 3;
+    await startSettled();
+    const seen: string[] = [];
+    const off = cycleCountSync.subscribe((snap) => seen.push(syncBadgeState(snap).label));
+    try {
+      let answerLate!: (n: number) => void;
+      cacheMock.totalPendingCount.mockImplementationOnce(
+        () =>
+          new Promise<number>((resolve) => {
+            answerLate = resolve;
+          }),
+      );
+      requestSyncBadgeRecount(); // reads u1's count; its answer is held
+      live.userId = 'u2';
+      queuedFor.u2 = 1;
+      endAccountEpoch();
+      answerLate(7); // u1's count, after u2 signed in
+      await vi.waitFor(() => expect(label()).toBe('1 pending'));
+      expect(seen).not.toContain('7 pending');
+    } finally {
+      off();
+    }
+  });
+
+  it('a stopped engine is not asked', async () => {
+    await startSettled();
+    cycleCountSync.stop();
+    cacheMock.totalPendingCount.mockClear();
+    requestSyncBadgeRecount();
+    endAccountEpoch();
+    await Promise.resolve();
+    expect(cacheMock.totalPendingCount).not.toHaveBeenCalled();
+  });
+});
+
+/**
  * A queued clear (B4a): what the count screen queues for an emptied box, so
  * the line is uncounted on the server as the web count screen leaves it. It
  * rides the count outbox as a record_count row with `clear: true` and no
@@ -601,5 +771,258 @@ describe('Restart now pauses the count drain (B44)', () => {
       `api:${recordPath('l3')}`,
       'outboxAck:3',
     ]);
+  });
+});
+
+/**
+ * Authenticator set-up (set-up-inputs.ts, drain-failure.ts): a count the
+ * server refuses while its workspace requires an authenticator the account
+ * has not set up is kept for another try, never parked, and held while its
+ * own workspace owes set-up: not sent, and not settled.
+ */
+describe('a queued count waits while an authenticator is being set up', () => {
+  const refusal = () =>
+    Object.assign(
+      new Error('Multi-factor authentication required. Enroll in MFA before performing this action.'),
+      { status: 403, code: 'forbidden', details: { reason: 'mfa_required' } },
+    );
+
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+
+  it('a refused count is kept for another try (backoff), never parked', async () => {
+    apiMock.api.mockImplementation(async (path: string) => {
+      calls.log.push(`api:${path}`);
+      throw refusal();
+    });
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+
+    await cycleCountSync.forceSync();
+
+    expect(calls.log).toEqual(['outboxMarkSending:1', `api:${recordPath('l1')}`, 'outboxBumpFailure:1']);
+    expect(cacheMock.outboxReject).not.toHaveBeenCalled();
+  });
+
+  it('held while its own workspace owes set-up: not sent, and a superseded one is not settled', async () => {
+    recordMembershipInputs(
+      'u1',
+      [{ organizationId: 'org-a', role: 'staff', organization: { name: 'A', mfa_policy: 'all_required' } }],
+      beginSetUpRead(),
+    );
+    noteServerReadUser({ id: 'u1', factors: [] });
+    live.orgId = 'org-b';
+    cacheMock.rows = [
+      countRow(1, 'l1', { org: 'org-a', user: 'u1' }),
+      countRow(2, 'l1', { org: 'org-a', user: 'u1' }),
+    ];
+
+    await cycleCountSync.forceSync();
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual([]);
+
+    // An authenticator is set up: the same drain settles and sends, once.
+    noteServerReadUser({ id: 'u1', factors: [{ status: 'verified' }] });
+    await cycleCountSync.forceSync();
+    expect(calls.log).toEqual([
+      'outboxAck:1',
+      'outboxMarkSending:2',
+      `api:${recordPath('l1')}`,
+      'outboxAck:2',
+    ]);
+  });
+});
+
+describe('a count line refused with module_disabled, and the mark of a row that leaves', () => {
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+
+  it('403 module_disabled with no details.reason is final at once: parked, no check', async () => {
+    apiMock.api.mockImplementation(async (path: string) => {
+      calls.log.push(`api:${path}`);
+      throw Object.assign(new Error('Module not enabled for this organization: cycle_counts'), {
+        status: 403,
+        code: 'module_disabled',
+      });
+    });
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(calls.log).toEqual(['outboxMarkSending:1', `api:${recordPath('l1')}`, 'outboxReject:1']);
+    expect(keptRefusalCountForTests()).toBe(0);
+  });
+
+  it('a kept count that then lands, or is parked, takes its mark with it', async () => {
+    let refuse = true;
+    apiMock.api.mockImplementation(async (path: string) => {
+      calls.log.push(`api:${path}`);
+      if (refuse) {
+        throw Object.assign(new Error('Missing permission: cycle_counts:count'), { status: 403, code: 'forbidden' });
+      }
+    });
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(keptRefusalCountForTests()).toBe(1);
+    refuse = false;
+    await cycleCountSync.forceSync();
+    expect(cacheMock.outboxAck).toHaveBeenCalledWith(1);
+    expect(keptRefusalCountForTests()).toBe(0);
+
+    // Kept, then superseded by a newer count of the line: settled, and its mark goes.
+    refuse = true;
+    cacheMock.rows = [countRow(2, 'l2', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(keptRefusalCountForTests()).toBe(1);
+    refuse = false;
+    cacheMock.rows = [countRow(2, 'l2', { org: 'org-a', user: 'u1' }), countRow(3, 'l2', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(cacheMock.outboxAck).toHaveBeenCalledWith(2);
+    expect(keptRefusalCountForTests()).toBe(0);
+  });
+});
+
+describe('another account’s superseded count is parked with the replaced sentence while this account owes set-up', () => {
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+
+  it('parked with the replaced sentence; this account’s own superseded count is held', async () => {
+    recordMembershipInputs(
+      'u1',
+      [{ organizationId: 'org-a', role: 'staff', organization: { name: 'A', mfa_policy: 'all_required' } }],
+      beginSetUpRead(),
+    );
+    noteServerReadUser({ id: 'u1', factors: [] });
+    cacheMock.rows = [
+      countRow(1, 'l1', { org: 'org-a', user: 'u1' }), // own, superseded by 3
+      countRow(2, 'l2', { org: 'org-a', user: 'u9' }), // another account's, superseded by 4
+      countRow(3, 'l1', { org: 'org-a', user: 'u1' }),
+      countRow(4, 'l2', { org: 'org-a', user: 'u1' }),
+    ];
+
+    await cycleCountSync.forceSync();
+
+    expect(cacheMock.outboxReject).toHaveBeenCalledWith(2, REPLACED_BY_LATER_COUNT);
+    expect(cacheMock.outboxAck).not.toHaveBeenCalled();
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual(['outboxReject:2']);
+  });
+});
+
+/**
+ * docket B170 (N7), the twin of sync.drain.test.ts: a count of a workspace a
+ * membership answer no longer lists is never sent. It is held, its line left
+ * flagged unsynced, until a second answer ten minutes on confirms the
+ * removal; then it is parked (outboxReject) with true words. The line's flag
+ * end to end: cycle-count-sync.removed-hold.sqlite.test.ts.
+ */
+describe('CycleCountSyncEngine drain — a count of a workspace the account is no longer in', () => {
+  /** The monotonic clock (monotonic-clock.ts), in milliseconds. */
+  let clock = 0;
+  beforeEach(() => {
+    resetSetUpInputsForTests();
+    clock = 1_000_000;
+    setMonotonicClockForTests(() => clock);
+  });
+  afterEach(() => {
+    resetSetUpInputsForTests();
+    setMonotonicClockForTests(null);
+  });
+  const answer = (orgIds: string[]) =>
+    recordMembershipInputs(
+      'u1',
+      orgIds.map((organizationId) => ({
+        organizationId,
+        role: 'staff',
+        organization: { name: organizationId, mfa_policy: 'optional' },
+      })),
+      beginSetUpRead(),
+    );
+  const rejectedWith = (id: number) =>
+    cacheMock.outboxReject.mock.calls.find((c) => c[0] === id)?.[1] as string | undefined;
+
+  it('removed, another workspace listed: held on one answer (nothing sent, nothing parked), parked with the true sentence on a second ten minutes on', async () => {
+    answer(['org-a', 'org-b']);
+    answer(['org-b']);
+    const own = { org: 'org-a', user: 'u1' };
+    // Both sends answered with a refusal.
+    const refused = { ...countRow(2, 'l2', own), attempts: 2, sendsOpen: 0, sendsRefused: 2 };
+    // One send with no refusal answer (no answer, a timeout, a 5xx).
+    const unanswered = { ...countRow(3, 'l3', own), attempts: 1, sendsOpen: 1, sendsRefused: 0 };
+    // Sent by a build that did not record the answers: it cannot tell.
+    const notRecorded = { ...countRow(4, 'l4', own), attempts: 2 };
+    cacheMock.rows = [countRow(1, 'l1', own), refused, unanswered, notRecorded];
+
+    await cycleCountSync.forceSync();
+    // Held: nothing sent, nothing parked, nothing marked (the lines stay unsaved).
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual([]);
+
+    clock += REMOVAL_CONFIRM_AFTER_MS;
+    answer(['org-b']);
+    await cycleCountSync.forceSync();
+
+    expect(apiMock.api).not.toHaveBeenCalled();
+    expect(calls.log).toEqual([
+      'outboxReject:1',
+      'outboxReject:2',
+      'outboxReject:3',
+      'outboxReject:4',
+    ]);
+    expect(rejectedWith(1)).toBe(PARKED_NOT_A_MEMBER);
+    expect(rejectedWith(2)).toBe(PARKED_SERVER_REFUSED);
+    expect(rejectedWith(3)).toBe(PARKED_SENT_NOT_CONFIRMED);
+    expect(rejectedWith(4)).toBe(PARKED_SENT_NOT_CONFIRMED);
+  });
+
+  it('listed again before the second answer: the held count is sent as usual', async () => {
+    answer(['org-a', 'org-b']);
+    answer(['org-b']);
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+    await cycleCountSync.forceSync();
+    expect(calls.log).toEqual([]);
+    clock += 5 * 60_000;
+    answer(['org-a', 'org-b']);
+    await cycleCountSync.forceSync();
+    expect(calls.log).toContain('outboxAck:1');
+    expect(cacheMock.outboxReject).not.toHaveBeenCalled();
+  });
+
+  it('an answer with no workspace at all is could-not-check: the count is sent as before', async () => {
+    answer([]);
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+
+    await cycleCountSync.forceSync();
+
+    expect(apiMock.api).toHaveBeenCalledTimes(1);
+    expect(calls.log).toContain('outboxAck:1');
+    expect(cacheMock.outboxReject).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * docket B170 (N7), the twin of sync.drain.test.ts: a failed count send
+ * records whether the server answered it with a refusal (a 4xx), the one
+ * answer after which "Nothing was changed" is true.
+ */
+describe('CycleCountSyncEngine drain — a failed send records whether it was answered with a refusal', () => {
+  beforeEach(() => resetSetUpInputsForTests());
+  afterEach(() => resetSetUpInputsForTests());
+
+  it.each([
+    ['a 403 kept for the authenticator check', 403, true],
+    ['a 429', 429, true],
+    ['a 503', 503, false],
+    ['no answer', null, false],
+  ])('%s', async (_name, status, refused) => {
+    const error =
+      status === null
+        ? new TypeError('Network request failed')
+        : Object.assign(new Error(`status ${status}`), { status });
+    apiMock.api.mockImplementation(async () => {
+      throw error;
+    });
+    cacheMock.rows = [countRow(1, 'l1', { org: 'org-a', user: 'u1' })];
+
+    await cycleCountSync.forceSync();
+
+    expect(cacheMock.outboxBumpFailure).toHaveBeenCalledWith(1, error.message, refused);
   });
 });

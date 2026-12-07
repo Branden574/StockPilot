@@ -58,3 +58,25 @@ export async function listCycleCounts(
     signal: opts.signal,
   });
 }
+
+/** Envelope returned by POST /api/v1/cycle-counts/[id]/notes. */
+export interface AddCycleCountNoteResponse {
+  ok: boolean;
+  /** The count's whole notes after the add, the new stamped note last. */
+  notes: string;
+}
+
+/**
+ * Adds a note to a completed or canceled count. A direct online call (see
+ * cycle-count-notes.ts); throws `ApiError` (api.ts) on refusal, whose
+ * `message` is the server's sentence.
+ */
+export async function addCycleCountNote(
+  id: string,
+  text: string,
+): Promise<AddCycleCountNoteResponse> {
+  return api<AddCycleCountNoteResponse>(`/api/v1/cycle-counts/${id}/notes`, {
+    method: 'POST',
+    body: { text },
+  });
+}

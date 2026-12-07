@@ -14,6 +14,7 @@ import {
   type SplitSkuOutcomeItem,
 } from '@stockpilot/core';
 
+import { previewMayRetry } from '@/components/inventory/ungroup-preview-retry';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -72,14 +73,6 @@ interface Props {
 
 /** Retry the same body only for these refusals; anything else needs a new look. */
 const RETRY_SAME = new Set(['busy', 'sku_generation_failed', 'rate_limited']);
-
-/** A refused preview a second look may answer differently: a server error, a
- *  rate limit or a busy read. A refusal the same request cannot change (too
- *  many records, no permission, signed out) says what to do instead. */
-function previewMayRetry(error: { code: string; details?: Record<string, unknown> }): boolean {
-  const reason = typeof error.details?.reason === 'string' ? error.details.reason : error.code;
-  return error.code === 'internal_error' || error.code === 'rate_limited' || reason === 'busy';
-}
 
 /** The words for a preview with no answer at all: the connection when the
  *  browser says it is offline, else core's generic sentence. */

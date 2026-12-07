@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 
+import { readImportPoNumbers } from '@/lib/po-imports/po-number';
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
 import { PoImportDetail } from '@/components/po-imports/po-import-detail';
@@ -111,6 +112,14 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
     ).parsed_json?.expectedDate?.trim() ?? '';
   const defaultExpectedAt = /^\d{4}-\d{2}-\d{2}$/.test(rawExpected) ? rawExpected : null;
 
+  const {
+    entered: enteredPoNumber,
+    scanned: scannedPoNumber,
+    scannedRejected: scannedPoNumberRejected,
+  } = readImportPoNumbers(
+    (header as { parsed_json?: unknown }).parsed_json,
+  );
+
   // A line's suggested_item_id (barcode/ISBN/vendor-mapping match — Tasks
   // 2/3) is write-only advisory data until we resolve it to something a
   // human can read. Build the label from the `items` lookup we already load
@@ -187,6 +196,9 @@ export default async function PoImportDetailPage({ params }: { params: Promise<{
           createdAt: i.created_at,
         }))}
         defaultExpectedAt={defaultExpectedAt}
+        enteredPoNumber={enteredPoNumber}
+        scannedPoNumber={scannedPoNumber}
+        scannedPoNumberRejected={scannedPoNumberRejected}
         categories={categories.map((c) => ({
           id: c.id as string,
           name: c.name as string,

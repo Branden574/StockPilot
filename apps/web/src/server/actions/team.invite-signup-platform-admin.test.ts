@@ -51,6 +51,9 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => h.adminClient),
 }));
 const signInWithPassword = vi.fn(async (_creds: unknown) => ({ data: {}, error: null }));
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'user-agent': 'vitest-agent' }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: { signInWithPassword } })),
 }));
@@ -91,6 +94,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { reportError } from '@/lib/error-reporter';
+import { createClient } from '@/lib/supabase/server';
 import { acceptInviteWithToken } from '@/server/services/team';
 import { makeSupabaseStub, servedLikePostgrest, type SupabaseStub } from '@/test/supabase-mock';
 
@@ -98,7 +102,7 @@ import { acceptInviteAction, acceptInviteWithSignupAction } from './team';
 
 const INVITE_ORG = h.inviteOrg;
 const ADMIN_EMAIL = 'platform-admin@example.com';
-const PASSWORD = 'chosen-by-the-token-holder';
+const PASSWORD = 'Chosen-by-the-token-holder1';
 // Invite tokens are 22 characters (16 random bytes, base64url); acceptInviteSchema needs 20 or more.
 const TOKEN_MEMBER = 'invite-token-member-01';
 const TOKEN_EXISTING = 'invite-token-exists-01';
@@ -164,6 +168,11 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
     );
     expect(acceptInviteWithToken).toHaveBeenCalledWith(TOKEN_MEMBER, 'new-user');
     expect(reportError).not.toHaveBeenCalled();
+    // The invite sign-up's session is recorded with the browser's agent.
+    expect(vi.mocked(createClient)).toHaveBeenCalledWith({
+      rememberSession: true,
+      userAgent: 'vitest-agent',
+    });
   });
 
   it.each([
@@ -253,5 +262,69 @@ describe('acceptInviteWithSignupAction never creates the account of a platform a
     expect(res).toEqual({ ok: true, data: { organizationId: INVITE_ORG } });
     expect(acceptInviteWithToken).toHaveBeenCalledWith(TOKEN_ADMIN, 'existing-admin-user');
     expect(createUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('acceptInviteWithSignupAction refuses a revoked invite before any account is created (S11-A)', () => {
+  const TOKEN_REVOKED = 'invite-token-revoked-1';
+
+  it('answers a revoked invite with a future expiry as expired, and creates no account', async () => {
+    h.invites.push({
+      id: 'invite-revoked',
+      organization_id: INVITE_ORG,
+      email: 'withdrawn.person@example.com',
+      accepted_at: null,
+      expires_at: IN_A_WEEK(),
+      revoked_at: '2026-01-02T03:04:05.000Z',
+      token: TOKEN_REVOKED,
+    });
+
+    const res = await acceptInviteWithSignupAction({ token: TOKEN_REVOKED, password: PASSWORD });
+
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'validation_error', message: 'Invite has expired' },
+    });
+    expect(String(stub.chainArgs.get('organization_invites.select')?.[0]?.[0])).toContain(
+      'revoked_at',
+    );
+    expectNoAccount();
+  });
+});
+
+describe('acceptInviteWithSignupAction refuses a withdrawn invitation (B94 review)', () => {
+  // Removing a member (0515) or deleting an account (0393) withdraws the
+  // invitations the person sent: revoked_at is set. A Resend from a page
+  // loaded before that used to renew expires_at, so the expiry alone cannot
+  // say the invitation is dead. This stub returns only the columns the
+  // action's select names, so the check fails here unless the action reads
+  // revoked_at.
+  function selectedColumnsOnly(call: Parameters<ReturnType<typeof servedLikePostgrest>>[0]) {
+    const result = servedLikePostgrest(() => h.invites)(call);
+    const cols = String(call.args[call.methods.indexOf('select')]?.[0] ?? '*');
+    if (cols.trim() === '*') return result;
+    const names = cols.split(',').map((c) => c.trim().split(/[:(\s]/)[0]!);
+    return {
+      ...result,
+      data: (result.data as Array<Record<string, unknown>>).map((r) =>
+        Object.fromEntries(names.filter((n) => n in r).map((n) => [n, r[n]])),
+      ),
+    };
+  }
+
+  it('creates no account for a withdrawn invitation whose expiry is still ahead', async () => {
+    stub = makeSupabaseStub({
+      'organization_invites.select': selectedColumnsOnly,
+      'rpc:auth_user_exists_by_email': () => ({ data: false, error: null }),
+    });
+    stub.client.auth.admin = { createUser };
+    h.adminClient = stub.client;
+    invite(TOKEN_MEMBER, 'new.member@example.com');
+    h.invites[h.invites.length - 1]!.revoked_at = new Date(Date.now() - 60_000).toISOString();
+
+    const res = await acceptInviteWithSignupAction({ token: TOKEN_MEMBER, password: PASSWORD });
+
+    expect(res).toMatchObject({ ok: false, error: { code: 'validation_error' } });
+    expectNoAccount();
   });
 });

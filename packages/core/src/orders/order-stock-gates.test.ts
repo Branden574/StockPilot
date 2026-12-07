@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { approveShortNotice, orderStockGates } from './order-stock-gates';
+import {
+  approveShortNotice,
+  localPickShortItems,
+  orderStockGates,
+  type LocalPickAction,
+} from './order-stock-gates';
 import { describeReadinessRollup } from './readiness-copy';
 import {
   assessOrderReadiness,
@@ -431,3 +436,169 @@ function stockItem(itemId: string, over: Partial<ReadinessVisibleItemFacts>): Re
     elsewhere: { pickable: 0, staging: 0 },
   };
 }
+
+// ── The warning before approving what the order's own warehouse cannot pick ──
+
+describe('localPickShortItems', () => {
+  interface Stock {
+    /** Live places in the order's warehouse or at organization level. */
+    rack?: number;
+    staging?: number;
+    /** Live places in other warehouses (the warning never reads them). */
+    elsewhere?: number;
+    /** On record but in no live place here or elsewhere (an archived rack). */
+    nowhere?: number;
+    otherHolds?: number;
+  }
+  function result(
+    status: string,
+    stock: Record<string, Stock>,
+    lines: Array<{ item: string; requested: number; fulfilled?: number }>,
+    over: { hidden?: string; moved?: string; capped?: boolean } = {},
+  ) {
+    const items = Object.entries(stock).map(([id, x]) => {
+      if (over.hidden === id) return { itemId: id, visible: false as const };
+      const rack = x.rack ?? 0;
+      const staging = x.staging ?? 0;
+      const elsewhere = x.elsewhere ?? 0;
+      return {
+        itemId: id,
+        visible: true as const,
+        name: `Item ${id}`,
+        sku: null,
+        supplierId: null,
+        itemWarehouseId: over.moved === id ? 'wh-2' : 'wh',
+        deleted: false,
+        archived: false,
+        isBundle: false,
+        onHand: rack + staging + elsewhere + (x.nowhere ?? 0),
+        heldOwn: 0,
+        heldOtherOrders: x.otherHolds ?? 0,
+        heldRentals: 0,
+        here: { rack, site: 0, unplaced: 0, staging },
+        elsewhere: { pickable: elsewhere, staging: 0 },
+        stagingSources: [],
+        stagingHiddenQty: 0,
+        pendingOthers: null,
+        committedOtherShortfall: 0,
+        inbound: null,
+        drafts: null,
+      };
+    });
+    const facts: OrderReadinessFacts = {
+      v: 1,
+      observedAt: '2026-12-01T00:00:00Z',
+      phase: orderReadinessPhase(status),
+      linesCapped: over.capped ?? false,
+      order: { id: 'o', orderNumber: 7, status, warehouseId: 'wh', neededBy: null, fulfillmentType: 'pickup' },
+      lines: lines.map((l, i) => ({
+        lineId: `l${i}`,
+        itemId: l.item,
+        requested: l.requested,
+        fulfilled: l.fulfilled ?? 0,
+        picked: null,
+        createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+      })),
+      items,
+    };
+    return { state: 'ok' as const, assessment: assessOrderReadiness(facts, { now: '2026-12-01T00:00:00Z' }) };
+  }
+  const lines = (action: LocalPickAction, r: ReturnType<typeof result>) =>
+    localPickShortItems(r, action).map((x) => x.message);
+
+  it('short here but covered in another warehouse: one line per short item, and Approve itself is unchanged', () => {
+    const r = result('pending_approval', { a: { rack: 2, elsewhere: 8 }, b: { rack: 4 } }, [
+      { item: 'a', requested: 10 },
+      { item: 'b', requested: 3 },
+    ]);
+    expect(localPickShortItems(r, 'approve')).toEqual([
+      {
+        itemId: 'a',
+        itemName: 'Item a',
+        pickable: 2,
+        needed: 10,
+        inStaging: false,
+        message:
+          'Item a: this warehouse has 2 to pick and this order needs 10. You can still approve; transfer stock in before picking.',
+      },
+    ]);
+    // The approval's own gate: Approve is offered and not refused, as before.
+    const check = readinessStockFlags(r);
+    expect(check).toMatchObject({ state: 'ok', isShortStock: false });
+    expect(approveShortNotice(check)).toBeNull();
+    expect(orderStockGates('pending_approval', check).approvePartial).toBe('hidden');
+  });
+
+  it('nothing when the warehouse holds enough to pick', () => {
+    const r = result('pending_approval', { a: { rack: 10, elsewhere: 5 } }, [{ item: 'a', requested: 10 }]);
+    expect(localPickShortItems(r, 'approve')).toEqual([]);
+    expect(localPickShortItems(r, 'approve_partial')).toEqual([]);
+  });
+
+  it('stock on an archived rack counts nowhere: on record it lets Approve through, but it is not pickable here', () => {
+    // order_readiness_facts (0496) leaves an archived place out of here and
+    // elsewhere alike; on hand still includes it.
+    const r = result('pending_approval', { a: { rack: 2, nowhere: 4 } }, [{ item: 'a', requested: 5 }]);
+    expect(readinessStockFlags(r)).toMatchObject({ state: 'ok', isShortStock: false });
+    expect(lines('approve', r)).toEqual([
+      'Item a: this warehouse has 2 to pick and this order needs 5. You can still approve; transfer stock in before picking.',
+    ]);
+  });
+
+  it('says only the two numbers about this warehouse: other warehouses neither change nor appear in it', () => {
+    const near = result('pending_approval', { a: { rack: 1, nowhere: 6 } }, [{ item: 'a', requested: 6 }]);
+    const far = result('pending_approval', { a: { rack: 1, elsewhere: 6 } }, [{ item: 'a', requested: 6 }]);
+    expect(lines('approve', near)).toEqual(lines('approve', far));
+    const [only] = localPickShortItems(far, 'approve');
+    expect(only!.message).not.toMatch(/wh-|another|other warehouse/i);
+    expect(only!.message.match(/\d+(\.\d+)?/g)).toEqual(['1', '6']);
+  });
+
+  it('stock waiting in Staging here: put it away, no transfer', () => {
+    const r = result('pending_approval', { a: { rack: 1, staging: 4 } }, [{ item: 'a', requested: 5 }]);
+    expect(localPickShortItems(r, 'approve')).toMatchObject([{ pickable: 1, needed: 5, inStaging: true }]);
+    expect(lines('approve', r)).toEqual([
+      'Item a: this warehouse has 1 to pick and this order needs 5. You can still approve; put away what is waiting in Staging before picking.',
+    ]);
+  });
+
+  it('a strict Approve that will be refused gets no warning; Approve partial compares with what it would hold', () => {
+    // 3 free on record (2 here, 1 elsewhere), 6 asked: Approve is refused
+    // (approveShortNotice says so); Approve partial holds 3, 2 pickable here.
+    const r = result('pending_approval', { a: { rack: 2, elsewhere: 1 } }, [{ item: 'a', requested: 6 }]);
+    expect(approveShortNotice(readinessStockFlags(r))).not.toBeNull();
+    expect(localPickShortItems(r, 'approve')).toEqual([]);
+    expect(lines('approve_partial', r)).toEqual([
+      'Item a: this warehouse has 2 to pick and this order needs 6. You can still approve; transfer stock in before picking.',
+    ]);
+    // Holding only what is here: nothing to say.
+    const here = result('pending_approval', { a: { rack: 3, otherHolds: 1 } }, [{ item: 'a', requested: 6 }]);
+    expect(localPickShortItems(here, 'approve_partial')).toEqual([]);
+  });
+
+  it('Resume fulfillment: what is still owed, in its own words; nothing when Resume would be refused', () => {
+    const r = result('backordered', { a: { rack: 1, elsewhere: 5 } }, [{ item: 'a', requested: 6, fulfilled: 2 }]);
+    expect(lines('resume', r)).toEqual([
+      'Item a: this warehouse has 1 to pick and this order needs 4. You can still resume; transfer stock in before picking.',
+    ]);
+    const none = result('backordered', { a: { rack: 2, otherHolds: 2 } }, [{ item: 'a', requested: 6, fulfilled: 2 }]);
+    expect(localPickShortItems(none, 'resume')).toEqual([]);
+  });
+
+  it('nothing when it cannot be checked or the step would be refused for another reason', () => {
+    const short = { a: { rack: 1, elsewhere: 5 }, b: { rack: 5 } };
+    const two = [
+      { item: 'a', requested: 5 },
+      { item: 'b', requested: 1 },
+    ];
+    expect(localPickShortItems(result('pending_approval', short, two), 'approve')).toHaveLength(1);
+    expect(localPickShortItems(result('pending_approval', short, two, { hidden: 'b' }), 'approve')).toEqual([]);
+    expect(localPickShortItems(result('pending_approval', short, two, { moved: 'b' }), 'approve')).toEqual([]);
+    expect(localPickShortItems(result('pending_approval', short, two, { capped: true }), 'approve')).toEqual([]);
+    expect(localPickShortItems({ state: 'failed', message: 'x' }, 'approve')).toEqual([]);
+    expect(localPickShortItems(null, 'approve')).toEqual([]);
+    // Another step's status.
+    expect(localPickShortItems(result('pending_approval', short, two), 'resume')).toEqual([]);
+    expect(localPickShortItems(result('approved', short, two), 'approve')).toEqual([]);
+  });
+});

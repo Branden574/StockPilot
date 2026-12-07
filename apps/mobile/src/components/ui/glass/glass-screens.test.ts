@@ -225,6 +225,8 @@ describe("Items draws the board's large title in the nav (iOS-Lookup: .ios-large
 
   it('the 34pt title under the nav is Classic only', () => {
     const head = src.slice(src.indexOf('<View style={lg ? GLASS_LOOKUP.head : styles.head}>'));
-    expect(head).toMatch(/\{lg \? null : \(\s*<Display size=\{34\} style=\{\{ marginTop: 12 \}\}>/);
+    expect(head).toMatch(
+      /\{lg \? null : \(\s*<Display key=\{`title-\$\{scaleKey\}`\} size=\{34\} style=\{\{ marginTop: 12 \}\}>/,
+    );
   });
 });

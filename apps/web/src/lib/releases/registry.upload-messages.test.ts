@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-upload-messages (2026-11-29): the clearer upload
+ * messages release is published at the top, directly below the Liquid Glass
+ * draft and above the phone policy sign-off release. Its two entries have no
+ * audience and no link, so every member sees it; the upload entry says nothing about
+ * how files are inspected or any limit, and the Active sessions entry says nothing
+ * about how the name is worked out.
+ */
+const ID = 'upload-messages-2026-11';
+const PHONE_POLICY_ID = 'policy-sign-off-phone-2026-11';
+const AT = '2026-11-29T07:09:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+
+describe('the clearer upload messages release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone policy release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[13]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[32]?.id).toBe(ID);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[14]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+    expect(RELEASES[33]?.id).toBe(PHONE_POLICY_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated the whole minute the Liquid Glass placeholder takes', () => {
+    expect(release().publishedAt).toBe(AT);
+    // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: toBe(AT)): the placeholder is now the minute of the phone item photos release, published later, above this one.
+    expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
+    expect(Date.parse(release().publishedAt)).toBeGreaterThan(
+      Date.parse(RELEASES.find((r) => r.id === PHONE_POLICY_ID)!.publishedAt),
+    );
+  });
+
+  it('has the new title and summary covering both entries', () => {
+    expect(release().title).toBe('Clearer upload messages, and Active sessions names your browser');
+    expect(release().summary).toContain('Bulk ISBN import');
+    expect(release().summary).toContain('Active sessions');
+    expect(release().summary).toContain('Chrome on macOS');
+  });
+
+  it('has an upload entry for every member, with no link, that names both messages and what to do', () => {
+    expect(release().entries).toHaveLength(2);
+    const entry = release().entries.find((e) => e.id === 'upload-too-large-messages')!;
+    expect(entry.audience).toBeUndefined();
+    expect(entry.link).toBeUndefined();
+    const text = JSON.stringify(entry);
+    for (const words of [
+      'too large for us to check',
+      'Print to PDF',
+      'dimensions are too large',
+      'Export a smaller copy of the picture',
+      'Bulk ISBN import',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+  });
+
+  it('has an Active sessions entry for every member, with no link, that gives the real labels and the advice', () => {
+    const entry = release().entries.find((e) => e.id === 'active-sessions-browser-name')!;
+    expect(entry.audience).toBeUndefined();
+    expect(entry.link).toBeUndefined();
+    const text = JSON.stringify(entry);
+    for (const words of [
+      'Active sessions',
+      'Settings and Security',
+      'Chrome on macOS',
+      'Safari on iOS',
+      'Unknown device',
+      'such as Brave',
+      'Sign out any session you do not recognize',
+    ]) {
+      expect(text, words).toContain(words);
+    }
+    for (const word of ['user agent', 'user-agent', 'header', 'parse']) {
+      expect(text.toLowerCase(), word).not.toContain(word);
+    }
+  });
+
+  it('says nothing about how files are inspected or any limit', () => {
+    const text = JSON.stringify(release().entries[0]).toLowerCase();
+    for (const word of ['book', 'megabyte', ' mb', 'pixel', 'scan', 'virus', 'malware', 'inspect']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});

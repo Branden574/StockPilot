@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(64);
+select plan(71);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -166,6 +166,15 @@ insert into _sec_inv_anon_secdef_allow (proname, why) values
 -- exemption it held is the reason to distrust attribute-returning entries —
 -- "reading past RLS is the point" justified the SECURITY DEFINER, never the
 -- missing authorization check.
+--
+-- user_can_access_warehouse and user_can_access_inventory are gone from it
+-- too (S53): they answered for any person a signed-in caller named, and the
+-- reason they were listed (policies evaluate them AS THE USER) justified
+-- keeping EXECUTE, never letting the caller choose the subject. Since S53
+-- they answer only for auth.uid(), an admin of the warehouse's organization
+-- or the service role, a check in their own code, so INV-25 judges them on
+-- their bodies; the code that asks about another member calls the
+-- definer-only twins, and INV-43 below holds every caller to that.
 create temporary table _sec_inv_auth_secdef_nogate_allow (proname text primary key, why text not null);
 insert into _sec_inv_auth_secdef_nogate_allow (proname, why) values
   ('item_in_org',                 'boolean FK-org predicate used by write RLS (0201-0206); null-tolerant by design'),
@@ -176,13 +185,13 @@ insert into _sec_inv_auth_secdef_nogate_allow (proname, why) values
   ('supplier_in_org',             'boolean FK-org predicate used by write RLS'),
   ('warehouse_in_org',            'boolean FK-org predicate used by write RLS'),
   ('bin_in_org',                  'boolean FK-org predicate used by write RLS (inventory_stock, putaway_moves); warehouse_in_org''s body for bins'),
+  ('connection_in_org',           'boolean FK-org predicate used by write RLS (connection_mappings, connection_sync_log); bin_in_org''s body for connections'),
+  ('outbox_event_in_org',         'boolean FK-org predicate used by write RLS (connection_sync_log); bin_in_org''s body for queued events'),
   ('purchase_order_in_org',       'boolean FK-org predicate used by write RLS'),
   ('product_group_in_org',        'boolean FK-org predicate used by write RLS (0294+)'),
   ('module_enabled',              'boolean entitlement read (organization_modules row, OR organizations.all_modules_comp answered only to that org''s members, 0354) evaluated inside RLS/RPCs'),
   ('org_can_enable_module',       'boolean entitlement read (plan tier) used by module settings'),
-  ('org_effective_tier',          'returns the org plan tier string; no tenant data'),
-  ('user_can_access_inventory',   'boolean warehouse/charter access predicate used by inventory RLS'),
-  ('user_can_access_warehouse',   'boolean warehouse access predicate used by RLS');
+  ('org_effective_tier',          'returns the org plan tier string; no tenant data');
 
 -- ── B. Tables in `public` allowed to run without RLS ───────────────────────
 -- Intentionally EMPTY. Every table in this schema has RLS enabled today, and
@@ -385,11 +394,13 @@ insert into _sec_inv_ledger_secdef_nogate_allow (proname, why) values
 -- policy is warehouse-scoped silently widens that SELECT to everyone the
 -- write policy admits. That is exactly how staff read every warehouse's
 -- item_stock_levels until 0371. INV-35 forbids the shape; an entry here must
--- say why its FOR ALL USING cannot widen reads, or record a known gap.
+-- say why its FOR ALL USING cannot widen reads.
+-- purchase_orders has INSERT and UPDATE policies since 0491 (next_po_number is
+-- SECURITY DEFINER, so PO numbers count every purchase order), so it has no
+-- row here, and INV-35 would call one stale.
 create temporary table _sec_inv_forall_on_scoped_allow (relname text primary key, why text not null);
 insert into _sec_inv_forall_on_scoped_allow (relname, why) values
-  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads'),
-  ('purchase_orders', 'KNOWN GAP, deferred to 0372: purchase_orders_write (manager OR purchase_orders:manage) widens reads past purchase_orders:read and the warehouse scope. A plain split breaks PO numbering (next_po_number is INVOKER and counts only visible POs), so it needs its own prerequisite');
+  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads');
 
 -- ── H. Functions that still call the NON-recording public.apply_level_delta
 --       (0373) ──────────────────────────────────────────────────────────────
@@ -494,8 +505,85 @@ insert into _sec_inv_flag_setter_allow (flag, fn, why) values
   ('stockpilot.draw_scope', 'ledger.tg_forget_draw_scope', 'clears the draw scope cache (0373; also INV-40)'),
   ('stockpilot.add_lines', 'public.add_order_request_lines', 'raises the flag around its own top-ups and new lines, and puts the previous value back; the top-up helper runs only under it (0413)'),
   ('stockpilot.exchange_kept_lines', 'public.change_return_replacement', 'names the exchange lines it keeps, one per item check, and puts the previous value back (0413)'),
+  ('stockpilot.pick_from', 'public.complete_picking_with_racks', 'names the racks the picker chose for one line, keyed to its own transaction and item, around that line''s adjust_stock only, and puts the previous value back; the draw engine reads it for a recorded placed decrement of that item only (0495; also 0495 C1e, F)'),
+  ('stockpilot.pick_local', 'public.complete_picking', 'names the order''s warehouse for one line''s draw, keyed to its own transaction and item, around that line''s adjust_stock only, and puts the previous value back; the draw engine reads it for a recorded placed decrement of that item only, to take only live places in that warehouse or at organization level (0496; also 0496 F)'),
+  ('stockpilot.pick_local', 'public.complete_picking_with_racks', 'the same as complete_picking''s, at the same places (0496; also 0496 P2, F)'),
   ('stockpilot.derived_write', 'public.set_order_catalog_visibility', 'writes the two order catalog columns without moving updated_at, and puts the previous value back (0413)'),
-  ('stockpilot.derived_write', 'public._backfill_variant_size',       'the 0303 size backfill, which leaves updated_at alone');
+  ('stockpilot.derived_write', 'public._backfill_variant_size',       'the 0303 size backfill, which leaves updated_at alone'),
+  ('stockpilot.idempotency_write', 'ledger.post_receipt_v2',   'raises the flag (the transaction id) around its own retry key insert, and puts the previous value back (0464; also 0464 P6, F1)'),
+  ('stockpilot.idempotency_write', 'ledger.distribute_bundle', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back (0464; also 0464 P6, F1)'),
+  ('stockpilot.idempotency_write', 'public.start_targeted_recount',    'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0466; also 0466 P3)'),
+  ('stockpilot.idempotency_write', 'public.draft_order_shortfall_pos', 'raises the flag (the transaction id) around its own retry key insert and update, and puts the previous value back; the idempotency_keys guard admits an API role''s write only under it (0466; also 0466 P3)'),
+  ('stockpilot.auto_response_set', 'public.platform_auto_response_set', 'raises the flag (the transaction id) around its one write of the automatic response state or a kind, and clears it; the two guards admit a raised mode or a released all_off only under it and only from that statement; service_role only (0484; also 0484 test)');
+
+-- ── N. Inlinable row predicates: an SQL-standard body and no SET clause
+--       (T23, 0470) ─────────────────────────────────────────────────────────
+--
+-- A SET clause stops Postgres inlining a SQL function. For a predicate that
+-- PostgREST filters on as a computed field, a call that is not inlined builds
+-- each row's whole value first, which reads every out-of-line column (an
+-- inventory record's 1536-dimension embedding, about 6 KB) on every row the
+-- filter judges. An entry here is exempt from INV-27 (no search_path pin) and
+-- from INV-27b's refusal of an SQL-standard body, only while all of these
+-- hold (the audit view below, read by INV-27 and INV-27b; INV-28c plants
+-- probes inside and outside them):
+--   * its body is exactly the body a reviewer read: the md5 of
+--     pg_get_function_sqlbody (the stored body, deparsed) equals body_md5.
+--     This is the term that keeps the exemption narrow. The other terms
+--     below cannot tell what a body does: built-in functions are pinned
+--     objects and record no dependency, including those that run SQL text
+--     resolved with the caller's search_path at call time (query_to_xml,
+--     ts_stat, to_regclass('name')) and those with side effects
+--     (set_config, advisory locks), and a subquery over a table records
+--     only column dependencies, so a scan of other rows of the argument's
+--     own table records nothing the terms below refuse. Any CREATE OR
+--     REPLACE of an entry therefore fails INV-27 until a reviewer reads the
+--     new body (pg_get_function_sqlbody) and records its md5 here. A
+--     Postgres release that deparses the body differently fails the same
+--     way (closed), and is fixed the same way;
+--   * SECURITY INVOKER, LANGUAGE sql, IMMUTABLE, returns boolean;
+--   * an SQL-standard body (RETURN or BEGIN ATOMIC): Postgres stores it
+--     parsed, with every operator, function and type it names bound when the
+--     function is created, so the caller's search_path cannot rebind them
+--     (text a built-in runs at call time is another matter; see above);
+--   * no SET clause at all;
+--   * its recorded dependencies name no function, no operator, no whole
+--     relation and no column of any relation but the row types it is handed
+--     as arguments: a first-party function or operator it calls, a
+--     shadowing operator present when it was created, or a column read
+--     from another table is refused even before the body is compared.
+-- Keyed on the full signature, as allowlist J is, and on the body.
+create temporary table _sec_inv_inline_predicate_allow (
+  sig text primary key,
+  body_md5 text not null,
+  why text not null
+);
+-- is_low_stock's body as Postgres stores it (pg_get_function_sqlbody):
+--   RETURN (COALESCE(((p_item).quantity_on_hand <= (0)::numeric), false) OR COALESCE((((p_item).reorder_point > (0)::numeric) AND (COALESCE((p_item).quantity_on_hand, (0)::numeric) <= (p_item).reorder_point)), false))
+insert into _sec_inv_inline_predicate_allow (sig, body_md5, why) values
+  ('public.is_low_stock(public.inventory_items)', '7676dccbb78ed418b35e7793a0a17a0b',
+   'the inventory list''s low-stock computed field (0470): PostgREST filters is_low_stock=eq.true on the page, its count and the plan scan, and inventory_list_value calls it per row; inlined, it is the bare comparison of two numeric columns and never reads the row''s embedding');
+
+create temporary view _sec_inv_inline_predicate_audit as
+  select a.sig, p.oid,
+         coalesce(md5(pg_get_function_sqlbody(p.oid)) = a.body_md5
+                  and not p.prosecdef
+                  and p.prolang = (select l.oid from pg_language l where l.lanname = 'sql')
+                  and p.provolatile = 'i'
+                  and p.prorettype = 'boolean'::regtype
+                  and p.prosqlbody is not null
+                  and p.proconfig is null
+                  and not exists (select 1 from pg_depend d
+                                   where d.classid = 'pg_proc'::regclass and d.objid = p.oid
+                                     and (d.refclassid in ('pg_proc'::regclass, 'pg_operator'::regclass)
+                                          or (d.refclassid = 'pg_class'::regclass
+                                              and (d.refobjsubid = 0
+                                                   or d.refobjid not in (select t.typrelid from pg_type t
+                                                                          where t.oid = any (p.proargtypes)
+                                                                            and t.typrelid <> 0))))),
+                  false) as in_terms
+    from _sec_inv_inline_predicate_allow a
+    left join pg_proc p on p.oid = to_regprocedure(a.sig);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -1057,6 +1145,66 @@ select cmp_ok(
   'INV-21 control: storage.buckets is visible and non-empty from the test session'
 );
 
+-- INV-42. No storage policy reaches a bucket it does not name (0483). A
+-- private bucket with no policy of its own (held-uploads: the server alone
+-- reads and writes it) is out of reach of anon and authenticated only while
+-- every permissive storage.objects policy is limited to one named bucket:
+-- its USING and its WITH CHECK each "(bucket_id = '<one bucket>'::text)"
+-- alone or as the first term of an AND, the form 0483's preflight requires.
+-- Also: no storage.objects policy names held-uploads, storage.buckets has no
+-- policy, and row security is on for both. A policy over every bucket at
+-- once is refused here, whatever its other terms. Offenders are named.
+create temporary table _sec_inv_storage_scoped (re text not null);
+insert into _sec_inv_storage_scoped (re) values
+  ('^\(bucket_id = ''[a-z0-9_-]+''::text\)$|^\(\(bucket_id = ''[a-z0-9_-]+''::text\) AND ');
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select 'storage.buckets policy ' || p.policyname as x
+         from pg_policies p
+        where p.schemaname = 'storage' and p.tablename = 'buckets'
+       union all
+       select 'storage.objects policy ' || p.policyname || ' names held-uploads'
+         from pg_policies p
+        where p.schemaname = 'storage' and p.tablename = 'objects'
+          and strpos(coalesce(p.qual, '') || coalesce(p.with_check, ''), 'held-uploads') > 0
+       union all
+       select 'storage.objects policy ' || p.policyname || ' is not limited to one named bucket'
+         from pg_policies p, _sec_inv_storage_scoped r
+        where p.schemaname = 'storage' and p.tablename = 'objects'
+          and p.permissive = 'PERMISSIVE'
+          and (coalesce(p.qual, p.with_check) is null
+               or (p.cmd = 'INSERT' and p.with_check is null)
+               or (p.qual is not null and p.qual !~ r.re)
+               or (p.with_check is not null and p.with_check !~ r.re))
+       union all
+       select 'row security is off on ' || c.oid::regclass::text
+         from pg_class c
+        where c.oid in ('storage.buckets'::regclass, 'storage.objects'::regclass)
+          and not c.relrowsecurity
+     ) v),
+  '',
+  'INV-42: every permissive storage.objects policy is limited to one named bucket, none names held-uploads, storage.buckets has no policy, and row security is on for both'
+);
+
+-- INV-42b. VACUITY + MUTATION CONTROL for INV-42: there are storage.objects
+-- policies to judge, the scoped form is read as scoped (alone, and as the
+-- first term of an AND), and four unscoped forms are refused: a bucket list,
+-- a top-level OR, a folder test alone, and a literal true.
+select ok(
+  (select count(*) from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects') > 0
+  and (select bool_and(t.form ~ r.re) from _sec_inv_storage_scoped r,
+         (values ('(bucket_id = ''item-images''::text)'),
+                 ('((bucket_id = ''item-images''::text) AND is_org_member(x))')) t(form))
+  and (select bool_and(t.form !~ r.re) from _sec_inv_storage_scoped r,
+         (values ('(bucket_id = ANY (ARRAY[''a''::text, ''b''::text]))'),
+                 ('((bucket_id = ''a''::text) OR (bucket_id = ''b''::text))'),
+                 ('((storage.foldername(name))[1] = (auth.uid())::text)'),
+                 ('true')) t(form)),
+  'INV-42b control: storage.objects has policies to judge, and the scoped form tells a one-bucket policy from four that are not'
+);
+
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 7. WRITE POLICIES REACHABLE BY anon / PUBLIC MUST BE GATED OR DENY
@@ -1362,8 +1510,9 @@ select is(
 
 -- The sweep's detector (T23): first-party functions in public and ledger
 -- (ledger, 0359, is ours: authenticated holds USAGE and EXECUTE there), less
--- extension members, with no search_path in proconfig, less allowlist J; and
--- allowlist J's own audit.
+-- extension members, with no search_path in proconfig, less allowlist J and
+-- the allowlist-N entries within their terms; and allowlist J's and N's own
+-- audits.
 create temporary view _sec_inv_search_path_violations as
   with fp as (
     select p.oid, p.oid::regprocedure::text as sig, p.prosecdef,
@@ -1377,6 +1526,11 @@ create temporary view _sec_inv_search_path_violations as
     from fp
    where not fp.pinned
      and fp.oid not in (select j.oid from j where j.oid is not null)
+     and fp.oid not in (select i.oid from _sec_inv_inline_predicate_audit i where i.in_terms)
+  union all
+  select 'allowlist-N entry missing, outside its terms or with a changed body (see section N): ' || i.sig, i.sig
+    from _sec_inv_inline_predicate_audit i
+   where not i.in_terms
   union all
   select 'stale allowlist-J entry (no such first-party function, or pinned now): ' || j.sig, j.sig
     from j
@@ -1402,7 +1556,8 @@ create temporary view _sec_inv_search_path_violations as
 --   * a first-party function in public or ledger with an SQL-standard body
 --     (BEGIN ATOMIC, or RETURN with no AS string): its prosrc is empty, and
 --     every text census in this suite reads prosrc, so such a body would be
---     invisible to all of them;
+--     invisible to all of them (an allowlist-N predicate within its terms
+--     excepted: its dependencies show it reads and calls nothing);
 --   * a first-party function in public or ledger whose body the strip pass
 --     does not follow: one of the forms of _sec_inv_unread_re, a quote left
 --     once the pass is done, standard_conforming_strings in the function's
@@ -1425,6 +1580,7 @@ create temporary view _sec_inv_first_party_census as
      and p.prosqlbody is not null
      and not exists (select 1 from pg_depend d
                       where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     and p.oid not in (select i.oid from _sec_inv_inline_predicate_audit i where i.in_terms)
   union all
   select 'body the text censuses do not follow (' || u.form || '): ' || f.sig, f.nspname
     from _sec_inv_fn_scope f join _sec_inv_unread_re u on f.raw ~* u.re
@@ -1615,6 +1771,89 @@ drop function ledger._sec_inv_probe_unpinned_definer();
 drop function ledger._sec_inv_probe_atomic();
 drop function _sec_inv_probe_schema.f();
 drop schema _sec_inv_probe_schema;
+
+-- INV-28c. MUTATION CONTROL for allowlist N (0470). Unpinned ledger
+-- predicates with SQL-standard bodies, each listed in N with the md5 of the
+-- body it had when listed:
+--   * inline_ok compares its argument with a constant and is unchanged: it
+--     must be named nowhere;
+--   * inline_reads reads a column of a table it is not handed, and is listed
+--     with that body's own md5: the dependency terms must name it;
+--   * inline_own, inline_setcfg and inline_xml are listed with an innocent
+--     body and then replaced (CREATE OR REPLACE), as a later edit would be,
+--     by one that reads other rows of the argument's own table, one that
+--     calls set_config, and one that runs SQL text through query_to_xml.
+--     Their dependencies pass every other term, so only the body md5 can
+--     name them, and it must;
+--   * a row naming no function at all must be named.
+-- Each named one is named by N's audit, as unpinned and as an SQL-standard
+-- body. Removed straight after.
+create function ledger._sec_inv_probe_inline_ok(p_n integer) returns boolean
+  language sql immutable
+  return p_n > 0;
+create function ledger._sec_inv_probe_inline_reads(p_n integer) returns boolean
+  language sql immutable
+  return exists (select 1 from public.organizations o where p_n > 0 and o.id is not null);
+create function ledger._sec_inv_probe_inline_own(p_item public.inventory_items) returns boolean
+  language sql immutable
+  return p_item.reorder_point > 0;
+create function ledger._sec_inv_probe_inline_setcfg(p_n integer) returns boolean
+  language sql immutable
+  return p_n > 0;
+create function ledger._sec_inv_probe_inline_xml(p_n integer) returns boolean
+  language sql immutable
+  return p_n > 0;
+revoke all on function ledger._sec_inv_probe_inline_ok(integer), ledger._sec_inv_probe_inline_reads(integer),
+  ledger._sec_inv_probe_inline_own(public.inventory_items), ledger._sec_inv_probe_inline_setcfg(integer),
+  ledger._sec_inv_probe_inline_xml(integer)
+  from public, anon;
+insert into _sec_inv_inline_predicate_allow (sig, body_md5, why)
+select v.sig, md5(pg_get_function_sqlbody(to_regprocedure(v.sig))), v.why
+  from (values
+    ('ledger._sec_inv_probe_inline_ok(integer)',                     'control probe: within the terms; deleted below'),
+    ('ledger._sec_inv_probe_inline_reads(integer)',                  'control probe: reads a table; deleted below'),
+    ('ledger._sec_inv_probe_inline_own(public.inventory_items)',     'control probe: replaced below; deleted below'),
+    ('ledger._sec_inv_probe_inline_setcfg(integer)',                 'control probe: replaced below; deleted below'),
+    ('ledger._sec_inv_probe_inline_xml(integer)',                    'control probe: replaced below; deleted below')
+  ) v(sig, why);
+insert into _sec_inv_inline_predicate_allow (sig, body_md5, why) values
+  ('ledger._sec_inv_probe_inline_absent()', md5(''), 'control probe: no such function; deleted below');
+create or replace function ledger._sec_inv_probe_inline_own(p_item public.inventory_items) returns boolean
+  language sql immutable
+  return exists (select 1 from public.inventory_items s
+                  where s.organization_id = p_item.organization_id and s.reorder_point > 0);
+create or replace function ledger._sec_inv_probe_inline_setcfg(p_n integer) returns boolean
+  language sql immutable
+  return set_config('stockpilot.idempotency_write', p_n::text, true) is not null;
+create or replace function ledger._sec_inv_probe_inline_xml(p_n integer) returns boolean
+  language sql immutable
+  return query_to_xml('select 1', false, false, '') is not null and p_n > 0;
+select is(
+  (select coalesce(string_agg(q.x, ' | ' order by q.x collate "C"), '') from (
+     select v.x from _sec_inv_search_path_violations v where v.sig like '%\_sec\_inv\_probe\_inline%'
+     union all
+     select c.x from _sec_inv_first_party_census c where c.x like '%\_sec\_inv\_probe\_inline%') q),
+  'allowlist-N entry missing, outside its terms or with a changed body (see section N): ledger._sec_inv_probe_inline_absent() | '
+  'allowlist-N entry missing, outside its terms or with a changed body (see section N): ledger._sec_inv_probe_inline_own(public.inventory_items) | '
+  'allowlist-N entry missing, outside its terms or with a changed body (see section N): ledger._sec_inv_probe_inline_reads(integer) | '
+  'allowlist-N entry missing, outside its terms or with a changed body (see section N): ledger._sec_inv_probe_inline_setcfg(integer) | '
+  'allowlist-N entry missing, outside its terms or with a changed body (see section N): ledger._sec_inv_probe_inline_xml(integer) | '
+  'sql-standard body: ledger._sec_inv_probe_inline_own(inventory_items) | '
+  'sql-standard body: ledger._sec_inv_probe_inline_reads(integer) | '
+  'sql-standard body: ledger._sec_inv_probe_inline_setcfg(integer) | '
+  'sql-standard body: ledger._sec_inv_probe_inline_xml(integer) | '
+  'unpinned: ledger._sec_inv_probe_inline_own(inventory_items) | '
+  'unpinned: ledger._sec_inv_probe_inline_reads(integer) | '
+  'unpinned: ledger._sec_inv_probe_inline_setcfg(integer) | '
+  'unpinned: ledger._sec_inv_probe_inline_xml(integer)',
+  'INV-28c control: allowlist N exempts an unpinned SQL-standard predicate only with the body a reviewer listed (a later read of its own table, set_config or query_to_xml is named) and within its other terms (no other table, no function and no operator among its dependencies), and names a missing entry'
+);
+delete from _sec_inv_inline_predicate_allow where why like 'control probe:%';
+drop function ledger._sec_inv_probe_inline_ok(integer);
+drop function ledger._sec_inv_probe_inline_reads(integer);
+drop function ledger._sec_inv_probe_inline_own(public.inventory_items);
+drop function ledger._sec_inv_probe_inline_setcfg(integer);
+drop function ledger._sec_inv_probe_inline_xml(integer);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -2365,8 +2604,8 @@ drop function public._sec_inv_probe_invoker_comment_only();
 -- an unscoped read. item_stock_levels_write did exactly that for staff until
 -- 0371 split it into INSERT and UPDATE policies. A table counts as
 -- warehouse-scoped when a permissive SELECT policy's qual calls one of the
--- warehouse-scope helpers. Allowlist G holds the defended exceptions and the
--- one known gap; an entry that no longer matches the shape is stale.
+-- warehouse-scope helpers. Allowlist G holds the defended exceptions; an
+-- entry that no longer matches the shape is stale.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- INV-35. The sweep, plus allowlist G's stale-entry audit.
@@ -3139,6 +3378,228 @@ select is(
   'row_security=off -> neither',
   'INV-41e control: the SET-clause forms name role, session_authorization, request.jwt.* and a stockpilot.* flag, and no other setting'
 );
+
+-- INV-43. The two subject gates are asked about the caller only (S53).
+-- public.user_can_access_warehouse and public.user_can_access_inventory
+-- answer false when the person they are asked about is not the caller
+-- (unless the caller is an admin of the warehouse's organization or the
+-- service role), so code that asks them about anyone else silently gets
+-- false: a missed notice or a refused assignment. Every call in every
+-- first-party function body (any schema but the system ones) and every
+-- policy must pass the caller: auth.uid() in any wrapping, or a variable the
+-- same body declares once, as `<name> uuid := auth.uid()`, and never assigns
+-- again (no `:=`, no `<name> = ...` statement, no INTO, no FOR or FOREACH
+-- loop over it, no second declaration of the name in a nested block).
+-- Read from text, so it fails closed: a form it cannot tell apart (a
+-- `<name> = ...` inside a SQL CASE, a declaration-like phrase) counts as not
+-- the caller, and the call must then move to a twin or into allowlist N.
+-- Code that asks about another member calls the definer-only twins,
+-- public._subject_can_access_warehouse and _subject_can_access_inventory.
+-- Read from the code skeleton (_sec_inv_strip_re), so a call in a comment or
+-- a string does not count. Allowlist N holds (function, argument, why) for a
+-- caller that passes something else that is always the caller; it is empty
+-- today, and a stale entry is named. Offenders are named.
+create temporary table _sec_inv_subject_gate_allow (fn text not null, arg text not null, why text not null,
+                                                    primary key (fn, arg));
+create temporary view _sec_inv_subject_gate_calls as
+  with src as (
+    select n.nspname || '.' || p.proname || '('
+           || array_to_string(array(select format_type(t.typ, null)
+                                      from unnest(p.proargtypes::oid[]) with ordinality t(typ, o) order by t.o), ',')
+           || ')' as fn,
+           regexp_replace(p.prosrc, (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g') as sk
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname not in ('pg_catalog', 'information_schema')
+       and p.prolang in (select l.oid from pg_language l where l.lanname in ('sql', 'plpgsql'))
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     union all
+    select 'policy ' || pl.schemaname || '.' || pl.tablename || '.' || pl.policyname,
+           coalesce(pl.qual, '') || ' ' || coalesce(pl.with_check, '')
+      from pg_policies pl
+  ),
+  calls as (
+    select s.fn, s.sk, btrim(m[2]) as arg
+      from src s, regexp_matches(s.sk, '\muser_can_access_(warehouse|inventory)\s*\(\s*([^,]*?)\s*,', 'g') m
+  )
+  select c.fn, c.arg
+    from calls c
+   where c.arg !~* '^\(?\s*(select\s+)?auth\.uid\(\)(\s+as\s+uid)?\s*\)?$'
+     and not (c.arg ~ '^[a-z_][a-z0-9_]*$'
+              and c.sk ~* ('\m' || c.arg || '\s+uuid\s*:=\s*auth\.uid\(\)\s*;')
+              and c.sk !~* ('\m' || c.arg || '\s*:=')
+              and c.sk !~* ('\minto\s+(strict\s+)?([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+              and c.sk !~* ('\mfor(each)?\s+([a-z0-9_.]+\s*,\s*)*' || c.arg || '\M')
+              and c.sk !~* ('(;|\mbegin|\mthen|\melse|\mloop|>>)\s*' || c.arg || '\s*=[^=>]')
+              and (select count(*) from regexp_matches(c.sk,
+                     '\m' || c.arg || '\s+(constant\s+)?(?!(is|and|or|not|in|then|into|from|as|loop|else|end)\M)'
+                     || '[a-z_][a-z0-9_.]*(\s*%\s*(row)?type)?(\s+not\s+null)?\s*(;|:=|=[^=]|\mdefault\M)', 'gi')) = 1);
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select distinct c.fn || ' passes ' || c.arg as x
+         from _sec_inv_subject_gate_calls c
+        where not exists (select 1 from _sec_inv_subject_gate_allow a where a.fn = c.fn and a.arg = c.arg)
+       union all
+       select 'stale allowlist N entry ' || a.fn || ' / ' || a.arg
+         from _sec_inv_subject_gate_allow a
+        where not exists (select 1 from _sec_inv_subject_gate_calls c where c.fn = a.fn and c.arg = a.arg)
+     ) v),
+  '',
+  'INV-43: every function body and policy asks user_can_access_warehouse and user_can_access_inventory about the caller only (auth.uid() or a variable set from it once); code that asks about another member calls the definer-only twins'
+);
+
+-- INV-43b. VACUITY + MUTATION CONTROL for INV-43: there are calls to judge
+-- (in function bodies and in policies), and planted functions are read
+-- right: one passing a parameter, one passing a variable assigned from a
+-- parameter, one whose variable is set from auth.uid() and then reassigned,
+-- one selecting into it, one passing a record field, one reassigning it with
+-- `=`, one looping over it with FOREACH and one declaring the name again in a
+-- nested block are named; one passing auth.uid(), one passing (select
+-- auth.uid()), one passing a variable set from auth.uid() once, one that also
+-- compares that variable (`and v = auth.uid()`, `is not null`), and one naming
+-- the gate in a comment and a string only are not. The probes are dropped at
+-- once.
+create function public.zz_inv43_param(p uuid) returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_warehouse(p, null, 'read') $f$;
+create function public.zz_inv43_var(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_x uuid; begin v_x := p; return public.user_can_access_inventory(v_x, null, null, 'read'); end $f$;
+create function public.zz_inv43_reassigned(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_u uuid := auth.uid(); begin v_u := p; return public.user_can_access_warehouse(v_u, null, 'read'); end $f$;
+create function public.zz_inv43_into(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_w uuid := auth.uid(); begin select p into v_w; return public.user_can_access_warehouse(v_w, null, 'read'); end $f$;
+create function public.zz_inv43_field() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare r record; begin for r in select auth.uid() as user_id loop return public.user_can_access_warehouse(r.user_id, null, 'read'); end loop; return false; end $f$;
+create function public.zz_inv43_eq(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_e uuid := auth.uid(); begin v_e = p; return public.user_can_access_warehouse(v_e, null, 'read'); end $f$;
+create function public.zz_inv43_foreach(p uuid[]) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_f uuid := auth.uid(); begin foreach v_f in array p loop return public.user_can_access_warehouse(v_f, null, 'read'); end loop; return false; end $f$;
+create function public.zz_inv43_nested(p uuid) returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_n uuid := auth.uid(); begin declare v_n uuid := p; begin return public.user_can_access_warehouse(v_n, null, 'read'); end; end $f$;
+create function public.zz_inv43_ok_cmp() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_c uuid := auth.uid(); begin if v_c is not null and v_c = auth.uid() then return public.user_can_access_warehouse(v_c, null, 'read'); end if; return false; end $f$;
+create function public.zz_inv43_ok_uid() returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_warehouse(auth.uid(), null, 'read') $f$;
+create function public.zz_inv43_ok_sel() returns boolean language sql stable set search_path = public
+  as $f$ select public.user_can_access_inventory(( select auth.uid() ), null, null, 'write') $f$;
+create function public.zz_inv43_ok_var() returns boolean language plpgsql stable set search_path = public
+  as $f$ declare v_me uuid := auth.uid(); begin return public.user_can_access_warehouse(v_me, null, 'read'); end $f$;
+create function public.zz_inv43_ok_text() returns text language sql stable set search_path = public
+  as $f$ select 'public.user_can_access_warehouse(p, w, r)' -- user_can_access_inventory(p, w, c, r)
+  $f$;
+
+select is(
+  (select (select count(*) from pg_policies pl
+                where coalesce(pl.qual, '') || coalesce(pl.with_check, '') ~ '\muser_can_access_(warehouse|inventory)\(') > 0
+          and (select count(*) from pg_proc p
+                where p.prosrc ~ '\muser_can_access_(warehouse|inventory)\s*\('
+                  and p.pronamespace = 'public'::regnamespace and p.proname !~ '^zz_inv43_') > 0
+       )::text || ' ' ||
+  (select coalesce(string_agg(c.fn || ' ' || c.arg, ', ' order by c.fn collate "C"), '')
+     from _sec_inv_subject_gate_calls c where c.fn like 'public.zz_inv43_%'),
+  'true public.zz_inv43_eq(uuid) v_e, public.zz_inv43_field() r.user_id, public.zz_inv43_foreach(uuid[]) v_f, '
+  'public.zz_inv43_into(uuid) v_w, public.zz_inv43_nested(uuid) v_n, public.zz_inv43_param(uuid) p, '
+  'public.zz_inv43_reassigned(uuid) v_u, public.zz_inv43_var(uuid) v_x',
+  'INV-43b control: policies and function bodies call the gates, and the census names a parameter, a variable taken from a parameter, a variable reassigned (:= or =), selected into, looped over (FOREACH) or declared again in a nested block, and a record field, and leaves auth.uid(), (select auth.uid()), a variable set from it once (also when compared) and a mention in a comment or a string alone'
+);
+
+drop function public.zz_inv43_param(uuid), public.zz_inv43_var(uuid), public.zz_inv43_reassigned(uuid),
+              public.zz_inv43_into(uuid), public.zz_inv43_field(), public.zz_inv43_ok_uid(),
+              public.zz_inv43_ok_sel(), public.zz_inv43_ok_var(), public.zz_inv43_ok_text(),
+              public.zz_inv43_eq(uuid), public.zz_inv43_foreach(uuid[]), public.zz_inv43_nested(uuid),
+              public.zz_inv43_ok_cmp();
+
+-- INV-44. Only three functions name the definer-only twins (S53).
+-- public._subject_can_access_warehouse and _subject_can_access_inventory
+-- answer about any member, so a function an API role can reach that passes
+-- them a member it was given would answer "may member X use warehouse W?"
+-- again. Allowlist T holds the three functions that ask about another member
+-- for a reason (each answers no API role, or checks its caller first); no
+-- other function body (any language, any schema but the system ones), view,
+-- materialized view or policy may name a twin. Read from the code skeleton
+-- (_sec_inv_strip_re), so a comment or a string does not count. Offenders
+-- and stale entries are named.
+create temporary table _sec_inv_subject_twin_allow (fn text primary key, why text not null);
+insert into _sec_inv_subject_twin_allow (fn, why) values
+  ('public.assign_picking(uuid,uuid)',
+   'checks the picker it is given; requires orders:approve and warehouse write first, and the picker to be a member'),
+  ('public._notify_order_request_changes()',
+   'trigger function: the New order request audience; no API role may execute it'),
+  ('public._notify_po_readable_by(uuid,uuid)',
+   'purchase order notice reader; no API role may execute it');
+create temporary view _sec_inv_subject_twin_names as
+  with src as (
+    select n.nspname || '.' || p.proname || '('
+           || array_to_string(array(select format_type(t.typ, null)
+                                      from unnest(p.proargtypes::oid[]) with ordinality t(typ, o) order by t.o), ',')
+           || ')' as fn,
+           regexp_replace(p.prosrc, (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g') as sk
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname not in ('pg_catalog', 'information_schema')
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+     union all
+    select 'view ' || n.nspname || '.' || c.relname,
+           regexp_replace(pg_get_viewdef(c.oid), (select re from _sec_inv_strip_re), (select rep from _sec_inv_strip_re), 'g')
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+     where c.relkind in ('v', 'm')
+       and n.nspname not in ('pg_catalog', 'information_schema')
+       and not exists (select 1 from pg_depend d
+                        where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+     union all
+    select 'policy ' || pl.schemaname || '.' || pl.tablename || '.' || pl.policyname,
+           coalesce(pl.qual, '') || ' ' || coalesce(pl.with_check, '')
+      from pg_policies pl
+  )
+  select s.fn from src s where s.sk ~* '\m_subject_can_access_(warehouse|inventory)\s*\(';
+
+select is(
+  (select coalesce(string_agg(v.x, ', ' order by v.x collate "C"), '')
+     from (
+       select t.fn || ' names a twin' as x
+         from _sec_inv_subject_twin_names t
+        where not exists (select 1 from _sec_inv_subject_twin_allow a where a.fn = t.fn)
+       union all
+       select 'stale allowlist T entry ' || a.fn
+         from _sec_inv_subject_twin_allow a
+        where not exists (select 1 from _sec_inv_subject_twin_names t where t.fn = a.fn)
+     ) v),
+  '',
+  'INV-44: only assign_picking, _notify_order_request_changes and _notify_po_readable_by name the definer-only twins; no other function, view or policy does'
+);
+
+-- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the three allowlisted
+-- functions are found, and a planted function, view and policy that name a
+-- twin are named, while a function naming one in a comment and a string only
+-- is not. The probes are dropped at once.
+create function public.zz_inv44_fn(p uuid) returns boolean language sql stable set search_path = public
+  as $f$ select public._subject_can_access_warehouse(p, null, 'read') $f$;
+create function public.zz_inv44_ok_text() returns text language sql stable set search_path = public
+  as $f$ select 'public._subject_can_access_warehouse(p, w, r)' -- _subject_can_access_inventory(p, w, c, r)
+  $f$;
+create view public.zz_inv44_v as select public._subject_can_access_warehouse(null::uuid, null::uuid, 'read') as x;
+create table public.zz_inv44_t (id int);
+alter table public.zz_inv44_t enable row level security;
+create policy zz_inv44_pol on public.zz_inv44_t for select
+  using (public._subject_can_access_inventory(null::uuid, null::uuid, null::uuid, 'read'));
+
+select is(
+  (select count(*) from _sec_inv_subject_twin_names t
+    where t.fn in (select a.fn from _sec_inv_subject_twin_allow a))::text || ' ' ||
+  (select coalesce(string_agg(t.fn, ', ' order by t.fn collate "C"), '')
+     from _sec_inv_subject_twin_names t where t.fn like '%zz_inv44%'),
+  '3 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
+  'INV-44b control: the three allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
+);
+
+drop policy zz_inv44_pol on public.zz_inv44_t;
+drop table public.zz_inv44_t;
+drop view public.zz_inv44_v;
+drop function public.zz_inv44_fn(uuid), public.zz_inv44_ok_text();
 
 select * from finish();
 rollback;

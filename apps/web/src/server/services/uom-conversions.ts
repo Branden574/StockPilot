@@ -21,6 +21,11 @@ export interface UomConversionRow {
   updated_at: string;
 }
 
+/** A delete the row policy refused: it lets only managers and above write
+ *  unit conversions. Who may delete is unchanged. */
+export const UOM_CONVERSION_DELETE_MANAGERS_ONLY_COPY =
+  'Only managers can delete unit conversions.';
+
 export class UomConversionsService {
   constructor(private readonly ctx: ServiceContext) {}
 
@@ -172,8 +177,12 @@ export class UomConversionsService {
     assertPermission(this.ctx, 'items:update');
     // The deleted row is asked back (S41): a filtered delete that matches no
     // row is not an error, so only the returned row proves a conversion of
-    // this organization was deleted. No row answers not_found and records
-    // nothing.
+    // this organization was deleted. No row records nothing, and is one of
+    // two things: the conversion is not there (not_found), or it is there and
+    // the row policy refused the delete. The policy lets only managers and
+    // above write conversions, while items:update, the gate above, is held
+    // below manager; such a member read "Unit conversion not found." for a
+    // conversion on screen. A read of the row tells the two apart.
     const { data: row, error } = await this.ctx.supabase
       .from('uom_conversions')
       .delete()
@@ -182,7 +191,17 @@ export class UomConversionsService {
       .select('id')
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
-    if (!row) throw new ServiceError('not_found', 'Unit conversion not found.');
+    if (!row) {
+      const { data: still, error: readErr } = await this.ctx.supabase
+        .from('uom_conversions')
+        .select('id')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', id)
+        .maybeSingle();
+      if (readErr) throw new ServiceError('internal_error', readErr.message);
+      if (still) throw new ServiceError('forbidden', UOM_CONVERSION_DELETE_MANAGERS_ONLY_COPY);
+      throw new ServiceError('not_found', 'Unit conversion not found.');
+    }
     await audit(
       {
         event: 'uom_conversion.deleted',

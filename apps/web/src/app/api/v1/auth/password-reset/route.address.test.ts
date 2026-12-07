@@ -68,4 +68,23 @@ describe('POST /api/v1/auth/password-reset — the per-address bucket', () => {
     await post({ 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '198.51.100.2' });
     expect(ipKey()).toBe('pwreset-ip:198.51.100.2');
   });
+
+  it('keeps the shared per-address key (the phone has no known-device cookie), and answers ok', async () => {
+    vi.stubEnv('VERCEL', '1');
+    const res = await post({
+      'x-forwarded-for': '203.0.113.7',
+      cookie: 'device-ref=v1.AAAAAAAAAAAAAAAAAAAAAA.1.AAAA',
+    });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(h.checkRateLimit.mock.calls.map((c) => c[0])).toEqual([
+      'pwreset-ip:203.0.113.7',
+      'pwreset-req:member@example.com',
+    ]);
+    expect(h.checkRateLimit).toHaveBeenCalledWith(
+      'pwreset-req:member@example.com',
+      3,
+      15 * 60_000,
+      'closed',
+    );
+  });
 });

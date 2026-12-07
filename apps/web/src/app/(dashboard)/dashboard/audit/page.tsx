@@ -5,12 +5,17 @@ import { Fragment } from 'react';
 
 import { AUDIT_CATEGORIES } from '@/components/admin/audit-categories';
 import { AuditTime } from '@/components/admin/audit-time';
-import { diffMetadataFields, MetadataDiff } from '@/components/audit/metadata-diff';
+import {
+  diffMetadataFields,
+  humanizeFieldName,
+  MetadataDiff,
+} from '@/components/audit/metadata-diff';
 import { FilterChipLink } from '@/components/patterns/chip';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,7 +27,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatAuditEvent, formatEntityType, shortId } from '@/lib/audit/format';
+import {
+  AI_WRITE_TOOL_RESULT_LABELS,
+  aiWriteToolRow,
+  type AiWriteToolRowResult,
+  formatAuditEvent,
+  formatEntityType,
+  recordedDetailFields,
+  shortId,
+} from '@/lib/audit/format';
 import { requireOrgContext } from '@/lib/auth/session';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { auditActorName } from '@/lib/people/deleted-person-labels';
@@ -53,6 +66,13 @@ import '@/styles/liquid-glass/pages/insights.css';
 
 const PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
+
+/** The pill tone for an AI Assistant write's result; its words come from AI_WRITE_TOOL_RESULT_LABELS. */
+const AI_WRITE_RESULT_TONE: Record<AiWriteToolRowResult, 'success' | 'warning' | 'destructive'> = {
+  done: 'success',
+  refused: 'warning',
+  failed: 'destructive',
+};
 
 interface SearchParams {
   /** Category quick-chip slug (see AUDIT_CATEGORIES) → event-prefix filter. */
@@ -146,11 +166,11 @@ export default async function AuditLogPage({
 
   const activeCategory =
     AUDIT_CATEGORIES.find((c) => c.slug === (params.category ?? 'all'))?.slug ?? 'all';
-  const eventPrefix = AUDIT_CATEGORIES.find((c) => c.slug === activeCategory)?.prefix ?? undefined;
+  const eventPrefixes = AUDIT_CATEGORIES.find((c) => c.slug === activeCategory)?.prefixes ?? [];
 
   const filters = {
     event: trim(params.event),
-    eventPrefix,
+    eventPrefixes: eventPrefixes.length > 0 ? eventPrefixes : undefined,
     userId: trim(params.userId),
     entityType: trim(params.entityType),
     entityId: trim(params.entityId),
@@ -176,7 +196,7 @@ export default async function AuditLogPage({
   const hasPrev = page > 1;
   const hasNext = page < totalPages;
   const hasActiveFilters = Boolean(
-    eventPrefix ||
+    eventPrefixes.length > 0 ||
     filters.event ||
     filters.userId ||
     filters.entityType ||
@@ -317,14 +337,18 @@ export default async function AuditLogPage({
                 const entityType = (meta.entity_type as string | null | undefined) ?? null;
                 const entityId = (meta.entity_id as string | null | undefined) ?? null;
                 const actorName = auditActorName(row);
+                // An AI Assistant write names its tool and whether it went
+                // through; its arguments are never shown.
+                const aiWrite = aiWriteToolRow(row.event, meta);
                 // Precomputed (rather than letting <MetadataDiff> decide
                 // internally) so we know whether to render the extra diff
                 // row at all — an always-rendered empty row would leave
-                // stray padding on every event with no before/after or
-                // changed_keys (most create-only events).
+                // stray padding on every event with no before/after,
+                // changed_keys or stored details (most create-only events).
                 const hasDiffContent =
                   diffMetadataFields(meta.before, meta.after).length > 0 ||
-                  (Array.isArray(meta.changed_keys) && meta.changed_keys.length > 0);
+                  (Array.isArray(meta.changed_keys) && meta.changed_keys.length > 0) ||
+                  recordedDetailFields(row.event, meta).length > 0;
                 return (
                   <Fragment key={row.id}>
                     <TableRow
@@ -356,6 +380,18 @@ export default async function AuditLogPage({
                       </TableCell>
                       <TableCell className="text-foreground">
                         {formatAuditEvent(row.event)}
+                        {aiWrite ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]">
+                            {aiWrite.tool ? (
+                              <span className="text-muted-foreground">
+                                Tool: {humanizeFieldName(aiWrite.tool)}
+                              </span>
+                            ) : null}
+                            <Badge variant={AI_WRITE_RESULT_TONE[aiWrite.result]}>
+                              {AI_WRITE_TOOL_RESULT_LABELS[aiWrite.result]}
+                            </Badge>
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-[12.5px]">
                         {entityType ? (
@@ -383,7 +419,7 @@ export default async function AuditLogPage({
                     {hasDiffContent && (
                       <TableRow className="hover:bg-transparent">
                         <TableCell colSpan={5} className="pt-0">
-                          <MetadataDiff metadata={meta} />
+                          <MetadataDiff metadata={meta} event={row.event} />
                         </TableCell>
                       </TableRow>
                     )}

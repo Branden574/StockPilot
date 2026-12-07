@@ -289,14 +289,19 @@ select is(
 -- from/to location ids of existing rows in place, writes no movement row and
 -- no draw, and only postgres may EXECUTE it (production 2026-10-05: no API
 -- role holds EXECUTE). A9b plants a probe per form.
+-- Changed on purpose by 0490: public._correct_deleted_items_quantity_2026_12,
+-- the one-time correction of deleted items' recorded quantity, inserts
+-- correction rows. Only postgres may EXECUTE it (no API role, not PUBLIC; its
+-- own test S4-S7), so its rows are always written as postgres and trusted
+-- (via_ledger true, its post-check P4).
 select is(
   (select array_agg(n.nspname || '.' || p.proname order by n.nspname, p.proname)
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname in ('public', 'ledger') and p.prokind = 'f'
       and p.prosrc ~* $re$(insert\s+into|merge\s+into(\s+only)?|update(\s+only)?|delete\s+from(\s+only)?)\s+("?public"?\s*\.\s*)?"?stock_movements\M$re$
       and n.nspname <> 'ledger' and not p.prosecdef),
-  array['public._dedup_rack_locations', 'public.duplicate_inventory_item'],
-  'A9: the non-ledger invoker writers of stock_movements are the opening-stock copy and the postgres-only location dedup helper');
+  array['public._correct_deleted_items_quantity_2026_12', 'public._dedup_rack_locations', 'public.duplicate_inventory_item'],
+  'A9: the non-ledger invoker writers of stock_movements are the opening-stock copy, the postgres-only location dedup helper and the postgres-only 0490 correction');
 select is(
   (select string_agg(v.form || '=' || (v.src ~* $re$(insert\s+into|merge\s+into(\s+only)?|update(\s+only)?|delete\s+from(\s+only)?)\s+("?public"?\s*\.\s*)?"?stock_movements\M$re$)::text, ', ' order by v.n)
      from (values

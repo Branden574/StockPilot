@@ -111,6 +111,15 @@ function callsWith(input: Uint8Array): unknown[][] {
   );
 }
 
+/** avifBoxes' output with its item's data offset (iloc's base offset)
+ *  moved by `delta`, for a test that grows a box before mdat. */
+function shiftedData(bytes: Buffer, delta: number): Buffer {
+  const b = Buffer.from(bytes);
+  const base = b.indexOf('iloc') + 4 + 4 + 2 + 2 + 2 + 2;
+  b.writeUInt32BE(b.readUInt32BE(base) + delta, base);
+  return b;
+}
+
 async function headerAndMetadata(bytes: Buffer) {
   const header = readImageHeader(bytes);
   const meta = await sharp(bytes).metadata();
@@ -137,7 +146,7 @@ describe('readImageHeader', () => {
     expect(header).toEqual({ kind: 'webp', width: meta.width, height: meta.height, heavy: false });
   });
 
-  it('an animated WebP: the canvas size sharp reports for its first frame', async () => {
+  it('an animated WebP: the canvas size sharp reports for its first frame; the decoder does not open it', async () => {
     const frame = (r: number) =>
       sharp({
         create: { width: 16, height: 12, channels: 4, background: { r, g: 0, b: 0, alpha: 1 } },
@@ -150,6 +159,9 @@ describe('readImageHeader', () => {
     expect(bytes.includes(Buffer.from('ANIM'))).toBe(true);
     const { header, meta } = await headerAndMetadata(bytes);
     expect(header).toEqual({ kind: 'webp', width: meta.width, height: meta.height, heavy: false });
+    await expect(withCappedImage(bytes, ['webp'], async () => 'decoded')).rejects.toThrow(
+      DecodeRefused,
+    );
   });
 
   it.each([
@@ -197,17 +209,21 @@ describe('readImageHeader', () => {
   });
 
   it('AVIF with a crop (clap): the size it is coded at, not the cropped size sharp reports', async () => {
-    // A crop of 64 x 48, so sharp may read it (AVIF_8192_CROPPED_TO_64 is held
-    // back from sharp entirely); its data is not AV1, so nothing is decoded.
-    const { header, meta } = await headerAndMetadata(avifBoxes([8192, 8192], [64, 48]));
+    // A crop of 64 x 48, so sharp may read it; its data is not AV1, so
+    // nothing is decoded.
+    const { header, meta } = await headerAndMetadata(avifBoxes([4096, 4096], [64, 48]));
     expect(meta).toEqual({ format: 'heif', width: 64, height: 48 });
-    expect(header).toEqual({ kind: 'avif', width: 8192, height: 8192, heavy: true });
-    expect(readImageHeader(AVIF_8192_CROPPED_TO_64)).toEqual(header);
+    expect(header).toEqual({ kind: 'avif', width: 4096, height: 4096, heavy: true });
+    // Coded at 8192 x 8192 (AVIF_8192_CROPPED_TO_64 is held back from sharp
+    // entirely): more pixels than all coded items may hold between them.
+    expect(readImageHeader(AVIF_8192_CROPPED_TO_64)).toBeNull();
   });
 
-  it('AVIF: the largest coded size of any item', () => {
+  it('AVIF: the largest size of any ispe property', () => {
     const bytes = avifBoxes([64, 64]);
-    const ispe = bytes.indexOf('ispe');
+    // A second ispe at the end of ipco, which no item names.
+    const ipco = bytes.indexOf('ipco') - 4;
+    const end = ipco + bytes.readUInt32BE(ipco);
     const second = Buffer.concat([
       u32be(20),
       Buffer.from('ispe'),
@@ -215,11 +231,10 @@ describe('readImageHeader', () => {
       u32be(5000),
       u32be(4000),
     ]);
-    const withSecond = Buffer.concat([
-      bytes.subarray(0, ispe + 16),
-      second,
-      bytes.subarray(ispe + 16),
-    ]);
+    const withSecond = shiftedData(
+      Buffer.concat([bytes.subarray(0, end), second, bytes.subarray(end)]),
+      20,
+    );
     for (const box of ['meta', 'iprp', 'ipco']) {
       const at = withSecond.indexOf(box) - 4;
       withSecond.writeUInt32BE(withSecond.readUInt32BE(at) + 20, at);
@@ -240,9 +255,12 @@ describe('readImageHeader', () => {
         u32be(metaSize + 8),
         plain.subarray(meta + 8),
       ]);
-    expect(readImageHeader(largeMeta(0))).toMatchObject({ width: 300, height: 200 });
+    expect(readImageHeader(shiftedData(largeMeta(0), 8))).toMatchObject({
+      width: 300,
+      height: 200,
+    });
     // Over 4 GiB: no image here is that large.
-    expect(readImageHeader(largeMeta(1))).toBeNull();
+    expect(readImageHeader(shiftedData(largeMeta(1), 8))).toBeNull();
     const toEnd = Buffer.from(plain);
     toEnd.writeUInt32BE(0, plain.indexOf('mdat') - 4);
     expect(readImageHeader(toEnd)).toMatchObject({ width: 300, height: 200 });
@@ -296,7 +314,10 @@ describe('readImageHeader', () => {
     const withFree = (container: 'meta' | 'iprp' | 'ipco', n: number) => {
       const at = plain.indexOf(container) - 4;
       const end = at + plain.readUInt32BE(at);
-      const bytes = Buffer.concat([plain.subarray(0, end), repeated(free, n), plain.subarray(end)]);
+      const bytes = shiftedData(
+        Buffer.concat([plain.subarray(0, end), repeated(free, n), plain.subarray(end)]),
+        8 * n,
+      );
       const chain = { meta: ['meta'], iprp: ['meta', 'iprp'], ipco: ['meta', 'iprp', 'ipco'] };
       for (const box of chain[container]) {
         const boxAt = bytes.indexOf(box) - 4;
@@ -305,10 +326,11 @@ describe('readImageHeader', () => {
       return bytes;
     };
     expect(AVIF_MAX_BOXES_INSIDE).toBe(256);
-    // avifBoxes' meta holds 5 boxes, its iprp 2 and its ipco 3.
+    // avifBoxes' meta holds 5 boxes and its ipco 3. iprp holds ipco and ipma
+    // only: a free box there is refused.
+    expect(readImageHeader(withFree('iprp', 1))).toBeNull();
     for (const [container, own] of [
       ['meta', 5],
-      ['iprp', 2],
       ['ipco', 3],
     ] as const) {
       expect(readImageHeader(withFree(container, 256 - own)), container).toMatchObject({
@@ -321,24 +343,25 @@ describe('readImageHeader', () => {
 
   it('reads the size of the 38-byte WebP headers without sharp', () => {
     sharpCalls.length = 0;
+    // Each is over LIGHT_MAX_PIXELS, so heavy (libvips holds a WebP's whole picture).
     expect(readImageHeader(WEBP_7072)).toEqual({
       kind: 'webp',
       width: 7072,
       height: 7072,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(WEBP_16383)).toEqual({
       kind: 'webp',
       width: 16383,
       height: 16383,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(gifHeader(4097, 4096))).toMatchObject({ width: 4097, height: 4096 });
     expect(readImageHeader(WEBP_100_BY_1000000)).toEqual({
       kind: 'webp',
       width: 100,
       height: 1_000_000,
-      heavy: false,
+      heavy: true,
     });
     expect(readImageHeader(webpVp8xHeader(1_000_000, 100))).toMatchObject({
       width: 1_000_000,
@@ -514,8 +537,8 @@ describe('readImageHeader: AVIF grids and overlays', () => {
   });
 
   it(`null for more than ${AVIF_MAX_ITEMS} items: iinf entries, or an iloc or ipma count`, () => {
-    expect(AVIF_MAX_ITEMS).toBe(1024);
-    // 31 x 33 tiles and the grid: 1024 items. 32 x 32 and the grid: 1025.
+    expect(AVIF_MAX_ITEMS).toBe(256);
+    // 15 x 17 tiles and the grid: 256 items. 16 x 16 and the grid: 257.
     const grid = (rows: number, columns: number) =>
       avifDerivedBoxes({
         ...GRID,
@@ -525,35 +548,31 @@ describe('readImageHeader: AVIF grids and overlays', () => {
         output: [columns * 128, rows * 128],
         ispe: [columns * 128, rows * 128],
       });
-    expect(readImageHeader(grid(31, 33))).toMatchObject({ width: 4224, height: 3968 });
-    expect(readImageHeader(grid(32, 32))).toBeNull();
-    // The 5-item grid with more infe entries (for items nothing else names)
-    // in its iinf: only iinf holds more than 1024.
-    const withEntries = (extra: number) => {
+    expect(readImageHeader(grid(15, 17))).toMatchObject({ width: 2176, height: 1920 });
+    expect(readImageHeader(grid(16, 16))).toBeNull();
+    // The 5-item grid with one more infe entry, for an item iloc does not
+    // locate: refused.
+    const withEntry = (() => {
       const plain = avifDerivedBoxes(GRID);
       const iinf = plain.indexOf('iinf') - 4;
       const end = iinf + plain.readUInt32BE(iinf);
-      const entries = Array.from({ length: extra }, (_, i) =>
-        Buffer.concat([
-          u32be(21),
-          Buffer.from('infe'),
-          Buffer.from([2, 0, 0, 0]),
-          Buffer.from([(100 + i) >> 8, (100 + i) & 0xff, 0, 0]),
-          Buffer.from('av01\0', 'latin1'),
-        ]),
-      );
-      const b = Buffer.concat([plain.subarray(0, end), ...entries, plain.subarray(end)]);
+      const entry = Buffer.concat([
+        u32be(21),
+        Buffer.from('infe'),
+        Buffer.from([2, 0, 0, 0]),
+        Buffer.from([0, 100, 0, 0]),
+        Buffer.from('av01\0', 'latin1'),
+      ]);
+      const b = Buffer.concat([plain.subarray(0, end), entry, plain.subarray(end)]);
       for (const box of ['meta', 'iinf']) {
         const at = b.indexOf(box) - 4;
-        b.writeUInt32BE(b.readUInt32BE(at) + 21 * extra, at);
+        b.writeUInt32BE(b.readUInt32BE(at) + 21, at);
       }
+      b.writeUInt16BE(6, b.indexOf('iinf') + 8);
       return b;
-    };
-    expect(readImageHeader(withEntries(AVIF_MAX_ITEMS - 5))).toMatchObject({ width: 128 });
-    expect(readImageHeader(withEntries(AVIF_MAX_ITEMS - 4))).toBeNull();
-    // The 5-item grid, its iloc or ipma stating 1025 entries: the grid's
-    // entry is read before the count runs past the entries there are, so
-    // only the count refuses it.
+    })();
+    expect(readImageHeader(withEntry)).toBeNull();
+    // The 5-item grid, its iloc or ipma stating 257 entries.
     const counted = (box: 'iloc' | 'ipma') => {
       const b = Buffer.from(avifDerivedBoxes(GRID));
       const at = b.indexOf(box) + 4 + 4 + (box === 'iloc' ? 2 : 0);
@@ -563,22 +582,6 @@ describe('readImageHeader: AVIF grids and overlays', () => {
     };
     expect(readImageHeader(counted('iloc'))).toBeNull();
     expect(readImageHeader(counted('ipma'))).toBeNull();
-    // Two ipma boxes (libheif merges them): 1024 entries between them, not
-    // in each.
-    const ipmaTwice = (grids: number) => {
-      const plain = avifOfManyGrids(grids, 1);
-      const at = plain.indexOf('ipma') - 4;
-      const end = at + plain.readUInt32BE(at);
-      const copy = plain.subarray(at, end);
-      const b = Buffer.concat([plain.subarray(0, end), copy, plain.subarray(end)]);
-      for (const box of ['meta', 'iprp']) {
-        const boxAt = b.indexOf(box) - 4;
-        b.writeUInt32BE(b.readUInt32BE(boxAt) + copy.length, boxAt);
-      }
-      return b;
-    };
-    expect(readImageHeader(ipmaTwice(512))).toMatchObject({ width: 1, height: 1 });
-    expect(readImageHeader(ipmaTwice(513))).toBeNull();
   });
 
   it.each(Object.entries(OVERSIZED_DERIVED_AVIFS))(
@@ -747,20 +750,15 @@ describe('readImageHeader: AVIF grids and overlays', () => {
     }
   });
 
-  it('reads iloc and ipma once, not once for each grid: 1024 grids of 255 associations each', () => {
+  it('refuses 1024 grids of 255 associations each without walking iloc and ipma for each', () => {
     const many = avifOfManyGrids(1024, 255);
     expect(many.length).toBeLessThan(310_000);
-    // The control: a few grids read as the 1 x 1 image they state.
-    expect(readImageHeader(avifOfManyGrids(4, 3))).toEqual({
-      kind: 'avif',
-      width: 1,
-      height: 1,
-      heavy: true,
-    });
+    // Grids that name no cells are refused, few or many.
+    expect(readImageHeader(avifOfManyGrids(1, 1))).toBeNull();
     const started = performance.now();
     const header = readImageHeader(many);
     const took = performance.now() - started;
-    expect(header).toEqual({ kind: 'avif', width: 1, height: 1, heavy: true });
+    expect(header).toBeNull();
     // Walking them again for each grid took about 5 s; once, a few ms.
     expect(took).toBeLessThan(500);
   });
@@ -823,10 +821,10 @@ describe('readImageHeader: AVIF boxes there should be one of', () => {
       expect(readImageHeader(twice(type, ['meta'])), type).toBeNull();
     }
     expect(readImageHeader(twice('ipco', ['meta', 'iprp'])), 'ipco').toBeNull();
-    // Two ipma boxes are allowed (libheif merges them), as are two of a box
-    // that states no size.
-    expect(readImageHeader(twice('ipma', ['meta', 'iprp']))).toMatchObject({ width: 128 });
-    expect(readImageHeader(twice('hdlr', ['meta']))).toMatchObject({ width: 128 });
+    // Two ipma boxes naming the same items, and two hdlr boxes, are refused
+    // too: one entry per item, one of each box in meta.
+    expect(readImageHeader(twice('ipma', ['meta', 'iprp']))).toBeNull();
+    expect(readImageHeader(twice('hdlr', ['meta']))).toBeNull();
   });
 });
 
@@ -867,7 +865,13 @@ describe('withCappedImage', () => {
         'AVIF coded over its cap, cropped under it',
         AVIF_8192_CROPPED_TO_64,
         ALL_KINDS,
-        /^avif 8192x8192 is over 16777216 pixels$/,
+        /not a PNG, JPEG, WebP, GIF or AVIF image/,
+      ],
+      [
+        'AVIF coded over its cap, cropped under it, alone in its file',
+        avifBoxes([5000, 4000], [64, 64]),
+        ALL_KINDS,
+        /^avif 5000x4000 is over 16777216 pixels$/,
       ],
       ['AVIF coded at 4096 x 4097', avifBoxes([4096, 4097]), ['avif'], /^avif 4096x4097 is over/],
       [
@@ -897,7 +901,7 @@ describe('withCappedImage', () => {
     await expect(run).rejects.not.toThrow(/svg|xml/i);
   });
 
-  it('opens sharp with exactly the cap of the kind and the EXIF orientation applied', async () => {
+  it('opens sharp with exactly the cap of the kind, the EXIF orientation applied and the colour profile kept', async () => {
     const inputs: Array<[ImageKind, Buffer]> = [
       ['png', await rgba(12, 10).png().toBuffer()],
       ['jpeg', await rgb(12, 10).jpeg().toBuffer()],
@@ -915,8 +919,17 @@ describe('withCappedImage', () => {
       });
       const calls = callsWith(bytes);
       expect((await sharp(out).metadata()).format, kind).toBe('png');
+      // The header first (metadata, for the colour profile), then the decode.
+      const options = {
+        limitInputPixels: DECODE_MAX_INPUT_PIXELS[kind],
+        autoOrient: true,
+        pages: 1,
+        failOn: 'warning',
+        ignoreIcc: false,
+      };
       expect(calls, kind).toEqual([
-        [expect.anything(), { limitInputPixels: DECODE_MAX_INPUT_PIXELS[kind], autoOrient: true }],
+        [expect.anything(), options],
+        [expect.anything(), options],
       ]);
       expect(timeoutSeconds, kind).toBe(20);
     }
@@ -1070,6 +1083,14 @@ describe('pngPassesUnchanged', () => {
     expect(await pngPassesUnchanged(PNG_8X8, LIMITS)).toBe(true);
   });
 
+  it('refused (re-made instead): any byte after the end chunk (part 6)', async () => {
+    const tail = Buffer.concat([Buffer.from(PNG_8X8), Buffer.from([0x50, 0x4b, 0x03, 0x04])]);
+    expect(await pngPassesUnchanged(tail, LIMITS)).toBe(false);
+    expect(
+      await pngPassesUnchanged(Buffer.concat([Buffer.from(PNG_8X8), Buffer.from([0])]), LIMITS),
+    ).toBe(false);
+  });
+
   it.each(Object.entries(MALFORMED_PNGS))('refused: %s', async (_label, bytes) => {
     expect(await pngPassesUnchanged(bytes, LIMITS)).toBe(false);
   });
@@ -1218,6 +1239,14 @@ describe('jpegPassesUnchanged', () => {
     expect(jpegPassesUnchanged(progressive, LIMITS)).toBe(true);
   });
 
+  it('refused (re-made instead): any byte after the end marker (part 6)', async () => {
+    const baseline = await rgb(40, 30).jpeg().toBuffer();
+    expect(
+      jpegPassesUnchanged(Buffer.concat([baseline, Buffer.from([0x50, 0x4b, 0x03, 0x04])]), LIMITS),
+    ).toBe(false);
+    expect(jpegPassesUnchanged(Buffer.concat([baseline, Buffer.from([0])]), LIMITS)).toBe(false);
+  });
+
   it.each(Object.entries(EXIF_JPEGS))('refused: %s', (_label, bytes) => {
     expect(jpegPassesUnchanged(bytes, LIMITS)).toBe(false);
   });
@@ -1307,10 +1336,11 @@ describe('jpegPassesUnchanged', () => {
     }
   });
 
-  it('bytes after EOI, which jay-peg skips, do not count', async () => {
+  it('bytes after EOI, which jay-peg skips, are never walked: the file is re-made, not passed on (part 6)', async () => {
     const plain = await rgb(40, 30).jpeg().toBuffer();
     const trailed = Buffer.concat([plain, repeated(JPEG_EMPTY_COMMENT, 1000), Buffer.alloc(64)]);
-    expect(jpegPassesUnchanged(trailed, LIMITS)).toBe(true);
+    expect(jpegPassesUnchanged(plain, LIMITS)).toBe(true);
+    expect(jpegPassesUnchanged(trailed, LIMITS)).toBe(false);
   });
 
   it('refused: a segment jay-peg would read at another length than it states', () => {

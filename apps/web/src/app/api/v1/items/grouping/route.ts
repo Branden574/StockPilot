@@ -7,6 +7,7 @@ import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { ItemGroupingService } from '@/server/services/item-grouping';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,10 +45,10 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   const ctx = await withApiContext(req);
   if (!ctx) {
-    return NextResponse.json(
-      { error: 'unauthenticated', message: GROUPING_ERROR_WORDS.unauthenticated },
-      { status: 401 },
-    );
+    return signedOutAnswer(req, {
+      error: 'unauthenticated',
+      message: GROUPING_ERROR_WORDS.unauthenticated,
+    });
   }
 
   // The same per-user bucket as Ungroup and the web actions: grouping writes,

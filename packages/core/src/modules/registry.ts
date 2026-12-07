@@ -74,8 +74,6 @@ export interface NavPlacement {
    * are set; in practice a placement uses one or the other).
    */
   requiresAnyOf?: Permission[];
-  /** Stronger admin/owner gate; takes precedence over `requires`. */
-  requiresAdmin?: boolean;
   /** True iff this placement should also surface as a mobile bottom tab. */
   mobileTabEligible?: boolean;
   badge?: string;
@@ -193,18 +191,18 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     tier: 'core',
     title: 'Locations',
     dependsOn: [],
-    permissions: ['locations:read'],
+    permissions: ['locations:read', 'organization:update'],
     surfaces: ['web', 'mobile'],
     apiPrefixes: [],
     ownsTables: ['locations', 'warehouses', 'bins'],
     defaultOnFor: [],
     placements: [
       { surface: 'web_sidebar', section: 'inventory', label: 'Locations', href: '/dashboard/locations', iconName: 'MapPin', defaultSortOrder: 70, requires: 'locations:read' },
-      { surface: 'web_sidebar', section: 'admin', label: 'Warehouses', href: '/dashboard/admin/warehouses', iconName: 'Warehouse', defaultSortOrder: 20, requiresAdmin: true },
-      { surface: 'web_sidebar', section: 'admin', label: 'Bins', href: '/dashboard/admin/bins', iconName: 'MapPin', defaultSortOrder: 30, requiresAdmin: true },
+      { surface: 'web_sidebar', section: 'admin', label: 'Warehouses', href: '/dashboard/admin/warehouses', iconName: 'Warehouse', defaultSortOrder: 20, requires: 'organization:update' },
+      { surface: 'web_sidebar', section: 'admin', label: 'Bins', href: '/dashboard/admin/bins', iconName: 'MapPin', defaultSortOrder: 30, requires: 'organization:update' },
       { surface: 'mobile_drawer', section: 'inventory', label: 'Locations', href: '/locations', iconName: 'MapPin', defaultSortOrder: 70, requires: 'locations:read' },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Warehouses', href: '/admin/warehouses', iconName: 'Warehouse', defaultSortOrder: 20, requiresAdmin: true },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Bins', href: '/admin/bins', iconName: 'MapPin', defaultSortOrder: 30, requiresAdmin: true },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Warehouses', href: '/admin/warehouses', iconName: 'Warehouse', defaultSortOrder: 20, requires: 'organization:update' },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Bins', href: '/admin/bins', iconName: 'MapPin', defaultSortOrder: 30, requires: 'organization:update' },
     ],
   },
   reports: {
@@ -244,16 +242,16 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     tier: 'core',
     title: 'Team',
     dependsOn: [],
-    permissions: ['members:invite'],
+    permissions: ['members:invite', 'organization:update'],
     surfaces: ['web', 'mobile'],
     apiPrefixes: [],
     ownsTables: ['org_members', 'invitations'],
     defaultOnFor: [],
     placements: [
       { surface: 'web_sidebar', section: 'workspace', label: 'Team', href: '/dashboard/team', iconName: 'Users', defaultSortOrder: 30, requires: 'members:invite' },
-      { surface: 'web_sidebar', section: 'admin', label: 'Users', href: '/dashboard/admin/users', iconName: 'Users', defaultSortOrder: 40, requiresAdmin: true },
+      { surface: 'web_sidebar', section: 'admin', label: 'Users', href: '/dashboard/admin/users', iconName: 'Users', defaultSortOrder: 40, requires: 'organization:update' },
       { surface: 'mobile_drawer', section: 'workspace', label: 'Team', href: '/team', iconName: 'Users', defaultSortOrder: 30, requires: 'members:invite' },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Users', href: '/admin/users', iconName: 'Users', defaultSortOrder: 40, requiresAdmin: true },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Users', href: '/admin/users', iconName: 'Users', defaultSortOrder: 40, requires: 'organization:update' },
     ],
   },
   settings: {
@@ -276,25 +274,30 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     tier: 'core',
     title: 'Admin tools',
     dependsOn: [],
-    permissions: ['activity_logs:read'],
+    permissions: ['activity_logs:read', 'organization:update'],
     surfaces: ['web', 'mobile'],
     apiPrefixes: [],
     ownsTables: ['vendor_mappings', 'uom_conversions', 'audit_logs'],
     defaultOnFor: [],
     placements: [
-      { surface: 'web_sidebar', section: 'admin', label: 'Admin overview', href: '/dashboard/admin', iconName: 'Network', defaultSortOrder: 0, requiresAdmin: true },
-      { surface: 'web_sidebar', section: 'admin', label: 'Vendor mappings', href: '/dashboard/admin/vendor-mappings', iconName: 'BookOpen', defaultSortOrder: 50, requiresAdmin: true },
-      { surface: 'web_sidebar', section: 'admin', label: 'UoM conversions', href: '/dashboard/admin/uom-conversions', iconName: 'ArrowLeftRight', defaultSortOrder: 60, requiresAdmin: true },
-      { surface: 'web_sidebar', section: 'admin', label: 'Reconciliation', href: '/dashboard/admin/reconciliation', iconName: 'BarChart3', defaultSortOrder: 70, requiresAdmin: true },
+      // Every Admin link but Audit log gates on organization:update, the
+      // permission the web's /dashboard/admin layout checks, so a link shows
+      // exactly when its page opens: an admin whose permission was removed no
+      // longer sees them, and a member granted it does. The same holds for
+      // the Admin links of locations, team and charters.
+      { surface: 'web_sidebar', section: 'admin', label: 'Admin overview', href: '/dashboard/admin', iconName: 'Network', defaultSortOrder: 0, requires: 'organization:update' },
+      { surface: 'web_sidebar', section: 'admin', label: 'Vendor mappings', href: '/dashboard/admin/vendor-mappings', iconName: 'BookOpen', defaultSortOrder: 50, requires: 'organization:update' },
+      { surface: 'web_sidebar', section: 'admin', label: 'UoM conversions', href: '/dashboard/admin/uom-conversions', iconName: 'ArrowLeftRight', defaultSortOrder: 60, requires: 'organization:update' },
+      { surface: 'web_sidebar', section: 'admin', label: 'Reconciliation', href: '/dashboard/admin/reconciliation', iconName: 'BarChart3', defaultSortOrder: 70, requires: 'organization:update' },
       // Audit log is the ONE grantable audit surface: gated on
-      // activity_logs:read (NOT requiresAdmin) so admins/managers keep it by
+      // activity_logs:read (NOT organization:update) so admins/managers keep it by
       // default and a granted read-only member (Auditor viewer) gains it.
       // Web route lives OUTSIDE /dashboard/admin (that layout hard-gates
       // organization:update); the old /dashboard/admin/audit URL redirects.
       { surface: 'web_sidebar', section: 'admin', label: 'Audit log', href: '/dashboard/audit', iconName: 'FileLock', defaultSortOrder: 80, requires: 'activity_logs:read' },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Admin overview', href: '/admin', iconName: 'Network', defaultSortOrder: 0, requiresAdmin: true },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Vendor mappings', href: '/admin/vendor-mappings', iconName: 'Layers', defaultSortOrder: 50, requiresAdmin: true },
-      { surface: 'mobile_drawer', section: 'admin', label: 'UoM conversions', href: '/admin/uom-conversions', iconName: 'ArrowLeftRight', defaultSortOrder: 60, requiresAdmin: true },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Admin overview', href: '/admin', iconName: 'Network', defaultSortOrder: 0, requires: 'organization:update' },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Vendor mappings', href: '/admin/vendor-mappings', iconName: 'Layers', defaultSortOrder: 50, requires: 'organization:update' },
+      { surface: 'mobile_drawer', section: 'admin', label: 'UoM conversions', href: '/admin/uom-conversions', iconName: 'ArrowLeftRight', defaultSortOrder: 60, requires: 'organization:update' },
       // No mobile Reconciliation entry (S5-C, owner default D9): the phone's
       // screen of that name read a status and a column that never existed and
       // always showed "No posted counts yet", so it was removed. Posted counts
@@ -310,14 +313,14 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
     tier: 'core',
     title: 'Charters',
     dependsOn: [],
-    permissions: [],
+    permissions: ['organization:update'],
     surfaces: ['web', 'mobile'],
     apiPrefixes: [],
     ownsTables: ['charters', 'warehouse_charters'],
     defaultOnFor: [],
     placements: [
-      { surface: 'web_sidebar', section: 'admin', label: 'Charters', href: '/dashboard/admin/charters', iconName: 'Building2', defaultSortOrder: 10, requiresAdmin: true },
-      { surface: 'mobile_drawer', section: 'admin', label: 'Charters', href: '/admin/charters', iconName: 'Building2', defaultSortOrder: 10, requiresAdmin: true },
+      { surface: 'web_sidebar', section: 'admin', label: 'Charters', href: '/dashboard/admin/charters', iconName: 'Building2', defaultSortOrder: 10, requires: 'organization:update' },
+      { surface: 'mobile_drawer', section: 'admin', label: 'Charters', href: '/admin/charters', iconName: 'Building2', defaultSortOrder: 10, requires: 'organization:update' },
     ],
   },
   scan: {

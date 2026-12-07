@@ -306,7 +306,7 @@ describe('Unsent work follows iOS-Sync for the parts that exist', () => {
   it('names each section as the board does, with its count', () => {
     expect(code).toContain('title="Queued by another account" count={held.length}');
     expect(code).toMatch(/title="Not confirmed" count=\{unconfirmedRows\.length\} tone="warn"/);
-    expect(code).toMatch(/title="Never sent" count=\{neverSentRows\.length\} tone="danger"/);
+    expect(code).toMatch(/title="Not sent" count=\{neverSentRows\.length\} tone="danger"/);
   });
 
   it('keeps Discard for work held for another account, with its words and its confirmation', () => {

@@ -14,6 +14,7 @@ import {
   membersErrorResponse,
   membersRateLimitedResponse,
 } from '../../error-response';
+import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,9 +50,9 @@ const bodySchema = z.object({
  *       anything is read, and the phone answers the 401 by asking for the
  *       code;
  *   403 `forbidden`, with the service's words: `details.reason` mfa_required
- *       when the organization requires an authenticator the caller has not
- *       set up (aal2_required only when the organization's rule could not be
- *       read, which is held to the strictest);
+ *       for a caller with no authenticator when the organization requires
+ *       one, or when its rule could not be read and is held to the strictest
+ *       (a session at aal2 with an authenticator still passes);
  *   404 `not_found`: no such member in the caller's organization;
  *   409 `conflict`: the member was removed or changed meanwhile;
  *   429 `rate_limited`, with Retry-After (30 changes a minute per account);
@@ -69,7 +70,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if ('response' in gate) return gate.response;
   const ctx = gate.ctx;
   if (!ctx) {
-    return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
+    return signedOutAnswer(req, { error: 'unauthenticated' });
   }
   const { id } = await params;
   if (!isUuid(id)) {
