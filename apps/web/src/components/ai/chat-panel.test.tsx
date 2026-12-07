@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +10,7 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 
+import { AI_CHAT_MESSAGE_MAX_CHARS, AI_CHAT_MESSAGE_TOO_LONG } from '@/lib/ai/chat-message-limit';
 import { ASSISTANT_ISBN_LIST_TOO_LONG } from '@/lib/books/assistant-isbn-limit';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 
@@ -1625,5 +1629,136 @@ describe("ChatPanel: a failed request never shows the error's own words (C21 par
     expect(toast.error).toHaveBeenCalledWith("Couldn't delete this chat. Try again in a moment.");
     expect(within(rail()).getByText('Chat B')).toBeInTheDocument();
     neverRaw();
+  });
+});
+
+/**
+ * B76, the message length: the chat route accepts a message of up to 2,000
+ * characters. A longer one used to be shown as the person's turn, the box
+ * emptied, and then refused. It now stays in the box, nothing is sent, and a
+ * note beside the box says why.
+ */
+describe('ChatPanel: a message over 2,000 characters (B76)', () => {
+  const TOO_LONG = 'Your message is too long. Keep it to 2,000 characters or fewer.';
+
+  function mockChat() {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === '/api/ai/sessions') {
+        return new Response(JSON.stringify({ ok: true, sessions: [] }), { status: 200 });
+      }
+      if (url === '/api/ai/chat') {
+        const reply = 'Here you go.';
+        return new Response(
+          [
+            JSON.stringify({ type: 'text', delta: reply }),
+            JSON.stringify({ type: 'done', sessionId: 'n1', reply, toolCallsUsed: [] }),
+            '',
+          ].join('\n'),
+          { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  const chatCalls = (fetchMock: ReturnType<typeof mockChat>) =>
+    fetchMock.mock.calls.filter(([url]) => url === '/api/ai/chat');
+
+  const box = () => screen.getByRole('textbox', { name: 'Ask the inventory assistant' });
+
+  it('the limit and the sentence are the shared ones, and the limit is the one the route checks', () => {
+    expect(AI_CHAT_MESSAGE_MAX_CHARS).toBe(2000);
+    expect(AI_CHAT_MESSAGE_TOO_LONG).toBe(TOO_LONG);
+    const route = readFileSync(path.resolve(__dirname, '../../app/api/ai/chat/route.ts'), 'utf8');
+    const cap = /message: z\.string\(\)\.min\(1\)\.max\((\d+)\)/.exec(route);
+    expect(cap && Number(cap[1])).toBe(AI_CHAT_MESSAGE_MAX_CHARS);
+  });
+
+  it('2,001 characters: the message stays in the box, nothing is sent, and the note is read aloud', async () => {
+    const fetchMock = mockChat();
+    render(<ChatPanel />);
+    const long = 'm'.repeat(2001);
+    fireEvent.change(box(), { target: { value: long } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    const note = await screen.findByRole('alert');
+    expect(note).toHaveTextContent(TOO_LONG);
+    expect(note.textContent).toBe(TOO_LONG);
+    expect(box()).toHaveValue(long);
+    expect(box()).toBeEnabled();
+    // The box points to its note.
+    expect(box()).toHaveAttribute('aria-invalid', 'true');
+    expect(box()).toHaveAttribute('aria-describedby', note.id);
+    expect(chatCalls(fetchMock)).toHaveLength(0);
+    // Not shown as a turn: the suggestions are still on screen.
+    expect(screen.getByRole('heading', { name: 'Ask your inventory anything' })).toBeVisible();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it('Enter does the same as Send', async () => {
+    const fetchMock = mockChat();
+    render(<ChatPanel />);
+    const long = 'm'.repeat(2500);
+    fireEvent.change(box(), { target: { value: long } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(TOO_LONG);
+    expect(box()).toHaveValue(long);
+    expect(chatCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it('exactly 2,000 characters are sent, with no note', async () => {
+    const fetchMock = mockChat();
+    render(<ChatPanel />);
+    const exact = 'm'.repeat(2000);
+    fireEvent.change(box(), { target: { value: exact } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(chatCalls(fetchMock)).toHaveLength(1));
+    const sent = JSON.parse(String(chatCalls(fetchMock)[0]![1]?.body));
+    expect(sent.message).toBe(exact);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(box()).toHaveValue(''));
+  });
+
+  it('the length is counted as it is sent: spaces around a 2,000-character message do not count', async () => {
+    const fetchMock = mockChat();
+    render(<ChatPanel />);
+    fireEvent.change(box(), { target: { value: `  ${'m'.repeat(2000)}\n\n` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(chatCalls(fetchMock)).toHaveLength(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('the note goes once the message is short enough, and the message can then be sent', async () => {
+    const fetchMock = mockChat();
+    render(<ChatPanel />);
+    fireEvent.change(box(), { target: { value: 'm'.repeat(2001) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await screen.findByRole('alert');
+
+    // Still too long: the note stays.
+    fireEvent.change(box(), { target: { value: 'm'.repeat(2002) } });
+    expect(screen.getByRole('alert')).toHaveTextContent(TOO_LONG);
+
+    fireEvent.change(box(), { target: { value: 'm'.repeat(2000) } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box()).not.toHaveAttribute('aria-invalid');
+    expect(box()).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await waitFor(() => expect(chatCalls(fetchMock)).toHaveLength(1));
+  });
+
+  it('New chat clears the note with the box', async () => {
+    mockChat();
+    render(<ChatPanel />);
+    fireEvent.change(box(), { target: { value: 'm'.repeat(2001) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New chat' })[0]!);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box()).toHaveValue('');
   });
 });

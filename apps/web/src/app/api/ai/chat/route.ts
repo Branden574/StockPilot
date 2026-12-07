@@ -64,8 +64,9 @@ const bodySchema = z.object({
  * The sentence for a body the schema refused: the app's words, chosen by
  * where it refused, never the ZodError's own text (its issue list as JSON).
  *
- * Two refusals can happen in normal use, so they say what to do. The web chat
- * box has no length cap (`message`). `history` is checked only on a request
+ * Two refusals can happen in normal use, so they say what to do. `message`:
+ * the web chat box checks the length before it sends (B76,
+ * lib/ai/chat-message-limit.ts), the phone's does not. `history` is checked only on a request
  * without a session id (withoutHistoryWhenSessionSent): every phone keeps the
  * id from its chat's first answer (builds since 2026-05-27 from the early
  * `session` event, builds after docket B75 from `done` too), and builds after
