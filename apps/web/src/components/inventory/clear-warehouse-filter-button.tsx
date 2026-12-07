@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { setWarehouseFilterAction } from '@/server/actions/warehouse-filter';
 
 /**
@@ -24,7 +26,16 @@ export function ClearWarehouseFilterButton({ label }: { label: string }) {
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          const res = await setWarehouseFilterAction(null);
+          let res: Awaited<ReturnType<typeof setWarehouseFilterAction>>;
+          try {
+            res = await setWarehouseFilterAction(null);
+          } catch (e) {
+            // The redirect to sign-in is already under way: say nothing.
+            if (isControlFlow(e)) return;
+            // No answer came back (offline, a dropped connection).
+            toast.error(requestFailedMessage(e, 'clear the warehouse filter'));
+            return;
+          }
           if (!res.ok) {
             toast.error("Couldn't clear the warehouse filter. Try again.");
             return;

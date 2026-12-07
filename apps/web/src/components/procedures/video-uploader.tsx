@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { isControlFlow } from '@/lib/control-flow';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import { uploadWithProgress } from '@/lib/upload-with-progress';
@@ -256,13 +257,27 @@ function ImmediateUploader({ procedureId, initialVideos }: ImmediateProps) {
 
       setPending((p) => [...p, { key, name: file.name, status: 'uploading', percent: null }]);
 
+      // True from the moment a request is sent until its answer is read. A
+      // refusal is an answer (each is handled below with its own words), so a
+      // request that rejects instead got none: a dropped connection, a timed
+      // out upload, an action a new release no longer has (B107).
+      const request = { unanswered: false };
+      async function answerTo<T>(sent: Promise<T>): Promise<T> {
+        request.unanswered = true;
+        const answer = await sent;
+        request.unanswered = false;
+        return answer;
+      }
+
       try {
         const { duration } = await probeVideoMetadata(file);
         const ext = extensionFromMime(file.type) || (file.name.split('.').pop() ?? 'mp4');
 
         // Server mints the storage path + presigned PUT URLs — the path is
         // built from the SERVER's org id, and record() below re-validates it.
-        const presign = await createProcedureVideoUploadAction({ procedureId, fileExt: ext });
+        const presign = await answerTo(
+          createProcedureVideoUploadAction({ procedureId, fileExt: ext }),
+        );
         if (!presign.ok) {
           setPending((p) =>
             p.map((x) =>
@@ -278,14 +293,16 @@ function ImmediateUploader({ procedureId, initialVideos }: ImmediateProps) {
         // as the Blob it already is (streamed from disk, never arrayBuffer'd;
         // these run up to 1 GB). See upload-video-master.ts for the honesty
         // rules: monotonic, held at 99 until success, never 100 on failure.
-        const upRes = await uploadVideoMaster({
-          signedUrl: presign.data.signedUrl,
-          file,
-          contentType: file.type || 'video/mp4',
-          onProgress: ({ percent }) => {
-            setPending((p) => p.map((x) => (x.key === key ? { ...x, percent } : x)));
-          },
-        });
+        const upRes = await answerTo(
+          uploadVideoMaster({
+            signedUrl: presign.data.signedUrl,
+            file,
+            contentType: file.type || 'video/mp4',
+            onProgress: ({ percent }) => {
+              setPending((p) => p.map((x) => (x.key === key ? { ...x, percent } : x)));
+            },
+          }),
+        );
         if (!upRes.ok) {
           const message = `upload failed (HTTP ${upRes.status})`;
           setPending((p) =>
@@ -305,15 +322,17 @@ function ImmediateUploader({ procedureId, initialVideos }: ImmediateProps) {
 
         setPending((p) => p.map((x) => (x.key === key ? { ...x, status: 'recording' } : x)));
 
-        const record = await recordProcedureVideoAction({
-          procedureId,
-          storagePath: path,
-          thumbnailPath: posterPath,
-          title: file.name,
-          durationSeconds: duration,
-          sizeBytes: file.size,
-          mimeType: file.type || null,
-        });
+        const record = await answerTo(
+          recordProcedureVideoAction({
+            procedureId,
+            storagePath: path,
+            thumbnailPath: posterPath,
+            title: file.name,
+            durationSeconds: duration,
+            sizeBytes: file.size,
+            mimeType: file.type || null,
+          }),
+        );
         if (!record.ok) {
           // DB row failed; clean up the storage object so we don't leave
           // orphans behind. Best-effort.
@@ -332,7 +351,10 @@ function ImmediateUploader({ procedureId, initialVideos }: ImmediateProps) {
       } catch (e) {
         // A redirect (the session ended): the router is already navigating.
         if (isControlFlow(e)) return;
-        const msg = e instanceof Error ? e.message : 'Upload failed';
+        // Never the error's own words ("Failed to fetch", "Network error
+        // during upload"): no answer says so, anything else is the plain
+        // fallback (C21 part 2).
+        const msg = request.unanswered || isNoAnswer(e) ? SERVER_UNREACHABLE_COPY : 'Upload failed';
         setPending((p) =>
           p.map((x) => (x.key === key ? { ...x, status: 'error', error: msg } : x)),
         );

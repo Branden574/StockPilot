@@ -7,7 +7,10 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   renameSessionAction,
   revokeOtherSessionsAction,
@@ -50,6 +53,13 @@ export function ActiveSessions({
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState('');
   const [savingId, setSavingId] = React.useState<string | null>(null);
+  // The sign-out question (B54): one device by id, or 'others'. The answer
+  // runs the same action the button ran before; a refusal shows inside it.
+  // `asking` keeps the last target after the question closes, so its words
+  // stay the same through the closing animation; `askOpen` opens and closes it.
+  const [asking, setAsking] = React.useState<string | null>(null);
+  const [askOpen, setAskOpen] = React.useState(false);
+  const [askError, setAskError] = React.useState<string | null>(null);
   // Mirrors editingId so an in-flight save can tell whether the user has since
   // moved to a different row (the save closure captures a stale editingId).
   const editingIdRef = React.useRef<string | null>(null);
@@ -80,28 +90,63 @@ export function ActiveSessions({
     });
   }
 
-  async function signOut(id: string) {
-    setBusyId(id);
-    const res = await revokeSessionAction({ sessionId: id });
-    setBusyId(null);
-    if (!res.ok) {
-      toast.error(res.error.message);
-      return;
-    }
-    toast.success('Signed out of that device.');
-    router.refresh();
+  function ask(target: string) {
+    setAskError(null);
+    setAsking(target);
+    setAskOpen(true);
   }
 
-  async function signOutOthers() {
-    setBusyId('others');
-    const res = await revokeOtherSessionsAction();
-    setBusyId(null);
-    if (!res.ok) {
-      toast.error(res.error.message);
-      return;
+  /** Where a failure is said: inside the open question, or a toast without it. */
+  function sayFailure(message: string, asked: boolean) {
+    if (asked) setAskError(message);
+    else toast.error(message);
+  }
+
+  /** `asked`: run from the question, so a refusal shows inside it (a toast
+   *  would sit behind the open dialog) and success closes it. */
+  async function signOut(id: string, asked = false) {
+    if (asked) setAskError(null);
+    setBusyId(id);
+    try {
+      const res = await revokeSessionAction({ sessionId: id });
+      if (!res.ok) {
+        sayFailure(res.error.message, asked);
+        return;
+      }
+      if (asked) setAskOpen(false);
+      toast.success('Signed out of that device.');
+      router.refresh();
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (isControlFlow(e)) return;
+      // The action answers every refusal with a result: a rejection is no
+      // answer, never words to show (B107).
+      sayFailure(SERVER_UNREACHABLE_COPY, asked);
+    } finally {
+      // Always, so a request that got no answer cannot lock the question.
+      setBusyId(null);
     }
-    toast.success('Signed out of all other devices.');
-    router.refresh();
+  }
+
+  async function signOutOthers(asked = false) {
+    if (asked) setAskError(null);
+    setBusyId('others');
+    try {
+      const res = await revokeOtherSessionsAction();
+      if (!res.ok) {
+        sayFailure(res.error.message, asked);
+        return;
+      }
+      if (asked) setAskOpen(false);
+      toast.success('Signed out of all other devices.');
+      router.refresh();
+    } catch (e) {
+      // A redirect (the session ended): the router is already navigating.
+      if (isControlFlow(e)) return;
+      sayFailure(SERVER_UNREACHABLE_COPY, asked);
+    } finally {
+      setBusyId(null);
+    }
   }
 
   function startEdit(s: SessionInfo) {
@@ -238,7 +283,7 @@ export function ActiveSessions({
                   variant="outline"
                   size="sm"
                   disabled={busyId === s.id}
-                  onClick={() => signOut(s.id)}
+                  onClick={() => ask(s.id)}
                 >
                   {busyId === s.id ? <Loader2 aria-hidden className="animate-spin" /> : null}
                   Sign out
@@ -250,11 +295,29 @@ export function ActiveSessions({
       </ul>
 
       {others.length > 0 && (
-        <Button variant="outline" size="sm" disabled={busyId === 'others'} onClick={signOutOthers}>
+        <Button variant="outline" size="sm" disabled={busyId === 'others'} onClick={() => ask('others')}>
           {busyId === 'others' ? <Loader2 aria-hidden className="animate-spin" /> : null}
           Sign out all other devices
         </Button>
       )}
+      <DestructiveConfirm
+        open={askOpen}
+        onOpenChange={setAskOpen}
+        title={asking === 'others' ? 'Sign out all other devices?' : 'Sign out this device?'}
+        description={
+          asking === 'others'
+            ? 'Every device except this one will need to sign in again.'
+            : 'It will need to sign in again.'
+        }
+        confirmLabel="Sign out"
+        cancelLabel="Keep signed in"
+        pending={askOpen && asking !== null && busyId === asking}
+        error={askError}
+        onConfirm={() => {
+          if (asking === 'others') return signOutOthers(true);
+          if (asking) return signOut(asking, true);
+        }}
+      />
       <p className="text-muted-foreground text-[12px]">
         Signing out takes effect immediately on devices that are online; a device that&apos;s
         offline is signed out within the hour.

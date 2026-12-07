@@ -15,10 +15,12 @@ import type { Permission } from '@stockpilot/core';
  * the grouped index on /dashboard/settings and the sub-nav on every page under
  * it, so the two can never disagree about who sees which destination.
  *
- * THE GATES ARE TODAY'S HUB TILE GATES, unchanged (owner decision O3: keep
- * visibility exactly as it is). Where a tile's gate and its page's gate differ
- * (settings.md section 7), the tile's rule is kept here on purpose; a page
- * still applies its own gate on the server.
+ * A TILE FOLLOWS ITS PAGE (owner decision 2026-10-31: hide what a person
+ * cannot use). Public requests and Backups & restore ask what their pages ask
+ * (B11 part 4c). A page still applies its own gate on the server. One tile is
+ * still wider than its page: Organization has no rule here, while its page
+ * sends everyone but an owner or admin back to the hub; the Classic snapshots
+ * pin that tile for a viewer.
  *
  * WHO DECIDES. The server does: the hub page and the settings layout resolve
  * `access` from the React-cached request context (`can(ctx, ...)` over every
@@ -40,6 +42,8 @@ export interface SettingsNavEntry {
   description: string;
   /** Shown only to a caller holding this permission (overrides applied). */
   permission?: Permission;
+  /** Shown only to a caller holding at least one of these (overrides applied). */
+  anyPermission?: readonly Permission[];
   /** Shown only while this module is on (Maintenance requests needs both gates). */
   module?: 'maintenance_requests';
   /** Other paths this destination stands for in the sub-nav. */
@@ -181,7 +185,9 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         title: 'Public requests',
         description:
           'Shareable link external partners use to submit order requests — no account required.',
-        permission: 'orders:approve',
+        // The page's own rule: its link controls take public_links:manage and
+        // its organization-wide controls take organization:update.
+        anyPermission: ['public_links:manage', 'organization:update'],
       },
       {
         // Deliberately not module-gated: delivery requests belong to the core
@@ -219,7 +225,8 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         title: 'Backups & restore',
         description:
           'Point-in-time snapshots of your inventory you can roll back to. Business plan.',
-        permission: 'items:delete',
+        // The page's own rule (restore-points/page.tsx).
+        permission: 'organization:update',
       },
       {
         href: '/dashboard/settings/inventory-cleanup',
@@ -279,6 +286,9 @@ export function visibleSettingsGroups(access: SettingsNavAccess): VisibleSetting
     ...group,
     entries: group.entries.flatMap((entry): VisibleSettingsEntry[] => {
       if (entry.permission !== undefined && !granted.has(entry.permission)) return [];
+      if (entry.anyPermission !== undefined && !entry.anyPermission.some((p) => granted.has(p))) {
+        return [];
+      }
       if (entry.module === undefined || modules.has(entry.module)) return [entry];
       return unchecked.has(entry.module) ? [{ ...entry, unchecked: true }] : [];
     }),

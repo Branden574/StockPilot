@@ -1559,6 +1559,18 @@ PGTAP_TESTS=(
   # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
   supabase/tests/0518_opening_stock_function.test.sql
 
+  # Portal Place order, placed once per key (0517): the B2B portal's write
+  # (place_portal_order_request, service_role only) reads the customer's key
+  # under 0391's key lock and answers the first order to a resend; the key is
+  # (organization, user) scoped on 0391's order_submissions with the customer
+  # in the hash, so another customer or organization never matches or sees
+  # the order (a conflict names nothing); the one row is written only by a
+  # flag-gated recorder (stockpilot.portal_order_submit, raised inline by the
+  # writer alone; 0391's flag census unchanged). The two-session proof is
+  # scripts/db-concurrency/0517_same_key_two_sessions.sh; the lock footprint is
+  # scripts/db-concurrency/0517_migration_lock_footprint.sh.
+  supabase/tests/portal_order_submission_key.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

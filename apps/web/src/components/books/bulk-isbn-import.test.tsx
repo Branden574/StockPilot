@@ -14,6 +14,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { offline } from '@/test/rejected-request';
 import { getUnsavedSources, resetUnsavedSourcesForTests } from '@/lib/unsaved-work';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -340,5 +341,29 @@ describe('BulkIsbnImport reading a file that fails', () => {
     expect(toast.error).toHaveBeenCalledWith(said);
     expect(toast.success).not.toHaveBeenCalled();
     expect(list()).toHaveValue('');
+  });
+});
+
+// B40: an Import that got no answer (offline, a server error, a deploy) left
+// the button spinning for good with nothing said. The books may have been
+// created before the answer was lost, so the sentence says where to look.
+describe('BulkIsbnImport when the import gets no answer', () => {
+  it('stops the spinner, keeps the rows and says to check the Books list before trying again', async () => {
+    bulkCreate.mockRejectedValueOnce(offline());
+    renderImport();
+    fireEvent.change(list(), { target: { value: `${ISBN_A}\n${ISBN_B}` } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Import 1 book' })).toBeEnabled(),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import 1 book' }));
+    });
+    expect(toast.error).toHaveBeenCalledWith("We couldn't confirm that the books were imported. Check the Books list before trying again.");
+    expect(screen.getByRole('button', { name: 'Import 1 book' })).toBeEnabled();
+    expect(screen.getByLabelText(`Title for ${ISBN_A}`)).toHaveValue(`Book ${ISBN_A}`);
+    expect(router.push).not.toHaveBeenCalled();
   });
 });

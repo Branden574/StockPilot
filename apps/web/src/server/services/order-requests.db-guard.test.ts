@@ -136,7 +136,9 @@ describe('OrderRequestsService.setInternalNotes — write access to the order\'s
     });
     await expect(
       svc(stub, { role: 'viewer', permissions: ['orders:approve'] }).setInternalNotes('ord-1', 'Gate code 12'),
-    ).rejects.toThrow('Read-only auditor cannot perform write operations.');
+    ).rejects.toThrow(
+      'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.',
+    );
     expect(stub.chains.get('order_requests.update')).toBeUndefined();
   });
 

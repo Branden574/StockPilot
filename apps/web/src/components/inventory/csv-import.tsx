@@ -34,7 +34,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
 import { parseCsv, rowsToObjects, toCsv } from '@/lib/csv';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { importItemsAction, prepareItemImportAction } from '@/server/actions/import';
 import { cn } from '@/lib/utils';
 
@@ -228,13 +230,23 @@ export function CsvImport({
       nextDecisions: Record<string, AmbiguousColumnMeaning>,
     ) => {
       setReviewing(true);
-      const res = await prepareItemImportAction({
-        rows: file.rows,
-        headers: file.header,
-        headerDecisions: nextDecisions,
-        fileName: file.fileName,
-      });
-      setReviewing(false);
+      let res: Awaited<ReturnType<typeof prepareItemImportAction>>;
+      try {
+        res = await prepareItemImportAction({
+          rows: file.rows,
+          headers: file.header,
+          headerDecisions: nextDecisions,
+          fileName: file.fileName,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The review writes nothing, so trying again is safe.
+        toast.error(requestFailedMessage(e, 'review the file'));
+        return;
+      } finally {
+        setReviewing(false);
+      }
       if (!res.ok) {
         toast.error(res.error.message);
         return;
@@ -333,6 +345,12 @@ export function CsvImport({
       setAcknowledgeDuplicate(false);
       toast.success(`Imported ${res.data.created} of ${res.data.total} rows.`);
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the items may have been created. The file and
+      // its answers stay as they are.
+      toast.error(requestUnconfirmedMessage(e, 'the items were imported', 'the Items list'));
     } finally {
       setImporting(false);
       submitting.current = false;

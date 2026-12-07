@@ -47,6 +47,9 @@ export function MovementVolumeWidget({ bars, className, height = 304 }: Movement
             data={bars}
             margin={{ left: 4, right: 8, top: 8, bottom: 0 }}
             accessibilityLayer
+            // The accessibility layer makes the chart a keyboard stop with
+            // role="application"; this is its spoken name (B8).
+            aria-label="Movement volume chart"
           >
             <CartesianGrid vertical={false} strokeDasharray="2 4" />
             <XAxis

@@ -556,7 +556,7 @@ describe('Exception detail page', () => {
     await renderPage();
     const card = screen.getByTestId('count-variance-clears');
     expect(card).toHaveTextContent(
-      'It clears when a later count of this item matches the stock on record. Cycle Counts is turned off for this organization, so it cannot be recounted until it is turned on again. Acknowledging does not clear this.',
+      'It clears when a later count of this item matches the stock on record. Cycle counts are turned off for this organization, so it cannot be recounted until it is turned on again. Acknowledging does not clear this.',
     );
     // Said once: the options already say why.
     expect(card).not.toHaveTextContent('so a recount cannot be started');

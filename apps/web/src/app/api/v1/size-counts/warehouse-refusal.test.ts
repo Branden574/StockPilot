@@ -211,7 +211,8 @@ describe('size-count requests the warehouse check refuses (B73)', () => {
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({
         error: 'forbidden',
-        message: 'Read-only auditor cannot perform write operations.',
+        message:
+          'Your role is view-only, so nothing was saved. Ask an admin if you need to make changes.',
       });
       expect(reportError).not.toHaveBeenCalled();
       expect(stub.chainArgs.get('size_count_events.insert')).toBeUndefined();

@@ -34,6 +34,7 @@ const get = vi.fn();
 const update = vi.fn();
 const emailInput = vi.fn();
 const signedViewUrls = vi.fn();
+const photosNotLoaded = { count: 0 };
 const getActiveLinkStatus = vi.fn();
 const ensureDraftLink = vi.fn();
 const issueLink = vi.fn();
@@ -120,6 +121,7 @@ beforeEach(() => {
   update.mockReset();
   emailInput.mockReset();
   signedViewUrls.mockReset();
+  photosNotLoaded.count = 0;
   getActiveLinkStatus.mockReset();
   ensureDraftLink.mockReset();
   issueLink.mockReset();
@@ -174,7 +176,14 @@ beforeEach(() => {
     >;
   });
   vi.mocked(MaintenanceAttachmentsService).mockImplementation(function () {
-    return { signedViewUrls } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
+    // viewPhotos answers the photos these tests hand signedViewUrls, and how
+    // many could not be loaded (B110; none unless a test says so).
+    return {
+      viewPhotos: async (id: string) => ({
+        photos: await signedViewUrls(id),
+        notLoadedCount: photosNotLoaded.count,
+      }),
+    } as unknown as InstanceType<typeof MaintenanceAttachmentsService>;
   });
   vi.mocked(MaintenanceShareLinksService).mockImplementation(function () {
     return { getLinkState, ensureDraftLink, issueLink } as unknown as InstanceType<typeof MaintenanceShareLinksService>;
@@ -218,6 +227,26 @@ describe('GET /api/v1/maintenance-requests/[id]', () => {
     expect(body.shareLink).toEqual({ expiresAt: '2027-01-01T00:00:00.000Z' });
     expect(JSON.stringify(body)).not.toContain('/m/');
     expect(getActiveLinkStatus).toHaveBeenCalledWith(REQUEST_ID);
+  });
+
+  // B110: one photo that could not be loaded used to fail the whole answer.
+  it('answers 200 with the photos that loaded and how many did not, in a key of its own', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    photosNotLoaded.count = 1;
+    const res = await GET(getReq(), { params: params(REQUEST_ID) });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.request.id).toBe(REQUEST_ID);
+    // `photos` keeps its shape (an array of photos), so a phone build that
+    // does not know the new key reads the answer as before.
+    expect(body.photos).toEqual([expect.objectContaining({ id: 'a-1', url: 'https://signed/leak.jpg' })]);
+    expect(body.photosNotLoaded).toBe(1);
+  });
+
+  it('photosNotLoaded is 0 when every photo loaded', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ settings: {} }) as never);
+    const body = await (await GET(getReq(), { params: params(REQUEST_ID) })).json();
+    expect(body.photosNotLoaded).toBe(0);
   });
 
   it('surfaces resolvedAt/resolvedByName/resolutionNote and each photo\'s kind (Maintenance Resolved detail fields, Task 8)', async () => {

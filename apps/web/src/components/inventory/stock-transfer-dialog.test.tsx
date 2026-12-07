@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { offline } from '@/test/rejected-request';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -1066,5 +1068,42 @@ describe('StockTransferDialog — a rack pick goes to the crate on it that holds
 
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
     expect(await submitAndDestination(user)).toBe('loc-rack');
+  });
+});
+
+// B40: Transfer stock set `submitting`, awaited the action with no catch and
+// cleared it only when it answered. A call that got no answer (offline, a
+// server error, a deploy) left the button spinning forever with no message,
+// and the new-location confirmation stuck open with its button spinning.
+describe('StockTransferDialog when the transfer gets no answer', () => {
+  const UNCONFIRMED =
+    "We couldn't confirm that the stock was transferred. Check the item's stock before trying again.";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("says to check the item's stock before trying again, and Transfer stock works again", async () => {
+    mockTransferStockAction.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderDialog();
+    await openAndSubmitToExisting(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNCONFIRMED);
+    expect(mockToast.error).toHaveBeenCalledWith(UNCONFIRMED);
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /transfer stock/i })).toBeEnabled();
+  });
+
+  it('closes the new-location confirmation instead of leaving it spinning', async () => {
+    mockTransferStockAction.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    renderBookDialog();
+    await openBook(user);
+    await retype(user, /crate number/i, '13');
+    await user.click(screen.getByRole('button', { name: /transfer stock/i }));
+    await user.click(await screen.findByRole('button', { name: /create and transfer/i }));
+    expect(mockToast.error).toHaveBeenCalledWith(UNCONFIRMED);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /transfer stock/i })).toBeEnabled();
   });
 });

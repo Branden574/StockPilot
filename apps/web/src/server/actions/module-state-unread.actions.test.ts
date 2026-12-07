@@ -132,7 +132,7 @@ describe('a Server Action whose module state could not be read', () => {
     const res = await a.run();
     expect(res).toEqual({ ok: false, error: { code: 'internal_error', message: TRY_AGAIN } });
     // Never the words a module that is off gets.
-    expect(JSON.stringify(res)).not.toMatch(/not enabled|module_disabled/i);
+    expect(JSON.stringify(res)).not.toMatch(/not enabled|turned off|module_disabled/i);
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(vi.mocked(reportError).mock.calls[0]![0]).toMatchObject({
       name: 'ModulesUnavailableError',
@@ -150,13 +150,15 @@ describe('a Server Action whose module state could not be read', () => {
 
 describe('the same actions when the module was read as off', () => {
   it.each(ACTIONS.filter((a) => a.name !== 'import from a Sage 50 file with vendors'))(
-    '$name: its own refusal, which names the module as not enabled, unreported',
+    '$name: its own refusal, which says the feature is off, unreported',
     async (a) => {
       asOwner(new Set<ModuleId>(CORE));
       const res = await a.run();
       expect(res.ok).toBe(false);
       expect(['module_disabled', 'forbidden']).toContain(res.error?.code);
-      expect(res.error?.message).toMatch(/not enabled/i);
+      expect(res.error?.message).toMatch(/not enabled|turned off for this organization\.$/i);
+      // Never the module's id in place of its name (B158 o).
+      expect(res.error?.message).not.toMatch(/Module not enabled|: [a-z_]+$/);
       expect(reportError).not.toHaveBeenCalled();
     },
   );
@@ -233,7 +235,7 @@ describe('an action module with its own error mapping, over a module state that 
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const res = await a.run();
       expect(res).toEqual(a.unread);
-      expect(JSON.stringify(res)).not.toMatch(/Something went wrong|not enabled|module_disabled/i);
+      expect(JSON.stringify(res)).not.toMatch(/Something went wrong|not enabled|turned off|module_disabled/i);
       expect(reportError).toHaveBeenCalledTimes(1);
       expect(vi.mocked(reportError).mock.calls[0]![0]).toMatchObject({
         name: 'ModulesUnavailableError',

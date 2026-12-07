@@ -6,6 +6,7 @@ import { PlatformPage } from '@/components/platform/platform-page';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
 import {
   SUPPORT_TICKETS_LIMIT,
+  countSupportTickets,
   createAttachmentSignedUrls,
   listSupportTickets,
 } from '@/server/services/support-tickets';
@@ -34,7 +35,15 @@ export default async function PlatformSupportPage() {
   const read = await listSupportTickets();
   const reachedLimit = read.length > SUPPORT_TICKETS_LIMIT;
   const tickets = reachedLimit ? read.slice(0, SUPPORT_TICKETS_LIMIT) : read;
-  const open = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
+  // The header's numbers: a list that was not cut counts its own tickets. A
+  // cut list holds only the newest SUPPORT_TICKETS_LIMIT, so its header asks
+  // for the real totals instead of counting what is shown.
+  const totals = reachedLimit
+    ? await countSupportTickets()
+    : {
+        total: tickets.length,
+        open: tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length,
+      };
 
   // Screenshots live in a PRIVATE bucket with no read policy — mint 1-hour
   // signed URLs server-side (service-role) behind the platform-admin gate,
@@ -51,7 +60,7 @@ export default async function PlatformSupportPage() {
     <PlatformPage>
       <PageHeader
         title="Support tickets"
-        subline={`${open} open · ${tickets.length} total — submitted from the public support page.`}
+        subline={`${totals.open} open · ${totals.total} total — submitted from the public support page.`}
       />
       <SupportTriage tickets={tickets} attachmentUrls={attachmentUrls} />
 

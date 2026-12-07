@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { callArgs, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
+import {
+  callArgs,
+  countedLikePostgrest,
+  makeSupabaseStub,
+  type MockCall,
+} from '@/test/supabase-mock';
 
 /**
  * B55: the two ticket lists stop at a limit (500 for triage, 50 for a
@@ -18,6 +23,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHandle.cl
 import {
   MY_TICKETS_LIMIT,
   SUPPORT_TICKETS_LIMIT,
+  countSupportTickets,
   listMyTickets,
   listSupportTickets,
 } from './support-tickets';
@@ -93,5 +99,65 @@ describe('the ticket lists read one row past their limit', () => {
   it('a member: exactly 50 tickets come back as 50', async () => {
     withTickets(50);
     expect(await listMyTickets({ userId: 'member-1', organizationId: 'org-1' })).toHaveLength(50);
+  });
+});
+
+/**
+ * B55, the header: past the limit the triage pages printed the number of
+ * tickets they were showing ("500 total") beside "Showing the first 500
+ * support tickets." countSupportTickets counts every ticket, and every ticket
+ * that is open or in progress, without reading a row, so a cut list's header
+ * can say the real numbers.
+ */
+describe('countSupportTickets', () => {
+  function withStatuses(statuses: string[]) {
+    const selects: MockCall[] = [];
+    const answer = countedLikePostgrest(statuses.map((status, i) => ({ ...dbRow(i), status })));
+    const stub = makeSupabaseStub({
+      'support_tickets.select': (call: MockCall) => {
+        selects.push(call);
+        return answer(call);
+      },
+    });
+    adminHandle.client = stub.client;
+    return { selects };
+  }
+
+  it('counts every ticket, and the open and in-progress ones, past the list limit', async () => {
+    const statuses = [
+      ...Array.from({ length: 400 }, () => 'open'),
+      ...Array.from({ length: 150 }, () => 'in_progress'),
+      ...Array.from({ length: 200 }, () => 'resolved'),
+      ...Array.from({ length: 50 }, () => 'closed'),
+    ];
+    const { selects } = withStatuses(statuses);
+    expect(await countSupportTickets()).toEqual({ total: 800, open: 550 });
+    // Two counts and no rows: neither read asks for a row or sets a limit.
+    expect(selects).toHaveLength(2);
+    for (const call of selects) {
+      expect(callArgs(call, 'select')?.[1]).toEqual({ count: 'exact', head: true });
+      expect(call.methods).not.toContain('limit');
+    }
+  });
+
+  it('no tickets counts as zero', async () => {
+    withStatuses([]);
+    expect(await countSupportTickets()).toEqual({ total: 0, open: 0 });
+  });
+
+  it('a count that fails, or comes back without a number, is thrown and never shown as 0', async () => {
+    adminHandle.client = makeSupabaseStub({
+      'support_tickets.select': () => ({
+        data: null,
+        error: { message: 'made-up failure' },
+        count: null,
+      }),
+    }).client;
+    await expect(countSupportTickets()).rejects.toThrow('support_tickets count');
+
+    adminHandle.client = makeSupabaseStub({
+      'support_tickets.select': () => ({ data: null, error: null, count: null }),
+    }).client;
+    await expect(countSupportTickets()).rejects.toThrow('support_tickets count');
   });
 });

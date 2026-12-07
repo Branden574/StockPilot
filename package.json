@@ -24,28 +24,16 @@
     "db:push": "supabase db push",
     "db:migrate": "supabase migration up",
     "db:test": "supabase test db",
-    "security:test": "bash scripts/security-test.sh",
-    "prepare": "husky || true"
+    "security:test": "bash scripts/security-test.sh"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
-    "husky": "^9.1.7",
-    "lint-staged": "^15.5.2",
     "prettier": "^3.9.10",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "supabase": "^2.117.0",
     "turbo": "^2.11.10",
     "typescript": "^5.9.3"
-  },
-  "lint-staged": {
-    "*.{ts,tsx}": [
-      "prettier --write",
-      "eslint --fix"
-    ],
-    "*.{json,md,css}": [
-      "prettier --write"
-    ]
   },
   "pnpm": {
     "neverBuiltDependencies": [

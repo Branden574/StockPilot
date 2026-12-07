@@ -6,9 +6,12 @@ import {
   formatOrderNumber,
   orderRequesterOptions,
   parseExchangeStatus,
+  replacementLineHandOver,
   requesterAvailability,
+  requesterReturningState,
   requesterTrackingSentences,
   variantLabel,
+  type ReplacementCardReplacement,
   type RequesterExchangeLine,
   type RequesterExchangeLineState,
   type RequesterExchangeOption,
@@ -255,7 +258,15 @@ type OverviewRow = {
     approved_item_id?: string | null;
     approved_quantity?: number | string | null;
   }> | null;
-  lines: Array<{ line_id?: string | null; item_id?: string | null; quantity?: number | string | null }> | null;
+  lines: Array<{
+    line_id?: string | null;
+    item_id?: string | null;
+    quantity?: number | string | null;
+    // B102: read on the server only, to name the line's state; never sent.
+    disposition?: string | null;
+    applied?: boolean | null;
+  }> | null;
+  replacement_order_id: string | null;
   replacement_order_number: number | null;
   replacement_status: string | null;
   replacement_owed: number | string | null;
@@ -264,11 +275,75 @@ type OverviewRow = {
 /** The return_overview columns tracking reads: never the disposition, the
  *  requester's email, the requested_by account or the reasons. */
 const TRACKING_COLUMNS =
-  'id, order_request_id, return_number, status, created_at, exchange_status, exchange_lines, lines, replacement_order_number, replacement_status, replacement_owed';
+  'id, order_request_id, return_number, status, created_at, exchange_status, exchange_lines, lines, replacement_order_id, replacement_order_number, replacement_status, replacement_owed';
 
 function whole(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** A replacement order that is not cancelled or denied. */
+function isLiveReplacement(r: Pick<OverviewRow, 'replacement_order_number' | 'replacement_status'>): boolean {
+  return (
+    r.replacement_order_number !== null &&
+    r.replacement_status !== null &&
+    r.replacement_status !== 'cancelled' &&
+    r.replacement_status !== 'denied'
+  );
+}
+
+type ReplacementLineRow = {
+  order_request_id: string | null;
+  item_id: string | null;
+  quantity_requested: number | string | null;
+  quantity_fulfilled: number | string | null;
+};
+
+/**
+ * B102: what each live replacement order asked for and handed over, per
+ * order, for the line states of the tracking. The stored exchange line
+ * status stays 'approved' after a hand-over, so the outcome is read from the
+ * replacement order's own lines (core replacementLineHandOver, the manager
+ * screen's rule). One read for every replacement of these returns; the ids
+ * come from the organization's own return_overview rows. A failed read is
+ * reported and answers nothing, so each line keeps its stored state and the
+ * tracking still shows.
+ */
+async function replacementLinesByOrder(
+  admin: SupabaseClient,
+  rows: readonly OverviewRow[],
+): Promise<Map<string, ReplacementCardReplacement['lines'][number][]>> {
+  const out = new Map<string, ReplacementCardReplacement['lines'][number][]>();
+  const orderIds = [
+    ...new Set(
+      rows
+        .filter((r) => isLiveReplacement(r) && (r.exchange_lines ?? []).some((x) => x.status === 'approved' && x.approved_item_id))
+        .map((r) => r.replacement_order_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ];
+  if (orderIds.length === 0) return out;
+  try {
+    const lines = await fetchAllRowsByIds<ReplacementLineRow>(orderIds, (batch) => (from, to) =>
+      admin
+        .from('order_request_lines')
+        .select('order_request_id, item_id, quantity_requested, quantity_fulfilled')
+        .in('order_request_id', batch)
+        .order('id')
+        .range(from, to),
+    );
+    const wanted = new Set(orderIds);
+    for (const l of lines) {
+      if (!l.order_request_id || !l.item_id || !wanted.has(l.order_request_id)) continue;
+      const list = out.get(l.order_request_id) ?? [];
+      list.push({ itemId: l.item_id, requested: Number(l.quantity_requested) || 0, fulfilled: Number(l.quantity_fulfilled) || 0 });
+      out.set(l.order_request_id, list);
+    }
+    return out;
+  } catch (err) {
+    reportDegradedRead('returns.requester.tracking_replacement_lines', err, { orders: orderIds.length });
+    return new Map();
+  }
 }
 
 /** One of the requester's requests with the ids a server page keys it by
@@ -316,7 +391,10 @@ export async function trackingRowsForOrders(
         if (x.approved_item_id) itemIds.push(x.approved_item_id);
       }
     }
-    const labels = await requesterItemLabels(admin, organizationId, itemIds);
+    const [labels, replacementLines] = await Promise.all([
+      requesterItemLabels(admin, organizationId, itemIds),
+      replacementLinesByOrder(admin, rows),
+    ]);
     const item = (id: string | null | undefined, quantity: unknown): RequesterTrackingItem | null => {
       if (!id) return null;
       const label = labels.get(id);
@@ -329,6 +407,12 @@ export async function trackingRowsForOrders(
       const returnStatus = r.status as ReturnStatus;
       const exchangeStatus = parseExchangeStatus(r.exchange_status);
       const byLine = new Map((r.exchange_lines ?? []).filter((x) => x.return_line_id).map((x) => [x.return_line_id as string, x]));
+      const replacementLive = isLiveReplacement(r);
+      // B102: the live replacement's own lines, for what was handed over.
+      const replacementOrder: ReplacementCardReplacement | null =
+        replacementLive && r.replacement_order_id && replacementLines.has(r.replacement_order_id)
+          ? { live: true, status: r.replacement_status as string, lines: replacementLines.get(r.replacement_order_id)! }
+          : null;
       const lines: RequesterTrackingLine[] = [];
       for (const l of r.lines ?? []) {
         const returning = item(l.item_id, l.quantity);
@@ -344,19 +428,29 @@ export async function trackingRowsForOrders(
           const replacement = approvedShown
             ? item(x.approved_item_id, x.approved_quantity ?? x.requested_quantity)
             : item(x.requested_item_id, x.requested_quantity);
+          // B102: "Handed over" or "Partly handed over" once it was, and
+          // "Not sent" when the replacement closed with none of this item
+          // handed over (the manager screen's rule and words).
+          const handOver = replacementLineHandOver({ status: state, approvedItemId: x.approved_item_id ?? null }, replacementOrder);
           exchange = {
             state,
             replacement,
             substituted: approvedShown && Boolean(x.requested_item_id) && x.approved_item_id !== x.requested_item_id,
+            handedOver: handOver,
           };
         }
-        lines.push({ returning, exchange });
+        lines.push({
+          returning,
+          exchange,
+          // B102: only the answer leaves the server, never the decision
+          // itself. A written-off unit stays "received" (owner 2026-12-07).
+          returningState: requesterReturningState({
+            returnStatus,
+            applied: l.applied === true,
+            restocked: l.disposition === 'restock',
+          }),
+        });
       }
-      const replacementLive =
-        r.replacement_order_number !== null &&
-        r.replacement_status !== null &&
-        r.replacement_status !== 'cancelled' &&
-        r.replacement_status !== 'denied';
       out.push({
         returnId: r.id,
         orderId: r.order_request_id,
