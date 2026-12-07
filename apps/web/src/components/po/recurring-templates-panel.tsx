@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   createRecurringTemplateAction,
   deleteRecurringTemplateAction,
@@ -454,8 +456,19 @@ export function RecurringTemplatesPanel({
   async function toggleEnabled(tpl: RecurringTemplateRow) {
     setToggling(tpl.id);
     const next = !tpl.enabled;
-    const res = await setRecurringTemplateEnabledAction(tpl.id, next);
-    setToggling(null);
+    let res: Awaited<ReturnType<typeof setRecurringTemplateEnabledAction>>;
+    try {
+      res = await setRecurringTemplateEnabledAction(tpl.id, next);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Pressing again is safe: the template is set to
+      // on or to off, whatever it was. The switch stays where it was.
+      toast.error(requestFailedMessage(e, next ? 'enable the template' : 'disable the template'));
+      return;
+    } finally {
+      setToggling(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -468,8 +481,22 @@ export function RecurringTemplatesPanel({
 
   async function deleteTemplate(id: string) {
     setDeleting(id);
-    const res = await deleteRecurringTemplateAction(id);
-    setDeleting(null);
+    let res: Awaited<ReturnType<typeof deleteRecurringTemplateAction>>;
+    try {
+      res = await deleteRecurringTemplateAction(id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Deleting again is safe: a template that is
+      // already gone is refused, and nothing else is removed. Said in the
+      // question too, as a refusal is, and the question can be closed.
+      const message = requestFailedMessage(e, 'delete the template');
+      setDeleteError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setDeleting(null);
+    }
     if (!res.ok) {
       setDeleteError(res.error.message);
       toast.error(res.error.message);
@@ -522,10 +549,26 @@ export function RecurringTemplatesPanel({
 
     setSubmitting(true);
     const isEdit = formMode !== null && formMode !== 'new';
-    const res = isEdit
-      ? await updateRecurringTemplateAction(formMode!, input)
-      : await createRecurringTemplateAction(input);
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof createRecurringTemplateAction>>;
+    try {
+      res = isEdit
+        ? await updateRecurringTemplateAction(formMode!, input)
+        : await createRecurringTemplateAction(input);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A save of an existing template is safe to send
+      // again: its fields are set to what is on the form. A create may have
+      // made the template, so the person looks first. The form stays open.
+      toast.error(
+        isEdit
+          ? requestFailedMessage(e, 'save the template')
+          : requestUnconfirmedMessage(e, 'the template was created', 'the templates list'),
+      );
+      return;
+    } finally {
+      setSubmitting(false);
+    }
 
     if (!res.ok) {
       toast.error(res.error.message);

@@ -8,7 +8,9 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
 import { prettifyFileNameForDisplay } from '@/lib/po-imports/display-name';
+import { requestFailedMessage } from '@/lib/request-failure';
 import {
   parsePoImportAction,
   presignPoUploadAction,
@@ -23,6 +25,13 @@ import {
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const ACCEPT = ['application/pdf', 'text/csv'];
+
+/**
+ * What the form says when the file was uploaded and recorded but the step
+ * that reads it got no answer (B40; the owner's own sentence for this one
+ * place). The import exists, in PO imports, where Re-parse reads it again.
+ */
+export const PO_UPLOAD_NOT_READ_COPY = "The file was uploaded, but we couldn't start reading it.";
 
 export function PoUploadForm() {
   const router = useRouter();
@@ -73,6 +82,8 @@ export function PoUploadForm() {
       }
     }
     setSubmitting(true);
+    // Set once the upload is recorded: from then on the import exists.
+    let recordedId: string | null = null;
     try {
       const presign = await presignPoUploadAction({
         fileName: file.name,
@@ -119,6 +130,7 @@ export function PoUploadForm() {
         toast.error(recorded.error.message);
         return;
       }
+      recordedId = recorded.data.id;
       if (recorded.data.duplicateOf) {
         // Still a genuine duplicate: the file's previous import is either
         // in-flight or produced a PO that is still live.
@@ -144,6 +156,22 @@ export function PoUploadForm() {
         toast.error(parsed.error.message);
       }
       router.push(`/dashboard/purchase-orders/imports/${recorded.data.id}`);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      if (recordedId !== null) {
+        // The upload was recorded and only the step that reads it got no
+        // answer. The page stays put: opening the import with no connection
+        // would become a full page load.
+        toast.error(PO_UPLOAD_NOT_READ_COPY);
+        return;
+      }
+      // No answer before the upload was recorded (the upload address, the
+      // file itself, or the record step). Sending the same file again is
+      // safe: an upload is recorded by its checksum, so a file that did land
+      // opens its import instead of making a second one
+      // (PoImportsService.createFromUpload, duplicateOf).
+      toast.error(requestFailedMessage(e, 'upload the file'));
     } finally {
       setSubmitting(false);
     }

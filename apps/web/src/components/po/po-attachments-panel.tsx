@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createClient } from '@/lib/supabase/client';
 import { addPoAttachmentAction, deletePoAttachmentAction } from '@/server/actions/po-attachments';
 import type { PoAttachment } from '@/server/services/po-attachments';
@@ -44,6 +46,25 @@ export function PoFileActions({
     setBusy(true);
     const supabase = createClient();
     let uploaded = 0;
+    try {
+      uploaded = await attachFiles(supabase, files);
+    } finally {
+      // Whatever happened to a file, Attach file is free again.
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+    if (uploaded > 0) {
+      toast.success(`Added ${uploaded} file${uploaded === 1 ? '' : 's'}.`);
+      router.refresh();
+    }
+  }
+
+  /** Uploads each file and records it on the purchase order. Answers how many were added. */
+  async function attachFiles(
+    supabase: ReturnType<typeof createClient>,
+    files: FileList,
+  ): Promise<number> {
+    let uploaded = 0;
     for (const file of Array.from(files)) {
       if (file.size > MAX_BYTES) {
         toast.error(`${file.name} is too large (max 15 MB).`);
@@ -58,13 +79,26 @@ export function PoFileActions({
         toast.error(`Upload failed: ${upErr.message}`);
         continue;
       }
-      const r = await addPoAttachmentAction({
-        purchaseOrderId,
-        storagePath: path,
-        fileName: file.name,
-        contentType: file.type || null,
-        sizeBytes: file.size,
-      });
+      let r: Awaited<ReturnType<typeof addPoAttachmentAction>>;
+      try {
+        r = await addPoAttachmentAction({
+          purchaseOrderId,
+          storagePath: path,
+          fileName: file.name,
+          contentType: file.type || null,
+          sizeBytes: file.size,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return uploaded;
+        // No answer came back, and the file may have been recorded on the
+        // purchase order: its uploaded copy is kept (a recorded attachment
+        // must not lose it), and the files after it are not sent.
+        toast.error(
+          requestUnconfirmedMessage(e, 'the file was attached', "the purchase order's attachments"),
+        );
+        return uploaded;
+      }
       if (!r.ok) {
         toast.error(r.error.message);
         await supabase.storage.from(BUCKET).remove([path]); // roll back the orphan
@@ -72,12 +106,7 @@ export function PoFileActions({
       }
       uploaded += 1;
     }
-    setBusy(false);
-    if (inputRef.current) inputRef.current.value = '';
-    if (uploaded > 0) {
-      toast.success(`Added ${uploaded} file${uploaded === 1 ? '' : 's'}.`);
-      router.refresh();
-    }
+    return uploaded;
   }
 
   return (
@@ -131,9 +160,21 @@ export function PoAttachmentsList({
 
   async function onDelete(id: string) {
     setDeletingId(id);
-    const r = await deletePoAttachmentAction({ attachmentId: id, purchaseOrderId });
-    setDeletingId(null);
-    setAskingId(null);
+    let r: Awaited<ReturnType<typeof deletePoAttachmentAction>>;
+    try {
+      r = await deletePoAttachmentAction({ attachmentId: id, purchaseOrderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Deleting again is safe: a file that is already
+      // gone is answered as not found, and nothing else is removed.
+      toast.error(requestFailedMessage(e, 'delete the file'));
+      return;
+    } finally {
+      // The question closes whatever the answer, as it does on a refusal.
+      setDeletingId(null);
+      setAskingId(null);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

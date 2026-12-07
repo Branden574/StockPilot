@@ -33,7 +33,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
 import { editedOptionalText } from '@/lib/edited-optional-text';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import type { SupplierRiskListCell, SuppliersRiskView } from '@/lib/supplier-risk/list-risk';
 import { supplierNameAsText } from '@/lib/supplier-risk/reminder-words';
 import {
@@ -99,8 +101,19 @@ export function SuppliersManager({
   async function confirmArchive() {
     if (!archiveTarget) return;
     setArchiveBusy(true);
-    const res = await archiveSupplierAction(archiveTarget.id);
-    setArchiveBusy(false);
+    let res: Awaited<ReturnType<typeof archiveSupplierAction>>;
+    try {
+      res = await archiveSupplierAction(archiveTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving again is safe: the supplier is set to
+      // archived, whatever it was. The question stays, as on a refusal.
+      toast.error(requestFailedMessage(e, 'archive the supplier'));
+      return;
+    } finally {
+      setArchiveBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -113,8 +126,19 @@ export function SuppliersManager({
   async function confirmRestore() {
     if (!restoreTarget) return;
     setRestoreBusy(true);
-    const res = await restoreSupplierAction(restoreTarget.id);
-    setRestoreBusy(false);
+    let res: Awaited<ReturnType<typeof restoreSupplierAction>>;
+    try {
+      res = await restoreSupplierAction(restoreTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Restoring again is safe: the supplier is set to
+      // active, whatever it was. The question stays, as on a refusal.
+      toast.error(requestFailedMessage(e, 'restore the supplier'));
+      return;
+    } finally {
+      setRestoreBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -444,9 +468,25 @@ function SupplierDialog({
       website: editedOptionalText(values.website, editing?.website),
       notes: editedOptionalText(values.notes, editing?.notes),
     };
-    const res = editing
-      ? await updateSupplierAction(editing.id, payload)
-      : await createSupplierAction(payload);
+    let res: Awaited<ReturnType<typeof createSupplierAction>>;
+    try {
+      res = editing
+        ? await updateSupplierAction(editing.id, payload)
+        : await createSupplierAction(payload);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A save of an existing supplier is safe to send
+      // again: its fields are set to what is on the form. A create may have
+      // made the supplier, and a second try would make another, so the person
+      // looks first. The form stays open with what was typed.
+      toast.error(
+        editing
+          ? requestFailedMessage(e, 'save the supplier')
+          : requestUnconfirmedMessage(e, 'the supplier was created', 'the suppliers list'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
