@@ -1,5 +1,6 @@
 import { VendorMappingsManager } from '@/components/admin/vendor-mappings-manager';
 import { PageHeader } from '@/components/patterns/page-header';
+import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { InventoryService } from '@/server/services/inventory';
 import { SuppliersService } from '@/server/services/suppliers';
@@ -26,13 +27,21 @@ export default async function VendorMappingsPage() {
       .from('vendor_item_mappings')
       .select(
         'id, vendor_id, item_id, vendor_item_number, vendor_product_number, auxiliary_number, vendor_description',
+        { count: 'exact' },
       )
       .eq('organization_id', ctx.organizationId)
-      .order('vendor_id'),
+      .order('vendor_id')
+      .order('id')
+      // B55: an unranged read stopped at the Data API's row cap and looked
+      // complete. The exact count says when there are more than are shown.
+      .limit(ADMIN_LIST_LIMIT),
     // A Settings > Navigation rename of the sidebar entry reaches the heading
     // (no read of its own: the org row is cached for the request).
     effectiveNavLabel('/dashboard/admin/vendor-mappings', 'Vendor item mappings'),
   ]);
+
+  const mappingRows = mappingsRes.data ?? [];
+  const reachedLimit = (mappingsRes.count ?? 0) > mappingRows.length;
 
   return (
     <div
@@ -47,7 +56,7 @@ export default async function VendorMappingsPage() {
       />
       <VendorMappingsManager
         mappings={
-          (mappingsRes.data ?? []) as Array<{
+          mappingRows as Array<{
             id: string;
             vendor_id: string;
             item_id: string;
@@ -66,6 +75,7 @@ export default async function VendorMappingsPage() {
           sku: i.sku,
           name: i.name,
         }))}
+        reachedLimit={reachedLimit}
       />
     </div>
   );

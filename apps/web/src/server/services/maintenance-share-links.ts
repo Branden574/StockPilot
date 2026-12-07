@@ -12,6 +12,7 @@ import {
 } from '@stockpilot/core';
 
 import { env } from '@/lib/env';
+import { MAINTENANCE_PHOTO_ROWS_MAX, maintenancePhotoFolder } from '@/lib/maintenance-photo-paths';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -291,7 +292,11 @@ async function resolveActiveShareRequest(
  *  contract. This is the ONE fetch both the share page and the photo proxy
  *  route build on, so a wobbling tie order would desync `photos[i]` from
  *  `/m/<token>/photo/<i>` for the two callers independently re-running this
- *  same query), and defensively filtered (see `isValidAttachmentRow`).
+ *  same query), and defensively filtered (see `isValidAttachmentRow`), and
+ *  kept only when its path is a photo in this request's own folder
+ *  (lib/maintenance-photo-paths.ts), so a row that is not one is simply
+ *  absent for the page, the photo route and the email alike. At most
+ *  MAINTENANCE_PHOTO_ROWS_MAX rows are read.
  *  Shared by both public functions below so their photo lists/indices can
  *  never drift apart. Returns `null` on a query error (fix wave m4 — a
  *  whole-query failure must surface as "this link doesn't resolve", never
@@ -307,9 +312,15 @@ async function fetchValidAttachments(
     .eq('maintenance_request_id', maintenanceRequestId)
     .eq('organization_id', organizationId)
     .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: true });
+    .order('created_at', { ascending: true })
+    .limit(MAINTENANCE_PHOTO_ROWS_MAX);
   if (error) return null;
-  return ((data ?? []) as AttachmentRow[]).filter(isValidAttachmentRow);
+  // Photo paths are checked against the request's own folder: the ids come
+  // from the link's own row (never from the address or the attachment row).
+  const folder = maintenancePhotoFolder(organizationId, maintenanceRequestId);
+  return ((data ?? []) as AttachmentRow[]).filter(
+    (row) => isValidAttachmentRow(row) && folder.photo(row.storage_path) !== null,
+  );
 }
 
 /**

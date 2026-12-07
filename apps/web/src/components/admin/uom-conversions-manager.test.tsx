@@ -92,4 +92,11 @@ describe('UomConversionsManager', () => {
     expect(await within(dialog).findByText('Not allowed.')).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  it('says the list stopped at its limit only when it did (B55)', () => {
+    const { rerender } = render(<UomConversionsManager conversions={[CONVERSION]} items={[]} />);
+    expect(screen.queryByText(/Showing the first/)).toBeNull();
+    rerender(<UomConversionsManager conversions={[CONVERSION]} items={[]} reachedLimit />);
+    expect(screen.getByText('Showing the first 1,000 units of measure.')).toBeInTheDocument();
+  });
 });

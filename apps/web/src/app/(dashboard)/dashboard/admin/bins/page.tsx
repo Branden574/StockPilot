@@ -10,7 +10,7 @@ import { WarehousesService } from '@/server/services/warehouses';
 import '@/styles/liquid-glass/pages/admin.css';
 
 export default async function BinsAdminPage() {
-  const [warehouses, bins, title] = await Promise.all([
+  const [warehouses, { bins, reachedLimit }, title] = await Promise.all([
     (await WarehousesService.forCurrentUser()).listNames(),
     (await BinsService.forCurrentUser()).list(),
     // A Settings > Navigation rename of the sidebar entry reaches the heading
@@ -34,7 +34,11 @@ export default async function BinsAdminPage() {
           </p>
         }
       />
-      <BinsManager warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))} bins={bins} />
+      <BinsManager
+        warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))}
+        bins={bins}
+        reachedLimit={reachedLimit}
+      />
     </div>
   );
 }

@@ -93,3 +93,15 @@ describe('CommandPalette when the search is refused', () => {
     expect(input).toHaveValue('kettle');
   });
 });
+
+/**
+ * B8: the search box had only its grey hint, which a screen reader does not
+ * treat as a name. It is now named.
+ */
+describe('CommandPalette search box', () => {
+  it('is named "Search StockPilot" for a screen reader, and keeps its hint', () => {
+    render(<CommandPalette open onOpenChange={() => {}} />);
+    const input = screen.getByRole('combobox', { name: 'Search StockPilot' });
+    expect(input).toBe(screen.getByPlaceholderText(/Search items, POs, suppliers/));
+  });
+});

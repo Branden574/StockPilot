@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { CAMERA_NOT_STARTED_COPY } from '@/lib/request-failure-copy';
 
 type BarcodeDetectorLike = {
   detect: (
@@ -86,7 +87,6 @@ export function IsbnScanner({
   const streamRef = React.useRef<MediaStream | null>(null);
   const stopFnRef = React.useRef<(() => void) | null>(null);
   const [stage, setStage] = React.useState<Stage>('idle');
-  const [error, setError] = React.useState<string | null>(null);
   const [manualIsbn, setManualIsbn] = React.useState('');
 
   const stopAll = React.useCallback(() => {
@@ -122,13 +122,11 @@ export function IsbnScanner({
       stopAll();
       // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch lifecycle
       setStage('idle');
-      setError(null);
       return;
     }
 
     let cancelled = false;
     setStage('permission');
-    setError(null);
 
     // The native BarcodeDetector is available on Chrome/Edge and iOS
     // Safari 17+. When it isn't, we fall back to @zxing/browser — large
@@ -218,10 +216,10 @@ export function IsbnScanner({
         }
 
         if (!cancelled) setStage('scanning');
-      } catch (e) {
+      } catch {
         if (cancelled) return;
-        const msg = e instanceof Error ? e.message : 'Camera failed';
-        setError(msg);
+        // One fixed sentence (B107), never the browser's own words for why
+        // the camera or the scanner did not start.
         setStage('error');
         stopAll();
       }
@@ -287,7 +285,7 @@ export function IsbnScanner({
           {stage === 'error' && (
             <div className="bg-background/90 text-destructive absolute inset-0 flex flex-col items-center justify-center gap-1 px-4 text-center text-xs">
               <Camera className="h-4 w-4" />
-              <span>{error}</span>
+              <span>{CAMERA_NOT_STARTED_COPY}</span>
               <span className="text-muted-foreground">
                 Type the {isIsbn ? 'ISBN' : 'barcode'} below instead.
               </span>

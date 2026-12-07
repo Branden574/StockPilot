@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { assertWarehouseAccess } from '@/lib/auth/warehouse';
+import { ADMIN_LIST_LIMIT } from '@/lib/list-limit-copy';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
@@ -61,24 +62,30 @@ export class BinsService {
     return new BinsService(await withContext());
   }
 
-  async list(): Promise<BinRow[]> {
+  /** The admin list: the first ADMIN_LIST_LIMIT bins that are not archived,
+   *  and whether there are more (B55: an unranged read stopped at the Data
+   *  API's row cap and looked complete). */
+  async list(): Promise<{ bins: BinRow[]; reachedLimit: boolean }> {
     // B10: keep the existing server-side sort by (warehouse_id,
     // bin_type, code). The UI already groups by warehouse with a
     // warehouse-name header, so client-side resorts by name happen in
     // the page component. Sorting by warehouse name here would require
     // a join the bins query doesn't carry today.
-    const { data, error } = await this.ctx.supabase
+    const { data, error, count } = await this.ctx.supabase
       .from('bins')
       .select(
         'id, organization_id, warehouse_id, code, name, bin_type, is_default, status, created_at, updated_at',
+        { count: 'exact' },
       )
       .eq('organization_id', this.ctx.organizationId)
       .neq('status', 'archived')
       .order('warehouse_id')
       .order('bin_type')
-      .order('code');
+      .order('code')
+      .limit(ADMIN_LIST_LIMIT);
     if (error) throw new ServiceError('internal_error', error.message);
-    return (data ?? []) as BinRow[];
+    const bins = (data ?? []) as BinRow[];
+    return { bins, reachedLimit: (count ?? 0) > bins.length };
   }
 
   /**

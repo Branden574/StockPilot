@@ -47,6 +47,7 @@ import {
   resolveMaintenanceSharePhoto,
   resolveMaintenanceShareToken,
 } from './maintenance-share-links';
+import { MAINTENANCE_PHOTO_ROWS_MAX } from '@/lib/maintenance-photo-paths';
 
 // `maintenance_requests` is `defaultOnFor: []` (0314) so it is NOT part of
 // DEFAULT_MODULE_IDS — every test expecting success must opt it in
@@ -929,7 +930,7 @@ describe('resolveMaintenanceShareToken', () => {
       'maintenance_request_attachments.select': {
         data: [
           {
-            storage_path: 'org-from-link/req-from-link/att-1/master.jpg',
+            storage_path: `${LINK_ORG}/${LINK_REQ}/00000001-0000-4000-8000-000000000001.jpg`,
             mime_type: 'image/jpeg',
             safe_filename: 'break-room.jpg',
             kind: 'requester',
@@ -969,7 +970,7 @@ describe('resolveMaintenanceShareToken', () => {
         data: [
           { storage_path: '', mime_type: 'image/jpeg', safe_filename: 'broken.jpg', kind: 'requester' },
           {
-            storage_path: 'org-from-link/req-from-link/att-2/ok.jpg',
+            storage_path: `${LINK_ORG}/${LINK_REQ}/00000002-0000-4000-8000-000000000002.jpg`,
             mime_type: 'image/webp',
             safe_filename: 'ok.jpg',
             kind: 'requester',
@@ -1166,9 +1167,12 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
     active: true,
     expires_at: futureIso,
   };
+  const PHOTO_1 = `${LINK_ORG}/${LINK_REQ}/00000001-0000-4000-8000-000000000001.jpg`;
+  const PHOTO_2 = `${LINK_ORG}/${LINK_REQ}/00000002-0000-4000-8000-000000000002.webp`;
+  const PHOTO_OK = `${LINK_ORG}/${LINK_REQ}/00000003-0000-4000-8000-000000000003.png`;
   const ATT_ROWS = [
-    { storage_path: 'org/req/att-1.jpg', mime_type: 'image/jpeg', safe_filename: 'first.jpg' },
-    { storage_path: 'org/req/att-2.webp', mime_type: 'image/webp', safe_filename: 'second.webp' },
+    { storage_path: PHOTO_1, mime_type: 'image/jpeg', safe_filename: 'first.jpg' },
+    { storage_path: PHOTO_2, mime_type: 'image/webp', safe_filename: 'second.webp' },
   ];
 
   it('returns the raw storage path + stored mime type for a valid index', async () => {
@@ -1177,12 +1181,12 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
       'maintenance_request_attachments.select': { data: ATT_ROWS, error: null },
     });
     await expect(resolveMaintenanceSharePhoto(TOKEN, 0)).resolves.toEqual({
-      storagePath: 'org/req/att-1.jpg',
+      storagePath: PHOTO_1,
       mimeType: 'image/jpeg',
       filename: 'first.jpg',
     });
     await expect(resolveMaintenanceSharePhoto(TOKEN, 1)).resolves.toEqual({
-      storagePath: 'org/req/att-2.webp',
+      storagePath: PHOTO_2,
       mimeType: 'image/webp',
       filename: 'second.webp',
     });
@@ -1223,7 +1227,7 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
   it('index correspondence: a malformed row is filtered out for BOTH functions identically, so the page\'s photos[i] and photo/i always name the same attachment', async () => {
     const rowsWithOneBroken = [
       { storage_path: '', mime_type: 'image/jpeg', safe_filename: 'broken.jpg' },
-      { storage_path: 'org/req/ok.jpg', mime_type: 'image/png', safe_filename: 'ok.jpg' },
+      { storage_path: PHOTO_OK, mime_type: 'image/png', safe_filename: 'ok.jpg' },
     ];
     buildAdmin({
       'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
@@ -1233,7 +1237,7 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
     // left as a hole at index 0) — matching resolveMaintenanceShareToken's
     // own m4 test with the identical fixture.
     await expect(resolveMaintenanceSharePhoto(TOKEN, 0)).resolves.toEqual({
-      storagePath: 'org/req/ok.jpg',
+      storagePath: PHOTO_OK,
       mimeType: 'image/png',
       filename: 'ok.jpg',
     });
@@ -1249,6 +1253,75 @@ describe('resolveMaintenanceSharePhoto (the proxy route\'s only data source)', (
     const args = adminStub.chainArgs.get('maintenance_request_attachments.select')!;
     expect(args).toContainEqual(['organization_id', LINK_ORG]);
     expect(args).toContainEqual(['maintenance_request_id', LINK_REQ]);
+  });
+
+  // Photo paths are checked against the request's own folder before a photo
+  // is served: a row counts only when its path is the shape an upload records
+  // for the link's own organization and request,
+  // {org}/{request}/{uuid}.{jpg|jpeg|png|webp}.
+  describe('photo paths are checked against the request\'s own folder', () => {
+    const NAME = '00000009-0000-4000-8000-000000000009';
+    it.each([
+      ['a different first folder', `org-elsewhere/${LINK_REQ}/${NAME}.jpg`],
+      ['a different second folder', `${LINK_ORG}/req-elsewhere/${NAME}.jpg`],
+      ['more folders than an upload has', `${LINK_ORG}/${LINK_REQ}/extra/${NAME}.jpg`],
+      ['a folder that is not a name', `${LINK_ORG}/./${LINK_REQ}/${NAME}.jpg`],
+      ['a name an upload never has', `${LINK_ORG}/${LINK_REQ}/cover.jpg`],
+    ])('a row with %s is not a photo of the link, and the others keep their places', async (_what, path) => {
+      const rows = [
+        ATT_ROWS[0]!,
+        { storage_path: path, mime_type: 'image/jpeg', safe_filename: 'other.jpg' },
+        ATT_ROWS[1]!,
+      ];
+      buildAdmin({
+        'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
+        'maintenance_request_attachments.select': { data: rows, error: null },
+      });
+      await expect(resolveMaintenanceSharePhoto(TOKEN, 0)).resolves.toMatchObject({ storagePath: PHOTO_1 });
+      await expect(resolveMaintenanceSharePhoto(TOKEN, 1)).resolves.toMatchObject({ storagePath: PHOTO_2 });
+      await expect(resolveMaintenanceSharePhoto(TOKEN, 2)).resolves.toBeNull();
+    });
+
+    it('the page lists the same photos in the same places', async () => {
+      const rows = [
+        { ...ATT_ROWS[0]!, kind: 'requester' },
+        { storage_path: `org-elsewhere/${LINK_REQ}/${NAME}.jpg`, mime_type: 'image/jpeg', safe_filename: 'other.jpg', kind: 'requester' },
+        { ...ATT_ROWS[1]!, kind: 'resolution' },
+      ];
+      buildAdmin({
+        'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
+        'maintenance_requests.select': {
+          data: { request_number: 7, subject: 'Door', description: 'Sticks.', created_at: '2026-08-01T00:00:00.000Z', charter_id: null },
+          error: null,
+        },
+        'maintenance_request_attachments.select': { data: rows, error: null },
+      });
+      const page = await resolveMaintenanceShareToken(TOKEN);
+      expect(page!.photos.map((p) => p.filename)).toEqual(['first.jpg', 'second.webp']);
+    });
+
+    it('the ids are compared in lowercase, as the database stores them', async () => {
+      buildAdmin({
+        'maintenance_request_share_links.select': {
+          data: { ...ACTIVE_LINK_ROW, organization_id: 'ORG-From-Link', maintenance_request_id: 'REQ-From-Link' },
+          error: null,
+        },
+        'maintenance_request_attachments.select': { data: ATT_ROWS, error: null },
+      });
+      await expect(resolveMaintenanceSharePhoto(TOKEN, 0)).resolves.toMatchObject({ storagePath: PHOTO_1 });
+    });
+
+    it('reads at most the rows a request can hold, in the same order', async () => {
+      const stub = buildAdmin({
+        'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
+        'maintenance_request_attachments.select': { data: ATT_ROWS, error: null },
+      });
+      await resolveMaintenanceSharePhoto(TOKEN, 0);
+      const methods = stub.chains.get('maintenance_request_attachments.select')!;
+      const args = stub.chainArgs.get('maintenance_request_attachments.select')!;
+      expect(methods.filter((m) => m === 'order')).toHaveLength(2);
+      expect(args[methods.indexOf('limit')]).toEqual([MAINTENANCE_PHOTO_ROWS_MAX]);
+    });
   });
 });
 
@@ -1272,11 +1345,11 @@ describe('listResolutionProofProxyPhotos (Task 6 — the resolution email\'s pho
   // actually expects) from a locally re-filtered "resolution-only index"
   // (T6-M4's mutation target).
   const MIXED_ATTACHMENTS = [
-    { storage_path: 'org/req/0.jpg', mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' },
-    { storage_path: 'org/req/1.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-1.jpg', kind: 'resolution' },
-    { storage_path: 'org/req/2.jpg', mime_type: 'image/jpeg', safe_filename: 'requester-2.jpg', kind: 'requester' },
-    { storage_path: 'org/req/3.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-3.jpg', kind: 'resolution' },
-    { storage_path: 'org/req/4.jpg', mime_type: 'image/jpeg', safe_filename: 'resolution-4.jpg', kind: 'resolution' },
+    { storage_path: `${ORG_ID}/${REQ_ID}/00000000-0000-4000-8000-000000000000.jpg`, mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' },
+    { storage_path: `${ORG_ID}/${REQ_ID}/00000001-0000-4000-8000-000000000001.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-1.jpg', kind: 'resolution' },
+    { storage_path: `${ORG_ID}/${REQ_ID}/00000002-0000-4000-8000-000000000002.jpg`, mime_type: 'image/jpeg', safe_filename: 'requester-2.jpg', kind: 'requester' },
+    { storage_path: `${ORG_ID}/${REQ_ID}/00000003-0000-4000-8000-000000000003.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-3.jpg', kind: 'resolution' },
+    { storage_path: `${ORG_ID}/${REQ_ID}/00000004-0000-4000-8000-000000000004.jpg`, mime_type: 'image/jpeg', safe_filename: 'resolution-4.jpg', kind: 'resolution' },
   ];
 
   it('no threaded token -> null without a single query (nothing usable to verify)', async () => {
@@ -1348,7 +1421,7 @@ describe('listResolutionProofProxyPhotos (Task 6 — the resolution email\'s pho
     const stub = makeSupabaseStub({
       'maintenance_request_share_links.select': { data: { expires_at: futureIso }, error: null },
       'maintenance_request_attachments.select': {
-        data: [{ storage_path: 'org/req/0.jpg', mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' }],
+        data: [{ storage_path: `${ORG_ID}/${REQ_ID}/00000000-0000-4000-8000-000000000000.jpg`, mime_type: 'image/jpeg', safe_filename: 'requester-0.jpg', kind: 'requester' }],
         error: null,
       },
     });

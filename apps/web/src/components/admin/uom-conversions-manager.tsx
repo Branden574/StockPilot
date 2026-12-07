@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { UOM_LIST_LIMIT_COPY } from '@/lib/list-limit-copy';
 import { cn } from '@/lib/utils';
 import {
   deleteUomConversionAction,
@@ -55,9 +56,12 @@ const COMMON_UOMS = ['EA', 'PK', 'BX', 'CT', 'DZ', 'KG', 'LB', 'L', 'GAL'];
 export function UomConversionsManager({
   conversions,
   items,
+  reachedLimit = false,
 }: {
   conversions: Conversion[];
   items: ItemOption[];
+  /** The list holds more conversions than the page read (B55). */
+  reachedLimit?: boolean;
 }) {
   const router = useRouter();
   const [itemId, setItemId] = React.useState('');
@@ -275,6 +279,10 @@ export function UomConversionsManager({
           </TableBody>
         </Table>
       </div>
+
+      {reachedLimit ? (
+        <p className="text-muted-foreground text-[12.5px]">{UOM_LIST_LIMIT_COPY}</p>
+      ) : null}
 
       <DestructiveConfirm
         open={deleteTargetId !== null}
