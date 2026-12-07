@@ -65,6 +65,10 @@ const CORP_EXEMPT_PREFIXES = ['email/', 'email-logo\\.png', 'opengraph-image'];
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Dev only: stop `next dev` writing every Server Function call, with its
+  // arguments (passwords, one-time codes), to the terminal. Production never
+  // logged them.
+  logging: { serverFunctions: false },
   // See "Build identity" at the top of this file.
   env: {
     NEXT_PUBLIC_SP_BUILD: SP_BUILD,
