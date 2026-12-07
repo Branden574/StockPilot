@@ -231,7 +231,9 @@ export const RELEASES: Release[] = [
     // release below is dated 2026-12-06T16:23:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-cycle-count-access (2026-12-06; was: '2026-12-06T16:23:00Z'): the cycle counts
     // following warehouse access release below is dated 2026-12-06T20:02:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-06T20:02:00Z',
+    // Moved again by docs/whats-new-confirmations-and-messages (2026-12-07; was: '2026-12-06T20:02:00Z'): the clearer
+    // confirmations and messages release below is dated 2026-12-07T02:03:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-07T02:03:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -316,6 +318,196 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'clearer-confirmations-and-messages-2026-12',
+    revision: 1,
+    // Web only (PRs #795, #798 to #803, all live by 2026-12-07 02:02:18Z); no phone update is needed, phones already
+    // show the server's sentences. publishedAt is the owner-approved minute.
+    // Audiences are set from each page's real guard: Disconnect (integrations:manage, or shipping:manage for EasyPost),
+    // purchase order buttons and files (purchase_orders:manage), proof-of-delivery attachment Delete (owner, admin and
+    // manager roles: isManagerOrAbove on the order page), cancel wording (orders:approve), the AI Assistant (items:update,
+    // module ai), Bulk ISBN import (items:import, module books), saved views and the item page (items:read),
+    // automatic reordering notice (owners and admins who manage purchase orders).
+    // Left out on purpose: the platform audit page and the two support triage pages (/dashboard/admin/support is
+    // platform-admin only, as is /platform/support): StockPilot staff, not customers.
+    status: 'published',
+    title: 'Clearer confirmations and messages',
+    summary:
+      'StockPilot now asks before you disconnect an integration, mark a purchase order as ordered, cancel a purchase order or delete a file. Several messages now say plainly what happened and what to do, and automatic reordering tells you when an order stayed a draft.',
+    publishedAt: '2026-12-07T02:03:00Z',
+    entries: [
+      {
+        id: 'disconnect-asks-first',
+        category: 'improved',
+        area: 'Integrations',
+        title: 'Disconnect asks first',
+        whatChanged:
+          'Disconnect on QuickBooks, EasyPost and Sage Intacct now asks first. The question reads "Disconnect QuickBooks?" (or the name of the integration) with a line saying what stops, for example "Syncing stops until you connect it again." for QuickBooks and Sage Intacct and "Buying labels and tracking updates stop until you connect it again." for EasyPost. The buttons are Disconnect and Keep connected. If something stops the disconnect, the reason shows inside the open question.',
+        whyItMatters: 'One stray click no longer cuts off an integration.',
+        howItAffectsYou:
+          'People who manage integrations see the question each time they press Disconnect. Nothing else about the integrations changed.',
+        whatToDo:
+          'Choose Disconnect to go ahead, or Keep connected to leave the integration as it is.',
+        audience: {
+          anyPermission: ['integrations:manage', 'shipping:manage'],
+          modules: ['integrations', 'shipping'],
+        },
+      },
+      {
+        id: 'purchase-orders-ask-first',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Mark as ordered, Cancel PO and file deletes ask first',
+        whatChanged:
+          'On a purchase order, Mark as ordered now asks "Mark this purchase order as ordered?" and says "It leaves draft and can no longer be edited." with the buttons Mark as ordered and Keep as draft. Cancel PO asks "Cancel this purchase order?" and says "A cancelled purchase order cannot be reopened." with the buttons Cancel PO and Keep PO. Deleting a file on a purchase order asks "Delete this file?" ("The file is removed from this purchase order.", buttons Delete and Keep file). If the change is refused, the question closes and the reason is shown.',
+        whyItMatters:
+          'These steps cannot be taken back from the page, so you now get a chance to stop.',
+        howItAffectsYou:
+          'People who manage purchase orders see a question where the change used to happen on the first click.',
+        whatToDo: 'Choose the first button to go ahead, or the Keep button to change nothing.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'order-attachment-delete-asks-first',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Deleting a proof-of-delivery attachment asks first',
+        whatChanged:
+          'Deleting a proof-of-delivery attachment on an order asks "Delete this attachment?" ("The attachment is removed from this order.", buttons Delete and Keep attachment). If the change is refused, the question closes and the reason is shown.',
+        whyItMatters:
+          'This step cannot be taken back from the page, so you now get a chance to stop.',
+        howItAffectsYou:
+          'People who delete a proof-of-delivery attachment on an order see a question where the delete used to happen on the first click.',
+        whatToDo: 'Choose Delete to go ahead, or Keep attachment to change nothing.',
+        audience: { roles: ['owner', 'admin', 'manager'], modules: ['orders'] },
+      },
+      {
+        id: 'cancel-order-wording',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Cancel order says what happens to the stock',
+        whatChanged:
+          'For people who approve orders, Cancel order on the web now asks "Cancel this order?" and says what happens. For an order that is still open: "The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record." When items were already delivered: "The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released." The buttons are Cancel order and Keep order. These are the same words the phone uses.',
+        whyItMatters:
+          'You can see what cancelling does to held, picked and delivered stock before you do it, and the web and phone now say the same thing.',
+        howItAffectsYou:
+          'Only approvers see the new wording. A person cancelling their own request still sees "Cancel this order request?" with Cancel request and Keep request, as before. Nothing about who can cancel changed.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
+      },
+      {
+        id: 'assistant-isbn-file-read-messages',
+        category: 'fixed',
+        area: 'AI Assistant',
+        title: 'Clearer messages when the AI Assistant cannot read an ISBN file',
+        whatChanged:
+          'When the AI Assistant (Attach) gets no answer for a file, for example when your connection drops, it now says: Couldn\'t read "isbns.csv". Check your connection and try again. When the wait ran out (the service did not answer in time), it says: Reading "isbns.csv" took too long. Try again in a moment. The message names your file in place of isbns.csv. These replace the browser\'s own wording.',
+        whyItMatters:
+          'You can tell a connection problem from a refused file, and you know trying again may work.',
+        howItAffectsYou:
+          'People who attach ISBN files in the AI Assistant see the new sentences. Other answers are unchanged.',
+        whatToDo: 'If you see either message, try again.',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'bulk-isbn-import-file-read-messages',
+        category: 'fixed',
+        area: 'Bulk ISBN import',
+        title: 'Clearer messages when Bulk ISBN import cannot read a file',
+        whatChanged:
+          'When Bulk ISBN import gets no answer for a file, for example when your connection drops, it now says: Couldn\'t read "isbns.csv". Check your connection and try again. When the wait ran out (the service did not answer in time), it says: Reading "isbns.csv" took too long. Try again in a moment. The message names your file in place of isbns.csv. These replace the browser\'s own wording.',
+        whyItMatters:
+          'You can tell a connection problem from a refused file, and you know trying again may work.',
+        howItAffectsYou:
+          'People who use Bulk ISBN import see the new sentences. Other answers are unchanged.',
+        whatToDo: 'If you see either message, try again.',
+        audience: { anyPermission: ['items:import'], modules: ['books'] },
+      },
+      {
+        id: 'password-change-cancels-email-change-notice',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Changing your password tells you when it cancelled an email change',
+        whatChanged:
+          'When you set a new password in Settings, or finish a password reset, and you had an email change waiting, the confirmation now adds: "Your pending email change was cancelled." under "Password updated."',
+        whyItMatters:
+          'You are told that the email change you started will not go through, instead of waiting for it.',
+        howItAffectsYou:
+          'You only see the extra line if an email change was pending.',
+        whatToDo: 'If you still want the new email address, start the change again.',
+      },
+      {
+        id: 'saved-view-failure-says-so',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Saved view failures are said',
+        whatChanged:
+          'When saving or deleting a saved view gets no answer, the button stops spinning and the page says "We couldn\'t save the view. Check your connection and try again." (or "We couldn\'t delete the view. Check your connection and try again."). A failed delete leaves the question open so you can try again.',
+        whyItMatters: 'You are no longer left waiting on a button that never finishes.',
+        howItAffectsYou:
+          'People who use saved views in the item list see the messages when a save or delete fails.',
+        whatToDo: 'If you see a message, check your connection and try again.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'item-page-charter-row',
+        category: 'new',
+        area: 'Items',
+        title: 'The item page shows the charter',
+        whatChanged:
+          'Details on the item page now has a read-only Charter row showing the charter\'s name, with "(archived)" or "(inactive)" after it when the charter is no longer active. It shows only when the item has a charter you may read.',
+        whyItMatters: 'You can see which charter an item belongs to without leaving the page.',
+        howItAffectsYou:
+          'People who open an item see the Charter row when one applies. Items with no charter show no row.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'my-submissions-says-when-cut',
+        category: 'improved',
+        area: 'Support',
+        title: 'My submissions says when there is more than it shows',
+        whatChanged:
+          'When the list under My submissions on the Support and feedback page stops at its limit and there is more, it now says so: "Showing the first 50 tickets." Nothing shows when the whole list is on screen.',
+        whyItMatters: 'You know when the list is not the whole story.',
+        howItAffectsYou:
+          'People who read My submissions see a line under the list only when it is cut off.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'warehouse-outside-access-sentence',
+        category: 'improved',
+        area: 'Warehouses',
+        title: 'A plain sentence when a warehouse is outside your access',
+        whatChanged:
+          'When you try something in a warehouse you are not assigned to, the message now reads "You don\'t have access to this warehouse. Ask an admin to add you to it on the Team page." It no longer shows a warehouse code. Who is refused did not change. On pages where your warehouse access cannot be checked at that moment, the answer now says "We couldn\'t check your warehouse access. Try again in a moment." and lets you try again instead of reading as a refusal.',
+        whyItMatters:
+          'You know what to do next, and a temporary problem is not mistaken for a refusal.',
+        howItAffectsYou:
+          'People assigned to certain warehouses see the new sentence when something in another warehouse is refused. The phone shows the same sentence.',
+        whatToDo: 'If you need the warehouse, ask an admin to add you on the Team page.',
+      },
+      {
+        id: 'auto-reorder-draft-notice',
+        category: 'improved',
+        area: 'Automatic reordering',
+        title: 'Automatic reordering tells you when an order stayed a draft',
+        whatChanged:
+          'Owners and admins now get one notice per run when automatic reordering created a purchase order but could not mark it as ordered: "1 purchase order was created as a draft, but could not be marked as ordered. Open it in Purchase orders on the web and select Mark as ordered." (with a count and "Open them" when there are several). They also get one when a purchase order could not be created: "1 purchase order could not be created. The next run will try again." (or "N purchase orders could not be created.").',
+        whyItMatters:
+          'A draft that nobody knows about does not get ordered, and its items are left out of later runs until someone marks it as ordered.',
+        howItAffectsYou:
+          'Owners and admins who can manage purchase orders may get this notice, titled "Automatic reorder ran", after a run, even when the run created nothing else. When nothing went wrong, nothing changes.',
+        whatToDo:
+          'If the notice says a draft was left, open Purchase orders on the web and select Mark as ordered. If it says an order could not be created, no action is needed; the next run tries again.',
+        audience: {
+          roles: ['owner', 'admin'],
+          anyPermission: ['purchase_orders:manage'],
+          modules: ['purchase_orders'],
+        },
       },
     ],
   },

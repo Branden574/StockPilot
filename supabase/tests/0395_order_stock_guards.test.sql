@@ -1086,13 +1086,20 @@ select is(
   || pg_temp.attempt('authenticated', :mgr, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans)),
   'ok:1 / ok:1',
   'S1: the assigned driver and a manager record the paper signature');
+-- Re-pinned by 0515 (B94; was the removal alone): removing a member now
+-- releases their deliveries, so a removed driver is no longer the order's
+-- driver and would be refused here whatever confirm_physical_signature's
+-- membership lookup says. The driver is put back on the order after the
+-- removal (a row stranded before 0515, or assigned in the race 0515's
+-- header names), so S2 still measures the membership lookup.
 select is(
   pg_temp.attempt('authenticated', :drv, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans),
-                  format('delete from public.organization_members where organization_id = %L and user_id = %L', :orgA, :drv)),
+                  format('delete from public.organization_members where organization_id = %L and user_id = %L; '
+                         'update public.order_requests set assigned_delivery_user_id = %L where id = %L', :orgA, :drv, :drv, :oTrans)),
   -- Re-pinned by 0499 (S88; was 42501:-:forbidden): outside the order's
   -- organization now, so the order is answered as not found.
   'P0002:-:order_request_not_found',
-  'S2: a driver removed from the organization after the assignment is refused (not found: no longer a member)');
+  'S2: a driver removed from the organization after the assignment is refused (not found: no longer a member; the delivery put back on them after the removal, as a row stranded before 0515 or assigned in the race)');
 select is(
   pg_temp.attempt('authenticated', :drv, format($q$select public.confirm_physical_signature(%L, 'Pat Doe')$q$, :oTrans),
                   format('update public.user_profiles set disabled_at = now() where id = %L', :drv)),

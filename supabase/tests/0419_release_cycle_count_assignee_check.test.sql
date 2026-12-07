@@ -224,6 +224,15 @@ insert into public.order_requests
 -- an API role's write).
 delete from public.organization_members where organization_id = :orgA and user_id in (:rmv, :rmvMgr);
 delete from public.user_warehouse_assignments where organization_id = :orgA and user_id in (:rmv, :rmvMgr);
+-- Re-pinned by 0515 (B94; was the removal alone): removing a member now
+-- releases their counts in progress, so cRmv would no longer be rmv's and
+-- every rmv case below would be refused whatever release_cycle_count's
+-- assignee check says. cRmv is put back on rmv after the removal, exactly as
+-- the fixture assigned it (a count stranded before 0515, or assigned in the
+-- race 0515's header names), so F2 and the A-matrix still measure that check.
+update public.cycle_counts
+   set assigned_to = :rmv, assignment_claimed_at = now(), assignment_claimed_by = :mgr, assignment_version = 1
+ where id = :cRmv;
 set local role to 'service_role';
 update public.user_profiles set disabled_at = now(), disabled_reason = 'policy_violation' where id in (:dis, :disMgr);
 reset role;

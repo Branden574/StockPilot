@@ -38,6 +38,8 @@ vi.mock('@/server/services/purchase-orders', () => ({
         skippedDuplicate: 0,
         skippedNoSupplier: 0,
         supplierFailures: 0,
+        sendFailed: 0,
+        createFailed: 0,
       };
     }
   },

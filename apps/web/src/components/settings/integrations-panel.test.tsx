@@ -6,8 +6,9 @@
  * React throw error #418 on every load. The times are printed once the page
  * has hydrated.
  */
-import { within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hydrateAcrossClockShift, inZone, BROWSER_ZONE } from '@/test/hydration';
 
@@ -20,6 +21,8 @@ vi.mock('@/server/actions/connections', () => ({
   replaySyncAction: vi.fn(),
   saveAccountMappingAction: vi.fn(),
 }));
+
+import { disconnectAction, disconnectEasyPostAction } from '@/server/actions/connections';
 
 import { IntegrationsPanel } from './integrations-panel';
 
@@ -89,5 +92,131 @@ describe('IntegrationsPanel hydrates with the server in UTC and the browser in L
     } finally {
       run.unmount();
     }
+  });
+});
+
+describe('QuickBooks Disconnect asks first', () => {
+  beforeEach(() => {
+    vi.mocked(disconnectAction).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+
+  function open() {
+    render(
+      <IntegrationsPanel
+        status="active"
+        externalAccountId="9130 0000 0001"
+        lastConnectedAt={null}
+        lastSyncedAt={null}
+        lastError={null}
+        accountIds={{}}
+        health={[]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    return screen.getByRole('dialog');
+  }
+
+  it('shows the question and runs nothing until it is answered', () => {
+    const dialog = open();
+    expect(within(dialog).getByText('Disconnect QuickBooks?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Syncing stops until you connect it again.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep connected' })).toBeInTheDocument();
+    expect(disconnectAction).not.toHaveBeenCalled();
+  });
+
+  it('Keep connected closes the question and disconnects nothing', async () => {
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep connected' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(disconnectAction).not.toHaveBeenCalled();
+  });
+
+  it('Disconnect in the question runs the same action once and closes', async () => {
+    vi.mocked(disconnectAction).mockResolvedValue({ ok: true, data: undefined } as never);
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('QuickBooks disconnected.'));
+    expect(disconnectAction).toHaveBeenCalledTimes(1);
+    expect(disconnectAction).toHaveBeenCalledWith({ provider: 'quickbooks' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a refusal is shown inside the question, which stays open', async () => {
+    vi.mocked(disconnectAction).mockResolvedValue({
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'Made-up refusal.' },
+    } as never);
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('EasyPost Disconnect asks first', () => {
+  beforeEach(() => {
+    vi.mocked(disconnectEasyPostAction).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+
+  function open() {
+    render(
+      <IntegrationsPanel
+        showQuickBooks={false}
+        status={null}
+        externalAccountId={null}
+        lastConnectedAt={null}
+        lastSyncedAt={null}
+        lastError={null}
+        accountIds={{}}
+        health={[]}
+        easyPost={{ status: 'active', mode: 'test', lastConnectedAt: null, lastError: null }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    return screen.getByRole('dialog');
+  }
+
+  it('shows the question and runs nothing until it is answered', () => {
+    const dialog = open();
+    expect(within(dialog).getByText('Disconnect EasyPost?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Buying labels and tracking updates stop until you connect it again.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep connected' })).toBeInTheDocument();
+    expect(disconnectEasyPostAction).not.toHaveBeenCalled();
+  });
+
+  it('Keep connected closes the question and disconnects nothing', async () => {
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep connected' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(disconnectEasyPostAction).not.toHaveBeenCalled();
+  });
+
+  it('Disconnect in the question runs the same action once and closes', async () => {
+    vi.mocked(disconnectEasyPostAction).mockResolvedValue({ ok: true, data: undefined } as never);
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('EasyPost disconnected.'));
+    expect(disconnectEasyPostAction).toHaveBeenCalledTimes(1);
+    expect(disconnectEasyPostAction).toHaveBeenCalledWith();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a refusal is shown inside the question, which stays open', async () => {
+    vi.mocked(disconnectEasyPostAction).mockResolvedValue({
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'Made-up refusal.' },
+    } as never);
+    const dialog = open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Made-up refusal.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

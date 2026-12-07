@@ -137,6 +137,39 @@ interface ItemDetailProps {
   reservedQuantity?: number;
 }
 
+type ItemCharterRow = { id: string; name: string; status: string };
+
+/**
+ * The item's charter as the member may read it (B52): their own client and
+ * their own organization. Null when there is no row for them or the read
+ * failed, so the page then shows no Charter line.
+ */
+async function readItemCharter(
+  ctx: Awaited<ReturnType<typeof withContext>>,
+  charterId: string,
+): Promise<ItemCharterRow | null> {
+  try {
+    const { data, error } = await ctx.supabase
+      .from('charters')
+      .select('id, name, status')
+      .eq('organization_id', ctx.organizationId)
+      .eq('id', charterId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Partial<ItemCharterRow>;
+    if (typeof row.name !== 'string' || row.name.trim() === '') return null;
+    return { id: String(row.id ?? charterId), name: row.name, status: String(row.status ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+/** The charter's name, marked when it is no longer active (as the lists do). */
+function charterLineText(row: ItemCharterRow): string {
+  const mark = row.status === 'archived' || row.status === 'inactive' ? ` (${row.status})` : '';
+  return `${row.name}${mark}`;
+}
+
 export async function ItemDetail({
   id,
   backHref,
@@ -305,6 +338,11 @@ export async function ItemDetail({
   // Category and supplier are shown on the Overview panel only.
   const categoryIdForFetch = isOverview ? ((item.category_id as string | null) ?? null) : null;
   const supplierIdForFetch = isOverview ? ((item.supplier_id as string | null) ?? null) : null;
+  // The record's charter (B52), named in Details so a charter change can be
+  // seen here. NULL means generic stock: no line and no read.
+  const charterIdForFetch = isOverview
+    ? ((item as { charter_id?: string | null }).charter_id ?? null)
+    : null;
   // Last-updated-by footer: the user who last touched the row (if any), read
   // WITH the row (`withUpdater`). It used to be read on its own after the row
   // arrived: a level of its own on every tab, and the only row-keyed read the
@@ -346,6 +384,7 @@ export async function ItemDetail({
   const [
     categoryRow,
     supplierRow,
+    charterRow,
     locations,
     holdings,
     activityResult,
@@ -378,6 +417,10 @@ export async function ItemDetail({
           .maybeSingle()
           .then((r) => r.data)
       : Promise.resolve(null),
+    // Read as the member (their own client, so the charters read policy
+    // decides), inside their organization. A charter they cannot read, or a
+    // read that fails, shows no line; it never fails the page.
+    charterIdForFetch ? readItemCharter(ctx, charterIdForFetch) : Promise.resolve(null),
     locationsRead,
     holdingsRead,
     activityRead,
@@ -464,6 +507,7 @@ export async function ItemDetail({
   const category = categoryRow ?? null;
   const location = locations.find((l) => l.id === item.primary_location_id);
   const supplier = supplierRow ?? null;
+  const charterText = charterRow ? charterLineText(charterRow) : null;
 
   const value = (item.quantity_on_hand as number) * (item.unit_cost as number);
 
@@ -1077,6 +1121,7 @@ export async function ItemDetail({
                     <span className="text-muted-foreground">Uncategorized</span>
                   )}
                 </KeyValueRow>
+                {charterText ? <KeyValueRow label="Charter">{charterText}</KeyValueRow> : null}
                 {canManagePublicVisibility && (
                   <KeyValueRow
                     label="Public visibility"

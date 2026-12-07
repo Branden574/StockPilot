@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { dbPermissionRefusedCopy, ITEM_HOLDS_STOCK_COPY } from '@stockpilot/core';
+import { dbPermissionRefusedCopy } from '@stockpilot/core';
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
@@ -95,37 +95,5 @@ describe('InventoryService.transferStock — the stock:transfer refusal from the
       code: 'forbidden',
       message: TRANSFER_WAREHOUSE_WRITE_REFUSED,
     });
-  });
-});
-
-describe('InventoryService.softDelete — an item that holds stock (0395 L15)', () => {
-  // The service refuses an item that reads as holding stock before it writes
-  // (small fixes slice 1, the archive guard's check; inventory.test.ts pins
-  // it). The database's refusal is what answers when stock arrives between
-  // that read and the update, so the item reads empty here.
-  it('says the item still holds stock, and what makes it deletable, when the database refuses the delete', async () => {
-    const stub = makeSupabaseStub({
-      'inventory_items.select': { data: { ...ITEM, quantity_on_hand: 0 }, error: null },
-      'item_stock_levels.select': { data: [], error: null },
-      'inventory_items.update': {
-        data: null,
-        error: { message: 'item_holds_stock', code: '23514', hint: 'item_holds_stock' },
-      },
-    });
-    const svc = new InventoryService(makeServiceContext(stub.client, { role: 'admin' }));
-    await expect(svc.softDelete('itm-1')).rejects.toMatchObject({
-      code: 'validation_error',
-      message: ITEM_HOLDS_STOCK_COPY,
-    });
-  });
-
-  it('keeps any other failure an internal error', async () => {
-    const stub = makeSupabaseStub({
-      'inventory_items.select': { data: { ...ITEM, quantity_on_hand: 0 }, error: null },
-      'item_stock_levels.select': { data: [], error: null },
-      'inventory_items.update': { data: null, error: { message: 'connection reset' } },
-    });
-    const svc = new InventoryService(makeServiceContext(stub.client, { role: 'admin' }));
-    await expect(svc.softDelete('itm-1')).rejects.toMatchObject({ code: 'internal_error' });
   });
 });

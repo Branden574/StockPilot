@@ -12,18 +12,23 @@ const release = () => RELEASES.find((r) => r.id === ID)!;
 describe('the cycle counts follow warehouse access release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    // Re-pinned by docs/whats-new-confirmations-and-messages (2026-12-07; was: RELEASES[1]): the clearer confirmations
+    // and messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
+    expect(RELEASES[1]?.id).toBe('clearer-confirmations-and-messages-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
-  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+  it('is dated a whole minute in the past and after the release below it, and a newer release now sits above it', () => {
+    // Re-pinned by docs/whats-new-confirmations-and-messages (2026-12-07; was: the placeholder takes the same minute): the
+    // placeholder now takes the minute of the clearer confirmations and messages release.
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
   });
 
   it('has one improved entry, told to people who read counts, with a link to Cycle counts', () => {

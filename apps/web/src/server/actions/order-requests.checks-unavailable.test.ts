@@ -62,7 +62,7 @@ describe('an order action whose permission or account check could not run', () =
   );
 
   it("answers a warehouse access read that failed as the retryable conflict, never the refusal's text", async () => {
-    const thrown = new ForbiddenError('User does not have write access to warehouse wh-1.', {
+    const thrown = new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page.", {
       accessUnreadable: true,
     });
     vi.mocked(withContext).mockRejectedValue(thrown);

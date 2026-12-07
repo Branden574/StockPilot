@@ -202,7 +202,7 @@ describe('POST /api/v1/items/[id]/adjust', () => {
   it('answers a warehouse-write refusal as 403, never 500', async () => {
     const WAREHOUSE = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
     vi.spyOn(InventoryService.prototype, 'adjustStock').mockRejectedValue(
-      new ForbiddenError(`User does not have write access to warehouse ${WAREHOUSE}.`),
+      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."),
     );
 
     const { status, body } = await post({ quantityChange: 1 });

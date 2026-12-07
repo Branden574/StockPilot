@@ -61,6 +61,7 @@ import {
   GENERIC_CHARTER_LABEL,
   type CharterCellEntry,
 } from '@/lib/charter-display';
+import { isControlFlow } from '@/lib/control-flow';
 import { useCountSelection } from '@/lib/cycle-counts/use-count-selection';
 import { ELSEWHERE_PLACEMENT_KIND, elsewhereSuffix } from '@/lib/placements';
 import {
@@ -5992,8 +5993,18 @@ function SavedViewChip({
 
   async function confirmDelete() {
     setDeleting(true);
-    const res = await deleteSavedViewAction(view.id, scope);
-    setDeleting(false);
+    let res: Awaited<ReturnType<typeof deleteSavedViewAction>>;
+    try {
+      res = await deleteSavedViewAction(view.id, scope);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (offline, a dropped connection).
+      toast.error("We couldn't delete the view. Check your connection and try again.");
+      return;
+    } finally {
+      setDeleting(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -6136,13 +6147,23 @@ function SaveCurrentViewButton({
     const trimmed = name.trim();
     if (trimmed.length === 0) return;
     setSaving(true);
-    const res = await createSavedViewAction({
-      scope,
-      name: trimmed,
-      state: currentState as Parameters<typeof createSavedViewAction>[0]['state'],
-      isShared: shareWithTeam,
-    });
-    setSaving(false);
+    let res: Awaited<ReturnType<typeof createSavedViewAction>>;
+    try {
+      res = await createSavedViewAction({
+        scope,
+        name: trimmed,
+        state: currentState as Parameters<typeof createSavedViewAction>[0]['state'],
+        isShared: shareWithTeam,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (offline, a dropped connection).
+      toast.error("We couldn't save the view. Check your connection and try again.");
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
