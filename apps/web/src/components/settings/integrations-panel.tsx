@@ -178,27 +178,25 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
   function handleSaveMapping(e: React.FormEvent) {
     e.preventDefault();
     startSaveMapping(async () => {
-      let res: Awaited<ReturnType<typeof saveAccountMappingAction>>;
       try {
-        res = await saveAccountMappingAction({
+        const res = await saveAccountMappingAction({
           provider: 'quickbooks',
           billExpense,
           inventoryAsset,
           valuationOffset,
           returnCredit,
         });
+        if (res.ok) {
+          toast.success('Account mapping saved.');
+        } else {
+          toast.error(res.error.message);
+        }
       } catch (e) {
         // The redirect to sign-in is already under way: say nothing.
         if (isControlFlow(e)) return;
         // No answer came back. The four account ids are set to what is typed,
         // so saving them again changes nothing more. The form keeps them.
         toast.error(requestFailedMessage(e, 'save the account mapping'));
-        return;
-      }
-      if (res.ok) {
-        toast.success('Account mapping saved.');
-      } else {
-        toast.error(res.error.message);
       }
     });
   }

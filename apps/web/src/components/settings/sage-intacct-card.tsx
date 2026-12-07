@@ -139,9 +139,8 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
     startSave(async () => {
-      let res: Awaited<ReturnType<typeof saveIntacctSettingsAction>>;
       try {
-        res = await saveIntacctSettingsAction({
+        const res = await saveIntacctSettingsAction({
           poTxnDefinition,
           defaultItemId,
           defaultVendorId,
@@ -149,18 +148,17 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
           returnCredit,
           inventoryAsset,
         });
+        if (res.ok) {
+          toast.success('Sage Intacct settings saved.');
+        } else {
+          toast.error(res.error.message);
+        }
       } catch (e) {
         // The redirect to sign-in is already under way: say nothing.
         if (isControlFlow(e)) return;
         // No answer came back. The six settings are set to what is typed, so
         // saving them again changes nothing more. The form keeps them.
         toast.error(requestFailedMessage(e, 'save the Sage Intacct settings'));
-        return;
-      }
-      if (res.ok) {
-        toast.success('Sage Intacct settings saved.');
-      } else {
-        toast.error(res.error.message);
       }
     });
   }
