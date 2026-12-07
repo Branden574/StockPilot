@@ -1553,7 +1553,8 @@ PGTAP_TESTS=(
   # in the hash, so another customer or organization never matches or sees
   # the order (a conflict names nothing); the one row is written only by a
   # flag-gated recorder (stockpilot.portal_order_submit, raised inline by the
-  # writer alone; 0391's flag census unchanged).
+  # writer alone; 0391's flag census unchanged). The lock footprint is
+  # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
 
   # AI read scoping.
