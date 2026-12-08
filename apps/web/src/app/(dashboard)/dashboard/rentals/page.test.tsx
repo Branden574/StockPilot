@@ -268,6 +268,67 @@ describe('rentals list: pages of 50', () => {
     expect(pagerProps.mock.calls[0]?.[0]).toMatchObject({ page: 3, total: 120 });
   });
 
+  it('the default view builds clean pager addresses (no status in them)', async () => {
+    list.mockResolvedValue({ rentals: [row('a')], total: 120, page: 1, pageSize: 50 });
+    pagerProps.mockClear();
+    await renderPage({});
+    expect((pagerProps.mock.calls[0]?.[0] as { baseParams: unknown }).baseParams).toEqual({});
+    pagerProps.mockClear();
+    await renderPage({ status: 'out', page: '2' });
+    expect((pagerProps.mock.calls[0]?.[0] as { baseParams: unknown }).baseParams).toEqual({});
+  });
+
+  it('the other views keep their status in the pager addresses', async () => {
+    list.mockResolvedValue({ rentals: [row('a')], total: 120, page: 1, pageSize: 50 });
+    pagerProps.mockClear();
+    await renderPage({ status: 'overdue' });
+    expect(pagerProps.mock.calls[0]?.[0]).toMatchObject({ baseParams: { status: 'overdue' } });
+  });
+
+  describe('the address follows the page that is shown', () => {
+    beforeEach(() => {
+      window.history.replaceState(null, '', '/dashboard/rentals');
+    });
+    async function typed(search: string, searchParams: Record<string, string>) {
+      window.history.replaceState(null, '', `/dashboard/rentals${search}`);
+      render(await RentalsPage({ searchParams: Promise.resolve(searchParams) }));
+    }
+
+    it('a page past the end is rewritten to the last page shown', async () => {
+      list.mockResolvedValue({ rentals: [row('a')], total: 120, page: 3, pageSize: 50 });
+      await typed('?status=all&page=999', { status: 'all', page: '999' });
+      expect(window.location.pathname + window.location.search).toBe(
+        '/dashboard/rentals?status=all&page=3',
+      );
+    });
+
+    it('a page left over after the view shrank to one page is dropped', async () => {
+      list.mockResolvedValue({ rentals: [row('a')], total: 49, page: 1, pageSize: 50 });
+      await typed('?page=2', { page: '2' });
+      expect(window.location.pathname + window.location.search).toBe('/dashboard/rentals');
+    });
+
+    it('a page that is not a number is dropped, keeping the view', async () => {
+      list.mockResolvedValue({ rentals: [row('a')], total: 20, page: 1, pageSize: 50 });
+      await typed('?status=returned&page=abc', { status: 'returned', page: 'abc' });
+      expect(window.location.pathname + window.location.search).toBe(
+        '/dashboard/rentals?status=returned',
+      );
+    });
+
+    it('an address that already matches the page is left alone', async () => {
+      list.mockResolvedValue({ rentals: [row('a')], total: 120, page: 2, pageSize: 50 });
+      await typed('?page=2', { page: '2' });
+      expect(window.location.search).toBe('?page=2');
+    });
+
+    it('an address with no page is left alone', async () => {
+      list.mockResolvedValue({ rentals: [row('a')], total: 20, page: 1, pageSize: 50 });
+      await typed('?status=overdue', { status: 'overdue' });
+      expect(window.location.search).toBe('?status=overdue');
+    });
+  });
+
   it('draws no pager when the view fits on one page', async () => {
     list.mockResolvedValue({ rentals: [row('a')], total: 50, page: 1, pageSize: 50 });
     pagerProps.mockClear();
