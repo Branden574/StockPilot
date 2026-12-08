@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-messages-and-access-1207 (2026-12-07): the menus and messages follow access release
+ * (PRs #811, #813, #815, #816, #817, #818, #819 and #820, web only) is published below the more screens say what did
+ * not happen release and above the settings ask first and plainer words release.
+ */
+const ID = 'menus-and-messages-follow-access-2026-12';
+const AT = '2026-12-07T07:35:00Z';
+const PLACEHOLDER_AT = '2026-12-07T15:46:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+describe('the menus and messages follow access release', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft and the newer release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe('messages-organization-and-permission-rules-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('settings-ask-first-and-plainer-words-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, between the releases around it, and the placeholder takes the minute of the release above it', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
+  });
+
+  it('has the twelve entries, in order', () => {
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['items-books-say-what-did-not-happen', 'improved', 'Items and Books'],
+      ['settings-billing-show-only-what-you-can-use', 'improved', 'Settings and Billing'],
+      ['cycle-count-view-only-member-read-only', 'fixed', 'Cycle counts'],
+      ['briefing-low-stock-number-real-total', 'fixed', 'Briefing'],
+      ['refused-return-step-stays-on-page', 'improved', 'Returns'],
+      ['procedure-comments-only-for-people-who-can-post', 'improved', 'Procedures'],
+      ['ai-assistant-connection-sentence', 'improved', 'AI Assistant'],
+      ['search-and-shortcuts-list-what-you-can-open', 'improved', 'Search and shortcuts'],
+      ['report-downloads-only-for-people-who-can-export', 'improved', 'Reports'],
+      ['ai-assistant-message-too-long-stays-in-box', 'improved', 'AI Assistant'],
+      ['dashed-isbn-13-counted-once', 'fixed', 'Books'],
+      ['invite-email-required-read-aloud', 'improved', 'Team'],
+    ]);
+  });
+
+  it('tells each linked entry only to the people who can open the page, and the rest to everyone', () => {
+    expect(release().entries.map((e) => [e.id, e.link?.href, e.audience])).toEqual([
+      ['items-books-say-what-did-not-happen', '/dashboard/inventory', { anyPermission: ['items:read'] }],
+      ['settings-billing-show-only-what-you-can-use', undefined, undefined],
+      [
+        'cycle-count-view-only-member-read-only',
+        '/dashboard/cycle-counts',
+        { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      ],
+      ['briefing-low-stock-number-real-total', '/dashboard/insights', { anyPermission: ['items:update'], modules: ['ai'] }],
+      ['refused-return-step-stays-on-page', '/dashboard/returns', { anyPermission: ['returns:manage'], modules: ['returns'] }],
+      ['procedure-comments-only-for-people-who-can-post', '/dashboard/procedures', { modules: ['procedures'] }],
+      ['ai-assistant-connection-sentence', '/dashboard/ai', { anyPermission: ['items:update'], modules: ['ai'] }],
+      ['search-and-shortcuts-list-what-you-can-open', undefined, undefined],
+      ['report-downloads-only-for-people-who-can-export', '/dashboard/reports', { anyPermission: ['reports:read'] }],
+      ['ai-assistant-message-too-long-stays-in-box', '/dashboard/ai', { anyPermission: ['items:update'], modules: ['ai'] }],
+      ['dashed-isbn-13-counted-once', '/dashboard/books/import', { anyPermission: ['items:import'], modules: ['books'] }],
+      ['invite-email-required-read-aloud', '/dashboard/team', { anyPermission: ['members:invite'] }],
+    ]);
+  });
+
+  it('keeps the owner-approved title and the quoted sentences', () => {
+    expect(release().title).toBe('Messages say what did not happen, and menus show only what you can use');
+    expect(entry('ai-assistant-message-too-long-stays-in-box').whatChanged).toContain(
+      '"Your message is too long. Keep it to 2,000 characters or fewer."',
+    );
+    expect(entry('invite-email-required-read-aloud').title).toBe('"Email is required." is read aloud on the invite form');
+    expect(entry('search-and-shortcuts-list-what-you-can-open').whatChanged).toContain('Search (Cmd+K, or Ctrl+K)');
+  });
+
+  it('writes no angle bracket in any text', () => {
+    for (const e of release().entries) {
+      for (const text of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+        expect(text, e.id).not.toMatch(/[<>]/);
+      }
+    }
+  });
+});
