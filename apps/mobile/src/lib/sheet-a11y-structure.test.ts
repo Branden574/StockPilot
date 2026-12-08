@@ -528,16 +528,8 @@ describe('every transparent Modal is a VoiceOver-safe sheet', () => {
       why: 'full-screen viewer with a named "Close photo viewer" chip; no scrim',
     },
     'src/components/scanner-tip.tsx': {
-      missing: ['escape', 'tap', 'closeScrims'],
-      why: 'a one-time tip whose own button is the only way out (by design); owner decides whether the escape scrub may dismiss it',
-    },
-    'src/components/onboarding/whats-new.tsx': {
       missing: ['tap', 'closeScrims'],
-      why: 'the scrim is a named button but has no onAccessibilityTap; adding it moves the Classic pin (glass-classic-pins.test.ts), owner call',
-    },
-    'src/components/onboarding/mobile-tour.tsx': {
-      missing: ['tap', 'closeScrims'],
-      why: 'the scrim is a named button but has no onAccessibilityTap; adding it moves the Classic pin (glass-classic-pins.test.ts), owner call',
+      why: 'a one-time tip: its own button leaves it and the escape scrub closes it (owner 2026-12-08, B30); the scrim is not a button, so there is no double tap on it',
     },
   };
 

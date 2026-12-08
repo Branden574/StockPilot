@@ -95,10 +95,20 @@ describe('New count', () => {
   it('says in plain words that only a manager can start a count, and keeps Start count off', () => {
     expect(newCount).toContain('const managerOnly = countStartManagerOnly({ role, permissions });');
     expect(newCount).toMatch(
-      /\{managerOnly \? \([\s\S]*?\{COUNT_START_MANAGER_ONLY_COPY\}[\s\S]*?\) : null\}/,
+      /\{managerOnly && !noteScrolls \? \([\s\S]*?\{COUNT_START_MANAGER_ONLY_COPY\}[\s\S]*?\) : null\}/,
     );
     expect(newCount).toContain('disabled={busy || picks.length === 0 || managerOnly}');
     expect(newCount).toContain('if (picks.length === 0 || busy || managerOnly) return;');
+  });
+
+  it('at the accessibility text sizes the manager-only sentence scrolls with the list (B116)', () => {
+    expect(newCount).toContain('const noteScrolls = managerOnly && shouldStackRow(fontScale);');
+    expect(newCount).toMatch(
+      /\{noteScrolls \? \(\s*<Body muted size=\{13\}>\s*\{COUNT_START_MANAGER_ONLY_COPY\}\s*<\/Body>\s*\) : null\}\s*<\/ScrollView>/,
+    );
+    expect(newCount).toMatch(
+      /\{managerOnly && !noteScrolls \? \([\s\S]*?\{COUNT_START_MANAGER_ONLY_COPY\}[\s\S]*?\) : null\}/,
+    );
   });
 
   it('never shows the raw permission: a refusal goes through countStartFailureMessage', () => {

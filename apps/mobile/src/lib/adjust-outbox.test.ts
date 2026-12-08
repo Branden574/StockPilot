@@ -278,6 +278,37 @@ describe('adjustDrainVerdict: a refusal marked as before any write', () => {
   });
 });
 
+// B96 site 2. The adjust service answers a failed read of the caller's own
+// warehouse access as a 409 conflict with details reason 'failed' and retryable
+// true, thrown before the adjust_stock RPC. A queued adjustment that meets it
+// is provably not written, so it stays queued and is sent again.
+describe('adjustDrainVerdict: the access could not be read (409, retryable)', () => {
+  const live = { accountDisabled: false, handedOff: true, setUp: 'clear' as const };
+  const unreadable = (o: { status?: number; code?: unknown; details?: unknown } = {}) =>
+    Object.assign(new Error('Your warehouse access could not be checked.'), {
+      name: 'ApiError',
+      status: 409,
+      code: 'conflict',
+      details: { reason: 'failed', retryable: true },
+      ...o,
+    });
+
+  it("is 'refused-before-write' (stays queued), as the marked 503", () => {
+    expect(adjustDrainVerdict(unreadable(), live)).toBe('refused-before-write');
+    expect(adjustDrainVerdict(unreadable(), { ...live, handedOff: false })).toBe('failed');
+  });
+
+  it.each([
+    ['a 409 with no details', { details: undefined }],
+    ['the open purchase order 409', { details: { reason: 'open_purchase_order', retryable: true } }],
+    ['reason failed without retryable', { details: { reason: 'failed' } }],
+    ['a 500 with the same details', { status: 500 }],
+    ['a 403', { status: 403, code: 'forbidden' }],
+  ])('a near miss (%s) is not retried', (_label, o) => {
+    expect(adjustDrainVerdict(unreadable(o), live)).not.toBe('refused-before-write');
+  });
+});
+
 describe('what the operator is told', () => {
   it('an unconfirmed send names the change and the item, and says it may have been saved', () => {
     const m = unconfirmedQueuedAdjustMessage(PAYLOAD);

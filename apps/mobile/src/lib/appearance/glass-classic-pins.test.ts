@@ -409,7 +409,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // screen"). Before this the pin was 74960d4d...4b87.
   'app/cycle-count/ai-scan/[id].tsx':
     'af2b12c6f4178045911bb57c37322630c12cf8f9b7ce64548d198540bd43ccf6',
-  'app/cycle-count/new.tsx': 'e0f0dcbd01c04afce172de9e1888ab6a482eb3ff1b9b7d332ad8c35000600072',
+  // Re-pinned for B116 (Classic is meant to change: at the accessibility text sizes the existing
+  // manager-only sentence scrolls with the list instead of sitting in the pinned footer, so the list
+  // keeps its room; no new words; owner's yes 2026-12-08). Before this the pin was e0f0dcbd...0072.
+  'app/cycle-count/new.tsx': 'b0bbacd8480bbeaf06b4878e6b66e6c29ae7459e21dd1129e8b03283a9ad22fc',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the
@@ -454,10 +457,16 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // number box). Before this the pin was 30b004eb...ee0c.
   'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
   // What's New, the scanner tip and the signature pad's frame (native-core).
+  // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
+  // closes What's New, as its X does; the background's existing label is unchanged; owner's yes
+  // 2026-12-08). Before this the pin was 27fa3281...1c8e.
   'src/components/onboarding/whats-new.tsx':
-    '27fa3281710afedf24745193c45f92a0aaf450a89583ad002c8a1e7b98451c8e',
+    '09a49a30e5ae6ae9000f89665f86629910a69e7a384edcec90f860cbbb28a53a',
+  // Re-pinned for B30 (Classic is meant to change: the VoiceOver two-finger scrub closes the scanner
+  // tip, as its button does; no new label; owner's yes 2026-12-08). Before this the pin was
+  // 0c4a16e8...f560.
   'src/components/scanner-tip.tsx':
-    '0c4a16e89035e02cf49b5016452e5ae4f68ad3459af016025464f9ce6c60f560',
+    '5dcd49182615aaf69865eb65ba9b6f8b20b1321785bf1616795c511625d36779',
   'src/components/signature-pad-modal.tsx':
     '21f544d9257e4afb823fe7fb80376c32107a4f44c7763cce0ac211a023abdb61',
   // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
@@ -476,8 +485,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // longer lets go of the one-at-a-time lock for an instant, so a waiting What's New no longer
   // opens under it and leaves the app drawing nothing and taking no taps; the tour draws).
   // Before this the pin was 0b839ac4...dd75.
+  // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
+  // exits the tour, as a tap does; the background's existing label is unchanged; owner's yes
+  // 2026-12-08). Before this the pin was d7d76676...c030.
   'src/components/onboarding/mobile-tour.tsx':
-    'd7d766766cff0013ed68a4cd41d0cd1ab95c68187709b5a7958da3398836c030',
+    '2e060b846d3d107e3db917b6735bec86f822097370082fb54e65123a5b309626',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
@@ -618,7 +630,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
-  'src/screens/movements.tsx': '5c8743262dd3be9142e2e3b0166d2e2a08d3d276ae36b534c71facf3920b9b6b',
+  // Re-pinned for B61 part 2 (Classic is meant to change: at the accessibility text sizes a
+  // Movements row puts the change and the day under its words instead of in a column beside them, so
+  // words no longer break mid-word; no new words; owner's yes 2026-12-08). Before this the pin was
+  // 5c874326...9b6b.
+  'src/screens/movements.tsx': '79036df9467dc6dcd2363bb1dce94aa089ff4fa861bc853e8e7fe3b20ad7f499',
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was
   // 109f59e6...3d4e.
   'src/screens/po-imports.tsx': '62c2fcaad133d6bee3d6ae771f368add3120f20255eb1565882de3693f7236ff',
