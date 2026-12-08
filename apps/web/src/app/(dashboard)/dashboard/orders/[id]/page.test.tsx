@@ -544,6 +544,57 @@ describe('orders/[id]: Cancel request (L85)', () => {
     );
   });
 
+  // The cancel words follow what was delivered (any line's quantity_fulfilled
+  // above zero), not the status: a cancel never restocks delivered items.
+  // Mutation caught: the delivered fact left off the button, or taken from the
+  // status instead of the lines.
+  describe('what was delivered reaches the button', () => {
+    const delivered = (fulfilled: number) => ({
+      id: 'L1',
+      order_request_id: ORDER_ID,
+      item_id: 'i1',
+      quantity_requested: 20,
+      quantity_fulfilled: fulfilled,
+      quantity_picked: null,
+      returned_quantity: 0,
+      unit_cost_at_request: 0,
+      notes: null,
+      item: {
+        id: 'i1',
+        name: 'Item i1',
+        sku: 'SKU-i1',
+        quantity_on_hand: 40,
+        charter_name: null,
+        charter_code: null,
+      },
+    });
+    const asApprover = () => {
+      ctxHolder.current = {
+        role: 'manager',
+        permissions: new Set(['orders:read', 'orders:request', 'orders:approve']),
+      };
+    };
+
+    it.each([
+      ['backordered', 5, true],
+      ['picking_in_progress', 5, true],
+      ['backordered', 0, false],
+      ['approved', 0, false],
+    ])('%s with %i delivered: anythingDelivered is %s', async (status, fulfilled, expected) => {
+      asApprover();
+      orderGet.mockResolvedValue(
+        detailFixture({
+          request: requestFixture({ status }),
+          lines: [delivered(fulfilled)],
+        }),
+      );
+      await renderPage();
+      expect(cancelButtonProps).toHaveBeenCalledWith(
+        expect.objectContaining({ status, offer: 'approver', anythingDelivered: expected }),
+      );
+    });
+  });
+
   // B51: a backordered order reaches the button with its status, which words
   // the warning that delivered items are not restocked.
   it('an approver is offered it on a backordered order, as an approver', async () => {

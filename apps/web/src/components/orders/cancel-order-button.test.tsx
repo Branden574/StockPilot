@@ -51,8 +51,8 @@ describe('CancelOrderButton', () => {
     expect(within(dialog).getByLabelText(/Reason/)).toBeInTheDocument();
   });
 
-  it('an approver cancelling a backordered order is told delivered items are not restocked', async () => {
-    render(<CancelOrderButton orderId={ORDER} status="backordered" offer="approver" />);
+  it('an approver cancelling a backordered order with items delivered keeps the voided words', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="backordered" offer="approver" anythingDelivered />);
     const { dialog } = await openDialog('Cancel order');
     expect(within(dialog).getByRole('heading', { name: 'Cancel this order?' })).toBeInTheDocument();
     expect(dialog).toHaveTextContent(
@@ -60,6 +60,31 @@ describe('CancelOrderButton', () => {
     );
     expect(dialog).not.toHaveTextContent('Anything already picked goes back into stock');
     expect(within(dialog).getByRole('button', { name: 'Keep order' })).toBeInTheDocument();
+  });
+
+  // The delivered sentence follows what was delivered, not the status: a
+  // cancel never restocks delivered items at any status.
+  it('an approver cancelling an order with items delivered is told they are not restocked', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="picking_in_progress" offer="approver" anythingDelivered />);
+    const { dialog } = await openDialog('Cancel order');
+    expect(dialog).toHaveTextContent(
+      'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. Already-delivered items are NOT restocked. The order stays on the record.',
+    );
+  });
+
+  it('a backordered order with nothing delivered gets the default words, with no delivered sentence', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="backordered" offer="approver" anythingDelivered={false} />);
+    const { dialog } = await openDialog('Cancel order');
+    expect(dialog).toHaveTextContent(
+      'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record.',
+    );
+    expect(dialog).not.toHaveTextContent('Already-delivered items are NOT restocked');
+  });
+
+  it('a requester is never told about delivered items', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="requester" anythingDelivered />);
+    const { dialog } = await openDialog('Cancel request');
+    expect(dialog).not.toHaveTextContent('Already-delivered items are NOT restocked');
   });
 
   it("a person cancelling their own request keeps today's words", async () => {
@@ -91,6 +116,29 @@ describe('CancelOrderButton', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(cancelOrderRequestAction).toHaveBeenCalledWith({ id: ORDER, reason: 'Ordered twice' });
+  });
+
+  it('the toast for an approver cancelling an approved order reads "Order cancelled."', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="approved" offer="approver" />);
+    const { user, dialog } = await openDialog('Cancel order');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Order cancelled.'));
+  });
+
+  it('the toast for a request waiting for approval stays "Order request cancelled."', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="requester" />);
+    const { user, dialog } = await openDialog('Cancel request');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel request' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Order request cancelled.'));
+    vi.clearAllMocks();
+    cancelOrderRequestAction.mockResolvedValue({ ok: true, data: null });
+  });
+
+  it('an approver cancelling a request that is still waiting for approval keeps "Order request cancelled."', async () => {
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="approver" />);
+    const { user, dialog } = await openDialog('Cancel order');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel order' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Order request cancelled.'));
   });
 
   it('offers nothing on a closed order', () => {
