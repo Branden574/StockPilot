@@ -524,6 +524,18 @@ describe('OrderTimeline — work released when a member leaves (B94)', () => {
     ).toBeInTheDocument();
   });
 
+  it('says why reopening picking released a picker who has left the workspace (0521)', async () => {
+    await renderTimeline([
+      released('a', 'order.picking_released', { cause: 'picker_not_member' }),
+    ]);
+    expect(
+      screen.getByText(
+        'Released when picking was reopened, because the picker is no longer in this workspace.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/picker_not_member|Reason:/);
+  });
+
   it('never prints the cause slug or a Reason line, and the support session reads System, not Public', async () => {
     await renderTimeline([
       released('a', 'order.picking_released', { cause: 'member_removed' }),

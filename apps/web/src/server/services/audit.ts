@@ -305,6 +305,14 @@ export type AuditEvent =
   | 'order.pick_slip_generated'
   | 'order.picking_claimed'
   | 'order.picker_assigned'
+  /**
+   * Picking released. Written by the member-leave release (B94, cause
+   * member_removed, member_left or act_as_seat_ended) and, since 0521, by
+   * reopening picking when the picker is no longer an accepted member of the
+   * order's organization (cause picker_not_member, reason null, with
+   * released_user_id). The order history says why in words per cause
+   * (RELEASE_CAUSE_LINES in order-timeline.tsx).
+   */
   | 'order.picking_released'
   | 'order.picking_complete'
   | 'order.packing_slip_generated'
