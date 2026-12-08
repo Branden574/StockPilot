@@ -41,6 +41,13 @@ vi.mock('@/lib/auth/session', () => ({
   })),
 }));
 
+// The staff in this file has a warehouse (the empty-rows client below would
+// otherwise read as "no warehouse"); the no-warehouse case is covered in
+// rentals/page.test.tsx.
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => ({ blocked: false, forced: null })),
+}));
+
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
     throw new Error(`redirect:${url}`);

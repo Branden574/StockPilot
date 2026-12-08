@@ -519,16 +519,33 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   judges them on their bodies. Code that asks about another member
   (`assign_picking`'s picker check, the New order request audience in
   `_notify_order_request_changes`, the purchase order notice reader
-  `_notify_po_readable_by`) calls the definer-only twins
+  `_notify_po_readable_by`, and since 0524 the cycle count assignee rule
+  `_cycle_count_assignee_block`) calls the definer-only twins
   `_subject_can_access_warehouse` / `_subject_can_access_inventory` (no API
   role may execute them). INV-43 holds every function body and policy to
   passing the caller (`auth.uid()` in any wrapping, or a variable the body
   declares once from it and never changes by `:=`, a `v = ...` statement,
   INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
   tell apart count as not the caller), with INV-43b as its control. INV-44
-  allows only those three functions to name a twin (no other function, view
+  allows only those four functions to name a twin (no other function, view
   or policy), with INV-44b as its control. Operator SQL with no sign-in gets
   false from the public gates and should call the twins.
+  The fourth is reached at the manager floor, not the admin floor of the
+  public gates. No API role may execute `_cycle_count_assignee_block`, but
+  two functions `authenticated` may execute reach it,
+  `cycle_count_assignee_block` and `cycle_count_assignee_options` (0524), and
+  both ask `has_org_role(organization, 'manager')` of their caller first, the
+  floor `assign_cycle_count` asks. `assign_cycle_count` and
+  `force_reassign_cycle_count` reach it too, through
+  `_assert_cycle_count_assignee`, after their own manager check. So a manager
+  of an organization, who is not an admin, learns for a member of that
+  organization whether they can be assigned a count in given warehouses of
+  it: that is, which of its warehouses a staff member can write, and whether
+  a member holds `stock:adjust`. Nothing about another organization is
+  answered (a person outside it is always `not_member`; a count or warehouse
+  outside it is refused). This was decided for the lists that show only
+  people who can count a count (docket item B93, open question 4 of its
+  plan, accepted 2026-11-02).
 - **Tested at**: INV-25 (the sweep), INV-26 (allowlist E polices itself: no
   stale entry, and no entry that writes), with INV-29, INV-30, INV-30b and
   INV-30c as the controls. What INV-26 judges:
@@ -923,9 +940,11 @@ actually fire.
 - **Enforced by**: every holdings statement runs in `SECURITY DEFINER` code:
   `ledger.apply_holding_delta` (0371, for `adjust_stock`/`transfer_stock`),
   `apply_level_delta` (0331), `apply_cycle_count_location_delta`,
-  `_cycle_count_org_stock_sum`, `tg_seed_initial_level` and
-  `compensate_opening_stock`. The invoker ledger bodies keep only the item
-  lock, the gates, the on-hand update and the movement row.
+  `_cycle_count_org_stock_sum`, `tg_seed_initial_level`,
+  `compensate_opening_stock`, `open_item_stock` and `_opening_stock_location`
+  (a new item's opening holding, written with its on-hand and its 'initial'
+  movement). The invoker ledger bodies keep only the item lock, the
+  gates, the on-hand update and the movement row.
 - **Tested at**: INV-33 (the sweep) and INV-34 (plants an invoker reader,
   which must be caught, and a function that names the table only in a
   comment, which must not). Behaviourally, section E of
@@ -1491,7 +1510,12 @@ actually fire.
     declined line, so every "Close as return only" failed). `return_exchange_candidates` is
     SECURITY INVOKER (the caller's item scope applies; gate: the order
     readable, `returns:manage`); `return_exchange_options` (the requester
-    tier, RX-3) is `service_role` only; `return_exchange_flags` answers the
+    tier, RX-3) is `service_role` only, and so is `return_exchange_line_limits`
+    (0522; how many units of each line can still be exchanged, read when a
+    return form opens; the create stays the authority). It asks nothing about
+    the caller, so the web checks the caller's access to the order before
+    calling it with the admin client, and passes only an order it resolved
+    itself; `return_exchange_flags` answers the
     decision-log facts the security-invoker `return_overview` needs (released
     early, received at the counter, the revision; no reason, name or rack) to
     members and the service role.
