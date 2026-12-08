@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
 // Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
@@ -11,7 +13,7 @@ const ID = 'team-removal-and-resend-2026-12';
 const AT = '2026-12-07T04:12:00Z';
 // Re-pinned by docs/whats-new-wording-1207 (2026-12-07; was: AT): the Liquid Glass placeholder takes the minute of the settings ask first and plainer words release above this one.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-08T19:39:00Z';
+const PLACEHOLDER_AT = '2026-12-08T22:57:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
@@ -19,8 +21,8 @@ describe('the removing a member and Resend release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[8]?.id).toBe(ID);
-    expect(RELEASES[9]?.id).toBe('clearer-confirmations-and-messages-2026-12');
+    expect(RELEASES[10]?.id).toBe(ID);
+    expect(RELEASES[11]?.id).toBe('clearer-confirmations-and-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -29,7 +31,7 @@ describe('the removing a member and Resend release', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[9]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[11]!.publishedAt));
   });
 
   it('has the two Team entries, told to the people who can invite or remove members', () => {
