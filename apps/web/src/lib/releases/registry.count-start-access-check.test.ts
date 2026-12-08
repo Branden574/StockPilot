@@ -800,12 +800,16 @@ describe('the count start access check release: the code the words rest on', () 
     expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(UNREADABLE);
   });
 
-  it('what was left out: Zendesk on the phone shows the answer whatever its status, and the count list reads a failed access check as a fault it already kept saved counts for', () => {
+  // Since B96 the count read rule refuses a failed access read as the
+  // retryable refusal (503 check_failed), where it was an internal error
+  // (500) when this note was written. Either way it is not the 403 the
+  // phone's list drops its saved counts for.
+  it('what was left out: Zendesk on the phone shows the answer whatever its status, and the count list reads a failed access check as an answer it already kept saved counts for', () => {
     expect(source('apps/mobile/app/(drawer)/zendesk.tsx')).toContain(
       "Alert.alert('Could not connect', e instanceof Error ? e.message : String(e));",
     );
     expect(source('apps/web/src/server/services/lib/count-read-scope.ts')).toContain(
-      "'internal_error',",
+      'throw new ForbiddenError(WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE, { accessUnreadable: true });',
     );
     const list = source('apps/mobile/app/(drawer)/(tabs)/cycle-counts.tsx');
     expect(list).toContain('e.status === 403 &&');
