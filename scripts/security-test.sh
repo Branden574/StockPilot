@@ -1557,6 +1557,12 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_same_key_two_sessions.sh; the lock footprint is
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
+  # The customer pricing mode save, as the web sends it (no migration): an
+  # admin on Business with the portal on updates the settings of the
+  # b2b_portal row that is on (enabled and tier unchanged); the update changes
+  # no row and adds none when the row is off or absent; the insert-or-update
+  # the save used to send, which leaves tier out, is refused (23502).
+  supabase/tests/portal_pricing_mode_save.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
