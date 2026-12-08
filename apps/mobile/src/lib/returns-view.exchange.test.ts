@@ -434,15 +434,11 @@ describe('the REPLACEMENT side and the replacement order', () => {
     expect(block('backordered', { requested: 2, fulfilled: 1 })[1]).toBe('Walk New Hire Shirt, L ×2 · handed over 1 · reserved 0');
     expect(block('completed', { fulfilled: 1 })[1]).toBe('Walk New Hire Shirt, L ×1 · handed over 1');
     expect(block('approved', { held: 1 })[1]).toBe('Walk New Hire Shirt, L ×1 · reserved 1');
+    // Earlier replacements are links (B21, earlierReplacementLinks), no longer a line here.
     const earlier = block('approved', { held: 1 }, [
       { orderId: '0b000000-0000-0000-0000-000000000098', orderNumber: 98, status: 'cancelled' },
-      { orderId: '0b000000-0000-0000-0000-000000000097', orderNumber: 97, status: 'staged_for_pickup' },
     ]);
-    expect(earlier.at(-1)).toBe('Earlier replacements: SO-000098 (cancelled), SO-000097 (staged (pickup))');
-    // Never a raw status code.
-    expect(block('approved', {}, [{ orderId: '0b000000-0000-0000-0000-000000000096', orderNumber: 96, status: 'some_new_status' }]).at(-1)).toBe(
-      'Earlier replacements: SO-000096',
-    );
+    expect(earlier.some((t) => t.startsWith('Earlier replacements'))).toBe(false);
   });
 
   // Review fix P23: "Return approved." after approving an exchange said

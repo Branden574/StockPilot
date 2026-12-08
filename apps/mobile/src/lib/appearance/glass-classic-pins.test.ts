@@ -612,13 +612,21 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     'f924ad9ab523b3639683cd64203819de09d8033cdc561e0acef2b7adcb997b41',
   'src/components/release-replacement-sheet.tsx':
     '3362738fd397318103cbc206abd417a888f9505b3bfbfbf31aa7838dd83a1569',
+  // Re-pinned for B21 with the owner's yes 2026-12-08 (Classic is meant to change: a replacement
+  // action's reason box shows "Kept on the return. The requester is never shown it." as its help and
+  // hint, Deny reads its help as the hint, the review's reason boxes keep their name above them and
+  // read it once, and Release with no live replacement closes the sheet and reloads the return).
+  // Before this the pin was 56f1685c...f0a4.
   'src/components/return-action-sheet.tsx':
-    '56f1685cf889104f4adbb856c15c02e5c80dd647fdd6c2d847a4cb0b6b7ef0a4',
+    '16eeca21b7fecc5bc1fe120f9820b19d29afbdfb775489f50d2ade0efd9dbb4f',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // and Report a problem above History). Before F14 the projection was
   // f8b2d3c8…b3932e, the pin it had.
+  // Re-pinned for B21 with the owner's yes 2026-12-08 (Classic is meant to change: each earlier
+  // replacement is a link that opens its order, under "Earlier replacements:").
+  // Before this the pin was 8e20550b...c908.
   'src/components/return-workbench-view.tsx':
-    '8e20550ba2815eb5d2b893f8b26716c42a0c5809dfda6d7334ea51208774c908',
+    '3595eb16fc99559446bdc1b6d8d476bf41919422abb320aba23893ea4c9a90ee',
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 3c31c776...a9d6.
   'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
