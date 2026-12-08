@@ -322,8 +322,9 @@ export function PortalShop({
 
       <section>
         <h2 className={SECTION_TITLE}>Your orders</h2>
-        {totalOrders !== null && totalOrders > orders.length ? (
-          // The sentence is OWNER-LIST-2026-12-08.md ("Lists that stop short").
+        {orders.length > 0 && totalOrders !== null && totalOrders > orders.length ? (
+          // Only above a list that shows something: when the list itself could
+          // not be read there is nothing "most recent" to count.
           <p className="text-muted-foreground mb-2 text-[13px]">
             Showing your {orders.length} most recent orders of {totalOrders.toLocaleString('en-US')}
           </p>

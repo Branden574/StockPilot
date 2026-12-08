@@ -316,6 +316,11 @@ describe('the "Your orders" list says when it stops short', () => {
     expect(screen.queryByText(/most recent orders of/)).toBeNull();
   });
 
+  it('says nothing when the list is empty and the total is not (the list could not be read)', () => {
+    shop({ orders: [], totalOrders: 73 });
+    expect(screen.queryByText(/most recent orders of/)).toBeNull();
+  });
+
   it('says nothing for an empty list', () => {
     shop({ orders: [], totalOrders: 0 });
     expect(screen.queryByText(/most recent orders of/)).toBeNull();
