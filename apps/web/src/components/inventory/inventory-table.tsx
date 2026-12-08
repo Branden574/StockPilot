@@ -36,6 +36,7 @@ import {
 import {
   InventoryGrid,
   inventoryViewCookieFor,
+  readInventoryViewCookie,
   inventoryViewCookieString,
   type GridEntry,
   type GridGroupCard,
@@ -999,6 +1000,17 @@ export function InventoryTable({
     },
     [viewCookieName],
   );
+  // BROWSER BACK: the router restores an earlier copy of the page, whose
+  // `initialView` is what the server read BEFORE the choice was made. The
+  // cookie is current, so after mount (never during the first render, which
+  // must match the server's markup) it wins over a stale `initialView`.
+  React.useEffect(() => {
+    const stored = readInventoryViewCookie(viewCookieName);
+    if (stored !== null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- cookie is browser-only state
+      setListView(stored);
+    }
+  }, [viewCookieName]);
   const gridIdPrefix = React.useId();
 
   const router = useRouter();
