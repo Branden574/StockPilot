@@ -1,4 +1,10 @@
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import {
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from 'expo-router';
 import {
   ArrowLeft,
   Barcode,
@@ -97,6 +103,7 @@ import {
   paginateGroups,
   readIsComplete,
 } from '@/lib/inventory-paging';
+import { useDisplayGroupReveal } from '@/lib/use-display-group-reveal';
 import { supabase } from '@/lib/supabase';
 import { FONT, RADIUS } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -585,23 +592,6 @@ export default function BooksScreen() {
     setExpandedExplicitGroups(new Set());
   }, [q, filter, activeWarehouseId]);
 
-  // A grouping saved elsewhere (the review screen, the item screen): re-read
-  // the memberships only. A display group changes nothing on a record, so the
-  // rows in hand stay right.
-  React.useEffect(() => {
-    if (!orgId) return;
-    let live = true;
-    const off = onDisplayGroupsChanged(() => {
-      void readDisplayGroups(supabase as never, orgId).then((next) => {
-        if (live) setDisplayGroups(next);
-      });
-    });
-    return () => {
-      live = false;
-      off();
-    };
-  }, [orgId]);
-
   // NOT keyed on `page` any more: a page flip is a client-side slice of the
   // set already in memory, so it costs no request and no skeleton.
   React.useEffect(() => {
@@ -844,6 +834,41 @@ export default function BooksScreen() {
   // cover rather than the first placement's. GroupedRow deliberately carries
   // no image, so resolve it here.
   const firstImageBySku = React.useMemo(() => firstCoverBySku(pageRows), [pageRows]);
+
+  // After Group selected the list turns to the page that shows the new group
+  // and scrolls its header into view, once this tab is on screen again (B58,
+  // the web's B5); a group that does not form here moves nothing.
+  const isFocused = useIsFocused();
+  const { reveal: revealGroup, onScrollToIndexFailed: onRevealScrollFailed } =
+    useDisplayGroupReveal({
+      units,
+      rows: groupedRows,
+      page: pageView.page,
+      groupsPerPage: GROUPS_PER_PAGE,
+      onPageChange,
+      listRef,
+      focused: isFocused,
+    });
+
+  // A grouping saved elsewhere (the review screen, the item screen): re-read
+  // the memberships only. A display group changes nothing on a record, so the
+  // rows in hand stay right. A Group selected names its group: shown once the
+  // memberships that form it are set.
+  React.useEffect(() => {
+    if (!orgId) return;
+    let live = true;
+    const off = onDisplayGroupsChanged((revealId) => {
+      void readDisplayGroups(supabase as never, orgId).then((next) => {
+        if (!live) return;
+        setDisplayGroups(next);
+        if (revealId) revealGroup(revealId);
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [orgId, revealGroup]);
 
   // P5: an explicit header says "N matching" under a search or a filter.
   const narrowed = listIsNarrowed(q, filter);
@@ -1157,6 +1182,7 @@ export default function BooksScreen() {
             />
           }
           renderItem={renderBookItem}
+          onScrollToIndexFailed={onRevealScrollFailed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           initialNumToRender={12}
