@@ -363,6 +363,8 @@ describe('ActivityFeed', () => {
     ['transfer', 0, 'Stock transferred'],
     ['receive_po', 2, 'Stock received'],
     ['cycle_count', 2, 'Cycle count posted'],
+    ['damage', -2, 'Damage / loss'],
+    ['loss', -2, 'Damage / loss'],
   ])('titles a %s movement of %i as the history dialog does', (type, delta, title) => {
     const events = [makeEvent({ id: 'p1', kind: 'movement', type, delta })];
     render(<ActivityFeed events={events} />);
