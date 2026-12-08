@@ -122,6 +122,14 @@ describe('SP-031 notification doors with native twins', () => {
     expect(rewriteWebPath('/dashboard/purchase-orders?status=draft')).toBe('/purchase-orders');
   });
 
+  it('the recurring purchase orders page opens that screen, not the list', () => {
+    expect(rewriteWebPath('/dashboard/purchase-orders/recurring')).toBe('/recurring-pos');
+    expect(rewriteWebPath('/dashboard/purchase-orders/recurring?x=1')).toBe('/recurring-pos');
+    expect(rewriteWebPath('https://app.example.test/dashboard/purchase-orders/recurring')).toBe(
+      '/recurring-pos',
+    );
+  });
+
   it('ORDERING: a purchase-order id still beats the bare list rule', () => {
     expect(rewriteWebPath('/dashboard/purchase-orders/44444444-4444-4444-8444-444444444444')).toBe(
       '/po/44444444-4444-4444-8444-444444444444',
