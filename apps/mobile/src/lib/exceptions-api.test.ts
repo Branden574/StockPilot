@@ -829,7 +829,7 @@ describe('recount fields on the list and the detail', () => {
     expect(list.recountUnavailableReason).toBe('module_disabled');
     expect(list.occurrences.map((o) => o.recountUnavailableReason)).toEqual(['module_disabled', null]);
     expect(recountUnavailableCopy(list.occurrences[0]!.recountUnavailableReason)).toBe(
-      'Cycle Counts is turned off for this organization, so a recount cannot be started.',
+      'Cycle counts are turned off for this organization, so a recount cannot be started.',
     );
     apiMock.api.mockResolvedValueOnce(listBody());
     expect((await listExceptions('open')).recountUnavailableReason).toBeNull();

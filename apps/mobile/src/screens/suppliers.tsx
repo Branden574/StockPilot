@@ -11,6 +11,8 @@ import { glassIconWell } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -73,12 +75,17 @@ export default function SuppliersScreen() {
     const seq = ++seqRef.current;
     let rows: SupplierRow[] | null = null;
     try {
-      const { data, error } = await supabase
-        .from('suppliers')
-        .select('id, name, contact_name, email, phone, website')
-        .eq('organization_id', orgId)
-        .is('deleted_at', null)
-        .order('name', { ascending: true });
+      const { data, error } = await readAllLookupPages<SupplierRow>(
+        (from, to) =>
+          supabase
+            .from('suppliers')
+            .select('id, name, contact_name, email, phone, website')
+            .eq('organization_id', orgId)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<SupplierRow>>,
+      );
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);

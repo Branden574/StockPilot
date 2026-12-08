@@ -1,4 +1,7 @@
 -- supabase/tests/0414_order_signature_images.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -535,7 +538,7 @@ select is(
   -- reopen_picking still refuses a signed order (already_signed).
   E'confirm_order_signature(uuid,text,text,text,text)|8afdbb68f11dd4e8dcff3283b42f3b13\n'
   'confirm_physical_signature(uuid,text)|2954db8b4084e9700afa224bfda85612\n'
-  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6\n'
+  'reopen_picking(uuid,text)|a5db242dbec47f6e74404fbc9bae3fb6\n'
   'resume_fulfillment(uuid)|2358dd33a5230f3719bb9d72c52f01fb',
   'P5: the frozen hand-over and reset bodies keep their md5 (the trigger does the move; no body changed)');
 

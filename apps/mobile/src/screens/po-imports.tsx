@@ -34,6 +34,9 @@ interface ImportRow {
   uploader: string;
 }
 
+/** Rows shown. The read asks for one more, so a cut list is known by that row. */
+const ROW_LIMIT = 100;
+
 const STATUS_META: Record<string, { label: string; status: 'ok' | 'warn' | 'crit' | 'default' }> = {
   uploaded: { label: 'UPLOADED', status: 'default' },
   parsing: { label: 'PARSING', status: 'warn' },
@@ -98,6 +101,8 @@ export default function POImportsScreen() {
   const permissions = useEffectivePermissions();
   const [stored, setStored] = React.useState<ListState<ImportRow> | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The organization whose last good read was cut at ROW_LIMIT (null: none was).
+  const [cutFor, setCutFor] = React.useState<string | null>(null);
   // Only the newest read may land (a focus, a pull, or a workspace switch).
   const seqRef = React.useRef(0);
 
@@ -111,6 +116,7 @@ export default function POImportsScreen() {
 
   const load = React.useCallback(async () => {
     if (!orgId) return;
+    let cut = false;
     const seq = ++seqRef.current;
     let rows: ImportRow[] | null = null;
     try {
@@ -123,13 +129,15 @@ export default function POImportsScreen() {
         )
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(ROW_LIMIT + 1);
       // An ignored error here read as an empty history ("No imports yet.") for
       // an org that has imports: the failure is said instead. Only the
       // message travels on (and into the warning below), never the whole
       // PostgREST error object.
       if (error) throw new Error(error.message);
-      const raw = (data ?? []) as Record<string, unknown>[];
+      const read = (data ?? []) as Record<string, unknown>[];
+      cut = read.length > ROW_LIMIT;
+      const raw = read.slice(0, ROW_LIMIT);
       // Who uploaded each import (web parity). Batched; a failed lookup is
       // warned about and labels "—", and the list still shows.
       const uploaders = await readPoImportUploaders(
@@ -161,6 +169,8 @@ export default function POImportsScreen() {
     }
     if (seq !== seqRef.current) return;
     setStored((prev) => settleList(prev, orgId, rows));
+    // A failed read keeps the earlier read's answer.
+    if (rows) setCutFor(cut ? orgId : null);
   }, [orgId]);
 
   // Reload on FOCUS (not just mount) so returning from the detail screen —
@@ -177,6 +187,7 @@ export default function POImportsScreen() {
   // No workspace could be loaded: the read never starts, so say so (a pull
   // loads the workspace again).
   const noWorkspace = !orgId && !workspaceLoading;
+  const cut = list !== null && !(list.failed && rows.length === 0) && cutFor === orgId;
 
   async function refresh() {
     setRefreshing(true);
@@ -212,6 +223,13 @@ export default function POImportsScreen() {
                 reloadNote: 'Could not refresh the imports. Pull down to try again.',
               }
             : null
+      }
+      header={
+        cut ? (
+          <Body size={12.5} muted>
+            Showing the first 100 purchase order imports.
+          </Body>
+        ) : null
       }
       data={rows}
       loading={!noWorkspace && list === null}

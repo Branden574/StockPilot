@@ -224,9 +224,9 @@ describe('destinations and bodies', () => {
 
   it('the deny help tells the requester rule only on a requester\'s RMA (review)', () => {
     const w = wb('requested');
-    expect(denyHelp(w)).toBe('Required. The reason is kept on the return. Nobody is notified.');
+    expect(denyHelp(w)).toBe('Nothing moves. Required. The reason is kept on the return. Nobody is notified.');
     expect(denyHelp({ ...w, return: { ...w.return, source: 'requester' } })).toBe(
-      'Required. The requester is told the request was declined, never the reason.',
+      'Nothing moves. Required. The requester is told the request was declined, never the reason.',
     );
   });
 });
