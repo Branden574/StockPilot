@@ -33,6 +33,7 @@ import {
   mfaGateError,
   ServiceError,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import { keepAlive } from './lib/defer';
 import { maintenanceShareLinksEnabled, MaintenanceShareLinksService } from './maintenance-share-links';
@@ -483,7 +484,7 @@ export class MaintenanceRequestsService {
     // history stays visible after the module is disabled. Only WRITES are
     // gated — do not "restore" this call.
     if (args.scope === 'all' && !this.canReadAll()) {
-      throw new ServiceError('forbidden', 'Missing permission: maintenance_requests:read_all');
+      throw permissionRefusal('maintenance_requests:read_all');
     }
 
     const offset = args.offset ?? 0;

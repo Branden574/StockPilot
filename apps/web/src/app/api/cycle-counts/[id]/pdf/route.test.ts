@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEFAULT_MODULE_IDS,
-  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
   type ModuleId,
 } from '@stockpilot/core';
 
@@ -479,7 +478,7 @@ describe('GET /api/cycle-counts/[id]/pdf — warehouse access that could not be 
     expect(res.headers.get('Retry-After')).toBe('5');
     expect(await res.json()).toEqual({
       error: 'check_failed',
-      message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+      message: "We couldn't check your warehouse access. Try again in a moment.",
     });
     expect(renderToStream).not.toHaveBeenCalled();
   });

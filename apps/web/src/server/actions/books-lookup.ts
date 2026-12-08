@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { withContext } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 import { actionErrorResult } from '@/server/lib/action-error-result';
-import { can, err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, type ActionResult, permissionRefusedResult } from '@stockpilot/core';
 
 const schema = z.object({
   isbn: z
@@ -24,7 +24,7 @@ export async function lookupBookByIsbnAction(
   try {
     const ctx = await withContext();
     // The permission the Books page asks.
-    if (!can(ctx, 'items:read')) return err('forbidden', 'Missing permission: items:read');
+    if (!can(ctx, 'items:read')) return permissionRefusedResult();
     const svc = new InventoryService(ctx);
     const result = await svc.list({
       barcode: isbn,

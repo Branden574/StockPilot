@@ -129,7 +129,8 @@ describe('ReportsService.gate: every report checks for itself before reading', (
     });
     const e = await refusal(run(new ReportsService(ctx)));
     expect(e.code).toBe('forbidden');
-    expect(e.message).toMatch(/reports:read/);
+    expect(e.message).toBe('You do not have access to do that.');
+    expect(e.missingPermission).toBe('reports:read');
     expect(stub.fromCalls).toEqual([]);
     expect(stub.rpcCalls).toEqual([]);
   });

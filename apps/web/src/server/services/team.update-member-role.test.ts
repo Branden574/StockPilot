@@ -118,7 +118,7 @@ describe('TeamService.updateMemberRole', () => {
 
     await expect(svc.updateMemberRole(MEMBER, 'staff')).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: members:update_role',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
   });

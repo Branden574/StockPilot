@@ -196,7 +196,7 @@ function asksPermission(code: string, permission: string): boolean {
 }
 
 /** The file answers a member it refuses. */
-const answersForbidden = (code: string) => /'forbidden'/.test(code);
+const answersForbidden = (code: string) => /'forbidden'|permissionRefusedResult\(/.test(code);
 
 const isRoute = (file: string) => file.startsWith('app/api/');
 

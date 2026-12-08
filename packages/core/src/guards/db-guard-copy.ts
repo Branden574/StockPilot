@@ -20,6 +20,7 @@
  *                                   permission the app checks first
  *                                   (distribute_bundle since 0415).
  */
+import { err, type ActionResult } from '../types/action';
 import { PERMISSION_META, type Permission } from '../constants/permissions';
 
 export const ORDER_CANCEL_REQUESTER_PENDING_ONLY_COPY =
@@ -118,4 +119,16 @@ export function dbGuardHint(
   }
   if (error.code === '23514' && error.hint === 'item_holds_stock') return 'item_holds_stock';
   return null;
+}
+
+/**
+ * What a person is told when an action is refused for a missing permission.
+ * It names no permission. A thrown ServiceError keeps the name on its
+ * `missingPermission` field for code and logs; it is never in the answer.
+ */
+export const PERMISSION_REFUSED_COPY = 'You do not have access to do that.';
+
+/** An action result refused for a missing permission, in the plain sentence. */
+export function permissionRefusedResult(): ActionResult<never> {
+  return err('forbidden', PERMISSION_REFUSED_COPY);
 }

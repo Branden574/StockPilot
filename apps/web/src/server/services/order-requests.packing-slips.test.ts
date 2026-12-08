@@ -82,7 +82,7 @@ describe('generatePackingSlips (0389)', () => {
     ],
     [{ message: 'order_request_not_found', code: 'P0002' }, 'not_found', 'Order not found'],
     [{ message: 'module_disabled', code: 'P0001', hint: 'module_disabled' }, 'module_disabled', 'Orders are turned off for this organization.'],
-    [{ message: 'forbidden', code: '42501', hint: 'orders_approve' }, 'forbidden', 'Missing permission: orders:approve'],
+    [{ message: 'forbidden', code: '42501', hint: 'orders_approve' }, 'forbidden', 'You do not have access to do that.'],
     [{ message: 'forbidden', code: '42501', hint: 'warehouse_write' }, 'forbidden', "You do not have write access to this order's warehouse."],
     [{ message: 'unauthenticated', code: '42501' }, 'unauthenticated', 'Sign in again to generate packing slips.'],
     [{ message: 'canceling statement due to lock timeout', code: '55P03' }, 'conflict', NEEDED_BY_BUSY_COPY],

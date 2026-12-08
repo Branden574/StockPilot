@@ -15,7 +15,7 @@ import {
   type SerialStatus,
 } from '@/server/services/serials';
 
-import { can, err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, type ActionResult, permissionRefusedResult } from '@stockpilot/core';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
@@ -58,7 +58,7 @@ export async function listItemSerialsAction(
   try {
     const ctx = await withContext();
     // The permission the item's page asks.
-    if (!can(ctx, 'items:read')) return err('forbidden', 'Missing permission: items:read');
+    if (!can(ctx, 'items:read')) return permissionRefusedResult();
     const svc = new SerialsService(ctx);
     return ok(await svc.list(parsed.data.itemId, { page: parsed.data.page }));
   } catch (e) {

@@ -142,7 +142,7 @@ describe('PATCH /api/v1/recurring-pos/[id]', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
       error: 'forbidden',
-      message: 'Missing permission: purchase_orders:read',
+      message: 'You do not have access to do that.',
     });
     expect(setEnabled).not.toHaveBeenCalled();
   });
@@ -218,7 +218,7 @@ describe('DELETE /api/v1/recurring-pos/[id]', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
       error: 'forbidden',
-      message: 'Missing permission: purchase_orders:read',
+      message: 'You do not have access to do that.',
     });
     expect(remove).not.toHaveBeenCalled();
   });

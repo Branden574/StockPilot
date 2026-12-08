@@ -15,7 +15,7 @@ import {
 import { ServiceError, withContext } from '@/server/services/context';
 import { LocationsService } from '@/server/services/locations';
 
-import { can, err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, type ActionResult, permissionRefusedResult } from '@stockpilot/core';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
@@ -131,7 +131,7 @@ export async function loadOlderItemActivityAction(input: {
     // 2026-09-22.
     const ctx = await withContext();
     // The permission the item's page asks.
-    if (!can(ctx, 'items:read')) return err('forbidden', 'Missing permission: items:read');
+    if (!can(ctx, 'items:read')) return permissionRefusedResult();
     const activitySvc = new ActivityService(ctx);
     const events = await activitySvc.forItem(parsed.data.itemId, ITEM_ACTIVITY_PAGE_SIZE, {
       before: parsed.data.before,

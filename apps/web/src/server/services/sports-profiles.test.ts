@@ -345,7 +345,7 @@ describe('resolveModeOverride', () => {
   it('requires sports:manage for a real override', () => {
     const staff = makeServiceContext(makeSupabaseStub({}).client, { role: 'staff' });
     expect(() => resolveModeOverride(staff, shoes, 'OPTIONAL_SERIALIZED')).toThrowError(
-      /Missing permission: sports:manage/,
+      /You do not have access to do that./,
     );
   });
 

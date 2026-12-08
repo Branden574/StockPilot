@@ -224,7 +224,7 @@ describe('a member limited to some warehouses', () => {
     expect(got.res.headers.get('Retry-After')).toBe('5');
     expect(got.body).toEqual({
       error: 'check_failed',
-      message: "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.",
+      message: "We couldn't check your warehouse access. Try again in a moment.",
     });
     expect(got.stub.fromCalls).not.toContain('exception_occurrences');
     expect(got.stub.fromCalls).not.toContain('cycle_count_lines');

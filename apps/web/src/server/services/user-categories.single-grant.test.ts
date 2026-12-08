@@ -255,7 +255,7 @@ describe('UserCategoriesService.setMemberCategoryGrant', () => {
 
     await expect(svc.setMemberCategoryGrant(MEMBER, CAT_A, true)).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: members:assign_categories',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();

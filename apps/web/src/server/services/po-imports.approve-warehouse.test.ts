@@ -207,7 +207,7 @@ describe('PoImportsService.approve asks what drafting a purchase order asks', ()
     const err = await svc.approve(APPROVE_INPUT as never).catch((e: unknown) => e);
 
     expect((err as ServiceError).code).toBe('forbidden');
-    expect((err as ServiceError).message).toBe('Missing permission: purchase_orders:read');
+    expect((err as ServiceError).message).toBe('You do not have access to do that.');
     expectUntouched(stub);
   });
 
@@ -217,7 +217,7 @@ describe('PoImportsService.approve asks what drafting a purchase order asks', ()
 
     const err = await svc.approve(APPROVE_INPUT as never).catch((e: unknown) => e);
 
-    expect((err as ServiceError).message).toBe('Missing permission: purchase_orders:read');
+    expect((err as ServiceError).message).toBe('You do not have access to do that.');
     expect(mockAssert).not.toHaveBeenCalled();
     expectUntouched(stub);
   });
@@ -260,7 +260,7 @@ describe('PoImportsService.approve asks what drafting a purchase order asks', ()
     expect(commitCalls(stub)).toHaveLength(1);
     expect(err).toBeInstanceOf(ServiceError);
     expect((err as ServiceError).code).toBe('forbidden');
-    expect((err as ServiceError).message).toBe('Missing permission: purchase_orders:read');
+    expect((err as ServiceError).message).toBe('You do not have access to do that.');
   });
 
   it('a privilege error from the database is not taken for the permission refusal', async () => {

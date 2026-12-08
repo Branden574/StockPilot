@@ -315,6 +315,6 @@ describe('TeamService.setMemberWarehouseAccess — reconcile', () => {
     const svc = new TeamService(makeServiceContext(stub.client, { role: 'manager' }));
     await expect(
       svc.setMemberWarehouseAccess({ userId, allWarehouses: true }),
-    ).rejects.toThrow(/permission/i);
+    ).rejects.toThrow('You do not have access to do that.');
   });
 });

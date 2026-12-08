@@ -87,7 +87,7 @@ const ROLES: Role[] = ['owner', 'admin', 'manager', 'staff', 'viewer'];
 const SERIALS_PAGE = { serials: [], total: 0, page: 1, pageSize: 50 };
 const REFUSED = {
   ok: false,
-  error: { code: 'forbidden', message: 'Missing permission: items:read' },
+  error: { code: 'forbidden', message: 'You do not have access to do that.' },
 };
 
 const READS: Array<{
