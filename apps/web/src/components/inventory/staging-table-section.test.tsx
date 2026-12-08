@@ -26,6 +26,11 @@ const calls = vi.hoisted(() => ({
   locations: [] as unknown[],
 }));
 
+// The org's zone for the rows' movement history (L7).
+vi.mock('@/lib/dashboard/request-cache', () => ({
+  getOrgRowForRequest: async () => ({ timezone: 'UTC' }),
+}));
+
 vi.mock('@/server/services/inventory', () => ({
   InventoryService: {
     forCurrentUser: async () => ({
@@ -103,7 +108,15 @@ const B = '00000000-0000-4000-8000-00000000000b';
 const ORDER = '0f0f0f0f-0000-4000-8000-000000000001';
 
 async function renderSection(filter: StagingFilterParse, itemType?: 'book' | 'non-book') {
-  render(await StagingTableSection({ itemType, filter, canPlace: true, canMintDestination: true }));
+  render(
+    await StagingTableSection({
+      itemType,
+      filter,
+      canPlace: true,
+      canMintDestination: true,
+      organizationId: 'org-1',
+    }),
+  );
 }
 
 beforeEach(() => {
