@@ -31,10 +31,11 @@
  *  3. Reversal pairs are marked, because in the owner's real data most of the
  *     receive_po volume on this SKU is received-then-reversed pairs that net to
  *     zero; a reader who cannot see that misreads the whole history.
- *  4. Timestamps are returned as RAW ISO. Every surface formats them with
+ *  4. Timestamps are returned as RAW ISO. The web formats them with
  *     formatMovementWhen (./movement-when.ts) in the ORGANIZATION's time zone
  *     (owner decision Q1, 2026-10-05; L7: they used to print in the viewer's
- *     zone). This module itself does no date formatting.
+ *     zone). The phone's item history sheet still prints in the device's
+ *     zone. This module itself does no date formatting.
  *  5. No actor is rendered as no actor — never "System" dressed up as a person.
  */
 

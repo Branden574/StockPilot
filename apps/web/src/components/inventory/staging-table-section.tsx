@@ -10,7 +10,7 @@ import {
 import { StagingTable } from '@/components/inventory/staging-table';
 import { IntentLink } from '@/components/ui/intent-link';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
-import { reportError } from '@/lib/error-reporter';
+import { isNextControlFlowError, reportError } from '@/lib/error-reporter';
 import {
   toDestinationOption,
   type DestinationLocationRow,
@@ -117,8 +117,10 @@ export async function StagingTableSection({
     // The org's zone for the rows' movement history (L7: the organization's
     // zone, like counts and orders). Request-cached; a failed read never fails
     // the page, prints in core's documented default zone and is reported, as
-    // the calendar's is.
+    // the calendar's is. A redirect or not-found is Next's own signal, not a
+    // failed read: it goes on to the framework.
     getOrgRowForRequest(organizationId).catch((e: unknown) => {
+      if (isNextControlFlowError(e)) throw e;
       void reportError(e, {
         tag: 'staging.history.org_timezone_failed',
         level: 'warning',

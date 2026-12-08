@@ -60,9 +60,10 @@ import {
  * the same reason; this file adds only icons, layout and date rendering.
  *
  * Timestamps: raw ISO from the service, printed in the ORGANIZATION's time zone
- * (core formatMovementWhen; owner decision Q1, 2026-10-05, L7), the same words
- * as the phone's item history sheet. They used to print in the viewer's zone
- * (<LocalDateTime>). The page hands the zone in; the rows arrive after a
+ * (core formatMovementWhen; owner decision Q1, 2026-10-05, L7), the same text
+ * as the item page's feed and the Movements page. They used to print in the
+ * viewer's zone (<LocalDateTime>). The phone's item history sheet still prints
+ * in the device's zone (core movement-when.ts). The page hands the zone in; the rows arrive after a
  * client-side fetch, so there is no server render to disagree with.
  */
 
@@ -422,7 +423,7 @@ export function ItemHistoryDialog({
                         ·
                       </span>
                       {/* Relative for scanability + the exact date and time
-                          in the organization's zone (L7), the phone's words. */}
+                          in the organization's zone (L7). */}
                       <time dateTime={f.whenIso}>{formatRelative(f.whenIso)}</time>
                       {when && <span>{` · ${when}`}</span>}
                       {f.routeLabel && (

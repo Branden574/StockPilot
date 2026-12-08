@@ -274,7 +274,10 @@ export function ActivityFeed({
                 <time dateTime={e.createdAt} suppressHydrationWarning>
                   {formatRelative(e.createdAt)}
                 </time>
-                {absolute && <span> · {absolute}</span>}
+                {/* Formatted on the server and again in the browser. A
+                    browser that does not know the organization's zone falls
+                    back to core's default: the server's text stays. */}
+                {absolute && <span suppressHydrationWarning>{` · ${absolute}`}</span>}
                 {referenceDisplayLabel && (
                   <>
                     <span aria-hidden className="mx-1.5">
