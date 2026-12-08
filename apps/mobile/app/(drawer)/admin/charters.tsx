@@ -12,6 +12,8 @@ import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-vi
 import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useOrg } from '@/lib/use-org';
 import { useAdminGate } from '@/lib/use-screen-access';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -68,11 +70,16 @@ export default function CharterAdmin() {
     const forOrg = orgId;
     let read;
     try {
-      read = await supabase
-        .from('charters')
-        .select('id, name, code, description, status')
-        .eq('organization_id', orgId)
-        .order('name', { ascending: true });
+      read = await readAllLookupPages<CharterRow>(
+        (from, to) =>
+          supabase
+            .from('charters')
+            .select('id, name, code, description, status')
+            .eq('organization_id', orgId)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<CharterRow>>,
+      );
     } catch {
       read = null;
     }

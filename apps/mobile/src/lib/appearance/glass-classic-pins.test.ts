@@ -434,7 +434,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
   // the list keeps its place). Before this the pin was b3ce102b...7e45.
-  'app/order/manage-items.tsx': '720d924cb0d7bb700caf9cd3bb1a43961984e6f3186c70adf83cfe993c1f9d2d',
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was 720d924c...9d2d.
+  'app/order/manage-items.tsx': '48ad734f9765854b810cb6ab43706d59ad9230ac953804ad684cdd1247fb6161',
   // Re-pinned for the PO number (Classic is meant to change: the scan screen has an optional PO
   // number box). Before this the pin was 30b004eb...ee0c.
   'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
@@ -533,14 +535,18 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
   // pin was e98d670b...5f67. Re-pinned again (was 67f03725...3e8): a failed save or photo says the
   // connection sentence instead of the network layer's text (owner's yes covers this file).
-  'app/maintenance/new.tsx': 'ed0998f4376020f9a53755de58dafdd47d7f77778c899c4e43c2d647437c778d',
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was ed0998f4...778d.
+  'app/maintenance/new.tsx': '01deb2157da9b043e0ccf3027c5a97ec2be6de8a6b5e6f1948e1e530ba7ec102',
   // Re-pinned for the PO number (Classic is meant to change: the approve sheet has a PO number
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
   // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
   // fails it is shown as unread, with a note) and an empty box meaning generate.
   // Re-pinned for B57 (Classic is meant to change: the date follows the organization's time zone).
   // Before B57 the projection was bef95c29...9d7, the pin it had.
-  'app/po-import/[id].tsx': '68c8b229059b4d0bb5a79d1e00caed6b2bb7eef2ae0cbed93470f96ae954f562',
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was 68c8b229...f562.
+  'app/po-import/[id].tsx': 'c634199056c4902d7577147413819816e63a089e25d4e9609df1afc89df0f72e',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
@@ -590,7 +596,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // f8b2d3c8…b3932e, the pin it had.
   'src/components/return-workbench-view.tsx':
     '8e20550ba2815eb5d2b893f8b26716c42a0c5809dfda6d7334ea51208774c908',
-  'src/screens/categories.tsx': '3c31c776ea56b481cb1619c33088457d8ef01a64c121b896aaecf27f55baa9d6',
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was 3c31c776...a9d6.
+  'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
   'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
   'src/screens/movements.tsx': '432d5df04a0e1e16e12d774f5385bee77b1ea15830fbb80fb98bd6d665524a52',
   'src/screens/po-imports.tsx': '109f59e68d08223f885bc75e859feb002eecbb42f26f74499848ef656a243d4e',
@@ -606,7 +614,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
   // they stay two to a row after landscape and back). Before this the pin was 4f2902e3...e625.
   'src/screens/reports.tsx': '34437dbf49e8c4acba1eb2624c51038cd7491f2a15ecb56f7a699a70eac042da',
-  'src/screens/suppliers.tsx': 'eb440f4872ee08a3d7639ae4896efb7dc63f23727824b632983fbb3021c46ad6',
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was eb440f48...6ad6.
+  'src/screens/suppliers.tsx': '5c1f1cb82aa682f7035b32511326079a9f64b4c4f2d7d6232ceeefcd686d8134',
   // ---- end native-ops lane ----
   // Stage 4, native-admin lane (admin, AI, notifications, settings, support,
   // team, Zendesk): each pinned to its file at b64bd37cc.
@@ -665,8 +675,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // d4e86e38...f8d4.
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was 9cc95174...6af7.
   'app/(drawer)/admin/charters.tsx':
-    '9cc95174c1e636564e007284974bd19b27375d951405f855c1372d7bb73f6af7',
+    'e6edb96de11e61de95de6720fa88d8aa2b5eb643703adbce4251ee2042280d06',
   // Re-pinned for the Admin screens following the permission (Classic is meant to change: the screen
   // opens for a member who holds organization:update, the permission the web's Admin pages check,
   // from what this account saved, never by role; anyone else sees the restricted screen, whose words
@@ -773,8 +785,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 00128b43...2d21.
+  // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
+  // Before this the pin was 08261f44...4f24.
   'app/(drawer)/admin/warehouses.tsx':
-    '08261f44fa47f7074711f145912135f14050c076c3accc3ae2fa0190cc664f24',
+    'fd9d5a4a60c438c4e00989e179ff5abcd20a4a197b26b5c947c35491305e98df',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
   'app/(drawer)/notifications.tsx':
     '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',

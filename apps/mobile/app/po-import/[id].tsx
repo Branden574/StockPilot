@@ -72,7 +72,8 @@ import {
   fetchLineMatches,
   parsePoImport,
 } from '@/lib/po-imports-api';
-import { settleIdBatchRead } from '@/lib/id-batches';
+import { settleIdBatchRead, type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readItemRefs } from '@/lib/id-reads';
 import { readOrgTimeZone } from '@/lib/order-readiness';
 import { formatPoImportDate } from '@/lib/org-zone-times';
@@ -1273,17 +1274,27 @@ function ApproveSheetContent({
     void (async () => {
       const [whs, vendorsRes, chartersRes, locationsRes] = await Promise.all([
         listWarehouses(),
-        supabase
-          .from('suppliers')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          .is('deleted_at', null)
-          .order('name', { ascending: true }),
-        supabase
-          .from('charters')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          .order('name', { ascending: true }),
+        readAllLookupPages<PickerOption>(
+          (from, to) =>
+            supabase
+              .from('suppliers')
+              .select('id, name')
+              .eq('organization_id', orgId)
+              .is('deleted_at', null)
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<PickerOption>>,
+        ),
+        readAllLookupPages<PickerOption>(
+          (from, to) =>
+            supabase
+              .from('charters')
+              .select('id, name')
+              .eq('organization_id', orgId)
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<PickerOption>>,
+        ),
         supabase
           .from('locations')
           .select('id, name, type, kind, warehouse_id')

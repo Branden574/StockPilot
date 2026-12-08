@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { screenCallback } from './__fixtures__/screen-functions';
 import { createSequenceGuard } from './debounced-list-load';
+import { readAllLookupPages } from './lookup-pages';
 
 /**
  * THE ADMIN LISTS DRAW ONLY ROWS READ FOR THE WORKSPACE ON SCREEN (B124).
@@ -92,6 +93,7 @@ function runScreen(file: string) {
       canView: true,
       allowed: true,
       supabase: clientFor(orgId, gate),
+      readAllLookupPages,
       setList,
       setFailed: () => undefined,
       setLoading: () => undefined,
