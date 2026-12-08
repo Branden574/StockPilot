@@ -399,13 +399,21 @@ select ok(
 
 -- ══ H. The stored days ════════════════════════════════════════════════════
 -- (H's and C's items and movements are in the fixtures at the top.)
--- H's 29 stored days as they were stored before 0519: the two items that are
--- not rental items (2 items, 20, 1 low or out) plus that day's rental share.
+-- H's 29 stored days as they were stored before 0519: a part that is not
+-- rental items plus that day's rental share. The part that is not rental
+-- items is different on every day (_rr_h_plain: the value is 20 + k, the
+-- item count steps once, the low/out count changes every third day), so no
+-- two days correct to the same figures and a correction written to another
+-- day of the same organization cannot go unseen.
+create function public._rr_h_plain(k int, out items int, out val numeric, out low_out int)
+language sql immutable set search_path = public as $f$
+  select case when k <= 12 then 2 else 1 end, (20 + k)::numeric, case when k % 3 = 0 then 0 else 1 end
+$f$;
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
 select 'b7890000-0000-4000-8000-00000000000c', (now() at time zone 'utc')::date - k,
-       2 + case when k <= 5 then 4 else 3 end,
-       20 + case when k <= 2 then 340 when k <= 5 then 240 else 200 end,
-       1 + case when k <= 2 then 1 else 2 end,
+       (public._rr_h_plain(k)).items + case when k <= 5 then 4 else 3 end,
+       (public._rr_h_plain(k)).val + case when k <= 2 then 340 when k <= 5 then 240 else 200 end,
+       (public._rr_h_plain(k)).low_out + case when k <= 2 then 1 else 2 end,
        timestamptz '2026-01-01 00:10:00+00'
   from generate_series(1, 29) k;
 -- C: yesterday 1 item worth 250 (below today's 2 rental items worth 300: one
@@ -467,11 +475,16 @@ select is(
   '1-2:1 3-29:2',
   'H: the low/out share by days back: the tripod at 0 every day, and the projector on the days it held its reorder point of 2');
 select is(
-  (select string_agg(distinct format('%s/%s/%s', c.corrected_item_count, trim_scale(c.corrected_value), c.corrected_low_out_count), ',')
+  (select format('%s of %s, %s different',
+            count(*) filter (where (c.corrected_item_count, c.corrected_value, c.corrected_low_out_count)
+                                   = (h.items, h.val, h.low_out)),
+            count(*),
+            count(distinct (c.corrected_item_count, c.corrected_value, c.corrected_low_out_count)))
      from _rr_preview c
+     cross join lateral public._rr_h_plain(((now() at time zone 'utc')::date - c.day)::int) h
     where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
-  '2/20/1',
-  'H: every day corrects to 2 items, 20 and 1 low or out, the part that is not rental items');
+  '29 of 29, 29 different',
+  'H: every day corrects to its own part that is not rental items, and no two days to the same figures');
 select is(
   (select count(*)::int from _rr_preview c
      join _rr_before b on b.organization_id = c.organization_id and b.day = c.day
@@ -513,23 +526,27 @@ update public.org_daily_stats s
    and s.organization_id::text like 'b7890000-%';
 
 select is(
-  (select string_agg(distinct trim_scale(s.inventory_value)::text, ',')
-     from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
-  '20',
-  'H: every stored value is 20 after the correction');
+  (select count(*)::int from public.org_daily_stats s
+     cross join lateral public._rr_h_plain(((now() at time zone 'utc')::date - s.day)::int) h
+    where s.organization_id = 'b7890000-0000-4000-8000-00000000000c' and s.inventory_value = h.val),
+  29,
+  'H: every stored value is that day''s own value without the rental items (20 + days back) after the correction');
 select is(
-  (select string_agg(distinct s.item_count::text, ',')
-     from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
-  '2',
-  'H: every stored item count is 2 after the correction (it was 6 or 5 with the rental items)');
+  (select count(*)::int from public.org_daily_stats s
+     cross join lateral public._rr_h_plain(((now() at time zone 'utc')::date - s.day)::int) h
+    where s.organization_id = 'b7890000-0000-4000-8000-00000000000c' and s.item_count = h.items),
+  29,
+  'H: every stored item count is that day''s own count without the rental items after the correction (4 or 3 fewer)');
 select is(
-  (select string_agg(distinct s.low_out_count::text, ',')
-     from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
-  '1',
-  'H: every stored low/out count is 1 after the correction (it was 2 or 3 with the rental items)');
--- The right day: each stored day holds its own day's correction. A
--- correction that landed on another day of the same organization would
--- leave a value other than (before less that day's share).
+  (select count(*)::int from public.org_daily_stats s
+     cross join lateral public._rr_h_plain(((now() at time zone 'utc')::date - s.day)::int) h
+    where s.organization_id = 'b7890000-0000-4000-8000-00000000000c' and s.low_out_count = h.low_out),
+  29,
+  'H: every stored low/out count is that day''s own count without the rental items after the correction (1 or 2 fewer)');
+-- The right day: each stored day holds its own day's correction. No two
+-- days of H correct to the same figures, so a correction that landed on
+-- another day of the same organization leaves figures other than (before
+-- less that day's share): this line and the three above turn red.
 select is(
   (select count(*)::int from public.org_daily_stats s
      join _rr_before b on b.organization_id = s.organization_id and b.day = s.day
@@ -590,14 +607,23 @@ select is(
   (select count(*)::int from _rr_after_first),
   'a second application, with the marker in place, changes no stored day');
 
--- H's manager reads the stored days: all three lines are flat through TODAY
--- (2 items, 20, 1 low or out): no drop on the day of the change.
+-- H's manager reads the stored days: each line holds the stored days' part
+-- that is not rental items (one figure per day back) and ends TODAY at 2
+-- items, 20 and 1 low or out, with no rental item in any point.
 set local "request.jwt.claim.sub" to 'b7890000-0000-4000-8000-0000000000a3';
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
-select is(public._rr_lines('lines', 'b7890000-0000-4000-8000-00000000000c', null),
-  '0-29:2/20/1',
-  'H: the item, value and low/out lines are the same on every stored day and TODAY');
+select is(
+  (select format('%s points, %s stored days as corrected, today %s',
+            count(*),
+            count(*) filter (where r.day_index < 29
+              and (r.item_count, r.inventory_value, r.low_out_count) = (h.items, h.val, h.low_out)),
+            max(format('%s/%s/%s', r.item_count, trim_scale(r.inventory_value), r.low_out_count))
+              filter (where r.day_index = 29))
+     from public.dashboard_history_series('b7890000-0000-4000-8000-00000000000c', null, 30) r
+     cross join lateral public._rr_h_plain(29 - r.day_index) h),
+  '30 points, 29 stored days as corrected, today 2/20/1',
+  'H: the item, value and low/out lines hold each stored day''s corrected figures on its own day, and TODAY, with no rental item in any');
 select is(
   (select format('%s/%s/%s/%s', s.item_count, s.out_of_stock_count, s.low_stock_count, trim_scale(s.inventory_value))
      from public.get_dashboard_summary('b7890000-0000-4000-8000-00000000000c') s),

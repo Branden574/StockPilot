@@ -88,6 +88,9 @@
 --     set: its value, its 1 in the item count and its 1 in the low/out
 --     count (if it was low or out) stay in the day. The line then steps
 --     down on the day it was archived, which is what happened;
+--   * a rental item restored or made active again since that day (it was
+--     archived or deleted then) is taken out of a day it was not in: that
+--     day loses its value, 1 item and, if it reads low or out, 1 too many;
 --   * an item made a rental item since that day is taken out of days when
 --     it was ordinary stock; an item that stopped being one stays in;
 --   * value: a unit cost lowered since leaves a remainder; one raised (or
@@ -96,7 +99,12 @@
 --     since can miss or add 1 for that item on earlier days;
 --   * stock set without a movement is read at today's quantity on every
 --     day, and movements between 00:00 and the 00:10 UTC refresh fall on
---     the other side of the close.
+--     the other side of the close;
+--   * a rental item created between 00:00 and 00:10 UTC was observed in the
+--     day that had just closed and stays in it; and on a day that was
+--     rebuilt and not observed (the 120 days 0230 stored at once, a missed
+--     night) the low/out count also held rental items not yet created,
+--     which stay there.
 -- The part of each stored figure that is not rental items stays as stored.
 --
 -- Once: the correction writes a marker into the table's comment in the same
@@ -141,9 +149,10 @@
 -- and service_role, then EXECUTE to service_role only. No screen calls it.
 --
 -- ── ERRORS ─────────────────────────────────────────────────────────────────
--- 55000 hint rental_rule_preflight (a body drifted: nothing applied) or
--- rental_rule_postcheck (nothing applied); 55P03 and 57014 as above. Never
--- 40001 or 40P01.
+-- 55000 hint rental_rule_preflight (a body drifted, or the table's comment
+-- says this file was reverted and the days stored since were not rebuilt:
+-- nothing applied) or rental_rule_postcheck (nothing applied); 55P03 and
+-- 57014 as above. Never 40001 or 40P01.
 --
 -- ── RELEASE ORDER ──────────────────────────────────────────────────────────
 -- Database first, then the web. No name, argument or result changes, so
@@ -163,6 +172,13 @@
 -- table whole (days stored after this file already leave rental items out),
 -- and never remove the marker from the comment without restoring those
 -- rows: the correction would run a second time.
+-- AFTER A ROLLBACK, BEFORE THIS FILE IS APPLIED AGAIN: the days stored
+-- between the two hold no rental items, and this file would take the rental
+-- items out of them a second time (too low, down to 0). Delete those days
+-- for every organization with a rental item and have refresh_org_daily_stats
+-- rebuild them first. A rollback that leaves such days writes
+-- '[0519 reverted' into the table's comment, and the preflight refuses
+-- while those words are there.
 
 set lock_timeout = '900ms';
 
@@ -204,6 +220,12 @@ begin
        and (p.pronargs <> 0 or md5(p.prosrc) <> 'e5dd5883dd8b59d01dedbc5062634236')
   ) then
     v_bad := v_bad || ' org_daily_stats_rental_correction exists with another body;';
+  end if;
+
+  -- A rollback that left days stored without rental items says so in the
+  -- table's comment. Applied over them, PART B would subtract twice.
+  if position('[0519 reverted' in coalesce(obj_description('public.org_daily_stats'::regclass, 'pg_class'), '')) > 0 then
+    v_bad := v_bad || ' org_daily_stats comment says 0519 was reverted: rebuild the days stored since, then take those words out;';
   end if;
 
   if v_bad <> '' then

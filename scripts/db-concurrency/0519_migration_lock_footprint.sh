@@ -17,11 +17,12 @@
 #       one transaction that is rolled back. One organization holds a stapler
 #       (10 x 2) and three rental items: a projector (3 x 100), a tripod at 0,
 #       and a speaker (4 x 10) that has existed for 60 days. Its 120 stored
-#       days hold the rental items of their own day (4 items, 360 and 1 low or
-#       out for the last 60 days; 3 items, 320 and 1 before), so the share
-#       differs by day. Every one of the 120 days must end at 1 item, 20 and
-#       0 low or out: a correction that landed on another day would leave
-#       some days at other figures. An organization with no rental item keeps
+#       days hold the rental items of their own day (3 items, 340 and 1 low or
+#       out for the last 60 days; 2 items, 300 and 1 before) on top of a part
+#       that is not rental items and is different on every day. Every one of
+#       the 120 days must end at exactly its own part: no two days correct to
+#       the same figures, so a correction that landed on another day leaves
+#       days at other figures. An organization with no rental item keeps
 #       its 120 days; computed_at is unchanged on all 240.
 #   4.  A second run of the file in that same transaction changes no row, and
 #       the reader returns none.
@@ -133,20 +134,32 @@ insert into public.inventory_items
   ('0519aaaa-0000-4000-8000-000000000b01', '0519aaaa-0000-4000-8000-00000000000b', '0519aaaa-0000-4000-8000-0000000000b2', 'FP-3', 'Stapler',   10,   2, 'active', 'none', false, now() - interval '200 days');
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
 select '0519aaaa-0000-4000-8000-00000000000a', (now() at time zone 'utc')::date - k,
-       1 + case when k <= 60 then 3 else 2 end, 20 + case when k <= 60 then 340 else 300 end, 1,
+       (1 + k % 2) + case when k <= 60 then 3 else 2 end, (20 + k) + case when k <= 60 then 340 else 300 end,
+       (case when k % 3 = 0 then 1 else 0 end) + 1,
        timestamptz '2026-01-01 00:10:00+00'
   from generate_series(1, 120) k;
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
 select '0519aaaa-0000-4000-8000-00000000000b', (now() at time zone 'utc')::date - k, 1, 20, 0, timestamptz '2026-01-01 00:10:00+00'
   from generate_series(1, 120) k;"
+# The part of organization a's stored days that is not rental items differs
+# on every day (k days back: 1 + k % 2 items, 20 + k, 1 low or out every
+# third day), so no two days correct to the same figures and a correction
+# written to another day cannot go unseen.
 # Per organization: days / sum of value / sum of items / sum of low or out /
-# distinct (items, value, low or out) / distinct computed_at.
-SUM_SQL="select string_agg(format('%s:%s/%s/%s/%s/%s/%s', right(g.o::text, 1), g.n, g.v, g.ic, g.lc, g.kinds, g.ca), ' ' order by g.o)
+# distinct (items, value, low or out) / distinct computed_at / days that
+# hold exactly their own part that is not rental items.
+SUM_SQL="select string_agg(format('%s:%s/%s/%s/%s/%s/%s/%s', right(g.o::text, 1), g.n, g.v, g.ic, g.lc, g.kinds, g.ca, g.own), ' ' order by g.o)
   from (select s.organization_id as o, count(*) as n, trim_scale(sum(s.inventory_value)) as v, sum(s.item_count) as ic,
                sum(s.low_out_count) as lc,
                count(distinct (s.item_count, trim_scale(s.inventory_value), s.low_out_count)) as kinds,
-               count(distinct s.computed_at) as ca
-          from public.org_daily_stats s where s.organization_id::text like '0519aaaa-%' group by 1) g"
+               count(distinct s.computed_at) as ca,
+               count(*) filter (where (s.item_count, s.inventory_value, s.low_out_count) = (
+                 case when right(s.organization_id::text, 1) = 'a' then 1 + k.k % 2 else 1 end,
+                 case when right(s.organization_id::text, 1) = 'a' then (20 + k.k)::numeric else 20 end,
+                 case when right(s.organization_id::text, 1) = 'a' and k.k % 3 = 0 then 1 else 0 end)) as own
+          from public.org_daily_stats s
+          cross join lateral (select ((now() at time zone 'utc')::date - s.day)::int as k) k
+         where s.organization_id::text like '0519aaaa-%' group by 1) g"
 READER_SQL="select count(*) from public.org_daily_stats_rental_correction()"
 {
   echo "begin;"; echo "$SEED"
@@ -164,8 +177,8 @@ second="$(sed -n 's/^SECOND|//p' "$TMP/3.out")"
 if [ $rc -ne 0 ]; then
   bad "3: the file failed: $(tr '\n' ' ' < "$TMP/3.err" | cut -c1-300)"
 else
-  if [ "$seeded" = "a:120/40800/420/120/2/1 b:120/2400/120/0/1/1" ] && [ "$first" = "a:120/2400/120/0/1/1 b:120/2400/120/0/1/1" ]; then
-    ok "3: each of the 120 stored days lost its own day's rental items (4 items and 360, or 3 and 320, and 1 low or out) and ends at 1 item, 20 and 0; the other organization's 120 days and every computed_at are unchanged"
+  if [ "$seeded" = "a:120/48060/480/160/120/1/0 b:120/2400/120/0/1/1/120" ] && [ "$first" = "a:120/9660/180/40/120/1/120 b:120/2400/120/0/1/1/120" ]; then
+    ok "3: each of the 120 stored days lost its own day's rental items (3 items and 340, or 2 and 300, and 1 low or out) and holds exactly its own part that is not rental items, different on every day; the other organization's 120 days and every computed_at are unchanged"
   else
     bad "3: seeded [$seeded] after the file [$first]"
   fi
