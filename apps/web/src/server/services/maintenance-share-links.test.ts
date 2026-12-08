@@ -741,7 +741,8 @@ describe('revoke', () => {
 
     await expect(new MaintenanceShareLinksService(ctx).revoke(REQ_ID)).rejects.toMatchObject({
       code: 'forbidden',
-      message: expect.stringContaining('maintenance_requests:manage'),
+      message: 'You do not have access to do that.',
+      missingPermission: 'maintenance_requests:manage',
     });
     expect(adminStub.fromCalls).not.toContain('maintenance_request_share_links');
   });

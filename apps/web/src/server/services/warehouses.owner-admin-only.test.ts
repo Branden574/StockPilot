@@ -508,14 +508,14 @@ describe('what stays as it was', () => {
     ]);
   });
 
-  it('an admin whose organization:update was revoked keeps "Missing permission: organization:update"', async () => {
+  it('an admin whose organization:update was revoked keeps "You do not have access to do that."', async () => {
     const { stub, recorded } = stubWith({ links: [C1] });
 
     await expect(
       new WarehousesService(memberCtx(stub, 'admin', revoke)).update(WH, editorSave([C1])),
     ).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: organization:update',
+      message: 'You do not have access to do that.',
     });
     expect(recorded.warehouseUpdates).toEqual([]);
   });

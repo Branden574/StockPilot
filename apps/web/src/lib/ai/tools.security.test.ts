@@ -993,7 +993,7 @@ describe('HI-5: write tools keep their authorization boundary', () => {
           viewerCtx,
         ),
         `${name} must refuse a viewer`,
-      ).rejects.toThrow(/permission|forbidden/i);
+      ).rejects.toThrow(/permission|forbidden|You do not have access to do that\./i);
     }
     // The viewer's backfill stopped at the gate.
     expect(embedItemsBatchMock).not.toHaveBeenCalled();

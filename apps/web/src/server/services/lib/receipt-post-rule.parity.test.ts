@@ -160,9 +160,9 @@ describe('the app asks the rule the database applies, case by case', () => {
         // as View purchase orders; every other refusal is the role's.
         expect((refusal as Error).message).toBe(
           c.answer === '42501:permission'
-            ? 'Missing permission: stock:adjust'
+            ? 'You do not have access to do that.'
             : roleCanReceivePurchaseOrders(c.role)
-              ? 'Missing permission: purchase_orders:read'
+              ? 'You do not have access to do that.'
               : RECEIVE_MANAGER_ONLY_COPY,
         );
       }
@@ -195,9 +195,9 @@ describe('the app asks the rule the database applies to a reversal, case by case
         expect((refusal as { details?: unknown }).details).toBeUndefined();
         expect((refusal as Error).message).toBe(
           c.reverseAnswer === '42501:permission'
-            ? 'Missing permission: stock:adjust'
+            ? 'You do not have access to do that.'
             : roleCanReceivePurchaseOrders(c.role)
-              ? 'Missing permission: purchase_orders:read'
+              ? 'You do not have access to do that.'
               : REVERSE_MANAGER_ONLY_COPY,
         );
       }

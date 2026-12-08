@@ -41,6 +41,7 @@ import {
   ServiceError,
   withContext,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { ItemImagesService } from './item-images';
@@ -106,7 +107,7 @@ export function mapBookReportRpcError(
     return new ServiceError('unauthenticated', 'Sign in again to open this report.');
   }
   if (code === '42501') {
-    return new ServiceError('forbidden', 'Missing permission: reports:read');
+    return permissionRefusal('reports:read');
   }
   if (code === 'P0001' && hint === 'module_disabled') {
     return new ServiceError(

@@ -3,6 +3,7 @@ import { renderToStream } from '@react-pdf/renderer';
 
 import { can, formatCycleCountNumber, resolveOrgTimezone, variantLabel } from '@stockpilot/core';
 
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { apiReadContext } from '@/server/lib/api-read-context';
@@ -274,7 +275,9 @@ export async function GET(
     // The count read rule could not read the member's own warehouse access:
     // the retryable 503 the other count routes answer, not a fault.
     if (e instanceof ForbiddenError && e.accessUnreadable) {
-      return forbiddenOrInternalResponse(e, 'pdf.cycle_count');
+      return forbiddenOrInternalResponse(e, 'pdf.cycle_count', {
+        accessUnreadableMessage: WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE,
+      });
     }
     void reportError(e, { tag: 'pdf.cycle_count' });
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });

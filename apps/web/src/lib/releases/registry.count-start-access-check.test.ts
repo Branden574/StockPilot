@@ -794,7 +794,7 @@ describe('the count start access check release: the code the words rest on', () 
     const answer = source('apps/web/src/server/lib/api-error-response.ts');
     expect(answer).toContain('if (e.accessUnreadable) {');
     expect(answer).toContain(
-      "{ error: 'check_failed', message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY },",
+      "{ error: 'check_failed', message: opts.accessUnreadableMessage ?? ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY },",
     );
     expect(answer).toContain("{ status: 503, headers: { 'Retry-After': '5' } },");
     expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(UNREADABLE);

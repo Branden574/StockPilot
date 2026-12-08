@@ -132,7 +132,7 @@ describe('BundlesService.distribute: the role the database accepts', () => {
       }),
     ).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: bundles:distribute',
+      message: 'You do not have access to do that.',
     });
     expectNothingReadOrWritten(stub);
   });
@@ -149,7 +149,7 @@ describe('BundlesService.distribute: the role the database accepts', () => {
       }),
     ).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: bundles:distribute',
+      message: 'You do not have access to do that.',
     });
     expectNothingReadOrWritten(stub);
   });

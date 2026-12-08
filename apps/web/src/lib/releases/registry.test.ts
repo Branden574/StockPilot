@@ -12571,7 +12571,7 @@ describe('a partly approved order says what is reserved (small fixes slice 2) is
     expect(page).toContain('const canReverse = isManagerOrAbove(ctx.role) && canAdjustStock;');
     expect(page).toContain("const receiveRefusal = receivableHere && !canAdjustStock ? dbPermissionRefusedCopy('receipt_post') : null;");
     const context = readFileSync(resolve(__dirname, '../../server/services/context.ts'), 'utf8');
-    expect(context).toContain("throw new ServiceError('forbidden', `Missing permission: ${permission}`);");
+    expect(context).toContain('throw permissionRefusal(permission);');
     const po = readFileSync(resolve(__dirname, '../../../../mobile/app/po/[id].tsx'), 'utf8');
     expect(po).toContain('{!reviewOnly && !canReceive && hasOutstanding ? (');
     const item = readFileSync(resolve(__dirname, '../../../../mobile/app/item/[id].tsx'), 'utf8');

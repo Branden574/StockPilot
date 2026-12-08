@@ -29,7 +29,7 @@ describe('LotsService report gate', () => {
     const svc = new LotsService(makeServiceContext(stub.client, noReports));
     await expect(svc.traceLot('LOT-1')).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: reports:read',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
   });

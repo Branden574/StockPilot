@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { exceptionsErrorResponse } from '@/app/api/v1/exceptions/error-response';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { apiReadContext } from '@/server/lib/api-read-context';
@@ -58,6 +59,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (e instanceof ForbiddenError && e.accessUnreadable) {
       return forbiddenOrInternalResponse(e, 'api.v1.cycle_counts.exceptions', {
         organizationId: ctx.organizationId,
+        accessUnreadableMessage: WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE,
       });
     }
     return exceptionsErrorResponse(e, 'api.v1.cycle_counts.exceptions', ctx);

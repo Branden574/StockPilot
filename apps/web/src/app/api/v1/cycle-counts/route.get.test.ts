@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, type ModuleId } from '@stockpilot/core';
+import type { ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { ForbiddenError } from '@/lib/auth/warehouse';
@@ -163,7 +163,7 @@ describe('GET /api/v1/cycle-counts', () => {
     expect(res.headers.get('Retry-After')).toBe('5');
     expect(await res.json()).toEqual({
       error: 'check_failed',
-      message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+      message: "We couldn't check your warehouse access. Try again in a moment.",
     });
   });
 

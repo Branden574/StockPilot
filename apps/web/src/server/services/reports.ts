@@ -16,6 +16,7 @@ import {
   ServiceError,
   withContext,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { orgTimeZoneFor } from './lib/org-time-zone';
@@ -218,7 +219,7 @@ function reportRpcError(error: {
     return new ServiceError('unauthenticated', 'Sign in to see this report.');
   }
   if (error.code === '42501' && error.hint === 'forbidden') {
-    return new ServiceError('forbidden', 'Missing permission: reports:read');
+    return permissionRefusal('reports:read');
   }
   if (error.code === 'P0001' && error.hint === 'module_disabled') {
     return new ServiceError('module_disabled', 'A module this report needs is not enabled.');
