@@ -1,0 +1,310 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { formatRentalDateTime, movementTitle } from '@stockpilot/core';
+import {
+  HAND_OUT_EVENT_PLACEHOLDER,
+  HAND_OUT_NOT_FOR_AN_EVENT,
+} from '@/lib/bundles/hand-out-event-words';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
+import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+
+/**
+ * Added by release-notes/whats-new-database-and-afternoon (2026-12-08): the release for the database changes that went
+ * live on 2026-12-08 (0519, 0520, 0521, 0524, 0527) and the afternoon's web pull requests. Every sentence an entry quotes
+ * is pinned to the line of code that shows it. Held on purpose: 0525 (staff kit hand-out; the apps do not offer it yet).
+ */
+const ID = 'database-changes-and-afternoon-fixes-2026-12';
+const AT = '2026-12-08T22:45:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const text = (id: string) => {
+  const e = entry(id);
+  return `${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou}`;
+};
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const web = (path: string) => source(`../../${path}`);
+const root = (path: string) => source(`../../../../../${path}`);
+
+describe('the database changes and afternoon fixes release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the sign-in, search and reports release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('sign-in-search-and-reports-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T22:57:00Z');
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+  });
+
+  it('carries twelve entries in order', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['overview-value-and-counts-leave-rentals-out', 'fixed', 'Overview'],
+      ['kits-no-last-kit-notice-and-event-question', 'improved', 'Kits'],
+      ['orders-released-picking-cancel-words-and-notice-name', 'fixed', 'Orders'],
+      ['cycle-count-assigned-only-to-someone-who-can-count', 'improved', 'Cycle counts'],
+      ['new-item-opening-stock-without-adjust-stock', 'improved', 'Items'],
+      ['invite-sign-up-and-create-organization-say-when-no-answer', 'fixed', 'Sign-up'],
+      ['purchase-order-destination-label-and-receipts-message', 'improved', 'Purchase orders'],
+      ['portal-your-orders-says-when-list-is-partial', 'improved', 'Customers'],
+      ['adjust-stock-can-go-down-and-damage-loss-title', 'improved', 'Items'],
+      ['rental-details-dates-and-pager-address', 'improved', 'Rentals'],
+      ['sage-50-import-after-an-ended-session', 'fixed', 'Settings'],
+      ['small-fixes-keyboard-tour-grid-and-notice', 'fixed', 'Web'],
+    ]);
+  });
+
+  it('addresses each linked entry to the page it opens, as the page gates it', () => {
+    expect(
+      release()
+        .entries.filter((e) => e.link)
+        .map((e) => [e.id, e.link, e.audience]),
+    ).toEqual([
+      [
+        'kits-no-last-kit-notice-and-event-question',
+        { href: '/dashboard/bundles', label: 'Open Kits' },
+        { anyPermission: ['bundles:distribute'], modules: ['bundles'] },
+      ],
+      [
+        'orders-released-picking-cancel-words-and-notice-name',
+        { href: '/dashboard/orders', label: 'Open Orders' },
+        { anyPermission: ['orders:approve'], modules: ['orders'] },
+      ],
+      [
+        'cycle-count-assigned-only-to-someone-who-can-count',
+        { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        { anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      ],
+      [
+        'new-item-opening-stock-without-adjust-stock',
+        { href: '/dashboard/inventory', label: 'Open Items' },
+        { anyPermission: ['items:create'] },
+      ],
+      [
+        'purchase-order-destination-label-and-receipts-message',
+        { href: '/dashboard/purchase-orders', label: 'Open purchase orders' },
+        { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      ],
+      [
+        'portal-your-orders-says-when-list-is-partial',
+        { href: '/dashboard/customers', label: 'Open Customers' },
+        { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      ],
+      [
+        'adjust-stock-can-go-down-and-damage-loss-title',
+        { href: '/dashboard/inventory', label: 'Open Items' },
+        { anyPermission: ['stock:adjust'] },
+      ],
+      [
+        'rental-details-dates-and-pager-address',
+        { href: '/dashboard/rentals', label: 'Open Rentals' },
+        { anyPermission: ['rentals:read', 'rentals:create'], modules: ['rentals'] },
+      ],
+      [
+        'sage-50-import-after-an-ended-session',
+        { href: '/dashboard/settings/migrate/sage50', label: 'Open Sage 50 import' },
+        { anyPermission: ['items:import'] },
+      ],
+    ]);
+    // The Sage 50 page is gated by items:import, the Kits page by its module.
+    expect(web('app/(dashboard)/dashboard/settings/migrate/sage50/page.tsx')).toContain(
+      "can(ctx, 'items:import')",
+    );
+    expect(web('app/(dashboard)/dashboard/bundles/page.tsx')).toContain(
+      "checkModuleAccess('bundles')",
+    );
+  });
+});
+
+describe('the database changes and afternoon fixes: the words are pinned to the code', () => {
+  it('overview: the migration leaves rental items out of the value and the counts', () => {
+    const m = root('supabase/migrations/0519_overview_value_and_counts_leave_rentals_out.sql');
+    expect(m).toContain('Inventory value and the stock counts leave rental items out');
+    expect(m).toContain('refresh_org_daily_stats is not changed');
+    expect(text('overview-value-and-counts-leave-rentals-out')).toContain(
+      'Days already stored were corrected once',
+    );
+  });
+
+  it('kits: the last-kit notice stops, the event question and the start warehouse', () => {
+    expect(root('supabase/migrations/0520_kit_stock_item_no_stock_notice.sql')).toContain(
+      'Handing out the last pre-assembled kit no longer sends an out-of-stock',
+    );
+    expect(HAND_OUT_EVENT_PLACEHOLDER).toBe('Pick an event');
+    expect(HAND_OUT_NOT_FOR_AN_EVENT).toBe('Not for an event');
+    const t = entry('kits-no-last-kit-notice-and-event-question').whatChanged;
+    expect(t).toContain(`"${HAND_OUT_EVENT_PLACEHOLDER}"`);
+    expect(t).toContain(`"${HAND_OUT_NOT_FOR_AN_EVENT}"`);
+    expect(web('components/bundles/distribute-bundle-modal.tsx')).toContain(
+      "The warehouse that holds this kit's finished (pre-assembled) stock",
+    );
+  });
+
+  it('orders: Unassigned and Claim picking, the history sentence, the cancel words and the notice title', () => {
+    const panel = web('components/orders/manager-actions-panel.tsx');
+    expect(panel).toContain("? 'Unassigned'");
+    expect(panel).toContain('Claim picking');
+    const timeline = web('components/orders/order-timeline.tsx');
+    const history =
+      'Released when picking was reopened, because the picker is no longer in this workspace.';
+    expect(timeline).toContain(history);
+    const cancel = web('components/orders/cancel-order-button.tsx');
+    expect(cancel).toContain(
+      'Already-delivered items are NOT restocked. The order stays on the record.',
+    );
+    expect(cancel).toContain("? 'Order cancelled.'");
+    expect(cancel).toContain('Order request cancelled.');
+    expect(root('supabase/migrations/0527_new_order_request_notice_names_requester.sql')).toContain(
+      '"New order request from <name>"',
+    );
+    const t = entry('orders-released-picking-cancel-words-and-notice-name').whatChanged;
+    for (const quoted of [
+      '"Unassigned"',
+      `"${history}"`,
+      '"Already-delivered items are NOT restocked. The order stays on the record."',
+      '"Order cancelled."',
+      '"New order request from"',
+    ]) {
+      expect(t).toContain(quoted);
+    }
+  });
+
+  it('cycle counts: the quoted refusal and the unassigned-start sentence are the ones the app shows', () => {
+    const refusal = web('server/services/lib/count-assignee-refusal.ts');
+    const view =
+      "That member is view-only, so they can't count. Choose someone else, or ask an admin to change their role.";
+    expect(refusal).toContain(`view_only: "${view}"`);
+    const start = source('../../../../../packages/core/src/cycle-counts/start-summary.ts');
+    const unassigned =
+      'It was started unassigned and nobody was notified. Assign it from the count.';
+    expect(start).toContain(unassigned);
+    const e = entry('cycle-count-assigned-only-to-someone-who-can-count');
+    expect(e.whatChanged).toContain(`"${view}"`);
+    expect(e.howItAffectsYou).toContain(`"${unassigned}"`);
+  });
+
+  it('items: a member without Adjust stock reads the saved-with-zero sentence', () => {
+    const opening = web('server/services/opening-stock.ts');
+    expect(opening).toContain(
+      '`${w.subject} saved with zero on hand: you do not have permission to add stock. Someone who can adjust stock must set its quantity.`',
+    );
+    expect(web('server/services/inventory.ts')).toContain("subject: 'This item was'");
+    expect(entry('new-item-opening-stock-without-adjust-stock').whatChanged).toContain(
+      '"This item was saved with zero on hand: you do not have permission to add stock. Someone who can adjust stock must set its quantity."',
+    );
+  });
+
+  it('sign-up: the two lost-answer sentences are the ones the pages show', () => {
+    const account =
+      "We couldn't confirm that your account was created. Try signing in before trying again.";
+    expect(web('app/invite/[token]/signup-form.tsx')).toContain(account);
+    const org =
+      "We couldn't confirm that the organization was created. Check your organizations before trying again.";
+    expect(
+      requestUnconfirmedMessage(
+        new Error('x'),
+        'the organization was created',
+        'your organizations',
+      ),
+    ).toBe(org);
+    expect(web('components/onboarding/create-organization-form.tsx')).toContain(
+      "requestUnconfirmedMessage(e, 'the organization was created', 'your organizations')",
+    );
+    const t = entry('invite-sign-up-and-create-organization-say-when-no-answer').whatChanged;
+    expect(t).toContain(`"${account}"`);
+    expect(t).toContain(`"${org}"`);
+  });
+
+  it('purchase orders: the label and the receipts sentence', () => {
+    expect(web('components/po/po-set-destination.tsx')).toContain(
+      '<Label htmlFor={pickerId}>Destination warehouse</Label>',
+    );
+    expect(web('app/(dashboard)/dashboard/purchase-orders/[id]/page.tsx')).toContain(
+      'Receipts could not be loaded. Reload the page to try again.',
+    );
+    const t = entry('purchase-order-destination-label-and-receipts-message').whatChanged;
+    expect(t).toContain('"Destination warehouse"');
+    expect(t).toContain('"Receipts could not be loaded. Reload the page to try again."');
+  });
+
+  it('portal: the Your orders line', () => {
+    expect(web('components/portal/portal-shop.tsx')).toContain(
+      "Showing your {orders.length} most recent orders of {totalOrders.toLocaleString('en-US')}",
+    );
+    expect(entry('portal-your-orders-says-when-list-is-partial').whatChanged).toContain(
+      '"Showing your 50 most recent orders of N"',
+    );
+  });
+
+  it('adjust stock: the two directions, the type names, the title and the report it counts in', () => {
+    const dialog = web('components/inventory/stock-adjust-dialog.tsx');
+    expect(dialog).toContain("{ value: 1, label: 'Stock added', Icon: Plus }");
+    expect(dialog).toContain("{ value: -1, label: 'Stock removed', Icon: Minus }");
+    expect(dialog).toContain("{ type: 'adjust', label: 'Manual adjustment', sign: 1 }");
+    expect(dialog).toContain("{ type: 'correction', label: 'Correction', sign: 1 }");
+    expect(movementTitle('damage')).toBe('Damage / loss');
+    expect(movementTitle('loss')).toBe('Damage / loss');
+    expect(web('app/(dashboard)/dashboard/reports/shrinkage/page.tsx')).toContain(
+      'title="Shrinkage & adjustments"',
+    );
+    expect(web('app/(dashboard)/dashboard/reports/shrinkage/page.tsx')).toContain(
+      'Negative inventory adjustments over the last',
+    );
+    expect(web('server/services/reports.ts')).toContain(".eq('movement_type', 'adjust')");
+    const t = entry('adjust-stock-can-go-down-and-damage-loss-title');
+    expect(t.whatChanged).toContain('"Damage / loss"');
+    expect(t.howItAffectsYou).toContain('Shrinkage & adjustments');
+  });
+
+  it('rentals: the header shows the date and time in the organization zone', () => {
+    expect(
+      formatRentalDateTime('2026-09-20T17:00:00Z', 'America/Los_Angeles', { withYear: true }),
+    ).toBe('Sep 20, 2026, 10:00 AM');
+    const header = web('components/rentals/rental-detail-header.tsx');
+    for (const label of ['Checked out', 'Returned', 'Cancelled', 'Expected return']) {
+      expect(header).toContain(`label="${label}"`);
+    }
+    expect(entry('rental-details-dates-and-pager-address').whatChanged).toContain(
+      '"Sep 20, 2026, 10:00 AM"',
+    );
+  });
+
+  it('Sage 50: the stopped sentence, and a redirect leaves the run unfinished', () => {
+    const wizard = web('components/settings/sage50-import-wizard.tsx');
+    expect(wizard).toContain(
+      "The last import stopped when your session ended, after {stopped.processed} of{' '}",
+    );
+    expect(wizard).toContain('if (isControlFlow(e)) return leaveRunUnfinished(run);');
+    expect(entry('sage-50-import-after-an-ended-session').whatChanged).toContain(
+      '"The last import stopped when your session ended, after 250 of 260 items."',
+    );
+  });
+
+  it('small fixes: the names, the tour steps and the notice buttons are the ones on screen', () => {
+    expect(web('components/dashboard/widgets/shift-command.tsx')).toContain(
+      'title="Shift command"',
+    );
+    expect(web('components/dashboard/widgets/shift-command.tsx')).toContain(
+      'aria-labelledby="shift-command-heading"',
+    );
+    expect(web('components/books/books-glass-columns.tsx')).toContain(
+      'aria-label="Choose more columns"',
+    );
+    const tours = web('lib/onboarding/tours.ts');
+    for (const step of ['Your home base', 'Everything lives here', 'Getting started']) {
+      expect(tours).toContain(`title: '${step}'`);
+    }
+    const t = entry('small-fixes-keyboard-tour-grid-and-notice').whatChanged;
+    for (const quoted of ['"Shift command"', '"Choose more columns"']) expect(t).toContain(quoted);
+    const provider = web('components/theme/appearance-provider.tsx');
+    expect(provider).toContain("export const KEEP_GLASS_LABEL = 'Keep Liquid Glass';");
+  });
+});

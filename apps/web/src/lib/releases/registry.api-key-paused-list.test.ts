@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
 // Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
@@ -21,10 +23,10 @@ describe('the paused API key list release', () => {
   it('is published once, at revision 1, directly below the photo uploads release (published later) and above the phone lists release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[26]?.id).toBe(ADMIN_ID);
-    expect(RELEASES[27]?.id).toBe(PICTURE_ID);
-    expect(RELEASES[28]?.id).toBe(ID);
-    expect(RELEASES[29]?.id).toBe(PHONELISTS_ID);
+    expect(RELEASES[28]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[29]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[30]?.id).toBe(ID);
+    expect(RELEASES[31]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

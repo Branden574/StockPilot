@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
 // Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
@@ -19,9 +21,9 @@ describe('the phone tour and sign-out release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone workspace and sign-in release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[4] and RELEASES[5]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    expect(RELEASES[17]?.id).toBe(ID);
-    expect(RELEASES[18]?.id).toBe(PHONE_SI_ID);
+    // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[6] and RELEASES[7]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
+    expect(RELEASES[19]?.id).toBe(ID);
+    expect(RELEASES[20]?.id).toBe(PHONE_SI_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -29,7 +31,7 @@ describe('the phone tour and sign-out release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: AT): the placeholder moved to the minute of the picking, permissions and clearer messages release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T19:39:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T22:57:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONE_SI_ID)!.publishedAt),
