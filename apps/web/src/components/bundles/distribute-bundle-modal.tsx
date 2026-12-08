@@ -64,6 +64,13 @@ interface Props {
   warehouses: Array<{ id: string; name: string }>;
   upcomingEvents?: Array<{ id: string; title: string; startsAt: string }>;
   /**
+   * The warehouse that holds this kit's finished (pre-assembled) stock, when
+   * it has some. The form starts there, since finished kits come only from
+   * their own warehouse and any other start would hand out the parts and
+   * record a shortage. Ignored when this member cannot choose it.
+   */
+  preferredWarehouseId?: string | null;
+  /**
    * B162: the open events that name this kit and have no hand-out yet, each
    * with the warehouse its kit comes from. While one of them takes the kit
    * from the chosen warehouse, the form asks which event the hand-out is for.
@@ -88,12 +95,15 @@ export function DistributeBundleModal({
   bundleName,
   warehouses,
   upcomingEvents = [],
+  preferredWarehouseId = null,
   eventCandidates = [],
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [quantity, setQuantity] = React.useState('1');
-  const [warehouseId, setWarehouseId] = React.useState(warehouses[0]?.id ?? '');
+  const [warehouseId, setWarehouseId] = React.useState(
+    warehouses.find((w) => w.id === preferredWarehouseId)?.id ?? warehouses[0]?.id ?? '',
+  );
   const [scheduleEventId, setScheduleEventId] = React.useState<string>(NO_EVENT);
   const [notes, setNotes] = React.useState('');
   const [busy, setBusy] = React.useState(false);

@@ -206,3 +206,38 @@ describe('DistributeBundleModal — fields and the shortage confirmation (redesi
     expect(mockToast.success).toHaveBeenCalledWith('Distributed 1 Field Kit kit.');
   });
 });
+
+describe('DistributeBundleModal: the warehouse it starts on', () => {
+  const WAREHOUSES = [
+    { id: 'w0', name: 'East Annex' },
+    { id: 'w1', name: 'Main' },
+  ];
+
+  async function openOn(preferredWarehouseId?: string | null) {
+    render(
+      <DistributeBundleModal
+        bundleId="b-1"
+        bundleName="Field Kit"
+        warehouses={WAREHOUSES}
+        preferredWarehouseId={preferredWarehouseId}
+      />,
+    );
+    await openAndSettle();
+  }
+
+  it('starts on the warehouse that holds the finished kits', async () => {
+    await openOn('w1');
+    expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('Main');
+    expect(mockPreviewAction).toHaveBeenLastCalledWith(expect.objectContaining({ warehouseId: 'w1' }));
+  });
+
+  it('starts on the first warehouse when the kit has no finished stock', async () => {
+    await openOn(null);
+    expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('East Annex');
+  });
+
+  it('starts on the first warehouse when the kit sits where this member has no access', async () => {
+    await openOn('w-not-listed');
+    expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('East Annex');
+  });
+});
