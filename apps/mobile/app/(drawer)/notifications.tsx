@@ -15,7 +15,9 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Modal } from '@/components/ui/modal';
 import { IconChip } from '@/components/ui/row';
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
@@ -63,6 +65,8 @@ export default function NotificationsScreen() {
   // detail as a centred glass dialog.
   const lg = useGlass();
   const [rows, setRows] = React.useState<NotificationRow[]>([]);
+  // The read held more than the inbox shows: said under the title.
+  const [cut, setCut] = React.useState(false);
   // The last read failed (set by every read that answers).
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -82,13 +86,16 @@ export default function NotificationsScreen() {
       // would navigate into the wrong org). Mirrors the web bell.
       .eq('organization_id', activeOrgId)
       .order('created_at', { ascending: false })
-      .limit(100);
+      // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+      .limit(CUT_SHORT_LISTS.notifications.limit + 1);
     if (error) {
       // Said, never "All caught up."; earlier rows stay.
       setLoadFailed(true);
     } else {
       setLoadFailed(false);
-      setRows((data ?? []) as NotificationRow[]);
+      const shown = firstRows(data as NotificationRow[] | null, CUT_SHORT_LISTS.notifications);
+      setRows(shown.rows);
+      setCut(shown.cut);
     }
     setLoading(false);
   }, [user, activeOrgId]);
@@ -152,7 +159,7 @@ export default function NotificationsScreen() {
     const { error } = await supabase
       .from('notifications')
       .update({ read_at: now })
-      // in-list-bound: unread rows of the inbox read, which is .limit(100)
+      // in-list-bound: unread rows of the inbox, at most the 100 it shows
       .in('id', unreadIds);
     if (!error) {
       setRows((prev) => prev.map((r) => (r.read_at ? r : { ...r, read_at: now })));
@@ -206,6 +213,7 @@ export default function NotificationsScreen() {
         emptyIcon={BellOff}
         failed={loadFailed ? NOTIFICATIONS_LOAD_FAILED : null}
         data={rows}
+        header={cut ? <CutShortNote line={CUT_SHORT_LISTS.notifications.line} /> : undefined}
         loading={loading}
         refreshing={refreshing}
         onRefresh={refresh}

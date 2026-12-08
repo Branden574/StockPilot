@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { screenCallback } from './__fixtures__/screen-functions';
+import { CUT_SHORT_LISTS, firstRows } from './list-cut-short';
 import { createSequenceGuard } from './debounced-list-load';
 
 /**
@@ -89,6 +90,8 @@ function runScreen(file: string) {
   const build = (orgId: string, gate: Promise<void>) =>
     screenCallback<() => Promise<void>>(file, 'load', {
       orgId,
+      CUT_SHORT_LISTS,
+      firstRows,
       canView: true,
       allowed: true,
       supabase: clientFor(orgId, gate),
