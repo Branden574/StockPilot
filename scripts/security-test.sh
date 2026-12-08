@@ -1558,6 +1558,19 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
 
+  # Reopening picking and a picker who is no longer a member (0521):
+  # reopen_picking keeps the picker only while that person is an accepted
+  # member of the order's organization (an ended support seat counts as
+  # gone); otherwise the order returns with no picker and no claim, one
+  # order.picking_released row records it (cause picker_not_member, reason
+  # null, the caller as the actor), and a picker of the warehouse can claim
+  # it. Every refusal is the one it was (no approve permission, no write
+  # access to the warehouse, another organization, a blank reason), and the
+  # body without the new block is the body it replaced, with the same owner,
+  # search_path and EXECUTE list. The lock footprint is
+  # scripts/db-concurrency/0521_migration_lock_footprint.sh.
+  supabase/tests/0521_reopen_picking_former_member_picker.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

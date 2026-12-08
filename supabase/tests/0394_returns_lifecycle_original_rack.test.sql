@@ -1,4 +1,7 @@
 -- supabase/tests/0394_returns_lifecycle_original_rack.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -1800,7 +1803,7 @@ select is(
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R5: removing that block gives this body exactly); for everyone else
        -- the body is unchanged. No RMA function calls it.
-       ('public.reopen_picking(uuid,text)',                           '83afabedd62b92a87569d1fd31dbdeb6'),
+       ('public.reopen_picking(uuid,text)',                           'a5db242dbec47f6e74404fbc9bae3fb6'),
        -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an
        -- approver who may not write to the order's warehouse before the body changes
        -- anything (0416 R4: removing that block gives this body exactly); for everyone else
