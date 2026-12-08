@@ -363,6 +363,26 @@ describe('shellAccessFilter', () => {
     );
   });
 
+  it.each([
+    ['/dashboard/inventory', 'items:read'],
+    ['/dashboard/categories', 'categories:read'],
+    ['/dashboard/locations', 'locations:read'],
+    ['/dashboard/suppliers', 'suppliers:read'],
+  ])('%s asks %s, as its page and its sidebar link do', (href, permission) => {
+    expect(shellAccessFilter(as('staff', { permissions: [permission] }))(href)).toBe(true);
+    expect(shellAccessFilter(as('staff', { permissions: [] }))(href)).toBe(false);
+    // Every default role holds it.
+    for (const role of ['owner', 'admin', 'manager', 'staff', 'viewer'] as const) {
+      expect(shellAccessFilter(as(role))(href), role).toBe(true);
+    }
+  });
+
+  it('Suppliers still asks for its module', () => {
+    expect(shellAccessFilter(as('owner', { enabledModules: [] }))('/dashboard/suppliers')).toBe(
+      false,
+    );
+  });
+
   it('New cycle count follows the start rule: a manager with the module, never staff', () => {
     const href = '/dashboard/cycle-counts/new';
     expect(shellAccessFilter(as('manager'))(href)).toBe(true);

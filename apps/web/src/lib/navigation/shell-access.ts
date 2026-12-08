@@ -52,13 +52,16 @@ const PAGE_RULES: Record<string, PageRule> = {
   '/dashboard/inventory': asInSidebar,
   // inventory/staging/page.tsx: items:read.
   '/dashboard/inventory/staging': asInSidebar,
-  // No rule of their own on the list page: listed for everyone.
-  '/dashboard/categories': always,
-  '/dashboard/locations': always,
+  // categories/page.tsx: categories:read.
+  '/dashboard/categories': asInSidebar,
+  // locations/page.tsx: locations:read.
+  '/dashboard/locations': asInSidebar,
+  // suppliers/page.tsx: the module and suppliers:read (the sidebar draws the
+  // link only when the module is on).
+  '/dashboard/suppliers': asInSidebar,
   // The page asks for its module only (ModuleUnavailable). Procedures is
   // read by every member, though its sidebar link is for editors.
   '/dashboard/books': moduleOn('books'),
-  '/dashboard/suppliers': moduleOn('suppliers'),
   '/dashboard/orders': moduleOn('orders'),
   '/dashboard/procedures': moduleOn('procedures'),
   // movements/page.tsx: activity_logs:read.
