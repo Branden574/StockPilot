@@ -284,11 +284,14 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
               canManage={canManagePo}
               hasAttachments={attachments.length > 0}
             />
-            <MakeRecurringButton poId={id} />
-            <PoActions poId={id} status={status} part="secondary" />
+            {/* B11: each of these asks purchase_orders:manage on the server. */}
+            {canManagePo && <MakeRecurringButton poId={id} />}
+            {canManagePo && <PoActions poId={id} status={status} part="secondary" />}
           </>
         }
-        commitAction={<PoActions poId={id} status={status} part="commit" />}
+        commitAction={
+          canManagePo ? <PoActions poId={id} status={status} part="commit" /> : undefined
+        }
       />
 
       {/*
