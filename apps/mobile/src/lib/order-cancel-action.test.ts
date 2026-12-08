@@ -56,9 +56,50 @@ describe('phoneOrderCancel', () => {
   });
 
   it('a backordered order keeps its own words: delivered items are not restocked', () => {
-    expect(phoneOrderCancel({ status: 'backordered', canApproveOrders: true, writesOrderWarehouse: true, isOwnRequest: false, canRequestOrders: true })?.confirmMessage).toBe(
+    expect(phoneOrderCancel({ status: 'backordered', canApproveOrders: true, writesOrderWarehouse: true, isOwnRequest: false, canRequestOrders: true, anythingDelivered: true })?.confirmMessage).toBe(
       'The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released. Reason (optional):',
     );
+  });
+
+  // Approver cancel words (web #930): the delivered sentence follows what was
+  // delivered (any line's quantity_fulfilled above zero), not the status. A
+  // cancel never restocks delivered items at any status.
+  describe('the delivered sentence follows what was delivered', () => {
+    const base = { canApproveOrders: true, writesOrderWarehouse: true, isOwnRequest: false, canRequestOrders: true };
+    const DEFAULT_WORDS =
+      'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record. Reason (optional):';
+    const DELIVERED_WORDS =
+      'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. Already-delivered items are NOT restocked. The order stays on the record. Reason (optional):';
+    const VOIDED_WORDS =
+      'The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released. Reason (optional):';
+
+    it('an order with items delivered at any other open status says they are not restocked', () => {
+      for (const status of OPEN.filter((s) => s !== 'backordered')) {
+        expect(phoneOrderCancel({ ...base, status, anythingDelivered: true })?.confirmMessage, status).toBe(DELIVERED_WORDS);
+      }
+    });
+    it('a backordered order with items delivered keeps its voided words', () => {
+      expect(phoneOrderCancel({ ...base, status: 'backordered', anythingDelivered: true })?.confirmMessage).toBe(VOIDED_WORDS);
+    });
+    it('a backordered order with nothing delivered gets the default words', () => {
+      expect(phoneOrderCancel({ ...base, status: 'backordered', anythingDelivered: false })?.confirmMessage).toBe(DEFAULT_WORDS);
+      expect(phoneOrderCancel({ ...base, status: 'backordered' })?.confirmMessage).toBe(DEFAULT_WORDS);
+    });
+    it('an order with nothing delivered never mentions delivered items', () => {
+      for (const status of OPEN.filter((s) => s !== 'pending_approval')) {
+        expect(phoneOrderCancel({ ...base, status, anythingDelivered: false })?.confirmMessage, status).toBe(DEFAULT_WORDS);
+      }
+    });
+    it('the requester is never told about delivered items', () => {
+      const c = phoneOrderCancel({ ...base, canApproveOrders: false, isOwnRequest: true, status: 'pending_approval', anythingDelivered: true });
+      expect(c?.confirmMessage).not.toContain('delivered');
+    });
+    it('the screen passes the delivered fact from the order lines, not the status', () => {
+      const screen = readFileSync(path.resolve(__dirname, '../../app/order/[id].tsx'), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      expect(screen).toMatch(/anythingDelivered: \(order\?\.totalFulfilled \?\? 0\) > 0,/);
+    });
   });
 
   // Desk check F3: every cancel needs orders:request (svc.cancel asserts it
@@ -127,10 +168,40 @@ describe('order/[id].tsx wiring (L93)', () => {
     expect(screen).toMatch(
       // Returns RX-2: a replacement order gets no offer (it is cancelled
       // from its RMA), as on the web.
-      /const cancelOffer = isReplacementOrder \? null : phoneOrderCancel\(\{\s*status: st,\s*canApproveOrders: rpApprove,\s*writesOrderWarehouse: writesHere,\s*isOwnRequest: !!order\?\.requesterUserId && order\.requesterUserId === userId,\s*canRequestOrders: role !== null && can\(\{ role: role as Role, permissions \}, 'orders:request'\),\s*\}\);/,
+      /const cancelOffer = isReplacementOrder \? null : phoneOrderCancel\(\{\s*status: st,\s*canApproveOrders: rpApprove,\s*writesOrderWarehouse: writesHere,\s*isOwnRequest: !!order\?\.requesterUserId && order\.requesterUserId === userId,\s*canRequestOrders: role !== null && can\(\{ role: role as Role, permissions \}, 'orders:request'\),\s*anythingDelivered: \(order\?\.totalFulfilled \?\? 0\) > 0,\s*\}\);/,
     );
     expect(screen).toMatch(/\{cancelOffer \? \(/);
     expect(screen).toContain("actionBtn(cancelOffer.label, 'cancelorder', () => promptCancel(cancelOffer), 'danger')");
+  });
+
+  // B30 6.4 / B170 row 2 (simulator walk 2026-12-08, F2): an open order kept
+  // its old row heights after a live text-size change. Its parts are keyed on
+  // the text size so a change measures them afresh, in three fragments that
+  // leave out the picking block (DigitalPick holds typed quantities, which a
+  // remount would discard) and the returns section, and never the scroller
+  // (its place is kept). NEEDS A RUN: only a simulator proves the relayout.
+  it('the open order is keyed on the text size in three fragments, never the scroller, picking or returns', () => {
+    expect(screen).toContain("import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';");
+    expect(screen).toContain('const scaleKey = fontScaleKey(fontScale);');
+    const keyed = screen.match(/<React\.Fragment key=\{`order-[a-z]+-\$\{scaleKey\}`\}>/g) ?? [];
+    expect(keyed).toEqual([
+      '<React.Fragment key={`order-top-${scaleKey}`}>',
+      '<React.Fragment key={`order-actions-${scaleKey}`}>',
+      '<React.Fragment key={`order-tail-${scaleKey}`}>',
+    ]);
+    // The scroller itself is not keyed.
+    expect(screen).toMatch(/<ScrollView\s+ref=\{scrollRef\}/);
+    // Nothing keyed holds the pick workspace or the return request section.
+    const open = (name: string) => screen.indexOf(`<React.Fragment key={\`order-${name}-\${scaleKey}\`}>`);
+    const spans = ['top', 'actions', 'tail'].map((n) => {
+      const start = open(n);
+      return [start, screen.indexOf('</React.Fragment>', start)] as const;
+    });
+    for (const marker of ['<DigitalPick', '<ReturnRequestSection']) {
+      const at = screen.indexOf(marker);
+      expect(at, marker).toBeGreaterThan(-1);
+      for (const [a, b] of spans) expect(at > a && at < b, marker).toBe(false);
+    }
   });
 
   // Mutation caught: the reason dropped, or a second Cancel left in the backordered block.
