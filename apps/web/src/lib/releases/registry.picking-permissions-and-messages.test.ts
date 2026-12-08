@@ -17,17 +17,17 @@ describe('the picking, permissions and clearer messages release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the two web releases of 2026-12-06, and above the phone tour and sign-out release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[10]?.id).toBe('web-list-limits-2026-12');
-    expect(RELEASES[11]?.id).toBe('web-small-fixes-b158-2026-12');
-    expect(RELEASES[12]?.id).toBe(ID);
-    expect(RELEASES[13]?.id).toBe(TOUR_ID);
+    expect(RELEASES[11]?.id).toBe('web-list-limits-2026-12');
+    expect(RELEASES[12]?.id).toBe('web-small-fixes-b158-2026-12');
+    expect(RELEASES[13]?.id).toBe(ID);
+    expect(RELEASES[14]?.id).toBe(TOUR_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T15:46:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T03:50:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === TOUR_ID)!.publishedAt),

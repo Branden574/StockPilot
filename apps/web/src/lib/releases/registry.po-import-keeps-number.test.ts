@@ -12,7 +12,8 @@ const BUNDLE_ID = 'bundle-component-search-2026-11';
 const AT = '2026-12-01T00:17:00Z';
 // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: the Liquid Glass placeholder taking AT): the maintenance photos link release is published above this one, so the placeholder is its minute, 2026-12-01T11:08:00Z.
 // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
-const PLACEHOLDER_AT = '2026-12-07T15:46:00Z';
+// Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
+const PLACEHOLDER_AT = '2026-12-08T03:50:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the PO import number release', () => {
@@ -20,9 +21,9 @@ describe('the PO import number release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[33]?.id).toBe(ID);
+    expect(RELEASES[34]?.id).toBe(ID);
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[34]?.id).toBe(BUNDLE_ID);
+    expect(RELEASES[35]?.id).toBe(BUNDLE_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

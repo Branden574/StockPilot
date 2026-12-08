@@ -8,7 +8,8 @@ import { RELEASES } from './registry';
  */
 const ID = 'menus-and-messages-follow-access-2026-12';
 const AT = '2026-12-07T07:35:00Z';
-const PLACEHOLDER_AT = '2026-12-07T15:46:00Z';
+// Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
+const PLACEHOLDER_AT = '2026-12-08T03:50:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
@@ -16,9 +17,9 @@ describe('the menus and messages follow access release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe('messages-organization-and-permission-rules-2026-12');
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe('settings-ask-first-and-plainer-words-2026-12');
+    expect(RELEASES[1]?.id).toBe('security-settings-messages-and-page-rules-2026-12');
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('settings-ask-first-and-plainer-words-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -27,7 +28,7 @@ describe('the menus and messages follow access release', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
     expect(Date.parse(RELEASES[1]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
   });
 
