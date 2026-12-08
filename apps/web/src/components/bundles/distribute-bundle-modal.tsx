@@ -25,6 +25,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  HAND_OUT_EVENT_CHOICE_REQUIRED,
+  HAND_OUT_EVENT_LABEL,
+  HAND_OUT_EVENT_PLACEHOLDER,
+  HAND_OUT_NOT_FOR_AN_EVENT,
+} from '@/lib/bundles/hand-out-event-words';
 import { isControlFlow } from '@/lib/control-flow';
 import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
@@ -57,15 +63,32 @@ interface Props {
   bundleName: string;
   warehouses: Array<{ id: string; name: string }>;
   upcomingEvents?: Array<{ id: string; title: string; startsAt: string }>;
+  /**
+   * B162: the open events that name this kit and have no hand-out yet, each
+   * with the warehouse its kit comes from. While one of them takes the kit
+   * from the chosen warehouse, the form asks which event the hand-out is for.
+   * null: they could not be read, so the form asks.
+   */
+  eventCandidates?: Array<{
+    id: string;
+    title: string;
+    startsAt: string;
+    warehouseId: string;
+  }> | null;
 }
 
+/** Nothing chosen: "None" while the field is optional, the unanswered
+ *  question while it is asked. */
 const NO_EVENT = '__none';
+/** The person chose "Not for an event". */
+const NOT_FOR_AN_EVENT = '__not_for_an_event';
 
 export function DistributeBundleModal({
   bundleId,
   bundleName,
   warehouses,
   upcomingEvents = [],
+  eventCandidates = [],
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -74,6 +97,28 @@ export function DistributeBundleModal({
   const [scheduleEventId, setScheduleEventId] = React.useState<string>(NO_EVENT);
   const [notes, setNotes] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  // The server refused a send that named no event (an event was made after
+  // this page loaded): ask from then on.
+  const [askedByServer, setAskedByServer] = React.useState(false);
+
+  // B162: the events this hand-out could be for, from the chosen warehouse.
+  const eventsForWarehouse = (eventCandidates ?? []).filter(
+    (e) => e.warehouseId === warehouseId,
+  );
+  const eventChoiceRequired =
+    eventCandidates === null || eventsForWarehouse.length > 0 || askedByServer;
+  // Those events first, then the upcoming ones as before, each once.
+  const eventOptions = [
+    ...eventsForWarehouse,
+    ...upcomingEvents.filter((u) => !eventsForWarehouse.some((e) => e.id === u.id)),
+  ];
+
+  function changeWarehouse(next: string) {
+    setWarehouseId(next);
+    // Whether an event is asked for depends on the warehouse, so a choice
+    // made for another warehouse is not carried over.
+    if (eventCandidates === null || eventCandidates.length > 0) setScheduleEventId(NO_EVENT);
+  }
 
   const [preview, setPreview] = React.useState<Preview | null>(null);
   const [previewing, setPreviewing] = React.useState(false);
@@ -145,6 +190,11 @@ export function DistributeBundleModal({
       toast.error('Pick a warehouse to distribute from.');
       return;
     }
+    if (eventChoiceRequired && scheduleEventId === NO_EVENT) {
+      toast.error(HAND_OUT_EVENT_CHOICE_REQUIRED);
+      return;
+    }
+    const notForAnEvent = eventChoiceRequired && scheduleEventId === NOT_FOR_AN_EVENT;
     const allowShortage = preview?.hasShortage ?? false;
     setBusy(true);
     let res: Awaited<ReturnType<typeof distributeBundleAction>>;
@@ -153,9 +203,13 @@ export function DistributeBundleModal({
         id: bundleId,
         quantity: qty,
         warehouseId,
-        scheduleEventId: scheduleEventId === NO_EVENT ? null : scheduleEventId,
+        scheduleEventId:
+          scheduleEventId === NO_EVENT || scheduleEventId === NOT_FOR_AN_EVENT
+            ? null
+            : scheduleEventId,
         notes: notes.trim() || null,
         allowShortage,
+        ...(notForAnEvent ? { notForAnEvent: true } : {}),
       });
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
@@ -171,6 +225,13 @@ export function DistributeBundleModal({
     }
     if (!res.ok) {
       toast.error(res.error.message);
+      if (res.error.message === HAND_OUT_EVENT_CHOICE_REQUIRED) {
+        // An event for this kit was made after the page loaded. Ask now, and
+        // load the events so it can be picked.
+        setAskedByServer(true);
+        setScheduleEventId(NO_EVENT);
+        router.refresh();
+      }
       return;
     }
     toast.success(
@@ -217,7 +278,7 @@ export function DistributeBundleModal({
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="dist-warehouse">Warehouse</Label>
-              <Select value={warehouseId} onValueChange={setWarehouseId} disabled={busy}>
+              <Select value={warehouseId} onValueChange={changeWarehouse} disabled={busy}>
                 <SelectTrigger id="dist-warehouse">
                   <SelectValue placeholder="Pick a warehouse" />
                 </SelectTrigger>
@@ -232,20 +293,34 @@ export function DistributeBundleModal({
             </div>
           </div>
 
-          {upcomingEvents.length > 0 && (
+          {(eventChoiceRequired || upcomingEvents.length > 0) && (
             <div className="space-y-1.5">
-              <Label htmlFor="dist-event">Linked event (optional)</Label>
+              <Label htmlFor="dist-event">
+                {eventChoiceRequired ? HAND_OUT_EVENT_LABEL : 'Linked event (optional)'}
+              </Label>
               <Select
-                value={scheduleEventId}
+                // While the question is asked there is no default: the
+                // placeholder shows until the person chooses.
+                value={
+                  eventChoiceRequired
+                    ? scheduleEventId === NO_EVENT
+                      ? ''
+                      : scheduleEventId
+                    : scheduleEventId === NOT_FOR_AN_EVENT
+                      ? NO_EVENT
+                      : scheduleEventId
+                }
                 onValueChange={setScheduleEventId}
                 disabled={busy}
               >
                 <SelectTrigger id="dist-event">
-                  <SelectValue />
+                  <SelectValue
+                    placeholder={eventChoiceRequired ? HAND_OUT_EVENT_PLACEHOLDER : undefined}
+                  />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_EVENT}>None</SelectItem>
-                  {upcomingEvents.map((e) => (
+                  {!eventChoiceRequired && <SelectItem value={NO_EVENT}>None</SelectItem>}
+                  {eventOptions.map((e) => (
                     <SelectItem key={e.id} value={e.id}>
                       {e.title} —{' '}
                       {new Date(e.startsAt).toLocaleDateString(undefined, {
@@ -254,6 +329,9 @@ export function DistributeBundleModal({
                       })}
                     </SelectItem>
                   ))}
+                  {eventChoiceRequired && (
+                    <SelectItem value={NOT_FOR_AN_EVENT}>{HAND_OUT_NOT_FOR_AN_EVENT}</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>

@@ -25,6 +25,12 @@ const bodySchema = z.object({
   // client's own 20 s timeout) returns the original distribution instead of
   // drawing components twice. Optional: the web modal sends none.
   idempotencyKey: z.string().uuid().optional(),
+  // B162: a build whose Distribute asks which event the hand-out is for
+  // sends this on every request: true for "not for an event", false
+  // otherwise. Then a request that names no event and sends false is refused
+  // while an open event names this kit from this warehouse. A build without
+  // the field sends nothing and is answered as before.
+  notForAnEvent: z.boolean().optional(),
 });
 
 /**
@@ -81,6 +87,9 @@ export async function POST(
       notes: parsed.data.notes ?? null,
       allowShortage: parsed.data.allowShortage ?? false,
       idempotencyKey: parsed.data.idempotencyKey ?? null,
+      ...(parsed.data.notForAnEvent === undefined
+        ? {}
+        : { notForAnEvent: parsed.data.notForAnEvent, eventChoiceRequired: true }),
     });
     revalidateInventoryList(ctx.organizationId);
     return NextResponse.json(out);
