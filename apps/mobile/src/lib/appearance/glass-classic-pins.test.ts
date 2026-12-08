@@ -88,8 +88,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
   // clipping; the list keeps its place). Before this the pin was 6d32450d...43f6.
+  // Re-pinned for B35 (Classic is meant to change: for staff limited to certain warehouses the open
+  // and overdue counts leave out purchase orders with no destination, to match the web (B35, owner
+  // 2026-12-08)). Before this the pin was 582d73bd...2040.
   'app/(drawer)/(tabs)/receive.tsx':
-    '582d73bdccc4ea253b9feb395b04b9147f1568f17b05c620c37bd2a8dc442040',
+    'eb30228be151208ac13168bb089df0237574bf9b703b52645e5f91f6f2dc140a',
   // Re-pinned for B124 (Classic is meant to change: a code or photo that matches nothing opens
   // the add book or add item card only for a member who can create items; anyone else gets a
   // plain Not found). Before B124 the projection was 99ebd17a...50da, the pin it had.
