@@ -23,6 +23,8 @@ const attachmentsList = vi.fn(async () => []);
 let role = 'owner';
 let permissions: Set<string> | null = null;
 let receivingOn = true;
+const { reportError } = vi.hoisted(() => ({ reportError: vi.fn() }));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 // The receipts read as the real service answers it: it refuses when the
 // Receiving module is off (the first case below pins that on the real class).
@@ -271,5 +273,22 @@ describe('a purchase order page with the Receiving module on', () => {
     poGet.mockResolvedValue(po('ordered', null));
     await renderAs('owner');
     expect(screen.getByTestId('set-destination')).toBeInTheDocument();
+  });
+
+  it('says so when the receipts could not be loaded, and never shows an empty history for them', async () => {
+    listForPurchaseOrder.mockRejectedValueOnce(
+      Object.assign(new Error('canceling statement due to statement timeout'), {
+        code: 'internal_error',
+      }),
+    );
+    await renderAs('owner');
+    expect(screen.getByRole('heading', { name: 'PO-2026-0031' })).toBeInTheDocument();
+    const receipts = screen.getByRole('heading', { name: 'Receipts' }).closest('section')!;
+    // Approved sentence: OWNER-LIST-2026-12-08.md line 148.
+    expect(receipts.textContent).toContain(
+      'Receipts could not be loaded. Reload the page to try again.',
+    );
+    expect(screen.queryByTestId('receipt-history')).toBeNull();
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 });
