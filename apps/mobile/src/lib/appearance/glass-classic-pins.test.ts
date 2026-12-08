@@ -779,7 +779,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // the account changes). Before this the pin was 5914a8f7...3063.
   'app/(drawer)/team.tsx': 'ed5e5e4b11bb843c4e94986fa96da6176a3e2a6278c61698d5fcd00da1b0162a',
   'app/(drawer)/zendesk.tsx': '53a784e1a2119769e0669f9da86b2c22a782f4455b20aa04a347950dbb6464be',
-  'app/ai/chat.tsx': '112e04c250f2cf054204891311dc633b9c2f889a7f41152824a0f8585ddce1be',
+  // Re-pinned for B83 (Classic is meant to change: the AI chat holds Send during an upload and shows
+  // the approved sentences; owner's yes 2026-12-05, OWNER-DECISIONS Group 2 row "AI chat | B83").
+  // Before this the pin was 112e04c2...e1be.
+  'app/ai/chat.tsx': 'da65159a7557ae8ca8e8684c4d8d3cd0d26b0a842d918280a57f748569102db0',
   'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
 };
 
