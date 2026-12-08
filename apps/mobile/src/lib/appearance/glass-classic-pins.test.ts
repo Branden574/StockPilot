@@ -709,8 +709,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 00d2d00f...5698.
+  // Re-pinned with the owner's yes of 2026-12-05 for Settings > Team (Classic is meant to change:
+  // Team asks before a role change and saves through the server). Before this the pin was
+  // c33aa8c4...04c5.
   'app/(drawer)/admin/users.tsx':
-    'c33aa8c46fd6f44e8b8f261245fd55d046c181ad5f40b26edde72584659604c5',
+    'c98b3f16c1b4c18cb414f8c1fd2a1163b7cf8d9dc57c3b228fd045c35cb329f6',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.

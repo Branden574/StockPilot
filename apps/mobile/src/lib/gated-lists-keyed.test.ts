@@ -272,31 +272,44 @@ describe('Users: the role sheet and a role change', () => {
     expect(editing({ orgId: 'another-org', userId: 'user-a' })).toBeNull();
   });
 
-  it('a role change answered after another account signed in says nothing to it', async () => {
-    const answer = deferred<{ data: null; error: { message: string } }>();
+  it.each([
+    ['another account signed in', 0, `user-b:${ORG}`],
+    // The same answer with nothing changed is said and drawn: what the first
+    // row leaves out is left out because of the change, not by the answer.
+    ['nothing changed', 1, `user-a:${ORG}`],
+  ])('a role change answered after %s: said and drawn %i times', async (_label, times, now) => {
+    const answer = deferred<{ kind: 'unconfirmed'; message: string }>();
     const alert = vi.fn();
+    const load = vi.fn();
+    const setList = vi.fn();
+    const setLoadFailed = vi.fn();
+    const changeMemberRole = vi.fn(() => answer.promise);
     const shownForRef = { current: `user-a:${ORG}` };
-    const q: Record<string, unknown> = {};
-    for (const k of ['update', 'eq', 'select']) q[k] = () => q;
-    q.maybeSingle = () => answer.promise;
     const change = screenFunction<(m: unknown, r: string) => Promise<void>>(USERS, 'changeRole', {
       orgId: ORG,
       userId: 'user-a',
-      user: { id: 'user-a' },
-      canChangeRoles: true,
       setEditing: () => undefined,
-      supabase: { from: () => q },
-      interpretMemberRoleWrite: () => ({ ok: false, message: 'Could not change the role.' }),
+      roleInFlight: { current: new Set<string>() },
+      setRoleBusyIds: () => undefined,
+      changeMemberRole,
+      supabase: {},
       Alert: { alert },
       console: { warn: vi.fn() },
-      setList: vi.fn(),
+      setList,
+      setLoadFailed,
+      load,
       shownForRef,
     });
-    const done = change({ user_id: 'member-1', role: 'staff' }, 'manager');
-    shownForRef.current = `user-b:${ORG}`;
-    answer.resolve({ data: null, error: { message: 'refused' } });
+    const done = change({ id: 'membership-1', user_id: 'member-1', role: 'staff' }, 'manager');
+    // The change is out, so the answer below is the one being handled.
+    expect(changeMemberRole).toHaveBeenCalledTimes(1);
+    shownForRef.current = now;
+    answer.resolve({ kind: 'unconfirmed', message: 'Could not reach the server.' });
     await done;
-    expect(alert).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledTimes(times);
+    expect(load).toHaveBeenCalledTimes(times);
+    expect(setList).toHaveBeenCalledTimes(times);
+    expect(setLoadFailed).toHaveBeenCalledTimes(times);
   });
 });
 

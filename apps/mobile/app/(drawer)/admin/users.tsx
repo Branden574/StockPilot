@@ -33,7 +33,16 @@ import { Modal } from '@/components/ui/modal';
 import { Pill } from '@/components/ui/pill';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
-import { canChangeMemberRoles, interpretMemberRoleWrite } from '@/lib/member-role-write';
+import { canChangeMemberRoles, roleChangeQuestion } from '@/lib/member-role-write';
+import {
+  changeMemberRole,
+  describeMemberWriteFailure,
+  readAllCategories,
+  readMemberCategoryGrants,
+  saveMemberCategoryGrant,
+  type CategoryOption,
+  type MemberRoleChange,
+} from '@/lib/members-api';
 import { joinMemberProfiles, loadOrgMembers } from '@/lib/org-members';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
@@ -47,6 +56,9 @@ import { useTheme } from '@/lib/use-theme';
 import { shouldShowDisabledBadge } from '@/lib/user-admin-badges';
 
 interface UserRow {
+  // The membership's own id (organization_members.id): the member the server
+  // is asked to change.
+  id: string;
   user_id: string;
   role: string;
   accepted_at: string | null;
@@ -92,7 +104,9 @@ const ROLE_DESCRIPTION: Record<AssignableRole, string> = {
 /**
  * Admin · Users: org members with their roles, the role picker and the
  * viewer category access. Owners and admins only; a role change also needs
- * members:update_role, and applies on tap as before.
+ * members:update_role. Picking a role asks first ("Change Dana's role to
+ * Manager?"), and the change and each category box are saved by the server
+ * (members-api.ts), which records them.
  *
  * The look (redesign P5.10): the device mode's palette; a failed member read
  * is the list's failed state (its words, a warning glyph, an alert), never
@@ -165,6 +179,10 @@ export default function UsersAdmin() {
   React.useLayoutEffect(() => {
     shownForRef.current = shownFor;
   });
+  // The members whose role change is out: not offered the picker again until
+  // it is answered. Held in a ref too, so two taps in one frame send one.
+  const roleInFlight = React.useRef(new Set<string>());
+  const [roleBusyIds, setRoleBusyIds] = React.useState<ReadonlySet<string>>(() => new Set());
 
   const load = React.useCallback(async () => {
     const token = guard.current.next();
@@ -200,6 +218,8 @@ export default function UsersAdmin() {
         orgId: forOrg,
         userId: forUser,
         rows: joinMemberProfiles(members, profiles).map(({ member: m, profile: p }) => ({
+          // loadOrgMembers reads the membership id with each row.
+          id: m.id,
           user_id: m.user_id,
           role: m.role,
           accepted_at: m.accepted_at,
@@ -280,7 +300,9 @@ export default function UsersAdmin() {
   const accepted = rows.filter((r) => r.accepted_at).length;
   const pending = rows.length - accepted;
 
-  async function changeRole(member: UserRow, nextRole: AssignableRole) {
+  // Picking a role in the sheet asks first; nothing is saved until "Change
+  // role".
+  function askRoleChange(member: UserRow, nextRole: AssignableRole) {
     if (!orgId) return;
     if (member.role === nextRole) {
       setEditing(null);
@@ -300,11 +322,8 @@ export default function UsersAdmin() {
       );
       return;
     }
-    // Parity with the web service's assertPermission(ctx, 'members:update_role').
-    // The table's RLS (0140) only asks for the admin ROLE, so an admin whose
-    // members:update_role was revoked by a 0207 override is refused on web and
-    // used to succeed here. This gate is app-layer parity, not enforcement —
-    // see member-role-write.ts for what closing it properly requires.
+    // The permission the server checks (members:update_role), so a member
+    // without it is told here instead of after the question.
     if (!canChangeRoles) {
       Alert.alert(
         'Not allowed',
@@ -313,41 +332,86 @@ export default function UsersAdmin() {
       setEditing(null);
       return;
     }
+    const question = roleChangeQuestion(
+      member.profile?.full_name ?? member.profile?.email ?? 'this user',
+      nextRole,
+    );
+    // The account and workspace the question is asked under: "Change role"
+    // tapped after either changed sends nothing and says nothing.
+    const askedFor = shownFor;
+    Alert.alert(question.title, question.message, [
+      { text: question.keep, style: 'cancel' },
+      {
+        text: question.change,
+        onPress: () => {
+          if (shownForRef.current !== askedFor) return;
+          void changeRole(member, nextRole);
+        },
+      },
+    ]);
+  }
+
+  // After "Change role": the server saves it. The list shows the new role
+  // only once that is known.
+  async function changeRole(member: UserRow, nextRole: AssignableRole) {
+    // The workspace and account whose list is on screen: the change is sent
+    // under them, and its answer goes only into that list.
+    const changedIn = orgId;
+    const changedBy = userId;
+    if (!changedIn || !changedBy || !member.id) return;
+    if (roleInFlight.current.has(member.id)) return;
     setEditing(null);
     const startedFor = shownForRef.current;
-    // ROW-PROOF (recurring pattern #2). PostgREST answers a row-count-0 UPDATE
-    // with 204 and error === null, so the previous `const { error } = await …`
-    // treated an RLS refusal — or a member removed a moment earlier — as
-    // success. `.select('user_id').maybeSingle()` makes the returned row the
-    // proof, and the list is painted only after that proof arrives: the old
-    // code painted the new role BEFORE the write, so a silent failure stayed on
-    // screen looking saved.
-    const written = await supabase
-      .from('organization_members')
-      .update({ role: nextRole })
-      .eq('organization_id', orgId)
-      .eq('user_id', member.user_id)
-      .select('user_id')
-      .maybeSingle();
+    roleInFlight.current.add(member.id);
+    setRoleBusyIds((prev) => new Set(prev).add(member.id));
+    let result: MemberRoleChange;
+    try {
+      result = await changeMemberRole(
+        { memberId: member.id, role: nextRole, orgId: changedIn, userId: changedBy },
+        supabase,
+      );
+    } finally {
+      roleInFlight.current.delete(member.id);
+      setRoleBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(member.id);
+        return next;
+      });
+    }
     if (shownForRef.current !== startedFor) return;
-    const result = interpretMemberRoleWrite(written);
-    if (!result.ok) {
-      console.warn('[admin/users] role update failed:', result.message);
-      Alert.alert('Could not change role', result.message);
+    // Only into the list of the workspace the change was made in.
+    const showRole = (shown: string) =>
+      setList((prev) =>
+        prev !== null && prev.orgId === changedIn && prev.userId === changedBy
+          ? {
+              ...prev,
+              rows: prev.rows.map((r) => (r.id === member.id ? { ...r, role: shown } : r)),
+            }
+          : prev,
+      );
+    if (result.kind === 'saved') {
+      showRole(result.role);
       return;
     }
-    // Only into the list of the workspace the change was made in.
-    const changedIn = orgId;
-    setList((prev) =>
-      prev !== null && prev.orgId === changedIn && prev.userId === userId
-        ? {
-            ...prev,
-            rows: prev.rows.map((r) =>
-              r.user_id === member.user_id ? { ...r, role: nextRole } : r,
-            ),
-          }
-        : prev,
-    );
+    console.warn('[admin/users] role change not saved:', result.kind);
+    Alert.alert('Could not change role', result.message);
+    if (result.kind === 'refused') {
+      // The member is no longer as the list shows: read the list again.
+      if (result.stale) void load();
+      return;
+    }
+    if (result.kind === 'not-saved') {
+      // No clear answer came, and the member's row, read again, says which
+      // role they have.
+      if (result.role === null) void load();
+      else showRole(result.role);
+      return;
+    }
+    // No clear answer and the row could not be read: the role is not known,
+    // so no row is shown until a read of the list answers.
+    setList(null);
+    setLoadFailed(true);
+    void load();
   }
 
   return (
@@ -387,7 +451,7 @@ export default function UsersAdmin() {
                   <UserCard
                     user={u}
                     isSelf={u.user_id === user?.id}
-                    canChangeRoles={canChangeRoles}
+                    canChangeRoles={canChangeRoles && !roleBusyIds.has(u.id)}
                     onPress={() => setEditing(u)}
                   />
                 </GlassJoinedRow>
@@ -396,9 +460,9 @@ export default function UsersAdmin() {
                 <UserCard
                   user={u}
                   isSelf={u.user_id === user?.id}
-                  // Same gate changeRole enforces — an admin without
-                  // members:update_role should not be offered the picker at all.
-                  canChangeRoles={canChangeRoles}
+                  // An admin without members:update_role is not offered the
+                  // picker at all, nor is a member whose change is still out.
+                  canChangeRoles={canChangeRoles && !roleBusyIds.has(u.id)}
                   onPress={() => setEditing(u)}
                 />
               )
@@ -411,9 +475,11 @@ export default function UsersAdmin() {
         key={editing ? editing.user_id : 'closed'}
         member={editing}
         orgId={orgId}
+        userId={userId}
+        shownForRef={shownForRef}
         onDismiss={() => setEditing(null)}
         onSelect={(role) => {
-          if (editing) void changeRole(editing, role);
+          if (editing) askRoleChange(editing, role);
         }}
       />
     </>
@@ -586,19 +652,23 @@ function userCardActions(
   return actions.length > 0 ? actions : undefined;
 }
 
-interface CategoryRow {
-  id: string;
-  name: string;
-}
+type CategoryRow = CategoryOption;
 
 function RolePickerSheet({
   member,
   orgId,
+  userId,
+  shownForRef,
   onSelect,
   onDismiss,
 }: {
   member: UserRow | null;
   orgId: string | null;
+  // The account the list was read for: each category change is sent under it.
+  userId: string | null;
+  // The account and workspace on screen now: a change answered after either
+  // changed says nothing.
+  shownForRef: React.RefObject<string>;
   onSelect: (role: AssignableRole) => void;
   onDismiss: () => void;
 }) {
@@ -627,22 +697,10 @@ function RolePickerSheet({
     if (!member || !orgId || !showCategoryAccess) return;
     let cancelled = false;
     void (async () => {
+      // Every category, read page by page, so a long list is whole.
       const [catsResp, grantsResp] = await Promise.all([
-        supabase
-          .from('categories')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          // Deleting a category soft-deletes it, so without this the picker
-          // lists the tombstone alongside its live replacement and every
-          // re-created category reads as a duplicate. Web has always filtered
-          // here (dashboard/team/page.tsx); this screen was the one that did not.
-          .is('deleted_at', null)
-          .order('name', { ascending: true }),
-        supabase
-          .from('user_category_assignments')
-          .select('category_id')
-          .eq('organization_id', orgId)
-          .eq('user_id', member.user_id),
+        readAllCategories(supabase, orgId),
+        readMemberCategoryGrants(supabase, orgId, member.user_id),
       ]);
       if (cancelled) return;
       if (catsResp.error) console.warn('[admin/users] categories fetch:', catsResp.error.message);
@@ -652,10 +710,8 @@ function RolePickerSheet({
         setCatsLoading(false);
         return;
       }
-      setCategories((catsResp.data ?? []) as CategoryRow[]);
-      setGrantedIds(
-        new Set(((grantsResp.data ?? []) as { category_id: string }[]).map((g) => g.category_id)),
-      );
+      setCategories(catsResp.data);
+      setGrantedIds(new Set(grantsResp.data));
       setCatsLoading(false);
     })();
     return () => {
@@ -663,36 +719,54 @@ function RolePickerSheet({
     };
   }, [member, orgId, showCategoryAccess]);
 
+  // The boxes whose change is out: one request per box at a time.
+  const catsInFlight = React.useRef(new Set<string>());
+
+  // One box, one request: the server grants or removes that one category and
+  // records it. The box is painted first and put back on a refusal.
   async function toggleCategory(categoryId: string) {
-    if (!member || !orgId) return;
+    if (!member || !member.id || !orgId || !userId) return;
+    if (catsInFlight.current.has(categoryId)) return;
     const isGranted = grantedIds.has(categoryId);
-    const next = new Set(grantedIds);
-    if (isGranted) next.delete(categoryId);
-    else next.add(categoryId);
-    setGrantedIds(next);
-    if (isGranted) {
-      const { error } = await supabase
-        .from('user_category_assignments')
-        .delete()
-        .eq('organization_id', orgId)
-        .eq('user_id', member.user_id)
-        .eq('category_id', categoryId);
-      if (error) {
-        console.warn('[admin/users] revoke category failed:', error.message);
-        Alert.alert('Could not revoke access', error.message);
-        setGrantedIds(grantedIds);
-      }
-    } else {
-      const { error } = await supabase.from('user_category_assignments').insert({
-        organization_id: orgId,
-        user_id: member.user_id,
-        category_id: categoryId,
+    const paint = (granted: boolean) =>
+      setGrantedIds((prev) => {
+        const next = new Set(prev);
+        if (granted) next.add(categoryId);
+        else next.delete(categoryId);
+        return next;
       });
-      if (error) {
-        console.warn('[admin/users] grant category failed:', error.message);
-        Alert.alert('Could not grant access', error.message);
-        setGrantedIds(grantedIds);
+    const startedFor = shownForRef.current;
+    catsInFlight.current.add(categoryId);
+    paint(!isGranted);
+    try {
+      const saved = await saveMemberCategoryGrant(member.id, categoryId, !isGranted, orgId, userId);
+      paint(saved.granted);
+    } catch (e) {
+      if (shownForRef.current !== startedFor) return;
+      const error = describeMemberWriteFailure(e);
+      console.warn('[admin/users] category access not saved:', error.message);
+      if (error.refused && !error.stale) {
+        paint(isGranted);
+      } else {
+        // The answer does not say what the member's grants are now (no clear
+        // answer, or they changed meanwhile): they are read again.
+        const grantsResp = await readMemberCategoryGrants(supabase, orgId, member.user_id);
+        if (shownForRef.current !== startedFor) return;
+        if (grantsResp.error) {
+          // That read failed too: the boxes are not shown. It is still said
+          // below, as a role change is: the sheet may be closed by now, and
+          // its failed state would never be seen.
+          setCatsFailed(true);
+        } else {
+          setGrantedIds(new Set(grantsResp.data));
+          // The box is as asked: the change was saved, so nothing is said.
+          if (grantsResp.data.includes(categoryId) === !isGranted) return;
+        }
       }
+      if (isGranted) Alert.alert('Could not revoke access', error.message);
+      else Alert.alert('Could not grant access', error.message);
+    } finally {
+      catsInFlight.current.delete(categoryId);
     }
   }
 

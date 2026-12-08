@@ -34,6 +34,7 @@ import {
 import { readProfilesByIds } from './id-reads';
 
 export interface OrgMemberRow {
+  id: string;
   user_id: string;
   role: string;
   accepted_at: string | null;

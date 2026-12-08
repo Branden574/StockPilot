@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { DEFAULT_MODULE_IDS, type ModuleId, type Permission, type Role } from '@stockpilot/core';
@@ -457,4 +457,94 @@ describe('a wrapped heading is centred in the access states, and only there', ()
       }
     },
   );
+});
+
+describe('members and category access are saved by the server', () => {
+  /** Every phone source file (not a test or a fixture), from apps/mobile. */
+  function sources(dir: string, out: string[] = []): string[] {
+    for (const name of readdirSync(path.join(MOBILE, dir))) {
+      const rel = `${dir}/${name}`;
+      if (statSync(path.join(MOBILE, rel)).isDirectory()) {
+        if (name !== '__fixtures__' && name !== 'node_modules') sources(rel, out);
+      } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
+        out.push(rel);
+      }
+    }
+    return out;
+  }
+
+  /** A table's name as a string, in any of the three quotings. */
+  const QUOTED = /(['"`])(organization_members|user_category_assignments)\1/g;
+  const STATEMENT =
+    /(?:\.from\(\s*|idReadSelect\(\s*[\w.]+,\s*)(['"`])(organization_members|user_category_assignments)\1[^;]*;/g;
+
+  /** How often `src` names one of the tables, and each statement that does. */
+  function scan(file: string, src: string) {
+    const named = [...src.matchAll(QUOTED)].length;
+    const found = [...src.matchAll(STATEMENT)].map((m) => ({
+      file,
+      table: m[2]!,
+      statement: m[0].replace(/\s+/g, ' '),
+    }));
+    return { file, named, found };
+  }
+  const isWrite = (statement: string) => /\.(update|insert|upsert|delete)\(/.test(statement);
+
+  const files = [...sources('app'), ...sources('src')]
+    .map((file) => scan(file, code(file)))
+    .filter((f) => f.named > 0);
+  const sites = files.flatMap((f) => f.found);
+
+  it('the phone only reads the two tables, and only in these files', () => {
+    // A table named any other way (a const, a helper) would not be read by
+    // this scan, so every naming must be one of the statements it found.
+    for (const f of files) expect(f.found.length, f.file).toBe(f.named);
+    expect([...new Set(sites.map((s) => `${s.file} ${s.table}`))].sort()).toEqual([
+      'src/lib/members-api.ts organization_members',
+      'src/lib/members-api.ts user_category_assignments',
+      'src/lib/org-members.ts organization_members',
+      'src/lib/use-role.ts organization_members',
+      'src/lib/use-workspace.ts organization_members',
+    ]);
+    for (const s of sites) {
+      expect(isWrite(s.statement), s.file).toBe(false);
+      expect(/\.select\(|idReadSelect\(/.test(s.statement), s.file).toBe(true);
+    }
+  });
+
+  it.each([
+    ['single quotes', "'organization_members'"],
+    ['double quotes', '"organization_members"'],
+    ['a template literal', '`user_category_assignments`'],
+  ])('the scan reads a table named in %s, and a save of it as a save', (_label, name) => {
+    const read = scan('a.ts', `const r = await supabase.from(${name}).select('id');`);
+    expect(read.named).toBe(1);
+    expect(read.found).toHaveLength(1);
+    expect(isWrite(read.found[0]!.statement)).toBe(false);
+    for (const verb of ['update', 'insert', 'upsert', 'delete']) {
+      const save = scan('a.ts', `await supabase\n  .from(${name})\n  .${verb}({ role })\n  .eq('id', id);`);
+      expect(save.named, verb).toBe(1);
+      expect(save.found, verb).toHaveLength(1);
+      expect(isWrite(save.found[0]!.statement), verb).toBe(true);
+    }
+    // Named but not in a statement the scan reads: the counts differ.
+    const other = scan('a.ts', `const T = ${name};\nawait supabase.from(T).update({ role });`);
+    expect(other.named).toBe(1);
+    expect(other.found).toHaveLength(0);
+  });
+
+  it('the Users screen saves a role and a category box through the two routes', () => {
+    const users = code('app/(drawer)/admin/users.tsx').replace(/\s+/g, ' ');
+    expect(users).toContain('result = await changeMemberRole(');
+    expect(users).toContain(
+      'const saved = await saveMemberCategoryGrant(member.id, categoryId, !isGranted, orgId, userId);',
+    );
+    const api = code('src/lib/members-api.ts').replace(/\s+/g, ' ');
+    expect(api).toContain("return `/api/v1/members/${encodeURIComponent(memberId)}/role`;");
+    expect(api).toContain(
+      "return `/api/v1/members/${encodeURIComponent(memberId)}/category-access`;",
+    );
+    expect(api).toContain("method: 'PATCH', body: { role }, orgId, asUserId: userId,");
+    expect(api).toContain("method: 'POST', body: { categoryId, granted }, orgId, asUserId: userId,");
+  });
 });
