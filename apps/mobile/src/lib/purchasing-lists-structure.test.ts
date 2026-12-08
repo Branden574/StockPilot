@@ -592,7 +592,9 @@ describe('the rows and controls VoiceOver and a finger reach', () => {
       // ordered and sends nothing to the supplier.
       "row.send_mode === 'send' ? 'Auto-order' : 'Draft'",
       "row.enabled ? `next ${nextRun}` : 'paused'",
-      "supplierObj?.name ?? 'No supplier'",
+      // Moved by B35 (supplier and destination marks): the supplier line is
+      // recurringSupplierLabel (src/lib/recurring-po-marks.ts), the web's words.
+      'recurringSupplierLabel({ supplierId: row.supplier_id, supplier: supplierObj ?? null, })',
       'title="Recurring POs"',
     ]) {
       expect(code).toContain(words);
