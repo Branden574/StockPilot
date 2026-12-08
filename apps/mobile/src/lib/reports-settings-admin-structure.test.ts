@@ -1382,7 +1382,9 @@ describe('Admin lists: a failed read is said, never "No X yet." (D25)', () => {
       expect(attrText(restricted[0]!.el, 'italic', sf)).toBe(attrText(el, 'italic', sf));
       const src = flatCode(list.file);
       expect(src).not.toContain('title="Restricted"');
-      expect(src).toMatch(/\.limit\(200\)|\.limit\(ROW_LIMIT \+ 1\)|\.order\('name', \{ ascending: true \}\)/);
+      expect(src).toMatch(
+        /\.limit\(200\)|\.limit\(ROW_LIMIT \+ 1\)|\.limit\(CUT_SHORT_LISTS\.\w+\.limit \+ 1\)|\.order\('name', \{ ascending: true \}\)/,
+      );
     },
   );
 

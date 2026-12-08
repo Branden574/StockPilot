@@ -7,6 +7,8 @@ import { safeHexColor } from '@stockpilot/core';
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
 import { Body } from '@/components/ui/text';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
 import { supabase } from '@/lib/supabase';
@@ -67,11 +69,16 @@ export default function TagsScreen() {
     const seq = ++seqRef.current;
     let rows: TagRow[] | null = null;
     try {
-      const { data, error } = await supabase
-        .from('tags')
-        .select('id, name, color')
-        .eq('organization_id', orgId)
-        .order('name', { ascending: true });
+      const { data, error } = await readAllLookupPages<TagRow>(
+        (from, to) =>
+          supabase
+            .from('tags')
+            .select('id, name, color')
+            .eq('organization_id', orgId)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<TagRow>>,
+      );
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);

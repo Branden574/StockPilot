@@ -244,9 +244,9 @@ describe('a refusal', () => {
     [
       'too many requests',
       refusal(429, { error: 'rate_limited', message: 'Too many requests. Wait a moment and try again.' }),
-      'Too many requests. Wait a moment and try again.',
+      'Too many tries. Wait a moment and try again.',
     ],
-    ['too many requests, no body', refusal(429, {}), 'Too many requests. Wait a moment and try again.'],
+    ['too many requests, no body', refusal(429, {}), 'Too many tries. Wait a moment and try again.'],
     [
       'a field the route refuses',
       refusal(400, { error: 'validation_error', message: 'End time must be on or after the start time' }),

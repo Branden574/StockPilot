@@ -90,6 +90,21 @@ const SCREENS: readonly Screen[] = [
     memoisedRows: true,
   },
   {
+    file: 'app/(drawer)/(tabs)/books.tsx',
+    keyed: [
+      k('BookGroupHeaderCard', 'row'),
+      k('BookGroupHeaderCard', 'row'),
+      k('BookCard', 'row'),
+      k('Eyebrow', 'eyebrow'),
+      k('Display', 'title'),
+      k('View', 'search'),
+      k('View', 'empty'),
+      k('View', 'empty'),
+      k('View', 'empty'),
+      k('Paginator', 'pager'),
+    ],
+  },
+  {
     file: 'app/(drawer)/(tabs)/receive.tsx',
     keyed: [
       k('View', 'head'),
@@ -298,6 +313,16 @@ describe.each(SCREENS)('$file lays its text out again at a new text size', (scre
       expect(deps![1]!.split(',').map((d) => d.trim())).toContain('scaleKey');
     });
   }
+});
+
+describe('the Books row callback changes with the text size key, so its rows remount', () => {
+  it('scaleKey is among the dependencies of renderBookItem', () => {
+    const file = 'app/(drawer)/(tabs)/books.tsx';
+    const flat = readSource(at(file)).replace(/\s+/g, ' ');
+    const deps = flat.match(/const renderBookItem = React\.useCallback\(.*?\[([^\]]*)\],? \);/);
+    expect(deps).not.toBeNull();
+    expect(deps![1]!.split(',').map((d) => d.trim())).toContain('scaleKey');
+  });
 });
 
 describe('a list empty state is never a keyed Fragment', () => {
