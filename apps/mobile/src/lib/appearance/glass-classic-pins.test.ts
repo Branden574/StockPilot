@@ -158,7 +158,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // pinned footer to the end of the lines from the first accessibility size up; Post stays pinned
   // and every ordinary size is unchanged; the owner approved this). Before this the pin was
   // 730eb036...e373.
-  'app/cycle-count/[id].tsx': '344200eeac37385356ebdaba24e928c0367755f35abac9bbb795a452d6c4df5b',
+  // Re-pinned for B95 and B89 (Classic is meant to change: AI Scan follows the module and a failed scan
+  // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
+  // screen"). Before this the pin was 344200ee...df5b.
+  'app/cycle-count/[id].tsx': 'c9b7b8dcc1d057d1409769d8b1b65159602d525f2227eea85d9302ad27b159d6',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -369,8 +372,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // count, workspace or account changed under is not sent and draws nothing; the review notes the
   // key it was built under and Confirm closes a review built under another or for another
   // signed-in account; any clear closes the review). Before this the pin was 07e96ffb...c803.
+  // Re-pinned for B95 and B89 (Classic is meant to change: AI Scan follows the module and a failed scan
+  // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
+  // screen"). Before this the pin was 74960d4d...4b87.
   'app/cycle-count/ai-scan/[id].tsx':
-    '74960d4d2ed7c89ca0904d9849f5c60b01d71fd8df290a9c3e27dfe246fb4b87',
+    'af2b12c6f4178045911bb57c37322630c12cf8f9b7ce64548d198540bd43ccf6',
   'app/cycle-count/new.tsx': 'e0f0dcbd01c04afce172de9e1888ab6a482eb3ff1b9b7d332ad8c35000600072',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
