@@ -32,9 +32,8 @@ import type { Permission } from '@stockpilot/core';
  *     An action's own `.from(...)` is not counted: the save actions read a
  *     row of these tables before they write it.
  *
- * WHICH FILES: `app/api/**` route files except the phone's (`v1`), the
- * scheduled jobs (`cron`), the key-authenticated API (`public`) and the
- * webhooks, which have their own rules; and `server/actions/*.ts`.
+ * WHICH FILES: `app/api/**` route files outside `v1`, `cron`, `public` and
+ * `webhooks`; and `server/actions/*.ts`.
  *
  * A new route or action that reads one of the lists fails rule 1 until it is
  * given its rule. This reads source text; what a member then gets is tested
@@ -57,7 +56,7 @@ interface Rule {
   asks?: Permission[];
   /** The list permissions the groups of its answer ask, one group each. */
   groups?: Permission[];
-  /** For a list the file does not ask the permission of: what it is for. */
+  /** What the file is for and which permission governs it. */
   because?: string;
   evidence?: Evidence[];
 }
@@ -93,7 +92,7 @@ const RULES: Record<string, Rule> = {
   },
   'app/api/items/search/route.ts': {
     because:
-      'The search behind the Items, Books and Rentals tables and the item pickers of Cycle Counts, Purchase Orders, Kits and Orders. Each of those pages asks its own permission.',
+      'The item search shared by the Items, Books and Rentals tables and the item pickers of Cycle Counts, Purchase Orders, Kits and Orders.',
     evidence: [
       { file: 'components/inventory/inventory-table.tsx', has: "'/api/items/search'" },
       { file: 'components/cycle-counts/count-item-picker.tsx', has: '/api/items/search?' },
