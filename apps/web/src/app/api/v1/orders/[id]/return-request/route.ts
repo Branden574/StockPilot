@@ -42,6 +42,11 @@ export const dynamic = 'force-dynamic';
  * core's schema (and refused inside `exchange`). The MFA floor applies to
  * the write, as to every other member write. A body without a key gets a
  * fresh one (exactly as safe as before keys existed).
+ *
+ * Who can read it: only the person who placed the order, signed in as
+ * themselves, reads or writes here. The check is that order's requester, not a
+ * role, so no permission is needed beyond membership; a returns manager does
+ * not read it here. Anyone else gets the same "not found" as a missing order.
  */
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

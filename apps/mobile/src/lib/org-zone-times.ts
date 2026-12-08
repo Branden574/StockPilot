@@ -144,6 +144,16 @@ export function formatEventEnd(at: Date, zone: string | null, locale?: string): 
   return at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', ...tz(zone) });
 }
 
+/** A PO import's created date (short month, day, year) in the organization zone. */
+export function formatPoImportDate(at: Date, zone: string | null, locale?: string): string {
+  return at.toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    ...tz(zone),
+  });
+}
+
 /** What an agenda card's date block shows, and whether it is today or tomorrow. */
 export interface AgendaDay {
   month: string;

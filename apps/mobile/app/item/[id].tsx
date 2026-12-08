@@ -726,6 +726,8 @@ export default function ItemDetail() {
   // it says: a pull, an adjustment, a move or removal, a started count.
   const [verificationNonce, setVerificationNonce] = React.useState(0);
   const refreshVerification = React.useCallback(() => setVerificationNonce((n) => n + 1), []);
+  // Counts the pulls, for the serial numbers card to read its list again.
+  const [serialsPulls, setSerialsPulls] = React.useState(0);
   const verification = useItemVerification(id, item?.organization_id ?? orgId, verificationNonce);
   // Counts are linked only for a reader who can open them (the web's rule).
   const canOpenCounts = canOpenCountScreen(role, permissions);
@@ -1593,6 +1595,7 @@ export default function ItemDetail() {
         void cycleCountSync.refreshPendingCount();
       }
       refreshVerification();
+      setSerialsPulls((n) => n + 1);
       await load();
       if (tab === 'movements') await loadMovements();
       if (tab === 'activity') await loadActivity();
@@ -2512,6 +2515,7 @@ export default function ItemDetail() {
                 defaultWarehouseId={item.warehouse_id}
                 canWrite={canWriteSerials}
                 onCountChange={setSerialCount}
+                refreshNonce={serialsPulls}
               />
             ) : null}
 
@@ -3762,6 +3766,7 @@ function SerialsCard({
   defaultWarehouseId,
   canWrite,
   onCountChange,
+  refreshNonce,
 }: {
   itemId: string;
   organizationId: string;
@@ -3769,6 +3774,8 @@ function SerialsCard({
   defaultWarehouseId: string | null;
   canWrite: boolean;
   onCountChange: (count: number) => void;
+  /** Counts the item screen's pulls: each one reads the list again. */
+  refreshNonce: number;
 }) {
   const { c } = useTheme();
   const [rows, setRows] = React.useState<SerialRow[]>([]);
@@ -3790,9 +3797,13 @@ function SerialsCard({
   // One status change or delete at a time. Held in a ref too, so two taps in
   // one frame send one.
   const changing = React.useRef(false);
+  // Counts the status changes and deletes started, so a read begun before
+  // one of them is not shown over its result.
+  const changes = React.useRef(0);
 
+  // `quiet`: a read that fails says nothing and leaves what the card says.
   const fetchPage = React.useCallback(
-    async (offset: number): Promise<{ rows: SerialRow[]; count: number } | null> => {
+    async (offset: number, quiet = false): Promise<{ rows: SerialRow[]; count: number } | null> => {
       const {
         data,
         count,
@@ -3808,7 +3819,7 @@ function SerialsCard({
         .order('id', { ascending: true })
         .range(offset, offset + SERIALS_PAGE_SIZE - 1);
       if (qErr) {
-        setError(qErr.message);
+        if (!quiet) setError(qErr.message);
         return null;
       }
       const mapped: SerialRow[] = (data ?? []).map((row) => {
@@ -3843,6 +3854,33 @@ function SerialsCard({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
     void reload();
   }, [reload]);
+
+  // The item screen's pull: the list is read again, so a card left with no
+  // rows after a change that is not known can be read without leaving the
+  // item. A read that answers replaces the rows and what was said about the
+  // old ones; one that fails leaves the card as it was and says nothing.
+  // While a change is out nothing is read, and a read that a change started
+  // during is dropped: the change's own result says what is shown.
+  const readAgain = React.useCallback(async () => {
+    if (changing.current) return;
+    const startedFor = shownForRef.current;
+    const startedAt = changes.current;
+    const res = await fetchPage(0, true);
+    if (!res || changing.current || changes.current !== startedAt) return;
+    if (shownForRef.current !== startedFor) return;
+    setRows(res.rows);
+    setTotal(res.count);
+    onCountChange(res.count);
+    setError(null);
+    setLoading(false);
+  }, [fetchPage, onCountChange]);
+
+  const pulls = React.useRef(refreshNonce);
+  React.useEffect(() => {
+    if (pulls.current === refreshNonce) return;
+    pulls.current = refreshNonce;
+    void readAgain();
+  }, [refreshNonce, readAgain]);
 
   async function loadMore() {
     if (loadingMore || loading) return;
@@ -3891,6 +3929,7 @@ function SerialsCard({
     if (next === row.current_status) return;
     if (!userId || changing.current) return;
     changing.current = true;
+    changes.current += 1;
     const startedFor = shownForRef.current;
     setMutatingId(row.id);
     setError(null);
@@ -3963,6 +4002,7 @@ function SerialsCard({
   async function removeSerial(row: SerialRow) {
     if (!userId || changing.current) return;
     changing.current = true;
+    changes.current += 1;
     const startedFor = shownForRef.current;
     setMutatingId(row.id);
     try {
@@ -4344,9 +4384,8 @@ function AddSerialsModal({
   onClose: () => void;
   onAdded: (added: number) => void;
 }) {
-  // True after an add whose result is not known (no clear answer, and the
-  // item could not be read either). It lives here, not in the keyed content,
-  // so closing the sheet can act on it.
+  // True after an add that got no clear answer, until an add is saved. It
+  // lives here, not in the keyed content, so closing the sheet can act on it.
   const [notKnown, setNotKnown] = React.useState(false);
 
   // Closing after such an add reads the list again: the serial numbers may
@@ -4358,6 +4397,24 @@ function AddSerialsModal({
       return;
     }
     onClose();
+  }
+
+  // Whether the sheet is open now, for a result that arrives after the sheet
+  // it was sent from was closed.
+  const openRef = React.useRef(visible);
+  React.useLayoutEffect(() => {
+    openRef.current = visible;
+  });
+
+  // An add with no clear answer whose sheet was closed while it was out. With
+  // the sheet closed the list is read again now, as closing after such an add
+  // does. Opened again by then: it is kept, so closing reads the list.
+  function lateResult() {
+    if (openRef.current) {
+      setNotKnown(true);
+      return;
+    }
+    onAdded(0);
   }
 
   // Warehouse list + selection live on the WRAPPER so the chosen warehouse
@@ -4422,6 +4479,7 @@ function AddSerialsModal({
         warehousesError={warehousesError}
         recheck={notKnown}
         onNotKnown={setNotKnown}
+        onLate={lateResult}
         onClose={closeSheet}
         onAdded={onAdded}
       />
@@ -4439,6 +4497,7 @@ function AddSerialsModalContent({
   warehousesError,
   recheck,
   onNotKnown,
+  onLate,
   onClose,
   onAdded,
 }: {
@@ -4452,6 +4511,8 @@ function AddSerialsModalContent({
   /** The last add's result is not known: the next one reads the item whatever its answer. */
   recheck: boolean;
   onNotKnown: (notKnown: boolean) => void;
+  /** An add with no clear answer ended after this sheet was closed. */
+  onLate: () => void;
   onClose: () => void;
   onAdded: (added: number) => void;
 }) {
@@ -4474,6 +4535,14 @@ function AddSerialsModalContent({
   });
   // Held in a ref too, so two taps in one frame send one request.
   const submitting = React.useRef(false);
+  // False once this sheet is closed (the content is made anew on each open).
+  const shown = React.useRef(true);
+  React.useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const parsed = React.useMemo(() => validateSerialInput(text), [text]);
   const canSubmit =
@@ -4505,12 +4574,19 @@ function AddSerialsModalContent({
         { client: supabase, isOnline },
       );
       if (shownForRef.current !== startedFor) return;
-      // Not known only when no clear answer came and the item could not be
-      // read; an answer alone never ends that, a read does.
-      onNotKnown(outcome.kind === 'unconfirmed');
+      // Only a saved add ends a result that is not known.
       if (outcome.kind === 'saved') {
+        onNotKnown(false);
         onAdded(outcome.added);
         return;
+      }
+      // No clear answer came: the request may be saved yet, whatever the read
+      // said, so the list is read on closing and the next try reads the item
+      // whatever its answer. A refusal is about this try's list only and
+      // leaves an earlier result as it was.
+      if (outcome.kind !== 'refused') {
+        if (shown.current) onNotKnown(true);
+        else onLate();
       }
       setSubmitError(outcome.message);
     } finally {

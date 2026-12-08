@@ -301,8 +301,11 @@ describe('Recent activity: low-stock detail', () => {
       'Reorder',
       'Coverage',
       '14-day',
-      '',
+      // The badge column's header is visually hidden text, reusing the
+      // Items table's "Status" column name (inventory-table.tsx).
+      'Status',
     ]);
+    expect(screen.getAllByRole('columnheader')[5]!.querySelector('span.sr-only')).not.toBeNull();
     expect(screen.getByRole('link', { name: 'Index Cards 3 x 5' })).toHaveAttribute(
       'href',
       '/dashboard/inventory/i1',

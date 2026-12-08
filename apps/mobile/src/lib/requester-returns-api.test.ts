@@ -125,7 +125,7 @@ describe('the words for a refusal (by reason, never by message text)', () => {
     expect(describeRequesterReturnError(err(409, 'Busy. Try again.', 'conflict', { reason: 'busy', retryable: true }))).toBe('Busy. Try again.');
     expect(describeRequesterReturnError(err(401, 'Sign in again.', 'unauthenticated'))).toBe('Sign in again.');
     expect(describeRequesterReturnError(err(429, 'Too many requests. Wait a while and try again.', 'rate_limited'))).toBe(
-      'Too many requests. Wait a moment and try again.',
+      'Too many tries. Wait a moment and try again.',
     );
     expect(describeRequesterReturnError(new TypeError('Network request failed'))).toBe(
       "Couldn't reach StockPilot. Check your connection and try again.",

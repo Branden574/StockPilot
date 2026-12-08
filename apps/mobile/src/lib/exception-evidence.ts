@@ -16,6 +16,7 @@ import {
 import { api } from './api';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
 import { checkPhotoCap } from './photo-cap';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * Photo evidence on an exception, on the phone (F1-4). The native twin of the
@@ -267,7 +268,7 @@ export interface EvidenceResume {
 
 export const EVIDENCE_NO_PERMISSION_COPY = EXCEPTION_EVIDENCE_NO_PERMISSION_COPY;
 export const EVIDENCE_NOT_AVAILABLE_COPY = 'This exception is no longer available to you.';
-export const EVIDENCE_TOO_MANY_COPY = 'Too many requests. Wait a moment and try again.';
+export const EVIDENCE_TOO_MANY_COPY = TOO_MANY_TRIES_COPY;
 export const EVIDENCE_SERVER_PROBLEM_COPY = 'The server had a problem. Try again in a moment.';
 
 /** The HTTP status of an ApiError, or null (no answer at all). */

@@ -50,6 +50,7 @@ import {
   mapMovementTypeToAuditEvent,
 } from './inventory';
 import { ServiceError } from './context';
+import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
 
 /** Every payload handed to auditMany, in order, flattened across calls. */
 const auditManyPayloads = () => vi.mocked(auditMany).mock.calls.flatMap(([payloads]) => payloads);
@@ -845,6 +846,39 @@ describe('InventoryService.adjustStock — warehouse write refusal is a ServiceE
       await expect(p).rejects.toMatchObject({
         code: 'forbidden',
         message: ADJUST_WAREHOUSE_WRITE_REFUSED,
+      });
+      expect(stub.rpcCalls.find((c) => c.name === 'adjust_stock')).toBeUndefined();
+      expect(audit).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(assertWarehouseAccess).mockReset();
+    }
+  });
+
+  // A failed read of the caller's own access is not a refusal: the caller may
+  // well have access. It reads as the retryable "could not be checked"
+  // sentence (orders and placement already do), before the RPC runs.
+  it("answers a failed read of the caller's own access as the retryable conflict, not as no access", async () => {
+    vi.mocked(assertWarehouseAccess).mockImplementation(async (_wh, op) => {
+      if (op === 'write') {
+        // The mocked class above keeps no options: set the flag as the real one does.
+        throw Object.assign(new ForbiddenError('access read failed'), { accessUnreadable: true });
+      }
+    });
+    try {
+      const stub = makeSupabaseStub({
+        'inventory_items.select': { data: ITEM, error: null },
+        'item_stock_levels.select': { data: [], error: null },
+        'rpc:adjust_stock': { data: { quantity_on_hand: 5, reorder_point: 0 }, error: null },
+      });
+      const svc = new InventoryService(makeServiceContext(stub.client));
+
+      const p = svc.adjustStock({ itemId: 'itm-1', quantityChange: 1, movementType: 'add' });
+
+      await expect(p).rejects.toBeInstanceOf(ServiceError);
+      await expect(p).rejects.toMatchObject({
+        code: 'conflict',
+        message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+        details: { reason: 'failed', retryable: true },
       });
       expect(stub.rpcCalls.find((c) => c.name === 'adjust_stock')).toBeUndefined();
       expect(audit).not.toHaveBeenCalled();

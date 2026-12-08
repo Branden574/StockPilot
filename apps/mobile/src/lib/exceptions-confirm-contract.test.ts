@@ -545,7 +545,7 @@ describe('every refusal the R2 server answers, as the phone words it', () => {
       ['confirm.staff.400.id', 'That exception id is not valid.'],
       ['confirm.staff.400.body', 'Send the count and the counted number that were shown, with an optional note.'],
       ['confirm.staff.400.json', 'The request body is not valid JSON.'],
-      ['confirm.owner.429', 'Too many requests. Wait a moment and try again.'],
+      ['confirm.owner.429', 'Too many tries. Wait a moment and try again.'],
     ];
     for (const [answerName, words] of cases) {
       expect(describeConfirmCountError(await refusal(answerName), ctx), answerName).toBe(words);

@@ -72,6 +72,20 @@ export interface RentalLineRow {
 export interface ListRentalsFilters {
   status?: RentalStatus | 'overdue' | 'all';
   warehouseId?: string;
+  /** 1-based page of RENTALS_PAGE_SIZE rows; anything else reads page 1. */
+  page?: number;
+}
+
+/** Rentals per page on the web Rentals list. */
+export const RENTALS_PAGE_SIZE = 50;
+
+/** The highest page a URL can ask for: a larger `?page=` never becomes a huge
+ *  offset (the page is clamped to the last one that exists anyway). */
+const RENTALS_MAX_PAGE = 2_000;
+
+function rentalsPage(raw: number | undefined): number {
+  if (raw === undefined || !Number.isFinite(raw) || raw < 1) return 1;
+  return Math.min(Math.floor(raw), RENTALS_MAX_PAGE);
 }
 
 export class RentalsService {
@@ -82,35 +96,88 @@ export class RentalsService {
   }
 
   /**
-   * Lists rentals with optional status filter. 'overdue' is derived
-   * (status='out' AND expected_return_at < now()) so consumers don't
-   * need to know about the underlying column shape.
+   * One page of rentals (RENTALS_PAGE_SIZE) with the exact total for the view,
+   * checked out newest first. 'overdue' is derived (status='out' AND
+   * expected_return_at < now()) so consumers don't need to know about the
+   * underlying column shape.
+   *
+   * It read `.limit(500)` and nothing said so: on the All and Returned views of
+   * an organization with more than 500 rentals, the older ones were not there.
+   * The order ends on id, so two rentals checked out at the same instant have a
+   * fixed order and never land on two pages or none. A page past the end (a
+   * stale link, or rentals that left the view since) answers the last page and
+   * its number, never an empty page beside a total that says otherwise.
    */
   async list(filters: ListRentalsFilters = {}): Promise<{
     rentals: Array<RentalRow & { lines: RentalLineRow[] }>;
+    total: number;
+    page: number;
+    pageSize: number;
   }> {
     assertModuleEnabled(this.ctx, 'rentals');
-    // Build base query. We need a typed local variable so we can conditionally
-    // attach filters without fighting TS's inference on chained query builders.
-    let query = this.ctx.supabase
-      .from('rentals')
-      .select('*, lines:rental_lines(*)')
-      .eq('organization_id', this.ctx.organizationId)
-      .order('checked_out_at', { ascending: false })
-      .limit(500);
+    const pageSize = RENTALS_PAGE_SIZE;
+    // One instant for every read of this listing, so the Overdue count and its
+    // rows agree.
+    const nowIso = new Date().toISOString();
+    // The row read and the count read are two plain chains (the filters are
+    // the same in both): the first page asks the row read for the exact count.
+    const readPage = async (page: number) => {
+      let query = this.ctx.supabase
+        .from('rentals')
+        .select('*, lines:rental_lines(*)', { count: 'exact' })
+        .eq('organization_id', this.ctx.organizationId);
+      if (filters.warehouseId) {
+        query = query.eq('warehouse_id', filters.warehouseId);
+      }
+      if (filters.status === 'overdue') {
+        query = query.eq('status', 'out').lt('expected_return_at', nowIso);
+      } else if (filters.status && filters.status !== 'all') {
+        query = query.eq('status', filters.status);
+      }
+      return query
+        .order('checked_out_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range((page - 1) * pageSize, page * pageSize - 1);
+    };
+    const countRentals = async () => {
+      let query = this.ctx.supabase
+        .from('rentals')
+        .select('id', { count: 'exact', head: true })
+        .eq('organization_id', this.ctx.organizationId);
+      if (filters.warehouseId) {
+        query = query.eq('warehouse_id', filters.warehouseId);
+      }
+      if (filters.status === 'overdue') {
+        query = query.eq('status', 'out').lt('expected_return_at', nowIso);
+      } else if (filters.status && filters.status !== 'all') {
+        query = query.eq('status', filters.status);
+      }
+      return query;
+    };
 
-    if (filters.warehouseId) {
-      query = query.eq('warehouse_id', filters.warehouseId);
+    // The first page is one read that carries the exact count. A later page
+    // counts first (a head query, no rows), clamps to the last page that
+    // exists, then reads only that page: a page far past the end never reads
+    // rows at a large offset, and the one count serves the clamp and the answer.
+    let page = rentalsPage(filters.page);
+    let counted: number | null = null;
+    if (page > 1) {
+      const head = await countRentals();
+      if (head.error) throw new ServiceError('internal_error', head.error.message);
+      counted = head.count ?? 0;
+      page = Math.min(page, Math.max(1, Math.ceil(counted / pageSize)));
     }
-    if (filters.status === 'overdue') {
-      query = query.eq('status', 'out').lt('expected_return_at', new Date().toISOString());
-    } else if (filters.status && filters.status !== 'all') {
-      query = query.eq('status', filters.status);
-    }
-
-    const { data, error } = await query;
-    if (error) throw new ServiceError('internal_error', error.message);
-    return { rentals: (data ?? []) as Array<RentalRow & { lines: RentalLineRow[] }> };
+    const res = await readPage(page);
+    if (res.error) throw new ServiceError('internal_error', res.error.message);
+    const rentals = (res.data ?? []) as unknown as Array<RentalRow & { lines: RentalLineRow[] }>;
+    const total =
+      counted ?? (typeof res.count === 'number' ? res.count : (page - 1) * pageSize + rentals.length);
+    return {
+      rentals,
+      total,
+      page,
+      pageSize,
+    };
   }
 
   async get(id: string): Promise<(RentalRow & { lines: RentalLineRow[] }) | null> {

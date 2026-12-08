@@ -18,6 +18,7 @@ import type { ReplacementReadinessGate } from '../lib/order-readiness';
 import { extractApiErrorMessage } from '../lib/po-import-approve';
 
 import { addLinesErrorStatus, canAddOrderItems, type AddItemsGateInput } from './add-order-items';
+import { TOO_MANY_TRIES_COPY } from '../lib/too-many-tries-copy';
 
 /**
  * Pure decision/validation helpers for the native "correct a line on an
@@ -462,7 +463,7 @@ const LINE_EDIT_CODE_COPY = new Map<string, string>([
   ['not_found', 'This line is no longer on the order. Pull to refresh.'],
   ['validation_error', 'That quantity cannot be used on this line.'],
   ['conflict', 'This order has moved on and can no longer be changed. Pull to refresh.'],
-  ['rate_limited', 'Too many requests. Wait a moment and try again.'],
+  ['rate_limited', TOO_MANY_TRIES_COPY],
   ['internal_error', 'Something went wrong on our side. Try again in a moment.'],
 ]);
 

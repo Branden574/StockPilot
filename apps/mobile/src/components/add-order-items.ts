@@ -3,6 +3,7 @@ import { can, type HoldOutcome, type Permission, type Role } from '@stockpilot/c
 import { searchWordGroups } from '../lib/count-picker';
 import { listStatusPredicate } from '../lib/expected-items';
 import { extractApiErrorMessage } from '../lib/po-import-approve';
+import { TOO_MANY_TRIES_COPY } from '../lib/too-many-tries-copy';
 
 /**
  * Pure decision/validation helpers for the native "add items to an existing
@@ -264,7 +265,7 @@ const ADD_LINES_CODE_COPY = new Map<string, string>([
   ['validation_error', 'One of the items cannot be added to this order. Remove it and try again.'],
   ['conflict', 'This order has moved on and can no longer be changed. Pull to refresh.'],
   ['plan_limit_exceeded', 'This workspace has reached its plan limit. Contact an administrator.'],
-  ['rate_limited', 'Too many requests. Wait a moment and try again.'],
+  ['rate_limited', TOO_MANY_TRIES_COPY],
   ['internal_error', 'Something went wrong on our side. Try again in a moment.'],
 ]);
 

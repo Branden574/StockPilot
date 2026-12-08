@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, PERMISSION_REFUSED_COPY } from '@stockpilot/core';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/plain-refusals (2026-12-08): the plain refusals and warehouse access check release (PR #862,
+ * web and phone) is published at the top, directly below the Liquid Glass draft and above the settings messages and
+ * page rules release. Its words are pinned to the code they rest on.
+ */
+const ID = 'plain-refusals-and-warehouse-access-check-2026-12';
+const AT = '2026-12-08T05:19:00Z';
+const SETTINGS_ID = 'security-settings-messages-and-page-rules-2026-12';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+
+const REFUSED_SENTENCE = 'You do not have access to do that.';
+const READ_SENTENCE = "We couldn't check your warehouse access. Try again in a moment.";
+const NOTE_SENTENCE =
+  "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.";
+
+describe('the plain refusals and warehouse access check release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the settings messages and page rules release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(SETTINGS_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('has the two entries, in order, the first for every member and the second for whoever counts', () => {
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['refused-action-says-one-plain-sentence', 'improved', 'Messages'],
+      ['count-sheet-and-list-say-when-warehouse-access-not-checked', 'improved', 'Cycle counts'],
+    ]);
+    const first = entry('refused-action-says-one-plain-sentence');
+    expect(first.audience).toBeUndefined();
+    expect(first.link).toBeUndefined();
+    const second = entry('count-sheet-and-list-say-when-warehouse-access-not-checked');
+    expect(second.audience).toEqual({
+      anyPermission: ['cycle_counts:read', 'stock:adjust'],
+      modules: ['cycle_counts'],
+    });
+    expect(second.link).toEqual({ href: '/dashboard/cycle-counts', label: 'Open Cycle counts' });
+  });
+
+  it('tells the refused-action sentence that core sends, and not the old internal-name wording', () => {
+    expect(PERMISSION_REFUSED_COPY).toBe(REFUSED_SENTENCE);
+    const first = entry('refused-action-says-one-plain-sentence');
+    expect(first.title).toContain(`"${PERMISSION_REFUSED_COPY}"`);
+    expect(first.whatChanged).toContain(`"${PERMISSION_REFUSED_COPY}"`);
+    expect(first.whatChanged).toContain('"Missing permission:"');
+    const guard = source('../../../../../packages/core/src/guards/db-guard-copy.ts');
+    expect(guard).toContain(`export const PERMISSION_REFUSED_COPY = '${REFUSED_SENTENCE}';`);
+    const context = source('../../server/services/context.ts');
+    expect(context).not.toContain('Missing permission:');
+  });
+
+  it('tells the read sentence that the count PDF route, the count list and the linked exceptions route send', () => {
+    expect(WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE).toBe(READ_SENTENCE);
+    const second = entry('count-sheet-and-list-say-when-warehouse-access-not-checked');
+    expect(second.whatChanged).toContain(`"${WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}"`);
+    const routes = [
+      '../../app/api/cycle-counts/[id]/pdf/route.tsx',
+      '../../app/api/v1/cycle-counts/route.ts',
+      '../../app/api/v1/cycle-counts/[id]/exceptions/route.ts',
+    ];
+    for (const path of routes) {
+      const text = source(path);
+      expect(text, path).toContain(
+        "import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';",
+      );
+      expect(text, path).toContain('accessUnreadableMessage: WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE,');
+    }
+  });
+
+  it('leaves adding a note with its own sentence, which says that nothing was changed', () => {
+    expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(NOTE_SENTENCE);
+    const second = entry('count-sheet-and-list-say-when-warehouse-access-not-checked');
+    expect(second.howItAffectsYou).toContain(
+      'Adding a note to a count keeps its own sentence, which says that nothing was changed.',
+    );
+    const action = source('../../server/actions/cycle-counts.ts');
+    const note = action.slice(action.indexOf('export async function addCycleCountNoteAction'));
+    expect(note).toContain('return toResult(e);');
+    expect(note.slice(0, note.indexOf('\n}\n'))).not.toContain(
+      'WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE',
+    );
+    const answer = source('../../server/lib/api-error-response.ts');
+    expect(answer).toContain(
+      'opts.accessUnreadableMessage ?? ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY',
+    );
+  });
+});
