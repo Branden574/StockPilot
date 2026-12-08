@@ -62,10 +62,15 @@ export const settings: AreaSites = {
     },
     { file: `${S}/restore-snapshot-button.tsx`, action: 'restoreFromPointAction' },
     { file: `${S}/webhooks-panel.tsx`, action: 'createIntegrationEndpointAction' },
+    // The webhook row buttons (Send test, Enable or Disable, Delete) hold the
+    // row's busy state until the call ends, cleared in a finally.
+    { file: `${S}/webhooks-panel.tsx`, action: 'testIntegrationEndpointAction' },
+    { file: `${S}/webhooks-panel.tsx`, action: 'setIntegrationEndpointEnabledAction' },
+    { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction' },
 
     // Slice 8: the calls the scanner did not list. None has a busy state of
     // its own to clear: a React transition (or the form library) ends its own
-    // pending flag, and the webhook row buttons have none.
+    // pending flag.
     // Save changes; Reset to default was already in this shape (B54).
     { file: `${S}/dashboard-customizer.tsx`, action: 'setDashboardLayoutAction', busy: 'none' },
     { file: `${S}/industry-packs.tsx`, action: 'applyIndustryPackAction', busy: 'none' },
@@ -75,13 +80,6 @@ export const settings: AreaSites = {
     { file: `${S}/nav-customizer.tsx`, action: 'setNavOverridesAction', busy: 'none' },
     { file: `${S}/sage-intacct-card.tsx`, action: 'saveIntacctSettingsAction', busy: 'none' },
     { file: `${S}/terminology-editor.tsx`, action: 'updateTerminologyAction', busy: 'none' },
-    { file: `${S}/webhooks-panel.tsx`, action: 'testIntegrationEndpointAction', busy: 'none' },
-    {
-      file: `${S}/webhooks-panel.tsx`,
-      action: 'setIntegrationEndpointEnabledAction',
-      busy: 'none',
-    },
-    { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction', busy: 'none' },
 
     // Slice 9: Roles and permissions. A save that got no answer may still
     // have been saved, so the box is shown ticked when either its old value

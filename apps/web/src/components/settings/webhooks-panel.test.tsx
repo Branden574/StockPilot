@@ -111,4 +111,67 @@ describe('WebhooksPanel', () => {
       screen.getByRole('button', { name: 'Done, hide the signing secret' }),
     ).toBeInTheDocument();
   });
+
+  describe('row buttons wait for their answer', () => {
+    type Resolve = (v: unknown) => void;
+    async function setup() {
+      const actions = await import('@/server/actions/integration-endpoints');
+      let resolve!: Resolve;
+      let reject!: (e: unknown) => void;
+      const pending = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { actions, pending, resolve, reject };
+    }
+    const sendTest = (name: string) => screen.getByRole('button', { name });
+    const SEND = 'Send test to Slack endpoint Ops channel';
+
+    it('sends one request for two quick presses, and frees the row after an answer', async () => {
+      const { actions, pending, resolve } = await setup();
+      vi.mocked(actions.testIntegrationEndpointAction).mockReturnValueOnce(pending as never);
+      render(<WebhooksPanel endpoints={ENDPOINTS} />);
+      fireEvent.click(sendTest(SEND));
+      fireEvent.click(sendTest(SEND));
+      expect(vi.mocked(actions.testIntegrationEndpointAction)).toHaveBeenCalledTimes(1);
+      expect(sendTest(SEND)).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Disable' })).toBeDisabled();
+      expect(
+        screen.getByRole('button', { name: 'Delete Slack endpoint Ops channel' }),
+      ).toBeDisabled();
+      // The other row stays usable.
+      expect(screen.getByRole('button', { name: 'Enable' })).toBeEnabled();
+      resolve({ ok: true, data: { ok: true } });
+      await waitFor(() => expect(sendTest(SEND)).toBeEnabled());
+      expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+    });
+
+    it('frees the row after a refusal', async () => {
+      const { actions, pending, resolve } = await setup();
+      vi.mocked(actions.setIntegrationEndpointEnabledAction).mockReturnValueOnce(pending as never);
+      render(<WebhooksPanel endpoints={ENDPOINTS} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+      expect(vi.mocked(actions.setIntegrationEndpointEnabledAction)).toHaveBeenCalledTimes(1);
+      resolve({ ok: false, error: { message: 'Not allowed.' } });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled());
+    });
+
+    it('frees the row after no answer (a rejected action)', async () => {
+      const { actions, pending, reject } = await setup();
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
+      vi.mocked(actions.deleteIntegrationEndpointAction).mockReturnValueOnce(pending as never);
+      render(<WebhooksPanel endpoints={ENDPOINTS} />);
+      const del = screen.getByRole('button', { name: 'Delete Slack endpoint Ops channel' });
+      fireEvent.click(del);
+      fireEvent.click(del);
+      expect(vi.mocked(actions.deleteIntegrationEndpointAction)).toHaveBeenCalledTimes(1);
+      expect(del).toBeDisabled();
+      reject(new Error('network'));
+      await waitFor(() => expect(del).toBeEnabled());
+    });
+  });
 });
