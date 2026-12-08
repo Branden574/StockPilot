@@ -101,9 +101,15 @@ export function DistributeBundleModal({
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [quantity, setQuantity] = React.useState('1');
-  const [warehouseId, setWarehouseId] = React.useState(
-    warehouses.find((w) => w.id === preferredWarehouseId)?.id ?? warehouses[0]?.id ?? '',
-  );
+  // The warehouse the person picked, if they picked one. Until then the start
+  // follows the page, so kits assembled in this same visit (the page refreshes
+  // and passes a new preferredWarehouseId) are not missed.
+  const [pickedWarehouseId, setPickedWarehouseId] = React.useState<string | null>(null);
+  const warehouseId =
+    pickedWarehouseId ??
+    warehouses.find((w) => w.id === preferredWarehouseId)?.id ??
+    warehouses[0]?.id ??
+    '';
   const [scheduleEventId, setScheduleEventId] = React.useState<string>(NO_EVENT);
   const [notes, setNotes] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -124,7 +130,7 @@ export function DistributeBundleModal({
   ];
 
   function changeWarehouse(next: string) {
-    setWarehouseId(next);
+    setPickedWarehouseId(next);
     // Whether an event is asked for depends on the warehouse, so a choice
     // made for another warehouse is not carried over.
     if (eventCandidates === null || eventCandidates.length > 0) setScheduleEventId(NO_EVENT);
