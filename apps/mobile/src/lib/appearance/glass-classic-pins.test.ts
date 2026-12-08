@@ -50,8 +50,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // StatGrid's rows of two flex: 1 cells instead of one wrapping row of 48% columns, so on an iPad
   // they stay two to a row after landscape and back; the cards, words and gaps are the same).
   // Before this the pin was 40ef2f75...3eb5.
+  // Re-pinned with the owner's yes for B71 (Classic is meant to change: Home shows no stand-in
+  // words at launch: no name until the account's own name loads, no workspace name until the
+  // workspace loads, and never the email address). Before this the pin was 49a69d65...9770.
   'app/(drawer)/(tabs)/index.tsx':
-    '49a69d6511c1e34a3befa95cf82d40d5e55ee2d24bf56fba5070ad743d969770',
+    'ae28126428037ce34b050e34ca9cb956866c92dda0ca01472e1381802f2c1015',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.

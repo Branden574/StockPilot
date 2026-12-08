@@ -55,7 +55,12 @@ import { useAuth } from '@/lib/auth-context';
 import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
-import { homeGreeting, nextDayPartChange } from '@/lib/greeting';
+import {
+  homeGreeting,
+  homeGreetingName,
+  homeWorkspaceLabel,
+  nextDayPartChange,
+} from '@/lib/greeting';
 import { refreshHome } from '@/lib/home-refresh';
 import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
 import { readSetUpInputsForHold } from '@/lib/set-up-inputs';
@@ -207,7 +212,14 @@ export default function Home() {
   // Derived, not stored: the header label IS the workspace switcher's active
   // org name. It used to be useState set synchronously at the top of load(),
   // which is the same value one render late (with the same fallbacks).
-  const orgName = user && activeOrgId ? (activeOrgName ?? 'Workspace') : 'Your workspace';
+  // Null while the workspace loads: no stand-in name at launch (B71).
+  const orgLabel = homeWorkspaceLabel({
+    signedIn: !!user,
+    activeOrgId,
+    activeOrgName,
+    workspaceLoading,
+  });
+  const orgName = orgLabel ?? '';
   const [refreshing, setRefreshing] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [unread, setUnread] = React.useState(0);
@@ -421,8 +433,8 @@ export default function Home() {
   const recentUnavailable = noWorkspace || recentFailed;
 
   const dateLabel = `TODAY · ${SHORT_DAY[now.getDay()].toUpperCase()} ${SHORT_MONTH[now.getMonth()].toUpperCase()} ${now.getDate()}`;
-  const firstName =
-    (profile.fullName ?? '').split(/\s+/)[0] || (user?.email ? user.email.split('@')[0] : 'there');
+  // No name while the profile loads, and never the email address (B71).
+  const greetingName = homeGreetingName(profile.fullName, profile.loaded);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
   // A sync problem is said in its tone; every other state in the muted ink.
   const syncColor =
@@ -479,25 +491,29 @@ export default function Home() {
           >
             {homeGreeting(now)}
             {lg ? ' ' : '\n'}
-            <Em>{firstName}.</Em>
+            {greetingName !== null ? <Em>{greetingName}.</Em> : '\u00a0'}
           </Display>
           {/* A member in no workspace: no workspace line here; the one line
               under it says they are in none. */}
-          {notInWorkspace ? null : lg ? (
-            <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
-          ) : (
-            <Mono
-              key={`subline-${scaleKey}`}
-              size={13.5}
-              tracking={0.02}
-              color={c.ink3}
-              style={{ marginTop: 10 }}
-            >
-              {orgName} ·{' '}
-              <Mono size={13.5} tracking={0.02} color={syncColor}>
-                {sync.label}
-              </Mono>
-            </Mono>
+          {lg && orgLabel === null ? null : (
+            <>
+              {notInWorkspace ? null : lg ? (
+                <GlassHomeSubline key={`subline-${scaleKey}`} orgName={orgName} now={now} />
+              ) : (
+                <Mono
+                  key={`subline-${scaleKey}`}
+                  size={13.5}
+                  tracking={0.02}
+                  color={c.ink3}
+                  style={{ marginTop: 10 }}
+                >
+                  {orgLabel !== null ? `${orgLabel} · ` : null}
+                  <Mono size={13.5} tracking={0.02} color={syncColor}>
+                    {sync.label}
+                  </Mono>
+                </Mono>
+              )}
+            </>
           )}
           <View style={{ marginTop: lg ? 8 : 12 }}>
             <MobileTour tour={MOBILE_HOME_TOUR} />

@@ -28,6 +28,37 @@ export function homeGreeting(date: Date): string {
 }
 
 /**
+ * The name Home greets by: the first word of the account's full name, and
+ * "there" once the profile has loaded with none. Null while the profile is
+ * still loading with no name in hand: Home then shows no name (it used to
+ * fall back to the email address's first part, docket B71).
+ */
+export function homeGreetingName(
+  fullName: string | null | undefined,
+  profileLoaded: boolean,
+): string | null {
+  const first = (fullName ?? '').trim().split(/\s+/)[0] ?? '';
+  if (first !== '') return first;
+  return profileLoaded ? 'there' : null;
+}
+
+/**
+ * The workspace Home names under the greeting: the active workspace's name,
+ * "Workspace" when its name is not known, "Your workspace" once loading has
+ * ended with none. Null while the workspace is still loading (docket B71).
+ */
+export function homeWorkspaceLabel(input: {
+  signedIn: boolean;
+  activeOrgId: string | null;
+  activeOrgName: string | null;
+  workspaceLoading: boolean;
+}): string | null {
+  if (input.signedIn && input.activeOrgId) return input.activeOrgName ?? 'Workspace';
+  if (input.workspaceLoading) return null;
+  return 'Your workspace';
+}
+
+/**
  * The next moment Home's words change: noon and 5 PM (the greeting) and
  * midnight (the date line, and the greeting back to morning). Home reads the
  * clock again then, so a Home screen left open all day, such as a shared
