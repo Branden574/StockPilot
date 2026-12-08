@@ -3,7 +3,11 @@ import * as path from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { screenFunction } from './__fixtures__/screen-functions';
+import { effectCallback, screenCallback, screenFunction } from './__fixtures__/screen-functions';
+import { scheduleCreateAlert } from './schedule-create';
+
+// The module is loaded for what its alert says; nothing here sends a request.
+vi.mock('./api', () => ({ api: vi.fn() }));
 
 /**
  * SCHEDULE EVENTS AND SERIAL NUMBERS ARE SAVED BY THE SERVER.
@@ -158,6 +162,7 @@ describe('New event', () => {
     const back = vi.fn();
     const shownForRef = { current: SHOWN };
     const submitting = { current: false };
+    const unknownFor = { current: null as string | null };
     const isOnline = async () => true;
     const submit = screenFunction<() => Promise<void>>(NEW_EVENT, 'submit', {
       orgId: ORG,
@@ -171,6 +176,8 @@ describe('New event', () => {
       requesterName: '',
       shownForRef,
       submitting,
+      unknownFor,
+      scheduleCreateAlert,
       setBusy: (v: boolean) => state.busy.push(v),
       createScheduleEvent: create,
       isOnline,
@@ -180,7 +187,7 @@ describe('New event', () => {
       supabase: noTableWrites,
       ...over,
     });
-    return { state, create, alert, back, shownForRef, submitting, isOnline, submit };
+    return { state, create, alert, back, shownForRef, submitting, unknownFor, isOnline, submit };
   }
 
   it('sends the form with the instants the screen built, under the organization and account on screen', async () => {
@@ -217,24 +224,107 @@ describe('New event', () => {
     expect(src).toContain('() => eventEndAt(startsAt, durationHours, allDay, zone),');
   });
 
+  const MODULE_OFF = { kind: 'refused', message: 'Schedule is turned off for this organization.' };
+  const NO_CONNECTION = {
+    kind: 'refused',
+    message: 'Could not reach the server. Check your connection and try again.',
+  };
+  const MAYBE_SAVED = 'This may not have been saved. Check the Schedule before adding it again.';
+  const NOT_KNOWN = { kind: 'unconfirmed', message: MAYBE_SAVED };
+
   it.each([
-    ['a refusal', { kind: 'refused', message: 'Schedule is turned off for this organization.' }],
-    [
-      'a result that is not known',
-      {
-        kind: 'unconfirmed',
-        message: 'This may not have been saved. Check the Schedule before adding it again.',
-      },
-    ],
-  ])('%s is said, and the form stays', async (_label, outcome) => {
+    ['a refusal', MODULE_OFF, 'Could not schedule'],
+    ['a result that is not known', NOT_KNOWN, 'Event not confirmed'],
+  ])('%s is said under its own title, and the form stays', async (_label, outcome, title) => {
     const s = screen();
     s.create.mockResolvedValue(outcome);
     await s.submit();
     expect(s.alert).toHaveBeenCalledTimes(1);
-    expect(s.alert).toHaveBeenCalledWith('Could not schedule', outcome.message);
+    expect(s.alert).toHaveBeenCalledWith(title, outcome.message);
     expect(s.back).not.toHaveBeenCalled();
     expect(s.state.busy).toEqual([true, false]);
     expect(s.submitting.current).toBe(false);
+  });
+
+  it('a refused try after one that is not known says its own sentence, then that the event may be saved', async () => {
+    const s = screen();
+    s.create.mockResolvedValueOnce(NOT_KNOWN).mockResolvedValue(NO_CONNECTION);
+    await s.submit();
+    await s.submit();
+    // A refusal does not end it: the next one says it again.
+    await s.submit();
+    expect(s.alert.mock.calls).toEqual([
+      ['Event not confirmed', MAYBE_SAVED],
+      ['Event not confirmed', `${NO_CONNECTION.message} ${MAYBE_SAVED}`],
+      ['Event not confirmed', `${NO_CONNECTION.message} ${MAYBE_SAVED}`],
+    ]);
+    expect(s.back).not.toHaveBeenCalled();
+  });
+
+  it('a second result that is not known says the sentence once', async () => {
+    const s = screen();
+    s.create.mockResolvedValue(NOT_KNOWN);
+    await s.submit();
+    await s.submit();
+    expect(s.alert.mock.calls).toEqual([
+      ['Event not confirmed', MAYBE_SAVED],
+      ['Event not confirmed', MAYBE_SAVED],
+    ]);
+  });
+
+  it('only an answered success ends it', async () => {
+    const s = screen();
+    s.create
+      .mockResolvedValueOnce(NOT_KNOWN)
+      .mockResolvedValueOnce({ kind: 'saved', id: 'e1' })
+      .mockResolvedValue(MODULE_OFF);
+    await s.submit();
+    await s.submit();
+    expect(s.back).toHaveBeenCalledTimes(1);
+    await s.submit();
+    expect(s.alert.mock.calls).toEqual([
+      ['Event not confirmed', MAYBE_SAVED],
+      ['Could not schedule', MODULE_OFF.message],
+    ]);
+  });
+
+  it('a try that is not known under one organization or account says nothing under another', async () => {
+    for (const now of [`${USER}:another-organization`, `another-account:${ORG}`]) {
+      const s = screen();
+      s.create.mockResolvedValueOnce(NOT_KNOWN).mockResolvedValue(MODULE_OFF);
+      await s.submit();
+      s.shownForRef.current = now;
+      await s.submit();
+      expect(s.alert.mock.calls[1], now).toEqual(['Could not schedule', MODULE_OFF.message]);
+      // Back under the first, it is still not known.
+      s.shownForRef.current = SHOWN;
+      await s.submit();
+      expect(s.alert.mock.calls[2], now).toEqual([
+        'Event not confirmed',
+        `${MODULE_OFF.message} ${MAYBE_SAVED}`,
+      ]);
+    }
+  });
+
+  it('a result that is not known is kept even when it arrives after the organization changed', async () => {
+    const s = screen();
+    const out = held<unknown>();
+    s.create.mockReturnValueOnce(out.promise).mockResolvedValue(MODULE_OFF);
+    const running = s.submit();
+    s.shownForRef.current = `${USER}:another-organization`;
+    out.resolve(NOT_KNOWN);
+    await running;
+    expect(s.alert).not.toHaveBeenCalled();
+    s.shownForRef.current = SHOWN;
+    await s.submit();
+    expect(s.alert.mock.calls).toEqual([
+      ['Event not confirmed', `${MODULE_OFF.message} ${MAYBE_SAVED}`],
+    ]);
+  });
+
+  it('the screen keeps the try that is not known for as long as it is open', () => {
+    const src = code(NEW_EVENT).replace(/\s+/g, ' ');
+    expect(src).toContain('const unknownFor = React.useRef<string | null>(null);');
   });
 
   it('a second tap while the first is out sends nothing more', async () => {
@@ -366,6 +456,7 @@ describe('the item screen’s serial numbers', () => {
     };
     deps.removeRow = screenFunction(ITEM, 'removeRow', deps);
     deps.showNotKnown = screenFunction(ITEM, 'showNotKnown', deps);
+    const readAgain = screenCallback<() => Promise<void>>(ITEM, 'readAgain', deps);
     const changeStatus = screenFunction<(row: Row, next: string) => Promise<void>>(
       ITEM,
       'changeStatus',
@@ -386,6 +477,7 @@ describe('the item screen’s serial numbers', () => {
       changeStatus,
       removeSerial,
       confirmDelete,
+      readAgain,
     };
   }
   const statusOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)?.current_status;
@@ -537,6 +629,81 @@ describe('the item screen’s serial numbers', () => {
     });
   });
 
+  describe('a pull on the item screen', () => {
+    it('after a change that is not known and a list that did not read, reads the list again', async () => {
+      const c = card();
+      c.change.mockResolvedValue({ kind: 'unconfirmed', message: 'connection sentence' });
+      c.fetchPage.mockResolvedValueOnce(null);
+      await c.changeStatus(A, 'damaged');
+      expect(c.state.rows).toEqual([]);
+      expect(c.state.error).toBe('connection sentence');
+
+      c.fetchPage.mockResolvedValueOnce({ rows: [{ ...A, current_status: 'damaged' }, B], count: 2 });
+      await c.readAgain();
+      expect(c.fetchPage).toHaveBeenLastCalledWith(0);
+      expect(c.state.rows).toEqual([{ ...A, current_status: 'damaged' }, B]);
+      expect(c.state.total).toBe(2);
+      expect(c.state.counts).toEqual([2]);
+      // What was said was about rows that are no longer the ones shown.
+      expect(c.state.error).toBeNull();
+    });
+
+    it('a list that still does not read leaves what is shown, and the read says so itself', async () => {
+      const c = card();
+      c.state.rows = [];
+      c.state.error = 'connection sentence';
+      c.fetchPage.mockImplementation(async () => {
+        c.state.error = 'the read’s own words';
+        return null;
+      });
+      await c.readAgain();
+      expect(c.state.rows).toEqual([]);
+      expect(c.state.error).toBe('the read’s own words');
+      expect(c.state.counts).toEqual([]);
+    });
+
+    it('while a change is out nothing is read: its own result says what is shown', async () => {
+      const c = card();
+      c.changing.current = true;
+      await c.readAgain();
+      expect(c.fetchPage).not.toHaveBeenCalled();
+    });
+
+    it('a read that answers after the organization, account or item changed is dropped', async () => {
+      const c = card();
+      const out = held<unknown>();
+      c.fetchPage.mockReturnValueOnce(out.promise);
+      const running = c.readAgain();
+      c.shownForRef.current = `${USER}:${ORG}:another-item`;
+      out.resolve({ rows: [], count: 0 });
+      await running;
+      expect(c.state.rows.map((r) => r.id)).toEqual([A.id, B.id, FROM_RECEIPT.id]);
+      expect(c.state.counts).toEqual([]);
+    });
+
+    it('each pull runs it once, and nothing runs it before the first pull', () => {
+      const readAgain = vi.fn();
+      const pulls = { current: 0 };
+      const run = (refreshNonce: number) =>
+        effectCallback<() => void>(ITEM, 'pulls.current', { pulls, refreshNonce, readAgain })();
+      run(0);
+      expect(readAgain).not.toHaveBeenCalled();
+      run(1);
+      run(1);
+      expect(readAgain).toHaveBeenCalledTimes(1);
+      run(2);
+      expect(readAgain).toHaveBeenCalledTimes(2);
+    });
+
+    it('the screen counts its pulls and hands the count to the card', () => {
+      const src = code(ITEM).replace(/\s+/g, ' ');
+      expect(src).toContain('const [serialsPulls, setSerialsPulls] = React.useState(0);');
+      expect(src).toContain('refreshVerification(); setSerialsPulls((n) => n + 1); await load();');
+      expect(src).toContain('onCountChange={setSerialCount} refreshNonce={serialsPulls} />');
+      expect(src).toContain('const pulls = React.useRef(refreshNonce);');
+    });
+  });
+
   describe('a delete', () => {
     const pressDelete = (alert: ReturnType<typeof vi.fn>) => {
       const buttons = alert.mock.calls[0]![2] as { text: string; onPress?: () => void }[];
@@ -652,6 +819,8 @@ describe('the item screen’s serial numbers', () => {
       const state = { busy: [] as boolean[], errors: [] as (string | null)[], notKnown: [] as boolean[] };
       const add = vi.fn();
       const onAdded = vi.fn();
+      const onLate = vi.fn();
+      const shown = { current: true };
       const shownForRef = { current: CARD_SHOWN };
       const submitting = { current: false };
       const isOnline = async () => true;
@@ -669,12 +838,14 @@ describe('the item screen’s serial numbers', () => {
         setSubmitError: (v: string | null) => state.errors.push(v),
         onNotKnown: (v: boolean) => state.notKnown.push(v),
         onAdded,
+        onLate,
+        shown,
         addItemSerials: add,
         isOnline,
         supabase: noTableWrites,
         ...over,
       });
-      return { state, add, onAdded, shownForRef, submitting, isOnline, addSerials };
+      return { state, add, onAdded, onLate, shown, shownForRef, submitting, isOnline, addSerials };
     }
 
     it('sends the list for the item and warehouse under the organization and account on screen', async () => {
@@ -699,17 +870,20 @@ describe('the item screen’s serial numbers', () => {
       expect(s.state.busy).toEqual([true, false]);
     });
 
+    // A refusal says nothing about an earlier try, so it leaves the flag as it
+    // is; a try with no clear answer sets it, whatever the read said.
     it.each([
-      ['refused', false],
-      ['not-saved', false],
-      ['unconfirmed', true],
+      ['refused', []],
+      ['not-saved', [true]],
+      ['unconfirmed', [true]],
     ])('%s is said in the sheet, which stays open', async (kind, notKnown) => {
       const s = sheet();
       s.add.mockResolvedValue({ kind, message: 'a sentence' });
       await s.addSerials();
       expect(s.onAdded).not.toHaveBeenCalled();
+      expect(s.onLate).not.toHaveBeenCalled();
       expect(s.state.errors).toEqual([null, 'a sentence']);
-      expect(s.state.notKnown).toEqual([notKnown]);
+      expect(s.state.notKnown).toEqual(notKnown);
       expect(s.state.busy).toEqual([true, false]);
       expect(s.submitting.current).toBe(false);
     });
@@ -720,6 +894,75 @@ describe('the item screen’s serial numbers', () => {
       await s.addSerials();
       expect((s.add.mock.calls[0]![0] as { recheck: boolean }).recheck).toBe(true);
       expect(s.state.notKnown).toEqual([true]);
+    });
+
+    it('a refused try about another list does not end a result that is not known', async () => {
+      const s = sheet({ recheck: true });
+      s.add.mockResolvedValue({ kind: 'refused', message: 'a sentence' });
+      await s.addSerials();
+      expect(s.state.notKnown).toEqual([]);
+      expect(s.state.errors).toEqual([null, 'a sentence']);
+    });
+
+    it('only a saved add ends a result that is not known', async () => {
+      const s = sheet({ recheck: true });
+      s.add.mockResolvedValue({ kind: 'saved', added: 2 });
+      await s.addSerials();
+      expect(s.state.notKnown).toEqual([false]);
+      expect(s.onAdded).toHaveBeenCalledWith(2);
+    });
+
+    it.each([['not-saved'], ['unconfirmed']])(
+      'the sheet closed while the request was out: a %s result has the list read again',
+      async (kind) => {
+        const s = sheet();
+        const out = held<unknown>();
+        s.add.mockReturnValueOnce(out.promise);
+        const running = s.addSerials();
+        s.shown.current = false;
+        out.resolve({ kind, message: 'a sentence' });
+        await running;
+        expect(s.onLate).toHaveBeenCalledTimes(1);
+        expect(s.state.notKnown).toEqual([]);
+        expect(s.onAdded).not.toHaveBeenCalled();
+      },
+    );
+
+    it('the sheet closed while the request was out: a refusal reads nothing', async () => {
+      const s = sheet();
+      const out = held<unknown>();
+      s.add.mockReturnValueOnce(out.promise);
+      const running = s.addSerials();
+      s.shown.current = false;
+      out.resolve({ kind: 'refused', message: 'a sentence' });
+      await running;
+      expect(s.onLate).not.toHaveBeenCalled();
+      expect(s.state.notKnown).toEqual([]);
+    });
+
+    it('a result for a sheet that is closed: the list is read again; reopened by then: closing it will', () => {
+      for (const open of [false, true]) {
+        const onAdded = vi.fn();
+        const setNotKnown = vi.fn();
+        const lateResult = screenFunction<() => void>(ITEM, 'lateResult', {
+          openRef: { current: open },
+          setNotKnown,
+          onAdded,
+        });
+        lateResult();
+        expect(onAdded.mock.calls, String(open)).toEqual(open ? [] : [[0]]);
+        expect(setNotKnown.mock.calls, String(open)).toEqual(open ? [[true]] : []);
+      }
+    });
+
+    it('the sheet’s content knows when it is no longer the one shown', () => {
+      const shown = { current: true };
+      const cleanup = effectCallback<() => () => void>(ITEM, 'shown.current = false', { shown })();
+      expect(shown.current).toBe(true);
+      cleanup();
+      expect(shown.current).toBe(false);
+      const src = code(ITEM).replace(/\s+/g, ' ');
+      expect(src).toContain('recheck={notKnown} onNotKnown={setNotKnown} onLate={lateResult} onClose={closeSheet}');
     });
 
     it('a second tap while the first is out sends nothing more', async () => {

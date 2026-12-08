@@ -39,6 +39,9 @@ export const SCHEDULE_CREATE_PATH = '/api/v1/schedule';
 /** The alert's title, the New event screen's own. */
 export const SCHEDULE_CREATE_FAILED_TITLE = 'Could not schedule';
 
+/** The alert's title when the event may or may not be on the Schedule. */
+export const SCHEDULE_CREATE_UNCONFIRMED_TITLE = 'Event not confirmed';
+
 export const SCHEDULE_CREATE_COPY = {
   notAllowed: 'You do not have access to do that in this organization.',
   moduleOff: 'Schedule is turned off for this organization.',
@@ -87,6 +90,29 @@ export type ScheduleCreateOutcome =
   | { kind: 'refused'; message: string }
   /** No clear answer came: the event may or may not be on the Schedule. */
   | { kind: 'unconfirmed'; message: string };
+
+/**
+ * The alert for a try that did not end as saved. `earlierUnknown` is true
+ * while an earlier try on this screen is still not known to be saved or not:
+ * a refusal then says its own sentence and, after it, that the event may be
+ * there, under the not-known title, because the refusal is about this try
+ * only.
+ */
+export function scheduleCreateAlert(
+  outcome: Exclude<ScheduleCreateOutcome, { kind: 'saved' }>,
+  earlierUnknown: boolean,
+): { title: string; message: string } {
+  if (outcome.kind === 'unconfirmed') {
+    return { title: SCHEDULE_CREATE_UNCONFIRMED_TITLE, message: outcome.message };
+  }
+  if (earlierUnknown) {
+    return {
+      title: SCHEDULE_CREATE_UNCONFIRMED_TITLE,
+      message: `${outcome.message} ${SCHEDULE_CREATE_COPY.maybeSaved}`,
+    };
+  }
+  return { title: SCHEDULE_CREATE_FAILED_TITLE, message: outcome.message };
+}
 
 /** A connection check that fails is not an answer: the request is tried. */
 async function isOffline(isOnline: () => Promise<boolean>): Promise<boolean> {

@@ -46,8 +46,8 @@ import {
 } from '@/lib/org-zone-times';
 import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
 import {
-  SCHEDULE_CREATE_FAILED_TITLE,
   createScheduleEvent,
+  scheduleCreateAlert,
   type ScheduleCreateOutcome,
 } from '@/lib/schedule-create';
 import { isOnline } from '@/lib/sync';
@@ -112,6 +112,10 @@ export default function NewScheduleEvent() {
   });
   // Held in a ref too, so two taps in one frame send one event.
   const submitting = React.useRef(false);
+  // The account and organization a try was sent under that got no clear
+  // answer: the event may be on the Schedule. Kept until a try under them is
+  // answered as saved, or the screen is left.
+  const unknownFor = React.useRef<string | null>(null);
   // The organization's time zone, read the way the Receive screen reads it.
   // Until it is read the times use the phone's own clock, as they did.
   const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
@@ -185,10 +189,13 @@ export default function NewScheduleEvent() {
       submitting.current = false;
       setBusy(false);
     }
+    if (outcome.kind === 'unconfirmed') unknownFor.current = startedFor;
+    if (outcome.kind === 'saved' && unknownFor.current === startedFor) unknownFor.current = null;
     if (shownForRef.current !== startedFor) return;
     if (outcome.kind !== 'saved') {
       // A refusal, or no clear answer: the form stays as it is.
-      Alert.alert(SCHEDULE_CREATE_FAILED_TITLE, outcome.message);
+      const said = scheduleCreateAlert(outcome, unknownFor.current === startedFor);
+      Alert.alert(said.title, said.message);
       return;
     }
     router.back();
