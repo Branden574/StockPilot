@@ -8,7 +8,7 @@
 -- Before 0526 every line that names the function fails (it does not exist);
 -- the fixture lines F1 to F3 pass either way.
 begin;
-select plan(47);
+select plan(51);
 
 \set org_a   '''b9526000-0000-0000-0000-00000000000a'''
 \set org_b   '''b9526000-0000-0000-0000-00000000000b'''
@@ -100,6 +100,10 @@ select is(
      where p.oid = to_regprocedure('public.apply_industry_pack(uuid, text, jsonb, jsonb)'))) a where a.grantee = 0),
   0,
   'C5: nothing for PUBLIC');
+select ok(
+  (select p.prosrc ~* 'for\s+no\s+key\s+update' and p.prosrc !~* 'for\s+update'
+     from pg_proc p where p.oid = to_regprocedure('public.apply_industry_pack(uuid, text, jsonb, jsonb)')),
+  'C6: the organization''s row is taken FOR NO KEY UPDATE, the lock of a plain UPDATE, and nowhere FOR UPDATE');
 
 -- ── R. Who is refused ──────────────────────────────────────────────────────
 set local "request.jwt.claim.role" to 'authenticated';
@@ -184,6 +188,11 @@ select throws_ok($$
   select public.apply_industry_pack('b9526000-0000-0000-0000-00000000000a', null,
     '[{"module_id":"planning","tier":"optional"}]'::jsonb, '{}'::jsonb)
 $$, '22023', 'Invalid industry pack contents.', 'S6: no template name is refused');
+select throws_ok(format($$
+  select public.apply_industry_pack('b9526000-0000-0000-0000-00000000000a', 'distribution',
+    '[{"module_id":"planning","tier":"optional"}]'::jsonb, jsonb_build_object('warehouse_plural', %L))
+$$, repeat('x', 41)), '22023', 'Invalid industry pack contents.',
+  'S7: a label longer than 40 characters is refused, for a key the organization would not even take it for');
 
 -- ── A. All or nothing ──────────────────────────────────────────────────────
 -- A1/A2: the write of the organization's row is made to fail AFTER the
@@ -361,6 +370,23 @@ select is(
      from public.organizations o where o.id = :org_a),
   jsonb_build_array('light_3pl', 'Campus', 'Accounts', true),
   'O2: a different template adds its module, switches none off, and leaves the labels the organization now has (they are no longer the defaults)');
+
+-- A label of exactly 40 characters is taken; a long value under a key that is
+-- not a label is not read at all. Organization B is still on the defaults.
+set local role to postgres;
+set local "request.jwt.claim.sub" to 'b9526000-0000-0000-0000-0000000000b1';
+set local role to 'authenticated';
+select lives_ok(format($$
+  select public.apply_industry_pack('b9526000-0000-0000-0000-00000000000b', 'distribution', '[]'::jsonb,
+    jsonb_build_object('warehouse_singular', %L, 'not_a_label', %L))
+$$, repeat('d', 40), repeat('x', 500)), 'L1: a label of exactly 40 characters is accepted');
+set local role to postgres;
+select is(
+  (select jsonb_build_array(domain_pack, length(terminology->>'warehouse_singular'), terminology ? 'not_a_label')
+     from public.organizations where id = :org_b),
+  jsonb_build_array('distribution', 40, false),
+  'L2: and stored whole, and the key that is not a label is not stored');
+set local "request.jwt.claim.sub" to 'b9526000-0000-0000-0000-0000000000a1';
 
 -- The billing column guard still sees the caller: the function did not make
 -- the caller anything more than they are.

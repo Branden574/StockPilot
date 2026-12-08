@@ -113,17 +113,24 @@ interface AppliedPack {
   after: { terminology?: unknown; enabled: string[]; modulesEnabled: string[] };
 }
 
-/** The function's answer (0526): { before, after }, camelCase keys as the audit row carries them. */
+/**
+ * The function's answer (0526): { before, after }, camelCase keys as the audit row carries them.
+ * The lists are bounded far above what the database can answer for a real
+ * organization: the module catalog has a few dozen modules, and the function
+ * takes at most 64 per call.
+ */
+const MAX_ENABLED_MODULES = 5000;
+const MAX_MODULES_PER_APPLY = 64;
 const appliedSchema = z.object({
   before: z.object({
     domainPack: z.string().nullable(),
     terminology: z.unknown(),
-    enabled: z.array(z.string()),
+    enabled: z.array(z.string()).max(MAX_ENABLED_MODULES),
   }),
   after: z.object({
     terminology: z.unknown(),
-    enabled: z.array(z.string()),
-    modulesEnabled: z.array(z.string()),
+    enabled: z.array(z.string()).max(MAX_ENABLED_MODULES + MAX_MODULES_PER_APPLY),
+    modulesEnabled: z.array(z.string()).max(MAX_MODULES_PER_APPLY),
   }),
 });
 
@@ -137,7 +144,7 @@ function isApplyFunctionMissing(error: { code?: string | null; message?: string 
   return error.code === '42883' && (error.message ?? '').includes(APPLY_FN);
 }
 
-type ActionSupabase = Awaited<ReturnType<typeof withContext>>['supabase'];
+type ActionContext = Awaited<ReturnType<typeof withContext>>;
 
 /**
  * The whole apply as one database transaction (0526). Returns null when the
@@ -146,13 +153,12 @@ type ActionSupabase = Awaited<ReturnType<typeof withContext>>['supabase'];
  * everything it had written.
  */
 async function applyInOneTransaction(
-  supabase: ActionSupabase,
-  organizationId: string,
+  ctx: ActionContext,
   pack: DomainPack,
   packModules: ModuleId[],
 ): Promise<AppliedPack | null> {
-  const { data, error } = await supabase.rpc(APPLY_FN, {
-    p_org_id: organizationId,
+  const { data, error } = await ctx.supabase.rpc('apply_industry_pack', {
+    p_org_id: ctx.organizationId,
     p_pack: pack,
     p_modules: packModules.map((id) => ({ module_id: id, tier: MODULE_REGISTRY[id].tier })),
     p_terminology: presetForPack(pack).terminology ?? {},
@@ -177,24 +183,23 @@ async function applyInOneTransaction(
  * leaves the first one in place; the function is what closes that.
  */
 async function applyInTwoWrites(
-  supabase: ActionSupabase,
-  organizationId: string,
-  userId: string,
+  ctx: ActionContext,
   pack: DomainPack,
   packModules: ModuleId[],
 ): Promise<AppliedPack> {
+  const { supabase } = ctx;
   // --- Read current state (org row + enabled modules) for merge + audit. ---
   const { data: orgRow, error: orgError } = await supabase
     .from('organizations')
     .select('domain_pack, terminology')
-    .eq('id', organizationId)
+    .eq('id', ctx.organizationId)
     .maybeSingle();
   if (orgError) throw new ServiceError('internal_error', orgError.message);
 
   const { data: moduleRows, error: selectError } = await supabase
     .from('organization_modules')
     .select('module_id, enabled')
-    .eq('organization_id', organizationId);
+    .eq('organization_id', ctx.organizationId);
   // Fail CLOSED: if the read fails we can't know what's already enabled. Bail
   // rather than re-stamp provenance on rows we'd otherwise think are off
   // (mirrors module-settings.ts read guard).
@@ -214,9 +219,9 @@ async function applyInTwoWrites(
   const toEnable = packModules.filter((id) => !currentEnabled.has(id));
 
   if (toEnable.length > 0) {
-    const stamp = { enabled_at: new Date().toISOString(), enabled_by: userId };
+    const stamp = { enabled_at: new Date().toISOString(), enabled_by: ctx.userId };
     const upserts = toEnable.map((id) => ({
-      organization_id: organizationId,
+      organization_id: ctx.organizationId,
       module_id: id,
       enabled: true,
       tier: MODULE_REGISTRY[id].tier,
@@ -243,7 +248,7 @@ async function applyInTwoWrites(
   const { data: updatedRow, error: updateError } = await supabase
     .from('organizations')
     .update(orgUpdate)
-    .eq('id', organizationId)
+    .eq('id', ctx.organizationId)
     .select('id')
     .maybeSingle();
   if (updateError) throw new ServiceError('internal_error', updateError.message);
@@ -284,9 +289,9 @@ async function applyInTwoWrites(
  *   3. MERGE the preset's terminology defaults over the org's existing
  *      terminology (only keys the org hasn't customized).
  */
-export async function applyIndustryPackAction(
-  input: { pack: DomainPack },
-): Promise<ActionResult<{ pack: DomainPack; enabled: ModuleId[] }>> {
+export async function applyIndustryPackAction(input: {
+  pack: DomainPack;
+}): Promise<ActionResult<{ pack: DomainPack; enabled: ModuleId[] }>> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Unknown industry pack.');
@@ -311,15 +316,13 @@ export async function applyIndustryPackAction(
     // Core modules are always-on via the registry; we deliberately do NOT write
     // rows for them (avoids noise + matches module-settings, which forbids
     // toggling core).
-    const packModules = modulesForPack(pack).filter(
-      (id) => MODULE_REGISTRY[id].tier !== 'core',
-    );
+    const packModules = modulesForPack(pack).filter((id) => MODULE_REGISTRY[id].tier !== 'core');
 
     // One transaction when the database has the function (0526); the two
     // separate writes when it does not have it yet.
     const applied =
-      (await applyInOneTransaction(ctx.supabase, ctx.organizationId, pack, packModules)) ??
-      (await applyInTwoWrites(ctx.supabase, ctx.organizationId, ctx.userId, pack, packModules));
+      (await applyInOneTransaction(ctx, pack, packModules)) ??
+      (await applyInTwoWrites(ctx, pack, packModules));
 
     // --- Audit (before/after) ------------------------------------------------
     await audit({

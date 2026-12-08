@@ -18,14 +18,17 @@
 -- One new function, public.apply_industry_pack(p_org_id, p_pack, p_modules,
 -- p_terminology), does the same work in one statement, so either all of it
 -- is kept or none of it:
---   1. takes the organization's row FOR UPDATE (one apply at a time for an
---      organization);
+--   1. takes the organization's row FOR NO KEY UPDATE (one apply at a time
+--      for an organization; a row being added for the organization elsewhere
+--      at that moment, which only needs the organization to stay, is not
+--      held up and does not hold this up);
 --   2. switches on each listed module that is not on yet, stamping who and
 --      when, as the web server did; a module already on is not touched and
 --      a module outside the list is never switched off;
 --   3. sets domain_pack, and fills only the labels the organization has not
 --      changed itself (missing, empty or still the product's default), by
---      the same rule the web server applied;
+--      the same rule the web server applied; a label longer than 40
+--      characters, the bound of the label editor, refuses the whole call;
 --   4. answers with the state before and after, which the web server writes
 --      to the audit log as before.
 -- A second apply of the same template switches nothing on, keeps every
@@ -46,7 +49,8 @@
 -- The list of modules and the labels come from the caller, as they do today
 -- (the template catalog lives in the application). The function trusts them
 -- no further than a direct write is trusted: the policies judge every row.
--- The template name is judged by the column's own CHECK.
+-- The template name is judged by the column's own CHECK. A label for one of
+-- the four keys is at most 40 characters, as in the label editor.
 --
 -- ── WHAT THIS MIGRATION DOES ───────────────────────────────────────────────
 --   0. Preflight (catalogs only): no function of this name exists yet (which
@@ -68,16 +72,22 @@
 -- no lock on any table outside the catalogs, so it has no lock prelude.
 -- scripts/db-concurrency/0526_migration_lock_footprint.sh proves it on the
 -- local stack. lock_timeout 900ms bounds anything unforeseen.
--- The function itself, when called, holds a row lock on one organizations
--- row and row locks on that organization's module rows until its statement
--- ends; it waits at most 5 s for them (lock_timeout, its own setting).
+-- The function itself, when called, holds a FOR NO KEY UPDATE row lock on
+-- one organizations row and row locks on that organization's module rows
+-- until its statement ends; it waits at most 5 s for them (lock_timeout, its
+-- own setting). That is the lock a plain UPDATE of the row takes: it does
+-- not conflict with the FOR KEY SHARE lock a foreign key check takes on the
+-- organization's row, so rows being added for the organization and an apply
+-- never wait for each other on that row.
+-- scripts/db-concurrency/0526_apply_races.sh runs the two-session cases.
 --
 -- ── ERRORS ─────────────────────────────────────────────────────────────────
 -- The push raises 55000 hint b9_preflight (drift or a second run: nothing
 -- applied) or 55000 hint b9_postcheck (nothing applied).
 -- The function raises 42501 (not an owner or admin of the organization; also
 -- what a policy raises for a module the plan does not include), 22023 (the
--- arguments are not the shape described), 23514 (a template name the column
+-- arguments are not the shape described, a label longer than 40 characters
+-- included), 23514 (a template name the column
 -- does not allow), P0002 (the organization's row was not updated) and 55P03
 -- (the row stayed locked past 5 s). Each of them undoes the whole call.
 -- Never 40001 or 40P01.
@@ -175,7 +185,7 @@ end
 $pre_b9$;
 
 -- ═══ 1. apply_industry_pack ════════════════════════════════════════════════
--- New in this file; md5(prosrc) a378f2287d940014b588ca78cd385a21.
+-- New in this file; md5(prosrc) 7c5a13f1204848de62ab528a31802d1e.
 create function public.apply_industry_pack(
   p_org_id      uuid,
   p_pack        text,
@@ -238,13 +248,25 @@ begin
   if (select count(*) <> count(distinct e.m->>'module_id') from jsonb_array_elements(p_modules) as e(m)) then
     raise exception '%', c_shape using errcode = '22023';
   end if;
+  -- A label is at most 40 characters, the bound of the label editor. Only
+  -- the four known keys are read at all.
+  if exists (
+       select 1
+         from unnest(c_keys) as k(key)
+        where jsonb_typeof(p_terminology->k.key) = 'string'
+          and length(p_terminology->>k.key) > 40) then
+    raise exception '%', c_shape using errcode = '22023';
+  end if;
 
-  -- One apply at a time for an organization. FOR UPDATE passes the update
-  -- policy too, so a caller who may not change the row does not find it.
+  -- One apply at a time for an organization. FOR NO KEY UPDATE is the lock a
+  -- plain UPDATE of the row takes: it conflicts with itself and with any
+  -- UPDATE, and not with the FOR KEY SHARE lock of a foreign key check. It
+  -- passes the update policy too, so a caller who may not change the row
+  -- does not find it.
   select o.domain_pack, o.terminology into v_org
     from public.organizations o
    where o.id = p_org_id
-     for update;
+     for no key update;
   if not found then
     raise exception '%', c_refused using errcode = '42501';
   end if;
@@ -321,16 +343,17 @@ revoke all on function public.apply_industry_pack(uuid, text, jsonb, jsonb)
 grant execute on function public.apply_industry_pack(uuid, text, jsonb, jsonb) to authenticated;
 
 comment on function public.apply_industry_pack(uuid, text, jsonb, jsonb) is
-  'Applies an industry template to one organization in one transaction (0526, docket B9): under a FOR UPDATE '
-  'lock on the organization''s row, switches on each listed module that is not on yet (enabled_at now, '
+  'Applies an industry template to one organization in one transaction (0526, docket B9): under a FOR NO KEY '
+  'UPDATE lock on the organization''s row, switches on each listed module that is not on yet (enabled_at now, '
   'enabled_by the caller; a module already on keeps its stamp, nothing is switched off), sets '
   'organizations.domain_pack, and fills only the terminology keys the organization has not changed (missing, '
   'empty or the product default). p_modules is [{"module_id": text, "tier": "optional" | "premium"}], '
-  'p_terminology a map of the four label keys. Returns {before, after} with domainPack, terminology and the '
-  'enabled module ids, and after.modulesEnabled for the modules this call switched on. SECURITY INVOKER: every '
-  'row passes the caller''s row level security (owner or admin, and the plan rule for a module), and the body '
-  'refuses anyone who is not an owner or admin of p_org_id with 42501. Any failure undoes the whole call. '
-  'EXECUTE to authenticated only. Called by the web server''s applyIndustryPackAction.';
+  'p_terminology a map of the four label keys, each at most 40 characters (longer: 22023). Returns '
+  '{before, after} with domainPack, terminology and the enabled module ids, and after.modulesEnabled for '
+  'the modules this call switched on. SECURITY INVOKER: every row passes the caller''s row level security '
+  '(owner or admin, and the plan rule for a module), and the body refuses anyone who is not an owner or '
+  'admin of p_org_id with 42501. Any failure undoes the whole call. EXECUTE to authenticated only. Called '
+  'by the web server''s applyIndustryPackAction.';
 
 -- ═══ 2. Post-check ═════════════════════════════════════════════════════════
 do $post_b9$
@@ -349,7 +372,7 @@ begin
   if r.poid is null then
     v_bad := v_bad || ' the function was not created;';
   else
-    if r.got is distinct from 'a378f2287d940014b588ca78cd385a21' then
+    if r.got is distinct from '7c5a13f1204848de62ab528a31802d1e' then
       v_bad := v_bad || format(' the body is not the one this file states (md5 %s);', coalesce(r.got, 'none'));
     end if;
     if r.owner is distinct from 'postgres' or r.prosecdef is not false or r.provolatile is distinct from 'v'
