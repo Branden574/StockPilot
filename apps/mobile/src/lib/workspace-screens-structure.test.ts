@@ -397,7 +397,11 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // from the sync engine.
   it('the workspace line carries the sync engine’s own words', () => {
     expect(code).toContain('const sync = syncBadgeState(useSyncStatus());');
-    expect(code).toMatch(/\{orgName\} ·\{' '\}\s*<Mono[^>]*color=\{syncColor\}>\s*\{sync\.label\}/);
+    // The workspace name and its separator only once there is a workspace to
+    // name (B71); the sync words always.
+    expect(code).toMatch(
+      /\{orgLabel !== null \? `\$\{orgLabel\} · ` : null\}\s*<Mono[^>]*color=\{syncColor\}>\s*\{sync\.label\}/,
+    );
     expect(wordsOf(HOME).join(' ')).not.toMatch(/synced now/);
     // A problem is said in its tone, everything else in the muted ink.
     expect(code).toContain(

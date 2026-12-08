@@ -12,6 +12,12 @@ export interface Profile {
   email: string | null;
   /** Two-letter initials derived from full name or email. Always uppercase. */
   initials: string;
+  /**
+   * The profile read for this account has answered (or a cached profile is
+   * shown). False while the first read is in flight, so a screen can tell "no
+   * full name yet" from "no full name" (Home's greeting, B71).
+   */
+  loaded: boolean;
 }
 
 function initialsFor(name: string | null | undefined, email: string | null | undefined): string {
@@ -27,6 +33,16 @@ function initialsFor(name: string | null | undefined, email: string | null | und
 }
 
 const cache = new Map<string, Profile>();
+
+/**
+ * Keyed by id AND email: after a verified email change the session user
+ * arrives with a new address on the next token refresh, and a cache keyed by
+ * id alone would keep serving the old profile (the module-level Map survives
+ * refreshes; invalidateProfile has no automatic caller).
+ */
+function profileCacheKey(user: User): string {
+  return `${user.id}:${user.email ?? ''}`;
+}
 
 /**
  * One read out at a time per account: Home's chip, the drawer, Settings and
@@ -61,6 +77,7 @@ async function readProfile(user: User, cacheKey: string): Promise<Profile> {
     avatarUrl,
     email,
     initials: initialsFor(fullName, email),
+    loaded: true,
   };
   // Not cached when invalidated while it was out (it may be from before the
   // change), nor after a sign-out, another account or an eviction while it
@@ -115,27 +132,29 @@ function readProfileBounded(user: User, cacheKey: string): Promise<Profile | nul
  */
 export function useProfile(): Profile {
   const { user } = useAuth();
-  const [profile, setProfile] = React.useState<Profile>(() => ({
-    fullName: (user?.user_metadata?.full_name as string | undefined) ?? null,
-    avatarUrl: null,
-    email: user?.email ?? null,
-    initials: initialsFor(
-      (user?.user_metadata?.full_name as string | undefined) ?? null,
-      user?.email ?? null,
-    ),
-  }));
+  const [profile, setProfile] = React.useState<Profile>(() => {
+    // A profile an earlier screen already read is shown from the first frame.
+    const cached = user ? cache.get(profileCacheKey(user)) : undefined;
+    if (cached) return cached;
+    return {
+      fullName: (user?.user_metadata?.full_name as string | undefined) ?? null,
+      avatarUrl: null,
+      email: user?.email ?? null,
+      initials: initialsFor(
+        (user?.user_metadata?.full_name as string | undefined) ?? null,
+        user?.email ?? null,
+      ),
+      loaded: false,
+    };
+  });
 
   React.useEffect(() => {
     if (!user) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- identity/cache sync: the sync sets clear on sign-out and reseed from the module-level cache; the network set is post-await. Deriving instead of storing would break the invalidateProfile contract (consumers must keep showing the last profile until a remount refetches).
-      setProfile({ fullName: null, avatarUrl: null, email: null, initials: '··' });
+      setProfile({ fullName: null, avatarUrl: null, email: null, initials: '··', loaded: false });
       return;
     }
-    // Keyed by id AND email: after a verified email change the session user
-    // arrives with a new address on the next token refresh, and a cache
-    // keyed by id alone would keep serving the old profile (the module-level
-    // Map survives refreshes; invalidateProfile has no automatic caller).
-    const cacheKey = `${user.id}:${user.email ?? ''}`;
+    const cacheKey = profileCacheKey(user);
     const cached = cache.get(cacheKey);
     if (cached) {
       setProfile(cached);
