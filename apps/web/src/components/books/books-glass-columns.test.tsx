@@ -252,6 +252,16 @@ describe('the glass-only Columns chooser', () => {
     expect(table().getAttribute('data-glass-cols')).toBe('');
   });
 
+  it('the open chooser is a dialog named by its opener', async () => {
+    vi.stubEnv('NEXT_PUBLIC_LIQUID_GLASS', 'default');
+    render(<InventoryTable {...PROPS} />);
+    const user = userEvent.setup({ advanceTimers: () => {} });
+    await act(async () => {
+      await user.click(screen.getByRole('button', { name: 'Choose more columns' }));
+    });
+    expect(screen.getByRole('dialog', { name: 'Choose more columns' })).toBeInTheDocument();
+  });
+
   it('ticking a column writes it into the table hook and keeps it in this browser; a new table reads it back', async () => {
     vi.stubEnv('NEXT_PUBLIC_LIQUID_GLASS', 'default');
     const first = render(<InventoryTable {...PROPS} />);

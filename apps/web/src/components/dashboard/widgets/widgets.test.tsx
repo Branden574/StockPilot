@@ -196,6 +196,11 @@ describe('Trends header', () => {
 });
 
 describe('Shift command', () => {
+  it('the aside landmark is named by its visible heading', () => {
+    render(<ShiftCommandWidget {...makeProps()} />);
+    expect(screen.getByRole('complementary', { name: 'Shift command' })).toBeInTheDocument();
+  });
+
   it('keeps the Live pill, the readouts and the five fast paths with their counts', () => {
     render(<ShiftCommandWidget {...makeProps()} />);
     expect(screen.getByRole('complementary')).toBeInTheDocument();
