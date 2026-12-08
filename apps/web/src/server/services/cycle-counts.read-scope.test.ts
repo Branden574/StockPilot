@@ -44,6 +44,10 @@ vi.mock('@/lib/dashboard/cached-org', () => ({
 
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 
+// Notes are written through the admin client: a refusal that comes before any
+// write never creates it.
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
+
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     userId: 'user-test',
@@ -53,6 +57,7 @@ vi.mock('@/lib/auth/session', () => ({
 }));
 
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 import { CycleCountsService } from './cycle-counts';
 
@@ -257,13 +262,15 @@ describe.each(READERS)('%s: a member limited to some warehouses', (_name, read) 
 describe('addNote: a member limited to some warehouses', () => {
   it('warehouse access that could not be read says so, to try again, and no note is written', async () => {
     accessUnreadable();
-    const { stub, svc } = svcOver({ warehouse_id: 'wh-a', status: 'completed' });
+    const { svc } = svcOver({ warehouse_id: 'wh-a', status: 'completed' });
     await expect(svc.addNote('cc-1', 'Shelf 4 recounted.')).rejects.toMatchObject({
       code: 'forbidden',
       accessUnreadable: true,
       message: "We couldn't check your warehouse access. Try again in a moment.",
     });
-    expect(stub.rpcCalls).toHaveLength(0);
+    // The note is written by the admin client's update, so the client never
+    // being created is what shows nothing was written.
+    expect(createAdminClient).not.toHaveBeenCalled();
   });
 });
 
