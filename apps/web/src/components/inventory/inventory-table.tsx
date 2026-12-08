@@ -3867,6 +3867,7 @@ export function Pagination({
   const endRow = range ? range.endRow : Math.min(safePage * pageSize, total);
   const prevDisabled = safePage <= 1;
   const nextDisabled = safePage >= totalPages;
+  const [jumpOpen, setJumpOpen] = React.useState(false);
   const linkClick = onNavigate
     ? (href: string) => (e: React.MouseEvent<HTMLAnchorElement>) =>
         interceptShallowNav(e, href, onNavigate)
@@ -3922,7 +3923,7 @@ export function Pagination({
           )}
         </Button>
         {/* modal: Tab and Shift+Tab cycle inside the open list of pages. */}
-        <Popover modal>
+        <Popover modal open={jumpOpen} onOpenChange={setJumpOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -3935,9 +3936,11 @@ export function Pagination({
               Page {formatNumber(safePage)} of {formatNumber(totalPages)}
             </button>
           </PopoverTrigger>
+          {/* Named by its opener's own name, as the filter popovers are. */}
           <PopoverContent
             align="center"
             side="top"
+            aria-label="Jump to page"
             className="max-h-[360px] w-auto min-w-[260px] overflow-y-auto p-2"
           >
             {/* Five columns, eight from sm up, five again on a coarse pointer
@@ -3962,7 +3965,11 @@ export function Pagination({
                     // N full RSC prefetches on popover-open would be
                     // the sidebar idle-herd regression all over again).
                     prefetch={false}
-                    onClick={linkClick(buildHref(n))}
+                    onClick={(e) => {
+                      // A chosen page closes the list; focus goes back to the opener.
+                      setJumpOpen(false);
+                      linkClick(buildHref(n))?.(e);
+                    }}
                     aria-current={n === safePage ? 'page' : undefined}
                   >
                     {formatNumber(n)}
@@ -5710,9 +5717,10 @@ function StyleGroupHeaderRow({
   );
 }
 
-function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
+export function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
   const [open, setOpen] = React.useState(false);
   const current = SORT_OPTIONS.find((o) => o.value === value) ?? SORT_OPTIONS[0]!;
+  const triggerName = `Sort by ${current.label}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -5720,10 +5728,10 @@ function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) 
           label="Sort"
           value={current.label}
           active={value !== 'updated_desc'}
-          aria-label={`Sort by ${current.label}`}
+          aria-label={triggerName}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[220px] p-1">
+      <PopoverContent align="start" aria-label={triggerName} className="w-[220px] p-1">
         <div className="flex flex-col">
           {SORT_OPTIONS.map((opt) => (
             <button
@@ -5873,7 +5881,7 @@ export function ExportMenu({ params, itemType }: { params: URLSearchParams; item
             aria-label="Export"
           />
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-[240px] p-1.5">
+        <PopoverContent align="end" aria-label="Export" className="w-[240px] p-1.5">
           <div className="flex flex-col gap-0.5">
             <button
               type="button"
@@ -6177,7 +6185,7 @@ function SavedViewChip({
   );
 }
 
-function SaveCurrentViewButton({
+export function SaveCurrentViewButton({
   scope,
   currentState,
 }: {
@@ -6244,7 +6252,7 @@ function SaveCurrentViewButton({
           <Plus aria-hidden className="h-3 w-3" /> Save view
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[280px] p-3">
+      <PopoverContent align="start" aria-label="Save view" className="w-[280px] p-3">
         <div className="space-y-3">
           <div>
             <label
@@ -6301,7 +6309,7 @@ function SaveCurrentViewButton({
   );
 }
 
-function SparkModeToggle({
+export function SparkModeToggle({
   mode,
   onChange,
 }: {
@@ -6309,6 +6317,7 @@ function SparkModeToggle({
   onChange: (m: SparkMode) => void;
 }) {
   const [open, setOpen] = React.useState(false);
+  const triggerName = `Sparkline mode: ${mode === 'qty' ? 'quantity trend' : 'movement count'}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -6321,7 +6330,7 @@ function SparkModeToggle({
         <button
           type="button"
           className="text-muted-foreground hover:bg-muted hover:text-foreground -mr-1 ml-auto block min-h-6 w-fit rounded-md px-1 py-0.5 text-right text-[11px] font-medium uppercase leading-[1.1] tracking-[0.06em] transition-colors"
-          aria-label={`Sparkline mode: ${mode === 'qty' ? 'quantity trend' : 'movement count'}`}
+          aria-label={triggerName}
         >
           <span className="whitespace-nowrap">14-day</span>{' '}
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -6330,7 +6339,7 @@ function SparkModeToggle({
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[200px] p-1">
+      <PopoverContent align="end" aria-label={triggerName} className="w-[200px] p-1">
         <div className="flex flex-col">
           {(
             [
