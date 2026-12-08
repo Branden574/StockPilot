@@ -12,6 +12,7 @@ import { reportError } from '@/lib/error-reporter';
 import { audit } from '@/server/services/audit';
 import { ServiceError, type ServiceContext } from '@/server/services/context';
 
+import { createChangeClaimGate } from './change-claim-guard';
 import { ToolRefusal, ToolUnavailableError, toolFailureSentence } from './tool-errors';
 import { type AiWriteToolResult, offeredTool, toolDeclarations, type ToolExecutor } from './tools';
 import {
@@ -278,7 +279,9 @@ export function aiWriteToolResult(
  *   5. AUDIT every write invocation — tool name plus arguments — whether it
  *      succeeded or threw. A refused or failed write attempt is exactly the
  *      event worth having a row for. The row also says done, refused or
- *      failed (aiWriteToolResult), which the Audit log shows.
+ *      failed (aiWriteToolResult), which the Audit log shows. The same word
+ *      is handed to `onWriteResult`, so the loop knows whether the turn wrote
+ *      anything before it shows a reply that says so (change-claim-guard.ts).
  *
  * A tool reports a failure by THROWING (a ToolUnavailableError or a
  * ToolRefusal, tool-errors.ts; a service's own error), never by returning an
@@ -294,6 +297,7 @@ export async function executeToolCall(
   name: string,
   rawArgs: Record<string, unknown>,
   ctx: ServiceContext,
+  onWriteResult?: (result: AiWriteToolResult) => void,
 ): Promise<unknown> {
   const args = stripDataTagsFromArgs(rawArgs ?? {});
 
@@ -318,6 +322,9 @@ export async function executeToolCall(
     if (tool.write) {
       // done, refused or failed, for the Audit log (never the error).
       const result = aiWriteToolResult(tool, ok ? { ok: true, out } : { ok: false, error: thrown });
+      // The chat loop's own record of the turn: whether this write wrote
+      // (change-claim-guard.ts). The same word the audit row stores.
+      onWriteResult?.(result);
       // `ok` is "did not throw"; a tool that can return without writing
       // (adjustStock's notice) also says what happened. A call that threw
       // records its result word, so outcome and result never disagree.
@@ -345,6 +352,19 @@ export async function executeToolCall(
     }
   }
 }
+
+/**
+ * The reason shown after the approved sentence when a write tool did not
+ * write and the reply said it had (change-claim-guard.ts): the sentence the
+ * failed call handed the model, without its data fence. The general sentence
+ * gives no reason, so it is left out.
+ */
+export function writeReasonForReply(sentence: string): string | undefined {
+  if (sentence === TOOL_FAILED_MESSAGE) return undefined;
+  return scrubDataTags(sentence).trim() || undefined;
+}
+
+export { createChangeClaimGate };
 
 /**
  * One taint registry per turn, shared across hops.
@@ -444,6 +464,13 @@ Rules:
   what changed so the user has a paper trail. Surface a failed write
   plainly from the sentence it returns (for example not enough stock,
   no permission, or an order in the wrong status) — don't hide it.
+
+  Never state that a change was made unless a write tool result in the
+  current turn says it was. An earlier message in the conversation is not
+  a tool result: a confirmation such as "yes" means call the write tool
+  now, in this turn, and report only what its result says. If no write
+  tool ran in this turn, or its result is an error, a refusal or
+  needsConfirmation, say that nothing was changed.
 
   For adjustStock adds specifically:
     - If it returns needsConfirmation 'open_purchase_order', NOTHING
@@ -779,7 +806,11 @@ export async function* streamChat(
   contents.push({ role: 'user', parts: [{ text: cleanedUserMessage }] });
 
   const toolCallsUsed: ToolCallRecord[] = [];
-  let assembledReply = '';
+  // Every piece of the model's text goes through this gate before it is
+  // sent, and every settled tool call is reported to it: a reply never says
+  // a change was made in a turn where no write tool wrote
+  // (change-claim-guard.ts). `gate.shown` is the reply as the person sees it.
+  const gate = createChangeClaimGate();
   // ONE registry for the whole turn — see newTurnOriginRegistry.
   const origins = newTurnOriginRegistry();
 
@@ -789,7 +820,6 @@ export async function* streamChat(
 
     // Buffers for this round only.
     const roundParts: Part[] = [];
-    let roundText = '';
     const roundToolCalls: Array<{ name: string; args: unknown }> = [];
 
     for await (const chunk of result.stream) {
@@ -799,16 +829,13 @@ export async function* streamChat(
       for (const p of parts) {
         roundParts.push(p as Part);
         if ('text' in p && typeof p.text === 'string' && p.text.length > 0) {
-          const clean = scrubDataTags(p.text);
-          roundText += clean;
-          if (clean.length > 0) yield { type: 'text', delta: clean };
+          const show = gate.text(scrubDataTags(p.text));
+          if (show.length > 0) yield { type: 'text', delta: show };
         } else if ('functionCall' in p && p.functionCall) {
           roundToolCalls.push({ name: p.functionCall.name, args: p.functionCall.args });
         }
       }
     }
-
-    assembledReply += roundText;
 
     if (roundToolCalls.length === 0) {
       // Final hop — the model produced text and no further tool
@@ -824,7 +851,7 @@ export async function* streamChat(
       // from the tool results above". This recovers the answer ~95%
       // of the time instead of dumping "I didn't get usable text" on
       // the user.
-      if (!assembledReply) {
+      if (!gate.hasText) {
         if (toolCallsUsed.length > 0) {
           try {
             const forced = genAI.getGenerativeModel({
@@ -840,9 +867,8 @@ export async function* streamChat(
               const parts = chunk.candidates?.[0]?.content?.parts ?? [];
               for (const p of parts) {
                 if ('text' in p && typeof p.text === 'string' && p.text.length > 0) {
-                  const clean = scrubDataTags(p.text);
-                  assembledReply += clean;
-                  if (clean.length > 0) yield { type: 'text', delta: clean };
+                  const show = gate.text(scrubDataTags(p.text));
+                  if (show.length > 0) yield { type: 'text', delta: show };
                 }
               }
             }
@@ -850,14 +876,17 @@ export async function* streamChat(
             void reportError(err, { tag: 'ai.empty-fallback-retry' });
           }
         }
-        if (!assembledReply) {
+        if (!gate.hasText) {
           const empty =
             "I ran the lookups but couldn't form a clean answer. Try asking again with a bit more detail.";
-          assembledReply = empty;
-          yield { type: 'text', delta: empty };
+          gate.text(empty);
         }
       }
-      return { reply: assembledReply, toolCallsUsed };
+      // The end of the turn: the text still held is shown, or replaced when
+      // it says a change was made and no write tool wrote.
+      const last = gate.finish();
+      if (last.length > 0) yield { type: 'text', delta: last };
+      return { reply: gate.shown, toolCallsUsed };
     }
 
     // Hard cap on parallel tool calls. If the model emits more than
@@ -880,8 +909,11 @@ export async function* streamChat(
     // Before any call starts: which round this is (adjustStock's go-ahead is
     // accepted in round 0 only, untrusted.ts userGoAheadAllowedThisRound).
     markToolRound(origins, hop);
+    // For each accepted call that reached a write tool: what was written, and
+    // the sentence it gave when it was not (for the gate).
+    const writes: Array<{ result: AiWriteToolResult; reason?: string } | undefined> = [];
     const settled = await Promise.all(
-      acceptedCalls.map(async (call): Promise<Part> => {
+      acceptedCalls.map(async (call, i): Promise<Part> => {
         if (signal?.aborted) {
           return {
             functionResponse: {
@@ -909,6 +941,9 @@ export async function* streamChat(
               call.name,
               (call.args as Record<string, unknown>) ?? {},
               ctx,
+              (result) => {
+                writes[i] = { result };
+              },
             ),
           );
           return {
@@ -921,10 +956,13 @@ export async function* streamChat(
           // One report, and one sentence of the app's own for the model: the
           // error's own text (the database's, a stack, the AI service's)
           // never reaches the assistant's reply.
+          const sentence = toolFailureForModel(err, ctx, call.name, 'ai.tool');
+          const write = writes[i];
+          if (write) write.reason = writeReasonForReply(sentence);
           return {
             functionResponse: {
               name: call.name,
-              response: { error: toolFailureForModel(err, ctx, call.name, 'ai.tool') },
+              response: { error: sentence },
             },
           };
         }
@@ -943,6 +981,9 @@ export async function* streamChat(
       const ok = Boolean(responseObj && !('error' in responseObj));
       toolCallsUsed.push({ name: call.name, args: call.args, ok });
       yield { type: 'tool', name: call.name, ok };
+      // A write that wrote releases any text the gate was holding.
+      const released = gate.toolSettled({ ok, write: writes[i] });
+      if (released.length > 0) yield { type: 'text', delta: released };
     }
 
     // Tell the model about any dropped calls so it can adjust.
@@ -957,16 +998,22 @@ export async function* streamChat(
     for (const dc of droppedCalls) {
       toolCallsUsed.push({ name: dc.name, args: dc.args, ok: false });
       yield { type: 'tool', name: dc.name, ok: false };
+      gate.toolSettled({
+        ok: false,
+        write: offeredTool(dc.name, ctx)?.write ? { result: 'failed' } : undefined,
+      });
     }
 
     contents.push({ role: 'user', parts: [...settled, ...droppedParts] });
   }
 
   // Hit the hop cap. Return what we have so the route can persist it.
-  if (!assembledReply) {
-    assembledReply =
-      "I tried a few different lookups but couldn't pin down a clean answer. Try asking again with more specifics (e.g. an item name, SKU, or warehouse).";
-    yield { type: 'text', delta: assembledReply };
+  if (!gate.hasText) {
+    gate.text(
+      "I tried a few different lookups but couldn't pin down a clean answer. Try asking again with more specifics (e.g. an item name, SKU, or warehouse).",
+    );
   }
-  return { reply: assembledReply, toolCallsUsed };
+  const last = gate.finish();
+  if (last.length > 0) yield { type: 'text', delta: last };
+  return { reply: gate.shown, toolCallsUsed };
 }
