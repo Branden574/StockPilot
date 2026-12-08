@@ -219,7 +219,7 @@ export default function UsersAdmin() {
         userId: forUser,
         rows: joinMemberProfiles(members, profiles).map(({ member: m, profile: p }) => ({
           // loadOrgMembers reads the membership id with each row.
-          id: (m as { id?: string }).id ?? '',
+          id: m.id,
           user_id: m.user_id,
           role: m.role,
           accepted_at: m.accepted_at,
@@ -336,9 +336,18 @@ export default function UsersAdmin() {
       member.profile?.full_name ?? member.profile?.email ?? 'this user',
       nextRole,
     );
+    // The account and workspace the question is asked under: "Change role"
+    // tapped after either changed sends nothing and says nothing.
+    const askedFor = shownFor;
     Alert.alert(question.title, question.message, [
       { text: question.keep, style: 'cancel' },
-      { text: question.change, onPress: () => void changeRole(member, nextRole) },
+      {
+        text: question.change,
+        onPress: () => {
+          if (shownForRef.current !== askedFor) return;
+          void changeRole(member, nextRole);
+        },
+      },
     ]);
   }
 
@@ -740,12 +749,18 @@ function RolePickerSheet({
         paint(isGranted);
       } else {
         // The answer does not say what the member's grants are now (no clear
-        // answer, or they changed meanwhile): they are read again. If that
-        // read fails too, the boxes are not shown.
+        // answer, or they changed meanwhile): they are read again.
         const grantsResp = await readMemberCategoryGrants(supabase, orgId, member.user_id);
         if (shownForRef.current !== startedFor) return;
-        if (grantsResp.error) setCatsFailed(true);
-        else setGrantedIds(new Set(grantsResp.data));
+        if (grantsResp.error) {
+          // That read failed too: the boxes are not shown, and nothing is
+          // said about a result that is not known.
+          setCatsFailed(true);
+          return;
+        }
+        setGrantedIds(new Set(grantsResp.data));
+        // The box is as asked: the change was saved, so nothing is said.
+        if (grantsResp.data.includes(categoryId) === !isGranted) return;
       }
       if (isGranted) Alert.alert('Could not revoke access', error.message);
       else Alert.alert('Could not grant access', error.message);

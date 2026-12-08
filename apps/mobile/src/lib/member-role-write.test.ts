@@ -82,10 +82,14 @@ const dana = {
 };
 
 describe('picking a role in the sheet', () => {
+  // The account and workspace on screen when the question is asked.
+  const SHOWN = `account-me:${ORG}`;
+
   function ask(over: Record<string, unknown> = {}) {
     const alert = vi.fn();
     const changeRole = vi.fn(async () => undefined);
     const setEditing = vi.fn();
+    const shownForRef = { current: SHOWN };
     const askRoleChange = screenFunction<(m: unknown, r: string) => void>(USERS, 'askRoleChange', {
       orgId: ORG,
       user: { id: 'account-me' },
@@ -94,9 +98,11 @@ describe('picking a role in the sheet', () => {
       Alert: { alert },
       roleChangeQuestion,
       changeRole,
+      shownFor: SHOWN,
+      shownForRef,
       ...over,
     });
-    return { askRoleChange, alert, changeRole, setEditing };
+    return { askRoleChange, alert, changeRole, setEditing, shownForRef };
   }
 
   it('asks first, and sends nothing until "Change role"', () => {
@@ -120,6 +126,33 @@ describe('picking a role in the sheet', () => {
     expect(buttons[0]).toEqual({ text: 'Keep role', style: 'cancel' });
     buttons[0]!.onPress?.();
     expect(changeRole).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['workspace', `account-me:another-workspace`],
+    ['account', `account-other:${ORG}`],
+    ['account to none (signed out)', `:${ORG}`],
+  ])(
+    '"Change role" tapped after a change of %s sends nothing and says nothing',
+    (_label, now) => {
+      const { askRoleChange, alert, changeRole, setEditing, shownForRef } = ask();
+      askRoleChange(dana, 'manager');
+      const buttons = (alert.mock.calls[0] as [string, string, Button[]])[2];
+      shownForRef.current = now;
+      buttons[1]!.onPress!();
+      expect(changeRole).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(setEditing).not.toHaveBeenCalled();
+    },
+  );
+
+  it('"Change role" sends the change when the workspace and account are the ones it was asked under', () => {
+    const { askRoleChange, alert, changeRole, shownForRef } = ask();
+    askRoleChange(dana, 'manager');
+    // The ref is written again on every render; the same value is no change.
+    shownForRef.current = SHOWN;
+    (alert.mock.calls[0] as [string, string, Button[]])[2][1]!.onPress!();
+    expect(changeRole).toHaveBeenCalledTimes(1);
   });
 
   it('names a member with no name by their email', () => {
@@ -413,48 +446,101 @@ describe('a category box', () => {
     expect(s.catsInFlight.current.size).toBe(0);
   });
 
-  it('after no answer the member’s grants are read again and the boxes show what was read', async () => {
-    const s = sheet({
-      granted: [],
-      save: async () => {
-        throw new Error('no answer');
-      },
-      failure: { message: 'Could not reach the server.', refused: false, stale: false },
-      // The grant was saved after all.
-      grants: { data: [CAT], error: null },
-    });
-    await s.toggle()(CAT);
-    expect(s.readMemberCategoryGrants).toHaveBeenCalledWith(s.client, ORG, 'account-dana');
-    expect(s.granted()).toEqual([CAT]);
-    expect(s.alert).toHaveBeenCalledWith('Could not grant access', 'Could not reach the server.');
-    expect(s.setCatsFailed).not.toHaveBeenCalled();
-  });
+  const noAnswer = {
+    save: async () => {
+      throw new Error('no answer');
+    },
+    failure: { message: 'Could not reach the server.', refused: false, stale: false },
+  };
 
-  it('after no answer and a read that fails, the boxes are not shown', async () => {
-    const s = sheet({
-      granted: [],
-      save: async () => {
-        throw new Error('no answer');
-      },
-      failure: { message: 'Could not reach the server.', refused: false, stale: false },
-      grants: { data: null, error: { message: 'offline' } },
-    });
-    await s.toggle()(CAT);
-    expect(s.setCatsFailed).toHaveBeenCalledWith(true);
-    expect(s.alert).toHaveBeenCalledWith('Could not grant access', 'Could not reach the server.');
-  });
+  it.each([
+    ['a grant', [] as string[], [CAT]],
+    ['a removal', [CAT], [] as string[]],
+  ])(
+    'after no answer for %s, grants read again that show it saved: the boxes show it and nothing is said',
+    async (_label, granted, read) => {
+      const s = sheet({ granted, ...noAnswer, grants: { data: read, error: null } });
+      await s.toggle()(CAT);
+      expect(s.readMemberCategoryGrants).toHaveBeenCalledTimes(1);
+      expect(s.readMemberCategoryGrants).toHaveBeenCalledWith(s.client, ORG, 'account-dana');
+      expect(s.granted()).toEqual(read);
+      expect(s.alert).not.toHaveBeenCalled();
+      expect(s.setCatsFailed).not.toHaveBeenCalled();
+      expect(s.catsInFlight.current.size).toBe(0);
+    },
+  );
 
-  it('a grant that changed meanwhile is read again too', async () => {
+  it.each([
+    ['a grant', [] as string[], [OTHER], 'Could not grant access'],
+    ['a removal', [CAT], [CAT, OTHER], 'Could not revoke access'],
+  ])(
+    'after no answer for %s, grants read again that do not show it: the boxes show what was read, and it is said',
+    async (_label, granted, read, title) => {
+      const s = sheet({ granted, ...noAnswer, grants: { data: read, error: null } });
+      await s.toggle()(CAT);
+      expect(s.granted()).toEqual([...read].sort());
+      expect(s.alert).toHaveBeenCalledTimes(1);
+      expect(s.alert).toHaveBeenCalledWith(title, 'Could not reach the server.');
+      expect(s.setCatsFailed).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['a grant', [] as string[]],
+    ['a removal', [CAT]],
+  ])(
+    'after no answer for %s and a read that fails, the boxes are not shown and no result is said',
+    async (_label, granted) => {
+      const s = sheet({
+        granted,
+        ...noAnswer,
+        grants: { data: null, error: { message: 'offline' } },
+      });
+      await s.toggle()(CAT);
+      expect(s.setCatsFailed).toHaveBeenCalledTimes(1);
+      expect(s.setCatsFailed).toHaveBeenCalledWith(true);
+      expect(s.alert).not.toHaveBeenCalled();
+      expect(s.catsInFlight.current.size).toBe(0);
+    },
+  );
+
+  const changedMeanwhile = {
+    save: async () => {
+      throw new Error('conflict');
+    },
+    failure: { message: 'Reload and try again.', refused: true, stale: true },
+  };
+
+  it('a grant that changed meanwhile is read again too, and said when the box is not as asked', async () => {
     const s = sheet({
       granted: [CAT],
-      save: async () => {
-        throw new Error('conflict');
-      },
-      failure: { message: 'Reload and try again.', refused: true, stale: true },
-      grants: { data: [OTHER], error: null },
+      ...changedMeanwhile,
+      grants: { data: [CAT, OTHER], error: null },
     });
     await s.toggle()(CAT);
+    expect(s.granted()).toEqual([CAT, OTHER].sort());
+    expect(s.alert).toHaveBeenCalledTimes(1);
+    expect(s.alert).toHaveBeenCalledWith('Could not revoke access', 'Reload and try again.');
+  });
+
+  it('a grant that changed meanwhile and reads as asked says nothing', async () => {
+    const s = sheet({ granted: [CAT], ...changedMeanwhile, grants: { data: [OTHER], error: null } });
+    await s.toggle()(CAT);
     expect(s.granted()).toEqual([OTHER]);
+    expect(s.alert).not.toHaveBeenCalled();
+  });
+
+  it('grants read again after the account or workspace changed are not drawn or said', async () => {
+    const s = sheet({ granted: [], ...noAnswer, grants: { data: [OTHER], error: null } });
+    s.readMemberCategoryGrants.mockImplementationOnce(async () => {
+      s.shownForRef.current = `account-other:${ORG}`;
+      return { data: [OTHER], error: null };
+    });
+    await s.toggle()(CAT);
+    // Only the paint made before the answer.
+    expect(s.painted).toEqual([[CAT]]);
+    expect(s.alert).not.toHaveBeenCalled();
+    expect(s.setCatsFailed).not.toHaveBeenCalled();
   });
 
   it('an answer that comes after the account or workspace changed says nothing', async () => {
@@ -484,7 +570,10 @@ describe('the screen', () => {
   it('a role picked in the sheet goes to the question, never straight to the change', () => {
     expect(flat).toContain('onSelect={(role) => { if (editing) askRoleChange(editing, role); }}');
     expect(flat.match(/changeRole\(/g)).toHaveLength(2);
-    expect(flat).toContain('{ text: question.change, onPress: () => void changeRole(member, nextRole) },');
+    expect(flat).toContain(
+      '{ text: question.change, onPress: () => { if (shownForRef.current !== askedFor) return; void changeRole(member, nextRole); }, },',
+    );
+    expect(flat).toContain('const askedFor = shownFor;');
   });
 
   it('offers the picker by members:update_role, and not for a member whose change is out', () => {
@@ -493,7 +582,8 @@ describe('the screen', () => {
   });
 
   it('keeps each member’s membership id, the id the server is asked to change', () => {
-    expect(flat).toContain("id: (m as { id?: string }).id ?? '',");
+    expect(flat).toContain('id: m.id,');
+    expect(flat).not.toContain('(m as ');
   });
 
   it('hands the sheet the account and the account-and-workspace ref its requests are sent under', () => {

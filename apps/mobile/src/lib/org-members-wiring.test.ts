@@ -136,7 +136,8 @@ describe('users screen: the membership id and the category list', () => {
     expect(read('./org-members.ts')).toContain(
       "idReadSelect(client, 'organization_members', 'id, user_id, role, accepted_at, created_at')",
     );
-    expect(loadBody(users)).toContain("id: (m as { id?: string }).id ?? '',");
+    expect(read('./org-members.ts')).toMatch(/export interface OrgMemberRow \{\s+id: string;/);
+    expect(loadBody(users)).toContain('id: m.id,');
   });
 
   it('reads every category and the member’s grants through the paged readers', () => {

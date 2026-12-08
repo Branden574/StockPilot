@@ -460,8 +460,6 @@ describe('a wrapped heading is centred in the access states, and only there', ()
 });
 
 describe('members and category access are saved by the server', () => {
-  const TABLES = ['organization_members', 'user_category_assignments'] as const;
-
   /** Every phone source file (not a test or a fixture), from apps/mobile. */
   function sources(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(path.join(MOBILE, dir))) {
@@ -475,18 +473,25 @@ describe('members and category access are saved by the server', () => {
     return out;
   }
 
-  /** Each file that names one of the tables: how often, and each statement that does. */
+  /** A table's name as a string, in any of the three quotings. */
+  const QUOTED = /(['"`])(organization_members|user_category_assignments)\1/g;
+  const STATEMENT =
+    /(?:\.from\(\s*|idReadSelect\(\s*[\w.]+,\s*)(['"`])(organization_members|user_category_assignments)\1[^;]*;/g;
+
+  /** How often `src` names one of the tables, and each statement that does. */
+  function scan(file: string, src: string) {
+    const named = [...src.matchAll(QUOTED)].length;
+    const found = [...src.matchAll(STATEMENT)].map((m) => ({
+      file,
+      table: m[2]!,
+      statement: m[0].replace(/\s+/g, ' '),
+    }));
+    return { file, named, found };
+  }
+  const isWrite = (statement: string) => /\.(update|insert|upsert|delete)\(/.test(statement);
+
   const files = [...sources('app'), ...sources('src')]
-    .map((file) => {
-      const src = code(file);
-      const named = TABLES.reduce((n, t) => n + src.split(`'${t}'`).length - 1, 0);
-      const found = [
-        ...src.matchAll(
-          /(?:\.from\(\s*|idReadSelect\(\s*[\w.]+,\s*)'(organization_members|user_category_assignments)'[^;]*;/g,
-        ),
-      ].map((m) => ({ file, table: m[1]!, statement: m[0].replace(/\s+/g, ' ') }));
-      return { file, named, found };
-    })
+    .map((file) => scan(file, code(file)))
     .filter((f) => f.named > 0);
   const sites = files.flatMap((f) => f.found);
 
@@ -502,9 +507,30 @@ describe('members and category access are saved by the server', () => {
       'src/lib/use-workspace.ts organization_members',
     ]);
     for (const s of sites) {
-      expect(/\.(update|insert|upsert|delete)\(/.test(s.statement), s.file).toBe(false);
+      expect(isWrite(s.statement), s.file).toBe(false);
       expect(/\.select\(|idReadSelect\(/.test(s.statement), s.file).toBe(true);
     }
+  });
+
+  it.each([
+    ['single quotes', "'organization_members'"],
+    ['double quotes', '"organization_members"'],
+    ['a template literal', '`user_category_assignments`'],
+  ])('the scan reads a table named in %s, and a save of it as a save', (_label, name) => {
+    const read = scan('a.ts', `const r = await supabase.from(${name}).select('id');`);
+    expect(read.named).toBe(1);
+    expect(read.found).toHaveLength(1);
+    expect(isWrite(read.found[0]!.statement)).toBe(false);
+    for (const verb of ['update', 'insert', 'upsert', 'delete']) {
+      const save = scan('a.ts', `await supabase\n  .from(${name})\n  .${verb}({ role })\n  .eq('id', id);`);
+      expect(save.named, verb).toBe(1);
+      expect(save.found, verb).toHaveLength(1);
+      expect(isWrite(save.found[0]!.statement), verb).toBe(true);
+    }
+    // Named but not in a statement the scan reads: the counts differ.
+    const other = scan('a.ts', `const T = ${name};\nawait supabase.from(T).update({ role });`);
+    expect(other.named).toBe(1);
+    expect(other.found).toHaveLength(0);
   });
 
   it('the Users screen saves a role and a category box through the two routes', () => {
