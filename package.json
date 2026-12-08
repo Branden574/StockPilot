@@ -29,10 +29,10 @@
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "supabase": "^2.117.0",
-    "turbo": "^2.11.10",
+    "turbo": "^2.11.13",
     "typescript": "^5.9.3"
   },
   "pnpm": {
