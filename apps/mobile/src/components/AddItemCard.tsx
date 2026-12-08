@@ -21,7 +21,12 @@ import { Mono } from '@/components/ui/text';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { listWarehouses, type CachedWarehouse } from '@/lib/db-reads';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
-import { buildQuickAddInput, describeFailure, submitCreateItem } from '@/lib/item-create';
+import {
+  buildQuickAddInput,
+  describeFailure,
+  saveErrorAlert,
+  submitCreateItem,
+} from '@/lib/item-create';
 import { FONT, TYPE_CEILING, capTo, palette, space, type Palette } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -94,6 +99,9 @@ export function AddItemCard({ user, result, onCancel, onCreated }: Props) {
     modelNumber: null,
     imageUrl: null,
   };
+  // The id of an item the server saved with zero on hand: a second tap opens it
+  // instead of adding a second item.
+  const savedAtZeroRef = React.useRef<string | null>(null);
   const [name, setName] = React.useState(enrichment.name ?? '');
   const [modelNumber, setModelNumber] = React.useState(enrichment.modelNumber ?? '');
   const [sku, setSku] = React.useState(suggestedSku(result.upc));
@@ -157,12 +165,26 @@ export function AddItemCard({ user, result, onCancel, onCreated }: Props) {
       return;
     }
 
+    // The server already saved this item with zero on hand: open it, never add a second.
+    if (savedAtZeroRef.current) {
+      onCreated(savedAtZeroRef.current);
+      return;
+    }
+
     setBusy(true);
     try {
       const { id } = await submitCreateItem(built.input);
       onCreated(id);
     } catch (e) {
-      Alert.alert('Could not add', e instanceof Error ? e.message : 'Unknown error');
+      const failed = saveErrorAlert(e);
+      if (failed.openItemId) {
+        // Saved with zero on hand: the alert says so, and OK opens the item.
+        const savedId = failed.openItemId;
+        savedAtZeroRef.current = savedId;
+        Alert.alert(failed.title, failed.body, [{ text: 'OK', onPress: () => onCreated(savedId) }]);
+      } else {
+        Alert.alert('Could not add', e instanceof Error ? e.message : 'Unknown error');
+      }
     } finally {
       setBusy(false);
     }
