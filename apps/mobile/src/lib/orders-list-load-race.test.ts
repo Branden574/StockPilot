@@ -106,6 +106,7 @@ function listClient(hold?: Promise<void>, exchange?: { overviewHold: Promise<voi
         in: () => chain,
         order: () => chain,
         limit: () => chain,
+        range: () => chain,
         eq: (column: string) => {
           if (column === 'requester_user_id') own = true;
           return chain;
@@ -154,6 +155,10 @@ function ordersList() {
       permissionsRead: saved.read,
       loads,
       supabase: client,
+      scopeKey: 'scope',
+      scopeRef: { current: 'scope' },
+      ORDERS_PAGE: 100,
+      setTotal: () => undefined,
       unsettledSendsOnDevice: async () => 0,
       setUnconfirmed: () => undefined,
       setFailed: (v: boolean) => {
@@ -270,9 +275,9 @@ describe('wiring: the Orders list', () => {
   it('reads nothing before the saved set, and takes its number before its read', () => {
     expect(code).toContain('const [loads] = React.useState(() => createSequenceGuard());');
     expect(code).toMatch(
-      /const load = React\.useCallback\(async \(\) => \{\s*if \(!orgId \|\| !userId\) return;\s*if \(!permissionsRead\) return;\s*const seq = loads\.next\(\);\s*let query = supabase/,
+      /const load = React\.useCallback\(async \(from = 0\) => \{\s*if \(!orgId \|\| !userId\) return;\s*if \(!permissionsRead\) return;\s*const seq = loads\.next\(\);\s*let query = supabase/,
     );
-    expect(code).toMatch(/\}, \[orgId, canApprove, userId, permissionsRead, loads\]\);/);
+    expect(code).toMatch(/\}, \[orgId, canApprove, userId, permissionsRead, loads, scopeKey\]\);/);
   });
 
   // Mutation caught: any check taken out, or a set moved after a read.

@@ -22,7 +22,7 @@ describe('the Orders list read', () => {
   // and logged a Postgres error. Mutation caught: the guard dropped, or only
   // the org checked.
   it('reads nothing without an organization and a signed-in user', () => {
-    expect(orders).toMatch(/const load = React\.useCallback\(async \(\) => \{\s*if \(!orgId \|\| !userId\) return;/);
+    expect(orders).toMatch(/const load = React\.useCallback\(async \(from = 0\) => \{\s*if \(!orgId \|\| !userId\) return;/);
   });
 
   // L84: the approver's list could show pending_confirmation rows, the public
