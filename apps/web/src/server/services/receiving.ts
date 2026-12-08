@@ -3,6 +3,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 
 import { reportError } from '@/lib/error-reporter';
+import { receiptPostedPayload } from '@/server/lib/export-event-payloads';
 import { publishOutboxEvent } from '@/server/lib/outbox-events';
 import { audit, auditMany } from './audit';
 import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
@@ -463,14 +464,14 @@ export class ReceivingService {
     const firstAnswer = await publishOutboxEvent(this.ctx, {
       topic: 'receipt.posted',
       aggregateId: receipt.id,
-      payload: {
+      payload: receiptPostedPayload({
         purchaseOrderId: input.purchaseOrderId,
         warehouseId: receipt.warehouse_id,
         receiptNumber: receipt.receipt_number,
         lineCount: input.lines.length,
         totalAccepted,
         totalRejected,
-      },
+      }),
     });
     if (firstAnswer === false) return receipt;
 

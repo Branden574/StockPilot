@@ -8,6 +8,7 @@ import { SegmentedTabs } from '@/components/patterns/segmented-tabs';
 import { RentalsListTable } from '@/components/rentals/rentals-list-table';
 import { RentalsTabs } from '@/components/rentals/rentals-tabs';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
 import { requireOrgContext } from '@/lib/auth/session';
 import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
@@ -78,7 +79,7 @@ function parseStatus(value: string | undefined): StatusParam {
 export default async function RentalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; page?: string }>;
 }) {
   const moduleAccess = await checkModuleAccess('rentals');
   if (!moduleAccess.enabled) {
@@ -95,6 +96,9 @@ export default async function RentalsPage({
   }
   const params = await searchParams;
   const status = parseStatus(params.status);
+  // The service clamps this: anything that is not a page number reads page 1,
+  // and a page past the end reads the last one.
+  const requestedPage = params.page ? Number(params.page) : undefined;
   const mayCreate = can(ctx, 'rentals:create');
   // A staff member with no warehouse cannot rent anything out either (B96), as
   // on the Items page: the page behind + New rental only says so. Asked beside
@@ -110,8 +114,8 @@ export default async function RentalsPage({
   // The rows, the organization's Rentals row as the overdue sweep reads it
   // (null when unreadable: overdue rows then show only the marks that do not
   // depend on it), and the zone for the marks' dates.
-  const [{ rentals }, remindersOn, timeZone, noWarehouse] = await Promise.all([
-    rentalsSvc.list({ status }),
+  const [{ rentals, total, page, pageSize }, remindersOn, timeZone, noWarehouse] = await Promise.all([
+    rentalsSvc.list({ status, page: requestedPage }),
     rentalsSvc.overdueRemindersOn(),
     getOrgRowForRequest(ctx.organizationId)
       .then((org) => resolveOrgTimezone(org?.timezone))
@@ -175,6 +179,16 @@ export default async function RentalsPage({
         reminderMarks={reminderMarks}
         timeZone={timeZone}
       />
+
+      {total > pageSize ? (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          basePath="/dashboard/rentals"
+          baseParams={{ status }}
+        />
+      ) : null}
     </div>
   );
 }

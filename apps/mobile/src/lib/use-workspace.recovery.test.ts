@@ -410,13 +410,14 @@ describe('useSync loads the workspace again when none is shown', () => {
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '');
 
-  it('on each sync tick and on every return to the foreground', () => {
+  it('on each sync tick and on every return to the foreground, when online', () => {
     expect(src).toContain("import { retryWorkspace } from './use-workspace';");
+    // Both run foregroundTick (sync, then the workspace retry when online).
     expect(src).toMatch(
-      /setInterval\(\(\) => \{[\s\S]*?void syncNow\(\);\s*void retryWorkspace\(\);/,
+      /setInterval\(\(\) => \{[\s\S]*?void foregroundTick\(\{ syncNow, retryWorkspace, isOnline \}\);/,
     );
     expect(src).toMatch(
-      /if \(state === 'active'\) \{\s*void syncNow\(\);\s*void retryWorkspace\(\);/,
+      /if \(state === 'active'\) \{\s*void foregroundTick\(\{ syncNow, retryWorkspace, isOnline \}\);/,
     );
   });
 

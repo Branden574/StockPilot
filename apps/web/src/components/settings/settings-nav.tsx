@@ -8,7 +8,7 @@ import { TryAgainButton } from '@/components/dashboard/try-again-button';
 import { IntentLink } from '@/components/ui/intent-link';
 import { cn } from '@/lib/utils';
 
-import type { Permission } from '@stockpilot/core';
+import { isAdminRole, type Permission, type Role } from '@stockpilot/core';
 
 /**
  * The settings area's frame (matrix W-ST-01 and W-ST-01a): ONE gate table for
@@ -17,10 +17,10 @@ import type { Permission } from '@stockpilot/core';
  *
  * A TILE FOLLOWS ITS PAGE (owner decision 2026-10-31: hide what a person
  * cannot use). Public requests and Backups & restore ask what their pages ask
- * (B11 part 4c). A page still applies its own gate on the server. One tile is
- * still wider than its page: Organization has no rule here, while its page
- * sends everyone but an owner or admin back to the hub; the Classic snapshots
- * pin that tile for a viewer.
+ * (B11 part 4c). A page still applies its own gate on the server. Organization
+ * asks the owner or admin role, as its page and its actions do, and Public
+ * requests is offered only while its module is on, as its page requires
+ * (B11 part d).
  *
  * WHO DECIDES. The server does: the hub page and the settings layout resolve
  * `access` from the React-cached request context (`can(ctx, ...)` over every
@@ -36,6 +36,9 @@ import type { Permission } from '@stockpilot/core';
 
 export const SETTINGS_HUB_HREF = '/dashboard/settings';
 
+/** The gated modules a settings destination can depend on. */
+export type SettingsModule = 'maintenance_requests' | 'public_requests';
+
 export interface SettingsNavEntry {
   href: string;
   title: string;
@@ -44,8 +47,10 @@ export interface SettingsNavEntry {
   permission?: Permission;
   /** Shown only to a caller holding at least one of these (overrides applied). */
   anyPermission?: readonly Permission[];
+  /** Shown only to an owner or an admin (the role the page and its actions ask). */
+  adminRole?: true;
   /** Shown only while this module is on (Maintenance requests needs both gates). */
-  module?: 'maintenance_requests';
+  module?: SettingsModule;
   /** Other paths this destination stands for in the sub-nav. */
   alsoActiveFor?: readonly string[];
 }
@@ -58,10 +63,12 @@ export interface SettingsNavGroup {
 
 /** What the server worked out for the caller; plain data, no reads here. */
 export interface SettingsNavAccess {
+  /** The caller's role in the organization. */
+  role: Role;
   /** Every permission `can(ctx, p)` grants the caller. */
   permissions: readonly string[];
   /** The gated modules that are on for the organization. */
-  modules: readonly 'maintenance_requests'[];
+  modules: readonly SettingsModule[];
   /**
    * The gated modules whose state could not be read (`checkModuleAccess`
    * answered `checkFailed`). An unknown state never offers the destination's
@@ -69,7 +76,7 @@ export interface SettingsNavAccess {
    * its title, that it could not be checked, and Try again, instead of the
    * destination silently missing.
    */
-  uncheckedModules?: readonly 'maintenance_requests'[];
+  uncheckedModules?: readonly SettingsModule[];
 }
 
 /** A destination as the caller sees it. */
@@ -119,6 +126,8 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         href: '/dashboard/settings/organization',
         title: 'Organization',
         description: 'Name, labels for charters and warehouses.',
+        // The page and its actions ask the owner or admin role, not a permission.
+        adminRole: true,
       },
       {
         href: '/dashboard/settings/industry',
@@ -188,6 +197,8 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         // The page's own rule: its link controls take public_links:manage and
         // its organization-wide controls take organization:update.
         anyPermission: ['public_links:manage', 'organization:update'],
+        // The page opens only while the module is on.
+        module: 'public_requests',
       },
       {
         // Deliberately not module-gated: delivery requests belong to the core
@@ -285,6 +296,7 @@ export function visibleSettingsGroups(access: SettingsNavAccess): VisibleSetting
   return SETTINGS_NAV_GROUPS.map((group) => ({
     ...group,
     entries: group.entries.flatMap((entry): VisibleSettingsEntry[] => {
+      if (entry.adminRole && !isAdminRole(access.role)) return [];
       if (entry.permission !== undefined && !granted.has(entry.permission)) return [];
       if (entry.anyPermission !== undefined && !entry.anyPermission.some((p) => granted.has(p))) {
         return [];

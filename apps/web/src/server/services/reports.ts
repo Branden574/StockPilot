@@ -21,7 +21,7 @@ import {
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { orgTimeZoneFor } from './lib/org-time-zone';
 import { whereReorderCandidate } from './lib/orderable-items';
-import { fetchAllRows } from './lib/paginate';
+import { fetchAllRows, PAGE_SIZE } from './lib/paginate';
 
 export interface ValuationRow {
   itemId: string;
@@ -225,6 +225,44 @@ function reportRpcError(error: {
     return new ServiceError('module_disabled', 'A module this report needs is not enabled.');
   }
   return new ServiceError('internal_error', error.message);
+}
+
+/** The most pages of PAGE_SIZE rows one report aggregate is read in (100,000
+ *  items or bundles, twice the 50,000-item scale the app is load-tested at).
+ *  Past it the report fails rather than reading on without end. */
+const AGGREGATE_MAX_PAGES = 100;
+
+/**
+ * Every row of a report aggregate that returns one row per item or bundle
+ * (report_item_out_movements, report_bundle_activity,
+ * report_bundle_component_value). PostgREST answers any request with at most
+ * 1000 rows and no error, so one unpaged call dropped every row past the
+ * 1000th: items that moved were classed dead, and bundles were left out of the
+ * totals. `page(from, to)` is the call ordered by the function's key (a stable
+ * order is required, as in fetchAllRows) and windowed to those rows. A failed
+ * page throws the same mapped refusal an unpaged call did (reportRpcError):
+ * never the pages before it standing in for the whole.
+ */
+async function allAggregateRows<Row>(
+  fn: string,
+  page: (from: number, to: number) => PromiseLike<{
+    data: unknown;
+    error: { message: string; code?: string | null; hint?: string | null } | null;
+  }>,
+): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let n = 0; n < AGGREGATE_MAX_PAGES; n += 1) {
+    const from = n * PAGE_SIZE;
+    const { data, error } = await page(from, from + PAGE_SIZE - 1);
+    if (error) throw reportRpcError(error);
+    const window = (data ?? []) as Row[];
+    for (const row of window) rows.push(row);
+    if (window.length < PAGE_SIZE) return rows;
+  }
+  throw new ServiceError(
+    'internal_error',
+    `${fn} returned more than ${AGGREGATE_MAX_PAGES * PAGE_SIZE} rows`,
+  );
 }
 
 export class ReportsService {
@@ -1338,6 +1376,21 @@ export class ReportsService {
     return this.itemCostHistory(itemId, opts);
   }
 
+  /** Every row of the out-movement aggregate (one per item), all pages. */
+  private itemOutMovements(
+    since: string,
+  ): Promise<Array<{ item_id: string; units_out: number; last_out_at: string | null }>> {
+    return allAggregateRows('report_item_out_movements', (from, to) =>
+      this.ctx.supabase
+        .rpc('report_item_out_movements', {
+          p_organization_id: this.ctx.organizationId,
+          p_since: since,
+        })
+        .order('item_id', { ascending: true })
+        .range(from, to),
+    );
+  }
+
   /**
    * ABC velocity classification — ranks items by total dollars-out
    * (sales + transfers + adjustments-down) over the last `days` days
@@ -1371,11 +1424,8 @@ export class ReportsService {
     // streams (it IS the display) but now with NO cap. `since` is the exact
     // instant the JS computed. The CALLER'S client (0380): only movements the
     // caller can read.
-    const [outRes, itemRows] = await Promise.all([
-      this.ctx.supabase.rpc('report_item_out_movements', {
-        p_organization_id: this.ctx.organizationId,
-        p_since: since,
-      }),
+    const [outRows, itemRows] = await Promise.all([
+      this.itemOutMovements(since),
       fetchAllRows<ItemRow>(
         (from, to) =>
           this.ctx.supabase
@@ -1396,16 +1446,11 @@ export class ReportsService {
         {},
       ),
     ]);
-    if (outRes.error) throw reportRpcError(outRes.error);
 
     // Per-item units-out and last-out from the aggregate.
     const unitsOutById = new Map<string, number>();
     const lastOutById = new Map<string, string>();
-    for (const m of (outRes.data ?? []) as Array<{
-      item_id: string;
-      units_out: number;
-      last_out_at: string | null;
-    }>) {
+    for (const m of outRows) {
       unitsOutById.set(m.item_id, Number(m.units_out) || 0);
       if (m.last_out_at) lastOutById.set(m.item_id, m.last_out_at);
     }
@@ -1495,10 +1540,7 @@ export class ReportsService {
     // intersection below is unchanged. `since` is the exact instant the JS
     // computed. It does not depend on the item list, so it runs alongside
     // the item stream (as in velocityClass), not after it.
-    const outRead = this.ctx.supabase.rpc('report_item_out_movements', {
-      p_organization_id: this.ctx.organizationId,
-      p_since: since,
-    });
+    const outRead = this.itemOutMovements(since);
 
     // Every item with on-hand > 0 in the org. Stream the FULL set (no cap) —
     // this IS the display, and an org with >1000 (or >50k) stocked items must
@@ -1524,10 +1566,9 @@ export class ReportsService {
       {},
     );
 
-    const [itemList, outRes] = await Promise.all([itemListRead, outRead]);
-    if (outRes.error) throw reportRpcError(outRes.error);
+    const [itemList, outRows] = await Promise.all([itemListRead, outRead]);
     const recentOut = new Set<string>();
-    for (const m of (outRes.data ?? []) as Array<{ item_id: string }>) {
+    for (const m of outRows) {
       recentOut.add(m.item_id);
     }
 
@@ -1592,40 +1633,40 @@ export class ReportsService {
     // (0380): component value counts only items the caller can read, and a
     // top warehouse the caller cannot read comes back without a name.
     const orgId = this.ctx.organizationId;
-    const [actRes, valRes] = await Promise.all([
-      this.ctx.supabase.rpc('report_bundle_activity', {
-        p_organization_id: orgId,
-        p_since: since,
-      }),
-      this.ctx.supabase.rpc('report_bundle_component_value', {
-        p_organization_id: orgId,
-        p_since: since,
-      }),
+    type ActivityRow = {
+      bundle_id: string;
+      bundle_name: string | null;
+      bundle_sku: string | null;
+      runs: number;
+      kits_out: number;
+      last_run_at: string | null;
+      top_warehouse_name: string | null;
+    };
+    const [actRows, valRows] = await Promise.all([
+      allAggregateRows<ActivityRow>('report_bundle_activity', (from, to) =>
+        this.ctx.supabase
+          .rpc('report_bundle_activity', { p_organization_id: orgId, p_since: since })
+          .order('bundle_id', { ascending: true })
+          .range(from, to),
+      ),
+      allAggregateRows<{ bundle_id: string | null; component_value_out: number }>(
+        'report_bundle_component_value',
+        (from, to) =>
+          this.ctx.supabase
+            .rpc('report_bundle_component_value', { p_organization_id: orgId, p_since: since })
+            .order('bundle_id', { ascending: true })
+            .range(from, to),
+      ),
     ]);
-    if (actRes.error) throw reportRpcError(actRes.error);
-    if (valRes.error) throw reportRpcError(valRes.error);
 
     // Component cost keyed by bundle id (RPC groups movements by reference_id,
     // which is the bundle id for bundle_distribution draws).
     const valueByBundle = new Map<string, number>();
-    for (const r of (valRes.data ?? []) as Array<{
-      bundle_id: string | null;
-      component_value_out: number;
-    }>) {
+    for (const r of valRows) {
       if (r.bundle_id) valueByBundle.set(r.bundle_id, Number(r.component_value_out) || 0);
     }
 
-    const rows: BundleActivityRow[] = (
-      (actRes.data ?? []) as Array<{
-        bundle_id: string;
-        bundle_name: string | null;
-        bundle_sku: string | null;
-        runs: number;
-        kits_out: number;
-        last_run_at: string | null;
-        top_warehouse_name: string | null;
-      }>
-    )
+    const rows: BundleActivityRow[] = actRows
       .map(
         (b): BundleActivityRow => ({
           bundleId: b.bundle_id,

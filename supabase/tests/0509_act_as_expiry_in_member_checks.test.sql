@@ -141,8 +141,13 @@ insert into sxp_fn (k, sig, old_md5) values
   ('rental', 'public.create_rental(uuid,uuid,text,text,timestamp with time zone,text,jsonb)', '3afdf8a0120297a8cad8a8588c5efdc1'),
   ('scoped', 'public.caller_is_warehouse_scoped(uuid)',                                        '408da1354814d5dedbdab81e410775d0');
 -- p_src without its tagged line.
+-- Re-pinned by 0524: the guard and create_rental also carry two whole lines
+-- tagged -- B112 each (the same lookups refuse a disabled account, 0524 R1),
+-- cut here first so the seat-expiry line is measured against the 0508 body
+-- as before.
 create function pg_temp.sxp_strip(p_src text) returns text language sql immutable as $$
-  select regexp_replace(p_src, E'\n[^\n]*-- seat-expiry[^\n]*', '', 'g')
+  select regexp_replace(regexp_replace(p_src, E'\n[^\n]*-- B112(?=\n)', '', 'g'),
+                        E'\n[^\n]*-- seat-expiry[^\n]*', '', 'g')
 $$;
 -- The 0508 function: the live definition of p_k's function without its
 -- tagged line, re-created (only ever inside an undone subtransaction).
@@ -241,7 +246,10 @@ select is(
 select is(
   (select string_agg(f.k || '=' || md5(p.prosrc), ', ' order by f.k)
      from sxp_fn f join pg_proc p on p.oid = to_regprocedure(f.sig)),
-  'guard=970dbf00d72b73216000a3af1616bf24, rental=64a66c444cd529bc5229f74eab4d7bc6, scoped=b816ef6f82911837f747b948b8e02ce3',
+  -- Re-pinned by 0524 (guard was 970dbf00d72b73216000a3af1616bf24, rental
+  -- 64a66c444cd529bc5229f74eab4d7bc6): two lines tagged -- B112 each; without
+  -- them each is this migration's body exactly (0524 R1).
+  'guard=95331be6fc9263f01409a23caf1dcdf7, rental=d4f0e577a5b0f7782420fba040060a71, scoped=b816ef6f82911837f747b948b8e02ce3',
   'R2: the new bodies (md5)');
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════

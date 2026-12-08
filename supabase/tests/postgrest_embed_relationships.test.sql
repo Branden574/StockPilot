@@ -45,7 +45,7 @@ create temporary table expected_junctions (junction text, a text, b text, a_fk t
 create temporary table expected_pairs (a text, b text, relationships text) on commit drop;
 
 -- BEGIN GENERATED: scripts/gen-postgrest-embed-snapshot.mjs from scripts/postgrest-embeds/relationships.snapshot.json. Do not edit by hand.
--- 435 foreign keys, 9 junctions, 37 ambiguous pairs.
+-- 436 foreign keys, 9 junctions, 37 ambiguous pairs.
 insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('activity_logs', 'activity_logs_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('activity_logs', 'activity_logs_user_id_fkey', 'user_profiles', 'user_id', 'id'),
@@ -213,6 +213,7 @@ insert into expected_fks (tbl, name, ref_tbl, cols, ref_cols) values
   ('maintenance_requests', 'maintenance_requests_warehouse_id_fkey', 'warehouses', 'warehouse_id', 'id'),
   ('member_activity', 'member_activity_organization_id_user_id_fkey', 'organization_members', 'organization_id,user_id', 'organization_id,user_id'),
   ('member_passkeys', 'member_passkeys_user_id_fkey', 'user_profiles', 'user_id', 'id'),
+  ('missed_export_events', 'missed_export_events_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('notification_preferences', 'notification_preferences_user_id_fkey', 'user_profiles', 'user_id', 'id'),
   ('notifications', 'notifications_organization_id_fkey', 'organizations', 'organization_id', 'id'),
   ('notifications', 'notifications_user_id_fkey', 'user_profiles', 'user_id', 'id'),

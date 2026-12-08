@@ -59,6 +59,16 @@
  *   signed-in member passes the first argument written in SITES, and every
  *   binding that argument reads is pinned to where it comes from (the
  *   database function's answer).
+ *   Rule 7 (docket B85, migration 0528). A missed event is noted and later
+ *   recorded through two more database functions, and only the helper names
+ *   them, once each: note_missed_export_event is called on `ctx.supabase`
+ *   (the member's own session: it takes the checked context's organization,
+ *   a topic and a record id, never a payload, and the database decides
+ *   whether that member may note it), never on the service client; queue_missed_export_event is
+ *   called on `createAdminClient()`. The helper's queueMissedExportEvent is
+ *   called at the one site SITES lists with kind 'requeue' (the export
+ *   drain's run over the noted events), and that run is started only by the
+ *   files in REQUEUE_RUN_CALLERS.
  *
  * WHAT IT DOES NOT HOLD. It reads code as written. Code built to hide a call
  * (names assembled across modules, eval or new Function, Reflect.get, a client
@@ -79,15 +89,31 @@ const REPO = path.resolve(__dirname, '../../../..');
 const HELPER = 'apps/web/src/server/lib/outbox-events.ts';
 const HELPER_EXPORTS = [
   'MemberOutboxTopic',
+  'MissedExportEvent',
+  'MissedExportOutcome',
   'OutboxEventInput',
   'OutboxTopic',
   'ResolvedOrganization',
   'ResolvedOutboxTopic',
   'publishOutboxEvent',
   'publishOutboxEventForResolvedOrganization',
+  'queueMissedExportEvent',
 ];
 const FN = 'publish_outbox';
 const TABLE = 'outbox_events';
+/** Rule 7: the function that notes a missed event, and the client the helper calls it on. */
+const NOTE_FN = 'note_missed_export_event';
+const NOTE_RECEIVER = 'ctx.supabase';
+/** Rule 7: the function that records a noted event, and the client the helper calls it on. */
+const REQUEUE_FN = 'queue_missed_export_event';
+const REQUEUE_RECEIVER = 'createAdminClient()';
+/** Rule 7: the run over the noted events, and the only files that may name it (its own, and the cron that starts it). */
+const REQUEUE_RUN = 'recordMissedExportEvents';
+const REQUEUE_RUN_FILE = 'apps/web/src/server/services/missed-export-events.ts';
+const REQUEUE_RUN_CALLERS = [
+  REQUEUE_RUN_FILE,
+  'apps/web/src/app/api/cron/drain-outbox/route.ts',
+];
 
 const SOURCE = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
 const DECLARATION = /\.d\.(ts|mts|cts)$/;
@@ -138,6 +164,11 @@ type Site =
       firstArg: string;
       /** Every write of each binding the first argument reads, in the member, white space removed. */
       bindings: Record<string, string[]>;
+    }
+  | {
+      /** Rule 7: the one caller of queueMissedExportEvent. */
+      kind: 'requeue';
+      why: string;
     };
 
 const CONFIRM_ROUTE = 'apps/web/src/app/r/confirm/submit/route.ts';
@@ -204,6 +235,16 @@ const SITES: Record<string, Site> = {
       ],
       admin: ['const:createAdminClient()'],
     },
+  },
+  [`${REQUEUE_RUN_FILE}#${REQUEUE_RUN}`]: {
+    kind: 'requeue',
+    why:
+      'Docket B85, migration 0528. The export drain\'s cron records the events a member action could not record when it happened. ' +
+      'It reads the notes the database kept (which event, never a payload), rebuilds each payload from the stored record with the ' +
+      'builders the actions use, and hands it to queue_missed_export_event, which is service role only and decides everything: ' +
+      'the organization, topic and record come from the note (written only for the member whose action it was), the event is ' +
+      'recorded through publish_outbox once, in the same transaction as the note is settled, never after 24 hours, never for a ' +
+      'record that is gone, cancelled or reversed. Nothing here takes an organization, a topic or a record from a request.',
   },
 };
 
@@ -435,7 +476,11 @@ function writesOf(member: ts.Node, sf: ts.SourceFile, name: string): string[] {
 
 /* ---- the scan ---- */
 
-const HELPER_NAMES = new Set(['publishOutboxEvent', 'publishOutboxEventForResolvedOrganization']);
+const HELPER_NAMES = new Set([
+  'publishOutboxEvent',
+  'publishOutboxEventForResolvedOrganization',
+  'queueMissedExportEvent',
+]);
 const HELPER_PATH = /(^|\/)outbox-events(\.[cm]?[jt]sx?)?$/;
 
 interface HelperCall {
@@ -572,6 +617,9 @@ function scanFileUncached(file: string, source: string) {
   const looseHelper: string[] = [];
   const helperCalls: HelperCall[] = [];
   const outboxRpcs: Array<{ receiver: string; line: number }> = [];
+  const missedNamed: Array<{ fn: string; at: string }> = [];
+  const missedRpcs: Array<{ fn: string; receiver: string; line: number }> = [];
+  let namesRequeueRun = false;
   const where = (n: ts.Node) =>
     `${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`;
   const isHelperPath = (n: ts.Node | undefined) => HELPER_PATH.test(literalText(n) ?? '');
@@ -587,7 +635,11 @@ function scanFileUncached(file: string, source: string) {
       const text = (n as ts.LiteralLikeNode).text;
       if (text.includes(FN)) named.push(where(n));
       if (text.includes(TABLE)) tableNamed.push(where(n));
+      for (const fn of [NOTE_FN, REQUEUE_FN])
+        if (text.includes(fn)) missedNamed.push({ fn, at: where(n) });
     }
+    // Rule 7: who names the run over the noted events.
+    if (ts.isIdentifier(n) && n.text === REQUEUE_RUN) namesRequeueRun = true;
     // Rule 2: `rpc` read off anything is called right there, on a literal name.
     const rpcRead =
       (ts.isPropertyAccessExpression(n) && n.name.text === 'rpc') ||
@@ -600,6 +652,12 @@ function scanFileUncached(file: string, source: string) {
         if (ts.isElementAccessExpression(n)) looseRpc.push(where(n));
         if (name === FN)
           outboxRpcs.push({
+            receiver: flat(n.expression, sf),
+            line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
+          });
+        if (name === NOTE_FN || name === REQUEUE_FN)
+          missedRpcs.push({
+            fn: name,
             receiver: flat(n.expression, sf),
             line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
           });
@@ -706,6 +764,9 @@ function scanFileUncached(file: string, source: string) {
     looseHelper,
     helperCalls,
     outboxRpcs,
+    missedNamed,
+    missedRpcs,
+    namesRequeueRun,
   };
 }
 
@@ -756,6 +817,10 @@ const WORTH_PARSING = [
   TABLE,
   'outbox-events',
   'publishOutboxEvent',
+  NOTE_FN,
+  REQUEUE_FN,
+  'queueMissedExportEvent',
+  REQUEUE_RUN,
   'import(',
   'require(',
   '.from(',
@@ -797,6 +862,13 @@ const ADVICE = {
   context: "Pass this.ctx, the service's checked context, as the first argument.",
   gate: 'Put the permission check back before the event; never move the event above it.',
   moved: 'The member was renamed or removed: read it, then update the SITES key.',
+  namesMissedFn:
+    'A missed event is noted and recorded only by the helper (noteMissed inside publishOutboxEvent, and queueMissedExportEvent); never call note_missed_export_event or queue_missed_export_event anywhere else.',
+  missedShape:
+    "Keep the helper's one note_missed_export_event call on ctx.supabase (the member's own session, never the service client) and its one queue_missed_export_event call on createAdminClient().",
+  requeueRun:
+    'The run over the noted events is started by the export drain cron only. Read the new caller: it must be server code that takes no organization, topic or record from a request; then add its file to REQUEUE_RUN_CALLERS.',
+  staleRequeueRun: 'Remove the REQUEUE_RUN_CALLERS entry: that file no longer names the run.',
 } as const;
 
 /** Every rule over a tree; the list of failures. */
@@ -809,6 +881,9 @@ function verdict(tree: Tree): string[] {
   const loads = new Set<string>();
   const tableFiles = new Set<string>();
   let helperRpcs: Array<{ receiver: string; line: number }> = [];
+  let helperMissedNamed: Array<{ fn: string; at: string }> = [];
+  let helperMissedRpcs: Array<{ fn: string; receiver: string; line: number }> = [];
+  const requeueRunFiles = new Set<string>();
 
   for (const file of tree.files) {
     const source = tree.read(file);
@@ -823,6 +898,19 @@ function verdict(tree: Tree): string[] {
         );
     } else {
       for (const at of scan.named) fail('namesFn', `${at} names ${FN} outside ${HELPER}`);
+    }
+    // Rule 7.
+    if (file === HELPER) {
+      helperMissedNamed = scan.missedNamed;
+      helperMissedRpcs = scan.missedRpcs;
+    } else {
+      for (const m of scan.missedNamed)
+        fail('namesMissedFn', `${m.at} names ${m.fn} outside ${HELPER}`);
+    }
+    if (scan.namesRequeueRun) {
+      requeueRunFiles.add(file);
+      if (!REQUEUE_RUN_CALLERS.includes(file))
+        fail('requeueRun', `${file} names ${REQUEUE_RUN}, the run over the noted export events`);
     }
     if (scan.tableNamed.length > 0) tableFiles.add(file);
     if (!(file in TABLE_NAMED))
@@ -888,6 +976,29 @@ function verdict(tree: Tree): string[] {
     fail('helperShape', `${HELPER} is missing`);
   }
 
+  // Rule 7: the helper names each function once, in one call, on its client.
+  for (const [fn, receiver] of [
+    [NOTE_FN, NOTE_RECEIVER],
+    [REQUEUE_FN, REQUEUE_RECEIVER],
+  ] as const) {
+    const namedTimes = helperMissedNamed.filter((m) => m.fn === fn).length;
+    const rpcs = helperMissedRpcs.filter((m) => m.fn === fn);
+    if (namedTimes !== 1 || rpcs.length !== 1) {
+      fail(
+        'missedShape',
+        `${HELPER} names ${fn} ${namedTimes} times and calls it ${rpcs.length} times (want once, in its one .rpc( call)`,
+      );
+    } else if (rpcs[0]!.receiver !== receiver) {
+      fail(
+        'missedShape',
+        `${HELPER}:${rpcs[0]!.line} calls ${fn} on ${rpcs[0]!.receiver}, not on ${receiver}`,
+      );
+    }
+  }
+  for (const f of REQUEUE_RUN_CALLERS)
+    if (!requeueRunFiles.has(f))
+      fail('staleRequeueRun', `stale: REQUEUE_RUN_CALLERS ${f} does not name ${REQUEUE_RUN}`);
+
   // Rule 6.
   for (const [key, calls] of seen) {
     const site = SITES[key];
@@ -902,8 +1013,15 @@ function verdict(tree: Tree): string[] {
       fail('siteShape', `${key} records ${calls.length} export events (want 1)`);
     const call = calls[0]!;
     const wantFn =
-      site.kind === 'member' ? 'publishOutboxEvent' : 'publishOutboxEventForResolvedOrganization';
+      site.kind === 'member'
+        ? 'publishOutboxEvent'
+        : site.kind === 'resolved'
+          ? 'publishOutboxEventForResolvedOrganization'
+          : 'queueMissedExportEvent';
     if (call.fn !== wantFn) fail('siteShape', `${key} calls ${call.fn} (want ${wantFn})`);
+    // Rule 7: the run over the noted events passes a note and a rebuilt
+    // payload, not an event literal; the database function checks the rest.
+    if (site.kind === 'requeue') continue;
     if (call.topic !== site.topic)
       fail('siteShape', `${key} records ${call.topic} (want ${site.topic})`);
     const [file, member] = key.split('#') as [string, string];
@@ -1304,8 +1422,8 @@ describe('the guard can fail (planted probes)', () => {
   it.each([
     [
       'a spread after the topic',
-      'payload: { poId: id },\n',
-      'payload: { poId: id },\n        ...extra,\n',
+      'payload: purchaseOrderOrderedPayload(id),\n',
+      'payload: purchaseOrderOrderedPayload(id),\n        ...extra,\n',
       '<spread>',
     ],
     [
@@ -1330,8 +1448,8 @@ describe('the guard can fail (planted probes)', () => {
     expect(
       changed(RETURNS, (s) =>
         s.replace(
-          '    payload: { returnId, returnNumber, orderRequestId },\n  };',
-          '    payload: { returnId, returnNumber, orderRequestId },\n    ...extra,\n  };',
+          '    payload: returnCreatedPayload(returnId, returnNumber, orderRequestId),\n  };',
+          '    payload: returnCreatedPayload(returnId, returnNumber, orderRequestId),\n    ...extra,\n  };',
         ),
       ),
     ).toContain(
@@ -1537,6 +1655,88 @@ describe('the guard can fail (planted probes)', () => {
     ['a code file', 'export const load = (l: string) => import(`./locales/${l}.ts`);'],
   ])('a template load path with %s is a dynamic load that must be listed', (_label, source) => {
     expect(planted(source)).toContain(`${NEW_FILE} loads a module whose path is not a literal`);
+  });
+
+  it.each([
+    [
+      'the note function on the member client',
+      "export async function f(ctx) { await ctx.supabase.rpc('note_missed_export_event', {}); }",
+      NOTE_FN,
+    ],
+    [
+      'the function that records a noted event, on the service client',
+      "export async function f(admin) { await admin.rpc('queue_missed_export_event', {}); }",
+      REQUEUE_FN,
+    ],
+    [
+      'a raw PostgREST URL',
+      'export const u = (base: string) => `${base}/rest/v1/rpc/queue_missed_export_event`;',
+      REQUEUE_FN,
+    ],
+  ])('names a missed-event function outside the helper: %s', (_label, source, fn) => {
+    expect(planted(source)).toContain(`${NEW_FILE}:1 names ${fn} outside ${HELPER}`);
+  });
+
+  it('the note of a missed event on the service client, or the record of one on the member client, fails', () => {
+    expect(
+      changed(HELPER, (s) =>
+        s.replace(
+          "ctx.supabase.rpc('note_missed_export_event'",
+          "createAdminClient().rpc('note_missed_export_event'",
+        ),
+      ).some((f) => f.includes(`calls ${NOTE_FN} on createAdminClient(), not on ${NOTE_RECEIVER}`)),
+    ).toBe(true);
+    expect(
+      changed(HELPER, (s) =>
+        s.replace(
+          "createAdminClient().rpc('queue_missed_export_event'",
+          "ctx.supabase.rpc('queue_missed_export_event'",
+        ),
+      ).some((f) => f.includes(`calls ${REQUEUE_FN} on ctx.supabase, not on ${REQUEUE_RECEIVER}`)),
+    ).toBe(true);
+  });
+
+  it('a second call of either missed-event function in the helper fails', () => {
+    expect(
+      changed(
+        HELPER,
+        (s) =>
+          `${s}\nasync function again(ctx: ServiceContext) { await ctx.supabase.rpc('note_missed_export_event', { p_topic: 'order.problem', p_aggregate_id: 'x' }); }\n`,
+      ).some((f) => f.startsWith(`${HELPER} names ${NOTE_FN} 2 times and calls it 2 times`)),
+    ).toBe(true);
+  });
+
+  it('a new caller of queueMissedExportEvent fails until it is reviewed', () => {
+    const failures = changed(REQUEUE_RUN_FILE, (s) =>
+      s.replace(
+        'export async function recordMissedExportEvents(',
+        'export async function other(missed: MissedExportEvent) {\n  await queueMissedExportEvent(missed, {});\n}\n\nexport async function recordMissedExportEvents(',
+      ),
+    );
+    expect(failures.some((f) => f.startsWith(`new export-event site ${REQUEUE_RUN_FILE}#other`))).toBe(
+      true,
+    );
+  });
+
+  it('a member site that calls queueMissedExportEvent instead of its own helper fails', () => {
+    const failures = changed(PO, (s) =>
+      s.replace('await publishOutboxEvent(this.ctx, {', 'await queueMissedExportEvent(this.ctx, {'),
+    );
+    expect(failures).toContain(
+      `${PO}#PurchaseOrdersService.updateStatus calls queueMissedExportEvent (want publishOutboxEvent)`,
+    );
+  });
+
+  it('a new starter of the run over the noted events fails until it is listed, and a listed one that stops is stale', () => {
+    expect(
+      planted(
+        "import { recordMissedExportEvents } from '@/server/services/missed-export-events';\nexport async function f(admin) { await recordMissedExportEvents(admin); }",
+      ),
+    ).toContain(`${NEW_FILE} names ${REQUEUE_RUN}, the run over the noted export events`);
+    const ROUTE = REQUEUE_RUN_CALLERS[1]!;
+    expect(
+      changed(ROUTE, (s) => s.replaceAll(REQUEUE_RUN, 'somethingElse')),
+    ).toContain(`stale: REQUEUE_RUN_CALLERS ${ROUTE} does not name ${REQUEUE_RUN}`);
   });
 });
 
