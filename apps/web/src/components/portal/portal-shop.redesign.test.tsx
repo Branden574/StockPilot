@@ -91,6 +91,22 @@ function shop(over: Partial<ShopProps> = {}) {
   );
 }
 
+describe('Your orders when the list could not be read', () => {
+  it("says it could not load, with the approved sentence, instead of 'No orders yet'", () => {
+    shop({ orders: [], ordersFailed: true });
+    expect(
+      screen.getByText("We couldn't load your orders just now. Reload the page to try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No orders yet/)).toBeNull();
+  });
+
+  it('keeps No orders yet for a list that is truly empty', () => {
+    shop({ orders: [], ordersFailed: false });
+    expect(screen.getByText('No orders yet — your history will appear here.')).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't load your orders/)).toBeNull();
+  });
+});
+
 beforeEach(() => {
   refresh.mockReset();
   for (const fn of Object.values(actions)) fn.mockReset();

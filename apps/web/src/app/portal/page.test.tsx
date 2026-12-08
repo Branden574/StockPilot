@@ -12,13 +12,14 @@ const portal = vi.hoisted(() => ({
   ctx: null as Record<string, unknown> | null,
   catalog: [] as unknown[],
   orders: [] as unknown[],
+  ordersFailed: false,
   returnsEnabled: false,
   orderCount: null as number | null,
 }));
 vi.mock('@/server/services/portal', () => ({
   resolvePortalContext: async () => portal.ctx,
   portalCatalog: vi.fn(async () => portal.catalog),
-  portalOrders: vi.fn(async () => portal.orders),
+  portalOrders: vi.fn(async () => ({ orders: portal.orders, failed: portal.ordersFailed })),
   portalOrderCount: vi.fn(async () => portal.orderCount),
   portalReturnsEnabled: vi.fn(async () => portal.returnsEnabled),
 }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   portal.ctx = null;
   portal.catalog = [];
   portal.orders = [];
+  portal.ordersFailed = false;
   portal.returnsEnabled = false;
   portal.orderCount = null;
   shopProps.value = null;
@@ -102,11 +104,24 @@ describe('/portal, a portal customer (P5.1 step B)', () => {
     expect(shopProps.value).toEqual({
       catalog: [{ itemId: 'i-1' }],
       orders: [{ id: 'o-1' }],
+      ordersFailed: false,
       totalOrders: 73,
       returnsEnabled: true,
       exchangesEnabled: true,
       pricingMode: 'priced',
     });
+  });
+
+  it('tells the shop when the orders list could not be read', async () => {
+    portal.ctx = {
+      orgName: 'Redesign Lab Co',
+      orgLogoUrl: null,
+      customerName: 'Westfield Academy',
+      pricingMode: 'priced',
+    };
+    portal.ordersFailed = true;
+    render(await PortalPage());
+    expect(shopProps.value).toMatchObject({ orders: [], ordersFailed: true });
   });
 
   it('draws no image when the supplier has no logo', async () => {
