@@ -29,7 +29,7 @@ describe('adjustStock: the retryable access answer is thrown before any write', 
     expect(answers).toHaveLength(1);
     const rpc = body.indexOf("rpc('adjust_stock'");
     expect(rpc).toBeGreaterThan(0);
-    expect(answers[0].index!).toBeLessThan(rpc);
+    expect(answers[0]?.index ?? Number.POSITIVE_INFINITY).toBeLessThan(rpc);
     expect(body.indexOf("reason: 'failed'")).toBeLessThan(rpc);
   });
 
