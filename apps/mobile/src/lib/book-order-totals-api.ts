@@ -30,6 +30,7 @@ import {
 import { accountEpoch } from './account-epoch';
 import { api } from './api';
 import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * BOOK ORDER TOTALS on the phone: thin typed wrappers over the four Bearer
@@ -559,7 +560,7 @@ export function describeBookReportError(e: unknown, subject: BookReportSubject):
       isObj(e) && typeof e.retryAfterSeconds === 'number' ? e.retryAfterSeconds : null;
     return subject === 'export'
       ? view(exportRetryText(retryAfter), true, true)
-      : view('Too many requests. Wait a moment and try again.', true, true);
+      : view(TOO_MANY_TRIES_COPY, true, true);
   }
   if (status === 503 && reason === 'timeout') return view(BOOK_REPORT_TIMEOUT, true, true);
   if (status !== null && status >= 500) return view(BOOK_REPORT_SERVER_PROBLEM, true, true);

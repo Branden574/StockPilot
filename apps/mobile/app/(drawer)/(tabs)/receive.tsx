@@ -25,11 +25,14 @@ import { SceneBackground } from '@/components/ui/glass/scene-background';
 import { GLASS_LOOKUP } from '@/components/ui/glass/screens/lookup';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
+import { readOrderWarehouseScope } from '@/lib/order-warehouse-scope';
 import { readOrgTimeZone } from '@/lib/order-readiness';
 import { nextKnownOrgZone, receiveOverdueCount, type KnownOrgZone } from '@/lib/receive-overdue';
+import { receiveRowsForScope } from '@/lib/receive-scope';
+import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { useOrg } from '@/lib/use-org';
-import { retryWorkspace } from '@/lib/use-workspace';
+import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -89,6 +92,9 @@ export default function Receive() {
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
   const { orgId, loading: workspaceLoading } = useOrg();
+  const { activeRole: role } = useWorkspace();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [stored, setStored] = React.useState<ListState<OpenPo> | null>(null);
   // organizations.timezone, for the OVERDUE count (null: core's default zone).
   const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
@@ -107,7 +113,7 @@ export default function Receive() {
       // screen reads it: a purchase order is overdue once the ORGANIZATION's
       // date is after its expected day (receiveOverdueCount). The read never
       // throws; unset or refused, it is null.
-      const [{ data, error }, zone] = await Promise.all([
+      const [{ data, error }, zone, scope] = await Promise.all([
         supabase
           .from('purchase_orders')
           .select(
@@ -119,6 +125,7 @@ export default function Receive() {
           .in('status', RECEIVABLE_STATUSES)
           .order('updated_at', { ascending: false }),
         readOrgTimeZone(supabase, orgId),
+        readOrderWarehouseScope(supabase, { role, organizationId: orgId, userId }),
       ]);
       if (seq !== seqRef.current) return;
       // A failed read on a refresh keeps the zone already read (nextKnownOrgZone).
@@ -126,7 +133,7 @@ export default function Receive() {
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
-      rows = (data ?? []).map((row) => {
+      const read = (data ?? []).map((row) => {
         const r = row as Record<string, unknown>;
         const supplier = r.supplier as { name: string } | { name: string }[] | null;
         const dest = r.destination as
@@ -144,12 +151,13 @@ export default function Receive() {
           updated_at: r.updated_at as string,
         };
       });
+      rows = receiveRowsForScope(read, { role, scope });
     } catch (e) {
       console.warn('[receive] load failed:', e instanceof Error ? e.message : e);
     }
     if (seq !== seqRef.current) return;
     setStored((prev) => settleList(prev, orgId, rows));
-  }, [orgId]);
+  }, [orgId, role, userId]);
 
   useFocusEffect(
     React.useCallback(() => {

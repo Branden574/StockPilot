@@ -1,4 +1,7 @@
 -- supabase/tests/0390_approval_follows_permission.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved. The values R8 and R11 derive from that body (bc2c551e; b6721af2) moved with it.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, assign_picking d6e8dc7c->d7dd7014, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -394,7 +397,7 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5|5d4e4cc624c2ec460e907e9952cee106):
   -- slice E adds the warehouse term; 0416 R5 proves that removing it gives 0395's body
   -- (14e49293), whose role term this checks.
-  '83afabedd62b92a87569d1fd31dbdeb6|9c37bd04ec7f8256a67b13ce6fec0b35',
+  'a5db242dbec47f6e74404fbc9bae3fb6|bc2c551e325448977d55aeaa1d1bf18c',
   'R8: reopen_picking has 0390''s body (md5 293ce0e7), and putting the role term back gives production''s pre-0390 body exactly (a7fabd5f): the gate is the only change');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, 'public.has_permission(v_req.organization_id, ''orders:approve'')',
@@ -475,7 +478,7 @@ select is(
   -- lines tagged -- pick-local; 0496 P3 proves the body is otherwise 0390's and 0496 A1
   -- that the rest of the definition (owner, SECURITY DEFINER, SET, grants) is unchanged.
   'order_readiness_facts=45e36a6f9adbf50e566c6b73ca3a8eca\n'
-  'reopen_picking=01a15b4c02475f7c8f411b0f2e3aade4\n'
+  'reopen_picking=b6721af255f926ff59dc67780890c0d2\n'
   'resume_fulfillment=0f2851cad4a180ed5342967f9983a1e5\n'
   'revise_order_needed_by=63ebe4a959306bc59edf61f39f68739b',
   'R11: for each of the ten, putting the role term back into the whole definition (pg_get_functiondef) gives production''s pre-0390 definition exactly: arguments and defaults, result, volatility, strictness, cost, parallel, leakproof, SECURITY DEFINER and SET clauses are unchanged, not only the body');

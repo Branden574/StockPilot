@@ -926,7 +926,10 @@ describe('New event (M-WS-05): the shared boxes, chips and checkbox', () => {
     expect(code).toContain('const stacked = shouldStackRow(fontScale);');
     expect(code).toContain("flexDirection: stacked ? 'column' : 'row'");
     expect(code).toContain('outcome = await createScheduleEvent(');
-    expect(code).toContain('Alert.alert(SCHEDULE_CREATE_FAILED_TITLE, outcome.message);');
+    expect(code).toContain(
+      'const said = scheduleCreateAlert(outcome, unknownFor.current === startedFor);',
+    );
+    expect(code).toContain('Alert.alert(said.title, said.message);');
     const words = wordsOf(NEW_EVENT);
     for (const w of [
       'SCHEDULE · NEW EVENT',

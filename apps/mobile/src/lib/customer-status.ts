@@ -7,6 +7,7 @@ import {
 import { api } from './api';
 import { SIGN_IN_AGAIN_COPY } from './api-error-body';
 import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * Archiving and restoring a B2B customer account from the phone's Accounts
@@ -51,7 +52,7 @@ export const CUSTOMER_STATUS_COPY = {
   moduleOff: 'B2B customer accounts are turned off for this workspace.',
   notFound: 'This account may have been removed.',
   changedMeanwhile: 'This account was just changed. Refresh and try again.',
-  tooMany: 'Too many requests. Wait a moment and try again.',
+  tooMany: TOO_MANY_TRIES_COPY,
   notChanged: 'This account was not changed. Try again.',
   serverProblem: 'The server had a problem. Try again in a moment.',
 } as const;

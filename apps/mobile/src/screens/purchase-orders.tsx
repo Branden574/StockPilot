@@ -44,6 +44,9 @@ interface PORow {
   supplier: { name: string | null } | null;
 }
 
+/** Rows shown. The read asks for one more, so a cut list is known by that row. */
+const ROW_LIMIT = 100;
+
 const STATUS_META: Record<string, { label: string; status: 'ok' | 'warn' | 'crit' | 'default' }> = {
   draft: { label: 'DRAFT', status: 'default' },
   // Receive POs says EXPECTED and the web Expected; without this entry the
@@ -99,6 +102,8 @@ export default function PurchaseOrdersScreen() {
   const { orgId, loading: workspaceLoading } = useOrg();
   const [stored, setStored] = React.useState<PoListState | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The organization and view whose last good read was cut at ROW_LIMIT (null: none was).
+  const [cutFor, setCutFor] = React.useState<string | null>(null);
   // The Overdue view (the web's ?status=overdue).
   const [overdueOnly, setOverdueOnly] = React.useState(false);
   // The organization's zone, as the Receive screen learns it: a failed read
@@ -123,6 +128,7 @@ export default function PurchaseOrdersScreen() {
   const load = React.useCallback(async () => {
     if (!orgId) return;
     const zoneRead = readOrgTimeZone(supabase, orgId);
+    let cut = false;
     const seq = ++seqRef.current;
     let rows: PORow[] | null = null;
     try {
@@ -146,11 +152,15 @@ export default function PurchaseOrdersScreen() {
           .not('expected_at', 'is', null)
           .lt('expected_at', cutoff);
       }
-      const { data, error } = await query.order('created_at', { ascending: false }).limit(100);
+      const { data, error } = await query
+        .order('created_at', { ascending: false })
+        .limit(ROW_LIMIT + 1);
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
-      rows = (data ?? []).map((row) => {
+      const read = data ?? [];
+      cut = read.length > ROW_LIMIT;
+      rows = read.slice(0, ROW_LIMIT).map((row) => {
         const r = row as Record<string, unknown>;
         const sup = r.supplier as { name: string | null } | { name: string | null }[] | null;
         return {
@@ -177,6 +187,8 @@ export default function PurchaseOrdersScreen() {
       ...settleList(prev && prev.overdueOnly === overdueOnly ? prev : null, orgId, rows),
       overdueOnly,
     }));
+    // A failed read keeps the earlier read's answer.
+    if (rows) setCutFor(cut ? `${orgId}|${overdueOnly}` : null);
   }, [orgId, overdueOnly]);
 
   React.useEffect(() => {
@@ -196,6 +208,7 @@ export default function PurchaseOrdersScreen() {
   // loads the workspace again).
   const noWorkspace = !orgId && !workspaceLoading;
   const failedEmpty = noWorkspace || (list !== null && list.failed && rows.length === 0);
+  const cut = list !== null && !failedEmpty && cutFor === `${orgId}|${overdueOnly}`;
 
   async function refresh() {
     setRefreshing(true);
@@ -225,8 +238,12 @@ export default function PurchaseOrdersScreen() {
       }
       title="Purchase"
       italic="orders."
-      emptyTitle="No POs yet."
-      emptyBody="Create purchase orders on the web; the open ones show on the POs tab for receiving."
+      emptyTitle={overdueOnly ? 'No overdue purchase orders.' : 'No POs yet.'}
+      emptyBody={
+        overdueOnly
+          ? ''
+          : 'Create purchase orders on the web; the open ones show on the POs tab for receiving.'
+      }
       emptyIcon={ClipboardList}
       failed={
         noWorkspace
@@ -247,6 +264,11 @@ export default function PurchaseOrdersScreen() {
           <OverdueChip on={overdueOnly} onPress={() => setOverdueOnly((on) => !on)} />
           {overdueOnly && list !== null && !failedEmpty ? (
             <Body size={13.5}>{overdueCountLine(rows.length)}</Body>
+          ) : null}
+          {cut ? (
+            <Body size={12.5} muted>
+              Showing the first 100 purchase orders.
+            </Body>
           ) : null}
         </View>
       }

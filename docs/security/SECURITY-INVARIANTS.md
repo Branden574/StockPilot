@@ -918,9 +918,11 @@ actually fire.
 - **Enforced by**: every holdings statement runs in `SECURITY DEFINER` code:
   `ledger.apply_holding_delta` (0371, for `adjust_stock`/`transfer_stock`),
   `apply_level_delta` (0331), `apply_cycle_count_location_delta`,
-  `_cycle_count_org_stock_sum`, `tg_seed_initial_level` and
-  `compensate_opening_stock`. The invoker ledger bodies keep only the item
-  lock, the gates, the on-hand update and the movement row.
+  `_cycle_count_org_stock_sum`, `tg_seed_initial_level`,
+  `compensate_opening_stock`, `open_item_stock` and `_opening_stock_location`
+  (a new item's opening holding, written with its on-hand and its 'initial'
+  movement). The invoker ledger bodies keep only the item lock, the
+  gates, the on-hand update and the movement row.
 - **Tested at**: INV-33 (the sweep) and INV-34 (plants an invoker reader,
   which must be caught, and a function that names the table only in a
   comment, which must not). Behaviourally, section E of
@@ -1470,7 +1472,12 @@ actually fire.
     declined line, so every "Close as return only" failed). `return_exchange_candidates` is
     SECURITY INVOKER (the caller's item scope applies; gate: the order
     readable, `returns:manage`); `return_exchange_options` (the requester
-    tier, RX-3) is `service_role` only; `return_exchange_flags` answers the
+    tier, RX-3) is `service_role` only, and so is `return_exchange_line_limits`
+    (0522; how many units of each line can still be exchanged, read when a
+    return form opens; the create stays the authority). It asks nothing about
+    the caller, so the web checks the caller's access to the order before
+    calling it with the admin client, and passes only an order it resolved
+    itself; `return_exchange_flags` answers the
     decision-log facts the security-invoker `return_overview` needs (released
     early, received at the counter, the revision; no reason, name or rack) to
     members and the service role.

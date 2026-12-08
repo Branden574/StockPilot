@@ -4,7 +4,9 @@ import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { screenCallback } from './__fixtures__/screen-functions';
+import { CUT_SHORT_LISTS, firstRows } from './list-cut-short';
 import { createSequenceGuard } from './debounced-list-load';
+import { readAllLookupPages } from './lookup-pages';
 
 /**
  * THE ADMIN LISTS DRAW ONLY ROWS READ FOR THE WORKSPACE ON SCREEN (B124).
@@ -89,11 +91,17 @@ function runScreen(file: string) {
   const build = (orgId: string, gate: Promise<void>) =>
     screenCallback<() => Promise<void>>(file, 'load', {
       orgId,
+      CUT_SHORT_LISTS,
+      firstRows,
       canView: true,
       allowed: true,
       supabase: clientFor(orgId, gate),
+      readAllLookupPages,
       setList,
       setFailed: () => undefined,
+      // Vendor mappings also records whether its read was cut at ROW_LIMIT.
+      setCutFor: () => undefined,
+      ROW_LIMIT: 200,
       setLoading: () => undefined,
       isRowPersonDeleted: () => false,
       guard,

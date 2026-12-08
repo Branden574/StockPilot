@@ -8,6 +8,7 @@ const {
   primaryImagesMock,
   searchForPickerMock,
   readGroupsMock,
+  placementBreakdownMock,
 } = vi.hoisted(() => ({
   withApiContextMock: vi.fn(),
   inventoryListMock: vi.fn(),
@@ -15,6 +16,7 @@ const {
   primaryImagesMock: vi.fn(),
   searchForPickerMock: vi.fn(),
   readGroupsMock: vi.fn(async () => new Map()),
+  placementBreakdownMock: vi.fn(async () => new Map()),
 }));
 
 vi.mock('@/lib/auth/api-context', () => ({
@@ -22,7 +24,13 @@ vi.mock('@/lib/auth/api-context', () => ({
 }));
 vi.mock('@/server/services/inventory', () => ({
   InventoryService: class {
-    constructor() {}
+    // The context the route built the service with: the caller's own client
+    // (and so its RLS) and organization.
+    ctx: unknown;
+    constructor(ctx?: unknown) {
+      this.ctx = ctx;
+    }
+    placementBreakdown = placementBreakdownMock;
     list = inventoryListMock;
     lineLabelsByIds = lineLabelsMock;
     searchForPicker = searchForPickerMock;
@@ -835,5 +843,139 @@ describe('GET /api/items/search — ?rentalsOnly=1 (Rentals items search)', () =
     expect(ranked).not.toHaveProperty('rentalsOnly');
     expect(ranked.itemType).toBeUndefined();
     expect(inventoryListMock).not.toHaveBeenCalled();
+  });
+});
+
+// A list table's hit carries the placement facts its page row carries (the
+// Items, Books and Rentals items tables send ?groups=1). Without them a hit's
+// Rack cell fell back to the stored rack label and a record in a crate on a
+// rack read "-".
+describe('GET /api/items/search - a list table hit carries its page row placement facts', () => {
+  const CRATE_ITEM = {
+    id: 'item-crate',
+    sku: 'SP-CRATE-1',
+    barcode: null,
+    name: 'Sample Workbook',
+    quantity_on_hand: 10,
+    reorder_point: 2,
+    unit_cost: 7,
+    retail_price: 12,
+    status: 'active',
+    awaiting_first_receipt: false,
+    category_id: null,
+    primary_location_id: null,
+    warehouse_id: 'wh-1',
+    item_type: 'book',
+    custom_fields: { book_rack_number: '30', book_rack_letter: 'A' },
+    updated_at: '2026-10-01T00:00:00Z',
+    staged_quantity: 0,
+    unplaced_quantity: 0,
+    placed_quantity: 10,
+    placed_racks: ['Blue #7 on rack 30-A'],
+    rackHoldingsCount: 1,
+    placed_holdings: [{ name: 'Blue #7 on rack 30-A', quantity: 10, kind: 'crate' }],
+    elsewhere_quantity: 0,
+  };
+  const CRATE_LINES = [
+    { locationId: 'loc-blue-7', label: 'Blue #7 on rack 30-A', kind: 'crate', quantity: 10 },
+  ];
+  const PLACEMENT_FIELDS = [
+    'staged_quantity',
+    'unplaced_quantity',
+    'placed_quantity',
+    'placed_racks',
+    'rackHoldingsCount',
+    'elsewhere_quantity',
+    'placement_lines',
+  ];
+
+  function asRole(role: string) {
+    withApiContextMock.mockResolvedValue({
+      supabase: {} as never,
+      organizationId: 'org-1',
+      userId: 'u-1',
+      email: 'a@b.c',
+      role,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    asRole('manager');
+    primaryImagesMock.mockResolvedValue(new Map());
+    readGroupsMock.mockResolvedValue(new Map());
+    inventoryListMock.mockResolvedValue({ items: [CRATE_ITEM], total: 1 });
+    placementBreakdownMock.mockResolvedValue(new Map([['item-crate', CRATE_LINES]]));
+  });
+
+  it("answers with list()'s placement figures and the hit's holding lines", async () => {
+    const body = await (await GET(makeReq('q=SP-CRATE-1&type=all&limit=30&groups=1'))).json();
+    expect(body.items[0]).toMatchObject({
+      staged_quantity: 0,
+      unplaced_quantity: 0,
+      placed_quantity: 10,
+      placed_racks: ['Blue #7 on rack 30-A'],
+      rackHoldingsCount: 1,
+      elsewhere_quantity: 0,
+      placement_lines: CRATE_LINES,
+      sku: 'SP-CRATE-1',
+      placed_holdings: CRATE_ITEM.placed_holdings,
+    });
+  });
+
+  it("reads every hit's lines in ONE placementBreakdown call, through the caller's own service", async () => {
+    const hit = (id: string) => ({ ...CRATE_ITEM, id, sku: `SKU-${id}` });
+    inventoryListMock.mockResolvedValueOnce({ items: [hit('h1'), hit('h2'), hit('h3')], total: 3 });
+    const h1 = [{ locationId: 'l-30c', label: '30-C', kind: 'rack', quantity: 4 }];
+    placementBreakdownMock.mockResolvedValueOnce(new Map([['h1', h1]]));
+
+    const body = await (await GET(makeReq('q=sku&groups=1'))).json();
+
+    expect(placementBreakdownMock).toHaveBeenCalledTimes(1);
+    expect(placementBreakdownMock).toHaveBeenCalledWith(['h1', 'h2', 'h3']);
+    const ctx = await withApiContextMock.mock.results[0]!.value;
+    expect((placementBreakdownMock.mock.contexts[0] as { ctx: unknown }).ctx).toBe(ctx);
+    expect(body.items.map((i: { placement_lines: unknown }) => i.placement_lines)).toEqual([
+      h1,
+      [],
+      [],
+    ]);
+  });
+
+  it('asks list() for the stock a staff member or viewer cannot see, as the list pages do', async () => {
+    asRole('staff');
+    inventoryListMock.mockResolvedValueOnce({
+      items: [{ ...CRATE_ITEM, elsewhere_quantity: 6 }],
+      total: 1,
+      elsewhereUnavailable: false,
+    });
+    const body = await (await GET(makeReq('q=SP-CRATE-1&groups=1'))).json();
+    expect(inventoryListMock).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'SP-CRATE-1', withElsewhere: true }),
+    );
+    expect(body.items[0].elsewhere_quantity).toBe(6);
+    expect(body.elsewhereUnavailable).toBe(false);
+  });
+
+  it("returns list()'s elsewhereUnavailable flag when the read of the other warehouses failed", async () => {
+    asRole('staff');
+    inventoryListMock.mockResolvedValueOnce({
+      items: [CRATE_ITEM],
+      total: 1,
+      elsewhereUnavailable: true,
+    });
+    const body = await (await GET(makeReq('q=SP-CRATE-1&groups=1'))).json();
+    expect(body.elsewhereUnavailable).toBe(true);
+    expect(body.total).toBe(1);
+  });
+
+  it('without ?groups=1 (the pickers) nothing is read or sent beyond what it always was', async () => {
+    const body = await (await GET(makeReq('q=SP-CRATE-1&type=all'))).json();
+    expect(placementBreakdownMock).not.toHaveBeenCalled();
+    expect(inventoryListMock.mock.calls[0]![0]).not.toHaveProperty('withElsewhere');
+    for (const field of [...PLACEMENT_FIELDS, 'elsewhereUnavailable']) {
+      expect(body.items[0]).not.toHaveProperty(field);
+      expect(body).not.toHaveProperty(field);
+    }
   });
 });
