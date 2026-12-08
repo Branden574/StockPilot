@@ -91,12 +91,19 @@ function returnableLines(order: PortalOrder): ReturnableLine[] {
 export function PortalShop({
   catalog,
   orders,
+  totalOrders = null,
   returnsEnabled,
   exchangesEnabled = false,
   pricingMode,
 }: {
   catalog: PortalCatalogItem[];
   orders: PortalOrder[];
+  /**
+   * How many orders the customer has in all (portalOrderCount), or null when
+   * it is not known. The list holds only the most recent; when there are more,
+   * the line under "Your orders" says so.
+   */
+  totalOrders?: number | null;
   returnsEnabled: boolean;
   /** The exchange kill switch (RETURNS_EXCHANGE_CREATE): the button's words only. */
   exchangesEnabled?: boolean;
@@ -315,6 +322,13 @@ export function PortalShop({
 
       <section>
         <h2 className={SECTION_TITLE}>Your orders</h2>
+        {orders.length > 0 && totalOrders !== null && totalOrders > orders.length ? (
+          // Only above a list that shows something: when the list itself could
+          // not be read there is nothing "most recent" to count.
+          <p className="text-muted-foreground mb-2 text-[13px]">
+            Showing your {orders.length} most recent orders of {totalOrders.toLocaleString('en-US')}
+          </p>
+        ) : null}
         {orders.length === 0 ? (
           <StatePanel
             kind="empty"
