@@ -11,7 +11,8 @@ import { useEffect } from 'react';
 export function AddressTidy({ href }: { href: string }) {
   useEffect(() => {
     const current = window.location.pathname + window.location.search;
-    if (current !== href) window.history.replaceState(window.history.state, '', href);
+    // null, not window.history.state: the framework tells the router only then.
+    if (current !== href) window.history.replaceState(null, '', href);
   }, [href]);
   return null;
 }
