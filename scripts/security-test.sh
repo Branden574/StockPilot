@@ -1567,8 +1567,12 @@ PGTAP_TESTS=(
   # it. Every refusal is the one it was (no approve permission, no write
   # access to the warehouse, another organization, a blank reason), and the
   # body without the new block is the body it replaced, with the same owner,
-  # search_path and EXECUTE list. The lock footprint is
-  # scripts/db-concurrency/0521_migration_lock_footprint.sh.
+  # search_path and EXECUTE list. One order holds picked stock: the units
+  # come back once, on one movement linked to the order, with the hold
+  # restored. The lock footprint is
+  # scripts/db-concurrency/0521_migration_lock_footprint.sh; a reopen and a
+  # removal in two sessions are
+  # scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
   supabase/tests/0521_reopen_picking_former_member_picker.test.sql
 
   # AI read scoping.

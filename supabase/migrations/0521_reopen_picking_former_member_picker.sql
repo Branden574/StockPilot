@@ -69,14 +69,17 @@
 -- trigger, view or sequence is created, dropped or changed. Rows change only
 -- later, when someone reopens such an order. Orders already picked by a
 -- person removed earlier need no bulk change: the rule applies when they
--- are reopened. Tier A.
+-- are reopened. Tier A. Revert: rollout kit revert/0521 (restores 0499's
+-- body and the comment 0416 set; no row to put back).
 --
 -- ── A NARROW RACE THAT REMAINS ─────────────────────────────────────────────
 -- The membership is read without a lock. A removal that has not committed
 -- when a reopen of that person's order reads it leaves the picker on the
 -- reopened order, as before this file; a manager can still release it. A
 -- row lock on the membership here would be taken in the opposite order from
--- a removal (membership, then orders) and could deadlock.
+-- a removal (membership, then orders) and could deadlock. A reopen and a
+-- removal in two sessions, each way round and overlapping:
+-- scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
 --
 -- ── LOCKS ──────────────────────────────────────────────────────────────────
 -- The preflight and post-check read catalogs only. CREATE OR REPLACE,

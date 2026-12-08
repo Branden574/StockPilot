@@ -19,6 +19,11 @@
 -- N.  An order with no picker is reopened as before and records no release.
 -- D.  A caller who may not reopen is refused exactly as before, and the
 --     order is left as it was.
+-- Q.  A removed picker and real stock in one call: the picker picks four
+--     units and completes (on-hand drops, the hold is released), is removed,
+--     and a manager reopens. The units are back once, on one movement linked
+--     to the order, the hold is restored, the picked quantity is kept, and
+--     the order has no picker and one release row.
 -- P.  The function: same arguments, result, security mode, search_path,
 --     owner and EXECUTE list; taking this migration's block out of the body
 --     gives the body it replaced exactly; the comment states the rule.
@@ -27,7 +32,7 @@
 -- which switches to the API role with a JWT subject and switches back.
 -- Wrapped in begin/rollback: nothing is left behind. Namespace d0521000.
 begin;
-select plan(32);
+select plan(39);
 
 \set orgA   '\'d0521000-0000-0000-0000-00000000000a\''
 \set orgB   '\'d0521000-0000-0000-0000-00000000000b\''
@@ -50,6 +55,11 @@ select plan(32);
 \set oPend  '\'d0521000-0000-0000-0000-000000000106\''
 \set oNone  '\'d0521000-0000-0000-0000-000000000107\''
 \set oDeny  '\'d0521000-0000-0000-0000-000000000108\''
+\set oStock '\'d0521000-0000-0000-0000-000000000109\''
+\set lStock '\'d0521000-0000-0000-0000-000000000209\''
+\set rStock '\'d0521000-0000-0000-0000-000000000309\''
+\set item2  '\'d0521000-0000-0000-0000-0000000000e2\''
+\set rack   '\'d0521000-0000-0000-0000-0000000000d2\''
 
 -- ══ Fixture ════════════════════════════════════════════════════════════════
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -89,8 +99,8 @@ insert into public.inventory_items (id, organization_id, warehouse_id, sku, name
   (:item, :orgA, :wh, 'R0521-I', 'R0521 item', 10, 'active', 'none');
 
 -- Picked and packed orders (INSERT bypasses the UPDATE-only transition
--- trigger). No line holds picked units, so no stock moves: the stock half of
--- a reopen is proven by 0289's and 0395's suites.
+-- trigger). No line of these holds picked units, so no stock moves; section
+-- Q's order, added below, is the one that moves stock.
 insert into public.order_requests
   (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type,
    assigned_picker_id, picking_claimed_by, picking_claimed_at,
@@ -117,6 +127,27 @@ insert into public.order_requests
      :gone,  :gone,  now() - interval '2 hours', now() - interval '1 hour', :gone,  null, null, null, null);
 insert into public.order_request_lines (order_request_id, item_id, quantity_requested, quantity_fulfilled, quantity_picked)
   select o.id, :item, 1, 0, null from public.order_requests o where o.organization_id = :orgA;
+
+-- Section Q's order: a second item, ten units placed in a rack (the Unplaced
+-- level seeded with the item is replaced, as 0289 does, so the levels sum to
+-- on-hand), a pick slip assigned to the picker who will be removed, one line
+-- of four and a hold of four. It gets no line from the insert above.
+insert into public.locations (id, organization_id, warehouse_id, name, type, kind) values
+  (:rack, :orgA, :wh, 'R0521-R1', 'shelf', 'rack');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type) values
+  (:item2, :orgA, :wh, 'R0521-S', 'R0521 stock item', 10, 'active', 'none');
+delete from public.item_stock_levels where item_id = :item2;
+insert into public.item_stock_levels (organization_id, item_id, location_id, quantity) values
+  (:orgA, :item2, :rack, 10);
+insert into public.order_requests
+  (id, organization_id, warehouse_id, status, requester_user_id, source, fulfillment_type,
+   assigned_picker_id, picking_claimed_by, picking_claimed_at)
+  values
+    (:oStock, :orgA, :wh, 'pick_slip_generated', :mgr, 'internal', 'pickup', :gone, :gone, now() - interval '2 hours');
+insert into public.order_request_lines (id, order_request_id, item_id, quantity_requested, quantity_fulfilled, quantity_picked) values
+  (:lStock, :oStock, :item2, 4, 0, null);
+insert into public.stock_reservations (id, organization_id, item_id, warehouse_id, order_request_id, quantity, released_at) values
+  (:rStock, :orgA, :item2, :wh, :oStock, 4, null);
 
 -- A call as an API role with a JWT subject: 'ok', or the refusal as
 -- sqlstate|hint|message. The role is switched back either way.
@@ -158,6 +189,32 @@ returns bigint language sql as $$
   select count(*) from public.audit_logs a
    where a.event = 'order.picking_released' and a.metadata->>'entity_id' = p_order::text;
 $$;
+
+-- The stock, the hold, the line and the movements of section Q's order.
+create function pg_temp.stock_state()
+returns text language sql as $$
+  select (select i.quantity_on_hand::int::text from public.inventory_items i
+           where i.id = 'd0521000-0000-0000-0000-0000000000e2')
+         || '|' || (select coalesce(sum(s.quantity), 0)::int::text
+                      from public.item_stock_levels s join public.locations l on l.id = s.location_id
+                     where s.item_id = 'd0521000-0000-0000-0000-0000000000e2' and l.kind is distinct from 'staging')
+         || '|' || (select (r.released_at is null)::text || ':' || r.quantity::int::text from public.stock_reservations r
+                     where r.id = 'd0521000-0000-0000-0000-000000000309')
+         || '|' || (select coalesce(l.quantity_picked, 0)::int::text from public.order_request_lines l
+                     where l.id = 'd0521000-0000-0000-0000-000000000209');
+$$;
+
+-- ══ Q (first half). The picker picks four units and completes ══════════════
+-- Before the removal below, while the picker is still a member.
+select is(
+  pg_temp.run_as(:gone, format('select public.partial_pick_line(%L::uuid, 4)', 'd0521000-0000-0000-0000-000000000209'))
+  || '|' || pg_temp.run_as(:gone, format('select public.complete_picking(%L::uuid)', 'd0521000-0000-0000-0000-000000000109')),
+  'ok|ok',
+  'Q1: the picker picks four units of a line and marks picking complete');
+select is(
+  pg_temp.stock_state() || ' ' || pg_temp.pick_state(:oStock),
+  '6|6|false:4|4 d0521000-0000-0000-0000-0000000000a3|d0521000-0000-0000-0000-0000000000a3|true|picking_complete',
+  'Q2: on-hand dropped from 10 to 6, the hold of 4 is released, and the picked order names the picker');
 
 -- The picker is removed from organization A after completing the picks.
 delete from public.organization_members where organization_id = :orgA and user_id = :gone;
@@ -269,6 +326,35 @@ select is(
   pg_temp.pick_state(:oDeny) || ' ' || pg_temp.releases(:oDeny)::text,
   'd0521000-0000-0000-0000-0000000000a3|d0521000-0000-0000-0000-0000000000a3|true|picking_complete 0',
   'D6: every refusal leaves the order as it was and records no release');
+
+-- ══ Q (second half). A removed picker and real stock in one call ═══════════
+select is(
+  pg_temp.pick_state(:oStock) || ' ' || pg_temp.reopen(:mgr, :oStock),
+  'd0521000-0000-0000-0000-0000000000a3|d0521000-0000-0000-0000-0000000000a3|true|picking_complete ok',
+  'Q3: the picked order still names the removed picker, and a manager reopens it');
+select is(
+  pg_temp.stock_state(),
+  '10|10|true:4|4',
+  'Q4: the four units are back (on-hand 10, none in Staging), the hold is active again and the picked quantity is kept for the recount');
+select is(
+  (select count(*)::text || '|' || coalesce(sum(m.quantity_change), 0)::int::text || '|'
+          || count(*) filter (where m.reference_type = 'order_request'
+                                and m.reference_id = 'd0521000-0000-0000-0000-000000000109'
+                                and m.user_id = 'd0521000-0000-0000-0000-0000000000a1')::text
+     from public.stock_movements m
+    where m.item_id = :item2 and m.reason like 'Reopen picking (order_request %'),
+  '1|4|1',
+  'Q5: one reopen movement of +4, by the caller, linked to the order');
+select is(
+  pg_temp.pick_state(:oStock) || ' ' || pg_temp.releases(:oStock)::text,
+  'none|none|false|picking_in_progress 1',
+  'Q6: the order is back in picking with no picker and no claim, and one release row is recorded');
+select is(
+  pg_temp.reopen(:mgr, :oStock) || ' ' || pg_temp.stock_state() || ' ' || pg_temp.releases(:oStock)::text
+  || ' ' || (select count(*)::text from public.stock_movements m
+              where m.item_id = :item2 and m.reason like 'Reopen picking (order_request %'),
+  'P0001||invalid_status_transition 10|10|true:4|4 1 1',
+  'Q7: a second reopen is refused and nothing moves again: the units came back once');
 
 -- ══ P. The function ════════════════════════════════════════════════════════
 select is(
