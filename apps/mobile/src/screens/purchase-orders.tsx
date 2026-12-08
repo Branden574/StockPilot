@@ -3,20 +3,35 @@ import { ClipboardList, ScanLine, Upload, type LucideIcon } from 'lucide-react-n
 import * as React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { can, formatCalendarDate, type Role } from '@stockpilot/core';
+import {
+  can,
+  formatCalendarDate,
+  pastExpectedDayCutoff,
+  resolveOrgTimezone,
+  type Role,
+} from '@stockpilot/core';
 
 import { Card } from '@/components/ui/card';
 import { GLASS_HEADER_ACTION, glassGrayCapsule } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { DataListScreen } from '@/components/data-list-screen';
 import { Pill } from '@/components/ui/pill';
-import { Mono } from '@/components/ui/text';
+import { Body, Mono } from '@/components/ui/text';
+import { glassSegLabel, glassSegment } from '@/components/ui/glass/primitive-styles';
+import { readOrgTimeZone } from '@/lib/order-readiness';
+import {
+  OVERDUE_PO_STATUSES,
+  overdueCountLine,
+  overduePurchaseOrders,
+  poCreatedLabel,
+} from '@/lib/po-overdue';
+import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
 import { retryWorkspace } from '@/lib/use-workspace';
 import { supabase } from '@/lib/supabase';
-import { FONT } from '@/lib/theme';
+import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
 interface PORow {
@@ -63,6 +78,9 @@ function settleList<Row>(
   return { orgId, rows: prev && prev.orgId === orgId ? prev.rows : [], failed: true };
 }
 
+/** The list, and the view it was read for (the Overdue view reads its own purchase orders). */
+type PoListState = ListState<PORow> & { overdueOnly: boolean };
+
 /**
  * Purchase orders screen. Lives in src/screens (not inline in a route file) so
  * TWO thin routes can render the same component: the drawer destination
@@ -79,8 +97,16 @@ function settleList<Row>(
 export default function PurchaseOrdersScreen() {
   const router = useRouter();
   const { orgId, loading: workspaceLoading } = useOrg();
-  const [stored, setStored] = React.useState<ListState<PORow> | null>(null);
+  const [stored, setStored] = React.useState<PoListState | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The Overdue view (the web's ?status=overdue).
+  const [overdueOnly, setOverdueOnly] = React.useState(false);
+  // The organization's zone, as the Receive screen learns it: a failed read
+  // never replaces a zone already read for this organization.
+  const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
+  const knownZoneRef = React.useRef<KnownOrgZone | null>(null);
+  const zone =
+    knownZone !== null && knownZone.orgId === orgId ? resolveOrgTimezone(knownZone.zone) : null;
   // Only the newest read may land (a refresh, or a workspace switch).
   const seqRef = React.useRef(0);
 
@@ -96,18 +122,31 @@ export default function PurchaseOrdersScreen() {
 
   const load = React.useCallback(async () => {
     if (!orgId) return;
+    const zoneRead = readOrgTimeZone(supabase, orgId);
     const seq = ++seqRef.current;
     let rows: PORow[] | null = null;
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from('purchase_orders')
         .select(
           `id, po_number, status, total, expected_at, created_at,
            supplier:suppliers!supplier_id (name)`,
         )
-        .eq('organization_id', orgId)
-        .order('created_at', { ascending: false })
-        .limit(100);
+        .eq('organization_id', orgId);
+      if (overdueOnly) {
+        // The web's Overdue view: receivable, with an expected day before the
+        // organization's today (the read is bounded by the day the zone gives).
+        const read = await zoneRead;
+        const known = nextKnownOrgZone(knownZoneRef.current, orgId, read);
+        const cutoff = pastExpectedDayCutoff(new Date(), resolveOrgTimezone(known.zone));
+        if (cutoff === null) throw new Error('the organization day is unknown');
+        query = query
+          // in-list-bound: the three receivable statuses, a fixed list.
+          .in('status', [...OVERDUE_PO_STATUSES])
+          .not('expected_at', 'is', null)
+          .lt('expected_at', cutoff);
+      }
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(100);
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
@@ -127,17 +166,32 @@ export default function PurchaseOrdersScreen() {
     } catch (e) {
       console.warn('[purchase-orders] load failed:', e instanceof Error ? e.message : e);
     }
+    // Learned even when the list read failed, so the dates keep their zone.
+    const read = await zoneRead;
     if (seq !== seqRef.current) return;
-    setStored((prev) => settleList(prev, orgId, rows));
-  }, [orgId]);
+    const known = nextKnownOrgZone(knownZoneRef.current, orgId, read);
+    knownZoneRef.current = known;
+    setKnownZone(known);
+    setStored((prev) => ({
+      // A failed read keeps the rows of the same view only.
+      ...settleList(prev && prev.overdueOnly === overdueOnly ? prev : null, orgId, rows),
+      overdueOnly,
+    }));
+  }, [orgId, overdueOnly]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
   // Only rows read for the workspace on screen.
-  const list = stored && stored.orgId === orgId ? stored : null;
-  const rows = React.useMemo(() => list?.rows ?? [], [list]);
+  const list =
+    stored && stored.orgId === orgId && stored.overdueOnly === overdueOnly ? stored : null;
+  // The Overdue view is also checked here with the organization's day, so a
+  // list left open past midnight there never shows a purchase order that is not.
+  const rows = React.useMemo(() => {
+    const read = list?.rows ?? [];
+    return overdueOnly ? overduePurchaseOrders(read, new Date(), zone) : read;
+  }, [list, overdueOnly, zone]);
   // No workspace could be loaded: the read never starts, so say so (a pull
   // loads the workspace again).
   const noWorkspace = !orgId && !workspaceLoading;
@@ -188,6 +242,14 @@ export default function PurchaseOrdersScreen() {
               }
             : null
       }
+      header={
+        <View style={{ gap: 10 }}>
+          <OverdueChip on={overdueOnly} onPress={() => setOverdueOnly((on) => !on)} />
+          {overdueOnly && list !== null && !failedEmpty ? (
+            <Body size={13.5}>{overdueCountLine(rows.length)}</Body>
+          ) : null}
+        </View>
+      }
       data={rows}
       loading={!noWorkspace && list === null}
       refreshing={refreshing}
@@ -196,10 +258,48 @@ export default function PurchaseOrdersScreen() {
       renderItem={(p) => (
         <POCard
           po={p}
+          zone={zone}
           onPress={() => router.push({ pathname: '/po/[id]', params: { id: p.id } } as never)}
         />
       )}
     />
+  );
+}
+
+const CHIP_CAP = capTo(13, TYPE_CEILING.control);
+
+/**
+ * The Overdue view's switch: one chip, in a frame at least 44pt tall, that is
+ * selected while the view is on (a second press goes back to every purchase
+ * order).
+ */
+function OverdueChip({ on, onPress }: { on: boolean; onPress: () => void }) {
+  const { c } = useTheme();
+  const lg = useGlass();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      style={({ pressed }) => [
+        styles.chip,
+        {
+          borderColor: on ? c.ink3 : c.hair2,
+          backgroundColor: on ? c.card : 'transparent',
+          opacity: pressed ? 0.7 : 1,
+        },
+        lg && glassSegment(lg, on),
+      ]}
+    >
+      <Body
+        size={lg ? 14 : 13}
+        color={lg ? c.ink : on ? c.ink : c.ink3}
+        maxFontSizeMultiplier={CHIP_CAP}
+        style={[{ fontFamily: on ? FONT.displaySemi : FONT.display }, lg && glassSegLabel(lg)]}
+      >
+        Overdue
+      </Body>
+    </Pressable>
   );
 }
 
@@ -247,7 +347,7 @@ function HeaderAction({
   );
 }
 
-function POCard({ po, onPress }: { po: PORow; onPress: () => void }) {
+function POCard({ po, zone, onPress }: { po: PORow; zone: string | null; onPress: () => void }) {
   const { c } = useTheme();
   const meta = STATUS_META[po.status] ?? {
     label: po.status.toUpperCase(),
@@ -285,7 +385,7 @@ function POCard({ po, onPress }: { po: PORow; onPress: () => void }) {
                 US zone); created_at is an instant. */}
             {po.expected_at
               ? `ETA ${formatCalendarDate(po.expected_at)}`
-              : `created ${new Date(po.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
+              : poCreatedLabel(po.created_at, zone)}
           </Mono>
         </View>
       </Card>
@@ -295,6 +395,15 @@ function POCard({ po, onPress }: { po: PORow; onPress: () => void }) {
 
 const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', gap: 8 },
+  chip: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerActionFrame: { minHeight: 44, justifyContent: 'center' },
   headerAction: {
     flexDirection: 'row',

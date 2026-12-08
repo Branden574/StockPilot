@@ -582,8 +582,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
   'src/screens/movements.tsx': '432d5df04a0e1e16e12d774f5385bee77b1ea15830fbb80fb98bd6d665524a52',
   'src/screens/po-imports.tsx': '109f59e68d08223f885bc75e859feb002eecbb42f26f74499848ef656a243d4e',
+  // Re-pinned for B35 (Classic is meant to change: Purchase orders has an Overdue view and dates
+  // follow the organization's time zone). Before this the pin was 4430bcc0...05c6.
   'src/screens/purchase-orders.tsx':
-    '4430bcc012491aeccacf7dbbb6cc87b912162b73d406ed288417e7e3361f05c6',
+    'cb35e02faed64d34e5d756e8dd0470cd2753b2af4e9425737e77de61d31287b7',
   'src/screens/rentals.tsx': 'a9b4f8ac55497379cbcfbdc1dcf11542586119945845d22499019565f2db0559',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
