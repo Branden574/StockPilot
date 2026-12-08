@@ -32,7 +32,12 @@ import { MovementsService, type MovementWithItem } from '@/server/services/movem
 import { getCachedOrgDashboardRow } from '@/lib/dashboard/cached-org';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
 
-import { can, isReceiptNoteSentinel, userMovementNote } from '@stockpilot/core';
+import {
+  can,
+  formatMovementWhen,
+  isReceiptNoteSentinel,
+  userMovementNote,
+} from '@stockpilot/core';
 
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
@@ -88,7 +93,10 @@ function orderHref(orderRefId: string | null | undefined): string | null {
  * mapping and the one MovementsTable, so the server-paged ledger and the
  * instant ledger can no longer print the same movement differently.
  */
-function toDisplayRow(m: MovementWithItem): MovementDisplayRow {
+function toDisplayRow(
+  m: MovementWithItem,
+  timeZone: string | null | undefined,
+): MovementDisplayRow {
   return {
     id: m.id as string,
     movementType: m.movement_type as string,
@@ -105,6 +113,10 @@ function toDisplayRow(m: MovementWithItem): MovementDisplayRow {
     // — never expose the add/edit affordance on them.
     noteEditable: !isReceiptLineNote(m.notes),
     createdAt: m.created_at as string,
+    // The exact date and time in the ORGANIZATION's zone (L7, owner decision
+    // Q1), made once here on the server so the server render and the browser
+    // print the same text. It was <LocalDateTime>, the viewer's zone.
+    createdAtLabel: formatMovementWhen(m.created_at as string, timeZone),
     itemName: m.item?.name ?? null,
     itemSku: m.item?.sku ?? null,
     actorLabel: movementActorLabel(m),
@@ -210,7 +222,7 @@ export default async function MovementsPage({
   let totalPages: number | undefined;
 
   if (instant) {
-    instantRows = speculativeAll.map(toDisplayRow);
+    instantRows = speculativeAll.map((m) => toDisplayRow(m, orgRow?.timezone));
   } else {
     // One extra row detects a next page even if the count is unavailable; the
     // count drives the numbered pager. Server-side search + type/date here.
@@ -365,7 +377,7 @@ export default async function MovementsPage({
           )
         ) : (
           <MovementsTable
-            rows={visible.map(toDisplayRow)}
+            rows={visible.map((m) => toDisplayRow(m, orgRow?.timezone))}
             canEditNotes={canEditNotes}
             footer={
               <Pagination
