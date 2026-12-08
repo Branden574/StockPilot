@@ -35,6 +35,13 @@ vi.mock('@/lib/export-rate-limit', () => ({
 // (this exact mock previously hid that prod 500 — hence the ONLY export
 // here is the ctx variant, so a regression to the zero-arg import fails to
 // resolve at test time instead of passing silently).
+const orgRow = vi.hoisted(() => ({
+  read: (async () => ({ timezone: 'UTC' })) as () => Promise<{ timezone: string | null } | null>,
+}));
+vi.mock('@/lib/dashboard/cached-org', () => ({
+  getCachedOrgDashboardRow: vi.fn(() => orgRow.read()),
+}));
+
 vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilterFor: vi.fn().mockResolvedValue(null),
 }));
@@ -86,6 +93,7 @@ function stubExportRows(rows: MovementExportRow[], total?: number) {
 
 describe('GET /api/movements/export.csv', () => {
   beforeEach(() => {
+    orgRow.read = async () => ({ timezone: 'UTC' });
     vi.clearAllMocks();
     vi.mocked(getActiveWarehouseFilterFor).mockResolvedValue(null);
   });
@@ -128,6 +136,42 @@ describe('GET /api/movements/export.csv', () => {
       "2026-05-01T10:00:00.000Z,W-100,Widget,adjust,'-5,10,5,Rack A,,order_request,req-1," +
         'Shrinkage,counted short,jane@example.com',
     );
+  });
+
+  describe('From and To cut days at the organization midnight', () => {
+    async function boundsFor(timezone: string | null | 'fail', from: string, to: string) {
+      orgRow.read = async () => {
+        if (timezone === 'fail') throw new Error('read failed');
+        return timezone === null ? null : { timezone };
+      };
+      vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx('manager'));
+      const exportRows = stubExportRows([]);
+      const res = await GET(buildRequest(`?from=${from}&to=${to}`));
+      expect(res.status).toBe(200);
+      const arg = (exportRows.mock.calls as unknown as Array<[{ since?: string; until?: string }]>)[0]![0];
+      return { since: arg.since, until: arg.until };
+    }
+
+    it.each([
+      ['west of UTC', 'America/Los_Angeles', '2026-01-10', '2026-01-10T08:00:00.000Z', '2026-01-11T08:00:00.000Z'],
+      ['east of UTC', 'Australia/Sydney', '2026-01-10', '2026-01-09T13:00:00.000Z', '2026-01-10T13:00:00.000Z'],
+      ['west, 23-hour day', 'America/Los_Angeles', '2026-03-08', '2026-03-08T08:00:00.000Z', '2026-03-09T07:00:00.000Z'],
+      ['west, 25-hour day', 'America/Los_Angeles', '2026-11-01', '2026-11-01T07:00:00.000Z', '2026-11-02T08:00:00.000Z'],
+      ['east, 23-hour day', 'Australia/Sydney', '2026-04-05', '2026-04-04T13:00:00.000Z', '2026-04-05T14:00:00.000Z'],
+      ['east, 25-hour day', 'Australia/Sydney', '2026-10-04', '2026-10-03T14:00:00.000Z', '2026-10-04T13:00:00.000Z'],
+      ['UTC', 'UTC', '2026-01-10', '2026-01-10T00:00:00.000Z', '2026-01-11T00:00:00.000Z'],
+    ])('%s', async (_label, zone, day, since, until) => {
+      expect(await boundsFor(zone, day, day)).toEqual({ since, until });
+    });
+
+    it('no organization row, a blank zone, or a failed read keeps UTC', async () => {
+      for (const z of [null, '', 'fail'] as const) {
+        expect(await boundsFor(z, '2026-01-10', '2026-01-10')).toEqual({
+          since: '2026-01-10T00:00:00.000Z',
+          until: '2026-01-11T00:00:00.000Z',
+        });
+      }
+    });
   });
 
   it('passes q/type/from/to filters + the active warehouse filter through to the service', async () => {

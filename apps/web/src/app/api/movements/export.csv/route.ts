@@ -9,6 +9,7 @@ import {
   parseMovementTypeParam,
   parseToDateParam,
 } from '@/lib/movements-filters';
+import { getCachedOrgDashboardRow } from '@/lib/dashboard/cached-org';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { MovementsService } from '@/server/services/movements';
@@ -65,14 +66,20 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const search = params.get('q') ?? undefined;
     const type = parseMovementTypeParam(params.get('type'));
-    const since = parseFromDateParam(params.get('from'));
-    const until = parseToDateParam(params.get('to'));
     // Same warehouse-filter cookie the page reads — resolved server-side so
     // the export can't be pointed at a warehouse the caller doesn't have via
     // a forged query param. MUST be the ctx-accepting variant: the zero-arg
     // getActiveWarehouseFilter() resolves auth via requireOrgContext(), which
     // throws NEXT_REDIRECT in route handlers (this 500'd in prod, 2026-07-15).
-    const warehouseId = (await getActiveWarehouseFilterFor(ctx)) ?? undefined;
+    // The org's own zone cuts the From/To days, exactly as on the page. No
+    // row, a blank zone or a failed read leaves it undefined: UTC, as before.
+    const [warehouseFilter, orgRow] = await Promise.all([
+      getActiveWarehouseFilterFor(ctx),
+      getCachedOrgDashboardRow(ctx.organizationId).catch(() => null),
+    ]);
+    const warehouseId = warehouseFilter ?? undefined;
+    const since = parseFromDateParam(params.get('from'), orgRow?.timezone);
+    const until = parseToDateParam(params.get('to'), orgRow?.timezone);
 
     const { rows, total } = await new MovementsService(ctx).exportRows({
       warehouseId,
