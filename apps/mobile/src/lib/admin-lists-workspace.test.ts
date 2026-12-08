@@ -94,6 +94,9 @@ function runScreen(file: string) {
       supabase: clientFor(orgId, gate),
       setList,
       setFailed: () => undefined,
+      // Vendor mappings also records whether its read was cut at ROW_LIMIT.
+      setCutFor: () => undefined,
+      ROW_LIMIT: 200,
       setLoading: () => undefined,
       isRowPersonDeleted: () => false,
       guard,
