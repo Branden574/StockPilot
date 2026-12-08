@@ -41,6 +41,14 @@ function dispatch(key: string, opts: Partial<KeyboardEventInit> = {}) {
 }
 
 describe('KeyboardShortcutsProvider', () => {
+  it('the scrolling list is a focusable region named by the dialog title', () => {
+    render(<KeyboardShortcutsProvider access={OWNER} />);
+    dispatch('?');
+    const region = screen.getByRole('region', { name: 'Keyboard shortcuts' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.className).toContain('overflow-y-auto');
+  });
+
   it('opens the overlay when "?" is pressed', () => {
     render(<KeyboardShortcutsProvider access={OWNER} />);
     expect(screen.queryByText('Keyboard shortcuts')).not.toBeInTheDocument();

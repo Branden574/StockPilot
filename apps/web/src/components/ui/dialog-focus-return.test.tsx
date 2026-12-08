@@ -148,4 +148,35 @@ describe('focus returns to the opener after Escape', () => {
     await user.keyboard('{Escape}');
     expect(document.body).toHaveFocus();
   });
+
+  it('a dialog whose field takes focus on open still returns to the opener, in StrictMode', async () => {
+    const user = userEvent.setup();
+    function Auto() {
+      const [open, setOpen] = React.useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open it
+          </button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogTitle>Title</DialogTitle>
+              <DialogDescription>Body</DialogDescription>
+              <input aria-label="Field" autoFocus />
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(
+      <React.StrictMode>
+        <Auto />
+      </React.StrictMode>,
+    );
+    const opener = await openByKeyboard(user);
+    expect(screen.getByLabelText('Field')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
 });

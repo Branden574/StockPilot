@@ -239,7 +239,7 @@ export function KeyboardShortcutsProvider({ access }: { access: ShellAccess }) {
       >
         <div className="border-border border-b px-[18px] py-3.5">
           <DialogTitle className="font-display text-[17px] font-medium tracking-[-0.01em]">
-            Keyboard shortcuts
+            <span id="keyboard-shortcuts-heading">Keyboard shortcuts</span>
           </DialogTitle>
           <DialogDescription className="mt-1 text-[12.5px]">
             Press <kbd className={KBD}>?</kbd> anywhere to open this. Sequences like
@@ -250,7 +250,14 @@ export function KeyboardShortcutsProvider({ access }: { access: ShellAccess }) {
           </DialogDescription>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto px-[18px] py-4">
+        {/* The list scrolls, so a keyboard user must be able to reach it:
+            focusable, with the dialog's own title as its name. */}
+        <div
+          role="region"
+          aria-labelledby="keyboard-shortcuts-heading"
+          tabIndex={0}
+          className="max-h-[60vh] overflow-y-auto px-[18px] py-4 focus-visible:ring-inset focus-visible:ring-offset-0"
+        >
           {grouped.map(({ section, rows }) => (
             <section key={section} className="mb-5 last:mb-0">
               <h3 className="text-muted-foreground mb-2 text-[11px] font-medium uppercase tracking-[0.06em]">

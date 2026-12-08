@@ -139,7 +139,7 @@ export function BooksGlassColumnsMenu({
             aria-label="Choose more columns"
           />
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-[240px] p-1.5">
+        <PopoverContent align="end" aria-label="Choose more columns" className="w-[240px] p-1.5">
           <p className="text-muted-foreground px-2 pb-1.5 pt-1 text-[12px] leading-[17px]">
             Title, Grade, Rack, Crate, On hand and Status always show.
           </p>

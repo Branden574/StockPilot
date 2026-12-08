@@ -37,10 +37,17 @@ export function useOpenerFocus(onCloseAutoFocus?: (event: Event) => void) {
 }
 
 export function OpenerCapture({ openerRef }: { openerRef: React.RefObject<Element | null> }) {
+  // Read while rendering, before any field in the content takes focus. A
+  // field with autoFocus has focus by the time layout effects run a second
+  // time (development builds run every effect twice), so reading there would
+  // remember that field instead of the opener.
+  const [opener] = React.useState(() =>
+    typeof document === 'undefined' ? null : openerOf(document.activeElement),
+  );
   // A layout effect runs before Radix moves focus into the content.
   React.useLayoutEffect(() => {
-    openerRef.current = openerOf(document.activeElement);
-  }, [openerRef]);
+    openerRef.current = opener;
+  }, [openerRef, opener]);
   return null;
 }
 
