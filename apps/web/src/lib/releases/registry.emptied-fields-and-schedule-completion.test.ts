@@ -1205,7 +1205,7 @@ describe('the emptied fields and schedule completion release: the code the words
     expect(list).not.toContain('Mark complete');
     expect(list).not.toContain('.update(');
     const phoneNew = source('apps/mobile/app/schedule/new.tsx');
-    expect(phoneNew).toContain(".from('schedule_events').insert(");
+    expect(phoneNew).toContain('outcome = await createScheduleEvent(');
     expect(phoneNew).not.toContain('Mark complete');
   });
 });

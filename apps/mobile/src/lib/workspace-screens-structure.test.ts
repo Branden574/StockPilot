@@ -922,10 +922,11 @@ describe('New event (M-WS-05): the shared boxes, chips and checkbox', () => {
     expect(code).toContain("import { Chip } from '@/components/ui/chip';");
   });
 
-  it('days and time stack past the stacking scale; the insert and its words are unchanged', () => {
+  it('days and time stack past the stacking scale; the save goes to the server and its words are unchanged', () => {
     expect(code).toContain('const stacked = shouldStackRow(fontScale);');
     expect(code).toContain("flexDirection: stacked ? 'column' : 'row'");
-    expect(code).toContain("await supabase.from('schedule_events').insert({");
+    expect(code).toContain('outcome = await createScheduleEvent(');
+    expect(code).toContain('Alert.alert(SCHEDULE_CREATE_FAILED_TITLE, outcome.message);');
     const words = wordsOf(NEW_EVENT);
     for (const w of [
       'SCHEDULE · NEW EVENT',
@@ -943,10 +944,11 @@ describe('New event (M-WS-05): the shared boxes, chips and checkbox', () => {
       'Saving…',
       'Add to calendar',
       'Cancel',
-      'Could not schedule',
     ]) {
       expect(words, w).toContain(w);
     }
+    // The alert's title, the words it had, now held beside the request.
+    expect(wordsOf('src/lib/schedule-create.ts')).toContain('Could not schedule');
   });
 });
 

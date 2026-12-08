@@ -822,8 +822,8 @@ describe('the Integrations and schedule event release: the code the words rest o
     expect(form).toContain("{isEdit ? 'Save changes' : 'Create event'}");
     const newPage = source('apps/web/src/app/(dashboard)/dashboard/schedule/new/page.tsx');
     expect(newPage).toContain("if (!can(ctx, 'schedule:manage')) notFound();");
-    // The phone's New event writes through its own path.
+    // The phone's New event is saved through its own module, not this form.
     const phone = source('apps/mobile/app/schedule/new.tsx');
-    expect(phone).toContain(".from('schedule_events').insert(");
+    expect(phone).toContain('outcome = await createScheduleEvent(');
   });
 });

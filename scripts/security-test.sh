@@ -3685,6 +3685,18 @@ MOBILE_TESTS=(
   # list is read again where the answer leaves it unknown.
   src/lib/customer-status.test.ts
   src/lib/customer-status.wire.test.ts
+  # A new Schedule event, and a serial number added, given a status or
+  # deleted on the item screen, are saved through the routes the website
+  # shares, under the organization and account on screen, one request per
+  # control at a time (the server checks who may make the change and records
+  # it); the two screens write neither table themselves, and a scan of the
+  # phone's source holds every use of the two tables to a read; only an
+  # answered success, or a read that shows the change, counts as saved; every
+  # answer is plain words, never a permission, a module id or a code word.
+  src/lib/schedule-create.test.ts
+  src/lib/serials-api.test.ts
+  src/lib/schedule-serials-server.wiring.test.ts
+  src/lib/schedule-serials.wire.test.ts
   # A passkey's bridge factor (a TOTP factor whose secret only the server
   # holds, named with the reserved prefix sp-passkey-bridge-): the code
   # screen never answers for it, whatever the order the factors are listed

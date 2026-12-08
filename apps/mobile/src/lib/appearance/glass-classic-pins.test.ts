@@ -79,8 +79,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 04629fa4...2119.
   // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
   // that was just made). Before this the pin was ca68b1cf...4281.
+  // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
+  // category and charter, and Books lays out again at a new text size). Before this the pin was
+  // d6892c5d...4c950.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'd6892c5d4a25bdf3c8b32f5f8c0b5652a628c12499241a4400a4b7c97f04c950',
+    'b1302442af5fa1000f81c08c73672f1ded281c1a1aed93595c6297a8d1719b15',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -194,7 +197,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // workspace does not give up while the stored session is still being read at a cold start from a
   // link; no new wording; the item screen is one of the two files this change may re-pin). Before
   // this the pin was 1ff820ae...a657.
-  'app/item/[id].tsx': '0502769d5eb843e197ebaacc303e8f7c34eca2c5bad6d8801140b42b3ab5fbc8',
+  // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
+  // changes are saved through the server). Before this the pin was 0502769d...fbc8.
+  'app/item/[id].tsx': 'f51a4c7536686a97ef524a58b874462718c2bb21a484fd092c90e5c13b65290b',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -336,8 +341,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 5bf35ff9...e014.
   // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
   // that was just made). Before this the pin was dc7952f9...57bb.
+  // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
+  // category and charter, and Books lays out again at a new text size). Before this the pin was
+  // 3e2a6d11...de23a.
   'app/(drawer)/(tabs)/books.tsx':
-    '3e2a6d11b07ada91a19dac62c65dba1613779a3126473acafa90912c6a8de23a',
+    'e38c8919c933500df070e55478321850e96d7e691db715b699ce16f1bb341412',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
@@ -530,7 +538,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
   // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
   // fails it is shown as unread, with a note) and an empty box meaning generate.
-  'app/po-import/[id].tsx': 'bef95c2949b4feacff469f5f61787b1b23ec122ef259fc5e7937ea8145baf9d7',
+  // Re-pinned for B57 (Classic is meant to change: the date follows the organization's time zone).
+  // Before B57 the projection was bef95c29...9d7, the pin it had.
+  'app/po-import/[id].tsx': '68c8b229059b4d0bb5a79d1e00caed6b2bb7eef2ae0cbed93470f96ae954f562',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.
@@ -549,7 +559,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // organization's time zone; New event reads the typed day and time in it, saves them as that
   // zone's clock, and shows the start and end in it, and until the zone is read the phone's own
   // clock is used as before). Before this the pin was 835390cf...4058.
-  'app/schedule/new.tsx': 'c36c83b3ca76cd671e9d15c78da9234c3594186032135466e37bbbe7ff3afb57',
+  // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
+  // changes are saved through the server). Before this the pin was c36c83b3...fb57.
+  'app/schedule/new.tsx': '499ffa1668c28d34e93b59ef3ca79e6bfbb0530fd93f28442abd4e810c25af91',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
   'src/components/book-order-charter-sheet.tsx':
     '2b80357d987c5079ee2b3bd616ea59ada33b62c8288fa389364bfaa1d02ffeae',
