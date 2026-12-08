@@ -55,6 +55,7 @@ export function PoSetDestination({
   canSet = true,
 }: Props) {
   const router = useRouter();
+  const headingId = React.useId();
   const [warehouseId, setWarehouseId] = React.useState('');
   const [busy, setBusy] = React.useState(false);
 
@@ -132,7 +133,7 @@ export function PoSetDestination({
         <p>
           {hasUnreceivableDestination ? (
             <>
-              <strong className="font-medium">
+              <strong id={headingId} className="font-medium">
                 This PO&apos;s destination isn&apos;t linked to a warehouse.
               </strong>{' '}
               Received stock has nowhere to go, so the Receive button is hidden. Pick a warehouse
@@ -140,8 +141,10 @@ export function PoSetDestination({
             </>
           ) : (
             <>
-              <strong className="font-medium">No destination set.</strong> Pick a warehouse so
-              receiving can post stock against this PO.
+              <strong id={headingId} className="font-medium">
+                No destination set.
+              </strong>{' '}
+              Pick a warehouse so receiving can post stock against this PO.
             </>
           )}
         </p>
@@ -150,7 +153,7 @@ export function PoSetDestination({
           ordered, which shows beside this banner. */}
       <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[26px]">
         <Select value={warehouseId} onValueChange={setWarehouseId}>
-          <SelectTrigger className="w-full sm:w-[280px]">
+          <SelectTrigger aria-labelledby={headingId} className="w-full sm:w-[280px]">
             <SelectValue placeholder="Pick warehouse" />
           </SelectTrigger>
           <SelectContent>

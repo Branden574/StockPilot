@@ -3780,6 +3780,10 @@ function SerialsCard({
   const { c } = useTheme();
   const [rows, setRows] = React.useState<SerialRow[]>([]);
   const [total, setTotal] = React.useState(0);
+  const totalRef = React.useRef(total);
+  React.useLayoutEffect(() => {
+    totalRef.current = total;
+  });
   const [loading, setLoading] = React.useState(true);
   const [loadingMore, setLoadingMore] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -3901,11 +3905,12 @@ function SerialsCard({
   // A row that is no longer on the item leaves the list and the count.
   function removeRow(id: string) {
     setRows((prev) => prev.filter((r) => r.id !== id));
-    setTotal((t) => {
-      const nextTotal = Math.max(0, t - 1);
-      onCountChange(nextTotal);
-      return nextTotal;
-    });
+    // The latest total is read from a ref (this runs after awaits), and the
+    // parent is told here, never from inside a state updater.
+    const nextTotal = Math.max(0, totalRef.current - 1);
+    totalRef.current = nextTotal;
+    setTotal(nextTotal);
+    onCountChange(nextTotal);
   }
 
   // After a change whose result is not known (no clear answer, and the row

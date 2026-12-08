@@ -88,8 +88,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
   // clipping; the list keeps its place). Before this the pin was 6d32450d...43f6.
+  // Re-pinned for B35 (Classic is meant to change: for staff limited to certain warehouses the open
+  // and overdue counts leave out purchase orders with no destination, to match the web (B35, owner
+  // 2026-12-08)). Before this the pin was 582d73bd...2040.
   'app/(drawer)/(tabs)/receive.tsx':
-    '582d73bdccc4ea253b9feb395b04b9147f1568f17b05c620c37bd2a8dc442040',
+    'eb30228be151208ac13168bb089df0237574bf9b703b52645e5f91f6f2dc140a',
   // Re-pinned for B124 (Classic is meant to change: a code or photo that matches nothing opens
   // the add book or add item card only for a member who can create items; anyone else gets a
   // plain Not found). Before B124 the projection was 99ebd17a...50da, the pin it had.
@@ -206,7 +209,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // title and is remembered until it is confirmed; here, a pull whose read fails leaves the card as
   // it was, and a read begun before a status change or delete is not shown over its result). Before
   // this the pin was 50b36bb3...aad0.
-  'app/item/[id].tsx': '574cec2de9ee3949fecec86c0b83acd14fadad53bad6df339aa06b59df048568',
+  // Re-pinned for the serial-delete render fix (Classic is meant to change: reason = "serial delete
+  // passes the new count up outside the state updater (no visible change); owner's yes 2026-12-08").
+  // Before this the pin was 574cec2d...8568.
+  'app/item/[id].tsx': '9a771e2cd4ccd5145f1e2d990bb3da257cd211942261977d8a80f4301c4c1758',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that

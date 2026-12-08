@@ -145,7 +145,9 @@ export function PoListTable({
             <TableHead role="columnheader" className="text-right">
               Total
             </TableHead>
-            <TableHead role="columnheader" className="w-8" aria-label="Open" />
+            <TableHead role="columnheader" className="w-8">
+              <span className="sr-only">Open</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody role="rowgroup">
