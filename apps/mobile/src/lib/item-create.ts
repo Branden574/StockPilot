@@ -405,19 +405,50 @@ export function sportsRequirementAlert(
 /**
  * The alert for a refused save. A required-attribute refusal carries the field
  * in `details.field` (the server's assertVariantAttributesValid), so its title
- * names the box to fill; anything else keeps the old "Could not add".
+ * names the box to fill; a single item the server saved with zero on hand is
+ * titled so and carries the saved id; anything else keeps the old "Could not add".
  * Duck-typed on `details` rather than `instanceof ApiError` so it holds for any
  * error shape the api client raises.
  */
-export function saveErrorAlert(e: unknown): { title: string; body: string } {
+export function saveErrorAlert(e: unknown): { title: string; body: string; openItemId?: string } {
   const body = e instanceof Error ? e.message : 'Unknown error';
   const details = (e as { details?: unknown } | null)?.details;
+  const savedId = savedAtZeroItemId(e);
+  if (savedId) {
+    // The title says "zero" only when the server did. For an opening it could not
+    // confirm (outcome 'unchecked') the server's own sentence says so, and the
+    // title stays the existing one; the item still opens, and a second tap
+    // still cannot add another.
+    const outcome = (details as { outcome?: unknown }).outcome;
+    return {
+      title: outcome === 'unchecked' ? 'Could not add' : 'Item saved with zero on hand',
+      body,
+      openItemId: savedId,
+    };
+  }
   const field =
     details && typeof details === 'object' ? (details as { field?: unknown }).field : undefined;
   if (isRequiredAttributeField(field)) {
     return { title: `${REQUIRED_FIELD_LABELS[field]} required`, body };
   }
   return { title: 'Could not add', body };
+}
+
+/**
+ * The saved item's id when a single create answered 409 `conflict` with
+ * `details.reason === 'opening_stock_not_recorded'`: the item IS saved, with
+ * zero on hand. `details.itemIds` holds the items not opened; one item means
+ * `total === 1` and one id. A run of several (or anything else) returns null.
+ */
+export function savedAtZeroItemId(e: unknown): string | null {
+  const err = e as { code?: unknown; details?: unknown } | null;
+  if (!err || err.code !== 'conflict') return null;
+  const d = err.details as { reason?: unknown; itemIds?: unknown; total?: unknown } | null;
+  if (!d || typeof d !== 'object') return null;
+  if (d.reason !== 'opening_stock_not_recorded' || d.total !== 1) return null;
+  if (!Array.isArray(d.itemIds) || d.itemIds.length !== 1) return null;
+  const id: unknown = d.itemIds[0];
+  return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
 /**

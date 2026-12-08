@@ -257,10 +257,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
   'src/components/workspace-switcher.tsx':
     '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
+  // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: the alert is titled "Item saved with zero on hand" with the server's
+  // sentence, OK opens the saved item, a second tap opens it instead of adding another; owner yes
+  // 2026-12-05). Before this the pin was 9264f450...e372.
   'src/components/AddBookCard.tsx':
-    '9264f450228d533b6b939f22fc0115baed0ba832cbf2d981fbb80965acd8e372',
+    'e8b953f256f75710972083e645956a342d1d76471658b5986d8bba3698b20e4e',
+  // Re-pinned for B128 (same reason as AddBookCard). Before this the pin was 302328f5...a22f.
   'src/components/AddItemCard.tsx':
-    '302328f53fa9f62117bf2c1d103336872622802ed06d13aa5e9a19b8fb8ba22f',
+    '3b3182862317e87e9fa240cde4025983a1535068f4279039fbe9c0647ce34480',
   'src/components/SyncStatusBadge.tsx':
     '53583f6d432ac34382392a6a245bd86c1656130570935e7d37b1db3241031547',
   'src/components/ui/button.tsx':
@@ -401,7 +405,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // through the server's mint and finalize, and a photo that was not saved is told in an alert,
   // with Add photo to add it again on the item's page). Before this the pin was
   // fc818785...06b9.
-  'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
+  // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: a single item saved with zero on hand is titled "Item saved with zero
+  // on hand" with the server's sentence, OK opens the saved item, a second tap opens it instead of
+  // adding another; owner yes 2026-12-05). Before this the pin was a85fe7e3...3950.
+  'app/item/new.tsx': '684e1382a84bc5caa03daa6d806b90f0c705133a04f355fbc0442230f2884d9c',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;

@@ -16,6 +16,7 @@ import {
   describeFailure,
   placementAlertFor,
   saveErrorAlert,
+  savedAtZeroItemId,
   sizeOptionsFromScale,
   sportsGroupFieldsFor,
   sportsProfileFor,
@@ -1274,5 +1275,72 @@ describe('buildSizedVariantsInput — a run carries its shared jersey number', (
       [{ size: 'M', quantity: 1 }],
     );
     expect(res.ok && res.input.jerseyNumber).toBe('07');
+  });
+});
+
+describe('an item saved with zero on hand (server 409, details.reason opening_stock_not_recorded)', () => {
+  const ID = '44444444-4444-4444-8444-444444444444';
+  const SENTENCE =
+    'This item was saved with zero on hand: you do not have permission to add stock. Someone who can adjust stock must set its quantity.';
+  const refusal = (details: Record<string, unknown>) =>
+    Object.assign(new Error(SENTENCE), {
+      status: 409,
+      code: 'conflict',
+      details: {
+        reason: 'opening_stock_not_recorded',
+        cause: 'no_stock_permission',
+        outcome: 'zero',
+        itemIds: [ID],
+        notOpened: 1,
+        total: 1,
+        ...details,
+      },
+    });
+
+  it('titles it "Item saved with zero on hand" with the server sentence as body, and names the item to open', () => {
+    expect(saveErrorAlert(refusal({}))).toEqual({
+      title: 'Item saved with zero on hand',
+      body: SENTENCE,
+      openItemId: ID,
+    });
+    expect(savedAtZeroItemId(refusal({}))).toBe(ID);
+  });
+
+  it('keeps the old title when the server could not confirm the quantity, but still opens the item', () => {
+    const e = refusal({ outcome: 'unchecked', cause: 'not_confirmed' });
+    expect(saveErrorAlert(e)).toEqual({ title: 'Could not add', body: SENTENCE, openItemId: ID });
+  });
+
+  it('does not open an item for a run of several, a missing id, another reason or another code', () => {
+    expect(savedAtZeroItemId(refusal({ total: 3 }))).toBeNull();
+    expect(savedAtZeroItemId(refusal({ itemIds: [] }))).toBeNull();
+    expect(savedAtZeroItemId(refusal({ itemIds: [7] }))).toBeNull();
+    expect(savedAtZeroItemId(refusal({ reason: 'sku_taken' }))).toBeNull();
+    expect(
+      savedAtZeroItemId(
+        Object.assign(new Error('x'), {
+          code: 'internal_error',
+          details: { reason: 'opening_stock_not_recorded', itemIds: [ID], total: 1 },
+        }),
+      ),
+    ).toBeNull();
+    expect(saveErrorAlert(refusal({ total: 3 })).title).toBe('Could not add');
+    expect(saveErrorAlert(refusal({ total: 3 })).openItemId).toBeUndefined();
+  });
+
+  it('a second tap opens the saved item instead of posting again (all three screens)', () => {
+    for (const file of [
+      'app/item/new.tsx',
+      'src/components/AddItemCard.tsx',
+      'src/components/AddBookCard.tsx',
+    ]) {
+      const src = readFileSync(path.join(__dirname, '../..', file), 'utf8');
+      const gate = src.indexOf('if (savedAtZeroRef.current)');
+      const post = src.indexOf('await submitCreateItem(');
+      expect(gate, file).toBeGreaterThan(-1);
+      expect(gate, file).toBeLessThan(post);
+      expect(src, file).toContain('savedAtZeroRef.current = savedId;');
+      expect(src, file).toContain('failed.openItemId');
+    }
   });
 });
