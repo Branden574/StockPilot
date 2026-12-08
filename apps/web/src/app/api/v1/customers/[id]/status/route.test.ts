@@ -185,7 +185,7 @@ describe('PATCH /api/v1/customers/[id]/status', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'forbidden',
-      message: 'Missing permission: customers:manage',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
     expect(audit).not.toHaveBeenCalled();

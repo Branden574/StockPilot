@@ -36,6 +36,7 @@ import {
 import {
   InventoryGrid,
   inventoryViewCookieFor,
+  readInventoryViewCookie,
   inventoryViewCookieString,
   type GridEntry,
   type GridGroupCard,
@@ -55,6 +56,7 @@ import { touchTargetClass } from '@/components/patterns/touch-target';
 import { usePerfUseful } from '@/components/perf/perf-useful';
 import { liquidGlassRollout } from '@/components/theme/appearance-flag';
 import { Checkbox, CheckboxGlyph } from '@/components/ui/checkbox';
+import { ElsewhereUnavailableNotice } from './elsewhere-unavailable-notice';
 import { ExportBuilderDialog } from './export-builder/export-builder-dialog';
 import {
   charterCellFor,
@@ -63,7 +65,12 @@ import {
 } from '@/lib/charter-display';
 import { isControlFlow } from '@/lib/control-flow';
 import { useCountSelection } from '@/lib/cycle-counts/use-count-selection';
-import { ELSEWHERE_PLACEMENT_KIND, elsewhereSuffix } from '@/lib/placements';
+import {
+  ELSEWHERE_PLACEMENT_KIND,
+  elsewhereSuffix,
+  expandPlacementRows,
+  type PlacementLine,
+} from '@/lib/placements';
 import {
   countingUnitLabel,
   extractSize,
@@ -226,6 +233,12 @@ interface Item {
    *  what lets that column apply the crate rule. Optional so older callers
    *  render unchanged. */
   placed_holdings?: RackHoldingLike[];
+  /** A server-mode search hit's holding lines, which /api/items/search sends
+   *  the list tables (InventoryService.placementBreakdown, the lines the Items
+   *  page expands its own rows by). The Items table expands each hit by them
+   *  (see `serverRows`). Absent on page rows, which arrive expanded, and on
+   *  Books and Rentals. */
+  placement_lines?: PlacementLine[];
   /** Units this item holds in warehouses the viewer cannot see
    *  (item_holdings_elsewhere, 0371). Staff and viewers read holdings only in
    *  their own warehouses, so the rack cells above describe those; this is
@@ -443,6 +456,16 @@ export interface InventoryTableProps {
    *  answer (B68). Shows Export in the toolbar and in the bulk bar. Page
    *  passes can(ctx, 'items:export'). Default false → hidden. */
   canExport?: boolean;
+  /** Viewer holds items:update, which the bulk update asks (B11 part 4).
+   *  Shows the bulk bar's Set category, Set supplier, Add tags, Remove tags,
+   *  Set location, Set rack, Archive and Restore. Page passes
+   *  can(ctx, 'items:update'). Default false → hidden. */
+  canEditItems?: boolean;
+  /** Viewer can draft purchase orders from a selection (B11 part 4): the
+   *  purchase orders module is on and they hold purchase_orders:manage and
+   *  purchase_orders:read. Shows the bulk bar's Create draft POs. Default
+   *  false → hidden. */
+  canDraftPos?: boolean;
   /** Viewer can start a cycle count (core countStartAllowed: a manager with
    *  cycle_counts:assign and stock:adjust, the module on). Enables the bulk
    *  'Cycle count' shortcut (B42). Default false → hidden. */
@@ -815,6 +838,8 @@ export function InventoryTable({
   canSetPublicVisibility = false,
   canStartOrder = false,
   canExport = false,
+  canEditItems = false,
+  canDraftPos = false,
   canStartCount = false,
   canUngroup = false,
   canUnlinkFamilies = false,
@@ -975,6 +1000,17 @@ export function InventoryTable({
     },
     [viewCookieName],
   );
+  // BROWSER BACK: the router restores an earlier copy of the page, whose
+  // `initialView` is what the server read BEFORE the choice was made. The
+  // cookie is current, so after mount (never during the first render, which
+  // must match the server's markup) it wins over a stale `initialView`.
+  React.useEffect(() => {
+    const stored = readInventoryViewCookie(viewCookieName);
+    if (stored !== null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- cookie is browser-only state
+      setListView(stored);
+    }
+  }, [viewCookieName]);
   const gridIdPrefix = React.useId();
 
   const router = useRouter();
@@ -1014,7 +1050,14 @@ export function InventoryTable({
   );
   const filters = useInstantFilters({ params, basePath, replace: replaceUrl });
   const isFilterPending = filters.isPending;
-  const [q, setQ] = React.useState(initialQuery);
+  // BROWSER BACK TO A SEARCH. The box writes the address with replaceState, so
+  // the history entry keeps the router's copy of the list WITHOUT a search;
+  // Back restores that copy and this table mounts new with `initialQuery`
+  // empty while the address still says ?q=. The box is seeded from the address
+  // then, so the search is still there and the search effect below does not
+  // read the empty box as a person clearing it (which removes ?q=). A page
+  // that asked for a search passes it as `initialQuery`, which wins.
+  const [q, setQ] = React.useState(initialQuery || (params.get('q') ?? ''));
   // A SAVED VIEW'S SEARCH (grouping walk 2026-10-20, W4 shared-view). The
   // box is this table's own state (seeded once from the URL), and a view's
   // chip only navigates, so applying "Grade 2 readers" ({q: 'Grade 2'})
@@ -1043,6 +1086,10 @@ export function InventoryTable({
   // search stamps "other pages may hold more" on groups whose every row
   // is already on screen.
   const [serverHitsTotal, setServerHitsTotal] = React.useState<number | null>(null);
+  // The search's own answer that the stock in other warehouses could not be
+  // read (list()'s elsewhereUnavailable, 0371): the hits' figures then cover
+  // the viewer's own warehouses only, and the table says so.
+  const [serverElsewhereUnavailable, setServerElsewhereUnavailable] = React.useState(false);
   const [serverLoading, setServerLoading] = React.useState(false);
   // A SEARCH SOMETHING ELSE PUT IN THE ADDRESS (review 2026-10-20). The box
   // writes the address itself (the instant-mode sync and the server search
@@ -1501,8 +1548,13 @@ export function InventoryTable({
 
         const res = await fetch(url.toString(), { signal: ctrl.signal });
         if (!res.ok) throw new Error(`search failed: ${res.status}`);
-        const data = (await res.json()) as { items: Item[]; total: number };
+        const data = (await res.json()) as {
+          items: Item[];
+          total: number;
+          elsewhereUnavailable?: boolean;
+        };
         setServerHits(data.items);
+        setServerElsewhereUnavailable(data.elsewhereUnavailable === true);
         setServerHitsTotal(Number(data.total) || 0);
 
         // URL update LAST. history.replaceState updates the address
@@ -1776,12 +1828,31 @@ export function InventoryTable({
       ? planned.pageCount > 1 && !plannedPageStranded
       : !q.trim() && total > pageSize;
 
+  // A SEARCH HIT READS AS ITS RECORD'S ROWS ON THE PAGE (CRATE-SEARCH-RACK).
+  // The Items list draws one line per rack: the page expands each record by its
+  // holding lines (expandPlacementRows over placementBreakdown), so the Rack
+  // cell reads the rack, the crate on its rack, "No rack" for a site, Staging
+  // or Unplaced, and a record on several racks forms its "N locations" header.
+  // Server-mode hits came as one row per record, so their Rack cell fell back
+  // to the stored rack label and a record in a crate on a rack read "-". The
+  // route sends each hit's lines and the hits expand here by the same helper.
+  // Books and the Rentals items list draw one row per record, as their pages
+  // do, and hits that came without lines stay as they came.
+  const serverRows = React.useMemo<Item[] | null>(() => {
+    if (!serverHits || showBookFields || rentalsOnly) return serverHits;
+    const lines = new Map<string, readonly PlacementLine[]>();
+    for (const hit of serverHits) {
+      if (hit.placement_lines) lines.set(hit.id, hit.placement_lines);
+    }
+    return lines.size > 0 ? expandPlacementRows(serverHits, lines) : serverHits;
+  }, [serverHits, showBookFields, rentalsOnly]);
+
   // What the table actually renders. Instant mode: the one complete
   // locally-derived answer. Server mode priority: server-authoritative
   // result if we have one (covers cross-page matches), else the
   // synchronous local filter (covers in-page matches with zero
   // latency). On no search, the server-mode pair reduces to `items`.
-  const displayed = instantRows ?? serverHits ?? localMatches;
+  const displayed = instantRows ?? serverRows ?? localMatches;
 
   // THE VISIBLE PAGE the select-all box acts on (the header box in Table, the
   // box above the cards in Grid): exactly the rows on screen, members under
@@ -2394,13 +2465,16 @@ export function InventoryTable({
 
   /**
    * A row's group chip ("In group X", or "Same SKU as records in X" with Add to
-   * group). `wrapAction` (the table): Add to group may drop under the chip
-   * instead of widening the Item column; a Grid card passes nothing.
+   * group). `wrap` (the table): the chip's words wrap inside the Item column
+   * and Add to group may drop under the chip, instead of widening the column
+   * (R9: a long group name scrolled the table sideways at 1440); a Grid card
+   * passes nothing and keeps the chip on one line, cut off at its end, with
+   * Add to group inside the card (under the chip when they do not fit).
    */
   function rowChip(
     entry: Extract<RenderEntry, { kind: 'row' }>,
     item: Item,
-    { wrapAction = false }: { wrapAction?: boolean } = {},
+    { wrap = false }: { wrap?: boolean } = {},
   ) {
     const chip = entry.chip;
     if (!chip) return null;
@@ -2414,7 +2488,7 @@ export function InventoryTable({
             ? () => setGroupAction({ kind: 'add', ids: [item.id], groupId: chip.groupId })
             : undefined
         }
-        wrapAction={wrapAction}
+        wrap={wrap}
       />
     );
   }
@@ -2841,7 +2915,27 @@ export function InventoryTable({
   }
 
   return (
-    <div className="flex flex-col gap-4" data-glass="items-list">
+    <div
+      className="flex flex-col gap-4"
+      data-glass="items-list"
+      onKeyDown={(e) => {
+        // Escape clears the selection from the list or its bar. An open
+        // dialog, popover or menu keeps its own Escape: it has already
+        // called preventDefault, and a key that came from inside one (React
+        // events bubble out of a portal) is not ours either.
+        if (e.key !== 'Escape' || selected.size === 0 || e.defaultPrevented) return;
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target)) return;
+        if (
+          target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+        )
+          return;
+        // An opener whose menu is open (focus can sit on it) is the menu's.
+        if (target.getAttribute('aria-haspopup') && target.getAttribute('aria-expanded') === 'true')
+          return;
+        setSelected(new Set());
+      }}
+    >
       {/* Group selected (0400): a group header's Rename / Remove and a row
           chip's Add to group. Each reviews first and writes only on Save; a
           change refreshes the page (the server re-reads every row). */}
@@ -3243,6 +3337,8 @@ export function InventoryTable({
             tags={tags}
             canSetPublicVisibility={canSetPublicVisibility}
             canExport={canExport}
+            canEditItems={canEditItems}
+            canDraftPos={canDraftPos}
             // Books tab and Items tab share this table (see the onCycleCount
             // itemType inference below) — thread the same signal into the
             // bulk Export dialog so a books bulk-selection gets ISBN/Author/
@@ -3303,6 +3399,11 @@ export function InventoryTable({
           full filtered set up to the limit — pages recompose once `q`
           clears. INSTANT mode keeps it: search results are complete and
           paginate locally like any other filter. */}
+      {/* The hits' figures cover the viewer's own warehouses only when the
+          read of the other warehouses failed: say so, as the list pages do. */}
+      {!instantRows && serverHits && serverElsewhereUnavailable && (
+        <ElsewhereUnavailableNotice unavailable>{null}</ElsewhereUnavailableNotice>
+      )}
       {/* The count and value of the whole result (THE THREE COUNTS), with
           the top pager at the right. The redesign moved the count out of the
           toolbar row, which wrapped it onto a line of its own, to sit under
@@ -3375,9 +3476,12 @@ export function InventoryTable({
                 </>
               );
             }
+            // ITEMS, not rack lines (THE THREE COUNTS, count 1): a hit on
+            // three racks is three rows here and one record, as the page's
+            // own range counts records and as Select all counts them.
             return (
               <>
-                Showing {formatNumber(displayed.length)} matching &ldquo;{needle}&rdquo;
+                Showing {formatNumber(new Set(displayed.map((r) => r.id)).size)} matching &ldquo;{needle}&rdquo;
                 {serverLoading ? ' (searching…)' : null}
               </>
             );
@@ -3613,7 +3717,7 @@ export function InventoryTable({
                             />
                           }
                           name={itemLink(item, ITEM_NAME_LINK)}
-                          chip={entry.nested ? null : rowChip(entry, item, { wrapAction: true })}
+                          chip={entry.nested ? null : rowChip(entry, item, { wrap: true })}
                           chipAction={!entry.nested && rowChipHasAction(entry)}
                           sku={item.sku}
                           wrapSku
@@ -3830,6 +3934,7 @@ export function Pagination({
   const endRow = range ? range.endRow : Math.min(safePage * pageSize, total);
   const prevDisabled = safePage <= 1;
   const nextDisabled = safePage >= totalPages;
+  const [jumpOpen, setJumpOpen] = React.useState(false);
   const linkClick = onNavigate
     ? (href: string) => (e: React.MouseEvent<HTMLAnchorElement>) =>
         interceptShallowNav(e, href, onNavigate)
@@ -3884,7 +3989,8 @@ export function Pagination({
             </Link>
           )}
         </Button>
-        <Popover>
+        {/* modal: Tab and Shift+Tab cycle inside the open list of pages. */}
+        <Popover modal open={jumpOpen} onOpenChange={setJumpOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -3897,9 +4003,11 @@ export function Pagination({
               Page {formatNumber(safePage)} of {formatNumber(totalPages)}
             </button>
           </PopoverTrigger>
+          {/* Named by its opener's own name, as the filter popovers are. */}
           <PopoverContent
             align="center"
             side="top"
+            aria-label="Jump to page"
             className="max-h-[360px] w-auto min-w-[260px] overflow-y-auto p-2"
           >
             {/* Five columns, eight from sm up, five again on a coarse pointer
@@ -3924,7 +4032,11 @@ export function Pagination({
                     // N full RSC prefetches on popover-open would be
                     // the sidebar idle-herd regression all over again).
                     prefetch={false}
-                    onClick={linkClick(buildHref(n))}
+                    onClick={(e) => {
+                      // A chosen page closes the list; focus goes back to the opener.
+                      setJumpOpen(false);
+                      linkClick(buildHref(n))?.(e);
+                    }}
                     aria-current={n === safePage ? 'page' : undefined}
                   >
                     {formatNumber(n)}
@@ -5152,9 +5264,9 @@ function columnTd(label: string, books: boolean): string {
  * the thumb for the name, so a name of up to about 44 characters takes two
  * lines at most there; Books, with two more columns, has a 208 px floor
  * (about 138 px, some 40 characters in two lines). The column grows past the
- * floor when the screen has room. The name and the SKU (wrapSku) wrap inside
- * the column; what cannot break (a size badge, a chip, an action) can still
- * make it wider.
+ * floor when the screen has room. The name, the SKU (wrapSku) and a row's
+ * group chip wrap inside the column; what cannot break (a size badge, an
+ * action) can still make it wider.
  */
 function itemTd(books: boolean): string {
   return cn(books ? 'min-w-[208px]' : 'min-w-[220px]', columnTd('Item', books));
@@ -5672,9 +5784,10 @@ function StyleGroupHeaderRow({
   );
 }
 
-function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
+export function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) => void }) {
   const [open, setOpen] = React.useState(false);
   const current = SORT_OPTIONS.find((o) => o.value === value) ?? SORT_OPTIONS[0]!;
+  const triggerName = `Sort by ${current.label}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -5682,10 +5795,10 @@ function SortMenu({ value, onChange }: { value: SortKey; onChange: (k: SortKey) 
           label="Sort"
           value={current.label}
           active={value !== 'updated_desc'}
-          aria-label={`Sort by ${current.label}`}
+          aria-label={triggerName}
         />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[220px] p-1">
+      <PopoverContent align="start" aria-label={triggerName} className="w-[220px] p-1">
         <div className="flex flex-col">
           {SORT_OPTIONS.map((opt) => (
             <button
@@ -5752,7 +5865,9 @@ export function MultiSelectFilter({
       <PopoverTrigger asChild>
         <FilterTrigger label={label} count={selected.size} aria-label={`Filter by ${label}`} />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[260px] p-1.5">
+      {/* The open popover is a dialog: it takes the trigger's own name. (An id
+          on the trigger for aria-labelledby would move the Classic snapshot.) */}
+      <PopoverContent align="start" aria-label={`Filter by ${label}`} className="w-[260px] p-1.5">
         <div className="space-y-1.5">
           {options.length > 8 && (
             <Input
@@ -5763,7 +5878,7 @@ export function MultiSelectFilter({
               aria-label={`Filter ${label} options`}
             />
           )}
-          <div className="max-h-[260px] overflow-y-auto">
+          <div className="-mx-1 -my-1 max-h-[268px] overflow-y-auto px-1 py-1">
             {visible.length === 0 ? (
               <p className="text-muted-foreground px-2 py-3 text-center text-[13px]">No matches.</p>
             ) : (
@@ -5833,7 +5948,7 @@ export function ExportMenu({ params, itemType }: { params: URLSearchParams; item
             aria-label="Export"
           />
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-[240px] p-1.5">
+        <PopoverContent align="end" aria-label="Export" className="w-[240px] p-1.5">
           <div className="flex flex-col gap-0.5">
             <button
               type="button"
@@ -6137,7 +6252,7 @@ function SavedViewChip({
   );
 }
 
-function SaveCurrentViewButton({
+export function SaveCurrentViewButton({
   scope,
   currentState,
 }: {
@@ -6204,7 +6319,7 @@ function SaveCurrentViewButton({
           <Plus aria-hidden className="h-3 w-3" /> Save view
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[280px] p-3">
+      <PopoverContent align="start" aria-label="Save view" className="w-[280px] p-3">
         <div className="space-y-3">
           <div>
             <label
@@ -6261,7 +6376,7 @@ function SaveCurrentViewButton({
   );
 }
 
-function SparkModeToggle({
+export function SparkModeToggle({
   mode,
   onChange,
 }: {
@@ -6269,6 +6384,7 @@ function SparkModeToggle({
   onChange: (m: SparkMode) => void;
 }) {
   const [open, setOpen] = React.useState(false);
+  const triggerName = `Sparkline mode: ${mode === 'qty' ? 'quantity trend' : 'movement count'}`;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -6281,7 +6397,7 @@ function SparkModeToggle({
         <button
           type="button"
           className="text-muted-foreground hover:bg-muted hover:text-foreground -mr-1 ml-auto block min-h-6 w-fit rounded-md px-1 py-0.5 text-right text-[11px] font-medium uppercase leading-[1.1] tracking-[0.06em] transition-colors"
-          aria-label={`Sparkline mode: ${mode === 'qty' ? 'quantity trend' : 'movement count'}`}
+          aria-label={triggerName}
         >
           <span className="whitespace-nowrap">14-day</span>{' '}
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -6290,7 +6406,7 @@ function SparkModeToggle({
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[200px] p-1">
+      <PopoverContent align="end" aria-label={triggerName} className="w-[200px] p-1">
         <div className="flex flex-col">
           {(
             [
@@ -6331,26 +6447,33 @@ function DisplayGroupChipView({
   name,
   recordName,
   onAddToGroup,
-  wrapAction = false,
+  wrap = false,
 }: {
   chip: DisplayGroupChip;
   name: string;
   /** The row's record: each chip's button names it (P11). */
   recordName: string;
   onAddToGroup?: () => void;
-  /** The table: Add to group may wrap under the chip (each stays whole). */
-  wrapAction?: boolean;
+  /** The table: the chip's words wrap inside the column, and Add to group
+   *  (which stays whole) may drop under the chip. A Grid card passes nothing:
+   *  the chip is one line, cut off at the card's width, and Add to group
+   *  drops under it the same way. */
+  wrap?: boolean;
 }) {
   return (
     <MetaChip
-      className={wrapAction && onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
+      wrap={wrap}
+      // With Add to group the row may break before the action, in the table
+      // and in a Grid card alike: the action stays whole and drops under the
+      // chip when the two do not fit side by side.
+      className={onAddToGroup ? 'flex-wrap gap-y-0.5' : undefined}
       action={
         onAddToGroup ? (
           <button
             type="button"
             onClick={onAddToGroup}
             aria-label={GROUP_COPY.addToGroupFor(name, recordName)}
-            className={cn(touchTargetClass, chipActionClass, wrapAction && 'whitespace-nowrap')}
+            className={cn(touchTargetClass, chipActionClass, 'whitespace-nowrap')}
           >
             {GROUP_COPY.addToGroup}
           </button>

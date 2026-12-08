@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
@@ -385,6 +386,12 @@ function ImmediateUploader({ procedureId, initialVideos }: ImmediateProps) {
       setVideos((arr) => arr.filter((v) => v.id !== deleteTarget.id));
       toast.success('Video removed.');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: a video that is already
+      // removed answers "Video not found" (ProcedureVideosService.delete).
+      toast.error(requestFailedMessage(e, 'remove the video'));
     } finally {
       setDeleteBusy(false);
       setDeleteTarget(null);

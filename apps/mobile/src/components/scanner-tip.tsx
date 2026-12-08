@@ -173,6 +173,7 @@ export function ScannerTip({
       >
         <Animated.View
           accessibilityViewIsModal
+          onAccessibilityEscape={onRequestClose}
           style={[
             styles.card,
             lg && { paddingBottom: glassTipFoot(insets.bottom) },

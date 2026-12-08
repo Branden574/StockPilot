@@ -492,6 +492,42 @@ describe('close (close_return)', () => {
     expect(invalidateMock).toHaveBeenCalledWith('org-test', 'return.close');
   });
 
+  it('a close whose lines cannot be read for the export event still closes, and says the event was not recorded', async () => {
+    const closed = {
+      changed: true,
+      status: 'closed',
+      closedBy: 'user-test',
+      closedAt: 'now',
+      legs: [],
+      lines: [],
+    };
+    for (const lines of [
+      { data: null, error: { code: '57014', message: 'timeout' } },
+      () => {
+        throw new Error('fetch failed');
+      },
+    ]) {
+      reportErrorMock.mockClear();
+      admin = makeSupabaseStub({ 'rpc:publish_outbox': { data: 'evt-1', error: null } });
+      adminHolder.client = admin.client;
+      const { stub, svc } = svcFor({
+        'rpc:close_return': { data: closed, error: null },
+        'return_lines.select': lines,
+      });
+      const answer = await svc.close(RET_ID);
+      expect(answer.status).toBe('closed');
+      // No event is recorded from lines that were not read.
+      expect(outboxCalls(stub)).toHaveLength(0);
+      expect(outboxCalls(admin)).toHaveLength(0);
+      expect(reportErrorMock).toHaveBeenCalledTimes(1);
+      expect(reportErrorMock.mock.calls[0]![1]).toEqual({
+        tag: 'outbox.publish',
+        organizationId: 'org-test',
+        extra: { topic: 'return.closed', aggregateId: RET_ID, reason: 'lines_read_failed' },
+      });
+    }
+  });
+
   it('"already closed" emits nothing and names who closed it', async () => {
     const { svc } = svcFor({
       'rpc:close_return': { data: { changed: false, status: 'closed', closedBy: '88888888-8888-4888-8888-888888888888', closedAt: 'then' }, error: null },

@@ -201,6 +201,19 @@ export type GroupedRow<T extends GroupableItem> =
       addToGroupId?: string | null;
     };
 
+/**
+ * Where a display group's header sits in a page's rows, or -1 when the page
+ * draws none. Only an explicit group's header: a size-run header carries a
+ * product group id in the same field. (Docket B58: the list scrolls it into
+ * view after Group selected.) Pure.
+ */
+export function displayGroupHeaderIndex(
+  rows: readonly { kind: string; groupId?: string | null }[],
+  groupId: string,
+): number {
+  return rows.findIndex((r) => r.kind === 'explicit-header' && r.groupId === groupId);
+}
+
 /** Coerce a free-form status string to the lifecycle union `rollupStatus` needs. */
 function toLifecycle(status: string): LifecycleStatus {
   return status === 'archived' || status === 'discontinued' ? status : 'active';

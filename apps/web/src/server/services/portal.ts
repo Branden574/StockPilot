@@ -786,6 +786,29 @@ export async function portalSubmitOrder(
 }
 
 /** The customer's order history (this customer only, newest first). */
+/**
+ * How many orders this customer has in all, for the "Your orders" line that
+ * says the list shows only the 50 most recent. Counted with the same two
+ * filters the list reads with (the customer's own organization and the
+ * customer), so it is the size of what they could already page through and
+ * nothing about anyone else. A count that cannot be read is null: the page
+ * then says nothing about the total instead of a wrong number.
+ */
+export async function portalOrderCount(ctx: PortalContext): Promise<number | null> {
+  try {
+    const admin = createAdminClient();
+    const { count, error } = await admin
+      .from('order_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('organization_id', ctx.organizationId)
+      .eq('customer_id', ctx.customerId);
+    if (error || count === null || count === undefined) return null;
+    return count;
+  } catch {
+    return null;
+  }
+}
+
 export async function portalOrders(ctx: PortalContext): Promise<PortalOrder[]> {
   const admin = createAdminClient();
   const { data } = await admin

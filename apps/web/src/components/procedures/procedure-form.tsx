@@ -27,6 +27,7 @@ import {
 } from '@/lib/interrupted-run';
 import { createClient } from '@/lib/supabase/client';
 import { BatchProgress } from '@/lib/upload-with-progress';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   createProcedureAction,
@@ -324,10 +325,23 @@ export function ProcedureForm({
         // protection. If another manager saved in the meantime, the
         // service returns a `conflict` error and the toast below tells
         // the user to refresh.
-        const res = await updateProcedureAction(defaults.id, {
-          ...payload,
-          ...(defaults?.updatedAt ? { ifMatch: defaults.updatedAt } : {}),
-        });
+        let res: Awaited<ReturnType<typeof updateProcedureAction>>;
+        try {
+          res = await updateProcedureAction(defaults.id, {
+            ...payload,
+            ...(defaults?.updatedAt ? { ifMatch: defaults.updatedAt } : {}),
+          });
+        } catch (e) {
+          // The redirect to sign-in is already under way: say nothing.
+          if (isControlFlow(e)) return;
+          // No answer came back. Safe to send again: the procedure's fields
+          // are SET to what the form holds, and a save that did land makes
+          // the next one answer "Someone else just saved this procedure"
+          // (ProceduresService.update, ifMatch). The outer finally clears
+          // the busy state.
+          toast.error(requestFailedMessage(e, 'save the procedure'));
+          return;
+        }
         if (!res.ok) {
           toast.error(res.error.message);
           return;
@@ -349,9 +363,15 @@ export function ProcedureForm({
       } catch (e) {
         // A redirect (the session ended before the procedure was saved): the
         // router is already on its way to sign-in, nothing was saved, and
-        // nothing is shown. Anything else is thrown on as before.
+        // nothing is shown.
         if (isControlFlow(e)) return;
-        throw e;
+        // No answer came back, and the procedure may have been created: a
+        // second send would make a second one. No video was sent yet; the
+        // outer finally stops the batch and clears the busy state.
+        toast.error(
+          requestUnconfirmedMessage(e, 'the procedure was created', 'the list of procedures'),
+        );
+        return;
       }
       if (!res.ok) {
         toast.error(res.error.message);

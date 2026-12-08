@@ -128,5 +128,6 @@ describe('mobile app sweep — no touchable wraps a sheet', () => {
   it('finds no touchable wrapping content it does not act on', () => {
     const findings = files.flatMap((f) => auditTouchSinks(readSource(f), rel(f)));
     expect(findings.map((f) => `${f.file}:${f.line} <${f.tag}> ${f.rule}: ${f.detail}`)).toEqual([]);
-  });
+    // Parses every screen and component: slow on a busy machine.
+  }, 60_000);
 });

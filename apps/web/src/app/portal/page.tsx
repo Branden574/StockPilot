@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import {
   portalCatalog,
+  portalOrderCount,
   portalOrders,
   portalReturnsEnabled,
   resolvePortalContext,
@@ -62,9 +63,10 @@ export default async function PortalPage() {
     );
   }
 
-  const [catalog, orders, returnsEnabled] = await Promise.all([
+  const [catalog, orders, totalOrders, returnsEnabled] = await Promise.all([
     portalCatalog(ctx),
     portalOrders(ctx),
+    portalOrderCount(ctx),
     portalReturnsEnabled(ctx),
   ]);
 
@@ -93,6 +95,7 @@ export default async function PortalPage() {
       <PortalShop
         catalog={catalog}
         orders={orders}
+        totalOrders={totalOrders}
         returnsEnabled={returnsEnabled}
         exchangesEnabled={exchangeCreateEnabled()}
         pricingMode={ctx.pricingMode}

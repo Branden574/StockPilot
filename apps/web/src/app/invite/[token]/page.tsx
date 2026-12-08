@@ -66,7 +66,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     .eq('token', token)
     .maybeSingle();
 
-  let orgName = 'a workspace';
+  let orgName = 'an organization';
   let orgKnown = false;
   if (invite) {
     const { data: org } = await admin

@@ -37,7 +37,6 @@ const ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
     count: 1,
     why: "Reached only after isNoAnswer: an answered export keeps the export's own words (download-export.ts errorFromResponse).",
   },
-  'components/books/bulk-isbn-import.tsx': { count: 2, why: 'Still to convert (C21 part 2).' },
   'components/inventory/item-form.tsx': { count: 2, why: 'Still to convert (C21 part 2).' },
 };
 
@@ -106,6 +105,7 @@ describe("no client module shows an error's own words for a failed request", () 
       'components/procedures/procedure-form.tsx',
       'components/procedures/video-uploader.tsx',
       'components/ai/chat-panel.tsx',
+      'components/books/bulk-isbn-import.tsx',
       'components/reports/lot-trace-search.tsx',
       'components/settings/sage50-import-wizard.tsx',
     ]) {

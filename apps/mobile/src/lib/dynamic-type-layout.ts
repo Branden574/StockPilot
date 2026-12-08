@@ -340,3 +340,18 @@ export function countFooterNoteScrolls(
 ): boolean {
   return footerKind !== 'post' && shouldStackRow(fontScale);
 }
+
+/**
+ * Should a screen's pinned chrome (the side menu's brand and account) scroll
+ * with the content instead of standing still around it?
+ *
+ * Pinned chrome grows with the text while the screen does not: at AX5 the side
+ * menu's header and account footer left its entries no visible height (docket
+ * B115). Past the same threshold that stacks a row (only the accessibility
+ * ramp, never an ordinary Larger Text size) the chrome takes its place in the
+ * scroll, so every part of the screen can be reached. A scale that is not a
+ * finite, positive number is the default size.
+ */
+export function scrollsPinnedChrome(fontScale: number | null | undefined): boolean {
+  return shouldStackRow(fontScale);
+}

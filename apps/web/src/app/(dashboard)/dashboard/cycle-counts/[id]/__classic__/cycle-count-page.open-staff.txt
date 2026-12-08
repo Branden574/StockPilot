@@ -1,7 +1,7 @@
 <div class="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7">
   <div class="flex min-w-0 flex-col" data-slot="page-header">
     <div class="mb-2">
-      <nav aria-label="Breadcrumb" class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]">
+      <nav aria-label="Cycle count path" class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]">
         <a class="hover:text-foreground shrink-0 transition-colors" href="/dashboard/cycle-counts">
           "← Back to cycle counts"
         <span aria-hidden="true" class="text-ink-4">

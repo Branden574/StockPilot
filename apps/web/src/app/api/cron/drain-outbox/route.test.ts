@@ -39,6 +39,11 @@ vi.mock('@/server/services/integration-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/server/services/integration-events')>()),
   drainIntegrationDeliveries,
 }));
+const recordMissedExportEvents = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/missed-export-events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/services/missed-export-events')>()),
+  recordMissedExportEvents,
+}));
 const sweepExpiredImpersonations = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@/server/services/platform/impersonation', () => ({ sweepExpiredImpersonations }));
 const refreshAuth = vi.hoisted(() =>
@@ -72,11 +77,13 @@ vi.mock('@/server/connectors/secret-store', () => ({
 import { reportError } from '@/lib/error-reporter';
 import { CONNECTOR_START_RESERVE_MS, DRAIN_OUTBOX_DEADLINE_MS } from '@/server/connectors/drainer';
 import { WEBHOOK_DRAIN_SHARE_MS } from '@/server/services/integration-events';
+import { MISSED_EXPORT_SHARE_MS } from '@/server/services/missed-export-events';
 
 import { GET } from './route';
 
 const START = new Date('2026-11-01T12:00:00.000Z');
 const EMPTY_DRAIN = { processed: 0, succeeded: 0, failed: 0, deadlettered: 0 };
+const NO_MISSED = { read: 0, queued: 0, expired: 0, dropped: 0, left: 0 };
 
 function cronRequest() {
   return new Request('https://app.example.test/api/cron/drain-outbox', {
@@ -113,6 +120,8 @@ beforeEach(() => {
   vi.setSystemTime(START);
   runDrain.mockResolvedValue(EMPTY_DRAIN);
   drainIntegrationDeliveries.mockResolvedValue({ attempted: 0, delivered: 0 });
+  recordMissedExportEvents.mockReset();
+  recordMissedExportEvents.mockResolvedValue(NO_MISSED);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -393,6 +402,102 @@ describe('GET /api/cron/drain-outbox: the valuation is named only when work was 
 
     expect(refreshAuth).toHaveBeenCalledTimes(1);
     expect(maybePostMonthlyValuation).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * docket B85 review (S3): the stage that records the export events an action
+ * could not record dropped its own result, so notes it left were said
+ * nowhere, and its share was counted from when the stage started, with no
+ * regard for the run's deadline.
+ */
+describe('GET /api/cron/drain-outbox: the missed export events stage says what it did', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it('its share is counted from the start of the run, whatever time the webhook share took', async () => {
+    const stub = adminWithOneQuickBooksConnection();
+    drainIntegrationDeliveries.mockImplementation(async () => {
+      vi.setSystemTime(START.getTime() + 2_000);
+      return { attempted: 1, delivered: 1 };
+    });
+
+    await GET(cronRequest());
+
+    expect(recordMissedExportEvents).toHaveBeenCalledTimes(1);
+    // Counted from when the stage starts (2 s into the run here), so a long
+    // webhook share cannot use it up before the stage begins.
+    expect(recordMissedExportEvents).toHaveBeenCalledWith(stub.client, {
+      deadlineAt: START.getTime() + 2_000 + MISSED_EXPORT_SHARE_MS,
+    });
+    // After the webhook share, before the exports.
+    expect(drainIntegrationDeliveries.mock.invocationCallOrder[0]).toBeLessThan(
+      recordMissedExportEvents.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(recordMissedExportEvents.mock.invocationCallOrder[0]).toBeLessThan(
+      runDrain.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('its share never ends after the run deadline', async () => {
+    adminWithOneQuickBooksConnection();
+
+    await GET(cronRequest());
+
+    const opts = recordMissedExportEvents.mock.calls[0]?.[1] as { deadlineAt: number };
+    expect(opts.deadlineAt).toBeLessThanOrEqual(START.getTime() + DRAIN_OUTBOX_DEADLINE_MS);
+    expect(opts.deadlineAt).toBe(
+      Math.min(
+        START.getTime() + DRAIN_OUTBOX_DEADLINE_MS,
+        START.getTime() + MISSED_EXPORT_SHARE_MS,
+      ),
+    );
+  });
+
+  it('notes it read are in the answer, and notes it left are named in the one warn line', async () => {
+    adminWithOneQuickBooksConnection();
+    recordMissedExportEvents.mockResolvedValue({ read: 5, queued: 2, expired: 1, dropped: 0, left: 2 });
+
+    const res = await GET(cronRequest());
+
+    expect(await res.json()).toEqual({
+      ...EMPTY_DRAIN,
+      webhooks: { attempted: 0, delivered: 0 },
+      missed: { read: 5, queued: 2, expired: 1, dropped: 0, left: 2 },
+    });
+    expect(warn.mock.calls).toEqual([
+      [
+        '[drain-outbox] stopped at the run deadline, the rest waits for the next tick: missed exports',
+      ],
+    ]);
+  });
+
+  it('notes all settled are in the answer with no warn line', async () => {
+    adminWithOneQuickBooksConnection();
+    recordMissedExportEvents.mockResolvedValue({ read: 3, queued: 3, expired: 0, dropped: 0, left: 0 });
+
+    const res = await GET(cronRequest());
+
+    expect(await res.json()).toEqual({
+      ...EMPTY_DRAIN,
+      webhooks: { attempted: 0, delivered: 0 },
+      missed: { read: 3, queued: 3, expired: 0, dropped: 0, left: 0 },
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('with no note read the answer is as before: no missed key', async () => {
+    adminWithOneQuickBooksConnection();
+
+    const res = await GET(cronRequest());
+
+    expect(await res.json()).toEqual({ ...EMPTY_DRAIN, webhooks: { attempted: 0, delivered: 0 } });
     expect(warn).not.toHaveBeenCalled();
   });
 });

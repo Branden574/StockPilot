@@ -434,15 +434,11 @@ describe('the REPLACEMENT side and the replacement order', () => {
     expect(block('backordered', { requested: 2, fulfilled: 1 })[1]).toBe('Walk New Hire Shirt, L ×2 · handed over 1 · reserved 0');
     expect(block('completed', { fulfilled: 1 })[1]).toBe('Walk New Hire Shirt, L ×1 · handed over 1');
     expect(block('approved', { held: 1 })[1]).toBe('Walk New Hire Shirt, L ×1 · reserved 1');
+    // Earlier replacements are links (B21, earlierReplacementLinks), no longer a line here.
     const earlier = block('approved', { held: 1 }, [
       { orderId: '0b000000-0000-0000-0000-000000000098', orderNumber: 98, status: 'cancelled' },
-      { orderId: '0b000000-0000-0000-0000-000000000097', orderNumber: 97, status: 'staged_for_pickup' },
     ]);
-    expect(earlier.at(-1)).toBe('Earlier replacements: SO-000098 (cancelled), SO-000097 (staged (pickup))');
-    // Never a raw status code.
-    expect(block('approved', {}, [{ orderId: '0b000000-0000-0000-0000-000000000096', orderNumber: 96, status: 'some_new_status' }]).at(-1)).toBe(
-      'Earlier replacements: SO-000096',
-    );
+    expect(earlier.some((t) => t.startsWith('Earlier replacements'))).toBe(false);
   });
 
   // Review fix P23: "Return approved." after approving an exchange said
@@ -646,8 +642,11 @@ describe('what each sheet says happens to the replacement (review fix P2)', () =
   });
 
   it('Cancel return of a return only, or after the replacement was cancelled, says nothing about one', () => {
-    expect(words('cancel', undefined)).toEqual([]);
-    expect(words('cancel', live({ live: false, status: 'cancelled', class: 'none' }))).toEqual([]);
+    // B21: with no live replacement the sheet still says what cancelling does
+    // (the web dialog's own sentence), and nothing about a replacement.
+    const nothing = [{ key: 'effect', text: 'Nothing moves. The return closes as cancelled.' }];
+    expect(words('cancel', undefined)).toEqual(nothing);
+    expect(words('cancel', live({ live: false, status: 'cancelled', class: 'none' }))).toEqual(nothing);
   });
 
   it('Cancel replacement keeps the picked and in-transit warnings first, then says what it does', () => {

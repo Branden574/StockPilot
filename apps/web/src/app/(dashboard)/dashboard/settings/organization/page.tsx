@@ -66,7 +66,7 @@ export default async function OrganizationSettingsPage() {
         title="Organization"
         subline={
           <>
-            Workspace name, labels for {current.charter_plural.toLowerCase()} and{' '}
+            Organization name, labels for {current.charter_plural.toLowerCase()} and{' '}
             {current.warehouse_plural.toLowerCase()}.
           </>
         }

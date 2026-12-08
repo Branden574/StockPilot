@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import { setAutoDeleteArchivedSettingsAction } from '@/server/actions/inventory-cleanup-settings';
 
@@ -57,8 +59,19 @@ export function ArchiveCleanupPanel({ initial, archivedCount, windowedCounts }: 
       if (!ok) return;
     }
     setBusy(true);
-    const r = await setAutoDeleteArchivedSettingsAction({ enabled, days });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setAutoDeleteArchivedSettingsAction>>;
+    try {
+      r = await setAutoDeleteArchivedSettingsAction({ enabled, days });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The settings are set to what is on screen, so
+      // saving them again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the settings'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

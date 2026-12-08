@@ -15,6 +15,7 @@ import {
   groupingPreviewKey,
   groupingRecordLine,
   keyedUngroupSelectedBody,
+  keepsSkuRadioLabel,
   planUngroupSelected,
   randomRequestUuid,
   ungroupAnchorFor,
@@ -42,7 +43,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isControlFlow } from '@/lib/control-flow';
-import { keepsSkuRadioLabel } from '@/lib/inventory/grouping-radio-names';
 import { labelsItemsHref } from '@/lib/inventory/labels-selection';
 import {
   previewUngroupSelectedAction,

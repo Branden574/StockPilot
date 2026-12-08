@@ -7,6 +7,7 @@ import {
   componentItemsDistinct,
   componentsHaveRequired,
 } from '@/lib/bundles/component-set';
+import { HAND_OUT_EVENT_CHOICE_REQUIRED } from '@/lib/bundles/hand-out-event-words';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -18,6 +19,7 @@ import {
   withContext,
   type ServiceContext,
 } from './context';
+import { readOpenEventsForKit, type KitHandOutEvent } from './kit-hand-out-events';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
@@ -168,6 +170,20 @@ export interface DistributeInput {
    * the offline outbox; the web modal sends none (historical path).
    */
   idempotencyKey?: string | null;
+  /**
+   * B162: the person said this hand-out is for no event. Read only together
+   * with `eventChoiceRequired`.
+   */
+  notForAnEvent?: boolean;
+  /**
+   * B162: the caller is a form that asks which event the hand-out is for (the
+   * kit page). With it set, a hand-out that names no event and does not say
+   * `notForAnEvent` is refused, before anything is drawn, while an open event
+   * names this kit from this warehouse and has no hand-out of its own. A
+   * caller that leaves it out (a phone build that has no such field) is
+   * answered as before.
+   */
+  eventChoiceRequired?: boolean;
 }
 
 /**
@@ -1035,6 +1051,31 @@ export class BundlesService {
     // scoped staff member shouldn't be able to draw from a warehouse they
     // aren't assigned to even though they hold `bundles:distribute`.
     await assertWarehouseAccess(input.warehouseId, 'write', this.ctx);
+    // B162: an event that names this kit hands it out when it is completed,
+    // unless a hand-out already names the event. A hand-out from the kit page
+    // with no event named did not count, and the kit went out a second time.
+    // So the kit page's hand-out names an event or says it is for none, and
+    // one that says neither is refused here while such an event is open. The
+    // events are the ones that name this kit and this warehouse: nothing is
+    // matched by quantity or time. A read that fails decides nothing and
+    // nothing is drawn.
+    if (input.eventChoiceRequired && !input.scheduleEventId && !input.notForAnEvent) {
+      let open: KitHandOutEvent[];
+      try {
+        open = await readOpenEventsForKit(
+          this.ctx.supabase,
+          this.ctx.organizationId,
+          id,
+          input.warehouseId,
+        );
+      } catch (e) {
+        if (e instanceof ServiceError) throw e;
+        throw new ServiceError('internal_error', e instanceof Error ? e.message : String(e));
+      }
+      if (open.length > 0) {
+        throw new ServiceError('validation_error', HAND_OUT_EVENT_CHOICE_REQUIRED);
+      }
+    }
     const { data, error } = await this.ctx.supabase.rpc('distribute_bundle', {
       p_bundle_id: id,
       p_quantity: input.quantity,

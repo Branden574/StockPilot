@@ -9,6 +9,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createOrganizationAction } from '@/server/actions/organization';
 
 import {
@@ -57,12 +59,25 @@ export function CreateOrganizationForm() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    const res = await createOrganizationAction(values);
+    let res: Awaited<ReturnType<typeof createOrganizationAction>>;
+    try {
+      res = await createOrganizationAction(values);
+    } catch (e) {
+      // A redirect: the router is already on its way, so nothing is shown.
+      if (isControlFlow(e)) return;
+      // No usable answer came back, and the organization may already exist:
+      // the sentence is OWNER-LIST-2026-12-08.md:276 (a page older than the
+      // server gets the reload sentence of requestUnconfirmedMessage).
+      toast.error(
+        requestUnconfirmedMessage(e, 'the organization was created', 'your organizations'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
     }
-    toast.success('Workspace created.');
+    toast.success('Organization created.');
     router.replace('/dashboard');
     router.refresh();
   });
@@ -70,7 +85,7 @@ export function CreateOrganizationForm() {
   return (
     <form onSubmit={onSubmit} className="space-y-5" noValidate>
       <div className="space-y-2">
-        <Label htmlFor="name">Workspace name</Label>
+        <Label htmlFor="name">Organization name</Label>
         <Input
           id="name"
           placeholder="Acme Co."
@@ -131,7 +146,7 @@ export function CreateOrganizationForm() {
         size="lg"
         disabled={isSubmitting}
       >
-        {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create workspace'}
+        {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Create organization'}
       </Button>
     </form>
   );

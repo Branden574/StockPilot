@@ -28,7 +28,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
 import { editedOptionalText } from '@/lib/edited-optional-text';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
   archiveCategoryAction,
@@ -252,8 +254,19 @@ export function CategoriesManager({
   async function confirmArchive() {
     if (!archiveTarget) return;
     setArchiveBusy(true);
-    const res = await archiveCategoryAction(archiveTarget.id);
-    setArchiveBusy(false);
+    let res: Awaited<ReturnType<typeof archiveCategoryAction>>;
+    try {
+      res = await archiveCategoryAction(archiveTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving again changes nothing more, so the
+      // press is safe to repeat.
+      toast.error(requestFailedMessage(e, `archive "${archiveTarget.name}"`));
+      return;
+    } finally {
+      setArchiveBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -266,8 +279,19 @@ export function CategoriesManager({
   async function confirmRestore() {
     if (!restoreTarget) return;
     setRestoreBusy(true);
-    const res = await restoreCategoryAction(restoreTarget.id);
-    setRestoreBusy(false);
+    let res: Awaited<ReturnType<typeof restoreCategoryAction>>;
+    try {
+      res = await restoreCategoryAction(restoreTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Restoring again changes nothing more, so the
+      // press is safe to repeat.
+      toast.error(requestFailedMessage(e, `restore "${restoreTarget.name}"`));
+      return;
+    } finally {
+      setRestoreBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -279,8 +303,20 @@ export function CategoriesManager({
 
   async function handleSetupSports() {
     setSetupBusy(true);
-    const res = await setupSportsCategoriesAction();
-    setSetupBusy(false);
+    let res: Awaited<ReturnType<typeof setupSportsCategoriesAction>>;
+    try {
+      res = await setupSportsCategoriesAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Set up Sports skips every category that is
+      // already there (server/services/categories.ts setupSportsDefaults), so
+      // the press is safe to repeat.
+      toast.error(requestFailedMessage(e, 'set up Sports'));
+      return;
+    } finally {
+      setSetupBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -686,9 +722,23 @@ function CategoryDialog({
       // new category states its whole sports intent by definition.
       ...(editing ? dropUnchangedSportsFields(sportsFields, editing) : sportsFields),
     };
-    const res = editing
-      ? await updateCategoryAction(editing.id, payload)
-      : await createCategoryAction(payload);
+    let res: Awaited<ReturnType<typeof updateCategoryAction | typeof createCategoryAction>>;
+    try {
+      res = editing
+        ? await updateCategoryAction(editing.id, payload)
+        : await createCategoryAction(payload);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An edit saved again writes the same values; a
+      // create may have gone through, so the person is told to look first.
+      toast.error(
+        editing
+          ? requestFailedMessage(e, 'save the category')
+          : requestUnconfirmedMessage(e, 'the category was created', 'the list of categories'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -895,11 +945,24 @@ function CategoryVisibilityControl({ category }: { category: CategoryRow }) {
     setBusy(true);
     setError(null);
     setValue(visibility);
-    const res = await setCategoryPublicVisibilityAction({
-      categoryId: category.id,
-      visibility,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof setCategoryPublicVisibilityAction>>;
+    try {
+      res = await setCategoryPublicVisibilityAction({
+        categoryId: category.id,
+        visibility,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Choosing the same value again sets it once
+      // (server/actions/item-visibility.ts answers an unchanged value as it
+      // is), so it is safe to repeat. The select goes back to what it showed.
+      setValue(previous);
+      setError(requestFailedMessage(e, 'change the public visibility'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       setValue(previous);
       setError(res.error.message);

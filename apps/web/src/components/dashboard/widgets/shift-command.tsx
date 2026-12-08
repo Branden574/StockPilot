@@ -21,9 +21,10 @@ export function ShiftCommandWidget({
   openCycleCount,
 }: DashboardWidgetProps) {
   return (
-    <aside className="min-w-0">
+    <aside aria-labelledby="shift-command-heading" className="min-w-0">
       <DetailSection
         title="Shift command"
+        headingId="shift-command-heading"
         aside={
           <span className="border-line-strong text-muted-foreground inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-[12px]">
             <span aria-hidden className="bg-accent size-[5px] rounded-full" />

@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   permissions: new Set<string>(['activity_logs:read', 'movements:edit_notes']),
   count: null as unknown as (args: CountArgs) => Promise<number>,
   list: null as unknown as (args: ListArgs) => Promise<unknown[]>,
+  orgRow: (async () => ({ timezone: 'UTC' })) as () => Promise<{ timezone: string | null } | null>,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -33,6 +34,9 @@ vi.mock('@/lib/auth/session', () => ({
   })),
 }));
 vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilter: vi.fn(async () => null) }));
+vi.mock('@/lib/dashboard/cached-org', () => ({
+  getCachedOrgDashboardRow: vi.fn(() => h.orgRow()),
+}));
 vi.mock('@/server/services/movements', () => ({
   MovementsService: {
     forCurrentUser: vi.fn(async () => ({
@@ -113,6 +117,7 @@ function exportLinks() {
 
 beforeEach(() => {
   h.permissions = new Set(['activity_logs:read', 'movements:edit_notes']);
+  h.orgRow = async () => ({ timezone: 'UTC' });
 });
 
 describe('Movements page: title and gate', () => {
@@ -249,5 +254,101 @@ describe('Movements page: instant ledger (at or under the cap)', () => {
     );
     expect(exportLinks()).toHaveLength(0);
     expect(screen.queryByRole('group', { name: 'Filter by movement type' })).toBeNull();
+  });
+});
+
+describe('Movements page: From and To cut days at the organization midnight', () => {
+  /** Runs the server-paged page for one From/To and returns the bounds it asked the ledger for. */
+  async function boundsFor(timezone: string | null | 'fail', from: string, to: string) {
+    h.orgRow = async () => {
+      if (timezone === 'fail') throw new Error('read failed');
+      return timezone === null ? null : { timezone };
+    };
+    serverLedger();
+    const listSpy = vi.fn(h.list);
+    h.list = listSpy;
+    await renderPage({ from, to });
+    const call = listSpy.mock.calls.find(([a]) => a.limit === 51)?.[0];
+    return { since: call?.since, until: call?.until };
+  }
+
+  it('west of UTC: a Pacific day runs from 08:00Z to 08:00Z the next day (January)', async () => {
+    expect(await boundsFor('America/Los_Angeles', '2026-01-10', '2026-01-10')).toEqual({
+      since: '2026-01-10T08:00:00.000Z',
+      until: '2026-01-11T08:00:00.000Z',
+    });
+  });
+
+  it('east of UTC: a Sydney day starts at 13:00Z the evening before (January)', async () => {
+    expect(await boundsFor('Australia/Sydney', '2026-01-10', '2026-01-10')).toEqual({
+      since: '2026-01-09T13:00:00.000Z',
+      until: '2026-01-10T13:00:00.000Z',
+    });
+  });
+
+  it('spring-forward day (23 hours) in a western zone', async () => {
+    expect(await boundsFor('America/Los_Angeles', '2026-03-08', '2026-03-08')).toEqual({
+      since: '2026-03-08T08:00:00.000Z',
+      until: '2026-03-09T07:00:00.000Z',
+    });
+  });
+
+  it('fall-back day (25 hours) in a western zone', async () => {
+    expect(await boundsFor('America/Los_Angeles', '2026-11-01', '2026-11-01')).toEqual({
+      since: '2026-11-01T07:00:00.000Z',
+      until: '2026-11-02T08:00:00.000Z',
+    });
+  });
+
+  it('eastern zone: the October change day is 25 hours and the April one is 23 (Sydney)', async () => {
+    expect(await boundsFor('Australia/Sydney', '2026-04-05', '2026-04-05')).toEqual({
+      since: '2026-04-04T13:00:00.000Z',
+      until: '2026-04-05T14:00:00.000Z',
+    });
+    expect(await boundsFor('Australia/Sydney', '2026-10-04', '2026-10-04')).toEqual({
+      since: '2026-10-03T14:00:00.000Z',
+      until: '2026-10-04T13:00:00.000Z',
+    });
+  });
+
+  it('an organization on UTC gets the same bounds as before', async () => {
+    expect(await boundsFor('UTC', '2026-01-10', '2026-01-10')).toEqual({
+      since: '2026-01-10T00:00:00.000Z',
+      until: '2026-01-11T00:00:00.000Z',
+    });
+  });
+
+  it('no organization row, a blank zone, or a failed read keeps UTC and still draws the page', async () => {
+    for (const z of [null, '', 'fail'] as const) {
+      expect(await boundsFor(z, '2026-01-10', '2026-01-10')).toEqual({
+        since: '2026-01-10T00:00:00.000Z',
+        until: '2026-01-11T00:00:00.000Z',
+      });
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Stock movements' }),
+      ).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('the small-ledger page hands the organization zone to the table that cuts From and To', async () => {
+    h.orgRow = async () => ({ timezone: 'America/Los_Angeles' });
+    instantLedger([
+      mv({
+        id: 'm-a',
+        created_at: '2026-01-10T07:58:00.000Z',
+        item: { id: 'i-a', name: 'Before midnight', sku: 'A' },
+      }),
+      mv({
+        id: 'm-b',
+        created_at: '2026-01-10T08:02:00.000Z',
+        item: { id: 'i-b', name: 'After midnight', sku: 'B' },
+      }),
+    ]);
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-01-10' } });
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-01-10' } });
+    expect(screen.queryByText('Before midnight')).toBeNull();
+    expect(screen.getByText('After midnight')).toBeInTheDocument();
   });
 });

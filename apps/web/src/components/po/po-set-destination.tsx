@@ -6,6 +6,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -13,6 +14,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { setPoDestinationWarehouseAction } from '@/server/actions/purchase-orders';
 
@@ -53,6 +56,8 @@ export function PoSetDestination({
   canSet = true,
 }: Props) {
   const router = useRouter();
+  const headingId = React.useId();
+  const pickerId = React.useId();
   const [warehouseId, setWarehouseId] = React.useState('');
   const [busy, setBusy] = React.useState(false);
 
@@ -62,8 +67,21 @@ export function PoSetDestination({
       return;
     }
     setBusy(true);
-    const r = await setPoDestinationWarehouseAction({ poId, warehouseId });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setPoDestinationWarehouseAction>>;
+    try {
+      r = await setPoDestinationWarehouseAction({ poId, warehouseId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Setting it again is safe: the purchase order is
+      // pointed at the warehouse's one site location, and a location the
+      // first try made for it is found and used again
+      // (setPoDestinationWarehouseAction, the `existing` read).
+      toast.error(requestFailedMessage(e, 'set the destination'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -117,7 +135,7 @@ export function PoSetDestination({
         <p>
           {hasUnreceivableDestination ? (
             <>
-              <strong className="font-medium">
+              <strong id={headingId} className="font-medium">
                 This PO&apos;s destination isn&apos;t linked to a warehouse.
               </strong>{' '}
               Received stock has nowhere to go, so the Receive button is hidden. Pick a warehouse
@@ -125,27 +143,35 @@ export function PoSetDestination({
             </>
           ) : (
             <>
-              <strong className="font-medium">No destination set.</strong> Pick a warehouse so
-              receiving can post stock against this PO.
+              <strong id={headingId} className="font-medium">
+                No destination set.
+              </strong>{' '}
+              Pick a warehouse so receiving can post stock against this PO.
             </>
           )}
         </p>
       </div>
       {/* The secondary button: on a draft the page's one ink button is Mark as
           ordered, which shows beside this banner. */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[26px]">
-        <Select value={warehouseId} onValueChange={setWarehouseId}>
-          <SelectTrigger className="w-full sm:w-[280px]">
-            <SelectValue placeholder="Pick warehouse" />
-          </SelectTrigger>
-          <SelectContent>
-            {warehouses.map((w) => (
-              <SelectItem key={w.id} value={w.id}>
-                {w.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="mt-3 flex flex-wrap items-end gap-2 sm:pl-[26px]">
+        {/* A visible label names the picker (the banner sentence above only
+            describes it), so a screen reader no longer reads the picker as
+            "No destination set." even after a warehouse is chosen. */}
+        <div className="flex w-full flex-col gap-1.5 sm:w-[280px]">
+          <Label htmlFor={pickerId}>Destination warehouse</Label>
+          <Select value={warehouseId} onValueChange={setWarehouseId}>
+            <SelectTrigger id={pickerId} aria-describedby={headingId} className="w-full">
+              <SelectValue placeholder="Pick warehouse" />
+            </SelectTrigger>
+            <SelectContent>
+              {warehouses.map((w) => (
+                <SelectItem key={w.id} value={w.id}>
+                  {w.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <Button variant="outline" onClick={save} disabled={busy || !warehouseId}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Set destination

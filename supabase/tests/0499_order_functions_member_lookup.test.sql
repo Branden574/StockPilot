@@ -1,4 +1,7 @@
 -- supabase/tests/0499_order_functions_member_lookup.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved. In R1, the body without the lookup block is 0521's without it (038f268f, was b62fbb68).
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- pgTAP proof for 0499: thirteen order functions look the order (for
 -- partial_pick_line, the order line) up in the organizations the caller is
 -- an active member of first, and answer one outside them as an id that does
@@ -194,7 +197,7 @@ insert into fn (name, sig, param, line, call, old_md5, new_md5) values
   ('confirm_physical_signature',  'public.confirm_physical_signature(uuid, text)',  'p_id',       false, 'select public.confirm_physical_signature(%L, ''Pat Example'')',  'c0d1c11d31dd86e072f05b72f299535c', '2954db8b4084e9700afa224bfda85612'),
   ('partial_pick_line',           'public.partial_pick_line(uuid, numeric)',        'p_line_id',  true,  'select public.partial_pick_line(%L, 1)',                          'b52a9877d54f13fb17ba44dafe5645c9', '9e5f2eb13fb654a7629b2abdbe51d131'),
   ('release_picking',             'public.release_picking(uuid)',                   'p_order_id', false, 'select public.release_picking(%L)',                               '3bc3fd32fc55140863258c74d00b5546', 'aff6a6db7c9639469b91695e03e71001'),
-  ('reopen_picking',              'public.reopen_picking(uuid, text)',              'p_id',       false, 'select public.reopen_picking(%L, ''Recount'')',                   'b62fbb68ee0d0eb44a9e641921a757e5', '83afabedd62b92a87569d1fd31dbdeb6'),
+  ('reopen_picking',              'public.reopen_picking(uuid, text)',              'p_id',       false, 'select public.reopen_picking(%L, ''Recount'')',                   '038f268fda24b0c1615f6d02fda73cf5', 'a5db242dbec47f6e74404fbc9bae3fb6'),
   ('resume_fulfillment',          'public.resume_fulfillment(uuid)',                'p_id',       false, 'select public.resume_fulfillment(%L)',                            'ce593a9203c41c1a7311b1af27d4cbd3', '2358dd33a5230f3719bb9d72c52f01fb');
 
 -- The S88 blocks, as the migration adds them (%PARAM% is the id parameter).

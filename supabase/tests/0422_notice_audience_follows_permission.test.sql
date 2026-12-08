@@ -1,4 +1,7 @@
 -- supabase/tests/0422_notice_audience_follows_permission.test.sql
+-- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved. The value T7a derives from that body (2553dc95) moved with it.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
 -- pgTAP proof for the notice audience migration (docket S36, part a): the New
 -- order request alert follows orders:approve with overrides and write access
 -- to the order's warehouse; no notice reaches a support Act-as seat; and a
@@ -399,7 +402,11 @@ select is(
   -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5|438e676429dda6fb9d2b8faee8d6dd59|...):
   -- the two loop sources ask the definer-only twin (two lines tagged -- S53); pointed back
   -- at the public gate the body is ca103ffa exactly (0508 R3).
-  '28ebc201defa5d57d8ea10ee34c4521e|5463d34abd3a233035d90b847b130c33|true|{search_path=public}',
+  -- Re-pinned by 0527 (B20; was 28ebc201defa5d57d8ea10ee34c4521e|5463d34abd3a233035d90b847b130c33|...):
+  -- the New order request title names a member who placed the order for themselves; with
+  -- that one expression put back the body is 28ebc201 exactly (0527 S3). The loop sources
+  -- and the membership term this check puts back are untouched.
+  'fe44a1d2e2fde8372276eed01e4fd606|2553dc9515b1fba67f8f7eccbc2b2ca3|true|{search_path=public}',
   'T7a: _notify_order_request_changes is 0395''s body (438e6764) with exactly the two loop sources and the requester''s membership term changed');
 select is(
   (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, $a$

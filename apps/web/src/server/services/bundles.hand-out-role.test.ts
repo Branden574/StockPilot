@@ -66,6 +66,8 @@ const SENTENCE = 'Only a manager can hand out a kit. Ask a manager to hand this 
 function stubFor() {
   return makeSupabaseStub({
     'bundles.select': servedLikePostgrest([{ id: KIT, organization_id: 'org-test' }]),
+    // B162: the website action asks whether an open event names this kit. None does.
+    'schedule_events.select': servedLikePostgrest([]),
     'rpc:distribute_bundle': { data: 'dist-1', error: null },
   });
 }
@@ -132,7 +134,7 @@ describe('BundlesService.distribute: the role the database accepts', () => {
       }),
     ).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: bundles:distribute',
+      message: 'You do not have access to do that.',
     });
     expectNothingReadOrWritten(stub);
   });
@@ -149,7 +151,7 @@ describe('BundlesService.distribute: the role the database accepts', () => {
       }),
     ).rejects.toMatchObject({
       code: 'forbidden',
-      message: 'Missing permission: bundles:distribute',
+      message: 'You do not have access to do that.',
     });
     expectNothingReadOrWritten(stub);
   });

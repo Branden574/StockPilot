@@ -317,6 +317,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own sessions: a password change ends the account's other sessions in the database when the Auth server's sign-out of them answers an error.",
   ],
+  'server/actions/industry-pack.ts::apply_industry_pack': [
+    'takes_org',
+    "The active organization from the request context; the function refuses anyone who is not an owner or admin of it and runs under the caller's row level security (0526).",
+  ],
   'server/actions/mfa-recovery.ts::consume_mfa_recovery_code': [
     'not_org_data',
     "The caller's own MFA recovery codes.",
@@ -698,7 +702,7 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/movements.ts::dashboard_value_series': RO(),
   'server/services/movements.ts::get_dashboard_summary': RO(),
   'server/services/movements.ts::low_stock_items': RO(),
-  'server/services/opening-stock-compensation.ts::compensate_opening_stock': [
+  'server/services/opening-stock.ts::open_item_stock': [
     'takes_org',
     'Passes the active organization.',
   ],
@@ -730,6 +734,14 @@ const REGISTRY: Record<string, Entry> = {
   'server/lib/outbox-events.ts::publish_outbox': [
     'takes_org',
     "The one export-event writer: the checked service context's organization, or the one the server resolved for a requester's return or a public request (outbox-publish-sites.guard.test.ts pins both).",
+  ],
+  'server/lib/outbox-events.ts::note_missed_export_event': [
+    'takes_org',
+    "Notes an export event whose write failed (0528): the checked service context's organization, and the function refuses a record that is not in it (and any caller who is not the member whose action it was).",
+  ],
+  'server/lib/outbox-events.ts::queue_missed_export_event': [
+    'not_org_data',
+    "The export drain's cron, with no active organization: it settles one noted event by the note's id, and the function takes the organization, topic and record from the note itself (0528; outbox-publish-sites.guard.test.ts pins its one caller).",
   ],
   'server/services/order-requests.ts::confirm_physical_signature': S39('2 (paper signature)'),
   'server/services/order-requests.ts::generate_order_packing_slips': RWA,

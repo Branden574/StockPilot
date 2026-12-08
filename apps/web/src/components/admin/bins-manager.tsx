@@ -27,7 +27,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
 import { RACKS_LIST_LIMIT_COPY } from '@/lib/list-limit-copy';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { archiveBinAction, createBinAction } from '@/server/actions/bins';
 
@@ -74,14 +76,24 @@ export function BinsManager({
       return;
     }
     setBusy(true);
-    const r = await createBinAction({
-      warehouseId,
-      code: code.trim(),
-      name: name.trim(),
-      binType,
-      isDefault,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof createBinAction>>;
+    try {
+      r = await createBinAction({
+        warehouseId,
+        code: code.trim(),
+        name: name.trim(),
+        binType,
+        isDefault,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the bin may have been created.
+      toast.error(requestUnconfirmedMessage(e, 'the bin was created', 'the list of bins'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -96,8 +108,21 @@ export function BinsManager({
     if (!archiveTarget) return;
     setArchiveBusy(true);
     setArchiveError(null);
-    const r = await archiveBinAction(archiveTarget.id);
-    setArchiveBusy(false);
+    let r: Awaited<ReturnType<typeof archiveBinAction>>;
+    try {
+      r = await archiveBinAction(archiveTarget.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving again sets the same status, so the
+      // press is safe to repeat (server/services/bins.ts archive).
+      const message = requestFailedMessage(e, 'archive the bin');
+      setArchiveError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setArchiveBusy(false);
+    }
     if (!r.ok) {
       setArchiveError(r.error.message);
       toast.error(r.error.message);

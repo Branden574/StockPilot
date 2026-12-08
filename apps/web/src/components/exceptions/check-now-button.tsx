@@ -4,6 +4,8 @@ import { RefreshCw } from 'lucide-react';
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { requestExceptionCheckAction } from '@/server/actions/exceptions';
 
@@ -30,7 +32,19 @@ export function CheckNowButton() {
   function onClick() {
     setMessage(null);
     startTransition(async () => {
-      const res = await requestExceptionCheckAction();
+      let res: Awaited<ReturnType<typeof requestExceptionCheckAction>>;
+      try {
+        res = await requestExceptionCheckAction();
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. Safe to send again: the server starts at most
+        // one check per organization a minute
+        // (ExceptionOccurrencesService.requestCheck). The transition clears
+        // its own pending flag.
+        setMessage({ text: requestFailedMessage(e, 'start the check'), failed: true });
+        return;
+      }
       if ('error' in res) {
         setMessage({ text: res.error.message, failed: true });
         return;

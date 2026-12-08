@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
-import { cycleCountStartedMessage } from '@stockpilot/core';
+import { countStartedUnassignedNotice, cycleCountStartedMessage } from '@stockpilot/core';
 
 import { CountItemPicker } from '@/components/cycle-counts/count-item-picker';
 import { Button } from '@/components/ui/button';
@@ -18,11 +18,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
 import {
   useCountPicks,
   useCountSelection,
   type CountPick,
 } from '@/lib/cycle-counts/use-count-selection';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { startCycleCountAction } from '@/server/actions/cycle-counts';
 
 const UNASSIGNED = '__unassigned';
@@ -71,14 +73,28 @@ export function SelectionConfirm({
   async function start() {
     if (picks.length === 0) return;
     setBusy(true);
-    const r = await startCycleCountAction({
-      scope: 'selection',
-      warehouseId: null,
-      itemIds: picks.map((p) => p.id),
-      notes: notes.trim() || null,
-      assignedTo: assignee === UNASSIGNED ? null : assignee,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof startCycleCountAction>>;
+    try {
+      r = await startCycleCountAction({
+        scope: 'selection',
+        warehouseId: null,
+        itemIds: picks.map((p) => p.id),
+        notes: notes.trim() || null,
+        assignedTo: assignee === UNASSIGNED ? null : assignee,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the count may have been started (and its
+      // assignee told): a second start would make a second count. The picked
+      // items stay.
+      toast.error(
+        requestUnconfirmedMessage(e, 'the count was started', 'the list of cycle counts'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -92,6 +108,9 @@ export function SelectionConfirm({
     } else {
       toast.success(summary);
     }
+    // A chosen assignee the database refused leaves the count unassigned.
+    const unassigned = countStartedUnassignedNotice(assignee !== UNASSIGNED, r.data.assignedTo);
+    if (unassigned) toast.message(unassigned);
     useCountSelection.getState().clear();
     router.push(`/dashboard/cycle-counts/${r.data.id}`);
   }

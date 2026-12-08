@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { addCycleCountNoteAction } from '@/server/actions/cycle-counts';
 
 /** The most one added note may hold (the service and the action say the same). */
@@ -55,8 +57,19 @@ export function CountNotes({
     }
     setBusy(true);
     setError(null);
-    const r = await addCycleCountNoteAction({ id: countId, text });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof addCycleCountNoteAction>>;
+    try {
+      r = await addCycleCountNoteAction({ id: countId, text });
+    } catch (caught) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(caught)) return;
+      // No answer came back. Notes are only ever added, so a second send
+      // could write the note twice: the text stays in the box.
+      setError(requestUnconfirmedMessage(caught, 'the note was added', "the count's notes"));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       setError(r.error.message);
       return;

@@ -30,6 +30,61 @@
     font-size: 14px;
     font-weight: 500;
   }
+  /* The first-visit "new look" notice and any toast with both a cancel and an
+     action button: sonner keeps both buttons at full width in the same row, which
+     left the sentence about 40 px and wrapped it into seven short lines. The
+     text takes the first line whole and the buttons sit together, at the
+     right, on the next one. Only the row's wrapping changes: no width, margin
+     or position of the toast itself (toast-position.guard.test.ts). */
+  :root[data-appearance='liquid-glass']
+    ol[data-sonner-toaster]
+    li[data-sonner-toast][data-styled='true']:has([data-cancel]):has(
+      [data-button]:not([data-cancel])
+    ) {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  :root[data-appearance='liquid-glass']
+    ol[data-sonner-toaster]
+    li[data-sonner-toast][data-styled='true']:has([data-cancel]):has(
+      [data-button]:not([data-cancel])
+    )
+    [data-content] {
+    flex: 1 1 100%;
+  }
+  :root[data-appearance='liquid-glass']
+    ol[data-sonner-toaster]
+    li[data-sonner-toast][data-styled='true']:has([data-cancel]):has(
+      [data-button]:not([data-cancel])
+    )
+    [data-cancel] {
+    margin-left: auto;
+    margin-right: 0;
+  }
+  /* Sonner gives every toast button margin-left: auto. With both buttons auto
+     the free space is split between them; only the cancel button keeps it. */
+  :root[data-appearance='liquid-glass']
+    ol[data-sonner-toaster]
+    li[data-sonner-toast][data-styled='true']:has([data-cancel]):has(
+      [data-button]:not([data-cancel])
+    )
+    [data-button]:not([data-cancel]) {
+    margin-left: 0;
+  }
+
+  /* The keyboard ring on a photo's open button (image-uploader.tsx draws it
+     on the overlay inside the button). Classic and the glass accent make it one
+     band of the accent green, which disappears on a green photo. Two bands
+     instead, the ink and the chrome tokens: they are the dark and the light
+     of the glass palette in both themes, so one of them contrasts with any
+     photo colour. */
+  :root[data-appearance='liquid-glass']
+    button.group\/open:focus-visible
+    > span[aria-hidden='true'] {
+    box-shadow:
+      inset 0 0 0 2px var(--lg-chrome),
+      inset 0 0 0 4px var(--lg-ink);
+  }
   /* The toast dock: bottom right, where Classic puts it (sonner's own
      bottom-right placement, components/ui/sonner.tsx, with its 24 px
      offsets and its 600 px phone layout), so a toast lands in the same

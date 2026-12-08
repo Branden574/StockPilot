@@ -6,7 +6,9 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
 import { recurringPoSeedHref, storeRecurringPoSeed } from '@/lib/purchase-orders/recurring-seed';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { seedRecurringTemplateFromPoAction } from '@/server/actions/recurring-pos';
 
 interface Props {
@@ -25,8 +27,20 @@ export function MakeRecurringButton({ poId }: Props) {
 
   async function handle() {
     setBusy(true);
-    const res = await seedRecurringTemplateFromPoAction(poId);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof seedRecurringTemplateFromPoAction>>;
+    try {
+      res = await seedRecurringTemplateFromPoAction(poId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Pressing again is safe: the action only reads
+      // the purchase order (server/services/recurring-pos.ts seedFromPo
+      // writes nothing), and the page stays where it is.
+      toast.error(requestFailedMessage(e, 'make the purchase order recurring'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MODULE_REGISTRY, DEFAULT_MODULE_IDS, modulesForPack, type ModuleId } from './registry';
+import { PLAN_IDS, PLANS } from '../constants/plans';
+import { PACK_PRESETS } from './presets';
+import {
+  MODULE_REGISTRY,
+  DEFAULT_MODULE_IDS,
+  modulesForPack,
+  type DomainPack,
+  type ModuleId,
+} from './registry';
 
 describe('MODULE_REGISTRY', () => {
   it('every module id matches its record key', () => {
@@ -372,6 +380,33 @@ describe('MODULE_REGISTRY', () => {
           `module "${def.id}" uses requires "${r}" not in its permissions array`,
         ).toBe(true);
     }
+  });
+
+  describe('b2b_portal minimum plan', () => {
+    it('is the lowest plan on which the portal works (the plan table decides)', () => {
+      const lowest = PLAN_IDS.find((id) => PLANS[id].limits.b2bPortal);
+      expect(lowest).toBe('business');
+      expect(MODULE_REGISTRY.b2b_portal.minPlan).toBe(lowest);
+    });
+
+    it('is in no industry template, so a template never asks for it below the plan', () => {
+      expect(MODULE_REGISTRY.b2b_portal.defaultOnFor).toEqual([]);
+      const packs = Object.keys(PACK_PRESETS) as DomainPack[];
+      expect(packs.length).toBeGreaterThan(0);
+      for (const pack of packs) expect(modulesForPack(pack)).not.toContain('b2b_portal');
+    });
+
+    it('keeps its group on the Modules page and the modules it needs', () => {
+      expect(MODULE_REGISTRY.b2b_portal.tier).toBe('optional');
+      expect(MODULE_REGISTRY.b2b_portal.dependsOn).toEqual(['orders']);
+    });
+
+    it('no module that names a minimum plan names free, and no module needs the portal', () => {
+      for (const def of Object.values(MODULE_REGISTRY)) {
+        if (def.minPlan !== undefined) expect(PLAN_IDS.indexOf(def.minPlan)).toBeGreaterThan(0);
+        expect(def.dependsOn).not.toContain('b2b_portal');
+      }
+    });
   });
 
   describe('maintenance_requests module', () => {

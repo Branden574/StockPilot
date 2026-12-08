@@ -5,6 +5,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { createCheckoutSessionAction, createPortalSessionAction } from '@/server/actions/billing';
 
 import type { PlanId } from '@stockpilot/core';
@@ -30,8 +32,24 @@ export function BillingActions({
 
   async function startCheckout(plan: 'pro' | 'business', interval: 'monthly' | 'yearly') {
     setLoading(`${plan}-${interval}`);
-    const res = await createCheckoutSessionAction({ plan, interval });
-    setLoading(null);
+    let res: Awaited<ReturnType<typeof createCheckoutSessionAction>>;
+    try {
+      res = await createCheckoutSessionAction({ plan, interval });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The action only asks the payment provider for
+      // a checkout page to open (server/services/billing.ts
+      // createCheckoutSession): the plan changes, and a card is charged, only
+      // when the person finishes that page. A lost answer opened no page, so
+      // pressing again is safe.
+      toast.error(
+        requestFailedMessage(e, `start the upgrade to ${plan === 'pro' ? 'Pro' : 'Business'}`),
+      );
+      return;
+    } finally {
+      setLoading(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -41,8 +59,20 @@ export function BillingActions({
 
   async function openPortal() {
     setLoading('portal');
-    const res = await createPortalSessionAction();
-    setLoading(null);
+    let res: Awaited<ReturnType<typeof createPortalSessionAction>>;
+    try {
+      res = await createPortalSessionAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The action only asks the payment provider for
+      // a link to the subscription page (server/services/billing.ts
+      // createPortalSession) and changes nothing, so pressing again is safe.
+      toast.error(requestFailedMessage(e, 'open Manage subscription'));
+      return;
+    } finally {
+      setLoading(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

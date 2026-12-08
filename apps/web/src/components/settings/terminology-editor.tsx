@@ -9,6 +9,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { updateTerminologyAction, type TerminologyInput } from '@/server/actions/organization';
 
 interface TerminologyEditorProps {
@@ -31,7 +33,17 @@ export function TerminologyEditor({ current, defaults }: TerminologyEditorProps)
   const warehouseSingular = watch('warehouse_singular');
 
   const onSubmit = handleSubmit(async (values) => {
-    const res = await updateTerminologyAction(values);
+    let res: Awaited<ReturnType<typeof updateTerminologyAction>>;
+    try {
+      res = await updateTerminologyAction(values);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The labels are set to what is typed, so saving
+      // them again changes nothing more. The form keeps what was typed.
+      toast.error(requestFailedMessage(e, 'save the labels'));
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

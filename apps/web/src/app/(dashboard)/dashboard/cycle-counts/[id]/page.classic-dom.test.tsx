@@ -24,6 +24,11 @@ import { classicDom, classicStructure, glassOnlyCount } from '@/test/classic-dom
  * the page around it. A failure here means a change touched Classic: fix the
  * change, never the snapshot (regenerate only from a commit whose Classic
  * output is the accepted baseline).
+ *
+ * Re-pinned by B7 (owner's yes 2026-12-07, for this change only; was:
+ * aria-label="Breadcrumb"): the way back is named "Cycle count path", apart
+ * from the top bar's "Breadcrumb" region. One line in each of the five files,
+ * the <nav> line, and nothing else in them.
  */
 
 const h = vi.hoisted(() => ({

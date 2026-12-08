@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { cycleCountStartedMessage } from './start-summary';
+import {
+  COUNT_STARTED_UNASSIGNED_COPY,
+  countStartedUnassignedNotice,
+  cycleCountStartedMessage,
+} from './start-summary';
 
 describe('cycleCountStartedMessage', () => {
   it('says how many lines the count started with', () => {
@@ -15,5 +19,19 @@ describe('cycleCountStartedMessage', () => {
       'Started with 3 items; 2 were left out. Archived or removed items, rental equipment and kits are not counted.',
     );
     expect(cycleCountStartedMessage(1, 1)).toContain('1 was left out');
+  });
+});
+
+describe('countStartedUnassignedNotice', () => {
+  it('says the count started unassigned when someone was chosen but nobody was assigned', () => {
+    expect(countStartedUnassignedNotice(true, null)).toBe(
+      'It was started unassigned and nobody was notified. Assign it from the count.',
+    );
+    expect(countStartedUnassignedNotice(true, undefined)).toBe(COUNT_STARTED_UNASSIGNED_COPY);
+  });
+
+  it('says nothing when the chosen person was assigned, or nobody was chosen', () => {
+    expect(countStartedUnassignedNotice(true, 'user-2')).toBeNull();
+    expect(countStartedUnassignedNotice(false, null)).toBeNull();
   });
 });

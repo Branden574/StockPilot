@@ -1,4 +1,7 @@
 -- supabase/tests/0416_order_functions_warehouse_scope.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved. The value R5 derives from that body (087a0c04) moved with it.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -534,7 +537,7 @@ select is(
   end if;
 $b0$, ''))
      from pg_proc p where p.oid = to_regprocedure('public.reopen_picking(uuid, text)')),
-  '83afabedd62b92a87569d1fd31dbdeb6|0f1120eae0cd88e9513b75fc16cd0545',
+  'a5db242dbec47f6e74404fbc9bae3fb6|087a0c0495a23aebe719d6038ed8e3a4',
   'R5: reopen_picking has slice E''s body (md5 b62fbb68), and removing the added text gives production''s body exactly (14e49293): the warehouse term is the only change');
 
 select is(

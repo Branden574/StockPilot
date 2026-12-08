@@ -107,6 +107,7 @@ import {
   ServiceError,
   withContext,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { defer } from './lib/defer';
@@ -703,13 +704,12 @@ function deliveryWriteError(
       return new ServiceError('forbidden', DELIVERY_NO_WAREHOUSE_ACCESS_COPY);
     }
     if (error.hint === 'orders_assign_delivery') {
-      return new ServiceError('forbidden', 'Missing permission: orders:assign_delivery');
+      return permissionRefusal('orders:assign_delivery');
     }
     if (error.hint === 'orders_approve') {
-      return new ServiceError(
-        'forbidden',
-        action === 'assign' ? 'Missing permission: orders:approve' : IN_TRANSIT_NOT_APPROVER_COPY,
-      );
+      return action === 'assign'
+        ? permissionRefusal('orders:approve')
+        : new ServiceError('forbidden', IN_TRANSIT_NOT_APPROVER_COPY);
     }
   }
   if (msg === 'delivery_not_assignable') {
@@ -890,12 +890,9 @@ function packingSlipMintError(error: {
     return new ServiceError('unauthenticated', 'Sign in again to generate packing slips.');
   }
   if (error.code === '42501' && msg === 'forbidden') {
-    return new ServiceError(
-      'forbidden',
-      error.hint === 'warehouse_write'
-        ? 'You do not have write access to this order\'s warehouse.'
-        : 'Missing permission: orders:approve',
-    );
+    return error.hint === 'warehouse_write'
+      ? new ServiceError('forbidden', 'You do not have write access to this order\'s warehouse.')
+      : permissionRefusal('orders:approve');
   }
   // lock_timeout (5 s) on the order row, or the role's statement_timeout:
   // someone else is changing the order. Never 40001/40P01 from the function.
@@ -3341,7 +3338,7 @@ export class OrderRequestsService {
       const outside = orderWarehouseRefusal(error);
       if (outside) throw outside;
       if (msg.includes('forbidden'))
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError('validation_error', 'This request is no longer pending approval');
       // 0365: an order with no lines would approve into an empty pick slip.
@@ -3876,7 +3873,7 @@ export class OrderRequestsService {
       const outside = orderWarehouseRefusal(error);
       if (outside) throw outside;
       if (msg.includes('forbidden'))
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       // Core's words, the ones the approve-partial dialog (web) and sheet
       // (phone) show when they see the order move on before Confirm: the same
       // state reads the same whichever side notices it first (F2-3 walk D1).
@@ -4261,7 +4258,7 @@ export class OrderRequestsService {
       const outside = orderWarehouseRefusal(error);
       if (outside) throw outside;
       if (msg.includes('forbidden'))
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       // Core's words, as approvePartial's (the resume sheet and dialog say
       // them when the order moves on under the preview).
       if (msg.includes('invalid_status_transition'))
@@ -4324,7 +4321,7 @@ export class OrderRequestsService {
       const outside = orderWarehouseRefusal(error);
       if (outside) throw outside;
       if (msg.includes('forbidden'))
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError(
           'validation_error',
@@ -4380,7 +4377,7 @@ export class OrderRequestsService {
       const outside = orderWarehouseRefusal(error);
       if (outside) throw outside;
       if (msg.includes('forbidden'))
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError(
           'validation_error',
@@ -4681,7 +4678,7 @@ export class OrderRequestsService {
       if (msg.includes('forbidden'))
         // 0390: orders:approve (has_permission alone) plus write access to the
         // order's warehouse, which requireWarehouseAccess checked above.
-        throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+        throw permissionRefusal('orders:approve');
       const busy = orderBusyRefusal(error);
       if (busy) throw busy;
       throw new ServiceError('internal_error', 'Could not assign the picker.');
@@ -5019,7 +5016,7 @@ export class OrderRequestsService {
     // phone already offered Assign delivery to approvers only. can() here:
     // the assertPermission above has already given the authenticator answer.
     if (!can(this.ctx, 'orders:approve')) {
-      throw new ServiceError('forbidden', 'Missing permission: orders:approve');
+      throw permissionRefusal('orders:approve');
     }
     await this.requireWarehouseAccess(id, 'write');
 

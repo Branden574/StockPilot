@@ -344,6 +344,66 @@ describe('BulkIsbnImport reading a file that fails', () => {
   });
 });
 
+// C21 part 2: a row's lookup and the file upload showed whatever was thrown:
+// the browser's "Failed to fetch" on the row, or a code error's own words in
+// the toast. Each now says a fixed sentence.
+describe("BulkIsbnImport never shows an error's own words", () => {
+  async function lookUp(isbn: string) {
+    renderImport();
+    fireEvent.change(list(), { target: { value: isbn } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Look up' }));
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('isbn-import-status')).toHaveTextContent('0 ready · 1 failed'),
+    );
+  }
+
+  it('a lookup that gets no answer says the server could not be reached, on its row', async () => {
+    fetchMock.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await lookUp(ISBN_A);
+    expect(
+      screen.getByText("We couldn't reach the server. Check your connection and try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
+  });
+
+  it('a lookup whose answer cannot be read keeps the row\'s own words, never the error\'s', async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON at position 0');
+      },
+    }));
+    await lookUp(ISBN_A);
+    expect(screen.getByText('Network error')).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected token/)).not.toBeInTheDocument();
+  });
+
+  it('a lookup the server refuses says so as before', async () => {
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    await lookUp(ISBN_A);
+    expect(screen.getByText('Lookup failed (500)')).toBeInTheDocument();
+  });
+
+  it('a file whose answer cannot be used says the upload sentence, never the error\'s words', async () => {
+    // An answer that is JSON but no object: reading it throws a TypeError.
+    fetchMock.mockImplementation(async () => new Response('null', { status: 200 }));
+    const { container } = renderImport();
+    const input = container.querySelectorAll('input[type="file"]')[0] as HTMLInputElement;
+    fireEvent.change(input, {
+      target: { files: [new File(['9780306406157'], 'term-books.csv', { type: 'text/csv' })] },
+    });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(
+      "Couldn't upload the file. Check your network and try again.",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 // B40: an Import that got no answer (offline, a server error, a deploy) left
 // the button spinning for good with nothing said. The books may have been
 // created before the answer was lost, so the sentence says where to look.

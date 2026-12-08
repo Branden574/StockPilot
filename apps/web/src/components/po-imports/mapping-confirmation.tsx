@@ -21,6 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { confirmPoImportMappingsAction } from '@/server/actions/po-imports';
 
 import type { PoImportLineRow } from '@/server/services/po-imports';
@@ -74,11 +76,23 @@ export function MappingConfirmation({ poImportId, lines, editable, onConfirmed }
 
   async function submit() {
     setBusy(true);
-    const r = await confirmPoImportMappingsAction({
-      poImportId,
-      decisions: Object.fromEntries(flagged.map((l) => [l.id, choices[l.id]!])),
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof confirmPoImportMappingsAction>>;
+    try {
+      r = await confirmPoImportMappingsAction({
+        poImportId,
+        decisions: Object.fromEntries(flagged.map((l) => [l.id, choices[l.id]!])),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Confirming again is safe: each line's fields
+      // are set to what the answer means, and a value already moved is not
+      // moved again (PoImportsService.confirmLineMappings). The answers stay.
+      toast.error(requestFailedMessage(e, 'confirm the mappings'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

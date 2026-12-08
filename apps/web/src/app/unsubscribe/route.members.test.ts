@@ -399,7 +399,7 @@ describe('what the member pages say', () => {
       expect(words).toContain(NAMES[kind].heading);
       expect(words).toContain(NAMES[kind].email);
       expect(words).toContain('for the StockPilot account this email was sent to');
-      expect(words).toContain('every workspace the account belongs to');
+      expect(words).toContain('every organization the account belongs to');
       expect(words).toContain('sign in and open Settings, then Notifications');
       expect(words).toContain(
         "If someone forwarded this email to you, it's their account, not yours.",
@@ -416,7 +416,7 @@ describe('what the member pages say', () => {
     const words = wordsOf(await res.text());
     expect(words).toContain("You're unsubscribed");
     expect(words).toContain(NAMES[kind].done);
-    expect(words).toContain('in every workspace you belong to');
+    expect(words).toContain('in every organization you belong to');
     expect(words).toContain('sign in to StockPilot and open Settings, then Notifications');
   });
 

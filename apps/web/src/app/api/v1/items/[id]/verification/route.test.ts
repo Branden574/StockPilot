@@ -37,6 +37,7 @@ vi.mock('@/lib/auth/warehouse', () => {
 });
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 
 import { GET } from './route';
 
@@ -287,5 +288,31 @@ describe('GET /api/v1/items/[id]/verification', () => {
         canCount: body.canCount,
       }).countAction,
     ).toBeNull();
+  });
+});
+
+/**
+ * The caller could not be worked out because a read behind withApiContext did
+ * not answer. The route answers that in its own shape, as it answers every
+ * other read that did not complete: 500 "Couldn't load verification", not
+ * cached, reported.
+ */
+describe('GET /api/v1/items/[id]/verification: the caller could not be worked out', () => {
+  it.each([
+    ['a membership read that did not answer', new MembershipUnavailableError()],
+    ['any other failure', new Error('connect ETIMEDOUT 10.0.0.1')],
+  ])('%s: 500 in the one error shape, not cached, reported', async (_name, error) => {
+    vi.mocked(withApiContext).mockRejectedValueOnce(error);
+    const res = await GET(bearer(URL_), params(ITEM));
+    expect(res.status).toBe(500);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: "Couldn't load verification",
+    });
+    expect(reportError).toHaveBeenCalledTimes(1);
+    const [reported, context] = reportError.mock.calls[0] as unknown as [unknown, { tag: string }];
+    expect(reported).toBe(error);
+    expect(context.tag).toBe('api.v1.items.verification');
   });
 });

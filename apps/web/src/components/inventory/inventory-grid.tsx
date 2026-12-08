@@ -70,6 +70,22 @@ export function inventoryViewCookieString(name: string, view: InventoryView): st
   return `${name}=${view}; path=/; max-age=${ONE_YEAR}; samesite=lax`;
 }
 
+/** The choice stored in `name`'s cookie, or null when there is none (or no document). */
+export function readInventoryViewCookie(name: string): InventoryView | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    for (const part of document.cookie.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq > 0 && part.slice(0, eq).trim() === name) {
+        return parseInventoryView(decodeURIComponent(part.slice(eq + 1).trim()));
+      }
+    }
+  } catch {
+    /* cookies blocked or malformed: the server's value stands */
+  }
+  return null;
+}
+
 // ── Card models ────────────────────────────────────────────────────────────
 
 /** One record's card: the row's own checkbox, link, figures and lines. */

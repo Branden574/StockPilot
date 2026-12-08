@@ -33,6 +33,7 @@ import {
   mfaGateError,
   ServiceError,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import { keepAlive } from './lib/defer';
 import { maintenanceShareLinksEnabled, MaintenanceShareLinksService } from './maintenance-share-links';
@@ -90,6 +91,10 @@ const LIST_COLUMNS =
  *  builder ever sees it, rather than in the builder — the builder has no
  *  DB access to know how many lines existed beyond what it's handed. */
 const MAX_RELATED_ORDER_ITEM_NAMES = 10;
+
+/** What a manager reads when the person named as local owner cannot be one.
+ *  The database guard raises the same text (0362, 0505, 0509). */
+const LOCAL_OWNER_NOT_ACTIVE_MEMBER = 'That user is not an active member of this organization.';
 
 export interface MaintenanceRequestListRow {
   id: string;
@@ -483,7 +488,7 @@ export class MaintenanceRequestsService {
     // history stays visible after the module is disabled. Only WRITES are
     // gated — do not "restore" this call.
     if (args.scope === 'all' && !this.canReadAll()) {
-      throw new ServiceError('forbidden', 'Missing permission: maintenance_requests:read_all');
+      throw permissionRefusal('maintenance_requests:read_all');
     }
 
     const offset = args.offset ?? 0;
@@ -1011,16 +1016,28 @@ export class MaintenanceRequestsService {
       // perfectly valid write — it would silently route the request (and
       // the "assigned to you" notification + detail-page display) to
       // someone outside this organization entirely.
+      // The database guard (tg_maintenance_requests_guard) also refuses a
+      // membership whose act-as time has ended and a disabled account, with
+      // this same sentence. Asking the same here answers it as a plain
+      // refusal before any write.
       const { data: member, error: mErr } = await this.db
         .from('organization_members')
-        .select('id')
+        .select('id, impersonation_expires_at, user:user_profiles!user_id (disabled_at)')
         .eq('organization_id', this.ctx.organizationId)
         .eq('user_id', userId)
         .not('accepted_at', 'is', null)
         .maybeSingle();
       if (mErr) throw new ServiceError('internal_error', mErr.message);
-      if (!member) {
-        throw new ServiceError('validation_error', 'That user is not an active member of this organization.');
+      const row = member as {
+        impersonation_expires_at?: string | null;
+        user?: { disabled_at: string | null } | { disabled_at: string | null }[] | null;
+      } | null;
+      const profile = Array.isArray(row?.user) ? row?.user[0] : row?.user;
+      const seatEnded =
+        typeof row?.impersonation_expires_at === 'string' &&
+        new Date(row.impersonation_expires_at).getTime() <= Date.now();
+      if (!row || seatEnded || Boolean(profile?.disabled_at)) {
+        throw new ServiceError('validation_error', LOCAL_OWNER_NOT_ACTIVE_MEMBER);
       }
     }
 
@@ -1035,6 +1052,11 @@ export class MaintenanceRequestsService {
       .eq('id', id)
       .select('id, request_number, created_at, subject')
       .maybeSingle();
+    // The guard's own refusal of the person named (the membership or the
+    // account changed after the check above): the same plain refusal.
+    if (error?.code === '42501' && error.message === LOCAL_OWNER_NOT_ACTIVE_MEMBER) {
+      throw new ServiceError('validation_error', LOCAL_OWNER_NOT_ACTIVE_MEMBER);
+    }
     if (error) throw new ServiceError('internal_error', error.message);
     // C2: assignLocalOwner() never pre-reads the row (unlike update()/
     // cancel()/recordDraftOpened(), which route through get() first) — a

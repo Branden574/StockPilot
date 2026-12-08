@@ -14,6 +14,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { ORG_TIMEZONE_OPTIONS, type OrgTimezoneOption } from '@/lib/timezone-options';
 import { updateOrgTimezoneAction } from '@/server/actions/organization';
 
@@ -126,7 +128,7 @@ function storedZoneView(current: string | null): {
     return {
       shown: raw,
       stored: null,
-      notice: `Your workspace's saved time zone, ${raw}, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.`,
+      notice: `Your organization's saved time zone, ${raw}, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.`,
     };
   }
   // No zone at all: the app and the report both use core's default, Pacific.
@@ -134,8 +136,8 @@ function storedZoneView(current: string | null): {
     shown: used,
     stored: null,
     notice: raw
-      ? `Your workspace's saved time zone, ${raw}, is not a time zone name, so the app uses Pacific Time. Choose one and save.`
-      : "Your workspace's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
+      ? `Your organization's saved time zone, ${raw}, is not a time zone name, so the app uses Pacific Time. Choose one and save.`
+      : "Your organization's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
   };
 }
 
@@ -156,8 +158,19 @@ export function OrgTimezoneEditor({ current }: { current: string | null }) {
   async function save() {
     if (!dirty) return;
     setBusy(true);
-    const r = await updateOrgTimezoneAction({ timezone: tz });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof updateOrgTimezoneAction>>;
+    try {
+      r = await updateOrgTimezoneAction({ timezone: tz });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The zone is set to the one chosen, so saving it
+      // again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the timezone'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

@@ -90,9 +90,11 @@ import { focusOrderLine } from '@/components/orders/focus-order-line';
 import { useOrderStatusMeta } from '@/components/orders/order-status-config-provider';
 import { ReleaseEarlyDialog } from '@/components/returns/exchange-panel';
 import { releaseReturnReplacementAction } from '@/server/actions/returns';
+import { isControlFlow } from '@/lib/control-flow';
 import { DOWNSTREAM_PACKING_STATUSES } from '@/lib/orders/actions-panel-reads';
 import { formatNeededBy } from '@/lib/orders/needed-by-format';
 import { physicalSignatureRecordedMessage } from '@/lib/orders/sign-outcome';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import type { OrderRequestStatus } from '@/server/services/order-requests';
 
 interface Props {
@@ -342,8 +344,18 @@ export function ManagerActionsPanel({
     setBusy('release-early');
     // This order is the replacement the page shows (desk check F7: a stale
     // page never releases a newer replacement).
-    const res = await releaseReturnReplacementAction({ id: replacement.returnId, orderId, reason });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof releaseReturnReplacementAction>>;
+    try {
+      res = await releaseReturnReplacementAction({ id: replacement.returnId, orderId, reason });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the replacement may have been released.
+      toast.error(requestUnconfirmedMessage(e, 'the replacement was released', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       router.refresh();
@@ -533,8 +545,18 @@ export function ManagerActionsPanel({
 
   async function approve() {
     setBusy('approve');
-    const res = await approveOrderRequestAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof approveOrderRequestAction>>;
+    try {
+      res = await approveOrderRequestAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the request may have been approved.
+      toast.error(requestUnconfirmedMessage(e, 'the request was approved', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -562,8 +584,19 @@ export function ManagerActionsPanel({
       return;
     }
     setBusy('deny');
-    const res = await denyOrderRequestAction({ id: orderId, reason });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof denyOrderRequestAction>>;
+    try {
+      res = await denyOrderRequestAction({ id: orderId, reason });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the request may have been denied. The
+      // dialog stays open with the reason.
+      toast.error(requestUnconfirmedMessage(e, 'the request was denied', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -575,8 +608,18 @@ export function ManagerActionsPanel({
 
   async function generatePickSlip() {
     setBusy('generate-pick-slip');
-    const res = await generatePickSlipAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof generatePickSlipAction>>;
+    try {
+      res = await generatePickSlipAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have moved on.
+      toast.error(requestUnconfirmedMessage(e, 'the pick slip was generated', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -587,8 +630,18 @@ export function ManagerActionsPanel({
 
   async function claimPicking() {
     setBusy('claim-picking');
-    const res = await claimPickingAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof claimPickingAction>>;
+    try {
+      res = await claimPickingAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the claim may have been made.
+      toast.error(requestUnconfirmedMessage(e, 'picking was claimed', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -599,8 +652,18 @@ export function ManagerActionsPanel({
 
   async function releasePicking() {
     setBusy('release-picking');
-    const res = await releasePickingAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof releasePickingAction>>;
+    try {
+      res = await releasePickingAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the claim may have been released.
+      toast.error(requestUnconfirmedMessage(e, 'picking was released', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -611,8 +674,18 @@ export function ManagerActionsPanel({
 
   async function completePicking() {
     setBusy('complete-picking');
-    const res = await completePickingAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof completePickingAction>>;
+    try {
+      res = await completePickingAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the pick may have taken its stock.
+      toast.error(requestUnconfirmedMessage(e, 'picking was completed', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -639,8 +712,18 @@ export function ManagerActionsPanel({
 
   async function generatePackingSlips() {
     setBusy('generate-packing-slips');
-    const res = await generatePackingSlipsAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof generatePackingSlipsAction>>;
+    try {
+      res = await generatePackingSlipsAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have moved on.
+      toast.error(requestUnconfirmedMessage(e, 'the packing slips were generated', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -651,8 +734,18 @@ export function ManagerActionsPanel({
 
   async function stagePickup() {
     setBusy('stage-pickup');
-    const res = await stageOrderAction({ id: orderId, target: 'staged_for_pickup' });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof stageOrderAction>>;
+    try {
+      res = await stageOrderAction({ id: orderId, target: 'staged_for_pickup' });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have moved on.
+      toast.error(requestUnconfirmedMessage(e, 'the order was staged for pickup', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -663,8 +756,18 @@ export function ManagerActionsPanel({
 
   async function stageDelivery() {
     setBusy('stage-delivery');
-    const res = await stageOrderAction({ id: orderId, target: 'staged_for_delivery' });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof stageOrderAction>>;
+    try {
+      res = await stageOrderAction({ id: orderId, target: 'staged_for_delivery' });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have moved on.
+      toast.error(requestUnconfirmedMessage(e, 'the order was staged for delivery', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -675,8 +778,18 @@ export function ManagerActionsPanel({
 
   async function markInTransit() {
     setBusy('mark-in-transit');
-    const res = await markInTransitAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof markInTransitAction>>;
+    try {
+      res = await markInTransitAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have moved on.
+      toast.error(requestUnconfirmedMessage(e, 'the order was marked in transit', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -702,8 +815,19 @@ export function ManagerActionsPanel({
       return;
     }
     setBusy('reopen-picking');
-    const res = await reopenPickingAction({ id: orderId, reason });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof reopenPickingAction>>;
+    try {
+      res = await reopenPickingAction({ id: orderId, reason });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and picking may have been reopened. The
+      // dialog stays open with the reason.
+      toast.error(requestUnconfirmedMessage(e, 'picking was reopened', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -715,8 +839,18 @@ export function ManagerActionsPanel({
 
   async function closePartial() {
     setBusy('close-partial');
-    const res = await closePartialAction({ id: orderId });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof closePartialAction>>;
+    try {
+      res = await closePartialAction({ id: orderId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the order may have been closed.
+      toast.error(requestUnconfirmedMessage(e, 'the order was closed', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -730,8 +864,18 @@ export function ManagerActionsPanel({
     const signer = physicalSignerName.trim();
     if (!signer) return;
     setBusy('physical-signature');
-    const res = await confirmPhysicalSignatureAction({ id: orderId, signerName: signer });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof confirmPhysicalSignatureAction>>;
+    try {
+      res = await confirmPhysicalSignatureAction({ id: orderId, signerName: signer });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the hand-over may have been recorded.
+      toast.error(requestUnconfirmedMessage(e, 'the signature was recorded', 'the order'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -774,11 +918,22 @@ export function ManagerActionsPanel({
 
   async function saveNotes() {
     setBusy('notes');
-    const res = await setOrderInternalNotesAction({
-      id: orderId,
-      notes: notes.trim() ? notes : null,
-    });
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof setOrderInternalNotesAction>>;
+    try {
+      res = await setOrderInternalNotesAction({
+        id: orderId,
+        notes: notes.trim() ? notes : null,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again is safe: the notes are set to
+      // what the box holds, and nobody is notified.
+      toast.error(requestFailedMessage(e, 'save the notes'));
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -1730,7 +1885,19 @@ function NeededBySuggest({
 
   async function suggest() {
     setPhase('loading');
-    const res = await suggestNeededByAction(orderId);
+    let res: Awaited<ReturnType<typeof suggestNeededByAction>>;
+    try {
+      res = await suggestNeededByAction(orderId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. It only reads the note, so asking again is safe.
+      toast.error(requestFailedMessage(e, 'suggest a deadline'));
+      return;
+    } finally {
+      // Back to the button; an answer sets the next phase below.
+      setPhase('idle');
+    }
     if (!res.ok || !res.data.iso) {
       setPhase('none');
       if (res.ok) toast.info('No deadline found in the requester note.');
@@ -1743,12 +1910,26 @@ function NeededBySuggest({
   async function apply() {
     if (!iso) return;
     setPhase('applying');
-    const res = await setOrderNeededByAction({ id: orderId, neededBy: iso });
+    let res: Awaited<ReturnType<typeof setOrderNeededByAction>>;
+    try {
+      res = await setOrderNeededByAction({ id: orderId, neededBy: iso });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Applying again is safe: the same time is set
+      // again, which changes nothing, and nobody is notified.
+      toast.error(requestFailedMessage(e, 'apply the deadline'));
+      return;
+    } finally {
+      // Back to the suggestion; a saved time replaces this chip on refresh.
+      setPhase('suggested');
+    }
     if (!res.ok) {
       toast.error(res.error.message);
-      setPhase('suggested');
       return;
     }
+    // Saved: Apply stays busy until the refreshed page replaces this chip.
+    setPhase('applying');
     toast.success('Needed-by set — approval will add it to the Schedule.');
     router.refresh();
   }

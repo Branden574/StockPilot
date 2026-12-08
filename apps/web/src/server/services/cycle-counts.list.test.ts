@@ -18,6 +18,11 @@ vi.mock('@/lib/auth/warehouse', () => ({
   forcedWarehouseId: vi.fn(async () => null),
   ForbiddenError: class ForbiddenError extends Error {
     readonly code = 'forbidden' as const;
+    readonly accessUnreadable: boolean;
+    constructor(message = 'Forbidden', opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
   },
 }));
 
@@ -264,7 +269,7 @@ describe('CycleCountsService.listPage: warehouse-scoped visibility', () => {
     expect(stub.rpcCalls).toHaveLength(0);
   });
 
-  it('a FAILED access read is an error, not "No cycle counts yet"', async () => {
+  it('a FAILED access read says the access could not be checked, not "No cycle counts yet"', async () => {
     vi.mocked(getWarehouseAccess).mockResolvedValue({
       readableIds: [],
       writableIds: [],
@@ -273,7 +278,11 @@ describe('CycleCountsService.listPage: warehouse-scoped visibility', () => {
       unreadable: true,
     });
     const { stub, svc } = svcWith({ data: [row(1)], error: null }, { role: 'staff' });
-    await expect(svc.listPage()).rejects.toMatchObject({ code: 'internal_error' });
+    await expect(svc.listPage()).rejects.toMatchObject({
+      code: 'forbidden',
+      accessUnreadable: true,
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    });
     expect(stub.rpcCalls).toHaveLength(0);
   });
 

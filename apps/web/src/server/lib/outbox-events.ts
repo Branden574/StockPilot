@@ -41,6 +41,22 @@ import type { ServiceContext } from '@/server/services/context';
  * was there), undefined when it is not known (refused, failed or thrown).
  * A caller whose other effects must happen once per document can follow
  * that answer: the unique key makes exactly one call the first.
+ *
+ * A MISSED EVENT IS REMEMBERED (docket B85, migration 0528). When a member
+ * action's write fails (an error answer or a thrown call), the helper asks
+ * the database, with the member's own session and never the service client,
+ * to note which event was missed: the checked context's organization, the
+ * topic and the record's id, never a payload. The database function decides
+ * whether that member may note it (their own action, on a record of that
+ * organization they could act on, less than 24 hours old) and records no
+ * export itself. The export drain's cron
+ * later records each noted event once through queueMissedExportEvent (the
+ * service client), with a payload rebuilt from the stored record
+ * (server/services/missed-export-events.ts). Four topics are noted (the ones
+ * the database function knows); order.problem and the two paths with no
+ * signed-in member are reported only, as before. When the function is not
+ * there (this web deployed before the migration) nothing is noted and
+ * nothing more is reported.
  */
 
 /** Each topic the app records: the aggregate it names, and the permission of
@@ -91,6 +107,42 @@ export interface OutboxEventInput<T extends OutboxTopic> {
 
 const TAG = 'outbox.publish';
 
+/** The topics the database notes when their write fails (migration 0528). */
+const NOTED_TOPICS: ReadonlySet<string> = new Set<MemberOutboxTopic>([
+  'purchase_order.ordered',
+  'receipt.posted',
+  'return.created',
+  'return.closed',
+]);
+
+/** One noted event, as the export drain's cron reads it. */
+export interface MissedExportEvent {
+  id: string;
+  organizationId: string;
+  topic: string;
+  aggregateId: string;
+}
+
+/** What the database did with a noted event (queue_missed_export_event). */
+export type MissedExportOutcome =
+  | 'queued'
+  | 'already_recorded'
+  | 'expired'
+  | 'not_publishable'
+  | 'payload_required'
+  | 'settled'
+  | 'not_found';
+
+const MISSED_OUTCOMES: ReadonlySet<string> = new Set<MissedExportOutcome>([
+  'queued',
+  'already_recorded',
+  'expired',
+  'not_publishable',
+  'payload_required',
+  'settled',
+  'not_found',
+]);
+
 /**
  * Records one export event for a signed-in member's action, through the
  * service client, in the organization of `ctx`. Call it only after the
@@ -114,7 +166,51 @@ export async function publishOutboxEvent<T extends MemberOutboxTopic>(
     );
     return undefined;
   }
-  return write(ctx.organizationId, event);
+  const result = await write(ctx.organizationId, event);
+  if (result.failed) await noteMissed(ctx, event);
+  return result.recorded;
+}
+
+/**
+ * Asks the database to remember an event whose write just failed, with the
+ * member's own session. Never throws. A database without the function
+ * (PGRST202) is today's behaviour: nothing noted, nothing more reported.
+ */
+async function noteMissed(
+  ctx: ServiceContext,
+  event: OutboxEventInput<MemberOutboxTopic>,
+): Promise<void> {
+  if (!NOTED_TOPICS.has(event.topic)) return;
+  const extra = { topic: event.topic, aggregateId: event.aggregateId };
+  try {
+    const { data, error } = await ctx.supabase.rpc('note_missed_export_event', {
+      p_org_id: ctx.organizationId,
+      p_topic: event.topic,
+      p_aggregate_id: event.aggregateId,
+    });
+    if (error) {
+      if ((error as { code?: string }).code === 'PGRST202') return;
+      void reportError(error, {
+        tag: TAG,
+        organizationId: ctx.organizationId,
+        extra: { ...extra, reason: 'note_failed' },
+      });
+      return;
+    }
+    if (data !== 'noted' && data !== 'already_noted') {
+      void reportError(new Error('missed export event not noted'), {
+        tag: TAG,
+        organizationId: ctx.organizationId,
+        extra: { ...extra, reason: 'note_not_accepted' },
+      });
+    }
+  } catch (err) {
+    void reportError(err, {
+      tag: TAG,
+      organizationId: ctx.organizationId,
+      extra: { ...extra, reason: 'note_threw' },
+    });
+  }
 }
 
 /**
@@ -142,12 +238,13 @@ export async function publishOutboxEventForResolvedOrganization<T extends Resolv
   await write(resolved.organizationId, event);
 }
 
-/** true: recorded by this call; false: already recorded (no id back, no
- *  error); undefined: not known (an error answer or a thrown call). */
+/** recorded: true when this call recorded the event; false when it was
+ *  already recorded (no id back, no error); undefined when not known.
+ *  failed: the write did not happen (an error answer or a thrown call). */
 async function write(
   organizationId: string,
   event: OutboxEventInput<OutboxTopic>,
-): Promise<boolean | undefined> {
+): Promise<{ recorded: boolean | undefined; failed: boolean }> {
   const extra = { topic: event.topic, aggregateId: event.aggregateId };
   try {
     const { data, error } = await createAdminClient().rpc('publish_outbox', {
@@ -164,15 +261,64 @@ async function write(
         organizationId,
         extra: { ...extra, reason: 'write_failed' },
       });
-      return undefined;
+      return { recorded: undefined, failed: true };
     }
     // publish_outbox returns the new row's id, or null when the key was
     // already there (on conflict do nothing). Any other answer is not known.
-    if (typeof data === 'string' && data !== '') return true;
-    if (data === null) return false;
-    return undefined;
+    if (typeof data === 'string' && data !== '') return { recorded: true, failed: false };
+    if (data === null) return { recorded: false, failed: false };
+    return { recorded: undefined, failed: false };
   } catch (err) {
     void reportError(err, { tag: TAG, organizationId, extra: { ...extra, reason: 'threw' } });
+    return { recorded: undefined, failed: true };
+  }
+}
+
+/**
+ * Records one noted event, once, through the service client (the export
+ * drain's cron only; src/test/outbox-publish-sites.guard.test.ts pins its
+ * caller). The database function decides: it records the event in the same
+ * transaction as it settles the noted row, never one that is 24 hours old or
+ * more, never one whose record is gone, cancelled or reversed, and never one
+ * already recorded. `payload` is rebuilt from the stored record, or null
+ * when the record could not be found (the database then settles the row
+ * without recording anything). An expired event is reported under
+ * `outbox.publish`, as a failed write is. Never throws; undefined when the
+ * answer is not known.
+ */
+export async function queueMissedExportEvent(
+  missed: MissedExportEvent,
+  payload: Record<string, unknown> | null,
+): Promise<MissedExportOutcome | undefined> {
+  const extra = { topic: missed.topic, aggregateId: missed.aggregateId };
+  try {
+    const { data, error } = await createAdminClient().rpc('queue_missed_export_event', {
+      p_id: missed.id,
+      p_payload: payload,
+    });
+    if (error) {
+      void reportError(error, {
+        tag: TAG,
+        organizationId: missed.organizationId,
+        extra: { ...extra, reason: 'missed_write_failed' },
+      });
+      return undefined;
+    }
+    if (typeof data !== 'string' || !MISSED_OUTCOMES.has(data)) return undefined;
+    if (data === 'expired') {
+      void reportError(new Error('export event not recorded: missed more than 24 hours ago'), {
+        tag: TAG,
+        organizationId: missed.organizationId,
+        extra: { ...extra, reason: 'missed_expired' },
+      });
+    }
+    return data as MissedExportOutcome;
+  } catch (err) {
+    void reportError(err, {
+      tag: TAG,
+      organizationId: missed.organizationId,
+      extra: { ...extra, reason: 'missed_threw' },
+    });
     return undefined;
   }
 }

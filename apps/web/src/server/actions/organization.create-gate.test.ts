@@ -332,7 +332,7 @@ describe('a platform admin without a fresh step-up is asked to re-authenticate',
       ok: false,
       error: {
         code: 'forbidden',
-        message: 'Re-authenticate with MFA to create a workspace.',
+        message: 'Re-authenticate with MFA to create an organization.',
         details: { reason: 'aal2_required' },
       },
     });

@@ -26,7 +26,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
 import { VENDOR_MAPPINGS_LIST_LIMIT_COPY } from '@/lib/list-limit-copy';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import {
   deleteVendorItemMappingAction,
@@ -73,13 +75,25 @@ export function VendorMappingsManager({
       return;
     }
     setBusy(true);
-    const r = await upsertVendorItemMappingAction({
-      vendorId,
-      itemId,
-      vendorItemNumber: vendorItemNumber.trim(),
-      vendorDescription: vendorDescription.trim() || null,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof upsertVendorItemMappingAction>>;
+    try {
+      r = await upsertVendorItemMappingAction({
+        vendorId,
+        itemId,
+        vendorItemNumber: vendorItemNumber.trim(),
+        vendorDescription: vendorDescription.trim() || null,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again updates the same mapping (one per
+      // vendor and vendor item number, server/services/vendor-item-mappings.ts
+      // upsert), so the press is safe to repeat.
+      toast.error(requestFailedMessage(e, 'save the mapping'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -98,8 +112,21 @@ export function VendorMappingsManager({
     if (!deleteTargetId) return;
     setDeleteBusy(true);
     setDeleteError(null);
-    const r = await deleteVendorItemMappingAction(deleteTargetId);
-    setDeleteBusy(false);
+    let r: Awaited<ReturnType<typeof deleteVendorItemMappingAction>>;
+    try {
+      r = await deleteVendorItemMappingAction(deleteTargetId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A mapping cannot be deleted twice: a second try
+      // answers that it is not there.
+      const message = requestFailedMessage(e, 'delete the mapping');
+      setDeleteError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setDeleteBusy(false);
+    }
     if (!r.ok) {
       setDeleteError(r.error.message);
       toast.error(r.error.message);

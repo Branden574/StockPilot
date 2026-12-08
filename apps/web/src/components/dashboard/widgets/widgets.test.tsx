@@ -71,6 +71,7 @@ function makeProps(overrides: Partial<DashboardWidgetProps> = {}): DashboardWidg
     warehouseFilter: null,
     valueSeries: [],
     warehouses: [],
+    canChangeValueView: true,
     barValues: [],
     breakdownRows: [],
     analytics: { valueSeries: {}, byCategory: [], byWarehouse: [], movementBars: [] },
@@ -195,6 +196,11 @@ describe('Trends header', () => {
 });
 
 describe('Shift command', () => {
+  it('the aside landmark is named by its visible heading', () => {
+    render(<ShiftCommandWidget {...makeProps()} />);
+    expect(screen.getByRole('complementary', { name: 'Shift command' })).toBeInTheDocument();
+  });
+
   it('keeps the Live pill, the readouts and the five fast paths with their counts', () => {
     render(<ShiftCommandWidget {...makeProps()} />);
     expect(screen.getByRole('complementary')).toBeInTheDocument();
@@ -300,8 +306,11 @@ describe('Recent activity: low-stock detail', () => {
       'Reorder',
       'Coverage',
       '14-day',
-      '',
+      // The badge column's header is visually hidden text, reusing the
+      // Items table's "Status" column name (inventory-table.tsx).
+      'Status',
     ]);
+    expect(screen.getAllByRole('columnheader')[5]!.querySelector('span.sr-only')).not.toBeNull();
     expect(screen.getByRole('link', { name: 'Index Cards 3 x 5' })).toHaveAttribute(
       'href',
       '/dashboard/inventory/i1',

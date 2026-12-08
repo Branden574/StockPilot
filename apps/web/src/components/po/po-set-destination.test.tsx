@@ -82,3 +82,22 @@ describe('PoSetDestination for someone who may not set it (B11)', () => {
     expect(container.textContent).not.toContain('Admin → Warehouses');
   });
 });
+
+describe('PoSetDestination picker name', () => {
+  it('names the warehouse picker by its own visible label, not the banner sentence', () => {
+    render(<PoSetDestination poId="po-1" warehouses={WAREHOUSES} />);
+    const picker = screen.getByRole('combobox', { name: 'Destination warehouse' });
+    expect(picker).toBeInTheDocument();
+    expect(screen.getByText('Destination warehouse')).toBeVisible();
+    // The banner sentence still describes it, so nothing the banner says is lost.
+    expect(picker).toHaveAccessibleDescription(/No destination set\./);
+  });
+
+  it('keeps the same label in the unlinked-destination variant', () => {
+    render(<PoSetDestination poId="po-1" warehouses={WAREHOUSES} hasUnreceivableDestination />);
+    const picker = screen.getByRole('combobox', { name: 'Destination warehouse' });
+    expect(picker).toHaveAccessibleDescription(
+      /This PO's destination isn't linked to a warehouse\./,
+    );
+  });
+});

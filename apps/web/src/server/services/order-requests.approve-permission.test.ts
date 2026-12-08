@@ -99,7 +99,7 @@ describe('assignDelivery writes through assign_order_delivery (0390)', () => {
       const stub = assignStub({ data: { id: 'ord-1', assigned_delivery_user_id: driver }, error: null });
       await expect(
         svc(stub, { permissions: ['orders:assign_delivery', 'orders:request'] }).assignDelivery('ord-1', driver),
-      ).rejects.toMatchObject({ code: 'forbidden', message: 'Missing permission: orders:approve' });
+      ).rejects.toMatchObject({ code: 'forbidden', message: 'You do not have access to do that.' });
       expect(stub.rpcCalls).toHaveLength(0);
       expect(stub.chains.get('order_requests.update')).toBeUndefined();
     }
@@ -110,7 +110,7 @@ describe('assignDelivery writes through assign_order_delivery (0390)', () => {
     const refused = assignStub({ data: null, error: null });
     await expect(
       svc(refused, { role: 'staff', permissions: ['orders:assign_delivery', 'orders:request'] }).assignDelivery('ord-1', 'drv-2'),
-    ).rejects.toMatchObject({ code: 'forbidden', message: 'Missing permission: orders:approve' });
+    ).rejects.toMatchObject({ code: 'forbidden', message: 'You do not have access to do that.' });
     expect(refused.rpcCalls).toHaveLength(0);
     const allowed = assignStub({ data: { id: 'ord-1', assigned_delivery_user_id: 'drv-2' }, error: null });
     await svc(allowed, {
@@ -124,13 +124,13 @@ describe('assignDelivery writes through assign_order_delivery (0390)', () => {
     const stub = assignStub({ data: null, error: null });
     await expect(
       svc(stub, { permissions: ['orders:approve', 'orders:request'] }).assignDelivery('ord-1', 'drv-2'),
-    ).rejects.toMatchObject({ code: 'forbidden', message: 'Missing permission: orders:assign_delivery' });
+    ).rejects.toMatchObject({ code: 'forbidden', message: 'You do not have access to do that.' });
     expect(stub.rpcCalls).toHaveLength(0);
   });
 
   it.each([
-    [{ code: '42501', message: 'forbidden', hint: 'orders_assign_delivery' }, 'forbidden', 'Missing permission: orders:assign_delivery'],
-    [{ code: '42501', message: 'forbidden', hint: 'orders_approve' }, 'forbidden', 'Missing permission: orders:approve'],
+    [{ code: '42501', message: 'forbidden', hint: 'orders_assign_delivery' }, 'forbidden', 'You do not have access to do that.'],
+    [{ code: '42501', message: 'forbidden', hint: 'orders_approve' }, 'forbidden', 'You do not have access to do that.'],
     [{ code: '42501', message: 'forbidden', hint: 'warehouse_write' }, 'forbidden', "You don't have write access to this order's warehouse."],
     [{ code: 'P0001', message: 'delivery_not_assignable', hint: 'not_staged_for_delivery' }, 'validation_error', 'Delivery can only be assigned to staged-for-delivery orders.'],
     [{ code: 'P0001', message: 'driver_not_member', hint: 'driver_not_member' }, 'validation_error', 'That user is not an active member of this organization.'],

@@ -14,6 +14,8 @@ import { announceHoldTopUp } from '@/components/orders/hold-top-up-toast';
 import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { formatNumber } from '@/lib/utils';
 import {
   removeOrderRequestLineAction,
@@ -203,8 +205,12 @@ export function OrderLineActions({
     // The server's refusal is shown unedited (it names the fulfilled/staged
     // number that made the change impossible, which generic copy would throw
     // away), and the editor stays open with the typed number to adjust it.
-    const saved = await commitLineQuantity({ orderId, lineId, itemName, quantity: draft });
-    setSaving(false);
+    let saved: boolean;
+    try {
+      saved = await commitLineQuantity({ orderId, lineId, itemName, quantity: draft });
+    } finally {
+      setSaving(false);
+    }
     if (!saved) return;
     // Repeated as a toast as well as in the confirmation: the confirmation is
     // gone by now, and the person who has to act on it may not be the person
@@ -222,8 +228,12 @@ export function OrderLineActions({
     // Left open on a refusal, on purpose: it is nearly always a state the
     // viewer didn't know about (someone staged the line in another tab), and
     // it reads better against the item name still on screen.
-    const removed = await commitLineRemoval({ orderId, lineId, itemName });
-    setRemoving(false);
+    let removed: boolean;
+    try {
+      removed = await commitLineRemoval({ orderId, lineId, itemName });
+    } finally {
+      setRemoving(false);
+    }
     if (!removed) return;
     setConfirmOpen(false);
     router.refresh();
@@ -415,15 +425,23 @@ export function ShortLineFixes({
 
   async function lower(quantity: number) {
     setLowering(true);
-    const saved = await commitLineQuantity({ orderId, lineId, itemName, quantity });
-    setLowering(false);
+    let saved: boolean;
+    try {
+      saved = await commitLineQuantity({ orderId, lineId, itemName, quantity });
+    } finally {
+      setLowering(false);
+    }
     if (saved) router.refresh();
   }
 
   async function remove() {
     setRemoving(true);
-    const removed = await commitLineRemoval({ orderId, lineId, itemName });
-    setRemoving(false);
+    let removed: boolean;
+    try {
+      removed = await commitLineRemoval({ orderId, lineId, itemName });
+    } finally {
+      setRemoving(false);
+    }
     if (!removed) return;
     setConfirmOpen(false);
     router.refresh();
@@ -534,6 +552,9 @@ function RemoveLineConfirm({
  * One quantity change, as every line control says it: the server's refusal
  * verbatim, else what it changed to, a stale printed slip, and (F2-2) what
  * the automatic hold did for a raise. True when the change was saved.
+ *
+ * It never rejects: a call that got no answer says so here and answers false.
+ * The busy state is the caller's, cleared in the caller's finally.
  */
 async function commitLineQuantity(input: {
   orderId: string;
@@ -541,11 +562,22 @@ async function commitLineQuantity(input: {
   itemName: string;
   quantity: number;
 }): Promise<boolean> {
-  const res = await updateOrderRequestLineQuantityAction({
-    id: input.orderId,
-    lineId: input.lineId,
-    quantity: input.quantity,
-  });
+  let res: Awaited<ReturnType<typeof updateOrderRequestLineQuantityAction>>;
+  try {
+    res = await updateOrderRequestLineQuantityAction({
+      id: input.orderId,
+      lineId: input.lineId,
+      quantity: input.quantity,
+    });
+  } catch (e) {
+    // The redirect to sign-in is already under way: say nothing.
+    if (isControlFlow(e)) return false;
+    // No answer came back. Saving again is safe: the line is set to this
+    // number, never raised or lowered by an amount, and a hold tops up only
+    // to what the line owes.
+    toast.error(requestFailedMessage(e, 'change the quantity'));
+    return false;
+  }
   if (!res.ok) {
     toast.error(res.error.message);
     return false;
@@ -558,13 +590,23 @@ async function commitLineQuantity(input: {
   return true;
 }
 
-/** One removal, as every line control says it. True when the line is gone. */
+/** One removal, as every line control says it. True when the line is gone. It never rejects (see commitLineQuantity). */
 async function commitLineRemoval(input: {
   orderId: string;
   lineId: string;
   itemName: string;
 }): Promise<boolean> {
-  const res = await removeOrderRequestLineAction({ id: input.orderId, lineId: input.lineId });
+  let res: Awaited<ReturnType<typeof removeOrderRequestLineAction>>;
+  try {
+    res = await removeOrderRequestLineAction({ id: input.orderId, lineId: input.lineId });
+  } catch (e) {
+    // The redirect to sign-in is already under way: say nothing.
+    if (isControlFlow(e)) return false;
+    // No answer came back. Removing again is safe: a line that is already
+    // gone is refused, and no other line is touched.
+    toast.error(requestFailedMessage(e, 'remove the item'));
+    return false;
+  }
   if (!res.ok) {
     toast.error(res.error.message);
     return false;

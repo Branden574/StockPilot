@@ -178,8 +178,9 @@ export default async function TeamPage() {
     >
       <TeamManager
         title={title}
-        subline="Invite, assign roles, and manage workspace access."
+        subline="Invite, assign roles, and manage organization access."
         currentUserRole={ctx.role}
+        currentUserId={ctx.userId}
         members={members.map((m) => ({
           id: m.id,
           userId: m.user_id,

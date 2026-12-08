@@ -8,7 +8,10 @@ import { SegmentedTabs } from '@/components/patterns/segmented-tabs';
 import { RentalsListTable } from '@/components/rentals/rentals-list-table';
 import { RentalsTabs } from '@/components/rentals/rentals-tabs';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
+import { AddressTidy } from './address-tidy';
 import { requireOrgContext } from '@/lib/auth/session';
+import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { reportError } from '@/lib/error-reporter';
 import { InventoryService } from '@/server/services/inventory';
@@ -77,7 +80,7 @@ function parseStatus(value: string | undefined): StatusParam {
 export default async function RentalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; page?: string }>;
 }) {
   const moduleAccess = await checkModuleAccess('rentals');
   if (!moduleAccess.enabled) {
@@ -94,7 +97,15 @@ export default async function RentalsPage({
   }
   const params = await searchParams;
   const status = parseStatus(params.status);
-  const canCreate = can(ctx, 'rentals:create');
+  // The service clamps this: anything that is not a page number reads page 1,
+  // and a page past the end reads the last one.
+  const requestedPage = params.page ? Number(params.page) : undefined;
+  const mayCreate = can(ctx, 'rentals:create');
+  // A staff member with no warehouse cannot rent anything out either (B96), as
+  // on the Items page: the page behind + New rental only says so. Asked beside
+  // the reads below, and only of someone who could otherwise create.
+  const noWarehousePromise = mayCreate ? hasNoWarehouseToAddTo() : Promise.resolve(false);
+  noWarehousePromise.catch(() => {});
 
   const [rentalsSvc, inventorySvc] = await Promise.all([
     RentalsService.forCurrentUser(),
@@ -104,8 +115,8 @@ export default async function RentalsPage({
   // The rows, the organization's Rentals row as the overdue sweep reads it
   // (null when unreadable: overdue rows then show only the marks that do not
   // depend on it), and the zone for the marks' dates.
-  const [{ rentals }, remindersOn, timeZone] = await Promise.all([
-    rentalsSvc.list({ status }),
+  const [{ rentals, total, page, pageSize }, remindersOn, timeZone, noWarehouse] = await Promise.all([
+    rentalsSvc.list({ status, page: requestedPage }),
     rentalsSvc.overdueRemindersOn(),
     getOrgRowForRequest(ctx.organizationId)
       .then((org) => resolveOrgTimezone(org?.timezone))
@@ -113,7 +124,22 @@ export default async function RentalsPage({
         void reportError(e, { tag: 'rentals.list.org_timezone_failed', level: 'warning' });
         return resolveOrgTimezone(null);
       }),
+    noWarehousePromise,
   ]);
+  // The default view (Out) has no status in its address, page 1 has no page:
+  // the pager's links and the address this page keeps follow the same rule.
+  const viewParams: Record<string, string> = status === 'out' ? {} : { status };
+  const canonicalQuery = new URLSearchParams(viewParams);
+  if (page > 1) canonicalQuery.set('page', String(page));
+  const canonicalHref = `/dashboard/rentals${canonicalQuery.size ? `?${canonicalQuery}` : ''}`;
+  // Only an address that carries a page number is tidied, and only when the
+  // page shown is not the one typed (past the end, not a number, page 1 typed).
+  const typedPage = params.page;
+  const tidyHref =
+    typedPage !== undefined && typedPage !== (page > 1 ? String(page) : undefined)
+      ? canonicalHref
+      : null;
+  const canCreate = mayCreate && !noWarehouse;
   const reminderMarks = reminderMarksFor(rentals, remindersOn, Date.now(), timeZone);
 
   // Build a name map for the first-line item summary in each row.
@@ -167,6 +193,18 @@ export default async function RentalsPage({
         reminderMarks={reminderMarks}
         timeZone={timeZone}
       />
+
+      {tidyHref ? <AddressTidy href={tidyHref} /> : null}
+
+      {total > pageSize ? (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          basePath="/dashboard/rentals"
+          baseParams={viewParams}
+        />
+      ) : null}
     </div>
   );
 }

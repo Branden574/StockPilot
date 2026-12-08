@@ -66,6 +66,7 @@ function makeProps(overrides: Partial<DashboardWidgetProps> = {}): DashboardWidg
     warehouseFilter: null,
     valueSeries: Array.from({ length: 30 }, (_, i) => ({ value: 100 + i, label: `D-${30 - i}` })),
     warehouses: [],
+    canChangeValueView: true,
     barValues: Array(30).fill(1),
     breakdownRows: [{ label: 'Receive', share: 0.5, val: 10 }],
     analytics: { valueSeries: {}, byCategory: [], byWarehouse: [], movementBars: [] },
@@ -222,5 +223,17 @@ describe('renderDashboardWidgets + resolveDashboardWidgets', () => {
     const { container } = renderBody(['value-chart', 'stat-row', 'movements-breakdown']);
     const rows = Array.from(container.querySelectorAll('[data-slot="chart-row"]'));
     expect(rows.map((r) => r.getAttribute('data-paired'))).toEqual(['false', 'false']);
+  });
+
+  // The bag's canChangeValueView reaches the value card: its controls read a
+  // route that answers manager and above only.
+  it('offers the value card its controls only when the bag says the member may change the view', () => {
+    const allowed = renderBody(['value-chart'], makeProps({ canChangeValueView: true }));
+    expect(allowed.container.querySelector('[data-slot="chart-card-controls"]')).not.toBeNull();
+    allowed.unmount();
+
+    const refused = renderBody(['value-chart'], makeProps({ canChangeValueView: false }));
+    expect(refused.container.querySelector('[data-slot="chart-card-controls"]')).toBeNull();
+    expect(refused.container.querySelector('[data-testid="big-chart"]')).not.toBeNull();
   });
 });

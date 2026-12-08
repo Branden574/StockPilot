@@ -99,7 +99,7 @@ describe('openWorkLines (the Remove dialog)', () => {
 describe('REMOVE_MEMBER_COPY', () => {
   it('no longer promises a re-invite gives the work back', () => {
     expect(REMOVE_MEMBER_COPY.description('Sam Staff')).toBe(
-      'Sam Staff will lose access to this workspace immediately. Their activity history stays on the record. You can re-invite them later. Work released now stays released.',
+      'Sam Staff will lose access to this organization immediately. Their activity history stays on the record. You can re-invite them later. Work released now stays released.',
     );
     expect(REMOVE_MEMBER_COPY.description('Sam Staff')).not.toMatch(/anytime/);
   });
@@ -121,7 +121,7 @@ describe('REMOVE_MEMBER_COPY', () => {
 // releases nothing.
 describe('removeDialogText (the Remove dialog, per state of the read)', () => {
   const WITHOUT_RELEASE =
-    'Sam Staff will lose access to this workspace immediately. Their activity history stays on the record. You can re-invite them later.';
+    'Sam Staff will lose access to this organization immediately. Their activity history stays on the record. You can re-invite them later.';
   const WITH_RELEASE = `${WITHOUT_RELEASE} Work released now stays released.`;
 
   it('makes no claim about releasing while it checks', () => {

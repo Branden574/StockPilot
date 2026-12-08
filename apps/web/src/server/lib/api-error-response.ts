@@ -46,6 +46,12 @@ export interface InternalErrorResponseOptions {
   headers?: HeadersInit;
   /** Other fields the route already answers. They never replace `error` or `message`. */
   body?: Record<string, unknown>;
+  /**
+   * The sentence for a failed read of the caller's own warehouse access, on a
+   * route that only reads. Default: core's write sentence ("... so nothing was
+   * changed"). The status, Retry-After and code are the same either way.
+   */
+  accessUnreadableMessage?: string;
   level?: ErrorContext['level'];
   extra?: ErrorContext['extra'];
 }
@@ -189,7 +195,7 @@ export function forbiddenOrInternalResponse(
     if (e.accessUnreadable) {
       void reportError(e, reportContext(tag, { ...opts, level: 'warning' }));
       return NextResponse.json(
-        { error: 'check_failed', message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY },
+        { error: 'check_failed', message: opts.accessUnreadableMessage ?? ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY },
         { status: 503, headers: { 'Retry-After': '5' } },
       );
     }

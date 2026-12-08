@@ -491,7 +491,7 @@ describe('OrderTimeline — work released when a member leaves (B94)', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Released because the person was removed from the workspace.'),
+      screen.getByText('Released because the person was removed from the organization.'),
     ).toBeInTheDocument();
   });
 
@@ -516,12 +516,24 @@ describe('OrderTimeline — work released when a member leaves (B94)', () => {
     ]);
     expect(screen.getAllByText('Picking released')).toHaveLength(3);
     expect(
-      screen.getByText('Released because the person was removed from the workspace.'),
+      screen.getByText('Released because the person was removed from the organization.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Released because the person left the workspace.')).toBeInTheDocument();
+    expect(screen.getByText('Released because the person left the organization.')).toBeInTheDocument();
     expect(
       screen.getByText('Released when a StockPilot support session ended.'),
     ).toBeInTheDocument();
+  });
+
+  it('says why reopening picking released a picker who has left the workspace (0521)', async () => {
+    await renderTimeline([
+      released('a', 'order.picking_released', { cause: 'picker_not_member' }),
+    ]);
+    expect(
+      screen.getByText(
+        'Released when picking was reopened, because the picker is no longer in this workspace.',
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/picker_not_member|Reason:/);
   });
 
   it('never prints the cause slug or a Reason line, and the support session reads System, not Public', async () => {

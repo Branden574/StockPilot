@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Textarea } from '@/components/ui/textarea';
 import { updateOrgPoTermsAction } from '@/server/actions/organization';
 
@@ -30,10 +32,21 @@ export function PoTermsEditor({ current }: PoTermsEditorProps) {
   async function save() {
     if (!dirty) return;
     setBusy(true);
-    const r = await updateOrgPoTermsAction({
-      poTerms: value.length === 0 ? null : value,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof updateOrgPoTermsAction>>;
+    try {
+      r = await updateOrgPoTermsAction({
+        poTerms: value.length === 0 ? null : value,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The terms are set to the text typed, so saving
+      // them again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the terms'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

@@ -156,3 +156,27 @@ describe('DraftPosFromReorderButton — the created drafts, in words', () => {
     );
   });
 });
+
+// B40: the button set `busy`, awaited the action with no catch and cleared it
+// only when it answered. A call that got no answer (offline, a server
+// failure, a deploy) left it spinning for good with no message.
+describe('Draft PO from suggestions when the request gets no answer', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('says to check the list of purchase orders, stays, and the button works again', async () => {
+    vi.mocked(createDraftPosFromReorderForecastAction).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+    await click();
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the draft POs were created. Check the list of purchase orders before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: /Draft PO from suggestions/i })).toBeEnabled(),
+    );
+  });
+});

@@ -150,6 +150,10 @@ const SHARED: Partial<InventoryTableProps> = {
   pageSize: 30,
   canCreate: true,
   canExport: true,
+  // The bulk bar's edit actions and Create draft POs, as a member who can use
+  // them sees it (B11 part 4): the markup pinned before they had a gate.
+  canEditItems: true,
+  canDraftPos: true,
   canStartOrder: true,
   canStartCount: true,
   canUngroup: true,

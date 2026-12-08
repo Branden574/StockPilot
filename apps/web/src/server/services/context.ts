@@ -27,7 +27,7 @@ import { factorsOf, type MfaFactorList } from '@/lib/auth/mfa-factors';
 import { createClient } from '@/lib/supabase/server';
 
 import type { Permission, PlanId, Role } from '@stockpilot/core';
-import { can, isAdminRole, isUnlimited, MODULE_REGISTRY, PLANS, resolveEffectivePlan, type OrgBillingState } from '@stockpilot/core';
+import { can, isAdminRole, PERMISSION_REFUSED_COPY, isUnlimited, MODULE_REGISTRY, PLANS, resolveEffectivePlan, type OrgBillingState } from '@stockpilot/core';
 import type { ModuleId } from '@stockpilot/core';
 
 /**
@@ -356,6 +356,8 @@ export class ServiceError extends Error {
    * server-action caller. (S13)
    */
   public readonly internalDetail?: string;
+  /** The permission a `forbidden` refusal was missing; server-side only, never sent. */
+  public missingPermission?: string;
   constructor(
     public code:
       | 'unauthenticated'
@@ -431,6 +433,17 @@ export function mfaGateError(ctx: Pick<ServiceContext, 'mfaEnrolled'>): ServiceE
   );
 }
 
+/**
+ * The refusal for a missing permission: one plain sentence for the person, the
+ * permission's name on `missingPermission` for code and logs. It is not in
+ * `details`, so no answer carries it.
+ */
+export function permissionRefusal(permission: string): ServiceError {
+  const e = new ServiceError('forbidden', PERMISSION_REFUSED_COPY);
+  e.missingPermission = permission;
+  return e;
+}
+
 export function assertPermission(ctx: ServiceContext, permission: Permission) {
   // MFA gate FIRST. If MFA is required (org policy, or the user's own
   // enrolled factor) and the session is at AAL1, no permission check
@@ -442,7 +455,7 @@ export function assertPermission(ctx: ServiceContext, permission: Permission) {
     throw mfaGateError(ctx);
   }
   if (!can(ctx, permission)) {
-    throw new ServiceError('forbidden', `Missing permission: ${permission}`);
+    throw permissionRefusal(permission);
   }
 }
 
@@ -462,7 +475,7 @@ export function assertAnyPermission(ctx: ServiceContext, permissions: readonly P
     throw mfaGateError(ctx);
   }
   if (permissions.some((p) => can(ctx, p))) return;
-  throw new ServiceError('forbidden', `Missing permission: ${permissions.join(' or ')}`);
+  throw permissionRefusal(permissions.join(' or '));
 }
 
 /**

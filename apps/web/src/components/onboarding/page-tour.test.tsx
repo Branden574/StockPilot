@@ -13,6 +13,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TourStateRead, TourOutcomeResult } from '@/lib/onboarding/actions';
+import { DASHBOARD_TOUR } from '@/lib/onboarding/tours';
 import type { TourDefinition } from '@/lib/onboarding/types';
 
 const h = vi.hoisted(() => ({
@@ -281,6 +282,61 @@ describe('PageTour step targets', () => {
     );
     expect(hole.style.top).toBe('114px');
     expect(items!.scrollIntoView).toHaveBeenCalled();
+  });
+});
+
+describe('PageTour at phone width (the sidebar is not drawn)', () => {
+  /** A hidden element has an empty box (display: none), as the closed sidebar has at 390 px. */
+  function boxed(el: HTMLElement | null, drawn: boolean) {
+    if (!el) return;
+    const w = drawn ? 120 : 0;
+    el.getBoundingClientRect = () =>
+      ({ top: 20, left: 20, width: w, height: w, bottom: 20 + w, right: 20 + w, x: 20, y: 20 }) as DOMRect;
+    el.scrollIntoView = vi.fn();
+  }
+
+  async function runDashboardTour(sidebarDrawn: boolean) {
+    render(
+      <SessionUserProvider userId="user-a">
+        <aside id="dashboard-sidebar" ref={(el) => boxed(el, sidebarDrawn)}>
+          <nav>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a fixture the tour selector matches; nothing follows it */}
+            <a href="/dashboard/inventory" ref={(el) => boxed(el, sidebarDrawn)}>
+              Items
+            </a>
+          </nav>
+        </aside>
+        <main>
+          <h1>Overview</h1>
+        </main>
+        <PageTour tour={DASHBOARD_TOUR} />
+      </SessionUserProvider>,
+    );
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Start the Dashboard tour' }));
+    await act(async () => {});
+  }
+
+  async function next() {
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 900));
+    });
+  }
+
+  it('skips the sidebar steps when the sidebar has no box', async () => {
+    await runDashboardTour(false);
+    expect(screen.getByText('Your home base')).toBeInTheDocument();
+    await next();
+    expect(screen.queryByText('Everything lives here')).toBeNull();
+    expect(screen.queryByText('Items', { selector: 'h2, h3, p, div' })).toBeNull();
+    expect(screen.getByText('Tours everywhere')).toBeInTheDocument();
+  });
+
+  it('still shows the sidebar steps when the sidebar is drawn', async () => {
+    await runDashboardTour(true);
+    await next();
+    expect(screen.getByText('Everything lives here')).toBeInTheDocument();
   });
 });
 

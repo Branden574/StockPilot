@@ -181,6 +181,8 @@ const distributeSchema = z.object({
   scheduleEventId: z.string().uuid().nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
   allowShortage: z.boolean().optional(),
+  // B162: the form's "not for an event" choice.
+  notForAnEvent: z.boolean().optional(),
 });
 
 export async function distributeBundleAction(
@@ -197,6 +199,11 @@ export async function distributeBundleAction(
       scheduleEventId: parsed.data.scheduleEventId ?? null,
       notes: parsed.data.notes ?? null,
       allowShortage: parsed.data.allowShortage ?? false,
+      // B162: this is the kit page's form, which asks for the event. A page
+      // loaded before that field existed sends neither and is refused while
+      // an open event names this kit from this warehouse.
+      notForAnEvent: parsed.data.notForAnEvent ?? false,
+      eventChoiceRequired: true,
     });
     revalidatePath(`/dashboard/bundles/${parsed.data.id}`);
     revalidatePath('/dashboard/bundles');

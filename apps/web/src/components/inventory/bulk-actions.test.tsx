@@ -46,6 +46,7 @@ describe('BulkActions', () => {
   it('renders selected count and a Print labels link that carries no ids', () => {
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b', 'c']}
         categories={categories}
         suppliers={suppliers}
@@ -69,6 +70,7 @@ describe('BulkActions', () => {
     const onCycleCount = vi.fn();
     const { rerender } = render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -82,6 +84,7 @@ describe('BulkActions', () => {
 
     rerender(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -100,6 +103,7 @@ describe('BulkActions', () => {
   it('shows Archive when selection is not archived', () => {
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -116,6 +120,7 @@ describe('BulkActions', () => {
   it('shows Restore when selection has archived items', () => {
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -134,6 +139,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -152,6 +158,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -172,6 +179,7 @@ describe('BulkActions', () => {
     const onClear = vi.fn();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -204,6 +212,7 @@ describe('BulkActions', () => {
     });
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -230,6 +239,7 @@ describe('BulkActions', () => {
     const onClear = vi.fn();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -256,6 +266,7 @@ describe('BulkActions', () => {
     });
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -292,6 +303,7 @@ describe('BulkActions', () => {
       .mockResolvedValueOnce({ ok: true as const, data: { ok: 1, skipped: 0 } });
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -319,6 +331,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -337,6 +350,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -363,6 +377,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -390,6 +405,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -414,6 +430,7 @@ describe('BulkActions', () => {
     const onClear = vi.fn();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -431,6 +448,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -450,6 +468,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -485,6 +504,7 @@ describe('BulkActions', () => {
 
     render(
       <BulkActions
+        canEditItems
         selectedIds={selectedIds}
         categories={categories}
         suppliers={suppliers}
@@ -506,6 +526,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -529,6 +550,7 @@ describe('BulkActions', () => {
     const user = userEvent.setup();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a']}
         categories={categories}
         suppliers={suppliers}
@@ -552,6 +574,7 @@ describe('BulkActions', () => {
     const onClear = vi.fn();
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b']}
         categories={categories}
         suppliers={suppliers}
@@ -582,6 +605,7 @@ describe('BulkActions — Set rack reports the crate labels', () => {
   async function applySetRack(user: ReturnType<typeof userEvent.setup>) {
     render(
       <BulkActions
+        canEditItems
         selectedIds={['a', 'b', 'c']}
         categories={categories}
         suppliers={suppliers}

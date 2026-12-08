@@ -102,6 +102,13 @@ export interface DashboardWidgetProps {
    * ForRequest) — passing it here adds ZERO round-trips to the dashboard load.
    */
   warehouses: Array<{ id: string; name: string }>;
+  /**
+   * Whether the value card offers its location filter, basis toggle and
+   * Compare menu. Each of them reads GET /api/dashboard/value-series, so the
+   * page sets this with that route's own check (isManagerOrAbove on the
+   * member's role). False keeps the default 30-day chart and hides the three.
+   */
+  canChangeValueView: boolean;
 
   // movements-breakdown
   barValues: number[];

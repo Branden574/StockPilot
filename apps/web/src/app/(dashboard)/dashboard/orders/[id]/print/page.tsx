@@ -161,7 +161,7 @@ export default async function OrderPrintPage({
         @media print {
           /* Browsers hide these by default, but we override display
              below to strip the shell's flex constraints — that override
-             would otherwise make <script>'s source text render as
+             would otherwise make a script element's source text render as
              visible content on the printed page. Force them back to
              none. */
           script, style, link, noscript, template { display: none !important; }
@@ -185,7 +185,7 @@ export default async function OrderPrintPage({
           /* Strip the dashboard shell's flex / h-dvh / overflow-hidden
              constraints so the print page flows naturally onto paper.
              We target the wrapper chain explicitly instead of body > *
-             so we don't accidentally hit <script> / <style> tags Next
+             so we don't accidentally hit the script and style elements Next
              inlines as body children. */
           body > div,
           body > div > div,
@@ -223,7 +223,7 @@ export default async function OrderPrintPage({
             ) : null}
             <div>
               <div className="text-lg font-semibold leading-tight">
-                {org?.name ?? 'Workspace'}
+                {org?.name ?? 'Organization'}
               </div>
               <div className="text-xs text-neutral-700">
                 {orderLabel(request)}

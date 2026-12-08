@@ -40,6 +40,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { completePickingAction, recordPickedLineAction } from '@/server/actions/order-requests';
 import type { OrderRequestLineWithItem } from '@/server/services/order-requests';
 import type { FefoSuggestion } from '@/server/services/lots';
@@ -122,8 +124,20 @@ export function DigitalPick({
 
   async function save(lineId: string, qty: number) {
     setSavingLine(lineId);
-    const res = await recordPickedLineAction({ orderId, lineId, quantity: qty });
-    setSavingLine(null);
+    let res: Awaited<ReturnType<typeof recordPickedLineAction>>;
+    try {
+      res = await recordPickedLineAction({ orderId, lineId, quantity: qty });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return false;
+      // No answer came back. Saving again is safe: the line's picked quantity
+      // is set to this number (partial_pick_line), and no stock moves until
+      // picking is completed.
+      toast.error(requestFailedMessage(e, 'save the picked quantity'));
+      return false;
+    } finally {
+      setSavingLine(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return false;
@@ -204,24 +218,44 @@ export function DigitalPick({
       })
       .filter((x): x is { lineId: string; qty: number } => x !== null);
 
-    for (const f of flushes) {
-      const res = await recordPickedLineAction({
-        orderId,
-        lineId: f.lineId,
-        quantity: f.qty,
-      });
-      if (!res.ok) {
-        setCompleting(false);
-        toast.error(`Couldn't save line before completing: ${res.error.message}`);
-        return;
+    // True once the completion itself has been sent: from then on the stock
+    // may have been taken.
+    let completionSent = false;
+    let res: Awaited<ReturnType<typeof completePickingAction>>;
+    try {
+      for (const f of flushes) {
+        const flushed = await recordPickedLineAction({
+          orderId,
+          lineId: f.lineId,
+          quantity: f.qty,
+        });
+        if (!flushed.ok) {
+          toast.error(`Couldn't save line before completing: ${flushed.error.message}`);
+          return;
+        }
       }
-    }
 
-    const res = await completePickingAction({
-      id: orderId,
-      ...(chosen.racks.length > 0 ? { racks: chosen.racks } : {}),
-    });
-    setCompleting(false);
+      completionSent = true;
+      res = await completePickingAction({
+        id: orderId,
+        ...(chosen.racks.length > 0 ? { racks: chosen.racks } : {}),
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. While the typed quantities were being saved,
+      // nothing was completed and saving again is safe (each line is set to
+      // its number). Once the completion was sent, the pick may have taken
+      // its stock.
+      toast.error(
+        completionSent
+          ? requestUnconfirmedMessage(e, 'picking was completed', 'the order')
+          : requestFailedMessage(e, 'save the picked quantities'),
+      );
+      return;
+    } finally {
+      setCompleting(false);
+    }
     if (!res.ok) {
       // A refused rack choice names its line's item and lands on its racks.
       const reason = res.error.details?.reason;

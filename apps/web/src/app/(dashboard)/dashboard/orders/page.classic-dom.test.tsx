@@ -23,6 +23,13 @@ import { classicDom, classicStructure, glassOnlyCount } from '@/test/classic-dom
  * A failure here means a change touched Classic: fix the change, never the
  * snapshot (regenerate only from a commit whose Classic output is the
  * accepted baseline).
+ *
+ * Re-pinned by R9 (owner's yes 2026-12-07, for the status strip fix only;
+ * was: grid-cols-[repeat(auto-fit,minmax(min(100%,130px),1fr))] and no style
+ * attribute): the strip's row of tiles names its columns for each width band,
+ * so no stage sits alone on a row. One line in each of the four approver
+ * files, the <div> that holds the nine stages, and nothing else in them; the
+ * two requester files have no strip and did not change.
  */
 
 const m = vi.hoisted(() => ({

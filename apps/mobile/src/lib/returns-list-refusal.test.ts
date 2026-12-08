@@ -58,6 +58,8 @@ function returnsList() {
       state.refreshing = v;
     },
     setLoadError: () => undefined,
+    // A next page that failed keeps its own sentence (B158k).
+    setMoreError: () => undefined,
     setRows: (v: { id: string }[] | ((prev: { id: string }[]) => { id: string }[])) => {
       state.rows = typeof v === 'function' ? v(state.rows ?? []) : v;
     },
@@ -84,6 +86,7 @@ function returnsList() {
       cursor: state.cursor,
       loadingMore: false,
       loading: false,
+      moreError: null,
       setLoadingMore: () => undefined,
       moreGuard,
       listReturns,

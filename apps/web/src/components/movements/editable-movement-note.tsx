@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { editMovementNoteAction } from '@/server/actions/movements';
 
@@ -88,8 +90,21 @@ export function EditableMovementNote({
     }
     setSaving(true);
     setError(null);
-    const res = await editMovementNoteAction({ movementId, note: next });
-    setSaving(false);
+    let res: Awaited<ReturnType<typeof editMovementNoteAction>>;
+    try {
+      res = await editMovementNoteAction({ movementId, note: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: the note is SET to the text
+      // given (edit_movement_note). The editor stays open with the text.
+      const message = requestFailedMessage(e, 'save the note');
+      setError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!res.ok) {
       setError(res.error.message);
       toast.error(res.error.message);

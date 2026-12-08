@@ -2,7 +2,7 @@ import type * as React from 'react';
 
 import { deriveRentalStatus, RentalStatusBadge } from '@/components/rentals/rental-status-badge';
 import { Badge } from '@/components/ui/badge';
-import { cn, formatRelative } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { RentalRow } from '@/server/services/rentals';
 
 import {
@@ -111,7 +111,9 @@ export function RentalDetailHeader({
       {/* Details grid */}
       <dl className="border-border mx-[18px] mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 sm:grid-cols-3">
         <Detail label="Warehouse">{warehouseName}</Detail>
-        <Detail label="Checked out">{formatRelative(rental.checked_out_at)}</Detail>
+        <Detail label="Checked out">
+          {formatRentalDateTime(rental.checked_out_at, timeZone, { withYear: true })}
+        </Detail>
         <Detail
           label="Expected return"
           valueClassName={status === 'overdue' ? 'text-destructive font-medium' : undefined}
@@ -122,11 +124,13 @@ export function RentalDetailHeader({
         </Detail>
         {rental.returned_at && (
           <Detail label="Returned" valueClassName="text-success font-medium">
-            {formatRelative(rental.returned_at)}
+            {formatRentalDateTime(rental.returned_at, timeZone, { withYear: true })}
           </Detail>
         )}
         {rental.cancelled_at && (
-          <Detail label="Cancelled">{formatRelative(rental.cancelled_at)}</Detail>
+          <Detail label="Cancelled">
+            {formatRentalDateTime(rental.cancelled_at, timeZone, { withYear: true })}
+          </Detail>
         )}
       </dl>
 

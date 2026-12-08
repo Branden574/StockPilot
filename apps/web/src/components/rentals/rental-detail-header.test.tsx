@@ -95,4 +95,21 @@ describe('RentalDetailHeader borrower block', () => {
     renderHeader(rental({ expected_return_at: '2026-09-24T16:59:00.000Z' }));
     expect(screen.getByText('Overdue')).toBeTruthy();
   });
+
+  // Checked out, Returned and Cancelled read as real dates in the organization's
+  // zone, the way Expected return does (the list keeps "3 days ago").
+  it('prints Checked out, Returned and Cancelled as dates with their time in the organization zone', () => {
+    renderHeader(
+      rental({
+        checked_out_at: '2026-09-20T17:00:00.000Z',
+        returned_at: '2026-09-22T02:30:00.000Z',
+        cancelled_at: '2026-09-23T03:15:00.000Z',
+      }),
+    );
+    expect(screen.getByText('Sep 20, 2026, 10:00 AM')).toBeTruthy();
+    // 02:30 UTC on the 22nd is still the 21st in California.
+    expect(screen.getByText('Sep 21, 2026, 7:30 PM')).toBeTruthy();
+    expect(screen.getByText('Sep 22, 2026, 8:15 PM')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/ago/);
+  });
 });

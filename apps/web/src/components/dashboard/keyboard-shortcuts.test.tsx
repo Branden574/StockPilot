@@ -41,6 +41,14 @@ function dispatch(key: string, opts: Partial<KeyboardEventInit> = {}) {
 }
 
 describe('KeyboardShortcutsProvider', () => {
+  it('the scrolling list is a focusable region named by the dialog title', () => {
+    render(<KeyboardShortcutsProvider access={OWNER} />);
+    dispatch('?');
+    const region = screen.getByRole('region', { name: 'Keyboard shortcuts' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.className).toContain('overflow-y-auto');
+  });
+
   it('opens the overlay when "?" is pressed', () => {
     render(<KeyboardShortcutsProvider access={OWNER} />);
     expect(screen.queryByText('Keyboard shortcuts')).not.toBeInTheDocument();
@@ -359,6 +367,26 @@ describe('shellAccessFilter', () => {
   it('Procedures is offered to a view-only member: the page is read by everyone', () => {
     expect(shellAccessFilter(as('viewer'))('/dashboard/procedures')).toBe(true);
     expect(shellAccessFilter(as('viewer', { enabledModules: [] }))('/dashboard/procedures')).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['/dashboard/inventory', 'items:read'],
+    ['/dashboard/categories', 'categories:read'],
+    ['/dashboard/locations', 'locations:read'],
+    ['/dashboard/suppliers', 'suppliers:read'],
+  ])('%s asks %s, as its page and its sidebar link do', (href, permission) => {
+    expect(shellAccessFilter(as('staff', { permissions: [permission] }))(href)).toBe(true);
+    expect(shellAccessFilter(as('staff', { permissions: [] }))(href)).toBe(false);
+    // Every default role holds it.
+    for (const role of ['owner', 'admin', 'manager', 'staff', 'viewer'] as const) {
+      expect(shellAccessFilter(as(role))(href), role).toBe(true);
+    }
+  });
+
+  it('Suppliers still asks for its module', () => {
+    expect(shellAccessFilter(as('owner', { enabledModules: [] }))('/dashboard/suppliers')).toBe(
       false,
     );
   });

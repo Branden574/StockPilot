@@ -170,9 +170,13 @@ const prettyStatus = (v: unknown): string =>
  * because reason is for words a person typed.
  */
 const RELEASE_CAUSE_LINES: Readonly<Record<string, string>> = {
-  member_removed: 'Released because the person was removed from the workspace.',
-  member_left: 'Released because the person left the workspace.',
+  member_removed: 'Released because the person was removed from the organization.',
+  member_left: 'Released because the person left the organization.',
   act_as_seat_ended: 'Released when a StockPilot support session ended.',
+  // Reopening picking (0521) found the picker no longer in the workspace.
+  // Owner-approved 2026-12-08, OWNER-LIST-2026-12-08.md line 260-261.
+  picker_not_member:
+    'Released when picking was reopened, because the picker is no longer in this workspace.',
 };
 
 /**

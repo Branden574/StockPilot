@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatHistoryMovement,
   historyNote,
+  hasMovementTitle,
   movementTitle,
   type ItemHistoryMovement,
 } from './movement-history';
@@ -189,10 +190,39 @@ describe('movementTitle — rule 1: say what the record IS, never guess intent',
     expect(movementTitle('add')).toBe('Stock added');
     expect(movementTitle('remove')).toBe('Stock removed');
     expect(movementTitle('adjust')).toBe('Stock adjusted');
+    expect(hasMovementTitle('adjust')).toBe(true);
+    expect(hasMovementTitle('adjustment')).toBe(false);
+    expect(hasMovementTitle('toString')).toBe(false);
     expect(movementTitle('correction')).toBe('Correction');
     expect(movementTitle('transfer')).toBe('Stock transferred');
     expect(movementTitle('receive_po')).toBe('Stock received');
     expect(movementTitle('cycle_count')).toBe('Cycle count posted');
+  });
+
+  // Owner-approved 2026-12-08 (OWNER-LIST-2026-12-08.md line 299): a damage or
+  // loss write-off reads "Damage / loss" on both the item page and the Staging
+  // history, the words the Adjust stock dialog already uses.
+  it('titles a damage or loss write-off "Damage / loss"', () => {
+    expect(movementTitle('damage')).toBe('Damage / loss');
+    expect(movementTitle('loss')).toBe('Damage / loss');
+    expect(hasMovementTitle('damage')).toBe(true);
+    expect(hasMovementTitle('loss')).toBe(true);
+  });
+
+  // A posted count is stored as movement_type 'adjust' with reference_type
+  // 'cycle_count', so its title comes from the reference.
+  it('names an adjust movement written by a posted count "Cycle count posted"', () => {
+    expect(movementTitle('adjust', 'cycle_count')).toBe('Cycle count posted');
+    expect(movementTitle('adjust', null)).toBe('Stock adjusted');
+    expect(movementTitle('adjust', 'order_request')).toBe('Stock adjusted');
+    expect(movementTitle('adjust')).toBe('Stock adjusted');
+  });
+
+  it('formatHistoryMovement titles a count-posted row from its reference type', () => {
+    expect(
+      formatHistoryMovement(row({ movementType: 'adjust', referenceType: 'cycle_count' })).title,
+    ).toBe('Cycle count posted');
+    expect(formatHistoryMovement(row({ movementType: 'adjust' })).title).toBe('Stock adjusted');
   });
 
   it("does NOT claim a customer returned anything for movement_type='return'", () => {

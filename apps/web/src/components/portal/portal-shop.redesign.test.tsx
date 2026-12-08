@@ -301,3 +301,31 @@ describe('the portal look keeps the performance and phone rules', () => {
     expect(within(actionsRow).getByText('Delivered')).toBeInTheDocument();
   });
 });
+
+describe('the "Your orders" list says when it stops short', () => {
+  const fifty = Array.from({ length: 50 }, (_, i) => order({ id: `order-${i}-0000-4000-8000-000000000000` }));
+
+  it('says it shows the 50 most recent orders of the total when there are more', () => {
+    shop({ orders: fifty as ShopProps['orders'], totalOrders: 1234 });
+    expect(screen.getByText('Showing your 50 most recent orders of 1,234')).toBeInTheDocument();
+  });
+
+  it('says nothing when everything is shown, or when the total is not known', () => {
+    const { unmount } = shop({ orders: fifty as ShopProps['orders'], totalOrders: 50 });
+    expect(screen.queryByText(/most recent orders of/)).toBeNull();
+    unmount();
+    shop({ orders: fifty as ShopProps['orders'], totalOrders: null });
+    expect(screen.queryByText(/most recent orders of/)).toBeNull();
+  });
+
+  it('says nothing when the list is empty and the total is not (the list could not be read)', () => {
+    shop({ orders: [], totalOrders: 73 });
+    expect(screen.queryByText(/most recent orders of/)).toBeNull();
+  });
+
+  it('says nothing for an empty list', () => {
+    shop({ orders: [], totalOrders: 0 });
+    expect(screen.queryByText(/most recent orders of/)).toBeNull();
+    expect(screen.getByText('No orders yet — your history will appear here.')).toBeInTheDocument();
+  });
+});

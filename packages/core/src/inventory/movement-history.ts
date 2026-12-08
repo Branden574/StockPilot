@@ -31,9 +31,11 @@
  *  3. Reversal pairs are marked, because in the owner's real data most of the
  *     receive_po volume on this SKU is received-then-reversed pairs that net to
  *     zero; a reader who cannot see that misreads the whole history.
- *  4. Timestamps are returned as RAW ISO and formatted by each surface in the
- *     VIEWER's timezone (web: <LocalDateTime>; mobile: toLocaleString). This
- *     module deliberately does no date formatting.
+ *  4. Timestamps are returned as RAW ISO. The web formats them with
+ *     formatMovementWhen (./movement-when.ts) in the ORGANIZATION's time zone
+ *     (owner decision Q1, 2026-10-05; L7: they used to print in the viewer's
+ *     zone). The phone's item history sheet still prints in the device's
+ *     zone. This module itself does no date formatting.
  *  5. No actor is rendered as no actor — never "System" dressed up as a person.
  */
 
@@ -45,7 +47,7 @@ export interface ItemHistoryMovement {
   /** stock_movements.id */
   id: string;
   /** RAW ISO timestamp (stock_movements.created_at). Surfaces format it in the
-   *  viewer's timezone — see rule 4 above. */
+   *  organization's time zone — see rule 4 above. */
   at: string;
   /** stock_movements.movement_type, verbatim. */
   movementType: string;
@@ -81,6 +83,10 @@ export interface ItemHistoryMovement {
    *  one. Carried separately from `note` because it lives on the receipt, not
    *  the movement. */
   reversalReason: string | null;
+  /** stock_movements.reference_type, verbatim, when the surface carries it.
+   *  A posted cycle count is stored as movement_type 'adjust' with reference
+   *  type 'cycle_count'; absent or null means no reference. */
+  referenceType?: string | null;
   /** Set when this movement is one half of a received-then-reversed pair
    *  (rule 3). `role: 'reversed'` = this receipt was later undone;
    *  `role: 'reversal'` = this movement is the undo. `counterpartMovementId`
@@ -264,6 +270,10 @@ const MOVEMENT_TITLES: Record<string, string> = {
   transfer: 'Stock transferred',
   receive_po: 'Stock received',
   cycle_count: 'Cycle count posted',
+  // A damage or loss write-off: the words the Adjust stock dialog already
+  // offers for it (owner-approved 2026-12-08, OWNER-LIST-2026-12-08.md line 299).
+  damage: 'Damage / loss',
+  loss: 'Damage / loss',
   // Rule 1: `cancel_order_request` writes movement_type='return' for an
   // internally-cancelled pick, so this must NOT say a customer returned it.
   // "Returned to stock" is what the record supports; the row's own reason
@@ -279,7 +289,26 @@ function titleCaseType(type: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function movementTitle(movementType: string): string {
+/** True when `movementType` has its own title (the types this build knows);
+ *  false for the title-cased fallback. */
+export function hasMovementTitle(movementType: string): boolean {
+  return Object.hasOwn(MOVEMENT_TITLES, movementType);
+}
+
+/** A posted cycle count is written as movement_type 'adjust' with this
+ *  reference type (post_cycle_count); there is no 'cycle_count' movement type. */
+const CYCLE_COUNT_REFERENCE = 'cycle_count';
+
+/** True when the movement was written by a posted cycle count. */
+export function isCycleCountMovement(
+  movementType: string,
+  referenceType?: string | null,
+): boolean {
+  return movementType === 'adjust' && referenceType === CYCLE_COUNT_REFERENCE;
+}
+
+export function movementTitle(movementType: string, referenceType?: string | null): string {
+  if (isCycleCountMovement(movementType, referenceType)) return MOVEMENT_TITLES.cycle_count!;
   return MOVEMENT_TITLES[movementType] ?? titleCaseType(movementType);
 }
 
@@ -311,7 +340,7 @@ export interface FormattedHistoryMovement {
   actorLabel: string | null;
   /** Second-fact email, or null. */
   actorEmailLabel: string | null;
-  /** RAW ISO — formatted by the surface in the VIEWER's timezone (rule 4). */
+  /** RAW ISO — formatted by the surface in the organization's zone (rule 4). */
   whenIso: string;
   /** The operator's typed words, or null (rule 2). */
   noteLabel: string | null;
@@ -397,7 +426,7 @@ export function formatHistoryMovement(row: ItemHistoryMovement): FormattedHistor
         : 'neg';
 
   return {
-    title: movementTitle(row.movementType),
+    title: movementTitle(row.movementType, row.referenceType),
     deltaLabel,
     movedLabel,
     onHandLabel: `${groupThousands(row.previousQuantity)} -> ${groupThousands(row.newQuantity)} on hand`,

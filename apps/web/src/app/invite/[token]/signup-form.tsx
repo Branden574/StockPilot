@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { acceptInviteWithSignupAction } from '@/server/actions/team';
 
 import { PASSWORD_RULE_MESSAGES, passwordSchema } from '@stockpilot/core';
@@ -25,6 +27,20 @@ const PASSWORD_RULE_TEXT = [
 ]
   .map((m) => `${m}.`)
   .join(' ');
+
+/**
+ * What a sign-up that got no answer says (docket OWNER-LIST-2026-12-08.md:275).
+ * The account may already exist, so the person is told to try signing in
+ * first. A page older than the server (its Server Action is gone after a
+ * deploy) says to reload, since nothing ran: the fixed sentence of
+ * requestUnconfirmedMessage, whose two clauses are not shown in that case.
+ */
+const SIGNUP_UNCONFIRMED =
+  "We couldn't confirm that your account was created. Try signing in before trying again.";
+
+function noAnswerMessage(e: unknown): string {
+  return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : SIGNUP_UNCONFIRMED;
+}
 
 interface InviteSignupFormProps {
   token: string;
@@ -52,12 +68,22 @@ export function InviteSignupForm({ token, email }: InviteSignupFormProps) {
       return;
     }
     setSubmitting(true);
-    const res = await acceptInviteWithSignupAction({
-      token,
-      password,
-      fullName: fullName.trim() || undefined,
-    });
-    setSubmitting(false);
+    let res: Awaited<ReturnType<typeof acceptInviteWithSignupAction>>;
+    try {
+      res = await acceptInviteWithSignupAction({
+        token,
+        password,
+        fullName: fullName.trim() || undefined,
+      });
+    } catch (e) {
+      // A redirect: the router is already on its way, so nothing is shown.
+      if (isControlFlow(e)) return;
+      // No usable answer came back. Nothing is sent again by this page.
+      toast.error(noAnswerMessage(e));
+      return;
+    } finally {
+      setSubmitting(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

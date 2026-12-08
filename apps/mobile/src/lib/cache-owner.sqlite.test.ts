@@ -2579,7 +2579,7 @@ describe('Settings > Offline cache > Clear is the same-account wipe', SLOW, () =
       path.resolve(__dirname, '../../app/(drawer)/settings.tsx'),
       'utf8',
     );
-    expect(settings).toContain("import { deleteOrgData } from '@/lib/db';");
+    expect(settings).toContain("import { deleteOrgData, getMeta } from '@/lib/db';");
     expect(settings.replace(/\s+/g, ' ')).toContain(
       'await clearOfflineCache({ isOnline, deleteOrgData, syncNow, refreshEffectivePermissions, refreshWarehouseScope, });',
     );

@@ -343,7 +343,7 @@ describe("the functions' own warehouse refusal (slice E, 0416) is the one senten
       'rpc:approve_order_request': { data: null, error: { code: '42501', message: 'forbidden' } },
     });
     const e = await refusal(svc(stub).approve('ord-1', null));
-    expect(e).toMatchObject({ code: 'forbidden', message: 'Missing permission: orders:approve' });
+    expect(e).toMatchObject({ code: 'forbidden', message: 'You do not have access to do that.' });
   });
 
   it("cancel: the approver's own order read as pending (no warehouse asked), approved before the call: the function refuses it, in the one sentence", async () => {

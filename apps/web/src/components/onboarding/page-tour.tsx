@@ -196,10 +196,14 @@ export function PageTour({ tour }: { tour: TourDefinition }) {
         }
         const el = await waitForTarget(step.target);
         if (goToSeq.current !== run) return; // superseded by a newer click
-        if (el) {
+        // A target with no box is not on screen (the sidebar is closed at phone
+        // width): there is nothing to spotlight, so the step is skipped like an
+        // absent one. findTarget keeps its rule; this reads the box measured here.
+        const box = el ? el.getBoundingClientRect() : null;
+        if (el && box && (box.width > 0 || box.height > 0)) {
           el.scrollIntoView({ block: 'center', behavior: 'auto' });
           targetRef.current = el;
-          const r = el.getBoundingClientRect();
+          const r = box;
           setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
           stepIndexRef.current = i;
           setStepIndex(i);

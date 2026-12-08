@@ -29,7 +29,9 @@ import { WidgetHeading } from './shared';
 import type { DashboardWidgetProps } from './types';
 
 /** The low-stock table's columns, as before ('' is the status column). */
-const LOW_STOCK_COLUMNS = ['Item', 'On hand', 'Reorder', 'Coverage', '14-day', ''] as const;
+const LOW_STOCK_COLUMNS = ['Item', 'On hand', 'Reorder', 'Coverage', '14-day', 'Status'] as const;
+/** The badge column shows its header to screen readers only. */
+const VISUALLY_HIDDEN_HEAD = new Set([5]);
 /** On hand, Reorder and 14-day read right-aligned. */
 const RIGHT_ALIGNED = new Set([1, 2, 4]);
 
@@ -105,7 +107,7 @@ export function RecentActivityWidget({
                         key={h || i}
                         className={cn('whitespace-nowrap', RIGHT_ALIGNED.has(i) && 'text-right')}
                       >
-                        {h}
+                        {VISUALLY_HIDDEN_HEAD.has(i) ? <span className="sr-only">{h}</span> : h}
                       </TableHead>
                     ))}
                   </TableRow>

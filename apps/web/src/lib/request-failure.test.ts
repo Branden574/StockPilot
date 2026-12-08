@@ -6,6 +6,7 @@ import {
   isActionOutOfDate,
   requestFailedMessage,
   requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
 } from './request-failure';
 
 describe('request failure copy (B40)', () => {
@@ -37,6 +38,24 @@ describe('request failure copy (B40)', () => {
     // there is nothing to check.
     expect(
       requestUnconfirmedMessage(outOfDate(), 'the kits were assembled', "the bundle's stock"),
+    ).toBe(
+      'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.',
+    );
+  });
+
+  // A change to who has access may have been saved: the page is read again
+  // before anything else (B40 slice 9, the owner's sentence).
+  it('says to reload the page and look, for an access change that may have been saved', () => {
+    expect(
+      requestUnconfirmedReloadMessage(offline(), 'the permission was saved', 'the permissions'),
+    ).toBe(
+      "We couldn't confirm that the permission was saved. Reload the page to see the permissions before trying again.",
+    );
+  });
+
+  it('says nothing was changed on a page older than the server, for an access change', () => {
+    expect(
+      requestUnconfirmedReloadMessage(outOfDate(), 'the permission was saved', 'the permissions'),
     ).toBe(
       'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.',
     );

@@ -1815,3 +1815,31 @@ describe('the colours the cycle-count screens draw, measured in both modes', () 
     expect(contrast(cam.ink2!, over(hex, alpha, '#000000'))).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });
+
+// ── AI Scan follows the module; a failed scan says so plainly (B95, B89) ──
+
+describe('AI Scan follows the AI Shelf Scan module, and a failed scan is a plain sentence', () => {
+  const count = codeOnly(sourceOf(COUNT));
+  const scan = codeOnly(sourceOf(AI_SCAN));
+
+  it('the count screen leaves AI Scan out only when the saved module set says it is off', () => {
+    expect(count).toContain('const aiScanOff = aiScanModuleOff(useEnabledModulesState());');
+    expect(count).toMatch(
+      /\{aiScanOff \? null : \(\s*<Pressable\s+onPress=\{\(\) => router\.push\(`\/cycle-count\/ai-scan\/\$\{header\.id\}`\)\}/,
+    );
+  });
+
+  it('the AI scan screen says the recorded sentence and draws no camera while the module is off or unread', () => {
+    expect(scan).toContain('aiScanModuleOff(modulesState)');
+    expect(scan).toContain("openNotice.say('Not available', AI_SHELF_SCAN_NOT_ON, leave)");
+    const screen = functionBody(AI_SCAN, 'AiScanScreen');
+    expect(screen).toContain('if (!permission || !modulesState.read || moduleOff) {');
+    expect(screen.indexOf('!modulesState.read')).toBeLessThan(screen.indexOf('<CameraView ref'));
+  });
+
+  it('a failed scan shows the server sentence or the fallback, never the status or the raw reply', () => {
+    expect(scan).toContain('throw new Error(aiScanFailureMessage(text));');
+    expect(scan).not.toContain('Scan failed (');
+    expect(scan).toContain("'Scan failed'");
+  });
+});

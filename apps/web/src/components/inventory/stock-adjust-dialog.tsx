@@ -35,6 +35,7 @@ import {
   isManualStockReasonCode,
   MANUAL_STOCK_REASON_DETAILS_MAX,
   manualStockReasonNeedsDetails,
+  manualMovementDirection,
   manualStockReasonsFor,
   RECEIVE_MANAGER_ONLY_COPY,
   purchaseOrderIdsShown,
@@ -96,8 +97,13 @@ export function StockAdjustDialog({
   const [submitting, setSubmitting] = React.useState(false);
   const [warning, setWarning] = React.useState<OpenPurchaseOrderWarning | null>(null);
 
+  // Manual adjustment and Correction go either way (core
+  // MANUAL_MOVEMENT_DIRECTION is null for both), so the person picks the
+  // direction beside the quantity; every other type goes its own way only.
+  const [flexibleSign, setFlexibleSign] = React.useState<1 | -1>(1);
   const preset = TYPE_PRESETS.find((p) => p.type === movementType) ?? TYPE_PRESETS[0]!;
-  const sign = preset.sign;
+  const goesEitherWay = manualMovementDirection(movementType) === null;
+  const sign = goesEitherWay ? flexibleSign : preset.sign;
   const qtyNum = Number.parseFloat(quantity) || 0;
   const change = qtyNum * sign;
   const newQty = currentQuantity + change;
@@ -115,6 +121,7 @@ export function StockAdjustDialog({
 
   function reset() {
     setMovementType('add');
+    setFlexibleSign(1);
     setQuantity('1');
     setReasonCode('');
     setDetails('');
@@ -124,15 +131,26 @@ export function StockAdjustDialog({
 
   function changeType(next: ManualMovementType) {
     setMovementType(next);
+    setFlexibleSign(1);
     setWarning(null);
     // A reason offered only for the other direction no longer applies.
     const nextSign = TYPE_PRESETS.find((p) => p.type === next)?.sign ?? 1;
+    dropReasonNotOfferedFor(nextSign);
+  }
+
+  function dropReasonNotOfferedFor(nextSign: 1 | -1) {
     if (
       reasonCode &&
       !manualStockReasonsFor(stockDirectionOf(nextSign)).some((r) => r.code === reasonCode)
     ) {
       setReasonCode('');
     }
+  }
+
+  function changeDirection(next: 1 | -1) {
+    setFlexibleSign(next);
+    setWarning(null);
+    dropReasonNotOfferedFor(next);
   }
 
   /**
@@ -252,17 +270,50 @@ export function StockAdjustDialog({
               {/* The direction of the change, beside the quantity: added on the
                   accent wash, removed on the danger wash (the sign is also in
                   the New quantity line, so the tone is never the only cue). */}
-              <span
-                aria-hidden
-                className={cn(
-                  'grid size-8 shrink-0 place-items-center rounded-md max-sm:size-11',
-                  sign > 0
-                    ? 'bg-success-wash text-success'
-                    : 'bg-destructive-wash text-destructive',
-                )}
-              >
-                {sign > 0 ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
-              </span>
+              {goesEitherWay ? (
+                // Manual adjustment and Correction: the same plus and minus,
+                // pressable. Named with the words the type list already uses.
+                <div role="radiogroup" className="flex shrink-0 items-center gap-1">
+                  {(
+                    [
+                      { value: 1, label: 'Stock added', Icon: Plus },
+                      { value: -1, label: 'Stock removed', Icon: Minus },
+                    ] as const
+                  ).map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={sign === value}
+                      aria-label={label}
+                      title={label}
+                      onClick={() => changeDirection(value)}
+                      className={cn(
+                        'grid size-8 shrink-0 place-items-center rounded-md max-sm:size-11',
+                        sign === value
+                          ? value > 0
+                            ? 'bg-success-wash text-success'
+                            : 'bg-destructive-wash text-destructive'
+                          : 'text-muted-foreground hover:bg-muted',
+                      )}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span
+                  aria-hidden
+                  className={cn(
+                    'grid size-8 shrink-0 place-items-center rounded-md max-sm:size-11',
+                    sign > 0
+                      ? 'bg-success-wash text-success'
+                      : 'bg-destructive-wash text-destructive',
+                  )}
+                >
+                  {sign > 0 ? <Plus className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
+                </span>
+              )}
               <Input
                 id={`${fieldId}-quantity`}
                 type="number"

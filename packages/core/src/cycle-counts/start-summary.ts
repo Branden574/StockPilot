@@ -14,3 +14,19 @@ export function cycleCountStartedMessage(lineCount: number, skipped: number): st
   const verb = skipped === 1 ? 'was' : 'were';
   return `Started with ${items}; ${skipped} ${verb} left out. Archived or removed items, rental equipment and kits are not counted.`;
 }
+
+/**
+ * Said after a count was started with a chosen assignee but nobody was
+ * assigned (the database refused the person after the count was made). The
+ * same sentence the Exception recount already shows, so the two flows agree.
+ */
+export const COUNT_STARTED_UNASSIGNED_COPY =
+  'It was started unassigned and nobody was notified. Assign it from the count.';
+
+/** The notice to add after a start, or null when nothing needs saying. */
+export function countStartedUnassignedNotice(
+  askedForAssignee: boolean,
+  assignedTo: string | null | undefined,
+): string | null {
+  return askedForAssignee && !assignedTo ? COUNT_STARTED_UNASSIGNED_COPY : null;
+}

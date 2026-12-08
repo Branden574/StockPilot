@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
@@ -31,6 +32,10 @@ export default async function SuppliersPage({ searchParams }: SuppliersPageProps
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="suppliers" access={moduleAccess} />;
   }
+  // The page asks what its sidebar entry asks (suppliers:read), before any
+  // supplier is read. The context is the request-cached one the dashboard
+  // layout already read.
+  if (!can(await requireOrgContext(), 'suppliers:read')) redirect('/dashboard');
   const params = await searchParams;
   const isArchivedView = params.view === 'archived';
   const [ctx, svc] = await Promise.all([requireOrgContext(), SuppliersService.forCurrentUser()]);

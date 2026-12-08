@@ -397,6 +397,9 @@ export default function NewItem() {
   // drive the destination line under the boxes.
   const [rackNumber, setRackNumber] = React.useState('');
   const [rackRow, setRackRow] = React.useState('');
+  // The id of an item the server saved with zero on hand: a second tap opens it
+  // instead of posting a second item.
+  const savedAtZeroRef = React.useRef<string | null>(null);
   const rackNumberRef = React.useRef('');
   const rackRowRef = React.useRef('');
 
@@ -984,6 +987,11 @@ export default function NewItem() {
       // No adjust_stock call afterwards: the server writes the `initial`
       // stock movement inside create(), so calling the RPC from here would
       // double-count the opening quantity.
+      // The server already saved this item with zero on hand: open it, never add a second.
+      if (savedAtZeroRef.current) {
+        router.replace({ pathname: '/item/[id]', params: { id: savedAtZeroRef.current } });
+        return;
+      }
       const singleRequirement = sportsRequirementAlert(sportsProfile, form, {
         sizeRun: false,
         scaleSizeSystem,
@@ -1049,7 +1057,20 @@ export default function NewItem() {
     } catch (e) {
       // A required-attribute refusal names its field in the title.
       const failed = saveErrorAlert(e);
-      Alert.alert(failed.title, failed.body);
+      if (failed.openItemId) {
+        // The item IS saved: the alert says so, and OK opens it. Navigation
+        // waits for the button so the alert is not torn down with the screen.
+        const savedId = failed.openItemId;
+        savedAtZeroRef.current = savedId;
+        Alert.alert(failed.title, failed.body, [
+          {
+            text: 'OK',
+            onPress: () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+          },
+        ]);
+      } else {
+        Alert.alert(failed.title, failed.body);
+      }
     } finally {
       setBusy(false);
     }

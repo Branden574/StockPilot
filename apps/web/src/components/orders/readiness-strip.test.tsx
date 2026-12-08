@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
   readinessOk,
   visibleItemFacts,
 } from '@/test/order-readiness-facts';
+import { offline } from '@/test/rejected-request';
 
 import {
   putAwayTargets,
@@ -685,6 +686,36 @@ describe('ReadinessStrip — Draft PO for what is short (F2-5)', () => {
     expect(screen.queryByRole('button', { name: 'Draft PO for what is short' })).toBeNull();
     expect(screen.getByTestId('readiness-shortfall-po-permission')).toHaveTextContent(
       'Drafting a PO needs a manager with purchase-order access.',
+    );
+  });
+});
+
+// B40: Hold available stock set `holding`, awaited the action with no catch
+// and cleared it only when it answered. A call that got no answer left the
+// button spinning for good with no message.
+describe('ReadinessStrip when Hold available stock gets no answer', () => {
+  const view = (): ReadinessStripView =>
+    readinessStripView(
+      readinessOk(facts('approved', [visibleItemFacts('a', { here: { rack: 10 }, heldOwn: 0 })])),
+      'full',
+      { timeZone: TZ },
+    )!;
+
+  it('says to check the order before trying again, and the button works again', async () => {
+    vi.clearAllMocks();
+    holdOrderStock.mockRejectedValueOnce(offline());
+    const user = userEvent.setup();
+    render(<ReadinessStrip view={view()} holdOrderId="11111111-1111-1111-1111-111111111111" />);
+    await user.click(screen.getByRole('button', { name: 'Hold available stock' }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the stock was held. Check the order before trying again.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(routerRefresh).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Hold available stock' })).toBeEnabled(),
     );
   });
 });

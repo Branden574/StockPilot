@@ -88,7 +88,7 @@ describe('Inventory and Books: the line in the list, the failure line not over i
       '{noWorkspace ? ( notInWorkspace ? null : ( <Body size={11.5} color={c.warnText} style={{ marginTop: 8 }}> {NO_WORKSPACE_LINE} </Body> ) ) : loadError !== null ? (',
     );
     expect(books).toContain(
-      "notInWorkspace ? ( <View style={styles.empty}> <Body style={{ textAlign: 'center' }}>{NOT_IN_WORKSPACE_COPY}</Body> </View> ) : listFailed ? ( <View style={styles.empty}> <Display size={18}>Books did not load.</Display>",
+      "notInWorkspace ? ( <View key={`empty-${scaleKey}`} style={styles.empty}> <Body style={{ textAlign: 'center' }}>{NOT_IN_WORKSPACE_COPY}</Body> </View> ) : listFailed ? ( <View key={`empty-${scaleKey}`} style={styles.empty}> <Display size={18}>Books did not load.</Display>",
     );
   });
 

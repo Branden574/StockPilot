@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import {
   can,
   DASHBOARD_WIDGETS,
+  isManagerOrAbove,
   resolveDashboardWidgets,
   type DashboardLayout,
 } from '@stockpilot/core';
@@ -39,6 +40,7 @@ import { PurchaseOrdersService } from '@/server/services/purchase-orders';
 import { ReportsService } from '@/server/services/reports';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
+import { pageAccessForRequest } from '@/lib/navigation/request-page-access';
 import { moduleAnswer } from '@/lib/modules/module-state';
 import { movementTypeLabel } from '@/lib/movements/movement-type';
 import { ORDERS_AWAITING_SIGNATURE_HREF } from '@/lib/orders/export';
@@ -104,6 +106,11 @@ export default async function DashboardHome() {
   // context itself (no session, no organization, an authenticator code still
   // owed), whatever the layout above it did for this request.
   const ctx = await requireOrgContext();
+
+  // The demo organization's scenario card offers only the pages this member
+  // can open. Asked in the demo organization alone; the module set it reads
+  // is the request-cached one the layout already resolved.
+  const demoCanOpen = ctx.organizationId === DEMO_ORG_ID ? await pageAccessForRequest(ctx) : null;
 
   // Resolve the topbar warehouse filter once and pass it into every
   // summary call so the dashboard tiles, low-stock list, and shift-
@@ -192,7 +199,7 @@ export default async function DashboardHome() {
         <ScopedWarehouseNotice className="text-muted-foreground mt-1.5 text-[12.5px]" />
       </PageHeader>
 
-      {ctx.organizationId === DEMO_ORG_ID && <DemoScenarios />}
+      {demoCanOpen && <DemoScenarios canOpen={demoCanOpen} />}
 
       <Suspense fallback={<OverviewBodySkeleton />}>
         <DashboardBody ctx={ctx} warehouseFilter={warehouseFilter} />
@@ -572,6 +579,10 @@ async function DashboardBody({
     // Already-fetched (request-cached) warehouse list — feeds the value card's
     // interactive location filter without any extra round-trip.
     warehouses: warehousesList,
+    // The value card's location filter, basis toggle and Compare menu read
+    // /api/dashboard/value-series, which refuses below manager. The same
+    // check as that route, so the card offers them only to who it answers.
+    canChangeValueView: isManagerOrAbove(ctx.role),
     barValues,
     breakdownRows,
     analytics: {

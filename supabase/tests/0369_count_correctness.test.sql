@@ -277,10 +277,11 @@ select is(
   'A8: via_ledger is never null');
 
 -- Every stock_movements writer outside the ledger schema that is not SECURITY
--- DEFINER writes UNTRUSTED rows when a user calls it. Today that is the
--- opening-stock copy in duplicate_inventory_item (a brand-new item, never on
--- an open count) and the 0340 location dedup helper. A new invoker writer
--- outside the ledger shows up here.
+-- DEFINER writes UNTRUSTED rows when a user calls it. Today that is the 0340
+-- location dedup helper and the 0490 correction, which only postgres may
+-- run: since 0518 duplicate_inventory_item opens a copy's stock through
+-- open_item_stock (SECURITY DEFINER). A new invoker writer outside the
+-- ledger shows up here.
 -- Changed on purpose by 0395 (L19; was array['public.duplicate_inventory_item']
 -- with the INSERT-only regex 'insert\s+into\s+(public\.)?stock_movements'):
 -- the census now reads 0387's writer forms (INSERT INTO, MERGE INTO [ONLY],
@@ -300,8 +301,8 @@ select is(
     where n.nspname in ('public', 'ledger') and p.prokind = 'f'
       and p.prosrc ~* $re$(insert\s+into|merge\s+into(\s+only)?|update(\s+only)?|delete\s+from(\s+only)?)\s+("?public"?\s*\.\s*)?"?stock_movements\M$re$
       and n.nspname <> 'ledger' and not p.prosecdef),
-  array['public._correct_deleted_items_quantity_2026_12', 'public._dedup_rack_locations', 'public.duplicate_inventory_item'],
-  'A9: the non-ledger invoker writers of stock_movements are the opening-stock copy, the postgres-only location dedup helper and the postgres-only 0490 correction');
+  array['public._correct_deleted_items_quantity_2026_12', 'public._dedup_rack_locations'],
+  'A9: the non-ledger invoker writers of stock_movements are the postgres-only location dedup helper and the postgres-only 0490 correction');
 select is(
   (select string_agg(v.form || '=' || (v.src ~* $re$(insert\s+into|merge\s+into(\s+only)?|update(\s+only)?|delete\s+from(\s+only)?)\s+("?public"?\s*\.\s*)?"?stock_movements\M$re$)::text, ', ' order by v.n)
      from (values

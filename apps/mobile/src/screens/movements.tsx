@@ -7,12 +7,15 @@ import {
 import { useRouter } from 'expo-router';
 import { ArrowLeftRight, Minus, Plus, RotateCcw } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Body, Mono } from '@/components/ui/text';
 import { glassIconWell, glassOpsGroupRow } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { actorText, isRowPersonDeleted } from '@/lib/deleted-user-labels';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
@@ -105,8 +108,12 @@ export default function MovementsScreen() {
   const [refreshing, setRefreshing] = React.useState(false);
   // Only the newest read may land (a refresh, or a workspace switch).
   const seqRef = React.useRef(0);
+  // The organization whose last answered read held more than the screen shows
+  // (null: none). A failed read leaves it as it was.
+  const [cutOrgId, setCutOrgId] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
+    let cutRead = false;
     if (!orgId) return;
     const seq = ++seqRef.current;
     let rows: MovementRow[] | null = null;
@@ -121,10 +128,13 @@ export default function MovementsScreen() {
         )
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
-        .limit(100);
+        // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+        .limit(CUT_SHORT_LISTS.movements.limit + 1);
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
+      const shown = firstRows(data, CUT_SHORT_LISTS.movements);
+      cutRead = shown.cut;
 
       // Web parity (packages/core movement-order-ref.ts): pick/cancel rows
       // written before migration 0306 stringified the ORDER'S UUID into their
@@ -135,7 +145,7 @@ export default function MovementsScreen() {
       // the two run concurrently. A failed/empty lookup degrades to "Order pick"
       // with the parenthetical dropped; the raw uuid never reaches the card.
       const legacyRefIds = collectLegacyRefIdsByKind(
-        (data ?? []).map((row) => ({
+        shown.rows.map((row) => ({
           reason: (row as Record<string, unknown>).reason as string | null,
         })),
       );
@@ -145,7 +155,7 @@ export default function MovementsScreen() {
               .from('order_requests')
               .select('id, order_number')
               .eq('organization_id', orgId)
-              // in-list-bound: legacy refs from the 100 movements this screen reads (.limit(100))
+              // in-list-bound: legacy refs from the 100 movements this screen shows
               .in('id', legacyRefIds.order_request)
           : Promise.resolve({ data: [] as { id: string; order_number: number | null }[] }),
         legacyRefIds.return.length > 0
@@ -153,7 +163,7 @@ export default function MovementsScreen() {
               .from('returns')
               .select('id, return_number')
               .eq('organization_id', orgId)
-              // in-list-bound: legacy refs from the 100 movements this screen reads (.limit(100))
+              // in-list-bound: legacy refs from the 100 movements this screen shows
               .in('id', legacyRefIds.return)
           : Promise.resolve({ data: [] as { id: string; return_number: string | null }[] }),
       ]);
@@ -164,7 +174,7 @@ export default function MovementsScreen() {
         ),
       ]);
 
-      rows = (data ?? []).map((row) => {
+      rows = shown.rows.map((row) => {
         const r = row as Record<string, unknown>;
         const item = r.item as MovementRow['item'] | MovementRow['item'][] | null;
         const actor = r.actor as MovementRow['actor'] | MovementRow['actor'][] | null;
@@ -186,16 +196,20 @@ export default function MovementsScreen() {
       console.warn('[movements] load failed:', e instanceof Error ? e.message : e);
     }
     if (seq !== seqRef.current) return;
+    if (rows) setCutOrgId(cutRead ? orgId : null);
     setStored((prev) => settleList(prev, orgId, rows));
   }, [orgId]);
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
     void load();
   }, [load]);
 
   // Only rows read for the workspace on screen.
   const list = stored && stored.orgId === orgId ? stored : null;
   const rows = list?.rows ?? [];
+  // The read held more than the screen shows: said under the title.
+  const cut = cutOrgId !== null && cutOrgId === orgId;
   // No workspace could be loaded: the read never starts, so say so (a pull
   // loads the workspace again).
   const noWorkspace = !orgId && !workspaceLoading;
@@ -235,6 +249,7 @@ export default function MovementsScreen() {
             : null
       }
       data={rows}
+      header={cut ? <CutShortNote line={CUT_SHORT_LISTS.movements.line} /> : undefined}
       loading={!noWorkspace && list === null}
       refreshing={refreshing}
       onRefresh={() => void refresh()}
@@ -285,6 +300,40 @@ function LedgerRow({
   const pipColor = isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.warnText;
   const verb = TYPE_LABEL[m.movement_type] ?? m.movement_type;
   const actor = actorText(m.actor, m.actor_deleted);
+  // At the accessibility text sizes the change and the day sit under the words:
+  // beside them the column kept its width and left the words almost none (B61).
+  const { fontScale } = useWindowDimensions();
+  const stacked = shouldStackRow(fontScale);
+  const figures = (
+    <View
+      style={
+        stacked
+          ? {
+              flexDirection: 'row',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginTop: 4,
+            }
+          : { alignItems: 'flex-end' }
+      }
+    >
+      <Mono
+        size={15}
+        tracking={0}
+        color={isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.ink}
+      >
+        {isAdd ? '+' : ''}
+        {m.quantity_change}
+      </Mono>
+      <Mono size={11} color={c.ink3} tracking={0.04} style={stacked ? undefined : { marginTop: 2 }}>
+        {new Date(m.created_at).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+        })}
+      </Mono>
+    </View>
+  );
   return (
     <Pressable
       onPress={onPress}
@@ -349,23 +398,9 @@ function LedgerRow({
           {' · '}
           {actor}
         </Mono>
+        {stacked ? figures : null}
       </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Mono
-          size={15}
-          tracking={0}
-          color={isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.ink}
-        >
-          {isAdd ? '+' : ''}
-          {m.quantity_change}
-        </Mono>
-        <Mono size={11} color={c.ink3} tracking={0.04} style={{ marginTop: 2 }}>
-          {new Date(m.created_at).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-          })}
-        </Mono>
-      </View>
+      {stacked ? null : figures}
     </Pressable>
   );
 }

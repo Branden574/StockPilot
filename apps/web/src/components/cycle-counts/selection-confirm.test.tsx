@@ -136,6 +136,62 @@ describe('SelectionConfirm (embedded picker flow)', () => {
     });
   });
 
+  // 0524: a refused assignee leaves the count unassigned. The success toast
+  // used to say nothing of it. The sentence is the one the recount already
+  // shows (core exception-recount.ts).
+  it('says the count started unassigned when the chosen person was not assigned', async () => {
+    const user = userEvent.setup();
+    useCountSelection
+      .getState()
+      .add([{ id: 'a', sku: 'SP-A', name: 'Alpha Charger', itemType: 'product' }]);
+    startActionMock.mockResolvedValue({
+      ok: true,
+      data: { id: 'cc-9', lineCount: 1, skipped: 0, assignedTo: null },
+    });
+    render(
+      <SelectionConfirm
+        members={[{ id: 'u2', name: 'Dana Lee', email: 'dana@example.test' }]}
+        canAssign
+        warehouses={WAREHOUSES}
+      />,
+    );
+    await user.click(screen.getByRole('combobox', { name: /assign to/i }));
+    await user.click(await screen.findByRole('option', { name: 'Dana Lee' }));
+    await user.click(screen.getByRole('button', { name: 'Start count' }));
+    await vi.waitFor(() => {
+      expect(toast.message).toHaveBeenCalledWith(
+        'It was started unassigned and nobody was notified. Assign it from the count.',
+      );
+    });
+    expect(routerMock.push).toHaveBeenCalledWith('/dashboard/cycle-counts/cc-9');
+  });
+
+  it('adds nothing when the chosen person was assigned', async () => {
+    const user = userEvent.setup();
+    useCountSelection
+      .getState()
+      .add([{ id: 'a', sku: 'SP-A', name: 'Alpha Charger', itemType: 'product' }]);
+    startActionMock.mockResolvedValue({
+      ok: true,
+      data: { id: 'cc-9', lineCount: 1, skipped: 0, assignedTo: 'u2' },
+    });
+    render(
+      <SelectionConfirm
+        members={[{ id: 'u2', name: 'Dana Lee', email: 'dana@example.test' }]}
+        canAssign
+        warehouses={WAREHOUSES}
+      />,
+    );
+    await user.click(screen.getByRole('combobox', { name: /assign to/i }));
+    await user.click(await screen.findByRole('option', { name: 'Dana Lee' }));
+    await user.click(screen.getByRole('button', { name: 'Start count' }));
+    await vi.waitFor(() => {
+      expect(routerMock.push).toHaveBeenCalledWith('/dashboard/cycle-counts/cc-9');
+    });
+    expect(toast.message).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Cycle count started · 1 item.');
+  });
+
   it('removing a pick from the review list updates the store', async () => {
     const user = userEvent.setup();
     useCountSelection
