@@ -514,7 +514,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // card's own link kept apart from the draft answer.
   // Re-pinned again (was 33c46728...f3b6, with the owner's yes for this file only): the request and
   // resolution-proof photo thumbnails come from MaintenancePhotoGrid and a tap opens the photo larger.
-  'app/maintenance/[id].tsx': '55116cd5acb691b53ebb7853019b23ab594266a91092f349294bc823384e3bdd',
+  // Re-pinned with the owner's yes for B110 (Classic is meant to change: a maintenance request says
+  // when photos could not be loaded, "1 photo could not be loaded." / "N photos could not be loaded.",
+  // above its photos; the photos that did load still show). Before this the pin was 55116cd5...3bdd.
+  'app/maintenance/[id].tsx': 'c8e4a96022d391354b2e82786c4dffc115713e38e53d853c21e220b409dcd696',
   // Re-pinned for the required fields (Classic is meant to change: the category, building, room, department and
   // contact phone labels carry a required mark, the site's too when the organization has sites, and the form
   // gains an optional photos section before saving). Owner approved re-pinning this one file. Before this the
