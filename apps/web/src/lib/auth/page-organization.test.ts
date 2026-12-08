@@ -182,11 +182,17 @@ describe('isPageOrganizationChanged', () => {
 });
 
 describe('what the person reads', () => {
-  it('is the sentence the organization setup services already answer in this state, character for character', () => {
-    expect(PAGE_ORGANIZATION_CHANGED_COPY).toBe(SETUP_NOTHING_SAVED_COPY);
+  it('is the one sentence for this refusal, character for character', () => {
     expect(PAGE_ORGANIZATION_CHANGED_COPY).toBe(
-      'Nothing was saved. Reload the page and try again.',
+      'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.',
     );
+    expect(pageOrganizationChangedError().message).toBe(PAGE_ORGANIZATION_CHANGED_COPY);
+  });
+
+  it('the organization setup sentence stays its own', () => {
+    // The setup services keep answering theirs for a save that changed no row.
+    expect(SETUP_NOTHING_SAVED_COPY).toBe('Nothing was saved. Reload the page and try again.');
+    expect(PAGE_ORGANIZATION_CHANGED_COPY).not.toBe(SETUP_NOTHING_SAVED_COPY);
   });
 
   it('the order screens read the reason and keep their own sentence for it', () => {

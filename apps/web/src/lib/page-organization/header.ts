@@ -37,15 +37,19 @@ export const PAGE_ORGANIZATION_CHANGED_REASON = 'organization_changed';
 
 /**
  * What the person reads when a request from a page drawn for another
- * organization is refused. The sentence the organization setup services
- * already answer in this same state (W3,
- * server/services/lib/organization-setup-gate.ts SETUP_NOTHING_SAVED_COPY: "a
- * tab left on another organization" is one of its two causes), character for
- * character: page-organization.test.ts holds the two together. True here:
- * the refusal comes before anything is read or written, and a reload draws
- * the page for the organization that is active now.
+ * organization is refused: the one sentence for it, on a save, a read and an
+ * export alike. It says what happened and the two ways on from here: switch
+ * back in the other tab (what was typed here is kept, and the next press goes
+ * through), or reload (the page is then drawn for the organization that is
+ * active now). True in both halves: the refusal comes before anything is
+ * read or written.
+ *
+ * The order screens do not show it: they word a refusal by its reason and
+ * keep their own sentence for this one (core ORDER_ORGANIZATION_CHANGED_COPY,
+ * "... so it wasn't sent ...").
  */
-export const PAGE_ORGANIZATION_CHANGED_COPY = 'Nothing was saved. Reload the page and try again.';
+export const PAGE_ORGANIZATION_CHANGED_COPY =
+  'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.';
 
 /**
  * The organization the header names, trimmed and lower-cased (a uuid compares

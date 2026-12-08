@@ -205,7 +205,8 @@ describe('New location from a page drawn for organization A, while the account i
       ok: false,
       error: {
         code: 'conflict',
-        message: 'Nothing was saved. Reload the page and try again.',
+        message:
+          'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.',
         details: { reason: 'organization_changed' },
       },
     });

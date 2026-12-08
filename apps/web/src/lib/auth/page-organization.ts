@@ -1,3 +1,30 @@
+// ═══ WHEN NEXT IS UPGRADED: CHECK THIS IMPORT AND THE CLIENT'S HALF ═══
+//
+// The repository keeps no upgrade checklist, so the line lives here, at the
+// one import of a Next internal outside the tests. After any Next upgrade,
+// on a PRODUCTION build (`next build` and `next start`, not `next dev`):
+//
+//   1. Re-read `executeActionAndPrepareForRender` in
+//      next/dist/server/app-render/action-handler.js: the request store's
+//      `phase` must still be 'action' while a Server Action runs and 'render'
+//      while its page is drawn again (drawingAPage below reads it).
+//   2. Re-read `fetchServerAction` in next/dist/client/components/
+//      router-reducer/reducers/server-action-reducer.js: an action must still
+//      leave through the global `fetch` with the `next-action` header
+//      (lib/page-organization/client.ts keys on both; client.test.ts holds
+//      the header's name to Next's own constant).
+//   3. In the built app, as an owner of two organizations A and B, on a tab
+//      drawn for A: switch to B, copy that request from the browser's Network
+//      panel as a fetch call, switch back to A, and run the copied call in
+//      the console (it then leaves WITH the page's header for A). It must
+//      answer with page data and the server log must show NO
+//      "[page-organization] refused" line. A refusal there means the built
+//      app no longer shares Next's request store with this module.
+//   4. With a platform admin: act as an organization, then leave from the
+//      banner. It must return to the console with no error page.
+//
+// A test that runs a real action and its re-draw through Next would replace
+// steps 3 and 4.
 import { workUnitAsyncStorage } from 'next/dist/server/app-render/work-unit-async-storage.external';
 
 import { PAGE_ORGANIZATION_HEADER, pageOrganizationDiffers } from '@/lib/page-organization/header';

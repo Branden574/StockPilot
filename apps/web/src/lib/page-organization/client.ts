@@ -42,7 +42,11 @@
 
 import { PAGE_ORGANIZATION_HEADER } from './header';
 
-/** Next's header on a Server Action call (its app-router-headers ACTION_HEADER; client.test.ts holds them equal). */
+/**
+ * Next's header on a Server Action call (its app-router-headers ACTION_HEADER;
+ * client.test.ts holds them equal). After a Next upgrade, see the checklist at
+ * the top of lib/auth/page-organization.ts.
+ */
 export const SERVER_ACTION_HEADER = 'next-action';
 
 /** What the wrapper needs of `window`: so a test can hand it a stand-in. */

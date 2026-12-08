@@ -26,6 +26,10 @@ import { describe, expect, it } from 'vitest';
  *   3. ONE MOUNT: the dashboard layout mounts <PageOrganization>, first, with
  *      its own context's organization, and nothing else mounts it, sets the
  *      organization or installs the wrapper.
+ *   4. ONE PAUSE: only the organization switcher stops naming the
+ *      organization (pausePageOrganization), once, and it resumes in a
+ *      `finally`. A second caller, or one that does not resume, would turn the
+ *      check off for the tab without anything showing it.
  *
  * Not something this can see: a link or a form the browser loads itself (a
  * download, a print page). Those are listed in the module's own comment.
@@ -49,7 +53,8 @@ const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
 const WRAPPER = 'lib/page-organization/client.ts';
 const MOUNT = 'components/dashboard/page-organization.tsx';
 const LAYOUT = 'app/(dashboard)/layout.tsx';
-/** The switcher pauses the organization for its own call (pausePageOrganization); it sets none. */
+const SWITCHER = 'components/dashboard/org-switcher.tsx';
+const PAUSE = 'pausePageOrganization';
 const WRAPPER_API = new Set([
   'setPageOrganization',
   'clearPageOrganization',
@@ -168,6 +173,64 @@ function mountFindings(web: Map<string, string>): string[] {
   return found.sort();
 }
 
+/**
+ * Rule 4. The switcher calls it once, keeps what it returns, and calls that in
+ * a `finally`; no other file calls it or passes it along.
+ */
+function pauseFindings(web: Map<string, string>): string[] {
+  const found: string[] = [];
+  let calls = 0;
+  let resumed = false;
+  for (const [file, source] of web) {
+    if (!source.includes(PAUSE) || file === WRAPPER) continue;
+    const sf = parse(file, source);
+    /** The names the pause's answer is kept under in the switcher. */
+    const kept = new Set<string>();
+    visitAll(sf, (n) => {
+      if (!ts.isIdentifier(n) || n.text !== PAUSE) return;
+      if (ts.isImportSpecifier(n.parent)) return;
+      const call = n.parent;
+      const isCall = ts.isCallExpression(call) && call.expression === n;
+      if (file !== SWITCHER) {
+        found.push(`${file}:${lineOf(sf, n)}: ${isCall ? 'calls' : 'names'} ${PAUSE}`);
+        return;
+      }
+      if (!isCall) {
+        found.push(`${file}:${lineOf(sf, n)}: names ${PAUSE} without calling it`);
+        return;
+      }
+      calls += 1;
+      const declaration = call.parent;
+      if (ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name)) {
+        kept.add(declaration.name.text);
+      } else {
+        found.push(`${file}:${lineOf(sf, n)}: does not keep what ${PAUSE} returns`);
+      }
+    });
+    if (file !== SWITCHER) continue;
+    visitAll(sf, (n) => {
+      if (
+        ts.isTryStatement(n) &&
+        n.finallyBlock &&
+        n.finallyBlock.statements.some(
+          (st) =>
+            ts.isExpressionStatement(st) &&
+            ts.isCallExpression(st.expression) &&
+            ts.isIdentifier(st.expression.expression) &&
+            kept.has(st.expression.expression.text),
+        )
+      ) {
+        resumed = true;
+      }
+    });
+  }
+  if (web.has(SWITCHER)) {
+    if (calls !== 1) found.push(`${SWITCHER}: calls ${PAUSE} ${calls} times`);
+    else if (!resumed) found.push(`${SWITCHER}: does not resume in a finally`);
+  }
+  return found.sort();
+}
+
 /** The layout's returned tree starts with <PageOrganization organizationId={ctx.organizationId} />. */
 function layoutMountsItFirst(source: string): boolean {
   const flat = source.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\s+/g, ' ');
@@ -179,7 +242,7 @@ describe('every request a dashboard page sends to the app goes through fetch', (
 
   it('the scan reads the real tree', () => {
     expect(WEB.size).toBeGreaterThan(500);
-    for (const file of [WRAPPER, MOUNT, LAYOUT, ...Object.keys(REVIEWED_TRANSPORTS)]) {
+    for (const file of [WRAPPER, MOUNT, LAYOUT, SWITCHER, ...Object.keys(REVIEWED_TRANSPORTS)]) {
       expect(WEB.has(file), file).toBe(true);
     }
     // Server code is not in it.
@@ -209,6 +272,67 @@ describe('every request a dashboard page sends to the app goes through fetch', (
   it('rule 3: the dashboard layout is the one mount, and it comes first', () => {
     expect(mountFindings(WEB)).toEqual([]);
     expect(layoutMountsItFirst(WEB.get(LAYOUT)!)).toBe(true);
+  });
+
+  it('rule 4: the organization switcher is the one caller that pauses, and it resumes in a finally', () => {
+    expect(pauseFindings(WEB)).toEqual([]);
+  });
+
+  it('plants: a second caller, a pause that is passed along, and a switcher that does not resume fail rule 4', () => {
+    const goodSwitcher = `export function pick() {
+      const resume = pausePageOrganization();
+      try { run(); } finally { resume(); }
+    }`;
+    expect(pauseFindings(new Map([[SWITCHER, goodSwitcher]]))).toEqual([]);
+    expect(
+      pauseFindings(
+        new Map([
+          [SWITCHER, goodSwitcher],
+          [
+            'components/plant/quiet.tsx',
+            `import { pausePageOrganization } from '@/lib/page-organization/client';
+             export function quiet() { pausePageOrganization(); }
+             export const later = pausePageOrganization;`,
+          ],
+        ]),
+      ),
+    ).toEqual([
+      'components/plant/quiet.tsx:2: calls pausePageOrganization',
+      'components/plant/quiet.tsx:3: names pausePageOrganization',
+    ]);
+    expect(
+      pauseFindings(
+        new Map([
+          [
+            SWITCHER,
+            `export function pick() { const resume = pausePageOrganization(); run(); resume(); }`,
+          ],
+        ]),
+      ),
+    ).toEqual([`${SWITCHER}: does not resume in a finally`]);
+    expect(
+      pauseFindings(new Map([[SWITCHER, `export function pick() { pausePageOrganization(); }`]])),
+    ).toEqual([
+      `${SWITCHER}: does not resume in a finally`,
+      `${SWITCHER}:1: does not keep what pausePageOrganization returns`,
+    ]);
+    expect(pauseFindings(new Map([[SWITCHER, `export function pick() { run(); }`]]))).toEqual([
+      `${SWITCHER}: calls pausePageOrganization 0 times`,
+    ]);
+    expect(
+      pauseFindings(
+        new Map([
+          [
+            SWITCHER,
+            `export function pick() {
+               const a = pausePageOrganization();
+               const b = pausePageOrganization();
+               try { run(); } finally { a(); }
+             }`,
+          ],
+        ]),
+      ),
+    ).toEqual([`${SWITCHER}: calls pausePageOrganization 2 times`]);
   });
 
   it('plants: each rule fails on what it exists to catch', () => {
