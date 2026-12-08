@@ -94,9 +94,9 @@ export type ScheduleCreateOutcome =
 /**
  * The alert for a try that did not end as saved. `earlierUnknown` is true
  * while an earlier try on this screen is still not known to be saved or not:
- * a refusal then says its own sentence and, after it, that the event may be
- * there, under the not-known title, because the refusal is about this try
- * only.
+ * a refusal then says its own sentence and, as a second paragraph, that the
+ * event may be there, under the not-known title, because the refusal is about
+ * this try only.
  */
 export function scheduleCreateAlert(
   outcome: Exclude<ScheduleCreateOutcome, { kind: 'saved' }>,
@@ -108,7 +108,7 @@ export function scheduleCreateAlert(
   if (earlierUnknown) {
     return {
       title: SCHEDULE_CREATE_UNCONFIRMED_TITLE,
-      message: `${outcome.message} ${SCHEDULE_CREATE_COPY.maybeSaved}`,
+      message: `${outcome.message}\n\n${SCHEDULE_CREATE_COPY.maybeSaved}`,
     };
   }
   return { title: SCHEDULE_CREATE_FAILED_TITLE, message: outcome.message };

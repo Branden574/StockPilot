@@ -246,7 +246,7 @@ describe('New event', () => {
     expect(s.submitting.current).toBe(false);
   });
 
-  it('a refused try after one that is not known says its own sentence, then that the event may be saved', async () => {
+  it('a refused try after one that is not known says its own sentence, then, as a second paragraph, that the event may be saved', async () => {
     const s = screen();
     s.create.mockResolvedValueOnce(NOT_KNOWN).mockResolvedValue(NO_CONNECTION);
     await s.submit();
@@ -255,8 +255,8 @@ describe('New event', () => {
     await s.submit();
     expect(s.alert.mock.calls).toEqual([
       ['Event not confirmed', MAYBE_SAVED],
-      ['Event not confirmed', `${NO_CONNECTION.message} ${MAYBE_SAVED}`],
-      ['Event not confirmed', `${NO_CONNECTION.message} ${MAYBE_SAVED}`],
+      ['Event not confirmed', `${NO_CONNECTION.message}\n\n${MAYBE_SAVED}`],
+      ['Event not confirmed', `${NO_CONNECTION.message}\n\n${MAYBE_SAVED}`],
     ]);
     expect(s.back).not.toHaveBeenCalled();
   });
@@ -301,7 +301,7 @@ describe('New event', () => {
       await s.submit();
       expect(s.alert.mock.calls[2], now).toEqual([
         'Event not confirmed',
-        `${MODULE_OFF.message} ${MAYBE_SAVED}`,
+        `${MODULE_OFF.message}\n\n${MAYBE_SAVED}`,
       ]);
     }
   });
@@ -318,7 +318,7 @@ describe('New event', () => {
     s.shownForRef.current = SHOWN;
     await s.submit();
     expect(s.alert.mock.calls).toEqual([
-      ['Event not confirmed', `${MODULE_OFF.message} ${MAYBE_SAVED}`],
+      ['Event not confirmed', `${MODULE_OFF.message}\n\n${MAYBE_SAVED}`],
     ]);
   });
 
@@ -424,12 +424,15 @@ describe('the item screen’s serial numbers', () => {
     const alert = vi.fn();
     const shownForRef = { current: CARD_SHOWN };
     const changing = { current: false };
+    const changes = { current: 0 };
     const isOnline = async () => true;
     const deps: Record<string, unknown> = {
       organizationId: ORG,
       userId: USER,
+      itemId: ITEM_ID,
       shownForRef,
       changing,
+      changes,
       supabase: noTableWrites,
       isOnline,
       changeSerialStatus: change,
@@ -640,7 +643,8 @@ describe('the item screen’s serial numbers', () => {
 
       c.fetchPage.mockResolvedValueOnce({ rows: [{ ...A, current_status: 'damaged' }, B], count: 2 });
       await c.readAgain();
-      expect(c.fetchPage).toHaveBeenLastCalledWith(0);
+      // The pull's read is the quiet one: a failure of it says nothing.
+      expect(c.fetchPage).toHaveBeenLastCalledWith(0, true);
       expect(c.state.rows).toEqual([{ ...A, current_status: 'damaged' }, B]);
       expect(c.state.total).toBe(2);
       expect(c.state.counts).toEqual([2]);
@@ -648,18 +652,107 @@ describe('the item screen’s serial numbers', () => {
       expect(c.state.error).toBeNull();
     });
 
-    it('a list that still does not read leaves what is shown, and the read says so itself', async () => {
+    /** The card's own read, run against a list read that fails with `words`. */
+    function realRead(c: ReturnType<typeof card>, words: string) {
+      const answer = { data: null, count: null, error: { message: words } };
+      const query: Record<string, unknown> = {};
+      for (const step of ['select', 'eq', 'order']) query[step] = () => query;
+      query.range = async () => answer;
+      return screenCallback<(offset: number, quiet?: boolean) => Promise<unknown>>(ITEM, 'fetchPage', {
+        supabase: { from: () => query },
+        organizationId: ORG,
+        itemId: ITEM_ID,
+        SERIALS_PAGE_SIZE: 25,
+        isSerialStatus: () => true,
+        setError: (v: string | null) => {
+          c.state.error = v;
+          c.state.errors.push(v);
+        },
+      });
+    }
+
+    it('a list that still does not read leaves the card as it was: what it said stays, and nothing else is said', async () => {
       const c = card();
       c.state.rows = [];
       c.state.error = 'connection sentence';
-      c.fetchPage.mockImplementation(async () => {
-        c.state.error = 'the read’s own words';
-        return null;
-      });
+      const read = realRead(c, 'the read’s own words');
+      c.fetchPage.mockImplementation(read);
       await c.readAgain();
+      expect(c.fetchPage).toHaveBeenCalledWith(0, true);
       expect(c.state.rows).toEqual([]);
-      expect(c.state.error).toBe('the read’s own words');
+      expect(c.state.error).toBe('connection sentence');
+      expect(c.state.errors).toEqual([]);
       expect(c.state.counts).toEqual([]);
+    });
+
+    it('a loaded card whose pull does not read shows nothing new', async () => {
+      const c = card();
+      c.fetchPage.mockImplementation(realRead(c, 'the read’s own words'));
+      await c.readAgain();
+      expect(c.state.rows.map((r) => r.id)).toEqual([A.id, B.id, FROM_RECEIPT.id]);
+      expect(c.state.error).toBeUndefined();
+      expect(c.state.errors).toEqual([]);
+    });
+
+    it('any other read that fails still says so', async () => {
+      const c = card();
+      expect(await realRead(c, 'the read’s own words')(0)).toBeNull();
+      expect(c.state.errors).toEqual(['the read’s own words']);
+    });
+
+    it('a read still out when a status change starts is dropped: the saved status stays', async () => {
+      const c = card();
+      const out = held<unknown>();
+      c.fetchPage.mockReturnValueOnce(out.promise);
+      const pull = c.readAgain();
+      c.change.mockResolvedValue({ kind: 'saved', status: 'damaged' });
+      await c.changeStatus(A, 'damaged');
+      out.resolve({ rows: [A, B, FROM_RECEIPT], count: 3 });
+      await pull;
+      expect(statusOf(c.state.rows, A.id)).toBe('damaged');
+      expect(c.state.counts).toEqual([]);
+    });
+
+    it('a read still out when a status change is refused is dropped: what was said stays', async () => {
+      const c = card();
+      const out = held<unknown>();
+      c.fetchPage.mockReturnValueOnce(out.promise);
+      const pull = c.readAgain();
+      c.change.mockResolvedValue({ kind: 'refused', message: 'a sentence', gone: false });
+      await c.changeStatus(A, 'damaged');
+      out.resolve({ rows: [A, B, FROM_RECEIPT], count: 3 });
+      await pull;
+      expect(c.state.error).toBe('a sentence');
+    });
+
+    it('a read still out when a delete starts is dropped: the row stays gone', async () => {
+      const c = card();
+      const out = held<unknown>();
+      c.fetchPage.mockReturnValueOnce(out.promise);
+      const pull = c.readAgain();
+      c.remove.mockResolvedValue({ kind: 'saved' });
+      await c.removeSerial(A);
+      out.resolve({ rows: [A, B, FROM_RECEIPT], count: 3 });
+      await pull;
+      expect(c.state.rows.map((r) => r.id)).toEqual([B.id, FROM_RECEIPT.id]);
+      expect(c.state.total).toBe(2);
+      expect(c.state.errors).toEqual([]);
+    });
+
+    it('a read that answers while a change is still out is dropped', async () => {
+      const c = card();
+      const out = held<unknown>();
+      c.fetchPage.mockReturnValueOnce(out.promise);
+      const pull = c.readAgain();
+      const change = held<unknown>();
+      c.change.mockReturnValueOnce(change.promise);
+      const changing = c.changeStatus(A, 'damaged');
+      out.resolve({ rows: [B], count: 1 });
+      await pull;
+      expect(c.state.rows.map((r) => r.id)).toEqual([A.id, B.id, FROM_RECEIPT.id]);
+      change.resolve({ kind: 'saved', status: 'damaged' });
+      await changing;
+      expect(statusOf(c.state.rows, A.id)).toBe('damaged');
     });
 
     it('while a change is out nothing is read: its own result says what is shown', async () => {

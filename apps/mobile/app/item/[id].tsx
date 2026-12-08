@@ -3797,9 +3797,13 @@ function SerialsCard({
   // One status change or delete at a time. Held in a ref too, so two taps in
   // one frame send one.
   const changing = React.useRef(false);
+  // Counts the status changes and deletes started, so a read begun before
+  // one of them is not shown over its result.
+  const changes = React.useRef(0);
 
+  // `quiet`: a read that fails says nothing and leaves what the card says.
   const fetchPage = React.useCallback(
-    async (offset: number): Promise<{ rows: SerialRow[]; count: number } | null> => {
+    async (offset: number, quiet = false): Promise<{ rows: SerialRow[]; count: number } | null> => {
       const {
         data,
         count,
@@ -3815,7 +3819,7 @@ function SerialsCard({
         .order('id', { ascending: true })
         .range(offset, offset + SERIALS_PAGE_SIZE - 1);
       if (qErr) {
-        setError(qErr.message);
+        if (!quiet) setError(qErr.message);
         return null;
       }
       const mapped: SerialRow[] = (data ?? []).map((row) => {
@@ -3854,13 +3858,16 @@ function SerialsCard({
   // The item screen's pull: the list is read again, so a card left with no
   // rows after a change that is not known can be read without leaving the
   // item. A read that answers replaces the rows and what was said about the
-  // old ones; one that fails says so itself (fetchPage). While a change is
-  // out nothing is read: its own result says what is shown.
+  // old ones; one that fails leaves the card as it was and says nothing.
+  // While a change is out nothing is read, and a read that a change started
+  // during is dropped: the change's own result says what is shown.
   const readAgain = React.useCallback(async () => {
     if (changing.current) return;
     const startedFor = shownForRef.current;
-    const res = await fetchPage(0);
-    if (!res || shownForRef.current !== startedFor) return;
+    const startedAt = changes.current;
+    const res = await fetchPage(0, true);
+    if (!res || changing.current || changes.current !== startedAt) return;
+    if (shownForRef.current !== startedFor) return;
     setRows(res.rows);
     setTotal(res.count);
     onCountChange(res.count);
@@ -3922,6 +3929,7 @@ function SerialsCard({
     if (next === row.current_status) return;
     if (!userId || changing.current) return;
     changing.current = true;
+    changes.current += 1;
     const startedFor = shownForRef.current;
     setMutatingId(row.id);
     setError(null);
@@ -3994,6 +4002,7 @@ function SerialsCard({
   async function removeSerial(row: SerialRow) {
     if (!userId || changing.current) return;
     changing.current = true;
+    changes.current += 1;
     const startedFor = shownForRef.current;
     setMutatingId(row.id);
     try {

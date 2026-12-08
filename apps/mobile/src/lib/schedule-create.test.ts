@@ -311,8 +311,17 @@ describe('what the alert says', () => {
     expect(scheduleCreateAlert(REFUSED, true)).toEqual({
       title: 'Event not confirmed',
       message:
-        'Schedule is turned off for this organization. This may not have been saved. Check the Schedule before adding it again.',
+        'Schedule is turned off for this organization.\n\nThis may not have been saved. Check the Schedule before adding it again.',
     });
+  });
+
+  it('a refusal with no full stop is still its own paragraph', () => {
+    expect(
+      scheduleCreateAlert({ kind: 'refused', message: 'End time must be on or after the start time' }, true)
+        .message,
+    ).toBe(
+      'End time must be on or after the start time\n\nThis may not have been saved. Check the Schedule before adding it again.',
+    );
   });
 
   it('a second result that is not known says the sentence once', () => {

@@ -199,7 +199,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes of 2026-12-08 (Classic is meant to change: an unknown result has
   // its own title and is remembered until it is confirmed). Before this the pin was
   // f51a4c75...290b.
-  'app/item/[id].tsx': '50b36bb30f822961d7f29d6cffeeb5ff9042f3c7fc6069a817a1c16bb0e9aad0',
+  // Re-pinned again under the same yes (Classic is meant to change: an unknown result has its own
+  // title and is remembered until it is confirmed; here, a pull whose read fails leaves the card as
+  // it was, and a read begun before a status change or delete is not shown over its result). Before
+  // this the pin was 50b36bb3...aad0.
+  'app/item/[id].tsx': '574cec2de9ee3949fecec86c0b83acd14fadad53bad6df339aa06b59df048568',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
