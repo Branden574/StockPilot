@@ -187,12 +187,12 @@ import {
   SERIAL_STATUS_LABELS,
   type SerialStatus,
   canDeleteSerial,
-  duplicateSerialFromDbError,
   formatSerialDate,
   isSerialStatus,
   serialSourceLabel,
   validateSerialInput,
 } from '@/lib/serials';
+import { addItemSerials, changeSerialStatus, deleteSerial } from '@/lib/serials-api';
 import { fontScaleKey, shouldStackItemTabs, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { actorText, isRowPersonDeleted } from '@/lib/deleted-user-labels';
 import { supabase } from '@/lib/supabase';
@@ -2508,6 +2508,7 @@ export default function ItemDetail() {
               <SerialsCard
                 itemId={item.id}
                 organizationId={item.organization_id}
+                userId={user?.id ?? null}
                 defaultWarehouseId={item.warehouse_id}
                 canWrite={canWriteSerials}
                 onCountChange={setSerialCount}
@@ -3747,18 +3748,24 @@ const SERIALS_PAGE_SIZE = 25;
  * Receipt-captured rows (receipt_line_id set) are never deletable from
  * mobile; they keep the PO audit trail — change status instead.
  *
+ * A status change, a delete and an add are saved by the server
+ * (serials-api.ts), which checks who may make them and records them. A row
+ * shows a change only once it is known to be saved.
+ *
  * Errors surface INLINE in the card (persistent crit-red Text), per the
  * project's modal-error rule; Alert only supplements confirmations.
  */
 function SerialsCard({
   itemId,
   organizationId,
+  userId,
   defaultWarehouseId,
   canWrite,
   onCountChange,
 }: {
   itemId: string;
   organizationId: string;
+  userId: string | null;
   defaultWarehouseId: string | null;
   canWrite: boolean;
   onCountChange: (count: number) => void;
@@ -3772,6 +3779,17 @@ function SerialsCard({
   const [mutatingId, setMutatingId] = React.useState<string | null>(null);
   const [statusTarget, setStatusTarget] = React.useState<SerialRow | null>(null);
   const [addOpen, setAddOpen] = React.useState(false);
+  // The account, organization and item the rows are shown for. A change is
+  // sent under them, and an answer that arrives after any of them changed
+  // touches nothing.
+  const shownFor = `${userId ?? ''}:${organizationId}:${itemId}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
+  // One status change or delete at a time. Held in a ref too, so two taps in
+  // one frame send one.
+  const changing = React.useRef(false);
 
   const fetchPage = React.useCallback(
     async (offset: number): Promise<{ rows: SerialRow[]; count: number } | null> => {
@@ -3842,31 +3860,81 @@ function SerialsCard({
     setLoadingMore(false);
   }
 
+  // A row that is no longer on the item leaves the list and the count.
+  function removeRow(id: string) {
+    setRows((prev) => prev.filter((r) => r.id !== id));
+    setTotal((t) => {
+      const nextTotal = Math.max(0, t - 1);
+      onCountChange(nextTotal);
+      return nextTotal;
+    });
+  }
+
+  // After a change whose result is not known (no clear answer, and the row
+  // could not be read either): the list is read again. The rows shown are the
+  // ones that read gives, or none when it fails too, and `message` is said
+  // either way, after the read's own words.
+  async function showNotKnown(message: string, startedFor: string) {
+    const res = await fetchPage(0);
+    if (shownForRef.current !== startedFor) return;
+    if (res) {
+      setRows(res.rows);
+      setTotal(res.count);
+      onCountChange(res.count);
+    } else {
+      setRows([]);
+    }
+    setError(message);
+  }
+
   async function changeStatus(row: SerialRow, next: SerialStatus) {
     if (next === row.current_status) return;
+    if (!userId || changing.current) return;
+    changing.current = true;
+    const startedFor = shownForRef.current;
     setMutatingId(row.id);
     setError(null);
-    // .update().eq() is fail-open on 0 rows — .select().maybeSingle()
-    // proves a row actually changed (recurring bug pattern).
-    const { data, error: uErr } = await supabase
-      .from('serial_registry')
-      .update({ current_status: next, updated_at: new Date().toISOString() })
-      .eq('id', row.id)
-      .eq('organization_id', organizationId)
-      .select('id')
-      .maybeSingle();
-    setMutatingId(null);
-    if (uErr) {
-      setError(`Could not update ${row.serial_number}: ${uErr.message}`);
-      return;
-    }
-    if (!data) {
-      setError(
-        `Could not update ${row.serial_number} — it may have been removed or you may not have access.`,
+    try {
+      const outcome = await changeSerialStatus(
+        {
+          serialId: row.id,
+          serialNumber: row.serial_number,
+          status: next,
+          orgId: organizationId,
+          userId,
+        },
+        { client: supabase, isOnline },
       );
-      return;
+      if (shownForRef.current !== startedFor) return;
+      if (outcome.kind === 'saved') {
+        const saved = outcome.status;
+        setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, current_status: saved } : r)));
+        return;
+      }
+      if (outcome.kind === 'unconfirmed') {
+        await showNotKnown(outcome.message, startedFor);
+        return;
+      }
+      setError(outcome.message);
+      if (outcome.kind === 'refused') {
+        if (outcome.gone) removeRow(row.id);
+        return;
+      }
+      // No clear answer came, and the row, read again, says what it has.
+      const read = outcome.status;
+      if (read === null) {
+        removeRow(row.id);
+        return;
+      }
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === row.id ? { ...r, current_status: isSerialStatus(read) ? read : 'available' } : r,
+        ),
+      );
+    } finally {
+      changing.current = false;
+      setMutatingId(null);
     }
-    setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, current_status: next } : r)));
   }
 
   function confirmDelete(row: SerialRow) {
@@ -3875,42 +3943,49 @@ function SerialsCard({
       return;
     }
     setError(null);
+    // The account, organization and item the question is asked under: Delete
+    // pressed after any of them changed sends nothing.
+    const askedFor = shownForRef.current;
     Alert.alert('Delete serial?', `${row.serial_number} will be removed from the registry.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
-        onPress: () =>
-          void (async () => {
-            setMutatingId(row.id);
-            const { data, error: dErr } = await supabase
-              .from('serial_registry')
-              .delete()
-              .eq('id', row.id)
-              .eq('organization_id', organizationId)
-              .is('receipt_line_id', null)
-              .select('id')
-              .maybeSingle();
-            setMutatingId(null);
-            if (dErr) {
-              setError(`Could not delete ${row.serial_number}: ${dErr.message}`);
-              return;
-            }
-            if (!data) {
-              setError(
-                `Could not delete ${row.serial_number} — it may be receipt-linked or already removed.`,
-              );
-              return;
-            }
-            setRows((prev) => prev.filter((r) => r.id !== row.id));
-            setTotal((t) => {
-              const nextTotal = Math.max(0, t - 1);
-              onCountChange(nextTotal);
-              return nextTotal;
-            });
-          })(),
+        onPress: () => {
+          if (shownForRef.current !== askedFor) return;
+          void removeSerial(row);
+        },
       },
     ]);
+  }
+
+  // After Delete: the server removes the serial number.
+  async function removeSerial(row: SerialRow) {
+    if (!userId || changing.current) return;
+    changing.current = true;
+    const startedFor = shownForRef.current;
+    setMutatingId(row.id);
+    try {
+      const outcome = await deleteSerial(
+        { serialId: row.id, serialNumber: row.serial_number, orgId: organizationId, userId },
+        { client: supabase, isOnline },
+      );
+      if (shownForRef.current !== startedFor) return;
+      if (outcome.kind === 'saved') {
+        removeRow(row.id);
+        return;
+      }
+      if (outcome.kind === 'unconfirmed') {
+        await showNotKnown(outcome.message, startedFor);
+        return;
+      }
+      setError(outcome.message);
+      // The server answered that it is not there: it leaves the list.
+      if (outcome.kind === 'refused' && outcome.gone) removeRow(row.id);
+    } finally {
+      changing.current = false;
+      setMutatingId(null);
+    }
   }
 
   const remaining = Math.max(0, total - rows.length);
@@ -4066,6 +4141,7 @@ function SerialsCard({
         visible={addOpen}
         itemId={itemId}
         organizationId={organizationId}
+        userId={userId}
         defaultWarehouseId={defaultWarehouseId}
         onClose={() => setAddOpen(false)}
         onAdded={() => {
@@ -4247,14 +4323,15 @@ function SerialStatusSheet({
 
 /**
  * Add-serials sheet — multiline "one per line" input + active-warehouse
- * picker. Inserts rows as manual ('available', receipt_line_id null).
- * All errors (validation, duplicate 23505, RLS) render INLINE and
- * persist until the next attempt.
+ * picker. The server adds the rows as manual ones (serials-api.ts).
+ * Every refusal renders INLINE and persists until the next attempt.
+ * `onAdded` closes the sheet and reads the list again.
  */
 function AddSerialsModal({
   visible,
   itemId,
   organizationId,
+  userId,
   defaultWarehouseId,
   onClose,
   onAdded,
@@ -4262,10 +4339,27 @@ function AddSerialsModal({
   visible: boolean;
   itemId: string;
   organizationId: string;
+  userId: string | null;
   defaultWarehouseId: string | null;
   onClose: () => void;
   onAdded: (added: number) => void;
 }) {
+  // True after an add whose result is not known (no clear answer, and the
+  // item could not be read either). It lives here, not in the keyed content,
+  // so closing the sheet can act on it.
+  const [notKnown, setNotKnown] = React.useState(false);
+
+  // Closing after such an add reads the list again: the serial numbers may
+  // be on the item.
+  function closeSheet() {
+    if (notKnown) {
+      setNotKnown(false);
+      onAdded(0);
+      return;
+    }
+    onClose();
+  }
+
   // Warehouse list + selection live on the WRAPPER so the chosen warehouse
   // deliberately persists across opens (kept when still valid, exactly as the
   // old visible-effect's functional set did); the sheet's draft fields live in
@@ -4311,7 +4405,7 @@ function AddSerialsModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={closeSheet}
       statusBarTranslucent
     >
       {/* Reset-by-remount: keying the content on the open/closed flip clears
@@ -4321,11 +4415,14 @@ function AddSerialsModal({
         key={String(visible)}
         itemId={itemId}
         organizationId={organizationId}
+        userId={userId}
         warehouses={warehouses}
         warehouseId={warehouseId}
         setWarehouseId={setWarehouseId}
         warehousesError={warehousesError}
-        onClose={onClose}
+        recheck={notKnown}
+        onNotKnown={setNotKnown}
+        onClose={closeSheet}
         onAdded={onAdded}
       />
     </Modal>
@@ -4335,19 +4432,26 @@ function AddSerialsModal({
 function AddSerialsModalContent({
   itemId,
   organizationId,
+  userId,
   warehouses,
   warehouseId,
   setWarehouseId,
   warehousesError,
+  recheck,
+  onNotKnown,
   onClose,
   onAdded,
 }: {
   itemId: string;
   organizationId: string;
+  userId: string | null;
   warehouses: { id: string; name: string }[] | null;
   warehouseId: string | null;
   setWarehouseId: (id: string) => void;
   warehousesError: string | null;
+  /** The last add's result is not known: the next one reads the item whatever its answer. */
+  recheck: boolean;
+  onNotKnown: (notKnown: boolean) => void;
   onClose: () => void;
   onAdded: (added: number) => void;
 }) {
@@ -4361,40 +4465,58 @@ function AddSerialsModalContent({
   // One inline error slot, exactly as before the split: a submit error (fresh
   // per open) or the warehouse-load error from the wrapper's fetch.
   const error = submitError ?? warehousesError;
+  // The account, organization and item the sheet is open for: an answer that
+  // arrives after any of them changed touches nothing.
+  const shownFor = `${userId ?? ''}:${organizationId}:${itemId}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
+  // Held in a ref too, so two taps in one frame send one request.
+  const submitting = React.useRef(false);
 
   const parsed = React.useMemo(() => validateSerialInput(text), [text]);
   const canSubmit =
-    !busy && parsed.serials.length > 0 && parsed.errors.length === 0 && !!warehouseId;
+    !busy &&
+    parsed.serials.length > 0 &&
+    parsed.errors.length === 0 &&
+    !!warehouseId &&
+    !!userId;
 
-  async function submit() {
-    if (!canSubmit || !warehouseId) return;
+  // The server adds the serial numbers. The sheet closes only once they are
+  // known to be on the item.
+  async function addSerials() {
+    if (!canSubmit || !warehouseId || !userId) return;
+    if (submitting.current) return;
+    submitting.current = true;
+    const startedFor = shownForRef.current;
     setBusy(true);
     setSubmitError(null);
-    const { error: insErr } = await supabase.from('serial_registry').insert(
-      parsed.serials.map((serial_number) => ({
-        organization_id: organizationId,
-        item_id: itemId,
-        serial_number,
-        warehouse_id: warehouseId,
-        current_status: 'available',
-        receipt_line_id: null,
-      })),
-    );
-    setBusy(false);
-    if (insErr) {
-      if (insErr.code === '23505') {
-        const dup = duplicateSerialFromDbError(insErr.details ?? insErr.message);
-        setSubmitError(
-          dup
-            ? `Serial ${dup} already exists for this item. Remove it and try again.`
-            : 'One of these serials already exists for this item.',
-        );
-      } else {
-        setSubmitError(insErr.message);
+    try {
+      const outcome = await addItemSerials(
+        {
+          itemId,
+          warehouseId,
+          serials: parsed.serials,
+          orgId: organizationId,
+          userId,
+          recheck,
+        },
+        { client: supabase, isOnline },
+      );
+      if (shownForRef.current !== startedFor) return;
+      // Not known only when no clear answer came and the item could not be
+      // read; an answer alone never ends that, a read does.
+      onNotKnown(outcome.kind === 'unconfirmed');
+      if (outcome.kind === 'saved') {
+        onAdded(outcome.added);
+        return;
       }
-      return;
+      setSubmitError(outcome.message);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
     }
-    onAdded(parsed.serials.length);
   }
 
   return (
@@ -4556,7 +4678,7 @@ function AddSerialsModalContent({
                 </Button>
               </View>
               <View style={{ flex: 1 }}>
-                <Button block onPress={() => void submit()} disabled={!canSubmit}>
+                <Button block onPress={() => void addSerials()} disabled={!canSubmit}>
                   {busy ? 'Adding…' : 'Add serials'}
                 </Button>
               </View>
