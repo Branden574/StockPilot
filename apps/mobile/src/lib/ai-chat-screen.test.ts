@@ -404,7 +404,7 @@ describe('the AI chat screen with a photographed list', () => {
     expect(sixty.requests).toHaveLength(0);
     expect(sixty.state.turns).toEqual([]);
     expect(sixty.state.uploading).toBe(false);
-    expect(sixty.alerts).toEqual([['Upload failed', ASSISTANT_ISBN_LIST_TOO_LONG]]);
+    expect(sixty.alerts).toEqual([['List too long', ASSISTANT_ISBN_LIST_TOO_LONG]]);
   });
 
   it('a photo that gets no answer says the plain sentence, never the system\'s words', async () => {

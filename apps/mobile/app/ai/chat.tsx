@@ -290,7 +290,7 @@ export default function AIChat() {
       // The assistant reads up to 50 ISBNs in one message: a longer list is
       // refused here with the web's sentence, and nothing is sent.
       if (isbnListTooLong(isbns.length)) {
-        Alert.alert('Upload failed', ASSISTANT_ISBN_LIST_TOO_LONG);
+        Alert.alert('List too long', ASSISTANT_ISBN_LIST_TOO_LONG);
         return;
       }
       // Auto-send the extracted ISBNs so the agent can add the books.
