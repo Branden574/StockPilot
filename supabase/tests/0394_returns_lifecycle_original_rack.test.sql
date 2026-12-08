@@ -663,8 +663,11 @@ select is(
 select is(
   array(select p.proname::text from pg_proc p
          where p.pronamespace = 'ledger'::regnamespace and p.prosecdef order by 1),
-  array['apply_holding_delta', 'apply_level_delta_for', 'cycle_count_line_superseded', 'process_return_disposition'],
-  'A9: the ledger schema still has exactly the four SECURITY DEFINER functions of 0359 test 15');
+  -- 0525 added the four ledger.kit_* helpers of the staff hand-out path (0359
+  -- test 15 lists them and says why); none is a returns function.
+  array['apply_holding_delta', 'apply_level_delta_for', 'cycle_count_line_superseded',
+        'kit_for_staff_hand_out', 'kit_hand_out_key', 'kit_hand_out_key_begin', 'kit_hand_out_key_done', 'process_return_disposition'],
+  'A9: the ledger schema still has exactly the SECURITY DEFINER functions of 0359 test 15 (four, and since 0525 the four staff hand-out helpers)');
 select is(
   (select count(*)::int from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prosecdef

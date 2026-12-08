@@ -1558,6 +1558,17 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
 
+  # Staff hand out kits (0525, docket B160 step 2): a staff member who holds
+  # bundles:distribute and is assigned to the warehouse hands out kits; a
+  # viewer, a staff member without the permission or outside the warehouse,
+  # a pending or disabled member and another organization's staff are still
+  # refused; one hand-out per event and per retry key in every order; the
+  # four ledger.kit_* helpers answer only inside a ledger call and only for
+  # staff or above holding the permission. The two-session proof is
+  # scripts/db-concurrency/0525_staff_hand_out_races.sh; the lock footprint is
+  # scripts/db-concurrency/0525_migration_lock_footprint.sh.
+  supabase/tests/0525_kit_hand_out_by_staff.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
