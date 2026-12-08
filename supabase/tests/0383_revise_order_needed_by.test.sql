@@ -973,7 +973,12 @@ select is(
   -- Re-pinned by 0505 (was de59c8e1a6e3c0835c8623e9854d341b|18): ledger._seal's
   -- warehouse arm gained the act-as expiry term (docket S47); header, owner and
   -- ACL unchanged.
-  'ledger.*|efb6e2af44be53607676d4baed0126a3|18\n'
+  -- Re-pinned by 0525 (was efb6e2af44be53607676d4baed0126a3|18): ledger.distribute_bundle
+  -- gained its lines tagged -- 0525 (header, owner and ACL unchanged) and the
+  -- four ledger.kit_* helpers of the staff hand-out path were added (18 to 22).
+  -- 0525's S6 swaps the body back, leaves the helpers out and gets
+  -- efb6e2af|18 again.
+  'ledger.*|cac9b19f7efd3ba2fbd32b49e5c2cb78|22\n'
   -- Re-pinned by 0384 (was c388801c0cca0196bed7d51dc7df2096): the
   -- schedule_events insert and update WITH CHECK gained
   -- order_request_in_org(order_request_id, organization_id); every earlier
