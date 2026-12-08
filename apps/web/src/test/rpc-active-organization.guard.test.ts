@@ -731,6 +731,14 @@ const REGISTRY: Record<string, Entry> = {
     'takes_org',
     "The one export-event writer: the checked service context's organization, or the one the server resolved for a requester's return or a public request (outbox-publish-sites.guard.test.ts pins both).",
   ],
+  'server/lib/outbox-events.ts::note_missed_export_event': [
+    'takes_org',
+    "Notes an export event whose write failed (0528): the checked service context's organization, and the function refuses a record that is not in it (and any caller who is not the member whose action it was).",
+  ],
+  'server/lib/outbox-events.ts::queue_missed_export_event': [
+    'not_org_data',
+    "The export drain's cron, with no active organization: it settles one noted event by the note's id, and the function takes the organization, topic and record from the note itself (0528; outbox-publish-sites.guard.test.ts pins its one caller).",
+  ],
   'server/services/order-requests.ts::confirm_physical_signature': S39('2 (paper signature)'),
   'server/services/order-requests.ts::generate_order_packing_slips': RWA,
   'server/services/order-requests.ts::hold_order_stock': RWA,

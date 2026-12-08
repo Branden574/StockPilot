@@ -8,6 +8,7 @@ import { OVERDUE_PO_STATUSES } from '@/lib/purchase-orders/tabs';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { mapWithConcurrency } from '@/lib/supabase/in-filter';
 import { RowFailures } from '@/server/lib/action-error-result';
+import { purchaseOrderOrderedPayload } from '@/server/lib/export-event-payloads';
 import { noticeAudience, PURCHASE_ORDER_NOTICE_AUDIENCE } from '@/server/lib/notice-audience';
 import { publishOutboxEvent } from '@/server/lib/outbox-events';
 import { createNotification } from './notifications';
@@ -1690,7 +1691,7 @@ export class PurchaseOrdersService {
       await publishOutboxEvent(this.ctx, {
         topic: 'purchase_order.ordered',
         aggregateId: id,
-        payload: { poId: id },
+        payload: purchaseOrderOrderedPayload(id),
       });
     }
     if (status === 'cancelled') {

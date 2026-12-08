@@ -896,6 +896,16 @@ PGTAP_TESTS=(
   # exactly a named list (each with its reason); planted probes prove each
   # detector.
   supabase/tests/0501_export_queue_writers.test.sql
+  # A missed export event is noted and recorded once (0528, docket B85): only
+  # the member whose action it was notes it, for a record of the
+  # organization their request runs in that they could act on, less than 24
+  # hours old; only the service role records it, through publish_outbox,
+  # once, never after 24 hours and never for a record that is gone,
+  # cancelled or reversed; the table is nobody's to write, and no trigger
+  # notes or records anything. The two-session proof is
+  # scripts/db-concurrency/0528_two_runs_one_event.sh; the lock footprint is
+  # scripts/db-concurrency/0528_migration_lock_footprint.sh.
+  supabase/tests/0528_missed_export_event_requeue.test.sql
   # Small rule terms (0502, docket S103): a member updates only read_at of a
   # notification and only body, edited_at and deleted_at of a procedure
   # comment; a category names only its organization's size scale or a
@@ -2856,6 +2866,12 @@ WEB_TESTS=(
   # anywhere else on the web, the phone and core.
   src/test/outbox-publish-sites.guard.test.ts
   src/server/lib/outbox-events.test.ts
+  # The run that records the export events an action could not record when
+  # it happened (docket B85, migration 0528): the payload is rebuilt from the
+  # stored record in the note's organization, the database function decides
+  # (once, 24 hours, the record's state), and a database without the table
+  # or the function is today's behaviour.
+  src/server/services/missed-export-events.test.ts
   # Which cycle counts a member reads: one rule (lib/auth/count-read-scope.ts)
   # for the count list, the count page and count sheet, a count's linked
   # exceptions, and the open counts the phone's sync sends. Managers and

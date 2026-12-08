@@ -20,6 +20,10 @@ import {
   drainIntegrationDeliveries,
   WEBHOOK_DRAIN_SHARE_MS,
 } from '@/server/services/integration-events';
+import {
+  MISSED_EXPORT_SHARE_MS,
+  recordMissedExportEvents,
+} from '@/server/services/missed-export-events';
 import { sweepExpiredImpersonations } from '@/server/services/platform/impersonation';
 import { quickbooksConnector } from '@/server/connectors/quickbooks';
 import { QboClient, type QboEnv } from '@/server/connectors/quickbooks/client';
@@ -227,6 +231,12 @@ export async function GET(req: Request) {
     const share: WebhookDrainResult = await drainIntegrationDeliveries(admin, now, undefined, {
       deadlineAt: now.getTime() + WEBHOOK_DRAIN_SHARE_MS,
     }).catch(() => ({ attempted: 0, delivered: 0 }));
+    // Export events an action could not record when it happened (docket B85):
+    // each one noted in the database is recorded now, once, so the drain
+    // below sends it in this same run. Before the drain, inside its own
+    // short share; it never throws, and what it leaves waits for the next
+    // tick. Nothing is read when the database has no such notes.
+    await recordMissedExportEvents(admin, { deadlineAt: Date.now() + MISSED_EXPORT_SHARE_MS });
     const result = await runDrain(admin, CONNECTORS, now, { deadlineAt });
     // Monthly valuation runs AFTER the drain and must never fail the response —
     // runMonthlyValuation swallows + reports its own errors.
