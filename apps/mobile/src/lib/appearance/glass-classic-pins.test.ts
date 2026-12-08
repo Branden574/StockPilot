@@ -532,7 +532,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // box with a focus edge, and the heading shows the typed number first). Before this the pin was
   // da091d81...db5d. Re-pinned again for the shared PO number check (a document number that
   // fails it is shown as unread, with a note) and an empty box meaning generate.
-  'app/po-import/[id].tsx': 'bef95c2949b4feacff469f5f61787b1b23ec122ef259fc5e7937ea8145baf9d7',
+  // Re-pinned for B57 (Classic is meant to change: the date follows the organization's time zone).
+  // Before B57 the projection was bef95c29...9d7, the pin it had.
+  'app/po-import/[id].tsx': '68c8b229059b4d0bb5a79d1e00caed6b2bb7eef2ae0cbed93470f96ae954f562',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // a69061a2...b10c, the pin it had.

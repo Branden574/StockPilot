@@ -6,6 +6,7 @@ import {
   eventStartAt,
   formatEventEnd,
   formatEventStart,
+  formatPoImportDate,
 } from './org-zone-times';
 
 // Made-up dates. The zones are chosen so none of them is the zone a test
@@ -196,5 +197,46 @@ describe('agendaDay: the agenda card in the organization zone', () => {
     const d = agendaDay(at, false, now, null, 'en-US');
     expect(d.isToday).toBe(true);
     expect(d.day).toBe(10);
+  });
+});
+
+describe("formatPoImportDate: a PO import's created date in the organization zone", () => {
+  it('a date near midnight falls on the organization day, not the phone day', () => {
+    // 2027-01-21 03:30 UTC: Jan 20 in New York (22:30), Jan 21 in Auckland (16:30).
+    const at = new Date('2027-01-21T03:30:00Z');
+    expect(formatPoImportDate(at, NEW_YORK, 'en-US')).toBe('Jan 20, 2027');
+    expect(formatPoImportDate(at, AUCKLAND, 'en-US')).toBe('Jan 21, 2027');
+  });
+
+  it('keeps the same style: short month, day, year', () => {
+    expect(formatPoImportDate(new Date('2027-07-04T16:00:00Z'), NEW_YORK, 'en-US')).toBe(
+      'Jul 4, 2027',
+    );
+  });
+
+  it('follows the clock change: 00:30 on the first summer-time day is that day', () => {
+    // New York springs forward 2027-03-14 at 07:00 UTC. 04:30 UTC on Mar 15 is
+    // 00:30 EDT on Mar 15 (it would read Mar 14 at the winter offset).
+    expect(formatPoImportDate(new Date('2027-03-15T04:30:00Z'), NEW_YORK, 'en-US')).toBe(
+      'Mar 15, 2027',
+    );
+    // 04:30 UTC on Mar 14 is still Mar 13 at 23:30 EST.
+    expect(formatPoImportDate(new Date('2027-03-14T04:30:00Z'), NEW_YORK, 'en-US')).toBe(
+      'Mar 13, 2027',
+    );
+  });
+
+  it('follows the clock change back in autumn too', () => {
+    // New York falls back 2027-11-07 at 06:00 UTC. 04:30 UTC Nov 8 is 23:30 EST Nov 7.
+    expect(formatPoImportDate(new Date('2027-11-08T04:30:00Z'), NEW_YORK, 'en-US')).toBe(
+      'Nov 7, 2027',
+    );
+  });
+
+  it('no zone known yet: the phone clock, as before', () => {
+    const at = new Date('2027-01-21T03:30:00Z');
+    expect(formatPoImportDate(at, null, 'en-US')).toBe(
+      at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    );
   });
 });
