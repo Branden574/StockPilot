@@ -2,6 +2,8 @@ import { render } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { CostTrendWidget } from './cost-trend-widget';
+import { InventoryBreakdownWidget } from './inventory-breakdown-widget';
+import { InventoryValueWidget } from './inventory-value-widget';
 import { MovementVolumeWidget } from './movement-volume-widget';
 
 /**
@@ -28,7 +30,16 @@ beforeAll(() => {
   globalThis.ResizeObserver = Observer as unknown as typeof ResizeObserver;
   Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
     configurable: true,
-    value: () => ({ width: 640, height: 304, top: 0, left: 0, right: 640, bottom: 304, x: 0, y: 0 }),
+    value: () => ({
+      width: 640,
+      height: 304,
+      top: 0,
+      left: 0,
+      right: 640,
+      bottom: 304,
+      x: 0,
+      y: 0,
+    }),
   });
 });
 
@@ -68,5 +79,48 @@ describe('the dashboard charts are named for a screen reader', () => {
     const chart = application(container);
     expect(chart).not.toBeNull();
     expect(chart).toHaveAttribute('aria-label', 'Cost trend chart');
+  });
+});
+
+/**
+ * C6: three Tab stops on Overview had no name. The value chart answers the
+ * arrow keys (it shows its tooltip), so it keeps its stop and takes the name
+ * of its card ("Inventory value over time", analytics-grid.tsx). The ring
+ * chart offers no keyboard interaction (its numbers are in the list under
+ * it), so neither its svg nor its pie layer is a Tab stop.
+ */
+describe('the Overview charts have no unnamed Tab stops', () => {
+  const tabStops = (c: HTMLElement) =>
+    Array.from(c.querySelectorAll('[tabindex]')).filter((e) => e.getAttribute('tabindex') === '0');
+
+  it('Inventory value keeps a stop and it is named', () => {
+    const { container } = render(
+      <InventoryValueWidget
+        series={{
+          30: [
+            { day: 'D-1', value: 100 },
+            { day: 'Today', value: 120 },
+          ],
+        }}
+      />,
+    );
+    const chart = application(container);
+    expect(chart).not.toBeNull();
+    expect(chart).toHaveAttribute('aria-label', 'Inventory value over time');
+  });
+
+  it('the ring chart has no Tab stop at all', () => {
+    const { container } = render(
+      <InventoryBreakdownWidget
+        byCategory={[
+          { key: 'a', name: 'Apparel', value: 300 },
+          { key: 'b', name: 'Books', value: 200 },
+        ]}
+        byWarehouse={[]}
+      />,
+    );
+    expect(container.querySelector('svg.recharts-surface')).not.toBeNull();
+    expect(tabStops(container)).toEqual([]);
+    expect(application(container)).toBeNull();
   });
 });

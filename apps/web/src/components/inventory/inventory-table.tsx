@@ -2856,7 +2856,27 @@ export function InventoryTable({
   }
 
   return (
-    <div className="flex flex-col gap-4" data-glass="items-list">
+    <div
+      className="flex flex-col gap-4"
+      data-glass="items-list"
+      onKeyDown={(e) => {
+        // Escape clears the selection from the list or its bar. An open
+        // dialog, popover or menu keeps its own Escape: it has already
+        // called preventDefault, and a key that came from inside one (React
+        // events bubble out of a portal) is not ours either.
+        if (e.key !== 'Escape' || selected.size === 0 || e.defaultPrevented) return;
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target)) return;
+        if (
+          target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+        )
+          return;
+        // An opener whose menu is open (focus can sit on it) is the menu's.
+        if (target.getAttribute('aria-haspopup') && target.getAttribute('aria-expanded') === 'true')
+          return;
+        setSelected(new Set());
+      }}
+    >
       {/* Group selected (0400): a group header's Rename / Remove and a row
           chip's Add to group. Each reviews first and writes only on Save; a
           change refreshes the page (the server re-reads every row). */}
@@ -3901,7 +3921,8 @@ export function Pagination({
             </Link>
           )}
         </Button>
-        <Popover>
+        {/* modal: Tab and Shift+Tab cycle inside the open list of pages. */}
+        <Popover modal>
           <PopoverTrigger asChild>
             <button
               type="button"
@@ -5769,7 +5790,9 @@ export function MultiSelectFilter({
       <PopoverTrigger asChild>
         <FilterTrigger label={label} count={selected.size} aria-label={`Filter by ${label}`} />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[260px] p-1.5">
+      {/* The open popover is a dialog: it takes the trigger's own name. (An id
+          on the trigger for aria-labelledby would move the Classic snapshot.) */}
+      <PopoverContent align="start" aria-label={`Filter by ${label}`} className="w-[260px] p-1.5">
         <div className="space-y-1.5">
           {options.length > 8 && (
             <Input
@@ -5780,7 +5803,7 @@ export function MultiSelectFilter({
               aria-label={`Filter ${label} options`}
             />
           )}
-          <div className="max-h-[260px] overflow-y-auto">
+          <div className="-mx-1 -my-1 max-h-[268px] overflow-y-auto px-1 py-1">
             {visible.length === 0 ? (
               <p className="text-muted-foreground px-2 py-3 text-center text-[13px]">No matches.</p>
             ) : (
