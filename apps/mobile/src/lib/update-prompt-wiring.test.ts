@@ -135,56 +135,58 @@ function isInsideCallTo(node: ts.Node, name: string): boolean {
 const SCAN_TIMEOUT = 30_000;
 
 describe('sheets hold the pop-up', () => {
-  it('every Modal is the shared one, which holds the pop-up while it is visible', () => {
-    const fromReactNative: string[] = [];
-    const usesModal: string[] = [];
-    const importsShared: string[] = [];
-    for (const file of SOURCES) {
-      const sf = parse(file);
-      for (const st of sf.statements) {
-        if (!ts.isImportDeclaration(st)) continue;
-        const from = (st.moduleSpecifier as ts.StringLiteral).text;
-        const bindings = st.importClause?.namedBindings;
-        if (bindings && ts.isNamedImports(bindings)) {
-          for (const el of bindings.elements) {
-            const imported = (el.propertyName ?? el.name).text;
-            if (imported === 'Modal' && from === 'react-native') fromReactNative.push(rel(file));
-            if (imported === 'Modal' && from === '@/components/ui/modal')
-              importsShared.push(rel(file));
+  it(
+    'every Modal is the shared one, which holds the pop-up while it is visible',
+    () => {
+      const fromReactNative: string[] = [];
+      const usesModal: string[] = [];
+      const importsShared: string[] = [];
+      for (const file of SOURCES) {
+        const sf = parse(file);
+        for (const st of sf.statements) {
+          if (!ts.isImportDeclaration(st)) continue;
+          const from = (st.moduleSpecifier as ts.StringLiteral).text;
+          const bindings = st.importClause?.namedBindings;
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const el of bindings.elements) {
+              const imported = (el.propertyName ?? el.name).text;
+              if (imported === 'Modal' && from === 'react-native') fromReactNative.push(rel(file));
+              if (imported === 'Modal' && from === '@/components/ui/modal')
+                importsShared.push(rel(file));
+            }
+          }
+          if (bindings && ts.isNamespaceImport(bindings) && from === 'react-native') {
+            expect(sf.text, rel(file)).not.toContain(`${bindings.name.text}.Modal`);
           }
         }
-        if (bindings && ts.isNamespaceImport(bindings) && from === 'react-native') {
-          expect(sf.text, rel(file)).not.toContain(`${bindings.name.text}.Modal`);
-        }
+        walk(sf, (n) => {
+          if (
+            (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) &&
+            n.tagName.getText(sf) === 'Modal'
+          ) {
+            usesModal.push(rel(file));
+          }
+        });
       }
-      walk(sf, (n) => {
-        if (
-          (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) &&
-          n.tagName.getText(sf) === 'Modal'
-        ) {
-          usesModal.push(rel(file));
-        }
-      });
-    }
-    expect(fromReactNative).toEqual(['src/components/ui/modal.tsx']);
-    const users = [...new Set(usesModal)].sort();
-    expect(users.length).toBeGreaterThanOrEqual(35);
-    expect(users).toEqual([...new Set(importsShared)].sort());
+      expect(fromReactNative).toEqual(['src/components/ui/modal.tsx']);
+      const users = [...new Set(usesModal)].sort();
+      expect(users.length).toBeGreaterThanOrEqual(35);
+      expect(users).toEqual([...new Set(importsShared)].sort());
 
-    const modal = flatCode('src/components/ui/modal.tsx');
-    expect(modal).toContain("import { Modal as NativeModal } from 'react-native';");
-    expect(modal).toContain(
-      "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); const { splashOnScreen } = useColdLaunchGate(); return <NativeModal {...props} visible={(props.visible ?? true) && !splashOnScreen} />; }",
-    );
-  }, SCAN_TIMEOUT);
+      const modal = flatCode('src/components/ui/modal.tsx');
+      expect(modal).toContain("import { Modal as NativeModal } from 'react-native';");
+      expect(modal).toContain(
+        "export function Modal(props: React.ComponentProps<typeof NativeModal>) { useHoldUpdatePrompt(props.visible ?? true, 'sheet'); const { splashOnScreen } = useColdLaunchGate(); return <NativeModal {...props} visible={(props.visible ?? true) && !splashOnScreen} />; }",
+      );
+    },
+    SCAN_TIMEOUT,
+  );
 
   it('a tour’s Modal waits for the pop-up too', () => {
     const tour = flatCode('src/components/onboarding/mobile-tour.tsx');
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
     // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
-    expect(tour).toContain(
-      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
-    );
+    expect(tour).toContain('visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}');
   });
 
   // What's New opens from a timer and tells the lock only in its effects, so
@@ -295,61 +297,143 @@ describe('the host hands the controller the real screen, and covers a restart', 
     );
     expect(tight(host)).toContain(
       tight(
-        '{RESTART_SHOWS_ICON ? ( <Image source={LAUNCH_ICON} resizeMode="contain" style={styles.icon} accessibilityIgnoresInvertColors /> ) : null}',
+        '<Image source={LAUNCH_ICON} resizeMode="contain" style={RESTART_SHOWS_ICON ? styles.icon : styles.mountReport} accessibilityIgnoresInvertColors onLoadStart={updatePrompt.onCoverMounted} />',
       ),
     );
     expect(tight(host)).toContain(tight("icon: { width: '100%', height: '100%' }"));
+    // Where the launch screen is plain, the Image is there only to report the
+    // cover's mount (B69): one point, drawn at no opacity.
+    expect(tight(host)).toContain(
+      tight("mountReport: { position: 'absolute', width: 1, height: 1, opacity: 0 }"),
+    );
     // The only Image the cover draws is that one.
     expect(host.match(/<Image\b/g)).toHaveLength(1);
+  });
+
+  it('the cover reports its mount from its Image’s onLoadStart, in both looks, never from onLayout (B69)', () => {
+    expect(host).toMatch(/<Image[^>]*onLoadStart=\{updatePrompt\.onCoverMounted\}/);
+    // The Image is not behind a condition: a plain-ground binary reports too.
+    expect(tight(host)).not.toContain(tight('RESTART_SHOWS_ICON ? ( <Image'));
+    expect(tight(host)).not.toContain(tight('RESTART_SHOWS_ICON && ( <Image'));
+    // onLayout is sent from the JavaScript side at commit, before the main
+    // thread has mounted anything: it cannot say the cover is on screen.
+    expect(host).not.toContain('onLayout');
+  });
+
+  it('a frame is one requestAnimationFrame', () => {
+    expect(squeeze(flatCode('src/lib/use-ota-updates.ts'))).toContain(
+      squeeze(
+        'nextFrame: () => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); }),',
+      ),
+    );
+  });
+});
+
+// B69's wait rests on how React Native mounts an Image and how expo-updates
+// restarts. An upgrade that changes either fails here, so the wait is looked
+// at again. What iOS does between two main-queue turns cannot be pinned in a
+// test; a simulator run measures it.
+describe('what the cover wait relies on in React Native and expo-updates (B69)', () => {
+  const lib = (file: string) =>
+    readFileSync(path.resolve(MOBILE_ROOT, 'node_modules', file), 'utf8');
+
+  it('an Image sends onLoadStart from the main thread while it is mounted, whenever it had no image before', () => {
+    const view = lib(
+      'react-native/React/Fabric/Mounting/ComponentViews/Image/RCTImageComponentView.mm',
+    );
+    const updateState = view.slice(
+      view.indexOf('- (void)updateState:'),
+      view.indexOf('- (void)_setStateAndResubscribeImageResponseObserver:'),
+    );
+    expect(updateState).toContain(
+      'bool havePreviousData = oldImageState && oldImageState->getData().getImageSource() != ImageSource{};',
+    );
+    expect(updateState).toMatch(/if \(!havePreviousData \|\|[\s\S]*?\.onLoadStart\(\);/);
+
+    const mounting = lib('react-native/React/Fabric/Mounting/RCTMountingManager.mm');
+    const insert = mounting.slice(
+      mounting.indexOf('case ShadowViewMutation::Insert:'),
+      mounting.indexOf('case ShadowViewMutation::Remove:'),
+    );
+    const emitter = insert.indexOf('updateEventEmitter:');
+    const state = insert.indexOf('updateState:');
+    expect(emitter).toBeGreaterThan(-1);
+    expect(state).toBeGreaterThan(emitter);
+  });
+
+  it('expo-updates takes the app down in one main-queue turn, queued after reloadAsync is called', () => {
+    const relaunch = lib('expo-updates/ios/EXUpdates/Procedures/RelaunchProcedure.swift');
+    const run = relaunch.slice(relaunch.indexOf('func run(procedureContext'));
+    const launch = run.indexOf('launcherWithDatabase.launchUpdate(');
+    const main = run.indexOf('DispatchQueue.main.async');
+    const reload = run.indexOf('RCTTriggerReloadCommandListeners(');
+    const screen = run.indexOf('reloadScreenManager?.show()');
+    expect(launch).toBeGreaterThan(-1);
+    expect(main).toBeGreaterThan(launch);
+    expect(reload).toBeGreaterThan(main);
+    // Its own restart screen comes only after the app's screen is gone.
+    expect(screen).toBeGreaterThan(reload);
   });
 });
 
 describe('the one restart', () => {
-  it('reloadAsync is called only by Restart now and by the crash screen’s own button', () => {
-    const calls: string[] = [];
-    for (const file of SOURCES) {
-      const sf = parse(file);
-      for (const call of callsNamed(sf, 'reloadAsync'))
-        calls.push(`${rel(file)} ${enclosingName(call)}`);
-    }
-    expect(calls.sort()).toEqual([
-      'src/components/error-boundary.tsx handleReload',
-      'src/lib/use-ota-updates.ts restartIntoUpdate',
-    ]);
-  }, SCAN_TIMEOUT);
-
-  it('restartIntoUpdate is private, shows the launch screen, and is used only as the restart', () => {
-    const sf = parse('src/lib/use-ota-updates.ts');
-    const fn = sf.statements.find(
-      (st): st is ts.FunctionDeclaration =>
-        ts.isFunctionDeclaration(st) && st.name?.text === 'restartIntoUpdate',
-    );
-    expect(fn).toBeDefined();
-    expect(ts.getModifiers(fn!)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false).toBe(
-      false,
-    );
-    expect(squeeze(fn!.body!.getText(sf))).toBe(
-      squeeze('{ await Updates.reloadAsync({ reloadScreenOptions: RESTART_SCREEN }); }'),
-    );
-    const uses: string[] = [];
-    walk(sf, (n) => {
-      if (ts.isIdentifier(n) && n.text === 'restartIntoUpdate' && n.parent !== fn) {
-        uses.push(n.parent.getText(sf));
+  it(
+    'reloadAsync is called only by Restart now and by the crash screen’s own button',
+    () => {
+      const calls: string[] = [];
+      for (const file of SOURCES) {
+        const sf = parse(file);
+        for (const call of callsNamed(sf, 'reloadAsync'))
+          calls.push(`${rel(file)} ${enclosingName(call)}`);
       }
-    });
-    expect(uses).toEqual(['restart: restartIntoUpdate']);
-    for (const file of SOURCES) {
-      if (rel(file) !== 'src/lib/use-ota-updates.ts') {
-        expect(read(file), rel(file)).not.toContain('restartIntoUpdate');
-      }
-    }
-  }, SCAN_TIMEOUT);
+      expect(calls.sort()).toEqual([
+        'src/components/error-boundary.tsx handleReload',
+        'src/lib/use-ota-updates.ts restartIntoUpdate',
+      ]);
+    },
+    SCAN_TIMEOUT,
+  );
 
-  it('no screen reads expo-updates’ useUpdates (the controller reads the native state once)', () => {
-    for (const file of SOURCES) {
-      expect(callsNamed(parse(file), 'useUpdates'), rel(file)).toEqual([]);
-    }
-  }, SCAN_TIMEOUT);
+  it(
+    'restartIntoUpdate is private, shows the launch screen, and is used only as the restart',
+    () => {
+      const sf = parse('src/lib/use-ota-updates.ts');
+      const fn = sf.statements.find(
+        (st): st is ts.FunctionDeclaration =>
+          ts.isFunctionDeclaration(st) && st.name?.text === 'restartIntoUpdate',
+      );
+      expect(fn).toBeDefined();
+      expect(
+        ts.getModifiers(fn!)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false,
+      ).toBe(false);
+      expect(squeeze(fn!.body!.getText(sf))).toBe(
+        squeeze('{ await Updates.reloadAsync({ reloadScreenOptions: RESTART_SCREEN }); }'),
+      );
+      const uses: string[] = [];
+      walk(sf, (n) => {
+        if (ts.isIdentifier(n) && n.text === 'restartIntoUpdate' && n.parent !== fn) {
+          uses.push(n.parent.getText(sf));
+        }
+      });
+      expect(uses).toEqual(['restart: restartIntoUpdate']);
+      for (const file of SOURCES) {
+        if (rel(file) !== 'src/lib/use-ota-updates.ts') {
+          expect(read(file), rel(file)).not.toContain('restartIntoUpdate');
+        }
+      }
+    },
+    SCAN_TIMEOUT,
+  );
+
+  it(
+    'no screen reads expo-updates’ useUpdates (the controller reads the native state once)',
+    () => {
+      for (const file of SOURCES) {
+        expect(callsNamed(parse(file), 'useUpdates'), rel(file)).toEqual([]);
+      }
+    },
+    SCAN_TIMEOUT,
+  );
 
   it('expo-updates keeps its defaults: only the url is set, so it checks at every open from closed and never waits for the download', () => {
     const sf = parse('app.config.ts');
@@ -422,15 +506,19 @@ describe('the one restart', () => {
 });
 
 describe('alerts hold the pop-up', () => {
-  it('installAlertHolds() runs once, from the root layout', () => {
-    const calls: string[] = [];
-    for (const file of SOURCES) {
-      for (const call of callsNamed(parse(file), 'installAlertHolds')) {
-        calls.push(`${rel(file)} ${enclosingName(call)}`);
+  it(
+    'installAlertHolds() runs once, from the root layout',
+    () => {
+      const calls: string[] = [];
+      for (const file of SOURCES) {
+        for (const call of callsNamed(parse(file), 'installAlertHolds')) {
+          calls.push(`${rel(file)} ${enclosingName(call)}`);
+        }
       }
-    }
-    expect(calls).toEqual(['app/_layout.tsx (module)']);
-  }, SCAN_TIMEOUT);
+      expect(calls).toEqual(['app/_layout.tsx (module)']);
+    },
+    SCAN_TIMEOUT,
+  );
 });
 
 describe('work in progress holds the pop-up', () => {
@@ -454,19 +542,23 @@ describe('work in progress holds the pop-up', () => {
     'src/components/ui/modal.tsx': ["useHoldUpdatePrompt(props.visible ?? true, 'sheet')"],
   };
 
-  it('each draft, upload and sheet holds with its own expression, and nothing else calls the hook', () => {
-    const found: Record<string, string[]> = {};
-    for (const file of SOURCES) {
-      if (rel(file) === 'src/lib/update-prompt-holds.ts') continue;
-      const sf = parse(file);
-      const calls = callsNamed(sf, 'useHoldUpdatePrompt').map((c) => squeeze(c.getText(sf)));
-      if (calls.length > 0) found[rel(file)] = calls;
-    }
-    const expected = Object.fromEntries(
-      Object.entries(HOLDS).map(([file, calls]) => [file, calls.map(squeeze)]),
-    );
-    expect(found).toEqual(expected);
-  }, SCAN_TIMEOUT);
+  it(
+    'each draft, upload and sheet holds with its own expression, and nothing else calls the hook',
+    () => {
+      const found: Record<string, string[]> = {};
+      for (const file of SOURCES) {
+        if (rel(file) === 'src/lib/update-prompt-holds.ts') continue;
+        const sf = parse(file);
+        const calls = callsNamed(sf, 'useHoldUpdatePrompt').map((c) => squeeze(c.getText(sf)));
+        if (calls.length > 0) found[rel(file)] = calls;
+      }
+      const expected = Object.fromEntries(
+        Object.entries(HOLDS).map(([file, calls]) => [file, calls.map(squeeze)]),
+      );
+      expect(found).toEqual(expected);
+    },
+    SCAN_TIMEOUT,
+  );
 
   // A picker, its resize, upload and save are one flow the pop-up cannot see.
   const PICKER = /^(?:ImagePicker\.launch\w+|DocumentPicker\.getDocumentAsync|scanDocumentPages)$/;
@@ -503,19 +595,23 @@ describe('work in progress holds the pop-up', () => {
     expect(references).toBeGreaterThanOrEqual(names.length);
   });
 
-  it('the share sheet is held, wherever it opens', () => {
-    let shares = 0;
-    for (const file of SOURCES) {
-      const sf = parse(file);
-      walk(sf, (n) => {
-        if (ts.isCallExpression(n) && n.expression.getText(sf) === 'Share.share') {
-          shares += 1;
-          expect(isInsideCallTo(n, 'whileUpdatePromptHeld'), rel(file)).toBe(true);
-        }
-      });
-    }
-    expect(shares).toBeGreaterThanOrEqual(1);
-  }, SCAN_TIMEOUT);
+  it(
+    'the share sheet is held, wherever it opens',
+    () => {
+      let shares = 0;
+      for (const file of SOURCES) {
+        const sf = parse(file);
+        walk(sf, (n) => {
+          if (ts.isCallExpression(n) && n.expression.getText(sf) === 'Share.share') {
+            shares += 1;
+            expect(isInsideCallTo(n, 'whileUpdatePromptHeld'), rel(file)).toBe(true);
+          }
+        });
+      }
+      expect(shares).toBeGreaterThanOrEqual(1);
+    },
+    SCAN_TIMEOUT,
+  );
 });
 
 describe('writes in flight are counted, and the drains stop for a restart', () => {

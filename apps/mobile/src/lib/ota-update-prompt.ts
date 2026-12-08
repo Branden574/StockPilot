@@ -62,6 +62,10 @@ export const RESTART_SETTLE_MAX_MS = 25_000;
 export const RELOAD_SLOW_MS = 15_000;
 /** Still running this long after reloadAsync said it would restart: the restart failed. */
 export const RESTART_WATCHDOG_MS = 15_000;
+/** Restart now waits at most this long for the cover to be on screen (B69). */
+export const COVER_DRAWN_MAX_MS = 2_000;
+/** Frames Restart now waits after the cover reports its mount, before it goes on (B69). */
+export const COVER_FRAMES = 2;
 /**
  * A restart takes seconds. A restart record older than this at the next start
  * is from a restart that never came (the app was closed while it hung), so
@@ -401,6 +405,7 @@ export type OtaWarningStage =
   | 'emergency-launch'
   | 'update-passed-over'
   | 'restart-no-change'
+  | 'cover-late'
   | 'reload-slow'
   | 'reload-rejected'
   | 'reload-stuck';
@@ -464,6 +469,8 @@ export interface UpdatePromptDeps {
   pauseWork(): () => void;
   /** Sync, the count drain and every write in flight have settled. */
   settle(): Promise<void>;
+  /** Resolves at the next animation frame. */
+  nextFrame(): Promise<void>;
   /** The one restart (Updates.reloadAsync with the launch-screen look). */
   restart(): Promise<void>;
   /** Holds or releases the interruption slot. */
@@ -481,6 +488,12 @@ export interface UpdatePromptController {
   onHoldsChanged(): void;
   onLater(): void;
   onRestartNow(): Promise<void>;
+  /**
+   * The cover is mounted (B69). UpdatePromptHost's cover Image calls this from
+   * onLoadStart, which React Native sends from the main thread while it mounts
+   * the cover. It counts only while restarting, and once.
+   */
+  onCoverMounted(): void;
   runReturnCheck(): Promise<void>;
   /**
    * The record Restart now saved right before it restarted into this
@@ -541,6 +554,11 @@ export function createUpdatePromptController(deps: UpdatePromptDeps): UpdateProm
   let failureReported = false;
   const activeWaiters: (() => void)[] = [];
   const nativeIdleWaiters: (() => void)[] = [];
+
+  let coverMounted = false;
+  /** The wait for the cover now running, and whether the app left the foreground during it. */
+  let coverWait: { leftActive: boolean } | null = null;
+  const coverWaiters: (() => void)[] = [];
 
   function notify(): void {
     for (const fn of [...listeners]) fn();
@@ -725,20 +743,57 @@ export function createUpdatePromptController(deps: UpdatePromptDeps): UpdateProm
     return new Promise((resolve) => nativeIdleWaiters.push(resolve));
   }
 
-  function withLimit(work: Promise<unknown>, ms: number): Promise<void> {
+  /** How `work` ended within `ms`: 'done', 'failed' (it rejected) or 'timeout'. Never rejects. */
+  function withLimit(work: Promise<unknown>, ms: number): Promise<'done' | 'failed' | 'timeout'> {
     return new Promise((resolve) => {
-      const timer = deps.setTimeout(resolve, ms);
+      const timer = deps.setTimeout(() => resolve('timeout'), ms);
       work.then(
         () => {
           deps.clearTimeout(timer);
-          resolve();
+          resolve('done');
         },
         () => {
           deps.clearTimeout(timer);
-          resolve();
+          resolve('failed');
         },
       );
     });
+  }
+
+  function releaseCoverWaiters(): void {
+    for (const resolve of coverWaiters.splice(0)) resolve();
+  }
+
+  function onCoverMounted(): void {
+    if (phase !== 'restarting' || coverMounted) return;
+    coverMounted = true;
+    releaseCoverWaiters();
+  }
+
+  /**
+   * Resolves once the cover is on screen: the host reported its mount (the
+   * cover Image's onLoadStart, sent by the main thread as it mounts the cover)
+   * and COVER_FRAMES frames passed. At most COVER_DRAWN_MAX_MS; at once when
+   * no host is mounted, and as soon as the host unmounts (no cover can come
+   * then).
+   */
+  async function whenCoverDrawn(): Promise<void> {
+    if (!screen.mounted) return;
+    const wait = { leftActive: appState !== 'active' };
+    coverWait = wait;
+    const drawn = (async () => {
+      if (!coverMounted) await new Promise<void>((resolve) => coverWaiters.push(resolve));
+      if (!coverMounted) return; // The host unmounted, or the limit passed.
+      for (let i = 0; i < COVER_FRAMES; i += 1) await deps.nextFrame();
+    })();
+    const ending = await withLimit(drawn, COVER_DRAWN_MAX_MS);
+    coverWait = null;
+    releaseCoverWaiters();
+    // A late or broken wait is reported, never silent; not when the app left
+    // the foreground or the host went away meanwhile.
+    if (ending !== 'done' && screen.mounted && !wait.leftActive) {
+      deps.reportOnce('cover-late', null);
+    }
   }
 
   function fail(stage: OtaWarningStage, code: string | null, resume: () => void): void {
@@ -762,14 +817,21 @@ export function createUpdatePromptController(deps: UpdatePromptDeps): UpdateProm
 
   async function onRestartNow(): Promise<void> {
     if (phase !== 'open') return;
-    // The overlay (UpdatePromptHost) covers the app from here, and the slot
-    // stays held, so nothing else opens over a restart.
+    // UpdatePromptHost draws the cover once this phase reaches the screen, and
+    // the slot stays held, so nothing else opens over a restart.
+    coverMounted = false;
     setPhase('restarting', 'own-state');
     deps.announce(RESTARTING_LABEL);
     checksPaused = true;
     const resume = deps.pauseWork();
-    // Let what is already on its way finish: a reload cancels every request
-    // in flight, and a cut write may or may not have landed.
+    // The phase change only schedules the cover: wait until the main thread
+    // has mounted it and two frames have passed, so the restart, which takes
+    // the app's screen down on the main thread, always comes after the cover
+    // is drawn (B69).
+    await whenCoverDrawn();
+    // Let what is already on its way finish, including a write started before
+    // the cover took the touches: a reload cancels every request in flight,
+    // and a cut write may or may not have landed.
     await withLimit(
       Promise.all([deps.settle(), checkInFlight ?? Promise.resolve(), untilNativeIdle()]),
       RESTART_SETTLE_MAX_MS,
@@ -845,10 +907,12 @@ export function createUpdatePromptController(deps: UpdatePromptDeps): UpdateProm
 
   function setScreen(next: Partial<ScreenInputs>): void {
     screen = { ...screen, ...next };
+    if (!screen.mounted) releaseCoverWaiters();
     evaluate();
   }
 
   function onAppState(state: string): void {
+    if (coverWait && state !== 'active') coverWait.leftActive = true;
     appState = state;
     if (state === 'background') sawBackground = true;
     if (state === 'active') {
@@ -951,6 +1015,7 @@ export function createUpdatePromptController(deps: UpdatePromptDeps): UpdateProm
     onHoldsChanged,
     onLater,
     onRestartNow,
+    onCoverMounted,
     runReturnCheck,
     restartRecordAtStart,
     getPhase: () => phase,
