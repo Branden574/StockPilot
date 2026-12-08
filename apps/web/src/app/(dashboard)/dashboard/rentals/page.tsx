@@ -9,6 +9,7 @@ import { RentalsListTable } from '@/components/rentals/rentals-list-table';
 import { RentalsTabs } from '@/components/rentals/rentals-tabs';
 import { Button } from '@/components/ui/button';
 import { requireOrgContext } from '@/lib/auth/session';
+import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { reportError } from '@/lib/error-reporter';
 import { InventoryService } from '@/server/services/inventory';
@@ -94,7 +95,12 @@ export default async function RentalsPage({
   }
   const params = await searchParams;
   const status = parseStatus(params.status);
-  const canCreate = can(ctx, 'rentals:create');
+  const mayCreate = can(ctx, 'rentals:create');
+  // A staff member with no warehouse cannot rent anything out either (B96), as
+  // on the Items page: the page behind + New rental only says so. Asked beside
+  // the reads below, and only of someone who could otherwise create.
+  const noWarehousePromise = mayCreate ? hasNoWarehouseToAddTo() : Promise.resolve(false);
+  noWarehousePromise.catch(() => {});
 
   const [rentalsSvc, inventorySvc] = await Promise.all([
     RentalsService.forCurrentUser(),
@@ -104,7 +110,7 @@ export default async function RentalsPage({
   // The rows, the organization's Rentals row as the overdue sweep reads it
   // (null when unreadable: overdue rows then show only the marks that do not
   // depend on it), and the zone for the marks' dates.
-  const [{ rentals }, remindersOn, timeZone] = await Promise.all([
+  const [{ rentals }, remindersOn, timeZone, noWarehouse] = await Promise.all([
     rentalsSvc.list({ status }),
     rentalsSvc.overdueRemindersOn(),
     getOrgRowForRequest(ctx.organizationId)
@@ -113,7 +119,9 @@ export default async function RentalsPage({
         void reportError(e, { tag: 'rentals.list.org_timezone_failed', level: 'warning' });
         return resolveOrgTimezone(null);
       }),
+    noWarehousePromise,
   ]);
+  const canCreate = mayCreate && !noWarehouse;
   const reminderMarks = reminderMarksFor(rentals, remindersOn, Date.now(), timeZone);
 
   // Build a name map for the first-line item summary in each row.
