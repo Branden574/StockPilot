@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   TOUCHABLE_TAG,
+  attr,
   attrText,
+  listTsx,
   hasContent,
   parseTsx,
   readSource,
@@ -221,6 +223,10 @@ const CONVERTED: {
   { file: 'src/components/book-order-charter-sheet.tsx', heading: 'CHARTER', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
   { file: 'src/components/book-order-dates-sheet.tsx', heading: 'ORDERS PLACED', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
   { file: 'src/components/book-order-filters-sheet.tsx', heading: 'FILTERS', layout: 'bottom', close: 'onClose', scrim: "'rgba(0,0,0,0.55)' : 'rgba(14,15,13,0.35)'" },
+  // The four redesign P5.6 sheets (move-stock-modal, remove-from-rack-modal,
+  // item-history-sheet, exception-recount-sheet) put the modal container and
+  // the card in different functions, which this shape check cannot follow, so
+  // the sweep below covers them (viewIsModal, escape, tap, named Close scrim).
 ];
 
 describe.each(CONVERTED)('$file — "$heading"', ({ file, heading, layout, close, scrim }) => {
@@ -452,5 +458,100 @@ describe('AdjustSheetFrame (the Adjust stock sheet shape, item screen and scan t
       expect(tags, f).toContain('AdjustSheetFrame');
       for (const tag of ['KeyboardAvoidingView', 'ScrollView']) expect(tags, `${f} ${tag}`).not.toContain(tag);
     }
+  });
+});
+
+/**
+ * SWEEP: every `<Modal transparent>` in the app (docket B30, slice 6.1).
+ *
+ * A transparent Modal draws its own scrim, so VoiceOver needs the same three
+ * things the converted sheets above pin: a container marked
+ * `accessibilityViewIsModal`, the two-finger escape scrub
+ * (`onAccessibilityEscape`), and a scrim named "Close" with
+ * `onAccessibilityTap`. Counted per file: a file with N transparent Modals
+ * needs at least N of each. Files are listed here, not skipped silently.
+ */
+describe('every transparent Modal is a VoiceOver-safe sheet', () => {
+  const files = listTsx(path.join(MOBILE_ROOT, 'app'), path.join(MOBILE_ROOT, 'src'));
+  const rows = files.flatMap((abs) => {
+    const rel = path.relative(MOBILE_ROOT, abs);
+    const src = readFileSync(abs, 'utf8');
+    if (!src.includes('<Modal')) return [];
+    const { nodes, sf } = treeOf(rel);
+    const modals = nodes.filter((n) => tagOf(n.el, sf) === 'Modal' && attrText(n.el, 'transparent', sf) !== undefined && attrText(n.el, 'transparent', sf) !== 'false');
+    if (modals.length === 0) return [];
+    // AdjustSheetFrame is the shared shape pinned above: it supplies all four.
+    const frames = nodes.filter((n) => tagOf(n.el, sf) === 'AdjustSheetFrame').length;
+    const count = (name: string) => frames + nodes.filter((n) => attr(n.el, name, sf) !== undefined).length;
+    // The scrim is the Pressable that takes the VoiceOver double tap; it must
+    // be a named button (its label may be a constant, so only presence is read).
+    const closeScrims =
+      frames +
+      nodes.filter(
+        (n) =>
+          attr(n.el, 'onAccessibilityTap', sf) !== undefined &&
+          attrText(n.el, 'accessibilityRole', sf) === 'button' &&
+          attr(n.el, 'accessibilityLabel', sf) !== undefined,
+      ).length;
+    return [
+      {
+        rel,
+        modals: modals.length,
+        viewIsModal: count('accessibilityViewIsModal'),
+        escape: count('onAccessibilityEscape'),
+        tap: count('onAccessibilityTap'),
+        closeScrims,
+      },
+    ];
+  });
+
+  it('finds the transparent Modals (the sweep is not vacuous)', () => {
+    expect(rows.length).toBeGreaterThan(20);
+  });
+
+  /**
+   * Transparent Modals that are NOT scrim sheets, or that miss one of the
+   * three, with the reason. Each entry is exact: when a gap is closed the
+   * entry must be deleted, so this list only ever shrinks.
+   */
+  const KNOWN_GAPS: Record<string, { missing: ('viewIsModal' | 'escape' | 'tap' | 'closeScrims')[]; why: string }> = {
+    'app/order/[id].tsx': {
+      missing: ['viewIsModal', 'escape', 'tap', 'closeScrims'],
+      why: 'the photo viewer is one full-screen "Tap anywhere to close" button, no scrim and no card',
+    },
+    'src/components/photo-viewer.tsx': {
+      missing: ['viewIsModal', 'escape', 'tap', 'closeScrims'],
+      why: 'full-screen viewer: the photo is a "tap to close" button and a named "Close photo viewer" chip; no scrim',
+    },
+    'src/components/maintenance-photo-grid.tsx': {
+      missing: ['viewIsModal', 'escape', 'tap', 'closeScrims'],
+      why: 'full-screen viewer with a named "Close photo viewer" chip; no scrim',
+    },
+    'src/components/scanner-tip.tsx': {
+      missing: ['escape', 'tap', 'closeScrims'],
+      why: 'a one-time tip whose own button is the only way out (by design); owner decides whether the escape scrub may dismiss it',
+    },
+    'src/components/onboarding/whats-new.tsx': {
+      missing: ['tap', 'closeScrims'],
+      why: 'the scrim is a named button but has no onAccessibilityTap; adding it moves the Classic pin (glass-classic-pins.test.ts), owner call',
+    },
+    'src/components/onboarding/mobile-tour.tsx': {
+      missing: ['tap', 'closeScrims'],
+      why: 'the scrim is a named button but has no onAccessibilityTap; adding it moves the Classic pin (glass-classic-pins.test.ts), owner call',
+    },
+  };
+
+  it.each(rows.map((r) => [r.rel, r] as const))('%s', (_rel, r) => {
+    const gap = KNOWN_GAPS[r.rel];
+    const have = {
+      viewIsModal: r.viewIsModal >= r.modals,
+      escape: r.escape >= r.modals,
+      tap: r.tap >= r.modals,
+      closeScrims: r.closeScrims >= r.modals,
+    };
+    const missing = (Object.keys(have) as (keyof typeof have)[]).filter((k) => !have[k]);
+    expect(missing, gap ? `listed gap (${gap.why})` : 'a transparent Modal that is not a VoiceOver-safe sheet').toEqual(
+      gap ? gap.missing : [],
+    );
   });
 });
