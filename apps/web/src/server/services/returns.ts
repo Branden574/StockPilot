@@ -26,6 +26,7 @@ import {
   type ReturnStepsRequest,
 } from '@stockpilot/core';
 
+import { reportError } from '@/lib/error-reporter';
 import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -2006,7 +2007,10 @@ export class RMAService {
         .select(RETURN_CLOSED_LINE_COLUMNS)
         .eq('organization_id', this.ctx.organizationId)
         .eq('return_id', id);
-      if (linesError) return;
+      if (linesError) {
+        this.reportReturnClosedNotRecorded(id, linesError);
+        return;
+      }
       const rows = (lines as ReturnClosedLine[] | null) ?? [];
       // Recorded through the service client by the one export-event helper
       // (server/lib/outbox-events.ts); it never throws and reports a failed
@@ -2016,9 +2020,24 @@ export class RMAService {
         aggregateId: id,
         payload: returnClosedPayload(facts, rows),
       });
-    } catch {
-      // Best-effort: a publish failure must not fail an already-committed close.
+    } catch (err) {
+      // Best-effort: a publish failure must not fail an already-committed
+      // close. It is still said: the helper never throws, so what threw is
+      // the read of the lines.
+      this.reportReturnClosedNotRecorded(id, err);
     }
+  }
+
+  /** The lines of a closed return could not be read, so its export event was not recorded: reported as a failed write is. */
+  private reportReturnClosedNotRecorded(id: string, cause: unknown): void {
+    void reportError(
+      new Error('export event not recorded: the lines of the return could not be read', { cause }),
+      {
+        tag: 'outbox.publish',
+        organizationId: this.ctx.organizationId,
+        extra: { topic: 'return.closed', aggregateId: id, reason: 'lines_read_failed' },
+      },
+    );
   }
 }
 

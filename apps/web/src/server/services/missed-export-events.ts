@@ -37,8 +37,9 @@ import { fetchAllRows } from './lib/paginate';
 export const MISSED_EXPORT_BATCH = 50;
 
 /**
- * How long after the cron starts this stage may still start a note. Each
- * note is a read or two and one write; the rest wait for the next tick.
+ * How long after the cron starts this stage may still start a note (the cron
+ * counts it from its own start and never past the run's deadline). Each note
+ * is a read or two and one write; the rest wait for the next tick.
  */
 export const MISSED_EXPORT_SHARE_MS = 5_000;
 
@@ -53,7 +54,7 @@ export interface MissedExportRunResult {
   expired: number;
   /** Notes settled without recording: already recorded, or a record no longer exportable. */
   dropped: number;
-  /** Notes left pending for the next tick (a read failed, the answer is not known, or time ran out). */
+  /** Notes left pending for the next tick (no payload could be built and the note is not 24 hours old, the answer is not known, or time ran out). */
   left: number;
 }
 
@@ -82,7 +83,8 @@ async function oneRow<Row>(table: string, query: PromiseLike<any>): Promise<Row 
 /**
  * The payload of one noted event, from the stored record, in its
  * organization. null when the record is not there (the database then settles
- * the note without recording). Throws when a read fails: the note waits.
+ * the note without recording). Throws when a read fails: the run then hands
+ * the note over with no payload, so the database can still expire it.
  */
 export async function missedExportPayload(
   admin: AdminClient,
@@ -161,7 +163,8 @@ export async function missedExportPayload(
       );
     }
     default:
-      // A topic this web does not rebuild: left for the database to expire.
+      // A topic this web does not rebuild. The run hands the note to the
+      // database with no payload, which is what lets the database expire it.
       throw new Error('no payload builder for this topic');
   }
 }
@@ -209,7 +212,11 @@ export async function recordMissedExportEvents(
       topic: note.topic,
       aggregateId: note.aggregate_id,
     };
-    let payload: Record<string, unknown> | null;
+    // A record that could not be read is reported and still handed over,
+    // with no payload: the database is the only place a note can expire, and
+    // it records nothing without a payload. It answers expired or not
+    // publishable (settled), or asks for a payload (the note waits).
+    let payload: Record<string, unknown> | null = null;
     try {
       payload = await missedExportPayload(admin, missed);
     } catch (err) {
@@ -218,8 +225,6 @@ export async function recordMissedExportEvents(
         organizationId: missed.organizationId,
         extra: { topic: missed.topic, aggregateId: missed.aggregateId, reason: 'missed_read_failed' },
       });
-      result.left += 1;
-      continue;
     }
     const outcome = await queueMissedExportEvent(missed, payload);
     if (outcome === 'queued') result.queued += 1;

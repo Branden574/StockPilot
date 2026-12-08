@@ -201,19 +201,60 @@ describe('recordMissedExportEvents', () => {
     expect(admin.rpcCalls).toEqual([]);
   });
 
-  it('a record whose read fails waits for the next run; the other notes are still handled', async () => {
+  it('a record whose read fails is still handed to the database, with no payload; the other notes are still handled', async () => {
     setAdmin({
       'missed_export_events.select': {
         data: [note('n1', 'receipt.posted', RECEIPT), note('n2', 'purchase_order.ordered', PO)],
         error: null,
       },
       'receipts.select': { data: null, error: { message: 'timeout' } },
-      'rpc:queue_missed_export_event': { data: 'queued', error: null },
+      // The database asks for a payload while the note is young: it waits.
+      'rpc:queue_missed_export_event': (call) => ({
+        data: (call.args[0]![0] as { p_id: string }).p_id === 'n1' ? 'payload_required' : 'queued',
+        error: null,
+      }),
     });
     const result = await recordMissedExportEvents(admin.client as never);
     expect(result).toEqual({ read: 2, queued: 1, expired: 0, dropped: 0, left: 1 });
-    expect(queueCalls().map((c) => (c.args as { p_id: string }).p_id)).toEqual(['n2']);
+    expect(queueCalls().map((c) => c.args)).toEqual([
+      { p_id: 'n1', p_payload: null },
+      { p_id: 'n2', p_payload: { poId: PO } },
+    ]);
     expect(reasons()).toEqual(['missed_read_failed']);
+  });
+
+  it('a record whose read keeps failing ends: the database expires its note, or settles it', async () => {
+    setAdmin({
+      'missed_export_events.select': {
+        data: [
+          note('old', 'receipt.posted', RECEIPT),
+          note('gone', 'return.closed', RETURN),
+          note('later', 'order.problem', ORDER),
+        ],
+        error: null,
+      },
+      'receipts.select': { data: null, error: { message: 'timeout' } },
+      'returns.select': { data: null, error: { message: 'timeout' } },
+      'rpc:queue_missed_export_event': (call) => {
+        const id = (call.args[0]![0] as { p_id: string }).p_id;
+        return { data: id === 'gone' ? 'not_publishable' : 'expired', error: null };
+      },
+    });
+    const result = await recordMissedExportEvents(admin.client as never);
+    expect(result).toEqual({ read: 3, queued: 0, expired: 2, dropped: 1, left: 0 });
+    // No payload is ever made up for a record that was not read.
+    expect(queueCalls().map((c) => c.args)).toEqual([
+      { p_id: 'old', p_payload: null },
+      { p_id: 'gone', p_payload: null },
+      { p_id: 'later', p_payload: null },
+    ]);
+    expect(reasons()).toEqual([
+      'missed_read_failed',
+      'missed_expired',
+      'missed_read_failed',
+      'missed_read_failed',
+      'missed_expired',
+    ]);
   });
 
   it('an answer that is not known leaves the note for the next run', async () => {

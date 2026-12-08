@@ -234,9 +234,12 @@ export async function GET(req: Request) {
     // Export events an action could not record when it happened (docket B85):
     // each one noted in the database is recorded now, once, so the drain
     // below sends it in this same run. Before the drain, inside its own
-    // short share; it never throws, and what it leaves waits for the next
+    // short share, counted from the start of the run and never past the
+    // run's deadline; it never throws, and what it leaves waits for the next
     // tick. Nothing is read when the database has no such notes.
-    await recordMissedExportEvents(admin, { deadlineAt: Date.now() + MISSED_EXPORT_SHARE_MS });
+    const missed = await recordMissedExportEvents(admin, {
+      deadlineAt: Math.min(deadlineAt, now.getTime() + MISSED_EXPORT_SHARE_MS),
+    });
     const result = await runDrain(admin, CONNECTORS, now, { deadlineAt });
     // Monthly valuation runs AFTER the drain and must never fail the response —
     // runMonthlyValuation swallows + reports its own errors.
@@ -254,8 +257,11 @@ export async function GET(req: Request) {
     const webhooks = share.skipped ? await drainRest(admin, now, deadlineAt, share) : share;
     // NO SILENT CUTS: a stage the deadline cut short says so, in the answer
     // (skipped: 'deadline') and in one log line, never as an empty success.
+    // The missed export events stage answers its counts whenever it read a
+    // note, and is named here when it left any for the next tick.
     const cut = [
       webhooks.skipped ? 'webhooks' : null,
+      missed.left > 0 ? 'missed exports' : null,
       result.skipped ? 'exports' : null,
       valuationSkipped ? 'valuation' : null,
     ].filter((stage) => stage !== null);
@@ -267,6 +273,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       ...result,
       webhooks,
+      ...(missed.read > 0 ? { missed } : {}),
       ...(valuationSkipped ? { valuation: { skipped: 'deadline' } } : {}),
     });
   } catch (err) {
