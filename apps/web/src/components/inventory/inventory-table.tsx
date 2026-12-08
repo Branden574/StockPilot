@@ -3457,9 +3457,12 @@ export function InventoryTable({
                 </>
               );
             }
+            // ITEMS, not rack lines (THE THREE COUNTS, count 1): a hit on
+            // three racks is three rows here and one record, as the page's
+            // own range counts records and as Select all counts them.
             return (
               <>
-                Showing {formatNumber(displayed.length)} matching &ldquo;{needle}&rdquo;
+                Showing {formatNumber(new Set(displayed.map((r) => r.id)).size)} matching &ldquo;{needle}&rdquo;
                 {serverLoading ? ' (searching…)' : null}
               </>
             );
