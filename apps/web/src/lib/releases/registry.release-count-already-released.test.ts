@@ -167,8 +167,6 @@ describe('the Release count release', () => {
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       'sign-in-search-and-reports-2026-12',
-      'buttons-tiles-time-zones-and-keyboard-2026-12',
-      'plain-refusals-and-warehouse-access-check-2026-12',
     );
     // Migration 0419 reached production at 08:17:32Z; #444's web build went live at 07:54Z.
     expect(release().publishedAt).toBe('2026-11-13T08:18:00Z');
