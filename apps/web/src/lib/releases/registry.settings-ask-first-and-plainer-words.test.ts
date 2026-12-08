@@ -8,24 +8,26 @@ import { RELEASES } from './registry';
  */
 const ID = 'settings-ask-first-and-plainer-words-2026-12';
 const AT = '2026-12-07T06:20:00Z';
+// Re-pinned by docs/whats-new-messages-and-access-1207 (2026-12-07; was: AT): the Liquid Glass placeholder takes the minute of the newest release above this one, the more screens say what did not happen release.
+const PLACEHOLDER_AT = '2026-12-07T15:46:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
 describe('the settings ask first and plainer words release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('team-removal-and-resend-2026-12');
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('team-removal-and-resend-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
-  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the minute of the newest release above it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-07T06:03:00Z'));
   });
 

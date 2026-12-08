@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by docs/whats-new-messages-and-access-1207 (2026-12-07): the more screens say what did not happen release
+ * (PRs #821 to #831 and #833, web only) is published at the top, directly below the Liquid Glass draft and above the
+ * menus and messages follow access release.
+ */
+const ID = 'messages-organization-and-permission-rules-2026-12';
+const AT = '2026-12-07T15:46:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+describe('the more screens say what did not happen release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('menus-and-messages-follow-access-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('has the eleven entries, in order', () => {
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['orders-say-what-did-not-happen', 'improved', 'Orders'],
+      ['purchase-orders-receiving-say-what-did-not-happen', 'improved', 'Purchase orders'],
+      ['counts-bundles-schedule-reports-say-what-did-not-happen', 'improved', 'Counts, Schedule and more'],
+      ['admin-team-customers-billing-say-what-did-not-happen', 'improved', 'Admin, Team and Billing'],
+      ['settings-say-what-did-not-happen', 'improved', 'Settings'],
+      ['permissions-team-access-say-what-could-not-be-confirmed', 'improved', 'Permissions and Team'],
+      ['web-says-organization', 'improved', 'Wording'],
+      ['view-only-member-cannot-save-on-cycle-count', 'improved', 'Cycle counts'],
+      ['pages-follow-your-permissions', 'improved', 'Permissions'],
+      ['items-bulk-bar-shows-what-you-can-use', 'improved', 'Items and Books'],
+      ['stage-tiles-and-group-chips-keep-their-place', 'improved', 'Layout'],
+    ]);
+  });
+
+  it('tells each linked entry only to the people who can open the page, and the rest to everyone', () => {
+    expect(release().entries.map((e) => [e.id, e.link?.href, e.audience])).toEqual([
+      ['orders-say-what-did-not-happen', '/dashboard/orders', { modules: ['orders'] }],
+      [
+        'purchase-orders-receiving-say-what-did-not-happen',
+        '/dashboard/purchase-orders',
+        { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      ],
+      ['counts-bundles-schedule-reports-say-what-did-not-happen', undefined, undefined],
+      ['admin-team-customers-billing-say-what-did-not-happen', undefined, undefined],
+      ['settings-say-what-did-not-happen', undefined, undefined],
+      [
+        'permissions-team-access-say-what-could-not-be-confirmed',
+        '/dashboard/team',
+        { anyPermission: ['members:invite'] },
+      ],
+      ['web-says-organization', undefined, undefined],
+      [
+        'view-only-member-cannot-save-on-cycle-count',
+        '/dashboard/cycle-counts',
+        { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      ],
+      ['pages-follow-your-permissions', undefined, undefined],
+      ['items-bulk-bar-shows-what-you-can-use', '/dashboard/inventory', { anyPermission: ['items:read'] }],
+      ['stage-tiles-and-group-chips-keep-their-place', '/dashboard/inventory', { anyPermission: ['items:read'] }],
+    ]);
+  });
+
+  it('keeps the owner-approved title and the quoted sentences', () => {
+    expect(release().title).toBe(
+      'More screens say what did not happen, the web says "organization", and pages follow your permissions',
+    );
+    expect(entry('purchase-orders-receiving-say-what-did-not-happen').whatChanged).toContain(
+      '"We couldn\'t confirm that the receipt was posted. Press Post receipt again: a receipt is never posted twice."',
+    );
+    expect(entry('view-only-member-cannot-save-on-cycle-count').whatChanged).toContain(
+      '"Your role is view-only, so nothing was saved. Ask an admin if you need to make changes."',
+    );
+    expect(release().summary.endsWith('These are web changes; the phone is unchanged.')).toBe(true);
+  });
+
+  it('writes no angle bracket in any text', () => {
+    for (const e of release().entries) {
+      for (const text of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) {
+        expect(text, e.id).not.toMatch(/[<>]/);
+      }
+    }
+  });
+});
