@@ -356,6 +356,21 @@ describe('pages that render the item tables from list() ask for the hidden stock
     },
   );
 
+  it("the list tables' search route asks list() for the hidden stock on their own request and hands the flag on", () => {
+    const route = readFileSync(path.join(WEB_SRC, 'app/api/items/search/route.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    const calls = [...route.matchAll(/inventorySvc\.list\(\{/g)];
+    expect(calls.length, 'the route reads through inventorySvc.list').toBeGreaterThan(0);
+    for (const call of calls) {
+      const body = route.slice(call.index!, route.indexOf('});', call.index!));
+      expect(body).toContain('withElsewhere: true');
+    }
+    expect(route).toMatch(/elsewhereUnavailable: result\.elsewhereUnavailable === true/);
+    const table = readFileSync(path.join(WEB_SRC, 'components/inventory/inventory-table.tsx'), 'utf8');
+    expect(table).toMatch(/<ElsewhereUnavailableNotice unavailable>/);
+  });
+
   it("a staff member's planned page (Phase 2) is read through planned-page.ts, whose every list() call asks too and carries list()'s flag", () => {
     const helper = readFileSync(path.join(WEB_SRC, 'server/services/lib/planned-page.ts'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')

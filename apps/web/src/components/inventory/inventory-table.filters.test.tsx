@@ -86,11 +86,31 @@ describe('MultiSelectFilter — single-click toggling', () => {
     expect(spy).toHaveBeenNthCalledWith(2, new Set(['c1', 'c2']));
 
     // Trigger badge mirrors the live selection count.
-    expect(
-      screen.getByRole('button', { name: /filter by category/i }),
-    ).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: /filter by category/i })).toHaveTextContent('2');
 
     await user.click(screen.getByRole('button', { name: /clear category/i }));
     expect(spy).toHaveBeenLastCalledWith(new Set());
+  });
+});
+
+describe('MultiSelectFilter popover name', () => {
+  it('the open popover is named by its trigger', async () => {
+    const user = userEvent.setup();
+    render(<Harness onToggle={vi.fn()} />);
+    await openPopover(user);
+    expect(screen.getByRole('dialog', { name: 'Filter by Category' })).toBeInTheDocument();
+  });
+});
+
+describe('MultiSelectFilter focus ring room', () => {
+  it('the scroller pads its rows so a row focus ring is not clipped, without moving the rows', async () => {
+    const user = userEvent.setup();
+    render(<Harness onToggle={vi.fn()} />);
+    const row = await openPopover(user);
+    const scroller = row.closest('.overflow-y-auto') as HTMLElement;
+    expect(scroller).not.toBeNull();
+    // Padding on every side, cancelled by the same negative margin: the ring
+    // has room inside the clip box and the unfocused layout is unchanged.
+    for (const c of ['-mx-1', 'px-1', '-my-1', 'py-1']) expect(scroller).toHaveClass(c);
   });
 });

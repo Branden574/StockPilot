@@ -3,7 +3,9 @@ import * as React from 'react';
 import { Alert, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Pill } from '@/components/ui/pill';
 import { Toggle } from '@/components/ui/toggle';
 import { Body, Mono } from '@/components/ui/text';
@@ -57,9 +59,12 @@ export default function CustomersScreen() {
     orgId: string;
     userId: string | null;
     rows: CustomerRow[];
+    cut: boolean;
   } | null>(null);
   const rows =
     list !== null && list.orgId === activeOrgId && list.userId === userId ? list.rows : NO_ROWS;
+  // The read held more than the screen shows: said under the title.
+  const cut = list !== null && list.orgId === activeOrgId && list.userId === userId && list.cut;
   // Only the newest read changes the list: an older one that lands last
   // (the previous workspace's, or a slow refresh) is dropped.
   const guard = React.useRef(createSequenceGuard());
@@ -85,7 +90,8 @@ export default function CustomersScreen() {
       )
       .eq('organization_id', activeOrgId)
       .order('created_at', { ascending: false })
-      .limit(200);
+      // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+      .limit(CUT_SHORT_LISTS.customers.limit + 1);
     if (!guard.current.isCurrent(token)) return;
     if (error) {
       // Said, never "No accounts yet."; this workspace's earlier rows stay
@@ -93,7 +99,8 @@ export default function CustomersScreen() {
       setLoadFailed(true);
     } else {
       setLoadFailed(false);
-      setList({ orgId: forOrg, userId: forUser, rows: (data ?? []) as CustomerRow[] });
+      const { rows: shown, cut: wasCut } = firstRows(data as CustomerRow[] | null, CUT_SHORT_LISTS.customers);
+      setList({ orgId: forOrg, userId: forUser, rows: shown, cut: wasCut });
     }
     setLoading(false);
   }, [user, userId, activeOrgId]);
@@ -194,6 +201,7 @@ export default function CustomersScreen() {
             : null
       }
       data={rows}
+      header={cut ? <CutShortNote line={CUT_SHORT_LISTS.customers.line} /> : undefined}
       loading={!noWorkspace && loading}
       refreshing={refreshing}
       onRefresh={refresh}

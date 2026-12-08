@@ -84,8 +84,15 @@ export function InventoryBreakdownWidget({
         </p>
       ) : (
         <>
-          <ChartContainer config={config} className="mx-auto aspect-auto w-full" style={{ height }} chartHeight={height}>
-            <PieChart>
+          <ChartContainer
+            config={config}
+            className="mx-auto aspect-auto w-full"
+            style={{ height }}
+            chartHeight={height}
+          >
+            {/* No keyboard interaction here (the list below carries the numbers), so
+                neither the svg nor the pie layer is a Tab stop (C6). */}
+            <PieChart accessibilityLayer={false}>
               <ChartTooltip
                 content={
                   <ChartTooltipContent
@@ -101,6 +108,7 @@ export function InventoryBreakdownWidget({
                 innerRadius="55%"
                 outerRadius="80%"
                 paddingAngle={1.5}
+                rootTabIndex={-1}
                 strokeWidth={1}
               >
                 {slices.map((s, i) => (

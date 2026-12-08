@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { effectCallback, screenCallback, screenFunction } from './__fixtures__/screen-functions';
+import { CUT_SHORT_LISTS, firstRows } from './list-cut-short';
 import {
   distributeKeyFor,
   distributeNotSavedAlert,
@@ -320,6 +321,8 @@ describe('Accounts', () => {
     for (const k of ['select', 'eq', 'order']) q[k] = () => q;
     q.limit = async () => ({ data: [], error: null });
     const load = screenCallback<() => Promise<void>>(CUSTOMERS, 'load', {
+      CUT_SHORT_LISTS,
+      firstRows,
       user: { id: 'user-a' },
       userId: 'user-a',
       activeOrgId: ORG,
@@ -330,7 +333,7 @@ describe('Accounts', () => {
       guard: { current: createSequenceGuard() },
     });
     await load();
-    expect(lists).toEqual([{ orgId: ORG, userId: 'user-a', rows: [] }]);
+    expect(lists).toEqual([{ orgId: ORG, userId: 'user-a', rows: [], cut: false }]);
     expect(flat(CUSTOMERS)).toContain(
       'const rows = list !== null && list.orgId === activeOrgId && list.userId === userId ? list.rows : NO_ROWS;',
     );

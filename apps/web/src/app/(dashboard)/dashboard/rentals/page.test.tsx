@@ -15,6 +15,12 @@ const orgRow = vi.fn(async (): Promise<{ timezone: string | null } | null> => ({
   timezone: 'America/Los_Angeles',
 }));
 const tableProps = vi.fn();
+const pageWarehouse = vi.fn(
+  async (): Promise<
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string }
+  > => ({ blocked: false, forced: null }),
+);
 
 vi.mock('next/navigation', () => ({
   redirect: vi.fn((url: string) => {
@@ -44,6 +50,13 @@ vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: false })),
 }));
 vi.mock('@/components/dashboard/module-not-enabled', () => ({ ModuleNotEnabled: () => null }));
+const pagerProps = vi.fn();
+vi.mock('@/components/ui/pagination', () => ({
+  Pagination: (props: Record<string, unknown>) => {
+    pagerProps(props);
+    return null;
+  },
+}));
 vi.mock('@/components/rentals/rentals-tabs', () => ({ RentalsTabs: () => null }));
 vi.mock('@/components/rentals/rentals-list-table', () => ({
   RentalsListTable: (props: Record<string, unknown>) => {
@@ -59,6 +72,7 @@ vi.mock('@/lib/auth/session', () => ({
     permissions: new Set(['rentals:read', 'rentals:create']),
   })),
 }));
+vi.mock('@/lib/auth/page-warehouse', () => ({ forcedWarehouseForPage: () => pageWarehouse() }));
 vi.mock('@/lib/dashboard/request-cache', () => ({ getOrgRowForRequest: () => orgRow() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
 vi.mock('@/server/services/inventory', () => ({
@@ -96,6 +110,7 @@ async function marks(): Promise<Record<string, string>> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  pageWarehouse.mockResolvedValue({ blocked: false, forced: null });
   overdueRemindersOn.mockResolvedValue(true);
   orgRow.mockResolvedValue({ timezone: 'America/Los_Angeles' });
 });
@@ -175,6 +190,27 @@ describe('rentals list: header and status views', () => {
     );
   });
 
+  it('staff with no warehouse are not offered + New rental (B96)', async () => {
+    pageWarehouse.mockResolvedValue({
+      blocked: true,
+      reason: 'none',
+      message:
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+    });
+    render(await RentalsPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.queryByRole('link', { name: '+ New rental' })).toBeNull();
+  });
+
+  it('a failed access read keeps + New rental (the page behind it says so)', async () => {
+    pageWarehouse.mockResolvedValue({
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    });
+    render(await RentalsPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole('link', { name: '+ New rental' })).toBeTruthy();
+  });
+
   it('the five status links, Out by default, the open one current', async () => {
     render(await RentalsPage({ searchParams: Promise.resolve({}) }));
     const nav = screen.getByRole('navigation', { name: 'Filter by status' });
@@ -202,5 +238,40 @@ describe('rentals list: header and status views', () => {
       'page',
     );
     expect(list).toHaveBeenLastCalledWith({ status: 'overdue' });
+  });
+});
+
+describe('rentals list: pages of 50', () => {
+  async function renderPage(searchParams: Record<string, string>) {
+    render(await RentalsPage({ searchParams: Promise.resolve(searchParams) }));
+  }
+
+  it('asks the service for the page in the address and hands the pager the total', async () => {
+    list.mockResolvedValue({ rentals: [row('a')], total: 620, page: 3, pageSize: 50 });
+    pagerProps.mockClear();
+    await renderPage({ status: 'returned', page: '3' });
+    expect(list).toHaveBeenCalledWith({ status: 'returned', page: 3 });
+    expect(pagerProps).toHaveBeenCalledTimes(1);
+    expect(pagerProps.mock.calls[0]?.[0]).toMatchObject({
+      page: 3,
+      pageSize: 50,
+      total: 620,
+      basePath: '/dashboard/rentals',
+      baseParams: { status: 'returned' },
+    });
+  });
+
+  it('shows the page the service answered, not the one asked for (a page past the end)', async () => {
+    list.mockResolvedValue({ rentals: [row('a')], total: 120, page: 3, pageSize: 50 });
+    pagerProps.mockClear();
+    await renderPage({ status: 'all', page: '99' });
+    expect(pagerProps.mock.calls[0]?.[0]).toMatchObject({ page: 3, total: 120 });
+  });
+
+  it('draws no pager when the view fits on one page', async () => {
+    list.mockResolvedValue({ rentals: [row('a')], total: 50, page: 1, pageSize: 50 });
+    pagerProps.mockClear();
+    await renderPage({ status: 'all' });
+    expect(pagerProps).not.toHaveBeenCalled();
   });
 });

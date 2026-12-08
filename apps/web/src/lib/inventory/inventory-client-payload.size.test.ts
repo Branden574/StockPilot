@@ -109,7 +109,14 @@ describe('the Items and Books dataset stays light', () => {
 describe('the rows carry every column the table reads', () => {
   it('INVENTORY_CLIENT_ROW_FIELDS is exactly the table row type, less the fields the page derives', () => {
     // Expanded per holding by expandPlacementRows / expandInstantPlacementRows.
-    type Derived = 'rowKey' | 'line_quantity' | 'placement_label' | 'placement_kind';
+    // placement_lines rides only on a server-mode search hit (the search route
+    // sends it; the page never does).
+    type Derived =
+      | 'rowKey'
+      | 'line_quantity'
+      | 'placement_label'
+      | 'placement_kind'
+      | 'placement_lines';
     type Read = Exclude<keyof InventoryTableItem, Derived>;
     // A field the table's row type gains must be added to the list, and the
     // list holds nothing the table does not read.

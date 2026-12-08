@@ -16,6 +16,7 @@ import {
 
 import { api, ApiError } from './api';
 import { NO_EXCHANGE } from './returns-view';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 export { NO_EXCHANGE };
 
@@ -475,7 +476,7 @@ export function describeReturnError(e: unknown): string {
       if (mapped.reason !== 'internal_error') return mapped.message;
     }
     if (e.status === 401) return mapReturnError({ hint: 'unauthenticated' }).message;
-    if (e.status === 429) return 'Too many requests. Wait a moment and try again.';
+    if (e.status === 429) return TOO_MANY_TRIES_COPY;
     return e.message || 'Something went wrong. Try again.';
   }
   if (e instanceof Error && /network|fetch|timed? ?out/i.test(e.message)) {

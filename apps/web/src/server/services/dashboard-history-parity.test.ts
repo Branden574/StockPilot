@@ -46,6 +46,12 @@ import {
  * warehouse-fallback / today-live) is asserted by
  * supabase/tests/0230_dashboard_snapshot_rollups.test.sql.
  *
+ * RENTAL ITEMS (migration 0519): the history body is 0228's with one line
+ * added, which leaves rental items out of its item scope. The fixtures here
+ * hold no rental item, so the simulations still mirror it line for line. The
+ * rental rule is pinned by
+ * supabase/tests/overview_value_and_counts_leave_rentals_out.test.sql.
+ *
  * If the RPC math ever drifts from the reverse-walk, `mapX(simulateX(...))` will
  * stop deep-equalling `referenceX(...)`. The actual SQL is separately hand-
  * verified by supabase/tests/0224_dashboard_history_series.test.sql and

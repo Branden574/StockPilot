@@ -237,7 +237,7 @@ describe('D25: a failed read is said, never shown as an empty list', () => {
         /if \(!orgId\) return; const seq = \+\+seqRef\.current; let rows: \w+\[\] \| null = null; try \{/,
       );
       expect(code).toMatch(
-        /\} catch \(e\) \{ console\.warn\('\[\w+\] load failed:', e instanceof Error \? e\.message : e\); \} if \(seq !== seqRef\.current\) return; setStored\(\(prev\) => settleList\(prev, orgId, rows\)\); \}, \[orgId\]\);/,
+        /\} catch \(e\) \{ console\.warn\('\[\w+\] load failed:', e instanceof Error \? e\.message : e\); \} if \(seq !== seqRef\.current\) return; (?:if \(rows\) setCutOrgId\(cutRead \? orgId : null\); )?setStored\(\(prev\) => settleList\(prev, orgId, rows\)\); \}, \[orgId\]\);/,
       );
       // Only the workspace on screen.
       expect(code).toContain('const list = stored && stored.orgId === orgId ? stored : null;');
@@ -346,7 +346,7 @@ describe('Procedures and Movements keep every word', () => {
     expect(code).toContain(
       '{proc.category?.name ? <Pill>{proc.category.name.toUpperCase()}</Pill> : null}',
     );
-    expect(code).toContain('.limit(100)');
+    expect(code).toContain('.limit(CUT_SHORT_LISTS.procedures.limit + 1)');
   });
 
   it('a movement: the verb, the resolved reason, who, the signed change and the day; the colours repeat the sign', () => {

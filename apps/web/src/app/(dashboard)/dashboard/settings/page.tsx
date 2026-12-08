@@ -31,11 +31,21 @@ export const metadata: Metadata = { title: 'Settings' };
  */
 export default async function SettingsPage() {
   const ctx = await requireOrgContext();
-  const maintenanceAccess = await checkModuleAccess('maintenance_requests');
+  const [maintenanceAccess, publicRequestsAccess] = await Promise.all([
+    checkModuleAccess('maintenance_requests'),
+    checkModuleAccess('public_requests'),
+  ]);
   const access: SettingsNavAccess = {
+    role: ctx.role,
     permissions: PERMISSIONS.filter((permission) => can(ctx, permission)),
-    modules: maintenanceAccess.enabled ? ['maintenance_requests'] : [],
-    uncheckedModules: maintenanceAccess.checkFailed ? ['maintenance_requests'] : [],
+    modules: [
+      ...(maintenanceAccess.enabled ? (['maintenance_requests'] as const) : []),
+      ...(publicRequestsAccess.enabled ? (['public_requests'] as const) : []),
+    ],
+    uncheckedModules: [
+      ...(maintenanceAccess.checkFailed ? (['maintenance_requests'] as const) : []),
+      ...(publicRequestsAccess.checkFailed ? (['public_requests'] as const) : []),
+    ],
   };
   return (
     <div

@@ -10,8 +10,21 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { requestPasswordResetAction } from '@/server/actions/auth';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 
 import { requestPasswordResetSchema, type RequestPasswordResetInput } from '@stockpilot/core';
+
+const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
+
+// What a request that got no answer says. A page older than the server (its
+// Server Action is gone after a deploy) says to reload, since pressing again
+// from that page fails every time; the fixed sentence of
+// requestUnconfirmedMessage is used, and the two clauses it takes are not
+// shown in that case. Anything else keeps the sentence this form always had.
+function noAnswerMessage(e: unknown): string {
+  return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : NO_ANSWER_COPY;
+}
 
 export function ResetForm() {
   const [submitted, setSubmitted] = React.useState(false);
@@ -28,7 +41,16 @@ export function ResetForm() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    await requestPasswordResetAction(values);
+    try {
+      await requestPasswordResetAction(values);
+    } catch (e) {
+      // No usable answer came back, and whether a link was sent is not known:
+      // say so instead of leaving the form looking as if nothing happened. A
+      // redirect means the router is already on its way.
+      if (isControlFlow(e)) return;
+      toast.error(noAnswerMessage(e));
+      return;
+    }
     setSubmitted(true);
     toast.success('Reset link sent. Check your inbox.');
   });
@@ -53,7 +75,7 @@ export function ResetForm() {
           {...register('email')}
           aria-invalid={!!errors.email}
         />
-        {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+        {errors.email && <p className="text-destructive text-xs">{errors.email.message}</p>}
       </div>
       <Button
         type="submit"
