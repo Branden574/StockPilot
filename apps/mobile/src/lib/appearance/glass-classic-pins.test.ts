@@ -103,8 +103,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // +25 buttons open a sheet that shows the change and asks for a reason before saving, with a
   // notice when the item is on an open purchase order). Before this the pin was
   // 0571d71d...2b31.
+  // Re-pinned for B52 and B129 (Classic is meant to change: the Scan tab says No rack set and names a
+  // missing organization). Before this the pin was c7ac5d31...54f1.
   'app/(drawer)/(tabs)/scan.tsx':
-    'c7ac5d316a5f78282a7a95d43db0ea666e793521211cd16c0e66973bf58b54f1',
+    '8ec544324ccb26b732db010dcc4ed5e0851dba5dbf378fa3538540a6492424f7',
   // Re-pinned for S75 (Classic is meant to change: the count is read only for a member who may
   // see cycle counts, and the not-available state leaves out the catching-up sentence). Before
   // S75 the projection was 225237c6...e731e, the pin it had.

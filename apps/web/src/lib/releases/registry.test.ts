@@ -31127,7 +31127,7 @@ describe('the Manage order items, photos and mobile app fixes release (manage-or
     );
     // Multiple placements found says where each record's stock is.
     expect(phone('app/(drawer)/(tabs)/scan.tsx')).toContain(
-      "{c.placementLabel ?? 'No bin set'} · {c.quantityOnHand} on hand",
+      "{c.placementLabel ?? 'No rack set'} · {c.quantityOnHand} on hand",
     );
     // A file's link lasts an hour and is signed again when it is about to run out.
     expect(phone('src/lib/stored-file-link.ts')).toContain(
