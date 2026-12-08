@@ -13,6 +13,8 @@ export const accountEntry: AreaSites = {
   converted: [
     // Slice 7.
     { file: 'app/invite/[token]/accept-button.tsx', action: 'acceptInviteAction' },
+    // Part B: only how a request that gets no answer is shown.
+    { file: 'components/auth/mfa-challenge-form.tsx', action: 'challengeFactorAction' },
   ],
   unconverted: [
     {
@@ -21,11 +23,6 @@ export const accountEntry: AreaSites = {
       waitsFor:
         'a security path (sign-up): left to its own item. The account may have been created, ' +
         'so the sentence would be shape (b)',
-    },
-    {
-      file: 'components/auth/mfa-challenge-form.tsx',
-      action: 'challengeFactorAction',
-      waitsFor: 'a security path (the authenticator code): left to its own item',
     },
     {
       file: 'components/auth/mfa-challenge-form.tsx',

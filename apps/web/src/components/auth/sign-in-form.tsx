@@ -13,6 +13,7 @@ import { AuthNotice } from '@/components/auth/auth-notice';
 import { publishAuthState } from '@/components/auth/auth-state';
 import { linkFragment, signInNotice, type LinkFragment } from '@/lib/auth/auth-page-notices';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
+import { isControlFlow } from '@/lib/control-flow';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -24,6 +25,8 @@ import {
   type SignInInput,
   SignInFormInput,
 } from '@stockpilot/core';
+
+const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
 
 // The fragment is read, not watched: the notice is about the link the browser
 // arrived from, and nothing on this page changes what the fragment says.
@@ -63,7 +66,19 @@ export function SignInForm() {
 
   const onSubmit = handleSubmit(async (values) => {
     publishAuthState('submitting');
-    const res = await signInAction(values);
+    let res: Awaited<ReturnType<typeof signInAction>>;
+    try {
+      res = await signInAction(values);
+    } catch (e) {
+      // The request itself failed (a dropped connection, a deploy that no
+      // longer has the action). Only what is shown changes: the side panel
+      // goes back to idle and the same press can be made again. A redirect
+      // means the router is already on its way, so nothing is shown.
+      publishAuthState('idle');
+      if (isControlFlow(e)) return;
+      toast.error(NO_ANSWER_COPY);
+      return;
+    }
     if (!res.ok) {
       publishAuthState('idle');
       // A disabled account gets the dedicated screen, not a toast: the message

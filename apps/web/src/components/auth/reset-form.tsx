@@ -10,8 +10,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { requestPasswordResetAction } from '@/server/actions/auth';
+import { isControlFlow } from '@/lib/control-flow';
 
 import { requestPasswordResetSchema, type RequestPasswordResetInput } from '@stockpilot/core';
+
+const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
 
 export function ResetForm() {
   const [submitted, setSubmitted] = React.useState(false);
@@ -28,7 +31,16 @@ export function ResetForm() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    await requestPasswordResetAction(values);
+    try {
+      await requestPasswordResetAction(values);
+    } catch (e) {
+      // The request itself failed, so no link was asked for: say so instead of
+      // leaving the form looking as if nothing happened. A redirect means the
+      // router is already on its way.
+      if (isControlFlow(e)) return;
+      toast.error(NO_ANSWER_COPY);
+      return;
+    }
     setSubmitted(true);
     toast.success('Reset link sent. Check your inbox.');
   });
@@ -53,7 +65,7 @@ export function ResetForm() {
           {...register('email')}
           aria-invalid={!!errors.email}
         />
-        {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
+        {errors.email && <p className="text-destructive text-xs">{errors.email.message}</p>}
       </div>
       <Button
         type="submit"

@@ -12,6 +12,7 @@ import {
   recoveryCodeDoneWords,
 } from '@/lib/auth/recovery-code-words';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
+import { isControlFlow } from '@/lib/control-flow';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +38,8 @@ interface MfaChallengeFormProps {
   factors: MfaChallengeFactor[];
 }
 
+const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
+
 export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
   const router = useRouter();
   const params = useSearchParams();
@@ -60,8 +63,19 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
       return;
     }
     setPending(true);
-    const res = await challengeFactorAction({ factorId, code });
-    setPending(false);
+    let res: Awaited<ReturnType<typeof challengeFactorAction>>;
+    try {
+      res = await challengeFactorAction({ factorId, code });
+    } catch (e) {
+      // A redirect: the router is already on its way, so nothing is shown.
+      if (isControlFlow(e)) return;
+      // The request itself failed (a dropped connection, a deploy that no
+      // longer has the action). The code stays in the box for another press.
+      toast.error(NO_ANSWER_COPY);
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       setCode('');
@@ -110,7 +124,13 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
     // (lib/interrupted-run). Before the request, which answers with a redirect.
     purgeInterruptedRuns();
     forgetAppearanceAccount();
-    await signOutAction();
+    try {
+      await signOutAction();
+    } catch (e) {
+      if (isControlFlow(e)) return;
+      toast.error(NO_ANSWER_COPY);
+      return;
+    }
     router.replace('/signin');
     router.refresh();
   }
