@@ -1577,6 +1577,23 @@ PGTAP_TESTS=(
   # the save used to send, which leaves tier out, is refused (23502).
   supabase/tests/portal_pricing_mode_save.test.sql
 
+  # Reopening picking and a picker who is no longer a member (0521):
+  # reopen_picking keeps the picker only while that person is an accepted
+  # member of the order's organization (an ended support seat counts as
+  # gone); otherwise the order returns with no picker and no claim, one
+  # order.picking_released row records it (cause picker_not_member, reason
+  # null, the caller as the actor), and a picker of the warehouse can claim
+  # it. Every refusal is the one it was (no approve permission, no write
+  # access to the warehouse, another organization, a blank reason), and the
+  # body without the new block is the body it replaced, with the same owner,
+  # search_path and EXECUTE list. One order holds picked stock: the units
+  # come back once, on one movement linked to the order, with the hold
+  # restored. The lock footprint is
+  # scripts/db-concurrency/0521_migration_lock_footprint.sh; a reopen and a
+  # removal in two sessions are
+  # scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
+  supabase/tests/0521_reopen_picking_former_member_picker.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
