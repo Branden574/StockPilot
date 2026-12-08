@@ -37,7 +37,6 @@ const ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
     count: 1,
     why: "Reached only after isNoAnswer: an answered export keeps the export's own words (download-export.ts errorFromResponse).",
   },
-  'components/inventory/item-form.tsx': { count: 2, why: 'Still to convert (C21 part 2).' },
 };
 
 function clientModules(dir: string, out: string[] = []): string[] {
