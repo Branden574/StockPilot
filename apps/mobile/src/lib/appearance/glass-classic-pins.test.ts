@@ -772,7 +772,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // code and the typed word, or the typed word alone for an account whose session entered its
   // authenticator code; the two alerts and the typed-word prompt that sent the word alone are
   // gone). Before this the pin was fdb50fc4...afed7.
-  'app/(drawer)/settings.tsx': 'ae41dc4187a7d04d0a96f7e6baa26862cabb4ecadc7398533f4bb330bd3360f4',
+  // Re-pinned with the owner's yes for B158 (Classic is meant to change: Clear offline cache says
+  // "Cleared, not yet refreshed" when the fresh copy did not download, instead of saying one was).
+  // Before this the pin was ae41dc41...60f4.
+  'app/(drawer)/settings.tsx': '4f6c75f36e5a87b0aa213fddca77747b5bb6e8aa819b8d087976a2e9e2dde529',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
