@@ -689,7 +689,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Team asks before a role change and saves through the server). Before this the pin was
   // c33aa8c4...04c5.
   'app/(drawer)/admin/users.tsx':
-    'f1cba8f74ded846588dd150f690f964c9f52df2811d26e2a539abad56f237837',
+    'c98b3f16c1b4c18cb414f8c1fd2a1163b7cf8d9dc57c3b228fd045c35cb329f6',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.

@@ -485,12 +485,14 @@ describe('a category box', () => {
     },
   );
 
+  // The sheet can be closed before the read answers, and then its failed
+  // state is never seen: the alert is what tells the person.
   it.each([
-    ['a grant', [] as string[]],
-    ['a removal', [CAT]],
+    ['a grant', [] as string[], 'Could not grant access'],
+    ['a removal', [CAT], 'Could not revoke access'],
   ])(
-    'after no answer for %s and a read that fails, the boxes are not shown and no result is said',
-    async (_label, granted) => {
+    'after no answer for %s and a read that fails, the boxes are not shown and it is said',
+    async (_label, granted, title) => {
       const s = sheet({
         granted,
         ...noAnswer,
@@ -499,7 +501,8 @@ describe('a category box', () => {
       await s.toggle()(CAT);
       expect(s.setCatsFailed).toHaveBeenCalledTimes(1);
       expect(s.setCatsFailed).toHaveBeenCalledWith(true);
-      expect(s.alert).not.toHaveBeenCalled();
+      expect(s.alert).toHaveBeenCalledTimes(1);
+      expect(s.alert).toHaveBeenCalledWith(title, 'Could not reach the server.');
       expect(s.catsInFlight.current.size).toBe(0);
     },
   );

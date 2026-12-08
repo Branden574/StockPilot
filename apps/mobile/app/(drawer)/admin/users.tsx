@@ -753,14 +753,15 @@ function RolePickerSheet({
         const grantsResp = await readMemberCategoryGrants(supabase, orgId, member.user_id);
         if (shownForRef.current !== startedFor) return;
         if (grantsResp.error) {
-          // That read failed too: the boxes are not shown, and nothing is
-          // said about a result that is not known.
+          // That read failed too: the boxes are not shown. It is still said
+          // below, as a role change is: the sheet may be closed by now, and
+          // its failed state would never be seen.
           setCatsFailed(true);
-          return;
+        } else {
+          setGrantedIds(new Set(grantsResp.data));
+          // The box is as asked: the change was saved, so nothing is said.
+          if (grantsResp.data.includes(categoryId) === !isGranted) return;
         }
-        setGrantedIds(new Set(grantsResp.data));
-        // The box is as asked: the change was saved, so nothing is said.
-        if (grantsResp.data.includes(categoryId) === !isGranted) return;
       }
       if (isGranted) Alert.alert('Could not revoke access', error.message);
       else Alert.alert('Could not grant access', error.message);
