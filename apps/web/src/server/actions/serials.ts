@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { uncheckedAccessResult } from '@/server/lib/action-error-result';
-import { ServiceError } from '@/server/services/context';
+import { ServiceError, withContext } from '@/server/services/context';
 import {
   MAX_SERIAL_LENGTH,
   MAX_SERIALS_PER_ADD,
@@ -15,7 +15,7 @@ import {
   type SerialStatus,
 } from '@/server/services/serials';
 
-import { err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, type ActionResult } from '@stockpilot/core';
 
 function toResult<T>(error: unknown): ActionResult<T> {
   rethrowControlFlow(error);
@@ -56,7 +56,10 @@ export async function listItemSerialsAction(
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
   try {
-    const svc = await SerialsService.forCurrentUser();
+    const ctx = await withContext();
+    // The permission the item's page asks.
+    if (!can(ctx, 'items:read')) return err('forbidden', 'Missing permission: items:read');
+    const svc = new SerialsService(ctx);
     return ok(await svc.list(parsed.data.itemId, { page: parsed.data.page }));
   } catch (e) {
     return toResult(e);
