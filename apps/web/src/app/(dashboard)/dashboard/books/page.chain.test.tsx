@@ -44,6 +44,10 @@ const h = vi.hoisted(() => ({
   cookies: {} as Record<string, string>,
   /** The warehouse filter (the switcher's cookie), null for all warehouses. */
   filter: null as string | null,
+  /** forcedWarehouseForPage's answer (B96). */
+  pageWarehouse: { blocked: false, forced: null } as
+    | { blocked: false; forced: string | null }
+    | { blocked: true; reason: 'none' | 'unreadable'; message: string },
 }));
 
 const m = vi.hoisted(() => ({
@@ -117,6 +121,9 @@ vi.mock('@/components/books/books-inventory-table', () => ({
 }));
 
 vi.mock('@/lib/auth/session', () => ({ requireOrgContext: m.requireOrgContext }));
+vi.mock('@/lib/auth/page-warehouse', () => ({
+  forcedWarehouseForPage: vi.fn(async () => h.pageWarehouse),
+}));
 // The request's cookies: the Books list reads its Table / Grid choice there.
 vi.mock('next/headers', () => ({
   cookies: async () => ({
@@ -254,6 +261,7 @@ beforeEach(() => {
   h.savedViewsError = null;
   h.liveExtra = null;
   h.filter = null;
+  h.pageWarehouse = { blocked: false, forced: null };
   m.getWarehousesForRequest.mockImplementation(() =>
     logged('warehouses', async () => [
       { id: 'wh-1', name: 'North' },
@@ -1320,5 +1328,56 @@ describe('Books page: only for a member who holds items:read', () => {
     expect(events).toEqual(expect.arrayContaining(['savedViews:start', 'dataset:start']));
     racks.resolve(['1-A']);
     render(await page);
+  });
+});
+
+/**
+ * B96: a staff member with no warehouse could not add a book, yet Books
+ * offered + New book and Add your first book, whose page then only said so
+ * (the Items page already hid its buttons). A failed access read keeps them.
+ */
+describe('Books page: no add buttons for staff with no warehouse', () => {
+  const NONE = {
+    blocked: true as const,
+    reason: 'none' as const,
+    message:
+      'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+  };
+
+  it('staff with no warehouse: no + New book, no Bulk ISBN import, and the table cannot create', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = NONE;
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/books/new"]')).toBeNull();
+    expect(container.querySelector('a[href="/dashboard/books/import"]')).toBeNull();
+    expect(m.tableProps.mock.calls[0]![0]).toMatchObject({ canCreate: false });
+  });
+
+  it('staff with no warehouse and an empty list: "No books yet" without the add action', async () => {
+    h.role = 'staff';
+    h.liveExtra = { items: [], total: 0, valueOnHand: 0 };
+    h.pageWarehouse = NONE;
+    render(await callPage());
+    const props = m.emptyStateProps.mock.calls[0]![0] as { title: string; cta?: unknown };
+    expect(props.title).toBe('No books yet');
+    expect(props.cta).toBeUndefined();
+  });
+
+  it('staff with a warehouse keep every add button', async () => {
+    h.role = 'staff';
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/books/new"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/dashboard/books/import"]')).not.toBeNull();
+  });
+
+  it('a failed access read keeps the buttons (the page behind them says so)', async () => {
+    h.role = 'staff';
+    h.pageWarehouse = {
+      blocked: true,
+      reason: 'unreadable',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    };
+    const { container } = render(await callPage());
+    expect(container.querySelector('a[href="/dashboard/books/new"]')).not.toBeNull();
   });
 });
