@@ -1642,6 +1642,16 @@ PGTAP_TESTS=(
   # the lock footprint is scripts/db-concurrency/0526_migration_lock_footprint.sh.
   supabase/tests/0526_apply_industry_pack.test.sql
 
+  # The New order request notice names a member who placed the order for
+  # themselves (0527, docket B20 part 11.8), and who is told stays as 0422 and
+  # 0508 left it, pinned case by case: the approvers of the order's warehouse
+  # once each; never another warehouse's approver, a viewer, a revoked
+  # manager, a muted approver, a disabled account, an invitation, a live or
+  # expired Act-as seat, a removed member or another organization; never an
+  # email address in the title. The lock footprint is
+  # scripts/db-concurrency/0527_migration_lock_footprint.sh.
+  supabase/tests/0527_new_order_request_notice_names_requester.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

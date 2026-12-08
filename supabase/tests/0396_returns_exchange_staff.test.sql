@@ -1,4 +1,7 @@
 -- supabase/tests/0396_returns_exchange_staff.test.sql
+-- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
 -- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
 -- That body gained one block, after the update that rewinds the order, that leaves the order with no
 -- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
@@ -2272,7 +2275,10 @@ select is(
        -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
        -- audience asks the definer-only twin (0508 R3); no check in this suite reads who
        -- is told.
-       ('public._notify_order_request_changes()',                 '28ebc201defa5d57d8ea10ee34c4521e'),
+       -- Re-pinned by 0527 (B20; was 28ebc201defa5d57d8ea10ee34c4521e): the New order request title
+       -- names a member who placed the order for themselves (0527 S3); who is told is
+       -- unchanged, and no check in this suite reads that title.
+       ('public._notify_order_request_changes()',                 'fe44a1d2e2fde8372276eed01e4fd606'),
        ('public._validate_order_request_status_transition()',     'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.create_order_request(jsonb,jsonb)',               '4d65cef6c569a8c2c699fd9d5c8b77d5'),
        ('public.tg_order_requests_insert_guard()',                'caf69f8a23d03b9bfa6ea87a9cf94077'),
