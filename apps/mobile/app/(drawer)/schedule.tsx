@@ -5,7 +5,9 @@ import * as React from 'react';
 import { Linking, Pressable, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { Body, Mono } from '@/components/ui/text';
@@ -47,6 +49,8 @@ export default function ScheduleScreen() {
   const router = useRouter();
   const { orgId } = useOrg();
   const [rows, setRows] = React.useState<ScheduleRow[]>([]);
+  // The read held more than the screen shows: said under the title.
+  const [cut, setCut] = React.useState(false);
   // The last read failed (set by every read that answers).
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -78,7 +82,8 @@ export default function ScheduleScreen() {
         .gte('starts_at', since)
         .lte('starts_at', until)
         .order('starts_at', { ascending: true })
-        .limit(100),
+        // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+        .limit(CUT_SHORT_LISTS.events.limit + 1),
       readOrgTimeZone(supabase, orgId),
     ]);
     // A failed read on a refresh keeps the zone already read (nextKnownOrgZone).
@@ -90,8 +95,10 @@ export default function ScheduleScreen() {
       return;
     }
     setLoadFailed(false);
+    const shown = firstRows(data, CUT_SHORT_LISTS.events);
+    setCut(shown.cut);
     setRows(
-      (data ?? []).map((row) => {
+      shown.rows.map((row) => {
         const r = row as Record<string, unknown>;
         const wh = r.warehouse as { name: string | null } | { name: string | null }[] | null;
         return {
@@ -130,6 +137,7 @@ export default function ScheduleScreen() {
       emptyIcon={Calendar}
       failed={loadFailed ? SCHEDULE_LOAD_FAILED : null}
       data={rows}
+      header={cut ? <CutShortNote line={CUT_SHORT_LISTS.events.line} /> : undefined}
       loading={loading}
       refreshing={refreshing}
       onRefresh={refresh}

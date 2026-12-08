@@ -584,7 +584,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     '8e20550ba2815eb5d2b893f8b26716c42a0c5809dfda6d7334ea51208774c908',
   'src/screens/categories.tsx': '3c31c776ea56b481cb1619c33088457d8ef01a64c121b896aaecf27f55baa9d6',
   'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
-  'src/screens/movements.tsx': '432d5df04a0e1e16e12d774f5385bee77b1ea15830fbb80fb98bd6d665524a52',
+  // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
+  // Before this the pin was 432d5df0...4a52.
+  'src/screens/movements.tsx': '5c8743262dd3be9142e2e3b0166d2e2a08d3d276ae36b534c71facf3920b9b6b',
   'src/screens/po-imports.tsx': '109f59e68d08223f885bc75e859feb002eecbb42f26f74499848ef656a243d4e',
   // Re-pinned for B35 (Classic is meant to change: Purchase orders has an Overdue view and dates
   // follow the organization's time zone). Before this the pin was 4430bcc0...05c6.
@@ -618,8 +620,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 23976dcf...f0df.
+  // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
+  // Before this the pin was f9ab5542...34d3.
   'app/(drawer)/admin/audit.tsx':
-    'f9ab55422f0c9126719dc6f5270c52881ae88c4e02b32ee3e5aeed92f54e34d3',
+    '71054ca54c9b6616aa4d7a88cc4552fb07d2bdb575fd4f84f0d9cd3addddac28',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 38b01604...23a0, the pin it had.
@@ -638,7 +642,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 7fa9a3cf...de4f.
-  'app/(drawer)/admin/bins.tsx': '85f65459cd6fcaaa2e47d7ac9942d0f7825634ec6481dafb678ac760d3cc395e',
+  // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
+  // Before this the pin was 85f65459...395e.
+  'app/(drawer)/admin/bins.tsx': 'ec346207cf23bacc4099258290b3548bb4cc02e354fd2de348bd61c4c19fb5cb',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // d71f8843...5524, the pin it had.
@@ -695,8 +701,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // c0efbac9...7b6f.
+  // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
+  // Before this the pin was c024b426...9903.
   'app/(drawer)/admin/uom-conversions.tsx':
-    'c024b426d3c7407bb93c7871002177e350cefa8169deeda88aba8fa2e5e49903',
+    'b5f4e02de94194f7448f6f396c5be10ea47bd5c9435d01b4718f59affab8ee4c',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, an older read that lands last is dropped, and a role sheet opened in another
   // workspace closes). Before B124 the projection was fa67ffef...f540, the pin it had.
@@ -768,8 +776,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/(drawer)/admin/warehouses.tsx':
     '08261f44fa47f7074711f145912135f14050c076c3accc3ae2fa0190cc664f24',
   'app/(drawer)/ai.tsx': '1e1f6b6e86817bb952cd00ddaf5cd0eb32273ef8053b99fd32f15fd79e914371',
+  // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
+  // Before this the pin was 9d359357...439c.
   'app/(drawer)/notifications.tsx':
-    '9d359357d41c32952be12437de57a44ce4fb26da377a900eb1ed7dfe833b439c',
+    'd4d1d9eb65942ba27dcce64e5b58034ba9ad0d0b60c980663023ab5b97891eac',
   // Re-pinned for B124 (Classic is meant to change: its five web links are built by webLink from
   // the configured host; a production build opens the same addresses). Before B124 the projection
   // was ff6897c5...9d57, the pin it had.
