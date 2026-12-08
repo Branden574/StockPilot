@@ -1,4 +1,7 @@
 -- supabase/tests/0395_order_stock_guards.test.sql
+-- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved. The values R4 and R11 derive from that body (57bf559f; 6c139ed9|7da55a22) moved with it.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -500,7 +503,10 @@ $b0$, ''))
   -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5|4a48545125a614e8e609a04a3ff862dc):
   -- the approver audience asks the definer-only twin, two lines tagged -- S53; pointed
   -- back at the public gate the body is ca103ffa exactly (0508 R3).
-  '28ebc201defa5d57d8ea10ee34c4521e|2c4cfdecd5b25ad2e7b3c0792dae3f7e',
+  -- Re-pinned by 0527 (B20; was 28ebc201defa5d57d8ea10ee34c4521e|2c4cfdecd5b25ad2e7b3c0792dae3f7e):
+  -- the New order request title names a member who placed the order for themselves; with
+  -- that one expression put back the body is 28ebc201 exactly (0527 S3).
+  'fe44a1d2e2fde8372276eed01e4fd606|57bf559f77aa7d67a79c15d7c1344ec3',
   'R4: _notify_order_request_changes carries 0395''s partial-approval sentence (L86) exactly once: removing it leaves the body with only the later notice-audience changes');
 
 select is(
@@ -840,7 +846,10 @@ $b0$, '')) as m
   -- Re-pinned by 0508 (S53; _notify_order_request_changes was
   -- b6c4574de1b12cbd435aa59f4fba6559|7d3e9769b3a8068f22c2c5c84dda1aee): two lines tagged
   -- -- S53 ask the twin (0508 R3); the header is unchanged.
-  E'_notify_order_request_changes=c8dd18e11e794c9601bc06f5a84a3e4a|64674752fafbaa425b3e9d4a63fa7056\n'
+  -- Re-pinned by 0527 (B20; _notify_order_request_changes was
+  -- c8dd18e11e794c9601bc06f5a84a3e4a|64674752fafbaa425b3e9d4a63fa7056): the New order
+  -- request title expression (0527 S3); the header and options are unchanged (0527 S1).
+  E'_notify_order_request_changes=6c139ed996816f2d8f34aeb2d7d821fb|7da55a2280343e3c33764b1baac5d807\n'
   'adjust_stock=0dbc639017c2f827e2c7a18e5486d975|8f2b54ee153cb1dd8cfccce7ab462b62\n'
   'assemble_bundle=c3e186436c7848163beafe5e85b062c8|9c725f9d2aac44bcd38889450056d67a\n'
   -- Re-pinned by 0416 (was cancel_order_request=6a21252e51fff929fc18573e60b51324|112ba9976a11269694b161bc55d41562

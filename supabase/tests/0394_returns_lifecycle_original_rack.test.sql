@@ -1,4 +1,7 @@
 -- supabase/tests/0394_returns_lifecycle_original_rack.test.sql
+-- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -1743,7 +1746,10 @@ select is(
        -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
        -- audience asks the definer-only twin (0508 R3); no check in this suite reads who
        -- is told.
-       ('public._notify_order_request_changes()',                     '28ebc201defa5d57d8ea10ee34c4521e'),
+       -- Re-pinned by 0527 (B20; was 28ebc201defa5d57d8ea10ee34c4521e): the New order request title
+       -- names a member who placed the order for themselves (0527 S3); who is told is
+       -- unchanged, and no check in this suite reads that title.
+       ('public._notify_order_request_changes()',                     'fe44a1d2e2fde8372276eed01e4fd606'),
        ('public._validate_order_request_status_transition()',         'dee8cd4782ec83abdb31a2b48fcd4ef2'),
        ('public.tg_order_requests_insert_guard()',                    'caf69f8a23d03b9bfa6ea87a9cf94077'),
        ('public.tg_order_request_lines_guard()',                      'd899924c0f8fc1dfae4e8be7bd4c5cad'),
