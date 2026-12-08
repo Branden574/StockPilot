@@ -1,3 +1,4 @@
+import { resolveOrgTimezone } from '@stockpilot/core';
 import { useRouter } from 'expo-router';
 import { Calendar, Plus } from 'lucide-react-native';
 import * as React from 'react';
@@ -9,6 +10,9 @@ import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { Body, Mono } from '@/components/ui/text';
 import { showWriteCta } from '@/lib/cta-gating';
+import { readOrgTimeZone } from '@/lib/order-readiness';
+import { agendaDay } from '@/lib/org-zone-times';
+import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { supabase } from '@/lib/supabase';
@@ -47,6 +51,11 @@ export default function ScheduleScreen() {
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The organization's time zone, read the way the Receive screen reads it;
+  // until it is read the cards use the phone's own zone, as they did.
+  const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
+  const zone =
+    knownZone !== null && knownZone.orgId === orgId ? resolveOrgTimezone(knownZone.zone) : null;
   // Write-CTA gate: adding an event requires schedule:manage. Cosmetic (the
   // API enforces server-side); while the effective set is loading (undefined)
   // the CTA shows — today's behavior.
@@ -58,17 +67,22 @@ export default function ScheduleScreen() {
     // Upcoming events for the next 30 days (matches the web's default view).
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    const { data, error } = await supabase
-      .from('schedule_events')
-      .select(
-        `id, title, starts_at, ends_at, all_day, location_text, requester_name,
-         warehouse:warehouses!warehouse_id (name)`,
-      )
-      .eq('organization_id', orgId)
-      .gte('starts_at', since)
-      .lte('starts_at', until)
-      .order('starts_at', { ascending: true })
-      .limit(100);
+    const [{ data, error }, zoneRead] = await Promise.all([
+      supabase
+        .from('schedule_events')
+        .select(
+          `id, title, starts_at, ends_at, all_day, location_text, requester_name,
+           warehouse:warehouses!warehouse_id (name)`,
+        )
+        .eq('organization_id', orgId)
+        .gte('starts_at', since)
+        .lte('starts_at', until)
+        .order('starts_at', { ascending: true })
+        .limit(100),
+      readOrgTimeZone(supabase, orgId),
+    ]);
+    // A failed read on a refresh keeps the zone already read (nextKnownOrgZone).
+    setKnownZone((prev) => nextKnownOrgZone(prev, orgId, zoneRead));
     if (error) {
       // Said, never shown as an empty schedule; earlier rows stay.
       setLoadFailed(true);
@@ -134,18 +148,14 @@ export default function ScheduleScreen() {
         ) : undefined
       }
       keyExtractor={(e) => e.id}
-      renderItem={(e) => <EventCard event={e} />}
+      renderItem={(e) => <EventCard event={e} zone={zone} />}
     />
   );
 }
 
-function EventCard({ event }: { event: ScheduleRow }) {
+function EventCard({ event, zone }: { event: ScheduleRow; zone: string | null }) {
   const { c } = useTheme();
-  const starts = new Date(event.starts_at);
-  const today = new Date();
-  const isToday = starts.toDateString() === today.toDateString();
-  const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
-  const isTomorrow = starts.toDateString() === tomorrow.toDateString();
+  const when = agendaDay(new Date(event.starts_at), event.all_day, new Date(), zone);
 
   function openOnWeb() {
     Linking.openURL(webLink('/dashboard/schedule')).catch(() => undefined);
@@ -174,13 +184,13 @@ function EventCard({ event }: { event: ScheduleRow }) {
             }}
           >
             <Mono size={9.5} tracking={0.18} upper color={c.ink3}>
-              {starts.toLocaleDateString(undefined, { month: 'short' })}
+              {when.month}
             </Mono>
             <Mono size={22} tracking={-0.022} color={c.ink} style={{ fontFamily: FONT.display, marginTop: 2 }}>
-              {starts.getDate()}
+              {when.day}
             </Mono>
             <Mono size={10} tracking={0.04} color={c.ink3} style={{ marginTop: 2 }}>
-              {event.all_day ? 'all day' : starts.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+              {when.time}
             </Mono>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -188,7 +198,7 @@ function EventCard({ event }: { event: ScheduleRow }) {
               <Body size={15} color={c.ink} style={{ flex: 1, fontFamily: FONT.display }}>
                 {event.title}
               </Body>
-              {isToday ? <Pill status="ok">TODAY</Pill> : isTomorrow ? <Pill status="warn">TOMORROW</Pill> : null}
+              {when.isToday ? <Pill status="ok">TODAY</Pill> : when.isTomorrow ? <Pill status="warn">TOMORROW</Pill> : null}
             </View>
             {event.location_text ? (
               <Mono size={11.5} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>

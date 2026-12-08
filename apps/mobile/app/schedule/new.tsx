@@ -1,3 +1,4 @@
+import { resolveOrgTimezone } from '@stockpilot/core';
 import { useRouter } from 'expo-router';
 import {
   Calendar,
@@ -35,6 +36,14 @@ import { GLASS_LIST, glassListTitle } from '@/components/ui/glass/screens/list';
 import { GLASS_OPS } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { readOrgTimeZone } from '@/lib/order-readiness';
+import {
+  eventEndAt,
+  eventStartAt,
+  formatEventEnd,
+  formatEventStart,
+} from '@/lib/org-zone-times';
+import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
 import { useOrg } from '@/lib/use-org';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
@@ -84,6 +93,9 @@ export default function NewScheduleEvent() {
   const [location, setLocation] = React.useState('');
   const [requesterName, setRequesterName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  // The organization's time zone, read the way the Receive screen reads it.
+  // Until it is read the times use the phone's own clock, as they did.
+  const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
 
   React.useEffect(() => {
     if (!orgId) return;
@@ -104,32 +116,28 @@ export default function NewScheduleEvent() {
     })();
   }, [orgId]);
 
-  const startsAt = React.useMemo(() => {
-    const days = parseInt(daysFromNow, 10);
-    if (Number.isNaN(days) || days < 0) return null;
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    if (allDay) {
-      d.setHours(0, 0, 0, 0);
-      return d;
-    }
-    const [hh, mm] = timeOfDay.split(':').map((x) => parseInt(x, 10));
-    if (Number.isNaN(hh) || Number.isNaN(mm)) return null;
-    d.setHours(hh, mm, 0, 0);
-    return d;
-  }, [daysFromNow, timeOfDay, allDay]);
+  React.useEffect(() => {
+    if (!orgId) return;
+    void (async () => {
+      const zone = await readOrgTimeZone(supabase, orgId);
+      setKnownZone((prev) => nextKnownOrgZone(prev, orgId, zone));
+    })();
+  }, [orgId]);
 
-  const endsAt = React.useMemo(() => {
-    if (!startsAt) return null;
-    if (allDay) {
-      const d = new Date(startsAt);
-      d.setHours(23, 59, 59, 0);
-      return d;
-    }
-    const hrs = parseFloat(durationHours);
-    if (Number.isNaN(hrs) || hrs <= 0) return null;
-    return new Date(startsAt.getTime() + hrs * 60 * 60 * 1000);
-  }, [startsAt, durationHours, allDay]);
+  // An organization with no zone set reads as core's default zone, as on the
+  // web and on Receive; not read yet is null (the phone's clock).
+  const zone =
+    knownZone !== null && knownZone.orgId === orgId ? resolveOrgTimezone(knownZone.zone) : null;
+
+  const startsAt = React.useMemo(
+    () => eventStartAt(new Date(), daysFromNow, timeOfDay, allDay, zone),
+    [daysFromNow, timeOfDay, allDay, zone],
+  );
+
+  const endsAt = React.useMemo(
+    () => eventEndAt(startsAt, durationHours, allDay, zone),
+    [startsAt, durationHours, allDay, zone],
+  );
 
   const canSubmit =
     Boolean(orgId) &&
@@ -247,8 +255,8 @@ export default function NewScheduleEvent() {
             />
             {startsAt ? (
               <Mono size={11} tracking={0.04} color={c.ink3}>
-                Starts {startsAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: allDay ? undefined : 'short' })}
-                {endsAt && !allDay ? ` · ends ${endsAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ''}
+                Starts {formatEventStart(startsAt, allDay, zone)}
+                {endsAt && !allDay ? ` · ends ${formatEventEnd(endsAt, zone)}` : ''}
               </Mono>
             ) : null}
           </FormSection>
