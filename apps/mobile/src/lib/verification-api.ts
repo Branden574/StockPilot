@@ -24,6 +24,7 @@ import {
 import { api } from './api';
 import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import { exceptionTimeLabel } from './exceptions-api';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * "Last physical count" on the phone (F1-3): thin typed wrappers over the two
@@ -500,7 +501,7 @@ export function describeVerificationError(
   }
   if (status === 429) {
     return {
-      detail: 'Too many requests. Wait a moment and try again.',
+      detail: TOO_MANY_TRIES_COPY,
       retry: true,
       keepShown: true,
     };

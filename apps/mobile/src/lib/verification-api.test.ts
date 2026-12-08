@@ -607,7 +607,7 @@ describe('describeVerificationError', () => {
       keepShown: true,
     });
     expect(describeVerificationError(apiError(429, 'rate_limited'), 'item')).toMatchObject({
-      detail: 'Too many requests. Wait a moment and try again.',
+      detail: 'Too many tries. Wait a moment and try again.',
       keepShown: true,
     });
     expect(

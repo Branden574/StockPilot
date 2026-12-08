@@ -3,7 +3,9 @@ import * as React from 'react';
 import { Linking, Pressable, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
 import { useOrg } from '@/lib/use-org';
@@ -65,8 +67,12 @@ export default function ProceduresScreen() {
   const [refreshing, setRefreshing] = React.useState(false);
   // Only the newest read may land (a refresh, or a workspace switch).
   const seqRef = React.useRef(0);
+  // The organization whose last answered read held more than the screen shows
+  // (null: none). A failed read leaves it as it was.
+  const [cutOrgId, setCutOrgId] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
+    let cutRead = false;
     if (!orgId) return;
     const seq = ++seqRef.current;
     let rows: ProcedureRow[] | null = null;
@@ -80,11 +86,14 @@ export default function ProceduresScreen() {
         .eq('organization_id', orgId)
         .is('archived_at', null)
         .order('updated_at', { ascending: false })
-        .limit(100);
+        // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+        .limit(CUT_SHORT_LISTS.procedures.limit + 1);
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
-      rows = (data ?? []).map((row) => {
+      const shown = firstRows(data, CUT_SHORT_LISTS.procedures);
+      cutRead = shown.cut;
+      rows = shown.rows.map((row) => {
         const r = row as Record<string, unknown>;
         const cat = r.category as { name: string | null } | { name: string | null }[] | null;
         return {
@@ -99,16 +108,20 @@ export default function ProceduresScreen() {
       console.warn('[procedures] load failed:', e instanceof Error ? e.message : e);
     }
     if (seq !== seqRef.current) return;
+    if (rows) setCutOrgId(cutRead ? orgId : null);
     setStored((prev) => settleList(prev, orgId, rows));
   }, [orgId]);
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-mount: every set is post-await; the effect synchronizes with the server
     void load();
   }, [load]);
 
   // Only rows read for the workspace on screen.
   const list = stored && stored.orgId === orgId ? stored : null;
   const rows = list?.rows ?? [];
+  // The read held more than the screen shows: said under the title.
+  const cut = cutOrgId !== null && cutOrgId === orgId;
   // No workspace could be loaded: the read never starts, so say so (a pull
   // loads the workspace again).
   const noWorkspace = !orgId && !workspaceLoading;
@@ -148,6 +161,7 @@ export default function ProceduresScreen() {
             : null
       }
       data={rows}
+      header={cut ? <CutShortNote line={CUT_SHORT_LISTS.procedures.line} /> : undefined}
       loading={!noWorkspace && list === null}
       refreshing={refreshing}
       onRefresh={() => void refresh()}

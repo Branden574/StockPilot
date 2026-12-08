@@ -268,6 +268,17 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     return NextResponse.json({ items: ranked.items, total: ranked.total });
   }
 
+  // THE LIST TABLES' OWN REQUEST (`?groups=1`). Only the Items, Books and
+  // Rentals items tables send it; no picker does. Those tables draw each hit
+  // as one of their own rows, so a hit also carries what the list page's rows
+  // carry: its display group (0400) and its PLACEMENT FACTS, read with the
+  // helpers the pages use (list()'s own figures with the stock in warehouses a
+  // staff member or viewer cannot see, and the holding lines from
+  // placementBreakdown, one read for every hit). Without them the Rack cell
+  // fell back to the stored rack label, so a record in a crate on a rack read
+  // "-" as a hit. Without the flag the request is exactly as before.
+  const listTable = params.get('groups') === '1';
+
   const result = await inventorySvc.list({
     q: raw,
     itemType: rentalsOnly && itemType === undefined && itemTypes === undefined ? 'all' : itemType,
@@ -293,6 +304,7 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
     warehouseId,
     limit,
     offset,
+    ...(listTable ? { withElsewhere: true } : {}),
   });
 
   // Slim projection (`?slim=1`), for pickers that render a text row and no
@@ -330,12 +342,14 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
   // R2-6): only the Items and Books tables show groups, so the order Add items
   // picker and the count picker, which use this same listing, neither pay for
   // the read nor receive the fields.
-  const wantGroups = params.get('groups') === '1';
-  const [imagesById, displayGroups] = await Promise.all([
+  // The holding lines are one batched read for all the hits (through the
+  // caller's own service, so its client and RLS), failing closed to no lines.
+  const [imagesById, displayGroups, placementLines] = await Promise.all([
     imagesSvc.primaryImagesForItems(hitIds),
-    wantGroups
+    listTable
       ? readDisplayGroupsByItemIds(ctx.supabase, ctx.organizationId, hitIds)
       : Promise.resolve(null),
+    listTable ? inventorySvc.placementBreakdown(hitIds) : Promise.resolve(null),
   ]);
 
   const items = result.items.map((i) => {
@@ -376,8 +390,27 @@ async function searchItems(req: Request, ctx: ServiceContext): Promise<Response>
       image_url:
         imagesById.get(i.id as string) ?? cfThumb ?? null,
       ...(displayGroups ? displayGroupFields(displayGroups.get(i.id as string)) : {}),
+      // The list tables' placement facts (see `listTable`).
+      ...(placementLines
+        ? {
+            staged_quantity: i.staged_quantity,
+            unplaced_quantity: i.unplaced_quantity,
+            placed_quantity: i.placed_quantity,
+            placed_racks: i.placed_racks,
+            rackHoldingsCount: i.rackHoldingsCount,
+            elsewhere_quantity: i.elsewhere_quantity,
+            placement_lines: placementLines.get(i.id as string) ?? [],
+          }
+        : {}),
     };
   });
 
-  return NextResponse.json({ items, total: result.total });
+  // When the read of the stock in other warehouses failed, list() says so and
+  // the figures above cover the caller's own warehouses only (0371): hand the
+  // flag on so the table can say it, as the list pages do.
+  return NextResponse.json({
+    items,
+    total: result.total,
+    ...(listTable ? { elsewhereUnavailable: result.elsewhereUnavailable === true } : {}),
+  });
 }

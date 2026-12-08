@@ -37,6 +37,7 @@ describe('ItemActivityPanel when Load older gets no answer', () => {
         initialLocationNames={{}}
         initialCursor={CURSOR}
         initialExhausted={false}
+        timeZone="UTC"
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Load older' }));

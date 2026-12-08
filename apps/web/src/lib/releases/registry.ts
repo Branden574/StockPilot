@@ -241,7 +241,9 @@ export const RELEASES: Release[] = [
     // say what did not happen release below is dated 2026-12-07T15:46:00Z, so the placeholder is that same minute.
     // Moved again by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings
     // messages and page rules release below is dated 2026-12-08T03:50:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-08T03:50:00Z',
+    // Moved again by release-notes/plain-refusals (2026-12-08; was: '2026-12-08T03:50:00Z'): the plain refusals and
+    // warehouse access check release below is dated 2026-12-08T05:19:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-08T05:19:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -326,6 +328,48 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'plain-refusals-and-warehouse-access-check-2026-12',
+    revision: 1,
+    // PR #862 (web and phone: the sentences come from the server). Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'A refused action says so in one plain sentence',
+    summary:
+      'When you do not have access to do something, StockPilot now says "You do not have access to do that." instead of naming an internal permission. Cycle count sheets and lists say when your warehouse access could not be checked.',
+    publishedAt: '2026-12-08T05:19:00Z',
+    entries: [
+      {
+        id: 'refused-action-says-one-plain-sentence',
+        category: 'improved',
+        area: 'Messages',
+        title: 'A refused action says "You do not have access to do that."',
+        whatChanged:
+          'When an action is refused because your role does not include it, the message is now "You do not have access to do that." Before, it read "Missing permission:" followed by an internal name such as orders:approve.',
+        whyItMatters:
+          'The old message used a name that only appears inside StockPilot and did not say what to do next.',
+        howItAffectsYou:
+          'What you can and cannot do has not changed, only the words. The sentence comes from the server, so you see it on the web and in the phone app.',
+        whatToDo:
+          'If you need to do something you are refused, ask an owner or admin about your role.',
+      },
+      {
+        id: 'count-sheet-and-list-say-when-warehouse-access-not-checked',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Count sheets and count lists say when your warehouse access could not be checked',
+        whatChanged:
+          'When StockPilot cannot check which warehouses you work in, opening a count sheet, the count list in the phone app, or a count\'s linked exceptions now says "We couldn\'t check your warehouse access. Try again in a moment." Before, these said that nothing was changed, which did not fit a page that only shows information.',
+        whyItMatters:
+          'The sentence now matches what you were doing: you were opening something, not changing it.',
+        howItAffectsYou:
+          'Nothing is lost when you see this sentence. Adding a note to a count keeps its own sentence, which says that nothing was changed.',
+        whatToDo:
+          'Wait a moment and try again.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },

@@ -1545,6 +1545,19 @@ PGTAP_TESTS=(
   # only the service role may run. The lock footprint is
   # scripts/db-concurrency/0516_migration_lock_footprint.sh.
   supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
+  # Opening stock through the stock ledger (docket S8): a new
+  # item's opening holding, on-hand and 'initial' movement are written together
+  # by open_item_stock (SECURITY DEFINER; the caller's own new item, within 15
+  # minutes, not a kit, still empty; staff or above with stock:adjust; the
+  # item's warehouse writable unless a manager). duplicate_inventory_item opens a copy's stock
+  # through it, and no invoker function outside the ledger schema but the
+  # postgres-only dedup helper and the postgres-only 0490 correction writes
+  # stock_movements. An item whose warehouse is another organization's opens
+  # in its own organization's Unplaced (0500's rule, which the seed trigger
+  # and open_item_stock now share). Two-session proof:
+  # scripts/db-concurrency/0518_opening_races.sh; lock footprint and
+  # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
+  supabase/tests/0518_opening_stock_function.test.sql
 
   # Portal Place order, placed once per key (0517): the B2B portal's write
   # (place_portal_order_request, service_role only) reads the customer's key
@@ -1557,6 +1570,12 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_same_key_two_sessions.sh; the lock footprint is
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
+  # The customer pricing mode save, as the web sends it (no migration): an
+  # admin on Business with the portal on updates the settings of the
+  # b2b_portal row that is on (enabled and tier unchanged); the update changes
+  # no row and adds none when the row is off or absent; the insert-or-update
+  # the save used to send, which leaves tier out, is refused (23502).
+  supabase/tests/portal_pricing_mode_save.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql

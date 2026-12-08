@@ -11,8 +11,11 @@ import { SIGN_IN_AGAIN_COPY } from './api-error-body';
 import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
 import {
   SCHEDULE_CREATE_COPY,
+  SCHEDULE_CREATE_FAILED_TITLE,
   SCHEDULE_CREATE_PATH,
+  SCHEDULE_CREATE_UNCONFIRMED_TITLE,
   createScheduleEvent,
+  scheduleCreateAlert,
   scheduleCreateBody,
   type ScheduleEventForm,
 } from './schedule-create';
@@ -244,9 +247,9 @@ describe('a refusal', () => {
     [
       'too many requests',
       refusal(429, { error: 'rate_limited', message: 'Too many requests. Wait a moment and try again.' }),
-      'Too many requests. Wait a moment and try again.',
+      'Too many tries. Wait a moment and try again.',
     ],
-    ['too many requests, no body', refusal(429, {}), 'Too many requests. Wait a moment and try again.'],
+    ['too many requests, no body', refusal(429, {}), 'Too many tries. Wait a moment and try again.'],
     [
       'a field the route refuses',
       refusal(400, { error: 'validation_error', message: 'End time must be on or after the start time' }),
@@ -278,5 +281,53 @@ describe('a refusal', () => {
       expect(said).not.toMatch(/Missing permission|schedule:manage|Module schedule|aal2/);
       expect(said).not.toMatch(/^[a-z0-9_]+$/);
     }
+  });
+});
+
+describe('what the alert says', () => {
+  const REFUSED = { kind: 'refused', message: SCHEDULE_CREATE_COPY.moduleOff } as const;
+  const UNCONFIRMED = { kind: 'unconfirmed', message: SCHEDULE_CREATE_COPY.maybeSaved } as const;
+
+  it('the two titles are these words', () => {
+    expect(SCHEDULE_CREATE_FAILED_TITLE).toBe('Could not schedule');
+    expect(SCHEDULE_CREATE_UNCONFIRMED_TITLE).toBe('Event not confirmed');
+  });
+
+  it('a refusal has the screen’s title and its own sentence', () => {
+    expect(scheduleCreateAlert(REFUSED, false)).toEqual({
+      title: 'Could not schedule',
+      message: 'Schedule is turned off for this organization.',
+    });
+  });
+
+  it('a result that is not known has its own title', () => {
+    expect(scheduleCreateAlert(UNCONFIRMED, false)).toEqual({
+      title: 'Event not confirmed',
+      message: 'This may not have been saved. Check the Schedule before adding it again.',
+    });
+  });
+
+  it('a refusal after a try that is still not known says both, under the not-known title', () => {
+    expect(scheduleCreateAlert(REFUSED, true)).toEqual({
+      title: 'Event not confirmed',
+      message:
+        'Schedule is turned off for this organization.\n\nThis may not have been saved. Check the Schedule before adding it again.',
+    });
+  });
+
+  it('a refusal with no full stop is still its own paragraph', () => {
+    expect(
+      scheduleCreateAlert({ kind: 'refused', message: 'End time must be on or after the start time' }, true)
+        .message,
+    ).toBe(
+      'End time must be on or after the start time\n\nThis may not have been saved. Check the Schedule before adding it again.',
+    );
+  });
+
+  it('a second result that is not known says the sentence once', () => {
+    expect(scheduleCreateAlert(UNCONFIRMED, true)).toEqual({
+      title: 'Event not confirmed',
+      message: 'This may not have been saved. Check the Schedule before adding it again.',
+    });
   });
 });

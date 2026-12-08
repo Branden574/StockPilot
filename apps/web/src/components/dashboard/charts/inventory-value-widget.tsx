@@ -61,10 +61,14 @@ export function InventoryValueWidget({
   height = 280,
 }: InventoryValueWidgetProps) {
   const availableRanges = React.useMemo(
-    () => (Object.keys(series) as unknown as string[]).map(Number).sort((a, b) => a - b) as ValueRange[],
+    () =>
+      (Object.keys(series) as unknown as string[])
+        .map(Number)
+        .sort((a, b) => a - b) as ValueRange[],
     [series],
   );
-  const initialRange = defaultRange && series[defaultRange] ? defaultRange : (availableRanges[0] ?? 30);
+  const initialRange =
+    defaultRange && series[defaultRange] ? defaultRange : (availableRanges[0] ?? 30);
 
   const [type, setType] = React.useState<ValueChartType>(defaultType);
   const [range, setRange] = React.useState<ValueRange>(initialRange);
@@ -97,9 +101,20 @@ export function InventoryValueWidget({
           Not enough history to chart yet.
         </p>
       ) : (
-        <ChartContainer config={CHART_CONFIG} className="aspect-auto w-full" style={{ height }} chartHeight={height}>
+        <ChartContainer
+          config={CHART_CONFIG}
+          className="aspect-auto w-full"
+          style={{ height }}
+          chartHeight={height}
+        >
           {type === 'area' ? (
-            <AreaChart data={data} margin={{ left: 4, right: 8, top: 8, bottom: 0 }}>
+            <AreaChart
+              data={data}
+              margin={{ left: 4, right: 8, top: 8, bottom: 0 }}
+              // The chart answers the arrow keys, so it is a Tab stop: its name is
+              // its card title (analytics-grid.tsx), already on the page (C6).
+              aria-label="Inventory value over time"
+            >
               <CartesianGrid vertical={false} strokeDasharray="2 4" />
               <XAxis
                 dataKey="day"
@@ -127,7 +142,13 @@ export function InventoryValueWidget({
               />
             </AreaChart>
           ) : (
-            <LineChart data={data} margin={{ left: 4, right: 8, top: 8, bottom: 0 }}>
+            <LineChart
+              data={data}
+              margin={{ left: 4, right: 8, top: 8, bottom: 0 }}
+              // The chart answers the arrow keys, so it is a Tab stop: its name is
+              // its card title (analytics-grid.tsx), already on the page (C6).
+              aria-label="Inventory value over time"
+            >
               <CartesianGrid vertical={false} strokeDasharray="2 4" />
               <XAxis
                 dataKey="day"
