@@ -34,9 +34,11 @@ describe('the photo tile open button shows its keyboard focus ring', () => {
     // The overlay comes after the photo in the button, so it paints over it.
     const photo = button.querySelector('img') as HTMLElement;
     expect(photo.compareDocumentPosition(overlay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(overlay.className).toMatch(/group-focus-visible\/open:ring-2/);
-    expect(overlay.className).toMatch(/group-focus-visible\/open:ring-inset/);
-    expect(overlay.className).toMatch(/group-focus-visible\/open:ring-ring/);
+    // The descendant form, not a group variant (group-focus-variants.guard).
+    const whenButtonHasKeyboardFocus = String.raw`[.group\/open:focus-visible_&]:`;
+    for (const ring of ['ring-2', 'ring-inset', 'ring-ring']) {
+      expect(overlay.className.split(' ')).toContain(`${whenButtonHasKeyboardFocus}${ring}`);
+    }
     expect(button.className).toMatch(/\bgroup\/open\b/);
   });
 });

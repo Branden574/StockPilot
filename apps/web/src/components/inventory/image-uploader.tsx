@@ -327,7 +327,7 @@ export function ImageUploader({ itemId, initialImages }: ImageUploaderProps) {
                 />
                 <span
                   aria-hidden
-                  className="group-focus-visible/open:ring-ring absolute inset-0 grid place-items-center bg-black/0 text-white/0 transition-colors group-hover:bg-black/20 group-hover:text-white/90 group-focus-visible/open:ring-2 group-focus-visible/open:ring-inset"
+                  className="[.group\/open:focus-visible_&]:ring-ring absolute inset-0 grid place-items-center bg-black/0 text-white/0 transition-colors group-hover:bg-black/20 group-hover:text-white/90 [.group\/open:focus-visible_&]:ring-2 [.group\/open:focus-visible_&]:ring-inset"
                 >
                   <Maximize2 className="h-5 w-5" />
                 </span>
