@@ -152,8 +152,8 @@ describe('StagingTable history: times in the organization zone (L7)', () => {
         String(url).includes('/history')
           ? {
               itemId: 'item-a',
-              itemName: 'Science Dimensions Earth & Space Science',
-              itemSku: 'SP-0WK2L-LY1',
+              itemName: 'Exploring Earth & Space Science: Level 8',
+              itemSku: 'SP-0DEM2-BK1',
               rows: [
                 {
                   id: 'mv-1',
@@ -163,7 +163,7 @@ describe('StagingTable history: times in the organization zone (L7)', () => {
                   movedQuantity: null,
                   previousQuantity: 0,
                   newQuantity: 10,
-                  actorName: 'Andrew Rosas',
+                  actorName: 'Avery Stone',
                   actorEmail: null,
                   fromLocationName: null,
                   toLocationName: 'Staging',
