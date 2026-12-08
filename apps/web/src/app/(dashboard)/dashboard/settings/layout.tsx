@@ -56,11 +56,21 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
 
 async function SettingsNavSlot() {
   const ctx = await requireOrgContextForLayout();
-  const maintenance = await checkModuleAccessFor('maintenance_requests', ctx);
+  const [maintenance, publicRequests] = await Promise.all([
+    checkModuleAccessFor('maintenance_requests', ctx),
+    checkModuleAccessFor('public_requests', ctx),
+  ]);
   const access: SettingsNavAccess = {
+    role: ctx.role,
     permissions: PERMISSIONS.filter((permission) => can(ctx, permission)),
-    modules: maintenance.enabled ? ['maintenance_requests'] : [],
-    uncheckedModules: maintenance.checkFailed ? ['maintenance_requests'] : [],
+    modules: [
+      ...(maintenance.enabled ? (['maintenance_requests'] as const) : []),
+      ...(publicRequests.enabled ? (['public_requests'] as const) : []),
+    ],
+    uncheckedModules: [
+      ...(maintenance.checkFailed ? (['maintenance_requests'] as const) : []),
+      ...(publicRequests.checkFailed ? (['public_requests'] as const) : []),
+    ],
   };
   return <SettingsSubNav access={access} />;
 }
