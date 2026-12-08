@@ -107,6 +107,15 @@ PGTAP_TESTS=(
   supabase/tests/0215_permission_override_no_escalation.test.sql
   supabase/tests/0218_lock_org_billing_columns.test.sql
   supabase/tests/0219_org_module_minplan_rls.test.sql
+  # The customer portal module is switched on only at its plan (0529, docket
+  # B126): org_can_enable_module names b2b_portal at Business, so the two
+  # write policies on organization_modules refuse a row that is on below it
+  # (42501, as for every module with a plan), allow it at the plan, on a
+  # running trial and where every module is included, and leave switching off
+  # open. The other modules answer as before; a row already on below the plan
+  # stays on. The lock footprint is
+  # scripts/db-concurrency/0529_migration_lock_footprint.sh.
+  supabase/tests/0529_customer_portal_minimum_plan.test.sql
   supabase/tests/0220_org_members_insert_owner_guard.test.sql
   # Only a platform admin creates a workspace (S20): no signed-in or anonymous
   # caller inserts an organization (RLS on, no INSERT policy since 0138), and
@@ -2211,6 +2220,11 @@ WEB_TESTS=(
   # GRANT or REVOKE on public or an ALTER DEFAULT PRIVILEGES ... GRANT fails
   # the file on its own.
   src/test/migration-grants.guard.test.ts
+  # 0529 (docket B126; the database half is in MANIFEST 1): the last
+  # definition of org_can_enable_module in the migrations names the customer
+  # portal, and every module it names, at the rank of that module's minPlan
+  # in the registry the web switch reads.
+  src/test/module-plan-check.guard.test.ts
   # T24: a pgTAP pin that says a database function writes nothing, or only
   # what the pin names, reads the write forms of the invariant suite
   # (_sec_inv_writer_re in security_invariants.test.sql, proved form by form
