@@ -45,6 +45,60 @@ describe('the reason list', () => {
     ]);
   });
 
+  it('offers a Return its own five reasons, in place of the stock-in reasons', () => {
+    expect(manualStockReasonsFor('add', 'return').map((r) => r.label)).toEqual([
+      'Returned by a customer',
+      'Returned from an event',
+      'Returned from a rental',
+      'Correction of an earlier entry',
+      'Other',
+    ]);
+  });
+
+  it('never offers the return reasons to any other type of change or to a phone that names none', () => {
+    for (const type of [undefined, 'add', 'adjust', 'correction']) {
+      const labels = manualStockReasonsFor('add', type).map((r) => r.label);
+      expect(labels).toEqual([
+        'Delivery received without a purchase order',
+        'Found during a count',
+        'Correction of an earlier entry',
+        'Other',
+      ]);
+    }
+  });
+
+  it('accepts a Return with a return reason and refuses a return reason on any other type', () => {
+    for (const code of ['returned_by_customer', 'returned_from_event', 'returned_from_rental']) {
+      expect(
+        checkManualStockReason({ quantityChange: 2, movementType: 'return', reasonCode: code }),
+      ).toMatchObject({ ok: true });
+      for (const movementType of [undefined, 'add', 'adjust', 'correction']) {
+        expect(
+          checkManualStockReason({ quantityChange: 2, movementType, reasonCode: code }),
+        ).toEqual({
+          ok: false,
+          message: MANUAL_STOCK_REASON_REQUIRED_COPY,
+        });
+      }
+      expect(checkManualStockReason({ quantityChange: 2, reasonCode: code }).ok).toBe(false);
+    }
+    expect(
+      checkManualStockReason({
+        quantityChange: 2,
+        movementType: 'return',
+        reasonCode: 'returned_by_customer',
+      }),
+    ).toMatchObject({ reason: 'Returned by a customer' });
+    expect(
+      manualAdjustStockSchema.safeParse({
+        itemId: ITEM,
+        quantityChange: 2,
+        movementType: 'return',
+        reasonCode: 'returned_from_event',
+      }).success,
+    ).toBe(true);
+  });
+
   it('every stored text fits the 500 characters the reason column has always been held to', () => {
     const longest = Math.max(...MANUAL_STOCK_REASONS.map((r) => r.label.length));
     expect(longest + 2 + MANUAL_STOCK_REASON_DETAILS_MAX).toBeLessThanOrEqual(500);

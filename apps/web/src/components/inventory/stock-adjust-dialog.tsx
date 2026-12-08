@@ -108,7 +108,7 @@ export function StockAdjustDialog({
   const change = qtyNum * sign;
   const newQty = currentQuantity + change;
   const direction = stockDirectionOf(sign);
-  const reasons = manualStockReasonsFor(direction);
+  const reasons = manualStockReasonsFor(direction, movementType);
   // With the type too: every preset's sign goes its type's way, so this never
   // refuses the type, and asks exactly what the server asks.
   const reasonCheck = checkManualStockReason({
@@ -135,13 +135,15 @@ export function StockAdjustDialog({
     setWarning(null);
     // A reason offered only for the other direction no longer applies.
     const nextSign = TYPE_PRESETS.find((p) => p.type === next)?.sign ?? 1;
-    dropReasonNotOfferedFor(nextSign);
+    dropReasonNotOfferedFor(nextSign, next);
   }
 
-  function dropReasonNotOfferedFor(nextSign: 1 | -1) {
+  function dropReasonNotOfferedFor(nextSign: 1 | -1, nextType: ManualMovementType) {
     if (
       reasonCode &&
-      !manualStockReasonsFor(stockDirectionOf(nextSign)).some((r) => r.code === reasonCode)
+      !manualStockReasonsFor(stockDirectionOf(nextSign), nextType).some(
+        (r) => r.code === reasonCode,
+      )
     ) {
       setReasonCode('');
     }
@@ -150,7 +152,7 @@ export function StockAdjustDialog({
   function changeDirection(next: 1 | -1) {
     setFlexibleSign(next);
     setWarning(null);
-    dropReasonNotOfferedFor(next);
+    dropReasonNotOfferedFor(next, movementType);
   }
 
   /**
@@ -273,7 +275,11 @@ export function StockAdjustDialog({
               {goesEitherWay ? (
                 // Manual adjustment and Correction: the same plus and minus,
                 // pressable. Named with the words the type list already uses.
-                <div role="radiogroup" className="flex shrink-0 items-center gap-1">
+                <div
+                  role="radiogroup"
+                  aria-label="Direction"
+                  className="flex shrink-0 items-center gap-1"
+                >
                   {(
                     [
                       { value: 1, label: 'Stock added', Icon: Plus },
