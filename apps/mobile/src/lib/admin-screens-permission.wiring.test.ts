@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { DEFAULT_MODULE_IDS, type ModuleId, type Permission, type Role } from '@stockpilot/core';
@@ -457,4 +457,68 @@ describe('a wrapped heading is centred in the access states, and only there', ()
       }
     },
   );
+});
+
+describe('members and category access are saved by the server', () => {
+  const TABLES = ['organization_members', 'user_category_assignments'] as const;
+
+  /** Every phone source file (not a test or a fixture), from apps/mobile. */
+  function sources(dir: string, out: string[] = []): string[] {
+    for (const name of readdirSync(path.join(MOBILE, dir))) {
+      const rel = `${dir}/${name}`;
+      if (statSync(path.join(MOBILE, rel)).isDirectory()) {
+        if (name !== '__fixtures__' && name !== 'node_modules') sources(rel, out);
+      } else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
+        out.push(rel);
+      }
+    }
+    return out;
+  }
+
+  /** Each file that names one of the tables: how often, and each statement that does. */
+  const files = [...sources('app'), ...sources('src')]
+    .map((file) => {
+      const src = code(file);
+      const named = TABLES.reduce((n, t) => n + src.split(`'${t}'`).length - 1, 0);
+      const found = [
+        ...src.matchAll(
+          /(?:\.from\(\s*|idReadSelect\(\s*[\w.]+,\s*)'(organization_members|user_category_assignments)'[^;]*;/g,
+        ),
+      ].map((m) => ({ file, table: m[1]!, statement: m[0].replace(/\s+/g, ' ') }));
+      return { file, named, found };
+    })
+    .filter((f) => f.named > 0);
+  const sites = files.flatMap((f) => f.found);
+
+  it('the phone only reads the two tables, and only in these files', () => {
+    // A table named any other way (a const, a helper) would not be read by
+    // this scan, so every naming must be one of the statements it found.
+    for (const f of files) expect(f.found.length, f.file).toBe(f.named);
+    expect([...new Set(sites.map((s) => `${s.file} ${s.table}`))].sort()).toEqual([
+      'src/lib/members-api.ts organization_members',
+      'src/lib/members-api.ts user_category_assignments',
+      'src/lib/org-members.ts organization_members',
+      'src/lib/use-role.ts organization_members',
+      'src/lib/use-workspace.ts organization_members',
+    ]);
+    for (const s of sites) {
+      expect(/\.(update|insert|upsert|delete)\(/.test(s.statement), s.file).toBe(false);
+      expect(/\.select\(|idReadSelect\(/.test(s.statement), s.file).toBe(true);
+    }
+  });
+
+  it('the Users screen saves a role and a category box through the two routes', () => {
+    const users = code('app/(drawer)/admin/users.tsx').replace(/\s+/g, ' ');
+    expect(users).toContain('result = await changeMemberRole(');
+    expect(users).toContain(
+      'const saved = await saveMemberCategoryGrant(member.id, categoryId, !isGranted, orgId, userId);',
+    );
+    const api = code('src/lib/members-api.ts').replace(/\s+/g, ' ');
+    expect(api).toContain("return `/api/v1/members/${encodeURIComponent(memberId)}/role`;");
+    expect(api).toContain(
+      "return `/api/v1/members/${encodeURIComponent(memberId)}/category-access`;",
+    );
+    expect(api).toContain("method: 'PATCH', body: { role }, orgId, asUserId: userId,");
+    expect(api).toContain("method: 'POST', body: { categoryId, granted }, orgId, asUserId: userId,");
+  });
 });

@@ -131,6 +131,27 @@ describe.each([
   });
 });
 
+describe('users screen: the membership id and the category list', () => {
+  it('the member read asks for each membership id, and the screen keeps it with the row', () => {
+    expect(read('./org-members.ts')).toContain(
+      "idReadSelect(client, 'organization_members', 'id, user_id, role, accepted_at, created_at')",
+    );
+    expect(loadBody(users)).toContain("id: (m as { id?: string }).id ?? '',");
+  });
+
+  it('reads every category and the member’s grants through the paged readers', () => {
+    expect(users.replace(/\s+/g, ' ')).toContain(
+      'const [catsResp, grantsResp] = await Promise.all([ readAllCategories(supabase, orgId), readMemberCategoryGrants(supabase, orgId, member.user_id), ]);',
+    );
+    const api = read('./members-api.ts');
+    for (const fn of ['readAllCategories', 'readMemberCategoryGrants']) {
+      const at = api.indexOf(`export async function ${fn}(`);
+      expect(at).toBeGreaterThan(-1);
+      expect(api.slice(at, api.indexOf('\n}\n', at))).toContain('await fetchAllPages<');
+    }
+  });
+});
+
 describe('cycle-count reassign sheet', () => {
   it('loads through the throwing loader, so its catch finally fires', () => {
     expect(sheet).toContain('await loadOrgMembers<');
