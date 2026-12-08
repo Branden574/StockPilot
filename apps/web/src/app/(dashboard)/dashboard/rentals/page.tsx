@@ -9,6 +9,7 @@ import { RentalsListTable } from '@/components/rentals/rentals-list-table';
 import { RentalsTabs } from '@/components/rentals/rentals-tabs';
 import { Button } from '@/components/ui/button';
 import { Pagination } from '@/components/ui/pagination';
+import { AddressTidy } from './address-tidy';
 import { requireOrgContext } from '@/lib/auth/session';
 import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
@@ -125,6 +126,19 @@ export default async function RentalsPage({
       }),
     noWarehousePromise,
   ]);
+  // The default view (Out) has no status in its address, page 1 has no page:
+  // the pager's links and the address this page keeps follow the same rule.
+  const viewParams: Record<string, string> = status === 'out' ? {} : { status };
+  const canonicalQuery = new URLSearchParams(viewParams);
+  if (page > 1) canonicalQuery.set('page', String(page));
+  const canonicalHref = `/dashboard/rentals${canonicalQuery.size ? `?${canonicalQuery}` : ''}`;
+  // Only an address that carries a page number is tidied, and only when the
+  // page shown is not the one typed (past the end, not a number, page 1 typed).
+  const typedPage = params.page;
+  const tidyHref =
+    typedPage !== undefined && typedPage !== (page > 1 ? String(page) : undefined)
+      ? canonicalHref
+      : null;
   const canCreate = mayCreate && !noWarehouse;
   const reminderMarks = reminderMarksFor(rentals, remindersOn, Date.now(), timeZone);
 
@@ -180,13 +194,15 @@ export default async function RentalsPage({
         timeZone={timeZone}
       />
 
+      {tidyHref ? <AddressTidy href={tidyHref} /> : null}
+
       {total > pageSize ? (
         <Pagination
           page={page}
           pageSize={pageSize}
           total={total}
           basePath="/dashboard/rentals"
-          baseParams={{ status }}
+          baseParams={viewParams}
         />
       ) : null}
     </div>
