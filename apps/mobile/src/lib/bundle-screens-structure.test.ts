@@ -522,7 +522,7 @@ describe('a bundle', () => {
       'Distributed',
       'OK',
       'Could not distribute',
-      'Queued',
+      // 'Queued' and its sentence live in bundle-distribute-attempt.ts (B170 row 3).
       'Mobile distribute',
       'Mobile distribute (offline)',
     ]) {

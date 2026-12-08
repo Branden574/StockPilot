@@ -32,6 +32,7 @@ import { api, ApiError } from '@/lib/api';
 import {
   distributeKeyFor,
   distributeNotSavedAlert,
+  distributeQueuedAlert,
   distributeSignature,
   type DistributeKey,
 } from '@/lib/bundle-distribute-attempt';
@@ -340,11 +341,8 @@ export default function BundleDetail() {
       }
       void syncNow();
       if (!stillHere()) return;
-      Alert.alert(
-        'Queued',
-        `Couldn't reach the server (${e instanceof Error ? e.message : 'network error'}). The distribution is saved locally and will sync when you're back online.`,
-        [{ text: 'OK', onPress: () => router.back() }],
-      );
+      const queued = distributeQueuedAlert();
+      Alert.alert(queued.title, queued.message, [{ text: 'OK', onPress: () => router.back() }]);
     } finally {
       // Sent, refused by the server, or queued: the next tap is a new request.
       if (!outcomeUnknown) keptKey.current = null;

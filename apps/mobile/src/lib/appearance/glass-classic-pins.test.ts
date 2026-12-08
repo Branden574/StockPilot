@@ -285,8 +285,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
   // out again at a new text size; the chip and its workspace hook stay mounted, so no workspace load
   // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
+  // Re-pinned for B24 (Classic is meant to change: a warehouse list that could not be read says "The full list of warehouses has not loaded yet. It tries again on its own." in place of "No warehouses in this org yet."; owner's delegation 2026-12-08). Before this the pin was 315d4368...61bb.
   'src/components/workspace-switcher.tsx':
-    '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
+    '83ad6d4b11b54c425c0e290df6b870cea4ce05b1084263aedde4dfbd49c98b6c',
   // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: the alert is titled "Item saved with zero on hand" with the server's
   // sentence, OK opens the saved item, a second tap opens it instead of adding another; owner yes
   // 2026-12-05). Before this the pin was 9264f450...e372.
@@ -534,7 +535,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // the account or workspace changes, and a read the account, workspace, bundle or access changed
   // under draws nothing; a distribution confirmed or answered after the account or workspace
   // changed is not sent, queued or said). Before this the pin was efb66e97...e1cd.
-  'app/bundles/[id].tsx': '492c0576dfe36b491ed4b1595c75c9396156fca485c6b28b65682aec66794b40',
+  // Re-pinned for B170 row 3 (Classic is meant to change: a kit handed out while the server cannot be reached says "Couldn't reach the server. The distribution is saved locally and will sync when you're back online." with no raw error text in brackets; owner's delegation 2026-12-08). Before this the pin was 492c0576...4b40.
+  'app/bundles/[id].tsx': '4aacd8b8a5b656cd832584caad3373d11ab0a9eb1410e9f7ec7948b9a576b3bc',
   // Re-pinned for S75 (Classic is meant to change: the list is read and shown, and Refresh
   // offered, only for a member the side menu offers Bundles to). Before S75 the projection was
   // edbf916d...8aff, the pin it had.
@@ -661,7 +663,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // empty). Before this the pin was cb35e02f...87b7.
   'src/screens/purchase-orders.tsx':
     '0dd9c5779e6b8b933d532f52e4c3dfeed82baf0812c481870cc821894e52a656',
-  'src/screens/rentals.tsx': 'a9b4f8ac55497379cbcfbdc1dcf11542586119945845d22499019565f2db0559',
+  // Re-pinned for B24 (Classic is meant to change: a Rentals list cut at its 100 rows says "Showing the 100 most recent rentals."; owner's delegation 2026-12-08). Before this the pin was a9b4f8ac...0559.
+  'src/screens/rentals.tsx': 'db5b350c0c8e7573997286c36b7c8572870a006de96ae04cdb6c1e246a2d8ae3',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // d0f88aac...3074, the pin it had.
