@@ -588,9 +588,9 @@ describe('AI chat: Send has a name, both buttons are 44pt frames', () => {
     expect(attrText(send, 'accessibilityRole', sf)).toBe('button');
     expect(attrText(send, 'accessibilityLabel', sf)).toBe('Send');
     expect(attrText(send, 'accessibilityState', sf)).toBe(
-      '{ disabled: !input.trim() || busy, busy }',
+      '{ disabled: !canSendChat(input, busy, uploading), busy }',
     );
-    expect(attrText(send, 'disabled', sf)).toBe('!input.trim() || busy');
+    expect(attrText(send, 'disabled', sf)).toBe('!canSendChat(input, busy, uploading)');
     expect(attrText(send, 'style', sf)).toContain('styles.tapFrame');
   });
 
@@ -613,7 +613,7 @@ describe('AI chat: Send has a name, both buttons are 44pt frames', () => {
   // While it sends, the circle is the recessed one and the box is empty:
   // the spinner was paper on paper2, invisible in both modes.
   it('the sending spinner shows on the recessed circle', () => {
-    expect(code).toContain('backgroundColor: input.trim() && !busy ? c.ink : c.sunk');
+    expect(code).toContain('backgroundColor: canSendChat(input, busy, uploading) ? c.ink : c.sunk');
     expect(code).toContain('<ActivityIndicator size="small" color={c.ink} />');
   });
 

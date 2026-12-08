@@ -33,6 +33,13 @@ import {
   parseChatStream,
 } from '@/lib/ai-chat';
 import { API_BASE, orgHeader } from '@/lib/api';
+import {
+  ASSISTANT_ISBN_LIST_TOO_LONG,
+  canSendChat,
+  isbnListTooLong,
+  PHOTO_NOT_READ,
+  photoRefusalSentence,
+} from '@/lib/ai-chat-photo-list';
 import { CONNECTION_FAILURE_COPY } from '@/lib/connection-copy';
 import { resizeForUpload } from '@/lib/image-resize';
 import { postMultipart } from '@/lib/multipart-upload';
@@ -244,31 +251,46 @@ export default function AIChat() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const res = await postMultipart(`${API_BASE}/api/books/extract-isbns-ai`, {
-        files: [
-          {
-            field: 'file',
-            uri: resizedUri,
-            // The route sniffs the kind from BOTH name and type, so the
-            // extension and the MIME have to agree.
-            fileName: `booklist.${ext}`,
-            contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+      let res: Awaited<ReturnType<typeof postMultipart>>;
+      try {
+        res = await postMultipart(`${API_BASE}/api/books/extract-isbns-ai`, {
+          files: [
+            {
+              field: 'file',
+              uri: resizedUri,
+              // The route sniffs the kind from BOTH name and type, so the
+              // extension and the MIME have to agree.
+              fileName: `booklist.${ext}`,
+              contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+            },
+          ],
+          headers: {
+            ...(session ? { Authorization: `Bearer ${session.access_token}` } : null),
+            ...(await orgHeader(session?.user.id ?? null)),
           },
-        ],
-        headers: {
-          ...(session ? { Authorization: `Bearer ${session.access_token}` } : null),
-          ...(await orgHeader(session?.user.id ?? null)),
-        },
-      });
+        });
+      } catch {
+        // No answer at all (a dropped connection): the plain sentence, never
+        // the network layer's own words.
+        Alert.alert('Upload failed', PHOTO_NOT_READ);
+        return;
+      }
       const json = (await res.json().catch(() => null)) as
         | { isbns?: string[]; totalFound?: number; message?: string }
         | null;
       if (!res.ok) {
-        throw new Error(json?.message ?? `Couldn't read that image (${res.status}). Try a clearer photo.`);
+        Alert.alert('Upload failed', photoRefusalSentence(res.status, json?.message));
+        return;
       }
       const isbns = json?.isbns ?? [];
       if (isbns.length === 0) {
         Alert.alert('No ISBNs found', 'Couldn\'t spot any ISBNs in that photo. Try a clearer, closer shot of the list.');
+        return;
+      }
+      // The assistant reads up to 50 ISBNs in one message: a longer list is
+      // refused here with the web's sentence, and nothing is sent.
+      if (isbnListTooLong(isbns.length)) {
+        Alert.alert('Upload failed', ASSISTANT_ISBN_LIST_TOO_LONG);
         return;
       }
       // Auto-send the extracted ISBNs so the agent can add the books.
@@ -277,8 +299,8 @@ export default function AIChat() {
           isbns.length === 1 ? '' : 's'
         } by ISBN:\n${isbns.join(', ')}`,
       );
-    } catch (err) {
-      Alert.alert('Upload failed', err instanceof Error ? err.message : 'Could not process the image.');
+    } catch {
+      Alert.alert('Upload failed', 'Could not process the image.');
     } finally {
       setUploading(false);
     }
@@ -459,10 +481,10 @@ export default function AIChat() {
                 icon with no role, so VoiceOver could not find Send. */}
             <Pressable
               onPress={() => void send()}
-              disabled={!input.trim() || busy}
+              disabled={!canSendChat(input, busy, uploading)}
               accessibilityRole="button"
               accessibilityLabel="Send"
-              accessibilityState={{ disabled: !input.trim() || busy, busy }}
+              accessibilityState={{ disabled: !canSendChat(input, busy, uploading), busy }}
               style={({ pressed }) => [styles.tapFrame, { opacity: pressed ? 0.85 : 1 }]}
             >
               <View
@@ -472,9 +494,11 @@ export default function AIChat() {
                     // Recessed (sunk) while there is nothing to send: paper2
                     // is the card colour itself in dark, so the circle
                     // vanished on the composer there.
-                    backgroundColor: input.trim() && !busy ? c.ink : c.sunk,
+                    backgroundColor: canSendChat(input, busy, uploading) ? c.ink : c.sunk,
                   },
-                  lg && { backgroundColor: input.trim() && !busy ? lg.g.accent : lg.ios.fill },
+                  lg && {
+                    backgroundColor: canSendChat(input, busy, uploading) ? lg.g.accent : lg.ios.fill,
+                  },
                 ]}
               >
                 {/* While it sends, the box is cleared and the circle is the

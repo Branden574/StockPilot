@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
 import ts from 'typescript';
@@ -6,6 +7,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseTsx, readSource } from './__fixtures__/jsx-touch-audit';
 import { screenFunction } from './__fixtures__/screen-functions';
 import { buildChatRequestBody, ChatFailure, chatRefusalSentence, parseChatStream } from './ai-chat';
+import {
+  ASSISTANT_ISBN_LIST_TOO_LONG,
+  isbnListTooLong,
+  PHOTO_NOT_READ,
+  PHOTO_READ_TOOK_TOO_LONG,
+  photoRefusalSentence,
+} from './ai-chat-photo-list';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
 
 /**
@@ -128,6 +136,8 @@ function chatScreen() {
   const refs = screenRefs();
   const requests: SentRequest[] = [];
   const uploads: ((isbns: string[]) => void)[] = [];
+  const uploadFailures: ((err: Error) => void)[] = [];
+  const uploadRefusals: ((status: number, body: unknown) => void)[] = [];
   const alerts: string[][] = [];
   const notifyUnauthorized = vi.fn();
 
@@ -154,6 +164,10 @@ function chatScreen() {
     chatRefusalSentence,
     parseChatStream,
     CONNECTION_FAILURE_COPY,
+    isbnListTooLong,
+    ASSISTANT_ISBN_LIST_TOO_LONG,
+    PHOTO_NOT_READ,
+    photoRefusalSentence,
     scrollToBottom: () => undefined,
     Alert: {
       alert: (
@@ -177,13 +191,17 @@ function chatScreen() {
     },
     resizeForUpload: async () => ({ uri: 'file:///booklist-small.jpg', ext: 'jpg' }),
     postMultipart: () =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
+        uploadFailures.push(reject);
         uploads.push((isbns) =>
           resolve({
             ok: true,
             status: 200,
             json: async () => ({ isbns, totalFound: isbns.length }),
           }),
+        );
+        uploadRefusals.push((status, body) =>
+          resolve({ ok: false, status, json: async () => body }),
         );
       }),
   };
@@ -218,7 +236,7 @@ function chatScreen() {
     await settle();
   }
 
-  return { state, refs, requests, uploads, alerts, notifyUnauthorized, render, sendTyped };
+  return { state, refs, requests, uploads, uploadFailures, uploadRefusals, alerts, notifyUnauthorized, render, sendTyped };
 }
 
 /**
@@ -350,5 +368,81 @@ describe('the AI chat screen while two messages are on their way', () => {
     expect(screen.alerts).toEqual([['Chat error', RATE_LIMITED]]);
     expect(screen.state.busy).toBe(false);
     expect(screen.refs.sessionRef!.current).toBe(OLD);
+  });
+});
+
+const isbns = (n: number) => Array.from({ length: n }, (_, i) => `97800000${String(i).padStart(5, '0')}`);
+
+describe('the AI chat screen with a photographed list', () => {
+  it('a list of 20 ISBNs is sent as one message, as before', async () => {
+    const screen = chatScreen();
+    const upload = screen.render().attachPhoto();
+    await settle();
+    screen.uploads[0]!(isbns(20));
+    await upload;
+    await settle();
+    expect(screen.requests).toHaveLength(1);
+    expect(screen.requests[0]!.body.message).toMatch(/^I uploaded a photo of a book list\. Please add these 20 books by ISBN:\n/);
+    expect(screen.alerts).toEqual([]);
+  });
+
+  it('a list of 50 is sent; 60 shows the web sentence and sends nothing', async () => {
+    const fifty = chatScreen();
+    const a = fifty.render().attachPhoto();
+    await settle();
+    fifty.uploads[0]!(isbns(50));
+    await a;
+    await settle();
+    expect(fifty.requests).toHaveLength(1);
+
+    const sixty = chatScreen();
+    const b = sixty.render().attachPhoto();
+    await settle();
+    sixty.uploads[0]!(isbns(60));
+    await b;
+    await settle();
+    expect(sixty.requests).toHaveLength(0);
+    expect(sixty.state.turns).toEqual([]);
+    expect(sixty.state.uploading).toBe(false);
+    expect(sixty.alerts).toEqual([['Upload failed', ASSISTANT_ISBN_LIST_TOO_LONG]]);
+  });
+
+  it('a photo that gets no answer says the plain sentence, never the system\'s words', async () => {
+    const screen = chatScreen();
+    const upload = screen.render().attachPhoto();
+    await settle();
+    screen.uploadFailures[0]!(new TypeError('Network request failed'));
+    await upload;
+    await settle();
+    expect(screen.alerts).toEqual([['Upload failed', PHOTO_NOT_READ]]);
+    expect(screen.state.uploading).toBe(false);
+    expect(screen.requests).toHaveLength(0);
+  });
+
+  it('a gateway that gave up says it took too long; a sentence of the server is kept', async () => {
+    const slow = chatScreen();
+    const a = slow.render().attachPhoto();
+    await settle();
+    slow.uploadRefusals[0]!(504, null);
+    await a;
+    await settle();
+    expect(slow.alerts).toEqual([['Upload failed', PHOTO_READ_TOOK_TOO_LONG]]);
+
+    const refused = chatScreen();
+    const b = refused.render().attachPhoto();
+    await settle();
+    refused.uploadRefusals[0]!(400, { message: 'That file is not an image.' });
+    await b;
+    await settle();
+    expect(refused.alerts).toEqual([['Upload failed', 'That file is not an image.']]);
+  });
+});
+
+describe('the AI chat screen holds Send while a photo uploads', () => {
+  it('Send is disabled, and drawn recessed, while uploading', () => {
+    const code = readFileSync(path.resolve(__dirname, '../..', CHAT), 'utf8');
+    expect(code).toContain('disabled={!canSendChat(input, busy, uploading)}');
+    expect(code).toContain('accessibilityState={{ disabled: !canSendChat(input, busy, uploading), busy }}');
+    expect(code).toContain('backgroundColor: canSendChat(input, busy, uploading) ? c.ink : c.sunk');
   });
 });
