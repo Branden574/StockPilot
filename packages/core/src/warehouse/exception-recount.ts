@@ -96,7 +96,7 @@ export const COUNT_START_MANAGER_ONLY_COPY =
 export type RecountUnavailableReason = 'module_disabled' | 'not_permitted';
 
 export const RECOUNT_UNAVAILABLE_COPY: Record<RecountUnavailableReason, string> = {
-  module_disabled: 'Cycle Counts is turned off for this organization, so a recount cannot be started.',
+  module_disabled: 'Cycle counts are turned off for this organization, so a recount cannot be started.',
   not_permitted: RECOUNT_MANAGER_ONLY_COPY,
 };
 
