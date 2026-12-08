@@ -29,6 +29,7 @@ import {
   parseToDateParam,
 } from '@/lib/movements-filters';
 import { MovementsService, type MovementWithItem } from '@/server/services/movements';
+import { getCachedOrgDashboardRow } from '@/lib/dashboard/cached-org';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
 
 import { can, isReceiptNoteSentinel, userMovementNote } from '@stockpilot/core';
@@ -163,20 +164,24 @@ export default async function MovementsPage({
   // values that actually parsed, so a mangled param never round-trips into
   // the filter bar or the export link.
   const typeFilter = parseMovementTypeParam(params.type);
-  const since = parseFromDateParam(params.from);
-  const until = parseToDateParam(params.to);
   const rawType = typeFilter ?? '';
+
+  // The org's own zone cuts the From/To days (the CSV export reads the same
+  // row the same way). No row, a blank zone or a failed read leaves it
+  // undefined: UTC, as before. Read beside the other two reads.
+  const [movementsSvc, warehouseFilter, orgRow] = await Promise.all([
+    MovementsService.forCurrentUser(),
+    getActiveWarehouseFilter(),
+    getCachedOrgDashboardRow(ctx.organizationId).catch(() => null),
+  ]);
+  const since = parseFromDateParam(params.from, orgRow?.timezone);
+  const until = parseToDateParam(params.to, orgRow?.timezone);
   const rawFrom = since ? (params.from ?? '') : '';
   const rawTo = until ? (params.to ?? '') : '';
   // Any of the four filter dimensions actually parsed to something active.
   // Drives whether a zero result should read as "ledger's empty" vs "no
   // match for these filters" — see the empty-state branching below.
   const hasActiveFilters = Boolean(search || typeFilter || since || until);
-
-  const [movementsSvc, warehouseFilter] = await Promise.all([
-    MovementsService.forCurrentUser(),
-    getActiveWarehouseFilter(),
-  ]);
   const warehouseId = warehouseFilter ?? undefined;
 
   // Instant mode: when the whole warehouse-scoped ledger fits under the cap,
