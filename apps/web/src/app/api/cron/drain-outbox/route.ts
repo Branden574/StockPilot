@@ -234,11 +234,14 @@ export async function GET(req: Request) {
     // Export events an action could not record when it happened (docket B85):
     // each one noted in the database is recorded now, once, so the drain
     // below sends it in this same run. Before the drain, inside its own
-    // short share, counted from the start of the run and never past the
-    // run's deadline; it never throws, and what it leaves waits for the next
-    // tick. Nothing is read when the database has no such notes.
+    // short share, counted from when this stage starts (the webhook share
+    // before it can be longer than this one, so a share counted from the
+    // start of the run could be used up before the stage began, every tick)
+    // and never past the run's deadline; it never throws, and what it leaves
+    // waits for the next tick. Nothing is read when the database has no such
+    // notes.
     const missed = await recordMissedExportEvents(admin, {
-      deadlineAt: Math.min(deadlineAt, now.getTime() + MISSED_EXPORT_SHARE_MS),
+      deadlineAt: Math.min(deadlineAt, Date.now() + MISSED_EXPORT_SHARE_MS),
     });
     const result = await runDrain(admin, CONNECTORS, now, { deadlineAt });
     // Monthly valuation runs AFTER the drain and must never fail the response —

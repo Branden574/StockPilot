@@ -431,8 +431,10 @@ describe('GET /api/cron/drain-outbox: the missed export events stage says what i
     await GET(cronRequest());
 
     expect(recordMissedExportEvents).toHaveBeenCalledTimes(1);
+    // Counted from when the stage starts (2 s into the run here), so a long
+    // webhook share cannot use it up before the stage begins.
     expect(recordMissedExportEvents).toHaveBeenCalledWith(stub.client, {
-      deadlineAt: START.getTime() + MISSED_EXPORT_SHARE_MS,
+      deadlineAt: START.getTime() + 2_000 + MISSED_EXPORT_SHARE_MS,
     });
     // After the webhook share, before the exports.
     expect(drainIntegrationDeliveries.mock.invocationCallOrder[0]).toBeLessThan(

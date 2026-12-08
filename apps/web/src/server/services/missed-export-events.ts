@@ -37,8 +37,8 @@ import { fetchAllRows } from './lib/paginate';
 export const MISSED_EXPORT_BATCH = 50;
 
 /**
- * How long after the cron starts this stage may still start a note (the cron
- * counts it from its own start and never past the run's deadline). Each note
+ * How long after this stage starts it may still start a note (the cron counts
+ * it from the stage's start and never past the run's deadline). Each note
  * is a read or two and one write; the rest wait for the next tick.
  */
 export const MISSED_EXPORT_SHARE_MS = 5_000;
