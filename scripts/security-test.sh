@@ -1602,6 +1602,25 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
   supabase/tests/0521_reopen_picking_former_member_picker.test.sql
 
+  # Who a cycle count can be assigned to, and who can be named a local owner
+  # or member borrower (0524): assign_cycle_count and
+  # force_reassign_cycle_count assign a count only to someone who can record
+  # every line of it (staff or above on an account that is not disabled and
+  # not an act-as seat, holding stock:adjust, with write access to every
+  # warehouse of the count; a manager when a line has no warehouse), and a
+  # Data API write of cycle_counts.assigned_to follows the same rule; a
+  # member outside the count's warehouse, a viewer, a disabled account, a
+  # seat, a removed member and another organization's member are each
+  # refused, and every check of the caller comes first and is unchanged.
+  # The two manager reads answer no one below manager, no other
+  # organization's count or warehouse, and no count the caller does not
+  # read; the four helpers have no EXECUTE for any API role. The maintenance
+  # guard's local owner check and create_rental's member borrower check
+  # refuse a disabled account. Each restated body without its tagged lines
+  # is the body it replaced. The lock footprint is
+  # scripts/db-concurrency/0524_migration_lock_footprint.sh.
+  supabase/tests/0524_count_assignee_and_named_member_rules.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
