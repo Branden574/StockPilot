@@ -550,7 +550,7 @@ describe('item screen: every control is named, with its role and state', () => {
       expect(t, fn).toHaveLength(1);
       expect(attrText(t[0]!.el, 'accessibilityRole', t[0]!.sf), fn).toBe('button');
     }
-    const note = touch((f) => attrText(f.el, 'onPress', f.sf) === '() => setNoteOpen(true)');
+    const note = touch((f) => attrText(f.el, 'onPress', f.sf) === '() => onEditNote?.(movement)');
     expect(note).toHaveLength(1);
     expect(attrText(note[0]!.el, 'accessibilityRole', note[0]!.sf)).toBe('button');
     expect(attrText(note[0]!.el, 'accessibilityLabel', note[0]!.sf)).toBe(
@@ -1526,10 +1526,12 @@ describe("the item screen measures its header, its photo tile's words and its ta
 
   // A remount resets whatever a subtree holds. These four hold words, badges
   // and buttons whose state lives in ItemDetail; the scroll view (its place,
-  // pull to refresh), the photo (it would load again), the tab contents (the
-  // serials, a movement's note sheet, the count card's retry) and the sheets
-  // keep theirs. Mutations caught: the key moved to the ScrollView, the photo
-  // or a tab's contents, or a stateful element moved into a keyed subtree.
+  // pull to refresh), the photo (it would load again) and the sheets keep
+  // theirs. The tab contents are keyed too since docket B61 part 3 (the note
+  // sheet moved up to the screen, SerialsCard stays outside the Overview's two
+  // keyed fragments): item-tab-live-text-size-structure.test.ts holds those.
+  // Mutations caught: the key moved to the ScrollView or the photo, or a
+  // stateful element moved into one of the four header subtrees.
   it('nothing keyed on it holds state a remount would lose', () => {
     const keyed = elements(
       ITEM,
@@ -1541,6 +1543,10 @@ describe("the item screen measures its header, its photo tile's words and its ta
       '`add-photo-${scaleKey}`',
       '`replace-${scaleKey}`',
       '`tabs-${scaleKey}`',
+      '`overview-top-${scaleKey}`',
+      '`overview-bottom-${scaleKey}`',
+      '`movements-${scaleKey}`',
+      '`activity-${scaleKey}`',
     ]);
     const stateless = new Set([
       'View',
@@ -1555,7 +1561,7 @@ describe("the item screen measures its header, its photo tile's words and its ta
       'Camera',
       'TabButton',
     ]);
-    for (const k of keyed) {
+    for (const k of keyed.slice(0, 4)) {
       walkJsx(k.el, (el) => {
         expect(stateless.has(tagOf(el, k.sf)), `${where(k)} holds <${tagOf(el, k.sf)}>`).toBe(true);
       });
