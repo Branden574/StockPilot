@@ -1,3 +1,4 @@
+import { can } from '@stockpilot/core';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
@@ -44,6 +45,10 @@ export async function GET(req: NextRequest) {
     const ctx = read.ctx;
     if (!ctx) {
       return signedOutAnswer(req, { error: 'unauthorized' });
+    }
+    // The permission the Items page asks.
+    if (!can(ctx, 'items:read')) {
+      return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
     const url = new URL(req.url);

@@ -1,3 +1,4 @@
+import { can } from '@stockpilot/core';
 import { NextResponse } from 'next/server';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
@@ -14,6 +15,10 @@ export const dynamic = 'force-dynamic';
  * 5 per group so the dropdown stays readable. Warehouse-scoped users only
  * see items/POs in warehouses they can read; managers+ see everything in
  * the org. Suppliers are org-scoped.
+ *
+ * Each of the items and suppliers groups asks the permission of the page its
+ * results open: items the Items page's (items:read), suppliers the Suppliers
+ * page's (suppliers:read). A member without one gets that group empty.
  */
 export async function GET(req: Request) {
   const read = await apiReadContext(req);
@@ -52,23 +57,28 @@ export async function GET(req: Request) {
   // what `readableIds.length` being falsy used to do here). Same stance as
   // PurchaseOrdersService.
   const noWarehouses = !access.hasAllAccess && access.readableIds.length === 0;
+  const mayReadItems = can(ctx, 'items:read');
+  const mayReadSuppliers = can(ctx, 'suppliers:read');
 
   // Items: name OR sku OR barcode match.
   // Rentals are a separate inventory class — global search is for
   // sellable/regular items. Rental items are findable via the
   // /dashboard/rentals/items catalog.
-  const itemsQ = ctx.supabase
-    .from('inventory_items')
-    .select('id, name, sku, quantity_on_hand, warehouse_id')
-    .eq('organization_id', ctx.organizationId)
-    .eq('is_rental', false)
-    .or(`name.ilike.${like},sku.ilike.${like},barcode.ilike.${like}`)
-    .order('updated_at', { ascending: false })
-    .limit(5);
-  if (!access.hasAllAccess) {
-    // in-list-bound: the caller's readable warehouses (an org's handful of sites)
-    itemsQ.in('warehouse_id', access.readableIds);
-  }
+  const buildItemsQuery = () => {
+    const itemsQ = ctx.supabase
+      .from('inventory_items')
+      .select('id, name, sku, quantity_on_hand, warehouse_id')
+      .eq('organization_id', ctx.organizationId)
+      .eq('is_rental', false)
+      .or(`name.ilike.${like},sku.ilike.${like},barcode.ilike.${like}`)
+      .order('updated_at', { ascending: false })
+      .limit(5);
+    if (!access.hasAllAccess) {
+      // in-list-bound: the caller's readable warehouses (an org's handful of sites)
+      itemsQ.in('warehouse_id', access.readableIds);
+    }
+    return itemsQ;
+  };
 
   // POs: po_number match. A purchase order has NO warehouse column: it
   // reaches a warehouse through its destination location, the same embed
@@ -101,13 +111,14 @@ export async function GET(req: Request) {
         .limit(5);
 
   // Suppliers: name match.
-  const supQ = ctx.supabase
-    .from('suppliers')
-    .select('id, name')
-    .eq('organization_id', ctx.organizationId)
-    .ilike('name', like)
-    .order('name', { ascending: true })
-    .limit(5);
+  const buildSuppliersQuery = () =>
+    ctx.supabase
+      .from('suppliers')
+      .select('id, name')
+      .eq('organization_id', ctx.organizationId)
+      .ilike('name', like)
+      .order('name', { ascending: true })
+      .limit(5);
 
   // Warehouses: name match. RLS gives the user the warehouses they can read,
   // so no extra access filter needed here.
@@ -122,9 +133,9 @@ export async function GET(req: Request) {
 
   const none = { data: [], error: null };
   const [items, pos, suppliers, warehouses] = await Promise.all([
-    noWarehouses ? none : itemsQ,
+    noWarehouses || !mayReadItems ? none : buildItemsQuery(),
     noWarehouses ? none : poQ,
-    supQ,
+    mayReadSuppliers ? buildSuppliersQuery() : none,
     whQ,
   ]);
   // A group that fails comes back empty, as before, but no longer SILENTLY:

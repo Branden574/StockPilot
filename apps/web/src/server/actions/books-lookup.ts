@@ -2,9 +2,10 @@
 
 import { z } from 'zod';
 
+import { withContext } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 import { actionErrorResult } from '@/server/lib/action-error-result';
-import { err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, type ActionResult } from '@stockpilot/core';
 
 const schema = z.object({
   isbn: z
@@ -21,7 +22,10 @@ export async function lookupBookByIsbnAction(
   if (!parsed.success) return err('validation_error', 'Invalid ISBN');
   const isbn = parsed.data.isbn.replace(/[^0-9Xx]/g, '');
   try {
-    const svc = await InventoryService.forCurrentUser();
+    const ctx = await withContext();
+    // The permission the Books page asks.
+    if (!can(ctx, 'items:read')) return err('forbidden', 'Missing permission: items:read');
+    const svc = new InventoryService(ctx);
     const result = await svc.list({
       barcode: isbn,
       itemType: 'book',
