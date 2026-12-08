@@ -127,6 +127,22 @@ describe('the Returns list after a next page failed (B158 k)', () => {
     expect(l.state.moreError).toBeNull();
   });
 
+  it('a next page that failed while a new first page was loading leaves no note over the fresh rows', async () => {
+    const l = list();
+    await l.render(first).load();
+    let land: (p: Page) => void = () => undefined;
+    const slowFirst = () => new Promise<Page>((resolve) => (land = resolve));
+    // A filter change starts a first-page read that has not answered yet.
+    const pending = l.render(slowFirst).load();
+    // The end of the old rows is reached and that next page fails first.
+    await l.render(down).loadMore();
+    expect(l.state.moreError).toBe('The returns could not be read.');
+    land({ rows: [{ id: 'rma-9' }], nextCursor: 'c9' });
+    await pending;
+    expect(l.state.rows).toEqual([{ id: 'rma-9' }]);
+    expect(l.state.moreError).toBeNull();
+  });
+
   it('wiring: the end of the list says the failure with Try again that asks again', () => {
     const code = readFileSync(path.resolve(__dirname, '../..', LIST), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
