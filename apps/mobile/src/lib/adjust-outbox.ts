@@ -1,4 +1,8 @@
-import { isRefusedBeforeAnyWrite, OPEN_PURCHASE_ORDER_WARNING_MAX } from '@stockpilot/core';
+import {
+  isAdjustAccessUnreadable,
+  isRefusedBeforeAnyWrite,
+  OPEN_PURCHASE_ORDER_WARNING_MAX,
+} from '@stockpilot/core';
 
 import { classifyDrainFailure, keptForSetUpCheck } from './drain-failure';
 import { UNCONFIRMED_SETTLE_MS } from './unconfirmed-stock';
@@ -46,7 +50,9 @@ import type { AdjustStockBody } from './stock-api';
  *     scope's later adjustments wait, as for REFUSED BEFORE ANY WRITE.
  *   • REFUSED BEFORE ANY WRITE (retried next pass, see below): the 503 the
  *     server marks as such because it could not check the caller's access
- *     (docket S26), recognised only by core's isRefusedBeforeAnyWrite. Not
+ *     (docket S26), recognised only by core's isRefusedBeforeAnyWrite, and the
+ *     adjust service's own 409 for a failed read of the caller's warehouse
+ *     access, recognised only by core's isAdjustAccessUnreadable (B96). Not
  *     written, so the row stays queued, as FAILED does.
  *   • UNCONFIRMED: handed to fetch, and then no answer that proves either
  *     way — a network error, api()'s timeout, any other 5xx (the route can
@@ -218,6 +224,11 @@ export function adjustDrainVerdict(
   // Whatever the account's state: a disabled account's rows are rejected in
   // bulk by the eviction, and this answer proves only that nothing was written.
   if (isRefusedBeforeAnyWrite(err)) return 'refused-before-write';
+  // The adjust service's own "your access could not be read" answer, thrown
+  // before the adjust_stock RPC (core isAdjustAccessUnreadable has the why). It
+  // is read this way for this route only, and before the 409 below is judged
+  // final.
+  if (isAdjustAccessUnreadable(err)) return 'refused-before-write';
   if (
     classifyDrainFailure(err, { accountDisabled: opts.accountDisabled, setUp: opts.setUp }) ===
     'rejected'

@@ -7,7 +7,7 @@ import {
 import { useRouter } from 'expo-router';
 import { ArrowLeftRight, Minus, Plus, RotateCcw } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -15,6 +15,7 @@ import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { Body, Mono } from '@/components/ui/text';
 import { glassIconWell, glassOpsGroupRow } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { actorText, isRowPersonDeleted } from '@/lib/deleted-user-labels';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
@@ -299,6 +300,40 @@ function LedgerRow({
   const pipColor = isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.warnText;
   const verb = TYPE_LABEL[m.movement_type] ?? m.movement_type;
   const actor = actorText(m.actor, m.actor_deleted);
+  // At the accessibility text sizes the change and the day sit under the words:
+  // beside them the column kept its width and left the words almost none (B61).
+  const { fontScale } = useWindowDimensions();
+  const stacked = shouldStackRow(fontScale);
+  const figures = (
+    <View
+      style={
+        stacked
+          ? {
+              flexDirection: 'row',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginTop: 4,
+            }
+          : { alignItems: 'flex-end' }
+      }
+    >
+      <Mono
+        size={15}
+        tracking={0}
+        color={isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.ink}
+      >
+        {isAdd ? '+' : ''}
+        {m.quantity_change}
+      </Mono>
+      <Mono size={11} color={c.ink3} tracking={0.04} style={stacked ? undefined : { marginTop: 2 }}>
+        {new Date(m.created_at).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+        })}
+      </Mono>
+    </View>
+  );
   return (
     <Pressable
       onPress={onPress}
@@ -363,23 +398,9 @@ function LedgerRow({
           {' · '}
           {actor}
         </Mono>
+        {stacked ? figures : null}
       </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Mono
-          size={15}
-          tracking={0}
-          color={isAdd ? c.accent : m.quantity_change < 0 ? c.critText : c.ink}
-        >
-          {isAdd ? '+' : ''}
-          {m.quantity_change}
-        </Mono>
-        <Mono size={11} color={c.ink3} tracking={0.04} style={{ marginTop: 2 }}>
-          {new Date(m.created_at).toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-          })}
-        </Mono>
-      </View>
+      {stacked ? null : figures}
     </Pressable>
   );
 }

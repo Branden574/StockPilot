@@ -194,6 +194,7 @@ export function WhatsNew() {
           accessibilityLabel="Dismiss what's new"
           style={StyleSheet.absoluteFill}
           onPress={() => close('dismissed')}
+          onAccessibilityTap={() => close('dismissed')}
         />
         {/* The app's sheet scrim, darker in dark mode as every sheet's is. */}
         <View
