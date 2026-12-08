@@ -31,6 +31,9 @@ import { formatStockQuantity } from './stock-writeoff';
 export const MANUAL_STOCK_REASON_CODES = [
   'delivery_without_po',
   'found_in_count',
+  'returned_by_customer',
+  'returned_from_event',
+  'returned_from_rental',
   'damaged_or_lost',
   'correction',
   'other',
@@ -47,6 +50,12 @@ export interface ManualStockReason {
   label: string;
   /** Which changes it is offered for. */
   directions: readonly StockDirection[];
+  /**
+   * Offered, and accepted, only for a change recorded as a Return. A Return is
+   * offered these in place of the stock-in reasons (the owner's wording,
+   * 2026-12-08).
+   */
+  returnOnly?: boolean;
 }
 
 export const MANUAL_STOCK_REASONS: readonly ManualStockReason[] = [
@@ -56,6 +65,24 @@ export const MANUAL_STOCK_REASONS: readonly ManualStockReason[] = [
     directions: ['add'],
   },
   { code: 'found_in_count', label: 'Found during a count', directions: ['add'] },
+  {
+    code: 'returned_by_customer',
+    label: 'Returned by a customer',
+    directions: ['add'],
+    returnOnly: true,
+  },
+  {
+    code: 'returned_from_event',
+    label: 'Returned from an event',
+    directions: ['add'],
+    returnOnly: true,
+  },
+  {
+    code: 'returned_from_rental',
+    label: 'Returned from a rental',
+    directions: ['add'],
+    returnOnly: true,
+  },
   { code: 'damaged_or_lost', label: 'Damaged or lost', directions: ['remove'] },
   { code: 'correction', label: 'Correction of an earlier entry', directions: ['add', 'remove'] },
   { code: 'other', label: 'Other', directions: ['add', 'remove'] },
@@ -113,9 +140,23 @@ export function stockDirectionOf(quantityChange: number): StockDirection {
   return quantityChange < 0 ? 'remove' : 'add';
 }
 
-/** The reasons offered for a change in this direction, in order. */
-export function manualStockReasonsFor(direction: StockDirection): readonly ManualStockReason[] {
-  return MANUAL_STOCK_REASONS.filter((r) => r.directions.includes(direction));
+/**
+ * The reasons offered for a change in this direction, in order. A Return
+ * (`movementType` 'return') is offered its own reasons, plus the two that go
+ * either way, in place of the stock-in ones; every other type of change, and a
+ * caller that names none (the phone's sheet), is never offered the return
+ * reasons.
+ */
+export function manualStockReasonsFor(
+  direction: StockDirection,
+  movementType?: unknown,
+): readonly ManualStockReason[] {
+  const isReturn = movementType === 'return';
+  return MANUAL_STOCK_REASONS.filter((r) => {
+    if (!r.directions.includes(direction)) return false;
+    if (isReturn) return r.returnOnly === true || r.directions.length === 2;
+    return !r.returnOnly;
+  });
 }
 
 export function manualStockReasonLabel(code: ManualStockReasonCode): string {
@@ -178,6 +219,11 @@ export function checkManualStockReason(input: {
   }
   const code = input.reasonCode;
   const reason = MANUAL_STOCK_REASONS.find((r) => r.code === code)!;
+  // A return reason belongs to a Return only. (A Return is not held to the
+  // return list: an older open dialog may still send a stock-in reason.)
+  if (reason.returnOnly && input.movementType !== 'return') {
+    return { ok: false, message: MANUAL_STOCK_REASON_REQUIRED_COPY };
+  }
   const direction = stockDirectionOf(input.quantityChange);
   if (!reason.directions.includes(direction)) {
     return {
