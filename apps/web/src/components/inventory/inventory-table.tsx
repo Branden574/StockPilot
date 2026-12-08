@@ -1038,7 +1038,14 @@ export function InventoryTable({
   );
   const filters = useInstantFilters({ params, basePath, replace: replaceUrl });
   const isFilterPending = filters.isPending;
-  const [q, setQ] = React.useState(initialQuery);
+  // BROWSER BACK TO A SEARCH. The box writes the address with replaceState, so
+  // the history entry keeps the router's copy of the list WITHOUT a search;
+  // Back restores that copy and this table mounts new with `initialQuery`
+  // empty while the address still says ?q=. The box is seeded from the address
+  // then, so the search is still there and the search effect below does not
+  // read the empty box as a person clearing it (which removes ?q=). A page
+  // that asked for a search passes it as `initialQuery`, which wins.
+  const [q, setQ] = React.useState(initialQuery || (params.get('q') ?? ''));
   // A SAVED VIEW'S SEARCH (grouping walk 2026-10-20, W4 shared-view). The
   // box is this table's own state (seeded once from the URL), and a view's
   // chip only navigates, so applying "Grade 2 readers" ({q: 'Grade 2'})
