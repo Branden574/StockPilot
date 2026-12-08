@@ -319,7 +319,7 @@ describe('after "Change role"', () => {
   it('no answer and no row read: no role is shown as saved or as kept until the list is read', async () => {
     const s = screen({ kind: 'unconfirmed', message: 'Could not reach the server.' });
     await s.changeRole(dana, 'manager');
-    expect(s.alert).toHaveBeenCalledWith('Could not change role', 'Could not reach the server.');
+    expect(s.alert).toHaveBeenCalledWith('Role change not confirmed', 'Could not reach the server.');
     // The list's failed state stands in for the rows; only a read of the list
     // that answers brings them back (the screen's `load`).
     expect(s.list()).toBeNull();
@@ -488,8 +488,8 @@ describe('a category box', () => {
   // The sheet can be closed before the read answers, and then its failed
   // state is never seen: the alert is what tells the person.
   it.each([
-    ['a grant', [] as string[], 'Could not grant access'],
-    ['a removal', [CAT], 'Could not revoke access'],
+    ['a grant', [] as string[], 'Access change not confirmed'],
+    ['a removal', [CAT], 'Access change not confirmed'],
   ])(
     'after no answer for %s and a read that fails, the boxes are not shown and it is said',
     async (_label, granted, title) => {

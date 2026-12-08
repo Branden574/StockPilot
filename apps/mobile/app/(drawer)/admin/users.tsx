@@ -394,7 +394,10 @@ export default function UsersAdmin() {
       return;
     }
     console.warn('[admin/users] role change not saved:', result.kind);
-    Alert.alert('Could not change role', result.message);
+    Alert.alert(
+      result.kind === 'unconfirmed' ? 'Role change not confirmed' : 'Could not change role',
+      result.message,
+    );
     if (result.kind === 'refused') {
       // The member is no longer as the list shows: read the list again.
       if (result.stale) void load();
@@ -745,6 +748,8 @@ function RolePickerSheet({
       if (shownForRef.current !== startedFor) return;
       const error = describeMemberWriteFailure(e);
       console.warn('[admin/users] category access not saved:', error.message);
+      // No answer and the grants could not be read again: the result is not known.
+      let notConfirmed = false;
       if (error.refused && !error.stale) {
         paint(isGranted);
       } else {
@@ -757,13 +762,15 @@ function RolePickerSheet({
           // below, as a role change is: the sheet may be closed by now, and
           // its failed state would never be seen.
           setCatsFailed(true);
+          notConfirmed = !error.refused;
         } else {
           setGrantedIds(new Set(grantsResp.data));
           // The box is as asked: the change was saved, so nothing is said.
           if (grantsResp.data.includes(categoryId) === !isGranted) return;
         }
       }
-      if (isGranted) Alert.alert('Could not revoke access', error.message);
+      if (notConfirmed) Alert.alert('Access change not confirmed', error.message);
+      else if (isGranted) Alert.alert('Could not revoke access', error.message);
       else Alert.alert('Could not grant access', error.message);
     } finally {
       catsInFlight.current.delete(categoryId);

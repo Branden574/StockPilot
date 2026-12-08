@@ -712,8 +712,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes of 2026-12-05 for Settings > Team (Classic is meant to change:
   // Team asks before a role change and saves through the server). Before this the pin was
   // c33aa8c4...04c5.
+  // Re-pinned with the owner's yes of 2026-12-08 (decision B2b; Classic is meant to change: an unknown result and a list that is too long have their own titles). Before this the pin was
+  // c98b3f16...29f6.
   'app/(drawer)/admin/users.tsx':
-    'c98b3f16c1b4c18cb414f8c1fd2a1163b7cf8d9dc57c3b228fd045c35cb329f6',
+    'fea256569a901ceaae57372e6a10ce1e087e7baf02a2c564b47f4b90759d65c3',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
@@ -809,7 +811,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B83 (Classic is meant to change: the AI chat holds Send during an upload and shows
   // the approved sentences; owner's yes 2026-12-05, OWNER-DECISIONS Group 2 row "AI chat | B83").
   // Before this the pin was 112e04c2...e1be.
-  'app/ai/chat.tsx': 'da65159a7557ae8ca8e8684c4d8d3cd0d26b0a842d918280a57f748569102db0',
+  // Re-pinned with the owner's yes of 2026-12-08 (decision B4; Classic is meant to change: an unknown result and a list that is too long have their own titles). Before this the pin was
+  // da65159a...2db0.
+  'app/ai/chat.tsx': '74db2c8678ec5bce213d8db5fb9df75f4812321f09366295505ddd45b59c8772',
   'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
 };
 
