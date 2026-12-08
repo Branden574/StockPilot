@@ -803,7 +803,11 @@ describe('drawer lists: a failed read is said in the list’s own words, never a
     expect(failBranch![1]).toContain('setLoadFailed(true);');
     expect(failBranch![1]).not.toContain('setRows(');
     expect(load).toContain('setLoadFailed(false);');
-    expect(load).toMatch(/const \{ data, error \} = await supabase/);
+    expect(load).toMatch(
+      file === SCHEDULE
+        ? /const \[\{ data, error \}, zoneRead\] = await Promise\.all\(\[/
+        : /const \{ data, error \} = await supabase/,
+    );
   });
 
   it('a failed read with nothing on screen quotes no count', () => {
@@ -862,10 +866,12 @@ describe('Schedule (M-WS-04)', () => {
       'Schedule deliveries, pickups, and team work on the web — it shows here so you can check on the floor.',
       'TODAY',
       'TOMORROW',
-      'all day',
     ]) {
       expect(words, w).toContain(w);
     }
+    // 'all day' now comes from the zone helper that schedule.tsx calls.
+    expect(wordsOf('src/lib/org-zone-times.ts')).toContain('all day');
+    expect(codeOnly(sourceOf(SCHEDULE))).toContain('agendaDay(');
   });
 });
 

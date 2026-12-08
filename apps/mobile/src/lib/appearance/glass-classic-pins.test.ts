@@ -540,7 +540,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/reports/book-order-totals/index.tsx':
     '6448c1fcc2f54ba12af504dc0f6cc0e4b67c4079518a0184eca510260f6c82ff',
   'app/returns/[id].tsx': '92e9db95b722388ef09f399cd2e85ca79ce850905d81b076fbc699143e4c0a3a',
-  'app/schedule/new.tsx': '835390cf0c1e4b6cd8d2b1cab591885008998a4d8bfceea475a14e99c5884058',
+  // Re-pinned with the owner's yes for B35 (Classic is meant to change: Schedule times follow the
+  // organization's time zone; New event reads the typed day and time in it, saves them as that
+  // zone's clock, and shows the start and end in it, and until the zone is read the phone's own
+  // clock is used as before). Before this the pin was 835390cf...4058.
+  'app/schedule/new.tsx': 'c36c83b3ca76cd671e9d15c78da9234c3594186032135466e37bbbe7ff3afb57',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
   'src/components/book-order-charter-sheet.tsx':
     '2b80357d987c5079ee2b3bd616ea59ada33b62c8288fa389364bfaa1d02ffeae',
