@@ -29,6 +29,12 @@ import { SceneBackground } from '@/components/ui/glass/scene-background';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { PHOTO_BACKGROUND } from '@/components/ui/tones';
 import { API_BASE, orgHeader } from '@/lib/api';
+import {
+  AI_SHELF_SCAN_NOT_ON,
+  aiScanFailureMessage,
+  aiScanModuleOff,
+} from '@/lib/ai-scan-answer';
+import { useEnabledModulesState } from '@/lib/enabled-modules';
 import { useAuth } from '@/lib/auth-context';
 import {
   type CountLoadKey,
@@ -171,6 +177,10 @@ export default function AiScanScreen() {
   // The count screen's question (screen-access.ts): the lines saved on this
   // phone are read only for a member who may see cycle counts.
   const access = useDrawerEntryAccess('/cycle-counts');
+  // Whether AI Shelf Scan is on for this workspace, from the saved module set
+  // (ai-scan-answer.ts): the camera does not open while it is unread or off.
+  const modulesState = useEnabledModulesState();
+  const moduleOff = aiScanModuleOff(modulesState);
   // Why this count cannot be opened here: one alert at a time, though the
   // read runs again as the account, workspace or access changes, and nothing
   // once the screen has closed. Its OK leaves.
@@ -180,6 +190,14 @@ export default function AiScanScreen() {
     ),
   );
   React.useEffect(() => () => openNotice.close(), [openNotice]);
+  // Not where AI Shelf Scan is turned off: said once, and OK leaves. The
+  // camera is not drawn.
+  React.useEffect(() => {
+    if (moduleOff) openNotice.say('Not available', AI_SHELF_SCAN_NOT_ON, leave);
+    // leave is a plain function, new on every render; the notice is said when
+    // the module turns out to be off.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleOff, openNotice]);
 
   // Back, or to the Cycle counts tab when this is the only screen (a link
   // opened it): going back would then do nothing and leave it open.
@@ -368,7 +386,9 @@ export default function AiScanScreen() {
         if (res.status === 422) {
           throw new Error('This count has no books to scan.');
         }
-        throw new Error(`Scan failed (${res.status}): ${text.slice(0, 200)}`);
+        // The server's own sentence, else a plain one: never the status or
+        // the raw reply (ai-scan-answer.ts).
+        throw new Error(aiScanFailureMessage(text));
       }
       const payload = (await res.json()) as {
         scanId: string;
@@ -610,7 +630,7 @@ export default function AiScanScreen() {
 
   // ─── Render branches ─────────────────────────────────────────────────
 
-  if (!permission) {
+  if (!permission || !modulesState.read || moduleOff) {
     return (
       <View style={[styles.center, { backgroundColor: c.paper }]}>
         <ActivityIndicator color={c.ink} />

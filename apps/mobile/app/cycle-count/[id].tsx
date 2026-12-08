@@ -46,6 +46,8 @@ import { IconChip } from '@/components/ui/row';
 import { StockBar } from '@/components/ui/stock-bar';
 import { BUTTON_RADIUS, buttonTone, pillTone } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
+import { aiScanModuleOff } from '@/lib/ai-scan-answer';
+import { useEnabledModulesState } from '@/lib/enabled-modules';
 import {
   countFooter,
   fetchCountCloseGate,
@@ -362,6 +364,9 @@ export default function CycleCountDetail() {
   // wrongly frozen; the write itself is still server-enforced.
   const isAssignee = !header?.assignedTo || header.assignedTo === user?.id;
   const canAdjust = canWrite && (isAssignee || canManage);
+  // AI Scan is drawn unless this workspace's saved module set says AI Shelf
+  // Scan is off (ai-scan-answer.ts): never decided from the default set.
+  const aiScanOff = aiScanModuleOff(useEnabledModulesState());
   const [releaseOpen, setReleaseOpen] = React.useState(false);
   const [reassignOpen, setReassignOpen] = React.useState(false);
   const [posting, setPosting] = React.useState(false);
@@ -1385,27 +1390,29 @@ export default function CycleCountDetail() {
           // AI Scan and Scan are the outline buttons: the count's one ink
           // button is the Post at the foot of the screen.
           <View style={[styles.scanRow, lg && glassCountStyles(lg).scanRow]}>
-            <Pressable
-              onPress={() => router.push(`/cycle-count/ai-scan/${header.id}`)}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.scanBtn,
-                { backgroundColor: outline.bg, borderColor: outline.border },
-                lg && glassCountStyles(lg).capsule,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.scanBtnLabel,
-                  { color: outline.fg },
-                  lg && glassCountStyles(lg).capsuleLabel,
+            {aiScanOff ? null : (
+              <Pressable
+                onPress={() => router.push(`/cycle-count/ai-scan/${header.id}`)}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.scanBtn,
+                  { backgroundColor: outline.bg, borderColor: outline.border },
+                  lg && glassCountStyles(lg).capsule,
+                  pressed && styles.pressed,
                 ]}
-                maxFontSizeMultiplier={SCAN_LABEL_CAP}
               >
-                AI Scan
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.scanBtnLabel,
+                    { color: outline.fg },
+                    lg && glassCountStyles(lg).capsuleLabel,
+                  ]}
+                  maxFontSizeMultiplier={SCAN_LABEL_CAP}
+                >
+                  AI Scan
+                </Text>
+              </Pressable>
+            )}
             <Pressable
               onPress={() => router.push(`/cycle-count/scan/${header.id}`)}
               accessibilityRole="button"
