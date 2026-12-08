@@ -218,7 +218,7 @@ describe('describeHoldError: a refused or failed "Hold available stock"', () => 
       ),
     ).toBe(HOLD_FAILED_COPY);
     expect(describeHoldError(apiError(429, 'rate_limited', 'rate_limited'))).toBe(
-      'Too many requests. Wait a moment and try again.',
+      'Too many tries. Wait a moment and try again.',
     );
     expect(describeHoldError(apiError(401, 'unauthenticated', 'unauthenticated'))).toMatch(
       /session has expired/,

@@ -50,6 +50,7 @@ import {
   type MobileEvidenceBlock,
   type MobileEvidenceEventInfo,
 } from './exception-evidence';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * The Exception Center on the phone (F1-1): thin typed wrappers over the
@@ -686,7 +687,7 @@ export function describeActError(e: unknown): string {
   }
   if (status === 403) return EXCEPTION_ACT_REFUSED_COPY;
   if (status === 404) return 'This exception is no longer available to you.';
-  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  if (status === 429) return TOO_MANY_TRIES_COPY;
   if (status === 400 && reason === 'note_required') return 'Add a note.';
   if (status === 400 && reason === 'note_too_long') return 'Notes can be at most 1,000 characters.';
   if (status >= 500) return 'The server had a problem. Try again in a moment.';
@@ -741,7 +742,7 @@ export function describeConfirmCountError(
  */
 export function describeExceptionsRequestError(e: unknown, fallback: string): string {
   const status = isObj(e) && typeof e.status === 'number' ? e.status : null;
-  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  if (status === 429) return TOO_MANY_TRIES_COPY;
   if (status !== null && status >= 500) return 'The server had a problem. Try again in a moment.';
   if (status === null && e instanceof Error) {
     if (e instanceof ExceptionsResponseError || e.message === REQUEST_TIMED_OUT_COPY) return e.message;
@@ -1089,7 +1090,7 @@ export function describeRecountError(e: unknown): { message: string; retryable: 
   if (status === 404) {
     return { message: message ?? 'Something in this recount is no longer available. Pull down to refresh.', retryable: false, dropKey: false };
   }
-  if (status === 429) return { message: 'Too many requests. Wait a moment and try again.', retryable: true, dropKey: false };
+  if (status === 429) return { message: TOO_MANY_TRIES_COPY, retryable: true, dropKey: false };
   if (status !== null && status >= 500) {
     return { message: 'The server had a problem. Try again in a moment.', retryable: true, dropKey: false };
   }
