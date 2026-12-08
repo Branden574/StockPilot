@@ -13,7 +13,7 @@
 -- Made-up organizations and people. Namespace b1260000. begin/rollback:
 -- nothing is left behind.
 begin;
-select plan(48);
+select plan(58);
 
 \set o_free  '''b1260000-0000-0000-0000-0000000000f0'''
 \set o_pro   '''b1260000-0000-0000-0000-0000000000f1'''
@@ -332,6 +332,59 @@ select lives_ok(
   'F8: a change to the row while it is off is accepted');
 reset role;
 
+-- ── H. The plan shapes real organizations have, and the two statements the
+-- web sends to a row that is already on ───────────────────────────────────
+-- Made-up organizations written as the owner. The plan comes from the plan
+-- column with a subscription id (the ordinary paying organization), from
+-- the plan column alone, from a set tier over a subscription, and from a
+-- running trial under a subscription (the subscription wins, as on the web).
+insert into public.organizations
+  (id, name, slug, plan, access_tier, stripe_subscription_id, all_modules_comp, trial_tier, trial_ends_at) values
+  ('b1260000-0000-0000-0000-0000000000e1', 'B126 Pays Business',  'b126-paybiz',  'business', null,   'sub_b126_madeup_1', false, null,       null),
+  ('b1260000-0000-0000-0000-0000000000e2', 'B126 Pays Pro',       'b126-paypro',  'pro',      null,   'sub_b126_madeup_2', false, null,       null),
+  ('b1260000-0000-0000-0000-0000000000e3', 'B126 Base Business',  'b126-basebiz', 'business', null,   null,                false, null,       null),
+  ('b1260000-0000-0000-0000-0000000000e4', 'B126 Set Free',       'b126-setfree', 'business', 'free', 'sub_b126_madeup_4', false, null,       null),
+  ('b1260000-0000-0000-0000-0000000000e5', 'B126 Sub Free Trial', 'b126-subfree', 'free',     null,   'sub_b126_madeup_5', false, 'business', now() + interval '7 days');
+select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e1'::uuid, 'b2b_portal'), true,
+  'H1: plan business with a subscription can turn the portal on');
+select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e2'::uuid, 'b2b_portal'), false,
+  'H2: plan pro with a subscription cannot');
+select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e3'::uuid, 'b2b_portal'), true,
+  'H3: plan business with no subscription can');
+select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e4'::uuid, 'b2b_portal'), false,
+  'H4: a set tier of free over a business subscription cannot');
+select is(public.org_can_enable_module('b1260000-0000-0000-0000-0000000000e5'::uuid, 'b2b_portal'), false,
+  'H5: a subscription on free under a running business trial cannot (the subscription wins)');
+
+-- The row that was already on, below the plan: put it back on as the owner,
+-- then send each statement as its admin.
+update public.organization_modules set enabled = true, settings = '{"pricingMode":"no_charge"}'::jsonb
+ where organization_id = :o_had and module_id = 'b2b_portal';
+set local "request.jwt.claim.sub" to 'b1260000-0000-0000-0000-0000000000a7';
+set local role to 'authenticated';
+select throws_ok(
+  $$ insert into public.organization_modules (organization_id, module_id, tier, settings)
+     values ('b1260000-0000-0000-0000-0000000000f7', 'b2b_portal', 'optional', '{"pricingMode":"priced"}'::jsonb)
+     on conflict (organization_id, module_id) do update set settings = excluded.settings $$,
+  '42501', 'new row violates row-level security policy for table "organization_modules"',
+  'H6 (new): the pricing save''s upsert to the row that is already on is refused below the plan');
+select lives_ok(
+  $$ insert into public.organization_modules (organization_id, module_id, enabled, tier)
+     values ('b1260000-0000-0000-0000-0000000000f7', 'b2b_portal', false, 'optional')
+     on conflict (organization_id, module_id) do update set enabled = excluded.enabled, tier = excluded.tier $$,
+  'H7: the switch-off the Modules page sends (an upsert) is accepted below the plan');
+reset role;
+select is(
+  (select enabled::text || '|' || (settings ->> 'pricingMode') from public.organization_modules
+    where organization_id = :o_had and module_id = 'b2b_portal'),
+  'false|no_charge',
+  'H8: the row is off and its setting is intact');
+select is(
+  (select count(*)::int from public.organization_modules
+    where organization_id = :o_had and module_id = 'b2b_portal'),
+  1,
+  'H9: still one row for it');
+
 -- ── G. The function, as the catalog sees it ─────────────────────────────────
 select is(
   (select md5(p.prosrc) from pg_proc p
@@ -366,5 +419,9 @@ select is(
       and pol.polname in ('org_modules_admin_delete', 'org_modules_admin_insert',
                           'org_modules_admin_update', 'org_modules_read')),
   'G5: organization_modules has its four policies and no other');
+select is(
+  (select count(*)::int from pg_policy where polrelid = 'public.organization_modules'::regclass),
+  4,
+  'G6: organization_modules has exactly four policies');
 select * from finish();
 rollback;

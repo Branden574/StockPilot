@@ -18,7 +18,10 @@
  *   2. Every module its `case p_module` names is a registry module whose
  *      minPlan has that rank, named once.
  *   3. `b2b_portal` is named.
- * It does not ask that every registry module with a minPlan is named.
+ *   4. The other way round: every registry module with a minPlan is named in
+ *      the function, except the modules in KNOWN_UNNAMED below. That list
+ *      can only shrink: a listed module that the function does name fails
+ *      the test until it is taken off the list.
  * The reader is checked on made-up text too, so a parse that finds nothing
  * cannot pass for a match.
  */
@@ -80,6 +83,16 @@ function caseArms(body: string, head: RegExp): Array<{ key: string; rank: number
   }));
 }
 
+/**
+ * Registry modules that have a minPlan and no line in the database function
+ * yet, each with its reason. Remove an entry when the line is added; the test
+ * below fails if an entry is no longer a gap, and for any gap not listed here.
+ */
+const KNOWN_UNNAMED: Record<string, string> = {
+  instant_size_count:
+    'Known gap carried by the older draft PR #525, which restates the function; not part of the customer portal change.',
+};
+
 const TIER_CASE = /case\s+public\s*\.\s*org_effective_tier\s*\(\s*org_id\s*\)/i;
 const MODULE_CASE = /case\s+p_module\b/i;
 
@@ -111,6 +124,19 @@ describe('org_can_enable_module and the module registry', () => {
       expect(def, `${latest!.file}: '${arm.key}' is not a registry module`).toBeDefined();
       expect(def!.minPlan, `${latest!.file}: '${arm.key}' has no minPlan in the registry`).toBeDefined();
       expect(arm.rank, `${latest!.file}: '${arm.key}'`).toBe(PLAN_IDS.indexOf(def!.minPlan!));
+    }
+  });
+
+  it('names every registry module that has a minimum plan, apart from the listed gaps', () => {
+    const named = new Set(caseArms(latest!.body, MODULE_CASE).map((a) => a.key));
+    const withPlan = (Object.keys(MODULE_REGISTRY) as ModuleId[]).filter(
+      (id) => MODULE_REGISTRY[id].minPlan !== undefined,
+    );
+    const missing = withPlan.filter((id) => !named.has(id) && !(id in KNOWN_UNNAMED));
+    expect(missing, `${latest!.file} has no line for these modules that have a minPlan in the registry`).toEqual([]);
+    for (const id of Object.keys(KNOWN_UNNAMED)) {
+      expect(withPlan, `${id} is listed as a gap but has no minPlan in the registry`).toContain(id);
+      expect(named.has(id), `${id} is now named in ${latest!.file}: take it off KNOWN_UNNAMED`).toBe(false);
     }
   });
 
