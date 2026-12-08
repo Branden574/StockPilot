@@ -168,6 +168,7 @@ const SCREENS: readonly Screen[] = [
       k('View', 'failed'),
       k('View', 'reload'),
       k('View', 'empty'),
+      k('View', 'more'),
       k('ReturnRow', 'row'),
       k('View', 'choose'),
     ],

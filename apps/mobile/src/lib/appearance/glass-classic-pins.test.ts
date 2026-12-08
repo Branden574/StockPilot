@@ -287,10 +287,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
   'src/components/workspace-switcher.tsx':
     '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
+  // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: the alert is titled "Item saved with zero on hand" with the server's
+  // sentence, OK opens the saved item, a second tap opens it instead of adding another; owner yes
+  // 2026-12-05). Before this the pin was 9264f450...e372.
   'src/components/AddBookCard.tsx':
-    '9264f450228d533b6b939f22fc0115baed0ba832cbf2d981fbb80965acd8e372',
+    'e8b953f256f75710972083e645956a342d1d76471658b5986d8bba3698b20e4e',
+  // Re-pinned for B128 (same reason as AddBookCard). Before this the pin was 302328f5...a22f.
   'src/components/AddItemCard.tsx':
-    '302328f53fa9f62117bf2c1d103336872622802ed06d13aa5e9a19b8fb8ba22f',
+    '3b3182862317e87e9fa240cde4025983a1535068f4279039fbe9c0647ce34480',
   'src/components/SyncStatusBadge.tsx':
     '53583f6d432ac34382392a6a245bd86c1656130570935e7d37b1db3241031547',
   'src/components/ui/button.tsx':
@@ -409,7 +413,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // screen"). Before this the pin was 74960d4d...4b87.
   'app/cycle-count/ai-scan/[id].tsx':
     'af2b12c6f4178045911bb57c37322630c12cf8f9b7ce64548d198540bd43ccf6',
-  'app/cycle-count/new.tsx': 'e0f0dcbd01c04afce172de9e1888ab6a482eb3ff1b9b7d332ad8c35000600072',
+  // Re-pinned for B116 (Classic is meant to change: at the accessibility text sizes the existing
+  // manager-only sentence scrolls with the list instead of sitting in the pinned footer, so the list
+  // keeps its room; no new words; owner's yes 2026-12-08). Before this the pin was e0f0dcbd...0072.
+  'app/cycle-count/new.tsx': 'b0bbacd8480bbeaf06b4878e6b66e6c29ae7459e21dd1129e8b03283a9ad22fc',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the
@@ -442,7 +449,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // through the server's mint and finalize, and a photo that was not saved is told in an alert,
   // with Add photo to add it again on the item's page). Before this the pin was
   // fc818785...06b9.
-  'app/item/new.tsx': 'a85fe7e386e022e8f9bbba4ca96f4c5967ed5c8a19c43f2320fdf6c836313950',
+  // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: a single item saved with zero on hand is titled "Item saved with zero
+  // on hand" with the server's sentence, OK opens the saved item, a second tap opens it instead of
+  // adding another; owner yes 2026-12-05). Before this the pin was a85fe7e3...3950.
+  'app/item/new.tsx': '684e1382a84bc5caa03daa6d806b90f0c705133a04f355fbc0442230f2884d9c',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
@@ -454,10 +464,16 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // number box). Before this the pin was 30b004eb...ee0c.
   'app/scan-po/index.tsx': '7e4d31233634618de1840be522ddda071d0729f6790a02a100adaa2718f30c37',
   // What's New, the scanner tip and the signature pad's frame (native-core).
+  // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
+  // closes What's New, as its X does; the background's existing label is unchanged; owner's yes
+  // 2026-12-08). Before this the pin was 27fa3281...1c8e.
   'src/components/onboarding/whats-new.tsx':
-    '27fa3281710afedf24745193c45f92a0aaf450a89583ad002c8a1e7b98451c8e',
+    '09a49a30e5ae6ae9000f89665f86629910a69e7a384edcec90f860cbbb28a53a',
+  // Re-pinned for B30 (Classic is meant to change: the VoiceOver two-finger scrub closes the scanner
+  // tip, as its button does; no new label; owner's yes 2026-12-08). Before this the pin was
+  // 0c4a16e8...f560.
   'src/components/scanner-tip.tsx':
-    '0c4a16e89035e02cf49b5016452e5ae4f68ad3459af016025464f9ce6c60f560',
+    '5dcd49182615aaf69865eb65ba9b6f8b20b1321785bf1616795c511625d36779',
   'src/components/signature-pad-modal.tsx':
     '21f544d9257e4afb823fe7fb80376c32107a4f44c7763cce0ac211a023abdb61',
   // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
@@ -476,8 +492,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // longer lets go of the one-at-a-time lock for an instant, so a waiting What's New no longer
   // opens under it and leaves the app drawing nothing and taking no taps; the tour draws).
   // Before this the pin was 0b839ac4...dd75.
+  // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
+  // exits the tour, as a tap does; the background's existing label is unchanged; owner's yes
+  // 2026-12-08). Before this the pin was d7d76676...c030.
   'src/components/onboarding/mobile-tour.tsx':
-    'd7d766766cff0013ed68a4cd41d0cd1ab95c68187709b5a7958da3398836c030',
+    '2e060b846d3d107e3db917b6735bec86f822097370082fb54e65123a5b309626',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
@@ -494,7 +513,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, filter chips, search box, notes, empty and
   // error states and rows are laid out again at the new size instead of keeping the old size and
   // clipping; the list keeps its place). Before this the pin was 2e39381f...16ec.
-  'app/(drawer)/returns.tsx': '77f405884378803fe4a69391067c7760c1f27814867cb1195ebe8083e03777db',
+  // Re-pinned for B158k (Classic is meant to change: the Returns list stops after a failed load-more and offers a retry; owner's yes 2026-12-08). Before this the pin was
+  // 77f40588...77db.
+  'app/(drawer)/returns.tsx': '20f8cbc1aaf4797deda23215100d9dd2c8cc49001de3a5cf360d3adb432e27c4',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, order chip, switch, empty states and cards are
   // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
@@ -605,20 +626,32 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     'f924ad9ab523b3639683cd64203819de09d8033cdc561e0acef2b7adcb997b41',
   'src/components/release-replacement-sheet.tsx':
     '3362738fd397318103cbc206abd417a888f9505b3bfbfbf31aa7838dd83a1569',
+  // Re-pinned for B21 with the owner's yes 2026-12-08 (Classic is meant to change: a replacement
+  // action's reason box shows "Kept on the return. The requester is never shown it." as its help and
+  // hint, Deny reads its help as the hint, the review's reason boxes keep their name above them and
+  // read it once, and Release with no live replacement closes the sheet and reloads the return).
+  // Before this the pin was 56f1685c...f0a4.
   'src/components/return-action-sheet.tsx':
-    '56f1685cf889104f4adbb856c15c02e5c80dd647fdd6c2d847a4cb0b6b7ef0a4',
+    '16eeca21b7fecc5bc1fe120f9820b19d29afbdfb775489f50d2ade0efd9dbb4f',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // and Report a problem above History). Before F14 the projection was
   // f8b2d3c8…b3932e, the pin it had.
+  // Re-pinned for B21 with the owner's yes 2026-12-08 (Classic is meant to change: each earlier
+  // replacement is a link that opens its order, under "Earlier replacements:").
+  // Before this the pin was 8e20550b...c908.
   'src/components/return-workbench-view.tsx':
-    '8e20550ba2815eb5d2b893f8b26716c42a0c5809dfda6d7334ea51208774c908',
+    '3595eb16fc99559446bdc1b6d8d476bf41919422abb320aba23893ea4c9a90ee',
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 3c31c776...a9d6.
   'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
   'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
-  'src/screens/movements.tsx': '5c8743262dd3be9142e2e3b0166d2e2a08d3d276ae36b534c71facf3920b9b6b',
+  // Re-pinned for B61 part 2 (Classic is meant to change: at the accessibility text sizes a
+  // Movements row puts the change and the day under its words instead of in a column beside them, so
+  // words no longer break mid-word; no new words; owner's yes 2026-12-08). Before this the pin was
+  // 5c874326...9b6b.
+  'src/screens/movements.tsx': '79036df9467dc6dcd2363bb1dce94aa089ff4fa861bc853e8e7fe3b20ad7f499',
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was
   // 109f59e6...3d4e.
   'src/screens/po-imports.tsx': '62c2fcaad133d6bee3d6ae771f368add3120f20255eb1565882de3693f7236ff',

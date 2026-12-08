@@ -82,3 +82,31 @@ export function isRefusedBeforeAnyWrite(err: unknown): boolean {
     REFUSED_BEFORE_WRITE_REASONS.includes(d.reason)
   );
 }
+
+/**
+ * THE STOCK ADJUSTMENT'S "ACCESS COULD NOT BE READ" ANSWER (B96 site 2).
+ *
+ * Not the marker above (no check_failed, no nothingWritten flag): the adjust
+ * service answers a failed read of the caller's own warehouse access as a 409
+ * 'conflict' with details `{ reason: 'failed', retryable: true }`
+ * (apps/web/src/server/services/inventory.ts, adjustStock). That throw comes
+ * after the item read and the access read and BEFORE the adjust_stock RPC, and
+ * it is the only place the adjust path throws this pair of details; a web guard
+ * (inventory-adjust-unreadable-order.guard.test.ts) pins both facts. Nothing
+ * had been written when it was thrown.
+ *
+ * The phone reads it as "nothing written" ONLY for the stock adjustment's own
+ * request (adjust-outbox.ts): the same pair of details on another route proves
+ * nothing, so this is not a general predicate and not on
+ * REFUSED_BEFORE_WRITE_REASONS. Reads status, code and details, never the
+ * message.
+ */
+export function isAdjustAccessUnreadable(err: unknown): boolean {
+  if (err === null || typeof err !== 'object') return false;
+  const e = err as { status?: unknown; code?: unknown; details?: unknown };
+  if (e.status !== 409 || e.code !== 'conflict') return false;
+  const details = e.details;
+  if (details === null || typeof details !== 'object') return false;
+  const d = details as { reason?: unknown; retryable?: unknown };
+  return d.reason === 'failed' && d.retryable === true;
+}

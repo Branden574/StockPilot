@@ -5,6 +5,7 @@ import {
   CONTEXT_UNAVAILABLE_REASON,
   REFUSED_BEFORE_WRITE_REASONS,
   contextUnavailableBody,
+  isAdjustAccessUnreadable,
   isRefusedBeforeAnyWrite,
 } from './context-unavailable';
 
@@ -164,5 +165,52 @@ describe('isRefusedBeforeAnyWrite', () => {
     expect(
       isRefusedBeforeAnyWrite({ status: '503', code: BODY.error, details: BODY.details }),
     ).toBe(false);
+  });
+});
+
+/**
+ * The stock adjustment's own "your access could not be read" answer (B96 site 2,
+ * apps/web inventory.ts adjustStock): a 409 'conflict' with details reason
+ * 'failed' and retryable true, thrown after the item read and the warehouse
+ * access read and before the adjust_stock RPC. Only the adjustment route's
+ * caller may read it as nothing written.
+ */
+describe('isAdjustAccessUnreadable', () => {
+  const answer = (o: { status?: unknown; code?: unknown; details?: unknown } = {}) =>
+    Object.assign(new Error('x'), {
+      name: 'ApiError',
+      status: 409,
+      code: 'conflict',
+      details: { reason: 'failed', retryable: true },
+      ...o,
+    });
+
+  it('accepts exactly the 409 conflict with reason failed and retryable true', () => {
+    expect(isAdjustAccessUnreadable(answer())).toBe(true);
+  });
+
+  it('rejects every near miss', () => {
+    for (const bad of [
+      answer({ status: 503 }),
+      answer({ status: '409' }),
+      answer({ code: 'check_failed' }),
+      answer({ code: 'validation_error' }),
+      answer({ details: { reason: 'failed' } }),
+      answer({ details: { reason: 'failed', retryable: 'true' } }),
+      answer({ details: { reason: 'open_purchase_order', retryable: true } }),
+      answer({ details: { reason: 'failed', retryable: false } }),
+      answer({ details: null }),
+      answer({ details: undefined }),
+      null,
+      undefined,
+      'conflict',
+      409,
+    ]) {
+      expect(isAdjustAccessUnreadable(bad)).toBe(false);
+    }
+  });
+
+  it('never reads the message', () => {
+    expect(isAdjustAccessUnreadable(new Error(CONTEXT_UNAVAILABLE_COPY))).toBe(false);
   });
 });

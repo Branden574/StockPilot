@@ -71,6 +71,7 @@ import {
   replacementCardStatus,
   replacementOrderHref,
   replacementPhotoUrl,
+  earlierReplacementLinks,
   replacementOrderLines,
   replacementSideLines,
   returnStatusTone,
@@ -539,6 +540,26 @@ export function ReturnWorkbenchView({
                     </Body>
                   ),
                 )}
+                {earlierReplacementLinks(ex.history).length > 0 ? (
+                  <View style={{ gap: 6 }}>
+                    <Body size={13} muted>
+                      {`${RETURNS_COPY.earlierReplacements}:`}
+                    </Body>
+                    {earlierReplacementLinks(ex.history).map((link) => (
+                      <Pressable
+                        key={link.key}
+                        onPress={() => router.push(link.href as Href)}
+                        accessibilityRole="link"
+                        accessibilityLabel={link.text}
+                        style={({ pressed }) => [styles.link, { opacity: pressed ? 0.7 : 1 }]}
+                      >
+                        <Body size={14} color={c.ink} style={{ textDecorationLine: 'underline' }}>
+                          {link.text}
+                        </Body>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             </Card>
           </>

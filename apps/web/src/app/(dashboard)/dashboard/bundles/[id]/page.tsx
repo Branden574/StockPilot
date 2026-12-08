@@ -22,11 +22,13 @@ import {
 } from '@/components/ui/table';
 import { can, canDistributeBundles, canManageBundles } from '@stockpilot/core';
 import { requireOrgContext } from '@/lib/auth/session';
+import { reportError } from '@/lib/error-reporter';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { createClient } from '@/lib/supabase/server';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
 import { BundlesService } from '@/server/services/bundles';
 import { ServiceError } from '@/server/services/context';
+import { readOpenEventsForKit, type KitHandOutEvent } from '@/server/services/kit-hand-out-events';
 import { WarehousesService } from '@/server/services/warehouses';
 import { formatNumber, formatRelative } from '@/lib/utils';
 
@@ -82,10 +84,12 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
     throw e;
   }
 
-  const [whs, recent, upcomingEvents] = await Promise.all([
+  const [whs, recent, upcomingEvents, eventCandidates] = await Promise.all([
     (await WarehousesService.forCurrentUser()).listNames(),
     svc.recentDistributions({ bundleId: id, limit: 20 }),
     fetchUpcomingEvents(ctx.organizationId),
+    // Read only for the person who is offered Distribute.
+    canDistribute ? fetchOpenEventsForKit(ctx.organizationId, id) : Promise.resolve([]),
   ]);
 
   const warehouseMap = new Map(whs.map((w) => [w.id, w.name]));
@@ -137,7 +141,13 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
               bundleId={id}
               bundleName={detail.bundle.name}
               warehouses={whs}
+              preferredWarehouseId={
+                detail.bundle.preassembly_enabled && (detail.phantom?.quantityOnHand ?? 0) > 0
+                  ? (detail.phantom?.warehouseId ?? null)
+                  : null
+              }
               upcomingEvents={upcomingEvents}
+              eventCandidates={eventCandidates}
             />
           ) : null
         }
@@ -341,5 +351,26 @@ async function fetchUpcomingEvents(
     }));
   } catch {
     return [];
+  }
+}
+
+/**
+ * B162: the open events that name this kit and have no hand-out yet, so
+ * Distribute can ask which event a hand-out is for. null when they could not
+ * be read (reported): the form then asks, and the server checks again.
+ */
+async function fetchOpenEventsForKit(
+  organizationId: string,
+  bundleId: string,
+): Promise<KitHandOutEvent[] | null> {
+  try {
+    return await readOpenEventsForKit(await createClient(), organizationId, bundleId);
+  } catch (e) {
+    void reportError(e, {
+      tag: 'bundles.open_events_for_kit',
+      organizationId,
+      level: 'warning',
+    });
+    return null;
   }
 }

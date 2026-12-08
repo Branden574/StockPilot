@@ -537,9 +537,9 @@ describe('the workbench', () => {
   });
 
   // Mutation caught: an order link back to its 21pt line with hitSlop.
-  it('the two order links are links in 44pt frames', () => {
+  it('the order links (the order the return is against, the replacement, each earlier replacement) are links in 44pt frames', () => {
     const { sf, els } = elements(VIEW, (el, s) => attrText(el, 'accessibilityRole', s) === 'link');
-    expect(els).toHaveLength(2);
+    expect(els).toHaveLength(3);
     for (const { el } of els) {
       expect(tagOf(el, sf)).toBe('Pressable');
       expect(attrText(el, 'style', sf)).toBe(
@@ -548,6 +548,8 @@ describe('the workbench', () => {
     }
     expect(attrText(els[0]!.el, 'accessibilityLabel', sf)).toBe('`Against order ${so}`');
     expect(attrText(els[1]!.el, 'accessibilityLabel', sf)).toBe('t.text');
+    // B21: each earlier replacement is a link too.
+    expect(attrText(els[2]!.el, 'accessibilityLabel', sf)).toBe('link.text');
     expect(styleBlock(VIEW, 'link')).toMatch(/minHeight: MIN_TAP, justifyContent: 'center'/);
   });
 
@@ -627,7 +629,8 @@ describe('the action sheet', () => {
     ).toHaveLength(2);
     // Liquid Glass: each a glass field.
     expect(code.match(/lg && glassTypedBox\(lg\), \]\}/g)).toHaveLength(2);
-    expect(code.match(/placeholderTextColor=\{c\.ink3\}/g)).toHaveLength(2);
+    // B21: the review boxes lost their placeholder (it repeated the name VoiceOver reads).
+    expect(code.match(/placeholderTextColor=\{c\.ink3\}/g)).toHaveLength(1);
     expect(code).toContain(
       '<Mono size={11} color={reasonCount > reasonMax ? c.critText : c.ink3}>',
     );

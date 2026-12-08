@@ -135,6 +135,10 @@ export default function ReturnsListScreen() {
   const [loadingMore, setLoadingMore] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  // A next page that failed (B158k): its sentence, said at the end of the list.
+  // While it is set the list does not ask for that page again by itself;
+  // Try again, a refresh or a new first-page read clears it.
+  const [moreError, setMoreError] = React.useState<string | null>(null);
   // The filter and search the last first-page read answered for.
   const [answered, setAnswered] = React.useState<string | null>(null);
   const [scheduler] = React.useState(() => createDebouncedScheduler(SEARCH_DEBOUNCE_MS));
@@ -156,6 +160,7 @@ export default function ReturnsListScreen() {
     const seq = guard.next();
     moreGuard.next();
     setLoadError(null);
+    setMoreError(null);
     try {
       const page = await listReturns({ filter, q });
       if (!guard.isCurrent(seq)) return;
@@ -185,8 +190,11 @@ export default function ReturnsListScreen() {
     }, [load, scheduler]),
   );
 
-  async function loadMore() {
+  async function loadMore(retry = false) {
     if (!cursor || loadingMore || loading) return;
+    // Reaching the end of the list again does not repeat a page that failed.
+    if (moreError && !retry) return;
+    setMoreError(null);
     setLoadingMore(true);
     const seq = moreGuard.next();
     try {
@@ -195,7 +203,7 @@ export default function ReturnsListScreen() {
       setRows((prev) => [...prev, ...page.rows.filter((r) => !prev.some((p) => p.id === r.id))]);
       setCursor(page.nextCursor);
     } catch (e) {
-      if (moreGuard.isCurrent(seq)) setLoadError(describeReturnError(e));
+      if (moreGuard.isCurrent(seq)) setMoreError(describeReturnError(e));
     } finally {
       setLoadingMore(false);
     }
@@ -409,6 +417,37 @@ export default function ReturnsListScreen() {
                 ListFooterComponent={
                   loadingMore ? (
                     <ActivityIndicator color={c.ink} style={{ marginVertical: 16 }} />
+                  ) : moreError ? (
+                    <View key={`more-${scaleKey}`} style={styles.reloadNote}>
+                      <View
+                        style={[styles.banner, { backgroundColor: c.warnWash }, lg && GLASS_NOTE]}
+                      >
+                        <TriangleAlert
+                          size={16}
+                          color={c.warnText}
+                          strokeWidth={1.75}
+                          style={{ marginTop: 2 }}
+                        />
+                        <Body
+                          size={13.5}
+                          color={c.warnText}
+                          accessibilityRole="alert"
+                          style={{ flex: 1 }}
+                        >
+                          {moreError}
+                        </Body>
+                      </View>
+                      <View style={{ alignSelf: 'flex-start' }}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          style={{ minHeight: MIN_TAP }}
+                          onPress={() => void loadMore(true)}
+                        >
+                          Try again
+                        </Button>
+                      </View>
+                    </View>
                   ) : null
                 }
                 renderItem={({ item }) => (

@@ -10,6 +10,7 @@ import {
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -29,7 +30,7 @@ import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { api } from '@/lib/api';
 import { countStartFailureMessage } from '@/lib/count-select-offers';
-import { footerReservation } from '@/lib/dynamic-type-layout';
+import { footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
   countPickerPlan,
   mergeRows,
@@ -85,6 +86,10 @@ export default function NewCycleCount() {
   const { role } = useRole();
   const permissions = useEffectivePermissions();
   const managerOnly = countStartManagerOnly({ role, permissions });
+  // At the accessibility text sizes the manager-only sentence moves into the scroll, so the pinned
+  // footer is only the button and the list keeps its room (B116).
+  const { fontScale } = useWindowDimensions();
+  const noteScrolls = managerOnly && shouldStackRow(fontScale);
   // The footer's measured height: the notice makes it taller, so the list
   // keeps its last rows and the Notes box clear of it.
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
@@ -191,6 +196,11 @@ export default function NewCycleCount() {
             ]}
           />
         </View>
+        {noteScrolls ? (
+          <Body muted size={13}>
+            {COUNT_START_MANAGER_ONLY_COPY}
+          </Body>
+        ) : null}
       </ScrollView>
 
       {/* Start count commits the count: the ink button (it was a pressable
@@ -205,7 +215,7 @@ export default function NewCycleCount() {
           lg && { backgroundColor: lg.g.glassStrong, borderTopColor: lg.g.paneLine },
         ]}
       >
-        {managerOnly ? (
+        {managerOnly && !noteScrolls ? (
           <Body muted size={13} style={{ marginBottom: 10 }}>
             {COUNT_START_MANAGER_ONLY_COPY}
           </Body>

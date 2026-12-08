@@ -15,6 +15,7 @@ import { PoStatusBadge } from '@/components/po/po-status-badge';
 import { PoActions } from '@/components/po/po-actions';
 import { PoFileActions, PoAttachmentsList } from '@/components/po/po-attachments-panel';
 import { ReceiptHistory } from '@/components/po/receipt-history';
+import { reportError } from '@/lib/error-reporter';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -139,9 +140,26 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
     // an operator's choice. Reading one back is a different question from
     // offering it, and `isUserFacingLocation` stays untouched.
     locationsSvc.list(),
+    // Receiving on and the read fails: say so in the Receipts section (below)
+    // instead of failing the whole page or showing "no receipts" for a list
+    // that could not be read. Reported once with a fixed message.
     receivingOn
-      ? receivingSvc.listForPurchaseOrder(id)
-      : Promise.resolve({ receipts: [], lines: [] }),
+      ? receivingSvc.listForPurchaseOrder(id).then(
+          (data) => ({ ...data, failed: false }),
+          (err: unknown) => {
+            void reportError(
+              new Error('Receipts read failed; showing the purchase order without them'),
+              {
+                tag: 'receiving.po_history',
+                level: 'warning',
+                organizationId: ctx.organizationId,
+                extra: { detail: err instanceof Error ? err.message : String(err) },
+              },
+            );
+            return { receipts: [], lines: [], failed: true };
+          },
+        )
+      : Promise.resolve({ receipts: [], lines: [], failed: false }),
     warehousesSvc.listNames(),
     poAttachSvc.list(id),
   ]);
@@ -382,14 +400,21 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
 
             {receivingOn && (
               <DetailSection title="Receipts" bodyClassName="max-sm:px-3">
-                <ReceiptHistory
-                  receipts={receiptData.receipts}
-                  lines={receiptData.lines}
-                  items={Object.fromEntries(
-                    referencedItems.map((i) => [i.id, { name: i.name, sku: i.sku }]),
-                  )}
-                  canReverse={canReverse}
-                />
+                {receiptData.failed ? (
+                  // Approved: OWNER-LIST-2026-12-08.md line 148.
+                  <p className="text-muted-foreground text-[13.5px] leading-[20.25px]">
+                    Receipts could not be loaded. Reload the page to try again.
+                  </p>
+                ) : (
+                  <ReceiptHistory
+                    receipts={receiptData.receipts}
+                    lines={receiptData.lines}
+                    items={Object.fromEntries(
+                      referencedItems.map((i) => [i.id, { name: i.name, sku: i.sku }]),
+                    )}
+                    canReverse={canReverse}
+                  />
+                )}
               </DetailSection>
             )}
           </div>

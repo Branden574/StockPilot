@@ -19,7 +19,7 @@ import {
   availableLabel,
   availableReturnActions,
   defaultExchangeReviewState,
-  earlierReplacementsLine,
+  earlierReplacementEntries,
   exchangeActionConsequences,
   exchangeReviewDecision,
   exchangeReviewProblem,
@@ -785,11 +785,23 @@ export function replacementOrderLines(
   if (ex.releasedEarly) {
     out.push({ key: 'released', text: releasedBeforeReturnLine(ex.release?.byName ?? null, canReadDecisions ? (ex.release?.reason ?? null) : null) });
   }
-  // Review fix P22: the RMA's earlier replacements, in the order status words
-  // (the web lists them too), never a raw status code.
-  const earlier = earlierReplacementsLine(ex.history ?? []);
-  if (earlier) out.push({ key: 'earlier', text: earlier });
+  // The RMA's earlier replacements are links, not a line (earlierReplacementLinks).
   return out;
+}
+
+/**
+ * The RMA's earlier replacements (review fix P22; links since B21): each one's
+ * order number with its status in the order status words, never a raw status
+ * code, and the order it opens. The heading is RETURNS_COPY.earlierReplacements.
+ */
+export function earlierReplacementLinks(
+  history: MobileReturnExchange['history'] | undefined,
+): { key: string; text: string; href: string }[] {
+  return earlierReplacementEntries(history ?? []).map((e) => ({
+    key: `earlier-${e.orderId}`,
+    text: e.text,
+    href: `/order/${e.orderId}`,
+  }));
 }
 
 /**

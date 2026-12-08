@@ -270,6 +270,10 @@ const MOVEMENT_TITLES: Record<string, string> = {
   transfer: 'Stock transferred',
   receive_po: 'Stock received',
   cycle_count: 'Cycle count posted',
+  // A damage or loss write-off: the words the Adjust stock dialog already
+  // offers for it (owner-approved 2026-12-08, OWNER-LIST-2026-12-08.md line 299).
+  damage: 'Damage / loss',
+  loss: 'Damage / loss',
   // Rule 1: `cancel_order_request` writes movement_type='return' for an
   // internally-cancelled pick, so this must NOT say a customer returned it.
   // "Returned to stock" is what the record supports; the row's own reason

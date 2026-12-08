@@ -5,6 +5,7 @@ import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, type ModuleId } from '@stockpil
 import { withApiContext } from '@/lib/auth/api-context';
 import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
+import { HAND_OUT_EVENT_CHOICE_REQUIRED } from '@/lib/bundles/hand-out-event-words';
 import { BundlesService } from '@/server/services/bundles';
 import { ServiceError } from '@/server/services/context';
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
@@ -237,5 +238,55 @@ describe('POST /api/v1/bundles/[id]/distribute — warehouse refusals', () => {
       level: 'warning',
     });
     expect(stub.rpcCalls).toEqual([]);
+  });
+});
+
+describe('POST /api/v1/bundles/[id]/distribute: the event choice (B162)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  function served() {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    const distribute = vi.fn(async () => ({ distributionId: 'dist-1' }));
+    vi.mocked(BundlesService).mockImplementationOnce(function () {
+      return { distribute } as unknown as InstanceType<typeof BundlesService>;
+    });
+    return distribute;
+  }
+
+  it('a build without the field does not ask for the check: answered as before', async () => {
+    const distribute = served();
+    const res = await POST(request({ quantity: 1, warehouseId: WH, idempotencyKey: KEY }), params);
+    expect(res.status).toBe(200);
+    const input = (distribute.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+    expect(input).not.toHaveProperty('eventChoiceRequired');
+    expect(input).not.toHaveProperty('notForAnEvent');
+    expect(input.scheduleEventId).toBeNull();
+  });
+
+  it.each([true, false])('a build that sends notForAnEvent %s asks for the check', async (value) => {
+    const distribute = served();
+    const res = await POST(request({ quantity: 1, warehouseId: WH, notForAnEvent: value }), params);
+    expect(res.status).toBe(200);
+    expect(distribute).toHaveBeenCalledWith(
+      BUNDLE,
+      expect.objectContaining({ notForAnEvent: value, eventChoiceRequired: true }),
+    );
+  });
+
+  it('the refusal is a 400 with its sentence, which the phone shows and does not send again', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
+    vi.mocked(BundlesService).mockImplementationOnce(function () {
+      return {
+        distribute: vi.fn(async () => {
+          throw new ServiceError('validation_error', HAND_OUT_EVENT_CHOICE_REQUIRED);
+        }),
+      } as unknown as InstanceType<typeof BundlesService>;
+    });
+    const res = await POST(request({ quantity: 1, warehouseId: WH, notForAnEvent: false }), params);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: 'validation_error',
+      message: HAND_OUT_EVENT_CHOICE_REQUIRED,
+    });
   });
 });

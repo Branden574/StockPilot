@@ -6,6 +6,7 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -56,6 +57,7 @@ export function PoSetDestination({
 }: Props) {
   const router = useRouter();
   const headingId = React.useId();
+  const pickerId = React.useId();
   const [warehouseId, setWarehouseId] = React.useState('');
   const [busy, setBusy] = React.useState(false);
 
@@ -151,19 +153,25 @@ export function PoSetDestination({
       </div>
       {/* The secondary button: on a draft the page's one ink button is Mark as
           ordered, which shows beside this banner. */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-[26px]">
-        <Select value={warehouseId} onValueChange={setWarehouseId}>
-          <SelectTrigger aria-labelledby={headingId} className="w-full sm:w-[280px]">
-            <SelectValue placeholder="Pick warehouse" />
-          </SelectTrigger>
-          <SelectContent>
-            {warehouses.map((w) => (
-              <SelectItem key={w.id} value={w.id}>
-                {w.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="mt-3 flex flex-wrap items-end gap-2 sm:pl-[26px]">
+        {/* A visible label names the picker (the banner sentence above only
+            describes it), so a screen reader no longer reads the picker as
+            "No destination set." even after a warehouse is chosen. */}
+        <div className="flex w-full flex-col gap-1.5 sm:w-[280px]">
+          <Label htmlFor={pickerId}>Destination warehouse</Label>
+          <Select value={warehouseId} onValueChange={setWarehouseId}>
+            <SelectTrigger id={pickerId} aria-describedby={headingId} className="w-full">
+              <SelectValue placeholder="Pick warehouse" />
+            </SelectTrigger>
+            <SelectContent>
+              {warehouses.map((w) => (
+                <SelectItem key={w.id} value={w.id}>
+                  {w.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <Button variant="outline" onClick={save} disabled={busy || !warehouseId}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           Set destination

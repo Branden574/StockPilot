@@ -26,6 +26,12 @@ interface Props {
    * the phone.
    */
   offer: 'approver' | 'requester';
+  /**
+   * Any line was delivered (quantity_fulfilled above zero). An approver's
+   * confirm then says delivered items are not put back in stock, at any
+   * status: a cancel never restocks what was delivered.
+   */
+  anythingDelivered?: boolean;
 }
 
 interface CancelWords {
@@ -43,7 +49,11 @@ interface CancelWords {
  * not put back. A person cancelling their own request, which they may only do
  * while it waits for approval, keeps the request's words.
  */
-function cancelWords(offer: Props['offer'], status: OrderRequestStatus): CancelWords {
+function cancelWords(
+  offer: Props['offer'],
+  status: OrderRequestStatus,
+  anythingDelivered: boolean,
+): CancelWords {
   if (offer === 'requester') {
     return {
       label: 'Cancel request',
@@ -56,16 +66,21 @@ function cancelWords(offer: Props['offer'], status: OrderRequestStatus): CancelW
   return {
     label: 'Cancel order',
     title: 'Cancel this order?',
-    body:
-      status === 'backordered'
+    // The delivered sentence follows what was delivered, not the status. A
+    // backordered order that delivered keeps its own words; any other order
+    // that delivered gets the sentence written on OWNER-LIST-2026-12-08.md
+    // ("Cancel order words for approvers") added to the default words.
+    body: anythingDelivered
+      ? status === 'backordered'
         ? 'The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released.'
-        : 'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record.',
+        : 'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. Already-delivered items are NOT restocked. The order stays on the record.'
+      : 'The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record.',
     confirmLabel: 'Cancel order',
     keepLabel: 'Keep order',
   };
 }
 
-export function CancelOrderButton({ orderId, status, offer }: Props) {
+export function CancelOrderButton({ orderId, status, offer, anythingDelivered = false }: Props) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [open, setOpen] = React.useState(false);
@@ -84,7 +99,7 @@ export function CancelOrderButton({ orderId, status, offer }: Props) {
 
   if (TERMINAL.includes(status)) return null;
 
-  const words = cancelWords(offer, status);
+  const words = cancelWords(offer, status, anythingDelivered);
 
   async function confirmCancel() {
     setBusy(true);
@@ -114,7 +129,14 @@ export function CancelOrderButton({ orderId, status, offer }: Props) {
       return;
     }
     setOpen(false);
-    toast.success('Order request cancelled.');
+    // An approver cancelling an order that was approved reads "Order
+    // cancelled."; a request that was still waiting for approval keeps its
+    // own words.
+    toast.success(
+      offer === 'approver' && status !== 'pending_approval'
+        ? 'Order cancelled.'
+        : 'Order request cancelled.',
+    );
     router.refresh();
   }
 

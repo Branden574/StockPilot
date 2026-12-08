@@ -287,6 +287,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
             accessibilityLabel="Exit tour"
             style={StyleSheet.absoluteFill}
             onPress={softExit}
+            onAccessibilityTap={softExit}
           />
           {/* Dimmer: full wash, or four rects around the spotlight hole. */}
           {phase === 'running' && hole ? (
