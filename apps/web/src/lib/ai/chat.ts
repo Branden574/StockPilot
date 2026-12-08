@@ -354,10 +354,10 @@ export async function executeToolCall(
 }
 
 /**
- * The reason shown after the approved sentence when a write tool did not
- * write and the reply said it had (change-claim-guard.ts): the sentence the
- * failed call handed the model, without its data fence. The general sentence
- * gives no reason, so it is left out.
+ * The reason a failed write call gave, passed to the change-claim gate: the
+ * sentence the call handed the model, without its data fence. The general
+ * sentence gives no reason, so it is left out. The gate shows it to a person
+ * only if it is on SHOWN_WRITE_REASONS (change-claim-guard.ts), which is empty.
  */
 export function writeReasonForReply(sentence: string): string | undefined {
   if (sentence === TOOL_FAILED_MESSAGE) return undefined;

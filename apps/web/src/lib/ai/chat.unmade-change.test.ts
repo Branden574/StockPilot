@@ -190,7 +190,7 @@ describe.each(PROVIDERS)('$provider: a change is only reported when a write tool
     expect(out.sentText).toBe(SENTENCE);
   });
 
-  it('the write tool refused: the approved sentence and the reason the tool gave, and no claim', async () => {
+  it('the write tool refused: the approved sentence alone (its reason is not approved for people), and no claim', async () => {
     adjustStock.mockRejectedValue(new ToolRefusal('Only 0 units of that item are on hand.'));
     const out = await turn(
       p,
@@ -199,7 +199,7 @@ describe.each(PROVIDERS)('$provider: a change is only reported when a write tool
       EARLIER,
     );
     expect(out.tools).toEqual([{ name: 'adjustStock', ok: false }]);
-    expect(out.reply).toBe(`${SENTENCE}\n\nOnly 0 units of that item are on hand.`);
+    expect(out.reply).toBe(SENTENCE);
     expect(out.sentText).toBe(out.reply);
     expect(out.reply).not.toContain('Removed 1 unit');
   });
@@ -322,9 +322,7 @@ describe.each(PROVIDERS)('$provider: a change is only reported when a write tool
       'yes, confirm',
       EARLIER,
     );
-    expect(out.sentText).toBe(
-      `One moment.\n\n${SENTENCE}\n\nOnly 0 units of that item are on hand.`,
-    );
+    expect(out.sentText).toBe(`One moment.\n\n${SENTENCE}`);
     expect(out.reply).toBe(out.sentText);
   });
 });

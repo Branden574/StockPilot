@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   claimsACompletedChange,
   createChangeClaimGate,
+  SHOWN_WRITE_REASONS,
   UNMADE_CHANGE_SENTENCE,
 } from './change-claim-guard';
 
@@ -106,14 +107,35 @@ describe('createChangeClaimGate', () => {
     expect(gate.shown).toBe('Removing it now. Removed 1 unit. It now has 41');
   });
 
-  it('gives each reason once, after the sentence', () => {
+  it('shows the approved sentence alone: no tool reason is approved for people yet', () => {
     const gate = createChangeClaimGate();
+    const refused = { ok: false, write: { result: 'refused' as const, reason: 'Made-up reason one.' } };
+    gate.toolSettled(refused);
+    gate.toolSettled({ ok: false, write: { result: 'failed', reason: 'Made-up reason two.' } });
+    gate.text('I removed 1 unit.');
+    expect(gate.finish()).toBe(UNMADE_CHANGE_SENTENCE);
+  });
+
+  it('the shipped allowlist of shown reasons is empty until the owner approves entries', () => {
+    expect(SHOWN_WRITE_REASONS).toEqual([]);
+  });
+
+  it('shows a reason that exactly equals an allowlisted sentence, once each', () => {
+    const gate = createChangeClaimGate(['Made-up reason one.', 'Made-up reason two.']);
     const refused = { ok: false, write: { result: 'refused' as const, reason: 'Made-up reason one.' } };
     gate.toolSettled(refused);
     gate.toolSettled(refused);
     gate.toolSettled({ ok: false, write: { result: 'failed', reason: 'Made-up reason two.' } });
     gate.text('I removed 1 unit.');
     expect(gate.finish()).toBe(`${UNMADE_CHANGE_SENTENCE}\n\nMade-up reason one. Made-up reason two.`);
+  });
+
+  it('does not show a reason that is not on the allowlist, even a near match', () => {
+    const gate = createChangeClaimGate(['Made-up reason one.']);
+    gate.toolSettled({ ok: false, write: { result: 'refused', reason: 'Made-up reason one. Extra words.' } });
+    gate.toolSettled({ ok: false, write: { result: 'refused', reason: 'Made-up reason three.' } });
+    gate.text('I removed 1 unit.');
+    expect(gate.finish()).toBe(UNMADE_CHANGE_SENTENCE);
   });
 
   it('reads narrowly when the turn only looked data up, widely when it looked nothing up', () => {

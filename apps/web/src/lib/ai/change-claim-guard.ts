@@ -12,8 +12,9 @@
  *   - No write tool wrote: the text is read sentence by sentence. A sentence
  *     that says a change was made is held back, with everything after it. At
  *     the end of the turn the held text is dropped and the approved sentence
- *     is shown in its place, followed by the reason a write tool gave when one
- *     refused or failed. Text with no such sentence is shown unchanged.
+ *     is shown in its place, followed by a reason a write tool gave only when
+ *     that reason is on SHOWN_WRITE_REASONS (none are yet).
+ *     Text with no such sentence is shown unchanged.
  *
  * Reading the text is the one part that is not exact. The record of the turn
  * also chooses how widely it is read (claimsACompletedChange): narrowly when
@@ -29,6 +30,14 @@ import type { AiWriteToolResult } from './tools';
 /** Approved wording (owner, 2026-12-04). Shown as it is; never reworded. */
 export const UNMADE_CHANGE_SENTENCE =
   'I did not make that change. Nothing was changed. Please try again.';
+
+/**
+ * Write-tool reason sentences that may be shown to a person after the approved
+ * sentence. EMPTY on purpose: the reasons were written for the model, and each
+ * entry needs the owner's approval before it is added. A reason is shown only
+ * when it exactly equals an entry; the model still receives every reason.
+ */
+export const SHOWN_WRITE_REASONS: readonly string[] = [];
 
 const VERBS =
   'adjusted|added|removed|subtracted|deducted|increased|decreased|reduced|updated|changed|set|applied|approved|denied|rejected|cancelled|canceled|created|imported|drafted|scheduled|recorded|saved|deleted|moved|transferred|backfilled|indexed|processed|placed|marked|restored';
@@ -148,7 +157,9 @@ export interface ChangeClaimGate {
 }
 
 /** One gate per turn, shared across its rounds. */
-export function createChangeClaimGate(): ChangeClaimGate {
+export function createChangeClaimGate(
+  shownReasons: readonly string[] = SHOWN_WRITE_REASONS,
+): ChangeClaimGate {
   let shown = '';
   let pending = '';
   let holding = false;
@@ -196,7 +207,7 @@ export function createChangeClaimGate(): ChangeClaimGate {
         }
         writeTried = true;
         const reason = call.write.reason?.trim();
-        if (reason && !reasons.includes(reason)) reasons.push(reason);
+        if (reason && shownReasons.includes(reason) && !reasons.includes(reason)) reasons.push(reason);
       } else if (call.ok) {
         lookedUp = true;
       }
