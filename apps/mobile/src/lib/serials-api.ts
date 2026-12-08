@@ -15,6 +15,7 @@ import {
   type PageResult,
 } from './id-batches';
 import type { SerialStatus } from './serials';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * Serial numbers on the phone's item screen are added, given a status and
@@ -57,7 +58,7 @@ export const SERIAL_CHANGE_COPY = {
   notAllowed: 'You do not have access to do that in this organization.',
   codeOwed: 'Enter your authenticator code, then try again.',
   sessionEnded: 'Your session has ended. Sign in again.',
-  tooMany: 'Too many requests. Wait a moment and try again.',
+  tooMany: TOO_MANY_TRIES_COPY,
   duplicate: (serial: string) =>
     `Serial ${serial} already exists for this item. Remove it and try again.`,
   duplicateUnnamed: 'One of these serials already exists for this item.',

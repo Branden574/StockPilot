@@ -7,6 +7,7 @@ import {
 import { api } from './api';
 import { SIGN_IN_AGAIN_COPY, statusSentence } from './api-error-body';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 /**
  * A new Schedule event from the phone, over the route the website's Schedule
@@ -45,7 +46,7 @@ export const SCHEDULE_CREATE_COPY = {
   codeOwed: 'Enter your authenticator code, then try again.',
   sessionEnded: 'Your session has ended. Sign in again.',
   maybeSaved: 'This may not have been saved. Check the Schedule before adding it again.',
-  tooMany: 'Too many requests. Wait a moment and try again.',
+  tooMany: TOO_MANY_TRIES_COPY,
 } as const;
 
 /** The New event form as the screen holds it. */

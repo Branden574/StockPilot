@@ -108,7 +108,7 @@ const SHARED_REFUSALS: [string, unknown, string][] = [
     'You do not have access to do that in this organization.',
   ],
   ['a 403 with no body', refusal(403, {}), 'You do not have access to do that in this organization.'],
-  ['too many requests', refusal(429, { error: 'rate_limited' }), 'Too many requests. Wait a moment and try again.'],
+  ['too many requests', refusal(429, { error: 'rate_limited' }), 'Too many tries. Wait a moment and try again.'],
   [
     'a field the route refuses',
     refusal(400, { error: 'validation_error', message: 'Warehouse not found in your organization.' }),
@@ -304,7 +304,7 @@ describe('adding serial numbers', () => {
         addItemSerials(again, { client: fakePostgrest(rows([])), isOnline: online }),
       ).resolves.toEqual({
         kind: 'refused',
-        message: 'Too many requests. Wait a moment and try again.',
+        message: 'Too many tries. Wait a moment and try again.',
       });
     });
 
