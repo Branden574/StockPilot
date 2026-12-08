@@ -328,7 +328,9 @@ describe('the side menu lays its words out again at a new text size', () => {
 
   it('reads the live text size and turns it into a key', () => {
     expect(source).toMatch(/import \{[^}]*\buseWindowDimensions\b[^}]*\} from 'react-native';/);
-    expect(source).toContain("import { fontScaleKey } from '@/lib/dynamic-type-layout';");
+    expect(source).toContain(
+      "import { fontScaleKey, scrollsPinnedChrome } from '@/lib/dynamic-type-layout';",
+    );
     expect(source).toContain('const { fontScale } = useWindowDimensions();');
     expect(source).toContain('const scaleKey = fontScaleKey(fontScale);');
   });
