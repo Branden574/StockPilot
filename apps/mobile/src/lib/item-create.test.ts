@@ -1306,9 +1306,27 @@ describe('an item saved with zero on hand (server 409, details.reason opening_st
     expect(savedAtZeroItemId(refusal({}))).toBe(ID);
   });
 
-  it('keeps the old title when the server could not confirm the quantity, but still opens the item', () => {
+  it('says the quantity could not be confirmed when the server could not, and still opens the item', () => {
     const e = refusal({ outcome: 'unchecked', cause: 'not_confirmed' });
-    expect(saveErrorAlert(e)).toEqual({ title: 'Could not add', body: SENTENCE, openItemId: ID });
+    expect(saveErrorAlert(e)).toEqual({
+      title: 'Saved, quantity not confirmed',
+      body: SENTENCE,
+      openItemId: ID,
+    });
+  });
+
+  it('a run of several saved items has its own title and goes back to the list, not to one item', () => {
+    expect(saveErrorAlert(refusal({ total: 3, itemIds: [ID, 'b', 'c'], notOpened: 3 }))).toEqual({
+      title: 'Items saved, quantity not recorded',
+      body: SENTENCE,
+      openList: true,
+    });
+    expect(saveErrorAlert(refusal({ total: 3, outcome: 'partial', notOpened: 1 })).title).toBe(
+      'Items saved, quantity not recorded',
+    );
+    expect(
+      saveErrorAlert(refusal({ total: 3, outcome: 'unchecked', cause: 'not_confirmed' })),
+    ).toEqual({ title: 'Saved, quantity not confirmed', body: SENTENCE, openList: true });
   });
 
   it('does not open an item for a run of several, a missing id, another reason or another code', () => {
@@ -1324,8 +1342,17 @@ describe('an item saved with zero on hand (server 409, details.reason opening_st
         }),
       ),
     ).toBeNull();
-    expect(saveErrorAlert(refusal({ total: 3 })).title).toBe('Could not add');
     expect(saveErrorAlert(refusal({ total: 3 })).openItemId).toBeUndefined();
+    // Any other refusal saved nothing and keeps the old title.
+    expect(saveErrorAlert(refusal({ reason: 'sku_taken' })).title).toBe('Could not add');
+    expect(saveErrorAlert(refusal({ reason: 'sku_taken' })).openList).toBeUndefined();
+  });
+
+  it('the new item screen leaves for the list after a run of several was saved', () => {
+    const src = readFileSync(path.join(__dirname, '../..', 'app/item/new.tsx'), 'utf8');
+    const at = src.indexOf('failed.openList');
+    expect(at).toBeGreaterThan(-1);
+    expect(src.slice(at, at + 400)).toContain("router.replace('/')");
   });
 
   it('a second tap opens the saved item instead of posting again (all three screens)', () => {
