@@ -77,5 +77,7 @@ export function statusSentence(status: number): string {
       ? 'That is not available on this version of the app. Update the app and try again.'
       : status >= 500
         ? 'The server had a problem. Try again in a moment.'
-        : `Request failed (${status}).`;
+        : status === 429
+          ? 'Too many tries. Wait a moment and try again.'
+          : `Request failed (${status}).`;
 }

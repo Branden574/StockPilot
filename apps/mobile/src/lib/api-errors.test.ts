@@ -97,6 +97,8 @@ describe('API error messages never leak the response body', () => {
     expect(statusSentence(502)).toBe('The server had a problem. Try again in a moment.');
     expect(readErrorBody('teapot')).toEqual(NOTHING);
     expect(statusSentence(418)).toBe('Request failed (418).');
+    expect(statusSentence(400)).toBe('Request failed (400).');
+    expect(statusSentence(429)).toBe('Too many tries. Wait a moment and try again.');
   });
 
   it('survives a body that claims to be JSON but is not', () => {
@@ -160,5 +162,6 @@ describe('the real helper still keeps this contract', () => {
     );
     expect(reader).toContain('The server had a problem. Try again in a moment.');
     expect(reader).toContain('`Request failed (${status}).`');
+    expect(reader).toContain('Too many tries. Wait a moment and try again.');
   });
 });
