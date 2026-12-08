@@ -4,6 +4,8 @@
 -- nobody else gains anything; stock is drawn once.
 --
 -- Personas (organization A, plus organization B for the foreign checks):
+--   own      owner
+--   adm      admin
 --   mgr      manager, no override
 --   mgrD     manager, bundles:distribute revoked (schedule:manage kept)
 --   stf      staff, default set (holds bundles:distribute), assigned to whA
@@ -16,6 +18,11 @@
 --   stfOff   staff, default set, whA, account disabled
 --   vwr      viewer, default set, whA
 --   vwrG     viewer, bundles:distribute granted by an override, whA
+--   stfExp   staff, default set, whA, on an act-as seat that has run out
+--   dual     staff of organization A (default set, whA) and manager of
+--            organization B
+--   cust     signed in, a member of no organization (what a portal customer
+--            is to these checks)
 --   stfB     staff of organization B only
 --
 -- F.  The fixture is what the matrices assume.
@@ -27,7 +34,8 @@
 --     by these alone.
 -- A.  Staff hand out kits: from components, from pre-assembled kits, with a
 --     shortage; every movement and the distribution carry the staff member;
---     the persona matrix; the refusals managers also get.
+--     the persona matrix; the refusals managers also get; an event that
+--     carries another kit, answered as for a manager.
 -- W.  The Schedule's completion arm: still open to a manager without
 --     bundles:distribute, still closed to a staff member without it.
 -- O.  One hand-out per event in every order: kit page then completion,
@@ -44,10 +52,12 @@
 -- Z.  Every undone attempt changed nothing.
 --
 -- Run against the schema without 0525 (head 0517, scratch stack, 2026-12-08)
--- it fails 24 of its 32: S1, S4 and S5 (the text and the helpers), every
--- staff hand-out and its refusals by name (A1 to A7), W3, O1 to O4, K1 to
--- K4, H1 to H3, and C1 and C2. What passes there too is meant to: F1, S2,
--- S3, S6, W1, W2, H4 and Z1 are the answers and the shape 0525 keeps.
+-- it failed 24 of the 32 lines it then had: S1, S4 and S5 (the text and the
+-- helpers), every staff hand-out and its refusals by name (A1 to A7), W3, O1
+-- to O4, K1 to K4, H1 to H3, and C1 and C2. What passes there too is meant
+-- to: F1, S2, S3, S6, W1, W2, H4 and Z1 are the answers and the shape 0525
+-- keeps. A8 was added afterwards and has not been run there; it expects a
+-- staff hand-out, which that schema refuses.
 --
 -- Roles: fixtures as the test superuser. Every attempt is undone; an API
 -- role is entered with set_config inside a subtransaction (the 0387 helpers,
@@ -56,7 +66,7 @@
 
 begin;
 
-select plan(32);
+select plan(33);
 
 \set orgA    '\'05250000-0000-0000-0000-00000000000a\''
 \set orgB    '\'05250000-0000-0000-0000-00000000000b\''
@@ -74,6 +84,11 @@ select plan(32);
 \set vwrG    '\'05250000-0000-0000-0000-0000000000ac\''
 \set stfB    '\'05250000-0000-0000-0000-0000000000b1\''
 \set mgrB    '\'05250000-0000-0000-0000-0000000000b2\''
+\set own     '\'05250000-0000-0000-0000-0000000000ad\''
+\set adm     '\'05250000-0000-0000-0000-0000000000ae\''
+\set stfExp  '\'05250000-0000-0000-0000-0000000000af\''
+\set dual    '\'05250000-0000-0000-0000-0000000000b3\''
+\set cust    '\'05250000-0000-0000-0000-0000000000c1\''
 \set whA     '\'05250000-0000-0000-0000-0000000000d1\''
 \set whA2    '\'05250000-0000-0000-0000-0000000000d2\''
 \set whB     '\'05250000-0000-0000-0000-0000000000d3\''
@@ -88,6 +103,7 @@ select plan(32);
 \set bnArch  '\'05250000-0000-0000-0000-0000000000f4\''
 \set evDone  '\'05250000-0000-0000-0000-000000000101\''
 \set evB     '\'05250000-0000-0000-0000-000000000102\''
+\set evPh    '\'05250000-0000-0000-0000-000000000103\''
 \set dFix    '\'05250000-0000-0000-0000-000000000201\''
 \set none    '\'05250000-0000-0000-0000-0000000009ff\''
 
@@ -106,7 +122,12 @@ insert into auth.users (id, email, raw_user_meta_data) values
   (:vwr,     '0525-vwr@test.local',     '{}'::jsonb),
   (:vwrG,    '0525-vwrg@test.local',    '{}'::jsonb),
   (:stfB,    '0525-stfb@test.local',    '{}'::jsonb),
-  (:mgrB,    '0525-mgrb@test.local',    '{}'::jsonb)
+  (:mgrB,    '0525-mgrb@test.local',    '{}'::jsonb),
+  (:own,     '0525-own@test.local',     '{}'::jsonb),
+  (:adm,     '0525-adm@test.local',     '{}'::jsonb),
+  (:stfExp,  '0525-stfexp@test.local',  '{}'::jsonb),
+  (:dual,    '0525-dual@test.local',    '{}'::jsonb),
+  (:cust,    '0525-cust@test.local',    '{}'::jsonb)
   on conflict (id) do nothing;
 insert into public.organizations (id, name, slug) values
   (:orgA, '0525 Kits A', '0525-kits-a'),
@@ -125,7 +146,14 @@ insert into public.organization_members (organization_id, user_id, role, accepte
   (:orgA, :vwr,     'viewer',  now()),
   (:orgA, :vwrG,    'viewer',  now()),
   (:orgB, :stfB,    'staff',   now()),
-  (:orgB, :mgrB,    'manager', now());
+  (:orgB, :mgrB,    'manager', now()),
+  (:orgA, :own,     'owner',   now()),
+  (:orgA, :adm,     'admin',   now()),
+  (:orgA, :stfExp,  'staff',   now()),
+  (:orgA, :dual,    'staff',   now()),
+  (:orgB, :dual,    'manager', now());
+update public.organization_members set impersonation_expires_at = now() - interval '1 minute'
+ where organization_id = :orgA and user_id = :stfExp;
 update public.user_profiles set disabled_at = now() where id = :stfOff;
 insert into public.warehouses (id, organization_id, name, code, status) values
   (:whA,  :orgA, '0525 Main',  'WH-0525A',  'active'),
@@ -142,7 +170,9 @@ insert into public.user_warehouse_assignments (organization_id, user_id, warehou
   (:orgA, :stfOff,  :whA,  true),
   (:orgA, :vwr,     :whA,  true),
   (:orgA, :vwrG,    :whA,  true),
-  (:orgB, :stfB,    :whB,  true);
+  (:orgB, :stfB,    :whB,  true),
+  (:orgA, :stfExp,  :whA,  true),
+  (:orgA, :dual,    :whA,  true);
 insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
   (:orgA, :mgrD, 'bundles:distribute', false),
   (:orgA, :stfS, 'schedule:manage',    true),
@@ -183,10 +213,12 @@ insert into public.bundle_components (bundle_id, item_id, quantity, is_optional)
 
 -- evDone: a completed event handing out 1 x bnOk from whA (what the Schedule
 -- saves before it calls distribute_bundle). evB: organization B's event.
+-- evPh: a completed event of organization A that carries the other kit, bnPh.
 insert into public.schedule_events
   (id, organization_id, title, starts_at, warehouse_id, status, bundle_id, bundle_quantity, bundle_warehouse_id, created_by, updated_by) values
   (:evDone, :orgA, 'Kit day 0525',   now() - interval '1 hour', :whA, 'completed', :bnOk, 1,    :whA, :mgr,  :mgr),
-  (:evB,    :orgB, 'Org B day 0525', now() - interval '1 hour', :whB, 'completed', null,  null, null, :mgrB, :mgrB);
+  (:evB,    :orgB, 'Org B day 0525', now() - interval '1 hour', :whB, 'completed', null,  null, null, :mgrB, :mgrB),
+  (:evPh,   :orgA, 'Other kit day 0525', now() - interval '1 hour', :whA, 'completed', :bnPh, 1,  :whA, :mgr,  :mgr);
 -- A manager's earlier hand-out, with a retry key (H3 points a key at it).
 insert into public.bundle_distributions (id, organization_id, bundle_id, warehouse_id, quantity, notes, distributed_by, idempotency_key)
 values (:dFix, :orgA, :bnOk, :whA, 1, '0525 fixture', :mgr, 'key-0525-fixture');
@@ -203,7 +235,8 @@ create temp table persona (who text primary key, id uuid);
 insert into persona (who, id) values
   ('mgr', :mgr), ('mgrD', :mgrD), ('stf', :stf), ('stfS', :stfS), ('stfD', :stfD), ('stfOut', :stfOut),
   ('stfNone', :stfNone), ('stfTwo', :stfTwo), ('stfPend', :stfPend), ('stfOff', :stfOff), ('vwr', :vwr),
-  ('vwrG', :vwrG), ('stfB', :stfB), ('mgrB', :mgrB);
+  ('vwrG', :vwrG), ('stfB', :stfB), ('mgrB', :mgrB), ('own', :own), ('adm', :adm), ('stfExp', :stfExp),
+  ('dual', :dual), ('cust', :cust);
 
 -- Statements in order, each as the signed-in persona named beside it (or as
 -- anon for the name 'anon'), then ALWAYS undone together. A statement that
@@ -386,15 +419,17 @@ select is(
                     format('select public.distribute_bundle(%L, 60, %L, true)', :bnOk, :whA)],
               format('select pg_temp.stock() || '' told '' || (select count(*) from public.notifications n where n.organization_id = %L and n.type = ''bundle.distributed_shortage'')', :orgA)),
   'stf=P0001:-:insufficient_stock, stf=ok:1 => 40|0|50|0|kits 3 holdings true out 60xstf!short '
-  'moved bundle_distribution:-100:stf:true,bundle_distribution:-10:stf:true,bundle_distribution:-60:stf:true,bundle_shortage:0:stf:true told 2',
-  'A3: short of a required part, the staff hand-out is refused and draws nothing unless a shortage is allowed; allowed, it draws what is there, records the shortage and tells the two managers, as a manager''s does');
+  'moved bundle_distribution:-100:stf:true,bundle_distribution:-10:stf:true,bundle_distribution:-60:stf:true,bundle_shortage:0:stf:true told 4',
+  'A3: short of a required part, the staff hand-out is refused and draws nothing unless a shortage is allowed; allowed, it draws what is there, records the shortage and tells the owner, the admin and the two managers, as a manager''s does');
 select is(
-  pg_temp.each(array['mgr', 'mgrD', 'stf', 'stfS', 'stfD', 'stfOut', 'stfNone', 'stfTwo', 'stfPend', 'stfOff', 'vwr', 'vwrG', 'stfB'],
+  pg_temp.each(array['own', 'adm', 'mgr', 'mgrD', 'stf', 'stfS', 'dual', 'stfD', 'stfOut', 'stfNone', 'stfTwo', 'stfPend', 'stfOff',
+                     'stfExp', 'vwr', 'vwrG', 'stfB', 'cust'],
                format('select public.distribute_bundle(%L, 1, %L, false)', :bnOk, :whA)),
-  'mgr=ok:1, mgrD=42501:permission:forbidden, stf=ok:1, stfS=ok:1, stfD=42501:permission:forbidden, '
+  'own=ok:1, adm=ok:1, mgr=ok:1, mgrD=42501:permission:forbidden, stf=ok:1, stfS=ok:1, dual=ok:1, stfD=42501:permission:forbidden, '
   'stfOut=P0002:-:warehouse_not_found, stfNone=P0002:-:warehouse_not_found, stfTwo=ok:1, stfPend=P0002:-:bundle_not_found, '
-  'stfOff=P0002:-:bundle_not_found, vwr=42501:permission:forbidden, vwrG=P0002:-:bundle_not_found, stfB=P0002:-:bundle_not_found',
-  'A4: who hands out a kit from the Main warehouse: managers and staff who hold bundles:distribute and are assigned there. Without the permission: refused (manager or staff). Assigned elsewhere or nowhere: refused. Not yet accepted, disabled, a viewer (even one granted the permission) and another organization''s staff: refused');
+  'stfOff=P0002:-:bundle_not_found, stfExp=P0002:-:bundle_not_found, vwr=42501:permission:forbidden, vwrG=P0002:-:bundle_not_found, '
+  'stfB=P0002:-:bundle_not_found, cust=P0002:-:bundle_not_found',
+  'A4: who hands out a kit from the Main warehouse: an owner, an admin, managers, and staff who hold bundles:distribute and are assigned there (also one who is a manager of another organization). Without the permission: refused (manager or staff). Assigned elsewhere or nowhere: refused. Not yet accepted, disabled, on an act-as seat that has run out, a viewer (even one granted the permission), another organization''s staff and an account with no membership: refused');
 select is(
   pg_temp.each(array['stfOut', 'stfTwo', 'mgr'], format('select public.distribute_bundle(%L, 1, %L, true)', :bnOk, :whA2), 'select pg_temp.stock()'),
   'stfOut=P0001:-:component_not_visible => 100|100|50|10|kits 3 holdings true out none moved none, '
@@ -415,6 +450,12 @@ select is(
   'stf=P0002:-:schedule_event_not_found, stf=P0002:-:warehouse_not_found, stf=22023:-:quantity_must_be_positive, stf=P0002:-:bundle_not_found '
   '=> 100|100|50|10|kits 3 holdings true out none moved none',
   'A7: another organization''s event, another organization''s warehouse, a quantity of zero and a kit that does not exist are refused for staff with the body''s own answers, and nothing moves');
+
+select is(
+  pg_temp.each(array['stf', 'mgr'], format('select public.distribute_bundle(%L, 1, %L, false, %L)', :bnOk, :whA, :evPh), 'select pg_temp.stock()'),
+  'stf=ok:1 => 99|98|50|9|kits 3 holdings true out 1xstf@event moved bundle_distribution:-1:stf:true,bundle_distribution:-1:stf:true,bundle_distribution:-2:stf:true, '
+  'mgr=ok:1 => 99|98|50|9|kits 3 holdings true out 1xmgr@event moved bundle_distribution:-1:mgr:true,bundle_distribution:-1:mgr:true,bundle_distribution:-2:mgr:true',
+  'A8: a hand-out that names an event carrying another kit is answered for staff as it is for a manager: the body asks that the event is the organization''s own (0404), and 0525 leaves those lines as they were');
 
 -- ══ W. The Schedule's completion arm ══════════════════════════════════════
 select is(
@@ -487,15 +528,16 @@ select is(
   'key completed:true:bundle_distribution',
   'K1: a staff hand-out sent three times with one retry key is one hand-out and one draw; the key row is completed and names that hand-out');
 select is(
-  pg_temp.seq(array['stf', 'stf', 'stf', 'mgr'],
+  pg_temp.seq(array['stf', 'stf', 'stf', 'mgr', 'stfS'],
               array[format($q$select public.distribute_bundle(%L, 1, %L, false, null, null, 'key-0525-b')$q$, :bnOk, :whA),
                     format($q$select public.distribute_bundle(%L, 2, %L, false, null, null, 'key-0525-b')$q$, :bnOk, :whA),
                     format($q$select public.distribute_bundle(%L, 1, %L, false, null, null, 'key-0525-fixture')$q$, :bnOk, :whA),
+                    format($q$select public.distribute_bundle(%L, 1, %L, false, null, null, 'key-0525-b')$q$, :bnOk, :whA),
                     format($q$select public.distribute_bundle(%L, 1, %L, false, null, null, 'key-0525-b')$q$, :bnOk, :whA)],
               'select pg_temp.stock()'),
-  'stf=ok:1, stf=55000:-:idempotency_conflict, stf=55000:-:idempotency_conflict, mgr=55000:-:idempotency_conflict '
+  'stf=ok:1, stf=55000:-:idempotency_conflict, stf=55000:-:idempotency_conflict, mgr=55000:-:idempotency_conflict, stfS=55000:-:idempotency_conflict '
   '=> 99|98|50|9|kits 3 holdings true out 1xstf moved bundle_distribution:-1:stf:true,bundle_distribution:-1:stf:true,bundle_distribution:-2:stf:true',
-  'K2: the same key with another quantity, a key an earlier hand-out of this kit already carries (0466), and a manager resending a staff member''s key (0464) all conflict; none draws anything');
+  'K2: the same key with another quantity, a key an earlier hand-out of this kit already carries (0466), and a manager or another staff member resending a staff member''s key (0464) all conflict; none draws anything');
 select is(
   pg_temp.seq(array['stf', 'stf', 'stf'],
               array[format($q$select public.distribute_bundle(%L, 1, %L, false, null, null, 'key-0525-c')$q$, :bnOk, :whA),
@@ -525,18 +567,42 @@ select is(
               format($q$select (select count(*) from public.idempotency_keys k where k.organization_id = %L)::text$q$, :orgA)),
   'stf=ok:0, stf=42501:-:forbidden, stf=42501:-:forbidden, stf=42501:-:forbidden, mgr=ok:0 => 0',
   'H1: outside a ledger call the helpers give nothing: no kit row, and the three key helpers refuse (42501), for the staff member they serve inside a hand-out and for a manager alike');
+create temp table h2who as
+select array['stf', 'stfTwo', 'dual', 'own', 'adm', 'mgr', 'stfD', 'stfPend', 'stfOff', 'stfExp', 'vwr', 'vwrG', 'stfB', 'cust'] as w;
 select is(
-  pg_temp.each(array['stf', 'stfTwo', 'mgr', 'stfD', 'stfPend', 'stfOff', 'vwr', 'vwrG', 'stfB'],
+  pg_temp.each((select w from h2who),
                format($q$select set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
                          select * from ledger.kit_for_staff_hand_out(%L)$q$, :bnOk))
   || ' / ' ||
-  pg_temp.each(array['stf', 'stfTwo', 'mgr', 'stfD', 'stfPend', 'stfOff', 'vwr', 'vwrG', 'stfB'],
+  pg_temp.each((select w from h2who),
                format($q$select set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
-                         select ledger.kit_hand_out_key_begin(%L, 'key-0525-h2', 'x')$q$, :orgA)),
-  'stf=ok:1, stfTwo=ok:1, mgr=ok:0, stfD=ok:0, stfPend=ok:0, stfOff=ok:0, vwr=ok:0, vwrG=ok:0, stfB=ok:0 / '
-  'stf=ok:1, stfTwo=ok:1, mgr=ok:1, stfD=42501:-:forbidden, stfPend=42501:-:forbidden, stfOff=42501:-:forbidden, '
-  'vwr=42501:-:forbidden, vwrG=42501:-:forbidden, stfB=42501:-:forbidden',
-  'H2: with the ledger flag raised by hand (what only a wrapper does), the helpers still answer only staff or above who hold bundles:distribute in that organization: no kit row and no key write for a staff member without it, a pending or disabled one, a viewer with or without the permission, or another organization''s staff; and no kit row for a manager, whom the body''s own read serves');
+                         select * from ledger.kit_hand_out_key(%L, 'key-0525-h2')$q$, :orgA),
+               null,
+               format($q$insert into public.idempotency_keys (organization_id, scope, key, request_hash, status, resource_type)
+                         values (%L, 'bundle_distribution', 'key-0525-h2', 'x', 'in_progress', 'bundle_distribution')$q$, :orgA))
+  || ' / ' ||
+  pg_temp.each((select w from h2who),
+               format($q$select set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+                         select ledger.kit_hand_out_key_begin(%L, 'key-0525-h2', 'x')$q$, :orgA))
+  || ' / ' ||
+  pg_temp.each((select w from h2who),
+               format($q$select set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+                         select ledger.kit_hand_out_key_done(%L, 'key-0525-h2', %L)$q$, :orgA, :dFix),
+               null,
+               format($q$insert into public.idempotency_keys (organization_id, scope, key, request_hash, status, resource_type)
+                         values (%L, 'bundle_distribution', 'key-0525-h2', 'x', 'in_progress', 'bundle_distribution')$q$, :orgA)),
+  'stf=ok:1, stfTwo=ok:1, dual=ok:1, own=ok:0, adm=ok:0, mgr=ok:0, stfD=ok:0, stfPend=ok:0, stfOff=ok:0, stfExp=ok:0, '
+  'vwr=ok:0, vwrG=ok:0, stfB=ok:0, cust=ok:0 / '
+  'stf=ok:1, stfTwo=ok:1, dual=ok:1, own=ok:1, adm=ok:1, mgr=ok:1, '
+  'stfD=42501:-:forbidden, stfPend=42501:-:forbidden, stfOff=42501:-:forbidden, stfExp=42501:-:forbidden, '
+  'vwr=42501:-:forbidden, vwrG=42501:-:forbidden, stfB=42501:-:forbidden, cust=42501:-:forbidden / '
+  'stf=ok:1, stfTwo=ok:1, dual=ok:1, own=ok:1, adm=ok:1, mgr=ok:1, '
+  'stfD=42501:-:forbidden, stfPend=42501:-:forbidden, stfOff=42501:-:forbidden, stfExp=42501:-:forbidden, '
+  'vwr=42501:-:forbidden, vwrG=42501:-:forbidden, stfB=42501:-:forbidden, cust=42501:-:forbidden / '
+  'stf=ok:1, stfTwo=ok:1, dual=ok:1, own=ok:1, adm=ok:1, mgr=ok:1, '
+  'stfD=42501:-:forbidden, stfPend=42501:-:forbidden, stfOff=42501:-:forbidden, stfExp=42501:-:forbidden, '
+  'vwr=42501:-:forbidden, vwrG=42501:-:forbidden, stfB=42501:-:forbidden, cust=42501:-:forbidden',
+  'H2: with the ledger flag raised by hand (what only a wrapper does), the helpers still answer only staff or above who hold bundles:distribute in that organization: no kit row, no key read and no key write (started or completed) for a staff member without it, a pending or disabled one, one whose act-as seat has run out, a viewer with or without the permission, another organization''s staff, or an account with no membership; and no kit row for a manager, admin or owner, whom the body''s own read serves');
 select is(
   pg_temp.seq(array['stf', 'stf', 'stf'],
               array[$q$select set_config('stockpilot.ledger', pg_current_xact_id()::text, true)$q$,

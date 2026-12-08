@@ -688,7 +688,12 @@ select p.proname,
   ledger RPC), staff+ of the item's own org, the location in that org, and
   manager+ or `caller_can_write_location`. The one allowlisted entry,
   `ledger.cycle_count_line_superseded` (0369), returns a boolean, writes
-  nothing, and answers only inside a ledger transaction.
+  nothing, and answers only inside a ledger transaction. The four `ledger.kit_*`
+  helpers of the staff hand-out path (0525: `kit_for_staff_hand_out`,
+  `kit_hand_out_key`, `kit_hand_out_key_begin`, `kit_hand_out_key_done`) each
+  check in their own body `ledger.active()`, the staff role in the
+  organization (`has_org_role`) and `bundles:distribute` there
+  (`has_permission`); none is allowlisted.
 - **Tested at**: INV-31 (the sweep, reading bodies through the same strip
   pass and `_sec_inv_gate_re` as INV-25, plus allowlist F's own audit, which
   is the view INV-26 reads: no stale entry, and no entry that writes, runs
@@ -1106,6 +1111,16 @@ actually fire.
     M); nobody but the owner and `service_role` may delete a key row (0464).
     The SECURITY DEFINER RMA functions run as the table owner and are not
     held, and they still never trust a row they did not complete (below).
+    Since 0525 the key row of a kit hand-out by a staff member is read and
+    written by three SECURITY DEFINER helpers in `ledger`
+    (`kit_hand_out_key` reads it, `kit_hand_out_key_begin` and
+    `kit_hand_out_key_done` write it), as the table owner, only inside a
+    ledger call and only for a caller who is staff or above and holds
+    `bundles:distribute` in that organization; `ledger.distribute_bundle`
+    uses them for a caller below manager and its own flagged statements for
+    everyone else. The table's two policies are unchanged (0506 still shows
+    key rows to managers and above only). 0466 G8 lists every function that
+    writes the table.
     The policy `idempotency_keys_write` is unchanged (narrowing it would make
     supautils lock every policy_grants table at push time; the guard does
     the work). The read boundary is also wider than
@@ -1132,7 +1147,13 @@ actually fire.
     The private helpers (`_return_*`, the three guard trigger functions) and
     the four `ledger.return_*` helpers hold no EXECUTE for PUBLIC, `anon`,
     `authenticated` or `service_role`; the `ledger` helpers are INVOKER, so
-    0359 test 15 still lists exactly four DEFINER `ledger` functions. Every
+    they add nothing to 0359 test 15, which lists the DEFINER `ledger`
+    functions by name: eight, the four it had (`apply_holding_delta`,
+    `apply_level_delta_for`, `cycle_count_line_superseded`,
+    `process_return_disposition`) and, since 0525, the four `ledger.kit_*`
+    helpers of the staff hand-out path (`kit_for_staff_hand_out`,
+    `kit_hand_out_key`, `kit_hand_out_key_begin`, `kit_hand_out_key_done`;
+    0394 A9 pins the same list). Every
     write locks the RMA row first under `lock_timeout = '5s'`, so a blocked
     caller is refused with 55P03, and no function raises 40001 or 40P01
     (PostgREST retries those forever). The functions never trust a key row
