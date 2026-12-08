@@ -121,7 +121,7 @@ describe('the words for a refusal (by reason, never by message text)', () => {
       'Something went wrong. Try again.',
     );
     expect(describeReturnError(new apiMock.ApiError('x', 401, 'unauthenticated'))).toBe('Sign in again.');
-    expect(describeReturnError(new apiMock.ApiError('x', 429, 'rate_limited'))).toBe('Too many requests. Wait a moment and try again.');
+    expect(describeReturnError(new apiMock.ApiError('x', 429, 'rate_limited'))).toBe('Too many tries. Wait a moment and try again.');
     expect(describeReturnError(new Error('Network request failed'))).toBe("Couldn't reach StockPilot. Check your connection and try again.");
     expect(returnErrorReason(new Error('x'))).toBeNull();
   });

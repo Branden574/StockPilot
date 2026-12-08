@@ -1181,6 +1181,7 @@ describe('an account change clears the workspace in memory, with no screen mount
     activeOrgName: null,
     activeRole: null,
     warehouses: [],
+    warehousesUnread: false,
     activeWarehouseId: null,
     activeWarehouseName: null,
   };

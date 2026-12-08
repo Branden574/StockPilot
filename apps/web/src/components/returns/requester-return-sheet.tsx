@@ -709,7 +709,7 @@ function OptionCard({
             {option.sizeLabel ?? option.name}
           </span>
           {option.sizeLabel ? (
-            <span className="text-muted-foreground block truncate text-[12px]">{option.name}</span>
+            <span className="text-muted-foreground block break-words text-[12px]">{option.name}</span>
           ) : null}
           <span className="mt-0.5 flex items-start gap-1.5 text-[12px]">
             <span

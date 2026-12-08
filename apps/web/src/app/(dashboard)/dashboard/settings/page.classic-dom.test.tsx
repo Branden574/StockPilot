@@ -14,6 +14,13 @@ import { classicDom, classicStructure, glassOnlyCount } from '@/test/classic-dom
  * rollout and under `default`. Fix the change, never the snapshot.
  *
  * The mocks are page.test.tsx's.
+ *
+ * Re-pinned with the owner's yes for B11 part d (Classic is meant to change: the
+ * Organization tile shows only to an owner or an admin, the people its page and
+ * its actions accept, so the viewer's hub no longer lists it or its Workspace
+ * group, which held only that tile; the owner's hub is unchanged). Before this a
+ * viewer's hub listed Organization under Workspace, so the viewer's ungated
+ * destinations are now four, not five.
  */
 
 const ctxHolder = vi.hoisted(() => ({

@@ -33,8 +33,16 @@ const moduleAccess = vi.hoisted(() => ({
     checkFailed?: boolean;
   },
 }));
+const publicRequestsAccess = vi.hoisted(() => ({
+  current: { enabled: true, canManage: true } as {
+    enabled: boolean;
+    canManage: boolean;
+    checkFailed?: boolean;
+  },
+}));
 const checkModuleAccessFor = vi.hoisted(() =>
   vi.fn(async (moduleId: string) => {
+    if (moduleId === 'public_requests') return publicRequestsAccess.current;
     if (moduleId !== 'maintenance_requests') throw new Error(`unexpected module ${moduleId}`);
     return moduleAccess.current;
   }),
@@ -83,6 +91,7 @@ beforeEach(() => {
   ctxHolder.current = { role: 'owner' };
   pathHolder.current = '/dashboard/settings/profile';
   moduleAccess.current = { enabled: true, canManage: true };
+  publicRequestsAccess.current = { enabled: true, canManage: true };
 });
 
 describe('settings layout', () => {
@@ -94,7 +103,7 @@ describe('settings layout', () => {
   it('makes no data read of its own: only the request-cached context and module set', async () => {
     await resolveLayout();
     expect(requireOrgContextForLayout).toHaveBeenCalledTimes(1);
-    expect(checkModuleAccessFor).toHaveBeenCalledTimes(1);
+    expect(checkModuleAccessFor).toHaveBeenCalledTimes(2);
     expect(createClient).not.toHaveBeenCalled();
     expect(createAdminClient).not.toHaveBeenCalled();
     const source = readFileSync(path.join(__dirname, 'layout.tsx'), 'utf8');
@@ -143,9 +152,37 @@ describe('settings layout', () => {
       '/dashboard/settings/profile',
       '/dashboard/settings/security',
       '/dashboard/settings/notifications',
-      '/dashboard/settings/organization',
       '/dashboard/settings/roles',
     ]);
+  });
+
+  // B11 part d: the same rules as the hub.
+  it('offers Organization to an admin, and to no one below an admin', async () => {
+    for (const role of ['admin', 'manager', 'viewer'] as const) {
+      ctxHolder.current = { role };
+      const { unmount } = await renderLayout();
+      const nav = screen.getByRole('navigation', { name: 'Settings' });
+      expect(!!within(nav).queryByRole('link', { name: 'Organization' })).toBe(role === 'admin');
+      unmount();
+    }
+  });
+
+  it('hides Public requests while its module is off, and links it while on', async () => {
+    publicRequestsAccess.current = { enabled: false, canManage: true };
+    const off = await renderLayout();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Settings' })).queryByRole('link', {
+        name: 'Public requests',
+      }),
+    ).toBeNull();
+    off.unmount();
+    publicRequestsAccess.current = { enabled: true, canManage: true };
+    await renderLayout();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', {
+        name: 'Public requests',
+      }),
+    ).toHaveAttribute('href', '/dashboard/settings/public-requests');
   });
 
   it('hides Maintenance requests while the module is off, even for the owner', async () => {

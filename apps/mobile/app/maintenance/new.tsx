@@ -104,6 +104,8 @@ import {
   UploadError,
 } from '@/lib/maintenance-upload';
 import { describeRequestFailure } from '@/lib/connection-copy';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -301,12 +303,17 @@ function RequestFormScreen({
     let cancelled = false;
     void (async () => {
       const [chartersResp, settingsResp] = await Promise.all([
-        supabase
-          .from('charters')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          .eq('status', 'active')
-          .order('name', { ascending: true }),
+        readAllLookupPages<{ id: string; name: string }>(
+          (from, to) =>
+            supabase
+              .from('charters')
+              .select('id, name')
+              .eq('organization_id', orgId)
+              .eq('status', 'active')
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<{ id: string; name: string }>>,
+        ),
         supabase
           .from('organization_modules')
           .select('settings')
