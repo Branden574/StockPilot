@@ -80,17 +80,12 @@ export interface ListRentalsFilters {
 export const RENTALS_PAGE_SIZE = 50;
 
 /** The highest page a URL can ask for: a larger `?page=` never becomes a huge
- *  offset (a page past the end answers the last page anyway). */
-const RENTALS_MAX_PAGE = 10_000;
+ *  offset (the page is clamped to the last one that exists anyway). */
+const RENTALS_MAX_PAGE = 2_000;
 
 function rentalsPage(raw: number | undefined): number {
   if (raw === undefined || !Number.isFinite(raw) || raw < 1) return 1;
   return Math.min(Math.floor(raw), RENTALS_MAX_PAGE);
-}
-
-/** PostgREST's refusal (416) of a `count=exact` window that starts past the end. */
-function isRangeNotSatisfiable(error: { code?: string } | null): boolean {
-  return error?.code === 'PGRST103';
 }
 
 export class RentalsService {
@@ -146,25 +141,26 @@ export class RentalsService {
         .order('id', { ascending: false })
         .range((page - 1) * pageSize, page * pageSize - 1);
 
+    // The first page is one read that carries the exact count. A later page
+    // counts first (a head query, no rows), clamps to the last page that
+    // exists, then reads only that page: a page far past the end never reads
+    // rows at a large offset, and the one count serves the clamp and the answer.
     let page = rentalsPage(filters.page);
-    let res = await readPage(page);
-    const pastTheEnd =
-      isRangeNotSatisfiable(res.error) || (!res.error && page > 1 && (res.data ?? []).length === 0);
-    if (pastTheEnd) {
-      let total = !res.error && typeof res.count === 'number' ? res.count : null;
-      if (total === null) {
-        const counted = await view(true);
-        if (counted.error) throw new ServiceError('internal_error', counted.error.message);
-        total = counted.count ?? 0;
-      }
-      page = Math.max(1, Math.ceil(total / pageSize));
-      res = await readPage(page);
+    let counted: number | null = null;
+    if (page > 1) {
+      const head = await view(true);
+      if (head.error) throw new ServiceError('internal_error', head.error.message);
+      counted = head.count ?? 0;
+      page = Math.min(page, Math.max(1, Math.ceil(counted / pageSize)));
     }
+    const res = await readPage(page);
     if (res.error) throw new ServiceError('internal_error', res.error.message);
     const rentals = (res.data ?? []) as unknown as Array<RentalRow & { lines: RentalLineRow[] }>;
+    const total =
+      counted ?? (typeof res.count === 'number' ? res.count : (page - 1) * pageSize + rentals.length);
     return {
       rentals,
-      total: typeof res.count === 'number' ? res.count : (page - 1) * pageSize + rentals.length,
+      total,
       page,
       pageSize,
     };

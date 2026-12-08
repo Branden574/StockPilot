@@ -105,6 +105,18 @@ describe('RentalsService.list: pages of 50 with the exact total', () => {
     expect(res.total).toBe(120);
   });
 
+  it('a page far past the end costs one count and one row read, at the last page', async () => {
+    const { ctx, calls } = makeCtx(120);
+    const res = await new RentalsService(ctx).list({ page: 1500 });
+    expect(res.page).toBe(3);
+    expect(res.total).toBe(120);
+    expect(res.rentals).toHaveLength(20);
+    const selects = calls.filter((c) => c.method === 'select');
+    expect(selects.filter((c) => (c.args[1] as { head?: boolean }).head)).toHaveLength(1);
+    expect(selects).toHaveLength(2);
+    expect(calls.filter((c) => c.method === 'range').map((c) => c.args)).toEqual([[100, 149]]);
+  });
+
   it('a nonsense page reads page 1', async () => {
     for (const bad of [0, -3, Number.NaN, undefined]) {
       const { ctx } = makeCtx(80);
@@ -117,7 +129,7 @@ describe('RentalsService.list: pages of 50 with the exact total', () => {
     const { ctx, calls } = makeCtx(80);
     await new RentalsService(ctx).list({ page: 9_999_999_999 });
     const first = calls.find((c) => c.method === 'range')?.args[0] as number;
-    expect(first).toBeLessThanOrEqual(10_000 * 50);
+    expect(first).toBeLessThanOrEqual(2_000 * 50);
   });
 
   it('an empty view is page 1 of 0 rows', async () => {
