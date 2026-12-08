@@ -405,7 +405,14 @@ async function forgetLeftWorkspace(userId: string, orgId: string): Promise<void>
     // account added back to it starts from all warehouses. Asked for before
     // anything is waited for, so the caller's account check still holds.
     const key = WAREHOUSE_STORAGE_KEY(orgId);
-    await Promise.all([AsyncStorage.removeItem(key), saveWarehouseLabel(orgId, userId, null)]);
+    // A removal that fails is warned about and never stops the saved record
+    // below from being forgotten.
+    await Promise.all([
+      AsyncStorage.removeItem(key).catch((err: unknown) => {
+        console.warn('[workspace] removing the left workspace warehouse failed', err);
+      }),
+      saveWarehouseLabel(orgId, userId, null),
+    ]);
     const saved = await readSavedWorkspace(AsyncStorage);
     if (saved.orgId !== orgId || (saved.ownerId !== null && saved.ownerId !== userId)) return;
     if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;

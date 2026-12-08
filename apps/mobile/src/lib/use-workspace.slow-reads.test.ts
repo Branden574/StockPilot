@@ -523,4 +523,36 @@ describe('leaving a workspace the account was removed from', () => {
     // Another workspace's choice is not touched.
     expect(store.get('workspace.activeWarehouseId.org-a')).toBe('wh-1');
   });
+
+  // Mutation caught: the bare removal inside the one try, where a storage
+  // fault on the warehouse key skipped everything after it.
+  it('a failed removal of the warehouse key does not stop the rest', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await firstLoadAs('u1', { [ID_KEY]: 'wh-2', [LABEL_KEY]: label('wh-2', 'Annex', 'u1') });
+    const orgs = published.at(-1)?.orgs as { id: string }[];
+    const removeItem = storage.removeItem.getMockImplementation();
+    storage.removeItem.mockImplementation(async (k: string) => {
+      if (k === ID_KEY) throw new Error('storage fault');
+      await removeItem?.(k);
+    });
+    try {
+      leaveRemovedWorkspace(
+        'u1',
+        orgs.filter((o) => o.id !== 'org-b') as Parameters<typeof leaveRemovedWorkspace>[1],
+      );
+      await settled();
+    } finally {
+      if (removeItem) storage.removeItem.mockImplementation(removeItem);
+    }
+    expect(store.has(LABEL_KEY)).toBe(false);
+    expect(warn).toHaveBeenCalledWith(
+      '[workspace] removing the left workspace warehouse failed',
+      expect.any(Error),
+    );
+    // The fault stayed with that one key: the rest of the forgetting ran.
+    expect(warn).not.toHaveBeenCalledWith(
+      '[workspace] forgetting the saved workspace that was left failed',
+      expect.anything(),
+    );
+  });
 });
