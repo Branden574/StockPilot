@@ -23,8 +23,8 @@
 --          own item; handing that kit out takes the kit's item from 1 to 0
 --          and writes no row for it.
 --   Z1     Staff and viewers were told nothing, by any step.
---   Z2     Eighteen notices in all: six crossings of ordinary items, three
---          people each; none for a bundle's own item.
+--   Z2     Fifteen notices in all: five for ordinary items (P2, P4, P6, P7,
+--          K5), three people each; none for a bundle's own item.
 --   S1-S3  The function keeps its shape (returns trigger, SECURITY DEFINER,
 --          search_path public, owner postgres, run by the owner and the
 --          service role only); the trigger is the one it was and is on; the
@@ -240,8 +240,8 @@ select is(
 
 select is(
   (select count(*)::int from public.notifications n where n.organization_id = :org),
-  18,
-  'Z2: eighteen notices in all: three people, six crossings of ordinary items, none for a bundle''s own item');
+  15,
+  'Z2: fifteen notices in all: three people, five notices about ordinary items, none for a bundle''s own item');
 
 -- ── S. The function and its trigger ────────────────────────────────────────
 select is(
