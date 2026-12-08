@@ -444,7 +444,7 @@ describe.each(TABS)('$name tab: Add to group, the select bar, and the re-reads',
 
   it('re-reads memberships after a Group save, and rows after an Ungroup save', () => {
     expect(code).toMatch(
-      /onDisplayGroupsChanged\(\(\) => \{\s*void readDisplayGroups\(supabase as never, orgId\)/,
+      /onDisplayGroupsChanged\(\(revealId\) => \{\s*void readDisplayGroups\(supabase as never, orgId\)/,
     );
     expect(code).toMatch(/return onRecordsUngrouped\(\(\) => void load\(/);
   });
@@ -974,7 +974,9 @@ describe('Group review: the words, the family acknowledgement and the save', () 
   });
 
   it('a save re-reads the lists and the grouped records leave the shared selection on close', () => {
-    expect(code).toContain("if (o.outcome === 'applied') notifyDisplayGroupsChanged();");
+    expect(code).toContain(
+      "if (o.outcome === 'applied') notifyDisplayGroupsChanged(o.group?.id ?? null);",
+    );
     expect(code).toMatch(
       /if \(outcome\?\.outcome === 'applied'\) \{\s*for \(const id of itemIds\) countSelection\.remove\(id\);\s*\}/,
     );

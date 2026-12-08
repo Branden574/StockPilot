@@ -146,3 +146,24 @@ export function paginateGroups<T>(
     totalGroups,
   };
 }
+
+/**
+ * The 1-based page `paginateGroups` puts a display group's unit on, or null
+ * when the group does not form one in `units`: fewer than two of its records
+ * here (a lone record renders as a row with an "In group" chip, no header),
+ * or none at all. A unit is never cut, so its records are all on that page.
+ * The phone's twin of the web's pageHoldingDisplayGroup (B5): after Group
+ * selected the list turns to this page (docket B58). Pure.
+ */
+export function pageOfDisplayGroup<T extends { display_group_id?: string | null }>(
+  units: readonly (readonly T[])[],
+  groupId: string,
+  groupsPerPage: number = GROUPS_PER_PAGE,
+): number | null {
+  const perPage = Math.max(1, groupsPerPage);
+  for (let u = 0; u < units.length; u++) {
+    const members = (units[u] ?? []).filter((r) => r.display_group_id === groupId).length;
+    if (members >= 2) return Math.floor(u / perPage) + 1;
+  }
+  return null;
+}

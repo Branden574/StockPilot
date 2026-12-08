@@ -74,8 +74,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // in no workspace, the answer standing, sees one line saying so in the list, in place of "Items
   // did not load." and the "Could not load your workspace" line over it). Before this the pin was
   // 04629fa4...2119.
+  // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
+  // that was just made). Before this the pin was ca68b1cf...4281.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'ca68b1cfed6444dc324d47dcaec79c42353d20897e561aaf1b0f154a66f04281',
+    'd6892c5d4a25bdf3c8b32f5f8c0b5652a628c12499241a4400a4b7c97f04c950',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -324,8 +326,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // in no workspace, the answer standing, sees one line saying so in the list, in place of "Books
   // did not load." and the "Could not load your workspace" line over it). Before this the pin was
   // 5bf35ff9...e014.
+  // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
+  // that was just made). Before this the pin was dc7952f9...57bb.
   'app/(drawer)/(tabs)/books.tsx':
-    'dc7952f94950df4a30c1b033711d9504303ca5e3db2c5739cca7c2f21b1957bb',
+    '3e2a6d11b07ada91a19dac62c65dba1613779a3126473acafa90912c6a8de23a',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
@@ -488,7 +492,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // account's kits in this workspace are drawn). Before this the pin was 3baa922e...68bd.
   'app/bundles/index.tsx': '742f56ff506e66974fb1c9ba32ea98df2d629b9e4300cbbb0a0a1dd841312bbd',
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
-  'app/group-selected.tsx': 'a3ad2b67aa7b4e857c16754a3634884672a50b47bb92e7ab819992be635d9832',
+  // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
+  // that was just made). Before this the pin was a3ad2b67...9832.
+  'app/group-selected.tsx': 'fd24adbc94392fd0d4621ac809838ae3e62c23df34ea83a129053dfc974547b9',
   'app/location/[id].tsx': '9d56b6be06f47593d91058575d22894a50a7f6a43e7147e684ac3ad67409f13a',
   // Re-pinned for the maintenance photos link (Classic is meant to change, behaviour and words: Open
   // in Outlook, Open in Default Email App and Copy Email Details ask for the request's photos link

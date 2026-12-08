@@ -291,7 +291,8 @@ function GroupSelectedReview({ params: routeParams }: { params: GroupSelectedPar
       pending.current = null;
       setOutcome(o);
       setPhase('done');
-      if (o.outcome === 'applied') notifyDisplayGroupsChanged();
+      // The group saved, so the list that shows it turns to it (B58).
+      if (o.outcome === 'applied') notifyDisplayGroupsChanged(o.group?.id ?? null);
       announce(
         o.outcome === 'noop'
           ? GROUP_COPY.noop(o.group?.name ?? '')

@@ -93,10 +93,14 @@ const ALLOWED: Record<'web' | 'mobile' | 'core', Record<string, string>> = {
     'src/components/count-select-bar.tsx': 'the select bar offers Group',
     'src/lib/display-groups.ts': "the phone's membership reads and grouping client",
     'src/lib/inventory-grouping.ts': "the lists' display rule",
+    'src/lib/inventory-paging.ts':
+      'the Items and Books lists find the page that holds a display group',
     'src/lib/ungroup-selected.ts':
       "the phone's Ungroup client (a pick's display group decides the offer)",
     'src/lib/use-count-selection.ts':
       "the shared selection keeps each pick's display group for Ungroup's offer (the count never reads it)",
+    'src/lib/use-display-group-reveal.ts':
+      'the Items and Books lists turn to a group that was just made',
   },
   core: {
     'inventory/display-units.ts': 'the one display rule (headers and chips)',
