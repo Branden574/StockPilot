@@ -330,8 +330,9 @@ export const RELEASES: Release[] = [
   {
     id: 'messages-organization-and-permission-rules-2026-12',
     revision: 1,
-    // Web only (PRs #821 to #831 and #833; the Sage 50 line is B12, merged as #386 on 2026-10-25 and promised in
-    // ended-session-group-page-fixes-2026-10). The phone is unchanged. Left out on purpose: how the checks are made.
+    // Web only (PRs #821 to #831 and #833). The phone is unchanged. Left out on purpose: how the checks are made.
+    // Still owed: the Sage 50 line (B12, merged as #386, promised in ended-session-group-page-fixes-2026-10), held
+    // until the page is walked across an ended session.
     status: 'published',
     title: 'More screens say what did not happen, the web says "organization", and pages follow your permissions',
     summary:
