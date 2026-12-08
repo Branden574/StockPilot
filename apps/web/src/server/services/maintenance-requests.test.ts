@@ -1895,6 +1895,108 @@ describe('assignLocalOwner', () => {
     ).rejects.toMatchObject({ code: 'validation_error' });
   });
 
+  it('refuses a disabled account as local owner with the not-an-active-member sentence, before any write', async () => {
+    const { stub, ctx } = build(
+      {
+        'organization_members.select': {
+          data: { id: 'm1', impersonation_expires_at: null, user: { disabled_at: '2026-01-05T00:00:00Z' } },
+          error: null,
+        },
+        'maintenance_requests.update': { data: { id: 'r1' }, error: null },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await expect(
+      new MaintenanceRequestsService(ctx).assignLocalOwner('r1', VALID_USER_UUID),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'That user is not an active member of this organization.',
+    });
+    expect(stub.chainArgs.get('maintenance_requests.update')).toBeUndefined();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a disabled account when the profile comes back as a one-row list', async () => {
+    const { ctx } = build(
+      {
+        'organization_members.select': {
+          data: { id: 'm1', impersonation_expires_at: null, user: [{ disabled_at: '2026-01-05T00:00:00Z' }] },
+          error: null,
+        },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await expect(
+      new MaintenanceRequestsService(ctx).assignLocalOwner('r1', VALID_USER_UUID),
+    ).rejects.toMatchObject({ code: 'validation_error' });
+  });
+
+  it('refuses a membership whose act-as time has ended, and accepts one that has not', async () => {
+    const ended = build(
+      {
+        'organization_members.select': {
+          data: { id: 'm1', impersonation_expires_at: '2020-01-01T00:00:00Z', user: { disabled_at: null } },
+          error: null,
+        },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await expect(
+      new MaintenanceRequestsService(ended.ctx).assignLocalOwner('r1', VALID_USER_UUID),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'That user is not an active member of this organization.',
+    });
+    const live = build(
+      {
+        'organization_members.select': {
+          data: { id: 'm1', impersonation_expires_at: '2999-01-01T00:00:00Z', user: { disabled_at: null } },
+          error: null,
+        },
+        'maintenance_requests.update': { data: { id: 'r1' }, error: null },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await new MaintenanceRequestsService(live.ctx).assignLocalOwner('r1', VALID_USER_UUID);
+    expect(live.stub.chainArgs.get('maintenance_requests.update')).toBeDefined();
+  });
+
+  it('answers the same sentence when the database refuses the person on the write (an older check, or a change in between)', async () => {
+    const { ctx } = build(
+      {
+        'organization_members.select': { data: { id: 'm1' }, error: null },
+        'maintenance_requests.update': {
+          data: null,
+          error: { code: '42501', message: 'That user is not an active member of this organization.' },
+        },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await expect(
+      new MaintenanceRequestsService(ctx).assignLocalOwner('r1', VALID_USER_UUID),
+    ).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'That user is not an active member of this organization.',
+    });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('keeps every other write refusal an internal error', async () => {
+    const { ctx } = build(
+      {
+        'organization_members.select': { data: { id: 'm1' }, error: null },
+        'maintenance_requests.update': {
+          data: null,
+          error: { code: '42501', message: 'Only a maintenance manager can assign a local owner.' },
+        },
+      },
+      { permissions: new Set(['maintenance_requests:manage']) },
+    );
+    await expect(
+      new MaintenanceRequestsService(ctx).assignLocalOwner('r1', VALID_USER_UUID),
+    ).rejects.toMatchObject({ code: 'internal_error' });
+  });
+
   it('C2 PHANTOM-SUCCESS GUARD: a zero-row update throws not_found instead of reporting a false success', async () => {
     const { ctx } = build(
       {

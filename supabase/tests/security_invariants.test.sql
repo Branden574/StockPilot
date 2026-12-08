@@ -3531,7 +3531,7 @@ insert into _sec_inv_subject_twin_allow (fn, why) values
   ('public._notify_po_readable_by(uuid,uuid)',
    'purchase order notice reader; no API role may execute it'),
   ('public._cycle_count_assignee_block(uuid,uuid,uuid[],boolean)',
-   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it, and each caller asks has_org_role manager of its own caller first');
+   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it. Two functions authenticated may execute reach it, cycle_count_assignee_block and cycle_count_assignee_options, at the manager floor (has_org_role manager of their caller first); assign_cycle_count and force_reassign_cycle_count reach it through _assert_cycle_count_assignee after their own manager check');
 create temporary view _sec_inv_subject_twin_names as
   with src as (
     select n.nspname || '.' || p.proname || '('
