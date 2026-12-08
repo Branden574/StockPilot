@@ -3501,7 +3501,7 @@ const READ_BY_HAND: Readonly<Record<string, ReadByHand>> = {
       'Drives the simulator with idb and xcrun simctl and prints each flow and its result. It makes no request itself and reads no file; STOCKPILOT_SMOKE_PASSWORD only goes through the simulator pasteboard into the sign-in field and is never printed. EXPO_TOKEN is in the EAS build step alone.',
     secrets: ['STOCKPILOT_SMOKE_PASSWORD'],
     jobSecrets: ['${{ secrets.EXPO_TOKEN }}', '${{ secrets.STOCKPILOT_SMOKE_PASSWORD }}'],
-    runs: { 'apps/mobile/scripts/smoke/smoke.py': 'b5ead1f9d31661e2' },
+    runs: { 'apps/mobile/scripts/smoke/smoke.py': '63fed4f30e838b5a' },
   },
   'scripts/security-test.sh: node scripts/gen-place-order-parity-sql.mjs --check': {
     reason:
