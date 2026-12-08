@@ -51,8 +51,6 @@ vi.mock('@/lib/upload-with-progress', async (importOriginal) => ({
 import { ImageUploader } from './image-uploader';
 import { ItemForm } from './item-form';
 
-type Category = Parameters<typeof ItemForm>[0]['categories'][number];
-
 const WAREHOUSE_ID = '66666666-6666-4666-8666-666666666666';
 
 function renderForm() {
