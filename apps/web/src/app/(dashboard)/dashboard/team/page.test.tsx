@@ -289,3 +289,19 @@ describe("Team page: the organization's time zone", () => {
     expect(props.timeZone).toBe('America/Los_Angeles');
   });
 });
+
+// The list hides Change role and Remove on the signed-in member's own row
+// (the service refuses both there), so the page says who is signed in.
+describe('Team page: who is signed in', () => {
+  it("passes the signed-in member's user id to the list", async () => {
+    stubRef.current = makeSupabaseStub({
+      'organizations.select': { data: { terminology: null }, error: null },
+      'categories.select': { data: [], error: null },
+      'user_category_assignments.select': { data: [], error: null },
+    }).client;
+    render(await TeamPage());
+    const props = managerProps.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(props.currentUserId).toBe('u1');
+    expect(props.currentUserRole).toBe('admin');
+  });
+});

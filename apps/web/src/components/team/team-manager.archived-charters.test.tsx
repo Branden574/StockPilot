@@ -81,6 +81,7 @@ function renderTeam(memberOverrides: Partial<MemberProps>, opts: Partial<Manager
   return render(
     <TeamManager
       currentUserRole="admin"
+      currentUserId="u-viewer"
       members={[member(memberOverrides)]}
       pendingInvites={[]}
       charters={[
