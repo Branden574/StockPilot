@@ -370,6 +370,21 @@ describe('ActivityFeed', () => {
     expect(screen.getByText(title).textContent).toBe(movementTitle(type));
   });
 
+  it('titles an adjust movement written by a posted count as "Cycle count posted"', () => {
+    const events = [
+      makeEvent({ id: 'cc1', kind: 'movement', type: 'adjust', delta: 3, referenceType: 'cycle_count' }),
+    ];
+    render(<ActivityFeed events={events} />);
+    expect(screen.getByText('Cycle count posted')).toBeInTheDocument();
+    expect(screen.queryByText('Stock adjusted')).not.toBeInTheDocument();
+  });
+
+  it('keeps "Stock adjusted" for an adjust movement with no count reference', () => {
+    const events = [makeEvent({ id: 'cc2', kind: 'movement', type: 'adjust', delta: 3 })];
+    render(<ActivityFeed events={events} />);
+    expect(screen.getByText('Stock adjusted')).toBeInTheDocument();
+  });
+
   // ── Issue 4: clickable source links ──────────────────────────────────────
 
   it('renders a clickable link for a movement with a resolvable reference route + label', () => {

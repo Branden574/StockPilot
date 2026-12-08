@@ -83,6 +83,10 @@ export interface ItemHistoryMovement {
    *  one. Carried separately from `note` because it lives on the receipt, not
    *  the movement. */
   reversalReason: string | null;
+  /** stock_movements.reference_type, verbatim, when the surface carries it.
+   *  A posted cycle count is stored as movement_type 'adjust' with reference
+   *  type 'cycle_count'; absent or null means no reference. */
+  referenceType?: string | null;
   /** Set when this movement is one half of a received-then-reversed pair
    *  (rule 3). `role: 'reversed'` = this receipt was later undone;
    *  `role: 'reversal'` = this movement is the undo. `counterpartMovementId`
@@ -287,7 +291,20 @@ export function hasMovementTitle(movementType: string): boolean {
   return Object.hasOwn(MOVEMENT_TITLES, movementType);
 }
 
-export function movementTitle(movementType: string): string {
+/** A posted cycle count is written as movement_type 'adjust' with this
+ *  reference type (post_cycle_count); there is no 'cycle_count' movement type. */
+const CYCLE_COUNT_REFERENCE = 'cycle_count';
+
+/** True when the movement was written by a posted cycle count. */
+export function isCycleCountMovement(
+  movementType: string,
+  referenceType?: string | null,
+): boolean {
+  return movementType === 'adjust' && referenceType === CYCLE_COUNT_REFERENCE;
+}
+
+export function movementTitle(movementType: string, referenceType?: string | null): string {
+  if (isCycleCountMovement(movementType, referenceType)) return MOVEMENT_TITLES.cycle_count!;
   return MOVEMENT_TITLES[movementType] ?? titleCaseType(movementType);
 }
 
@@ -405,7 +422,7 @@ export function formatHistoryMovement(row: ItemHistoryMovement): FormattedHistor
         : 'neg';
 
   return {
-    title: movementTitle(row.movementType),
+    title: movementTitle(row.movementType, row.referenceType),
     deltaLabel,
     movedLabel,
     onHandLabel: `${groupThousands(row.previousQuantity)} -> ${groupThousands(row.newQuantity)} on hand`,
