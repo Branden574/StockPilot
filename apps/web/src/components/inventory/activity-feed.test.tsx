@@ -19,7 +19,7 @@ vi.mock('@/server/actions/activity', () => ({
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { formatMovementWhen } from '@stockpilot/core';
+import { formatMovementWhen, movementTitle } from '@stockpilot/core';
 
 import { ActivityFeed } from './activity-feed';
 import { ItemActivityPanel } from './item-activity-panel';
@@ -348,6 +348,26 @@ describe('ActivityFeed', () => {
     render(<ActivityFeed events={events} />);
     expect(screen.getByText('Stock received')).toBeInTheDocument();
     expect(screen.getByText('PO PO-77')).toBeInTheDocument();
+  });
+
+  // The item page names a movement by its recorded type, with the same words
+  // as the Staging history dialog (core's movementTitle), not by the sign of
+  // the change.
+  it.each([
+    ['adjust', 2, 'Stock adjusted'],
+    ['correction', 2, 'Correction'],
+    ['add', 2, 'Stock added'],
+    ['remove', -2, 'Stock removed'],
+    ['initial', 2, 'Opening count'],
+    ['return', 2, 'Returned to stock'],
+    ['transfer', 0, 'Stock transferred'],
+    ['receive_po', 2, 'Stock received'],
+    ['cycle_count', 2, 'Cycle count posted'],
+  ])('titles a %s movement of %i as the history dialog does', (type, delta, title) => {
+    const events = [makeEvent({ id: 'p1', kind: 'movement', type, delta })];
+    render(<ActivityFeed events={events} />);
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByText(title).textContent).toBe(movementTitle(type));
   });
 
   // ── Issue 4: clickable source links ──────────────────────────────────────

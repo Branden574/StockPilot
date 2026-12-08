@@ -16,7 +16,12 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 
-import { formatMovementWhen, reasonWithoutRefLabel } from '@stockpilot/core';
+import {
+  formatMovementWhen,
+  hasMovementTitle,
+  movementTitle,
+  reasonWithoutRefLabel,
+} from '@stockpilot/core';
 
 import { MetadataDiff } from '@/components/audit/metadata-diff';
 import { EditableMovementNote } from '@/components/movements/editable-movement-note';
@@ -70,6 +75,16 @@ const TONE: Record<VisualSpec['tone'], TimelineTone> = {
 
 function specFor(e: ActivityEvent): VisualSpec {
   if (e.kind === 'movement') {
+    const spec = movementSpecBySign(e);
+    // A movement type the history dialog names keeps its words here too
+    // (core's movementTitle); the sign of the change only picks the icon and
+    // tone, and names the movement when the type is one this build has not seen.
+    return hasMovementTitle(e.type) ? { ...spec, label: movementTitle(e.type) } : spec;
+  }
+  return auditSpec(e);
+}
+
+function movementSpecBySign(e: ActivityEvent): VisualSpec {
     const delta = e.delta ?? 0;
     if (e.type === 'transfer') {
       return { Icon: ArrowRightLeft, label: 'Stock transferred', tone: 'neutral' };
@@ -86,8 +101,9 @@ function specFor(e: ActivityEvent): VisualSpec {
       return { Icon: PackageMinus, label: 'Stock removed', tone: 'neg' };
     }
     return { Icon: RefreshCcw, label: 'Stock adjusted', tone: 'neutral' };
-  }
+}
 
+function auditSpec(e: ActivityEvent): VisualSpec {
   switch (e.type) {
     case 'inventory.item.created':
       return { Icon: Plus, label: 'Item created', tone: 'pos' };

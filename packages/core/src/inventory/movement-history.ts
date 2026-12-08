@@ -281,6 +281,12 @@ function titleCaseType(type: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** True when `movementType` has its own title (the types this build knows);
+ *  false for the title-cased fallback. */
+export function hasMovementTitle(movementType: string): boolean {
+  return Object.hasOwn(MOVEMENT_TITLES, movementType);
+}
+
 export function movementTitle(movementType: string): string {
   return MOVEMENT_TITLES[movementType] ?? titleCaseType(movementType);
 }
