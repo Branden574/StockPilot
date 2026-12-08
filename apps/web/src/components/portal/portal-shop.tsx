@@ -91,6 +91,7 @@ function returnableLines(order: PortalOrder): ReturnableLine[] {
 export function PortalShop({
   catalog,
   orders,
+  ordersFailed = false,
   totalOrders = null,
   returnsEnabled,
   exchangesEnabled = false,
@@ -98,6 +99,11 @@ export function PortalShop({
 }: {
   catalog: PortalCatalogItem[];
   orders: PortalOrder[];
+  /**
+   * The orders list could not be read (portalOrders). The page then says so
+   * instead of "No orders yet", which is for a list that is truly empty.
+   */
+  ordersFailed?: boolean;
   /**
    * How many orders the customer has in all (portalOrderCount), or null when
    * it is not known. The list holds only the most recent; when there are more,
@@ -329,7 +335,15 @@ export function PortalShop({
             Showing your {orders.length} most recent orders of {totalOrders.toLocaleString('en-US')}
           </p>
         ) : null}
-        {orders.length === 0 ? (
+        {orders.length === 0 && ordersFailed ? (
+          // Approved wording: WORDING-APPROVALS-2026-12-07.md line 429.
+          <StatePanel
+            kind="failed"
+            size="sm"
+            headingLevel={null}
+            title="We couldn't load your orders just now. Reload the page to try again."
+          />
+        ) : orders.length === 0 ? (
           <StatePanel
             kind="empty"
             size="sm"

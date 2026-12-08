@@ -63,7 +63,7 @@ export default async function PortalPage() {
     );
   }
 
-  const [catalog, orders, totalOrders, returnsEnabled] = await Promise.all([
+  const [catalog, ordersRead, totalOrders, returnsEnabled] = await Promise.all([
     portalCatalog(ctx),
     portalOrders(ctx),
     portalOrderCount(ctx),
@@ -94,7 +94,8 @@ export default async function PortalPage() {
 
       <PortalShop
         catalog={catalog}
-        orders={orders}
+        orders={ordersRead.orders}
+        ordersFailed={ordersRead.failed}
         totalOrders={totalOrders}
         returnsEnabled={returnsEnabled}
         exchangesEnabled={exchangeCreateEnabled()}
