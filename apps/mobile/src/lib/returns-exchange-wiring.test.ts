@@ -202,11 +202,12 @@ describe('online only', () => {
   });
 
   // When the sheet shows no live replacement (its read failed, or it changed)
-  // the release sends nothing and frees the sheet: never stuck on "Saving…",
-  // which also blocks Close, the backdrop and the escape. No refusal path in
-  // the sheet returns while still busy.
-  it('a release with no live replacement shown frees the sheet, and no refusal returns while busy', () => {
-    expect(sheet).toMatch(/if \(!shownOrderId\) \{\s*setError\(RETURN_ERROR_WORDS\.returnChanged\);\s*setBusy\(false\);\s*return;\s*\}/);
+  // the release sends nothing and closes the sheet as a stale screen (B21,
+  // the owner's yes 2026-12-08): never stuck on "Saving…", which also blocks
+  // Close, the backdrop and the escape. No refusal path in the sheet returns
+  // while still busy.
+  it('a release with no live replacement shown closes the sheet as a stale screen, and no refusal returns while busy', () => {
+    expect(sheet).toMatch(/if \(!shownOrderId\) \{[^}]*onDone\(\{ message: RETURN_ERROR_WORDS\.returnChanged, workbench: null \}\);\s*return;\s*\}/);
     expect(sheet.match(/setError\([^;]*\);\s*return;/g) ?? []).toEqual([]);
   });
 

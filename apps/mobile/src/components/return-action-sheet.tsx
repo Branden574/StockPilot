@@ -423,10 +423,10 @@ function SheetContent({
         const shown = exchangeOf(wb).replacement;
         const shownOrderId = shown?.live ? shown.orderId : null;
         if (!shownOrderId) {
-          // Nothing was sent: the sheet is free again (it can be closed, or
-          // the person reloads), never stuck on "Saving…".
-          setError(RETURN_ERROR_WORDS.returnChanged);
-          setBusy(false);
+          // Nothing was sent, and this screen is behind the server: a stale
+          // screen, as a refusal that means so is (staleRefusal): the sheet
+          // closes and the workbench reloads with the notice.
+          onDone({ message: RETURN_ERROR_WORDS.returnChanged, workbench: null });
           return;
         }
         const res = await releaseReturnReplacement(id, shownOrderId, reasonText);
@@ -863,6 +863,10 @@ function SheetContent({
                   <Body size={13} muted>
                     {denyHelp(wb)}
                   </Body>
+                ) : mode !== 'cancel' ? (
+                  <Body size={13} muted>
+                    {RETURNS_COPY.replacementReasonHelp}
+                  </Body>
                 ) : null}
                 <TextInput
                   value={reason}
@@ -887,6 +891,9 @@ function SheetContent({
                   }
                   placeholderTextColor={c.ink3}
                   accessibilityLabel={reasonFieldLabel(mode, ex.hasApprovedExchange)}
+                  accessibilityHint={
+                    mode === 'deny' ? denyHelp(wb) : mode !== 'cancel' ? RETURNS_COPY.replacementReasonHelp : undefined
+                  }
                   style={[
                     styles.input,
                     { borderColor: c.hair2, backgroundColor: c.card, color: c.ink },
@@ -1159,22 +1166,30 @@ function ExchangeReview({
           </>
         ) : null}
         {v.kind === 'change' || v.kind === 'decline' ? (
-          <TextInput
-            value={v.reason}
-            onChangeText={(t) => onReview(x.id, { ...v, reason: t })}
-            editable={!disabled}
-            multiline
-            maxFontSizeMultiplier={NOTE_FONT_CAP}
-            placeholder={v.kind === 'decline' ? RETURNS_COPY.declineReasonLabel : RETURNS_COPY.replacementReasonLabel}
-            placeholderTextColor={c.ink3}
-            accessibilityLabel={v.kind === 'decline' ? RETURNS_COPY.declineReasonLabel : RETURNS_COPY.replacementReasonLabel}
-            accessibilityHint={RETURNS_COPY.replacementReasonHelp}
-            style={[
-              styles.input,
-              { borderColor: c.hair2, backgroundColor: c.card, color: c.ink, minHeight: 64 },
-              lg && glassTypedBox(lg),
-            ]}
-          />
+          // The name stays above the box while typing and is read once (the
+          // placeholder repeated it), with the help under it and as its hint.
+          <View style={{ gap: 6 }}>
+            <FieldLabel>
+              {(v.kind === 'decline' ? RETURNS_COPY.declineReasonLabel : RETURNS_COPY.replacementReasonLabel).toUpperCase()}
+            </FieldLabel>
+            <TextInput
+              value={v.reason}
+              onChangeText={(t) => onReview(x.id, { ...v, reason: t })}
+              editable={!disabled}
+              multiline
+              maxFontSizeMultiplier={NOTE_FONT_CAP}
+              accessibilityLabel={v.kind === 'decline' ? RETURNS_COPY.declineReasonLabel : RETURNS_COPY.replacementReasonLabel}
+              accessibilityHint={RETURNS_COPY.replacementReasonHelp}
+              style={[
+                styles.input,
+                { borderColor: c.hair2, backgroundColor: c.card, color: c.ink, minHeight: 64 },
+                lg && glassTypedBox(lg),
+              ]}
+            />
+            <Body size={13} muted>
+              {RETURNS_COPY.replacementReasonHelp}
+            </Body>
+          </View>
         ) : null}
       </View>
     );
