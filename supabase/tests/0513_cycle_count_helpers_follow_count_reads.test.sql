@@ -211,8 +211,10 @@ set local "request.jwt.claim.sub" to :'mgr';
 select is(pg_temp.q(format($$select (public.assign_cycle_count(%L, %L)).assigned_to::text$$, :'cN', :'stN')),
   :'stN',
   'A3 manager: assigns and gets the row back');
-select is(pg_temp.q(format($$select (public.force_reassign_cycle_count(%L, %L, 'cover')).assigned_to::text$$, :'cM', :'stS')),
-  :'stS',
+-- Since 0524 the person a count is reassigned to must be able to count it;
+-- this North count went to staff of South before, and goes to the manager now.
+select is(pg_temp.q(format($$select (public.force_reassign_cycle_count(%L, %L, 'cover')).assigned_to::text$$, :'cM', :'mgr')),
+  :'mgr',
   'A4 manager: force reassigns and gets the row back');
 reset role;
 select is(

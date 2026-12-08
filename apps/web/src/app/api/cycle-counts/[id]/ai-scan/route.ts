@@ -11,6 +11,7 @@ import {
   SHELF_SCAN_RESPONSE_SCHEMA,
   type ShelfScanLineInput,
 } from '@/lib/ai/shelf-scan';
+import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
@@ -203,6 +204,7 @@ export async function POST(
     .from('cycle-count-scans')
     .createSignedUrl(photoStoragePath, SIGNED_URL_TTL_SEC);
   if (signErr || !signed?.signedUrl) {
+    await discardStoredPhoto(admin, photoStoragePath, false);
     return internalErrorResponse(
       new Error(signErr?.message ?? 'createSignedUrl answered no URL'),
       'cycle_counts.ai_scan.storage',
@@ -246,6 +248,7 @@ export async function POST(
       rawResponse = result.response.text();
     }
   } catch (e) {
+    await discardStoredPhoto(admin, photoStoragePath, false);
     // The vendor's text names the vendor, the model and its quota: reported.
     return internalErrorResponse(e, 'cycle_counts.ai_scan.vision', {
       organizationId: ctx.organizationId,
@@ -270,6 +273,8 @@ export async function POST(
     });
     scanId = inserted.id;
   } catch (e) {
+    // The row may have been written before the answer was lost: look first.
+    await discardStoredPhoto(admin, photoStoragePath, true);
     return serviceErrorResponse(e, 'cycle_counts.ai_scan', { organizationId: ctx.organizationId });
   }
 
@@ -280,6 +285,41 @@ export async function POST(
   });
 }
 
+
+/**
+ * A scan that fails after its photo was stored leaves nothing pointing at the
+ * photo, so it is removed (best effort: a failed removal is reported and never
+ * changes the answer). With `lookFirst`, a photo that a scan row already names
+ * is kept, and so is one when the look itself fails.
+ */
+async function discardStoredPhoto(
+  admin: ReturnType<typeof createAdminClient>,
+  path: string,
+  lookFirst: boolean,
+): Promise<void> {
+  try {
+    if (lookFirst) {
+      const { data, error } = await admin
+        .from('cycle_count_ai_scans')
+        .select('id')
+        .eq('photo_storage_path', path)
+        .maybeSingle();
+      if (error || data) return;
+    }
+    const { error } = await admin.storage.from('cycle-count-scans').remove([path]);
+    if (error) {
+      void reportError(new Error(error.message), {
+        tag: 'cycle_counts.ai_scan.storage',
+        extra: { step: 'discard' },
+      });
+    }
+  } catch (e) {
+    void reportError(e instanceof Error ? e : new Error(String(e)), {
+      tag: 'cycle_counts.ai_scan.storage',
+      extra: { step: 'discard' },
+    });
+  }
+}
 
 function safeJsonParse(s: string): unknown {
   try {

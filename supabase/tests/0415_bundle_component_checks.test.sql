@@ -332,9 +332,10 @@ end $$;
 -- 0464 later added lines tagged '-- 0464' to ledger.distribute_bundle (each
 -- an added line only, 0464 P4); they are removed too, so this is still the
 -- pre-0415 text. 0466 added lines tagged '-- 0466' the same way (0466 P1);
--- they are removed too.
+-- they are removed too. 0525 added lines tagged '-- 0525' the same way (the
+-- staff hand-out path; 0525 S1); they are removed too.
 create function pg_temp.stripped(p_sig text) returns text language sql stable as $$
-  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- (0404|0464|0466)[^\n]*', '', 'g')
+  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- (0404|0464|0466|0525)[^\n]*', '', 'g')
 $$;
 
 -- The pre-0415 state, statement by statement: the three bodies without
@@ -515,8 +516,9 @@ create temp table snap as select pg_temp.state() as v;
 select is(
   -- 0464 added lines tagged -- 0464 to ledger.distribute_bundle (0464 P4); both tags are
   -- stripped, so the pre-0415 values stand. 0466 added lines tagged -- 0466 to it
-  -- as well (0466 P1); they are stripped too.
-  (select string_agg(v.fn || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- (0404|0464|0466)[^\n]*', '', 'g'))
+  -- as well (0466 P1); they are stripped too. 0525 added lines tagged -- 0525 to it
+  -- as well (0525 S1); they are stripped too.
+  (select string_agg(v.fn || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- (0404|0464|0466|0525)[^\n]*', '', 'g'))
                      || '|' || (select count(*) from regexp_matches(p.prosrc, '-- 0404', 'g'))::text, E'\n' order by v.n)
      from (values (1, 'ledger.assemble_bundle(uuid,numeric,uuid,text)'),
                   (2, 'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)'),
@@ -525,7 +527,8 @@ select is(
   E'ledger.assemble_bundle(uuid,numeric,uuid,text)=0002b48757da651a90a38dd50eb7df15|a2967a282fbdf76c10c2808f35760973|23\n'
   -- Re-pinned by 0464 (was ebe22d594c11813464c7d50accae54a7): 17 lines tagged -- 0464 (0464 P4).
   -- Re-pinned by 0466 (was f0fac64fbdabf5870422e7b8fc3f7df3): 7 lines tagged -- 0466 (0466 P1).
-  'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)=52aa32489d62af5c89355b67f6493ea3|d78bf6b0471c49981b6a8df064e6b895|30\n'
+  -- Re-pinned by 0525 (was 52aa32489d62af5c89355b67f6493ea3): 33 lines tagged -- 0525 (0525 S1).
+  'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)=d4886f04884f1c51e5979987bc381226|d78bf6b0471c49981b6a8df064e6b895|30\n'
   'public.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)=4b731f8a78341906009971d042f5ed56|f0ef2bde4103221457cf632769ce36c7|22',
   'R1: each restated body has 0415''s text, and removing its lines tagged -- 0404 (23, 30 and 22) gives the pre-0415 body exactly (the 0373 bodies a2967a28 and d78bf6b0, the 0359 wrapper f0ef2bde): the added lines are the only change');
 select is(
@@ -589,7 +592,12 @@ select is(
   -- 0491-0493, 0495 and 0496 applied.
   -- Re-pinned by 0505 (was de59c8e1|18 / 33682c7c|18): ledger._seal's warehouse arm
   -- gained the act-as expiry term (docket S47); nothing else in ledger moved.
-  'efb6e2af44be53607676d4baed0126a3|18 / 78c629d1adecaa21415a6c796e8bb0e9|18',
+  -- Re-pinned by 0525 (was 'efb6e2af44be53607676d4baed0126a3|18 /
+  -- 78c629d1adecaa21415a6c796e8bb0e9|18'): the kit body gained its lines tagged
+  -- -- 0525, which are taken out with the others on the second side, and the
+  -- four ledger.kit_* helpers were added, which stay on both sides (18 to 22).
+  -- 0525's S6 ties the move to those alone.
+  'cac9b19f7efd3ba2fbd32b49e5c2cb78|22 / 15c329e6ac60be64cba25c5868c103b4|22',
   'R3: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0415, 0464, 0466, 0491, 0495 and 0496, and with the two bodies 0415 restated taken back to their pre-0415 text (and the receipt body to its pre-0464 text) it is 33682c7c|18 (5e4b008f|18 before 0496, cbaed8c9|18 before 0495, 1c283e93|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
@@ -780,8 +788,12 @@ select is(
   pg_temp.each(array['own', 'adm', 'admM', 'mgr', 'mgrM', 'two', 'mgrD', 'mgrDS', 'vwr', 'stf', 'outB'],
                format('select public.distribute_bundle(%L, 1, %L, false)', :bnOk, :whA)),
   'own=ok:1, adm=ok:1, admM=ok:1, mgr=ok:1, mgrM=ok:1, two=ok:1, mgrD=42501:permission:forbidden, '
-  'mgrDS=42501:permission:forbidden, vwr=42501:permission:forbidden, stf=P0002:-:bundle_not_found, outB=P0002:-:bundle_not_found',
-  'K1: a direct call needs bundles:distribute: the owner, admins and managers holding it hand out kits (bundles:manage revoked or not), a manager without it and the viewer are refused (42501, hint permission); staff, who hold it, still get the body''s answer, and so does another organization''s manager, who cannot read the kit');
+  -- Changed by 0525 (docket B160 step 2, the owner's decision of 2026-11-16): the
+  -- staff term was stf=P0002:-:bundle_not_found. Staff who hold bundles:distribute
+  -- and are assigned to the warehouse now hand out kits (0525 A1 to A4 hold who
+  -- else is still refused). Every other term is as it was.
+  'mgrDS=42501:permission:forbidden, vwr=42501:permission:forbidden, stf=ok:1, outB=P0002:-:bundle_not_found',
+  'K1: a direct call needs bundles:distribute: the owner, admins and managers holding it hand out kits (bundles:manage revoked or not), a manager without it and the viewer are refused (42501, hint permission); staff, who hold it and are assigned to the warehouse, hand out kits since 0525; another organization''s manager, who cannot read the kit, gets the body''s answer');
 select is(
   pg_temp.attempt('authenticated', :mgrD,
     format($q$select public.distribute_bundle(%L, 1, %L, true, %L, 'Auto-distributed on event completion')$q$, :bnOk, :whA, :evDone), null,

@@ -36,6 +36,9 @@ interface TemplateRow {
   supplier: RecurringSupplierEmbed | RecurringSupplierEmbed[] | null;
 }
 
+/** Rows shown. The read asks for one more, so a cut list is known by that row. */
+const ROW_LIMIT = 200;
+
 const CADENCE_LABEL: Record<string, string> = {
   weekly: 'Weekly',
   biweekly: 'Every 2 weeks',
@@ -100,6 +103,8 @@ export default function RecurringPosScreen() {
   const { activeOrgId, loading: workspaceLoading } = useWorkspace();
   const [stored, setStored] = React.useState<ListState<TemplateRow> | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The organization whose last good read was cut at ROW_LIMIT (null: none was).
+  const [cutFor, setCutFor] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   // Only the newest read may land (a refresh, or a workspace switch).
   const seqRef = React.useRef(0);
@@ -114,6 +119,7 @@ export default function RecurringPosScreen() {
 
   const load = React.useCallback(async () => {
     if (!user || !activeOrgId) return;
+    let cut = false;
     const seq = ++seqRef.current;
     let rows: TemplateRow[] | null = null;
     try {
@@ -124,16 +130,20 @@ export default function RecurringPosScreen() {
         )
         .eq('organization_id', activeOrgId)
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(ROW_LIMIT + 1);
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);
-      rows = (data ?? []) as TemplateRow[];
+      const read = (data ?? []) as TemplateRow[];
+      cut = read.length > ROW_LIMIT;
+      rows = read.slice(0, ROW_LIMIT);
     } catch (e) {
       console.warn('[recurring-pos] load failed:', e instanceof Error ? e.message : e);
     }
     if (seq !== seqRef.current) return;
     setStored((prev) => settleList(prev, activeOrgId, rows));
+    // A failed read keeps the earlier read's answer.
+    setCutFor((prev) => (rows ? (cut ? activeOrgId : null) : prev));
   }, [user, activeOrgId]);
 
   React.useEffect(() => {
@@ -181,6 +191,7 @@ export default function RecurringPosScreen() {
   // loads the workspace again).
   const noWorkspace = !activeOrgId && !workspaceLoading;
   const failedEmpty = noWorkspace || (list !== null && list.failed && rows.length === 0);
+  const cut = list !== null && !failedEmpty && cutFor === activeOrgId;
 
   async function refresh() {
     setRefreshing(true);
@@ -273,6 +284,13 @@ export default function RecurringPosScreen() {
                 reloadNote: 'Could not refresh the recurring POs. Pull down to try again.',
               }
             : null
+      }
+      header={
+        cut ? (
+          <Body size={12.5} muted>
+            Showing the first 200 recurring purchase orders.
+          </Body>
+        ) : null
       }
       data={rows}
       loading={!noWorkspace && list === null}

@@ -551,6 +551,10 @@ export interface DashboardSummary {
  * get_dashboard_summary RPC (single index scan, fastest path). When a
  * warehouse filter is active, falls back to a direct aggregate query
  * scoped to that warehouse so manager-level filters honor on the dash.
+ *
+ * Rental items are in none of the four figures, as the Value breakdown and
+ * the Items list have it: the RPC leaves them out (migration 0519), and both
+ * reads made here ask for is_rental = false.
  */
 export async function getDashboardSummary(
   options: { warehouseId?: string | null; ctx?: ServiceContext } = {},
@@ -574,6 +578,9 @@ export async function getDashboardSummary(
           .select('quantity_on_hand, reorder_point')
           .eq('organization_id', ctx.organizationId)
           .eq('awaiting_first_receipt', true)
+          // The RPC counts no rental item (0519), so none may be taken off
+          // its counts here. NOT NULL (0131): eq is total.
+          .eq('is_rental', false)
           .eq('status', 'active')
           .is('deleted_at', null)
           .order('id', { ascending: true })
@@ -620,6 +627,8 @@ export async function getDashboardSummary(
       .select('quantity_on_hand, reorder_point, unit_cost, status, awaiting_first_receipt')
       .eq('organization_id', ctx.organizationId)
       .eq('warehouse_id', options.warehouseId)
+      // Rental items are in none of the four figures, as in the RPC (0519).
+      .eq('is_rental', false)
       .is('deleted_at', null)
       .order('id', { ascending: true })
       .range(from, to),
@@ -811,11 +820,18 @@ export function mapHistorySeries(rows: HistorySeriesRow[], rangeDays: number): D
  *
  * Fallbacks (inside the RPC): warehouseId set → snapshots are org-wide, so
  * the old fully-scoped math runs via dashboard_history_series_reconstructed
- * (the 0228 body, kept verbatim); any closed day missing from snapshots
- * (new org, missed cron) → same reconstructed path for the whole window.
+ * (the 0228 body; since migration 0519 without rental items); any closed
+ * day missing from snapshots (new org, missed cron) → same reconstructed
+ * path for the whole window.
  * Only on those fallback (and gap-healed) days do the old approximation
  * notes still apply: deleted items' history is lost and unit_cost/
  * reorder_point are treated as constant at today's value.
+ *
+ * RENTAL ITEMS (migration 0519): today, the reconstructed path and every day
+ * stored since leave rental items out of all three series. Days stored
+ * before it had the rental items' share taken out of all three once (an
+ * estimate, the one time stored days were rewritten), so no line steps on
+ * the day of the change.
  *
  * SECURITY: dashboard_history_series stays SECURITY INVOKER and is called via
  * the USER client (ctx.supabase). Snapshot rows are org-wide aggregates
@@ -1188,6 +1204,9 @@ export async function getLowStockItems(
     // components and never reordered (0366); a kit whose assembled stock ran
     // out (quantity 0) is the normal state. NOT NULL (0040): eq is total.
     .eq('is_bundle', false)
+    // Nor is a rental item: low_stock_items leaves it out (0519), and Items,
+    // which "Review low stock" opens, never lists it.
+    .eq('is_rental', false)
     .or('reorder_point.gt.0,quantity_on_hand.lte.0')
     .order('quantity_on_hand', { ascending: true })
     .limit(200);

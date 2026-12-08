@@ -2,6 +2,9 @@
 -- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved. The values R4 and R11 derive from that body (57bf559f; 6c139ed9|7da55a22) moved with it.
 -- That body's New order request title, on insert, names a member who placed the order for themselves from
 -- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved. The values R2 and R11 derive from that body (19ea2f32; 591e524e|4eae55b7) moved with it.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -455,7 +458,7 @@ $b0$, ''))
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5|293ce0e76d195bb13105cfd1c067de82):
   -- slice E adds the warehouse term; 0416 R5 proves that removing it gives 0395's body
   -- (14e49293), from which removing 0395's text gives 0390's (293ce0e7).
-  '83afabedd62b92a87569d1fd31dbdeb6|c093ac9d0c1ac6d303de4059e4e6c441',
+  'a5db242dbec47f6e74404fbc9bae3fb6|19ea2f3268a3ecfd753e4455ede35e88',
   'R2: reopen_picking has 0395''s body (md5 14e49293), and removing the added text gives production''s body exactly (293ce0e7): the movement link (L115) is the only change');
 
 select is(
@@ -860,7 +863,7 @@ $b0$, '')) as m
   'confirm_physical_signature=2ffceb89b1102f43863c7976035dee3a|0723489f7f4a00102ffac7df54f5c2a1\n'
   'post_cycle_count=40528d9207c8fe353b04d48bc0284acb|d2eee4d6216069731f965e9d2853c832\n'
   'post_receipt_v2=822851e86940eda3a9ad627cc53b3bcc|d40d3757f56f552c361acfbac0232c9b\n'
-  'reopen_picking=d9c1e9f53aa6f6952d4d84fe2e9752ff|8af62f39d41b86e82d5ba32b7c89c1f0\n'
+  'reopen_picking=591e524e0ba51df30b041e0e243bdbda|4eae55b703c7bbc92c795371a6433113\n'
   'reverse_receipt=774eb447eaf4d8340522f159295a9377|4c049069d229b92b9b121d723cff081e\n'
   'transfer_stock=6a21d824bb893511cf72d192acb6043a|6231a20a470cd1991d32de9effe472c8',
   'R11: for each of the ten, the whole definition (pg_get_functiondef) is 0395''s (_notify_order_request_changes: with the later notice-audience changes), and removing the added text gives production''s definition exactly (that one: with those changes only): arguments and defaults, result, volatility, SECURITY mode and SET clauses are unchanged, not only the body');

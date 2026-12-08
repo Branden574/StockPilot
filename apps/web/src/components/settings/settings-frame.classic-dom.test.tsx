@@ -18,6 +18,13 @@ import { PERMISSIONS } from '@stockpilot/core';
  * element at all) and under `default`, and no Classic element may change its
  * place among its siblings (classicStructure). Fix the change, never the
  * snapshot.
+ *
+ * Re-pinned with the owner's yes for B11 part d (Classic is meant to change: the
+ * Organization tile shows only to an owner or an admin, the people its page and
+ * its actions accept, so frame-subnav-base, a viewer's sub-nav, no longer lists
+ * it or its Workspace group, which held only that tile; the Public requests tile shows only while its module is on, which these
+ * states give it, so no other pin moves). Before this a viewer's sub-nav listed
+ * Organization between Notifications and Roles & permissions.
  */
 
 const pathHolder = vi.hoisted(() => ({ current: '/dashboard/settings/security' }));
@@ -41,15 +48,17 @@ import {
 } from './settings-nav';
 
 const EVERYTHING: SettingsNavAccess = {
+  role: 'owner',
   permissions: [...PERMISSIONS],
-  modules: ['maintenance_requests'],
+  modules: ['maintenance_requests', 'public_requests'],
 };
 const UNCHECKED: SettingsNavAccess = {
+  role: 'owner',
   permissions: [...PERMISSIONS],
-  modules: [],
+  modules: ['public_requests'],
   uncheckedModules: ['maintenance_requests'],
 };
-const BASE: SettingsNavAccess = { permissions: [], modules: [] };
+const BASE: SettingsNavAccess = { role: 'viewer', permissions: [], modules: [] };
 
 /** A settings page as the pages draw one: header, an everyday card, a list card, the danger card. */
 function Page({ width }: { width?: 'form' | 'wide' }) {

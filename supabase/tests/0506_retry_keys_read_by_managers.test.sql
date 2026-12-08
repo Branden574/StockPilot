@@ -121,7 +121,12 @@ select is(
     where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\_%'
       and p.prosrc ~* 'idempotency_keys' and not p.prosecdef
       and p.proname not in ('tg_idempotency_keys_guard')),
-  'ledger.distribute_bundle(p_bundle_id uuid, p_quantity numeric, p_warehouse_id uuid, p_allow_shortage boolean, p_schedule_event_id uuid, p_notes text, p_idempotency_key text)|52aa32489d62af5c89355b67f6493ea3' || E'\n' ||
+  -- Re-pinned by 0525 (was 52aa3248): the kit body gained the staff hand-out
+  -- path. Its own key statements still run for managers and above only; below
+  -- manager it reads and writes the key through the ledger.kit_hand_out_key*
+  -- helpers (SECURITY DEFINER, so not on this list), and the table's two rules
+  -- are untouched (0525 K3).
+  'ledger.distribute_bundle(p_bundle_id uuid, p_quantity numeric, p_warehouse_id uuid, p_allow_shortage boolean, p_schedule_event_id uuid, p_notes text, p_idempotency_key text)|d4886f04884f1c51e5979987bc381226' || E'\n' ||
   'ledger.post_receipt_v2(p_purchase_order_id uuid, p_warehouse_id uuid, p_lines jsonb, p_idempotency_key text, p_request_hash text, p_notes text)|43d8753704c547012befef950747b965' || E'\n' ||
   'public.draft_order_shortfall_pos(p_order_id uuid, p_lines jsonb, p_idempotency_key text)|7434557682c40aa984ef27d90fa77e22' || E'\n' ||
   'public.start_targeted_recount(p_org uuid, p_occurrence_ids uuid[], p_item_ids uuid[], p_notes text, p_idempotency_key text)|5096548529d92d7a7e8aec2b4791e305',

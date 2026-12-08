@@ -134,4 +134,17 @@ describe('CancelOrderButton when the cancel gets no answer', () => {
       ),
     );
   });
+
+  it('Escape closes the dialog and focus returns to Cancel request', async () => {
+    const user = userEvent.setup();
+    render(<CancelOrderButton orderId={ORDER} status="pending_approval" offer="requester" />);
+    await user.tab();
+    const opener = screen.getByRole('button', { name: 'Cancel request' });
+    expect(opener).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(opener).toHaveFocus();
+  });
 });

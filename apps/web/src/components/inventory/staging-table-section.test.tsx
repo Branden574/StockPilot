@@ -24,6 +24,15 @@ const calls = vi.hoisted(() => ({
   placedCalls: [] as string[][],
   placed: [] as Array<{ itemId: string; locationId: string; quantity: number }>,
   locations: [] as unknown[],
+  orgRowError: null as unknown,
+}));
+
+// The org's zone for the rows' movement history (L7).
+vi.mock('@/lib/dashboard/request-cache', () => ({
+  getOrgRowForRequest: async () => {
+    if (calls.orgRowError) throw calls.orgRowError;
+    return { timezone: 'UTC' };
+  },
 }));
 
 vi.mock('@/server/services/inventory', () => ({
@@ -103,7 +112,15 @@ const B = '00000000-0000-4000-8000-00000000000b';
 const ORDER = '0f0f0f0f-0000-4000-8000-000000000001';
 
 async function renderSection(filter: StagingFilterParse, itemType?: 'book' | 'non-book') {
-  render(await StagingTableSection({ itemType, filter, canPlace: true, canMintDestination: true }));
+  render(
+    await StagingTableSection({
+      itemType,
+      filter,
+      canPlace: true,
+      canMintDestination: true,
+      organizationId: 'org-1',
+    }),
+  );
 }
 
 beforeEach(() => {
@@ -117,6 +134,7 @@ beforeEach(() => {
   calls.placedCalls = [];
   calls.placed = [];
   calls.locations = [];
+  calls.orgRowError = null;
 });
 
 describe('Staging page data path: ?item and ?order (F2-3)', () => {
@@ -289,5 +307,31 @@ describe('Staging page: placed holdings for the put-away dialog', () => {
     expect(calls.tableProps!.placedHoldingsByItem).toEqual({
       [A]: [{ locationId: 'c-1', quantity: 2 }],
     });
+  });
+});
+
+// The zone read's catch answers the default zone for a read that FAILED. A
+// redirect or a not-found thrown inside it is Next's own signal, not a
+// failure: it goes on to the framework (as the item page's zone read does),
+// and is never reported as a failed zone read.
+describe('Staging page: the organization zone read', () => {
+  it("passes Next's redirect signal on instead of answering the default zone", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    calls.orgRowError = Object.assign(new Error('NEXT_REDIRECT'), {
+      digest: 'NEXT_REDIRECT;replace;/login;307;',
+    });
+    await expect(renderSection({ state: 'none' } as StagingFilterParse)).rejects.toThrow(
+      'NEXT_REDIRECT',
+    );
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a read that failed still shows the page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    calls.orgRowError = new Error('read failed');
+    await renderSection({ state: 'none' } as StagingFilterParse);
+    expect(calls.worklist).toHaveLength(1);
+    warn.mockRestore();
   });
 });

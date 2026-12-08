@@ -183,22 +183,25 @@ create function pg_temp.sh_sql(p_order uuid, p_qty numeric, p_key text) returns 
                 p_order, '04660000-0000-0000-0000-0000000000d6', p_qty, p_key)
 $$;
 -- A definition with every line tagged '-- 0466' removed: the body as it was
--- before 0466 (P1 proves it by md5).
+-- before 0466 (P1 proves it by md5). 0525 later added lines tagged '-- 0525'
+-- to the kit body (each an added line only, 0525 S1); they are removed too.
 create function pg_temp.pre0466(p_sig text) returns text language sql stable as $$
-  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- 0466[^\n]*', '', 'g')
+  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- (0466|0525)[^\n]*', '', 'g')
 $$;
 create temp table ans (k text primary key, v text);
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
 select is(
-  (select string_agg(v.k || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- 0466[^\n]*', '', 'g'))
+  -- Re-pinned by 0525 (was kit 52aa3248): 0525 added lines tagged -- 0525 to
+  -- the kit body (0525 S1); they are removed with this file's own.
+  (select string_agg(v.k || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- (0466|0525)[^\n]*', '', 'g'))
                      || '|' || (select count(*) from regexp_matches(p.prosrc, '-- 0466', 'g'))::text, ' ' order by v.k)
      from (values ('kit',       'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)'),
                   ('rcpt',      'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)'),
                   ('recount',   'public.start_targeted_recount(uuid,uuid[],uuid[],text,text)'),
                   ('shortfall', 'public.draft_order_shortfall_pos(uuid,jsonb,text)')) v(k, sig)
      join pg_proc p on p.oid = v.sig::regprocedure),
-  'kit=52aa32489d62af5c89355b67f6493ea3|f0fac64fbdabf5870422e7b8fc3f7df3|7 '
+  'kit=d4886f04884f1c51e5979987bc381226|f0fac64fbdabf5870422e7b8fc3f7df3|7 '
   'rcpt=43d8753704c547012befef950747b965|ecd99069fa482371ac5bafeb3363b248|7 '
   'recount=5096548529d92d7a7e8aec2b4791e305|b22850a25b3b92d9a5f1ed02aa717aad|10 '
   'shortfall=7434557682c40aa984ef27d90fa77e22|1cf3a02ed7cb4b231ccc5f1e54ba0277|16',
@@ -243,7 +246,12 @@ select is(
   -- 0491-0493, 0495 and 0496 applied.
   -- Re-pinned by 0505 (was de59c8e1|18 / bdb95f1e|18): ledger._seal's warehouse arm
   -- gained the act-as expiry term (docket S47); nothing else in ledger moved.
-  'efb6e2af44be53607676d4baed0126a3|18 / b5d4b69bd5724a3f998ee3137f9a92fb|18',
+  -- Re-pinned by 0525 (was 'efb6e2af44be53607676d4baed0126a3|18 /
+  -- b5d4b69bd5724a3f998ee3137f9a92fb|18'): the kit body gained its lines tagged
+  -- -- 0525, which are taken out with the others on the second side, and the
+  -- four ledger.kit_* helpers were added, which stay on both sides (18 to 22).
+  -- 0525's S6 ties the move to those alone.
+  'cac9b19f7efd3ba2fbd32b49e5c2cb78|22 / 67974d1a5bb4e657acd7f5ba5d5c6336|22',
   'P2: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0466, 0491, 0495 and 0496, and with the two ledger bodies taken back to their pre-0466 text it is bdb95f1e|18 (5c7330b0|18 before 0496, 55c69cbd|18 before 0495, ee07dd0a|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 select is(
   (select string_agg(v.k || '=' || (select string_agg(case when m[1] = 'pg_current_xact_id()::text' then 'raise' when m[1] = 'coalesce(v_idem_prev, '''')' then 'restore' else m[1] end, ',')
@@ -375,6 +383,12 @@ select is(
   'create_return_request(uuid,jsonb,uuid):definer\n'
   'draft_order_shortfall_pos(uuid,jsonb,text):flag\n'
   'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text):flag\n'
+  -- Added by 0525: the staff hand-out path's two key writers (the insert and
+  -- the update of ledger.distribute_bundle, for a caller below manager).
+  -- Definers owned by postgres, each gated in its body on a ledger call, the
+  -- staff role and bundles:distribute (0525 S4, S5, H1 to H3).
+  'ledger.kit_hand_out_key_begin(uuid,text,text):definer\n'
+  'ledger.kit_hand_out_key_done(uuid,text,uuid):definer\n'
   'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text):flag\n'
   'start_targeted_recount(uuid,uuid[],uuid[],text,text):flag',
   'G8: every function that writes idempotency_keys is SECURITY DEFINER owned by postgres (the guard does not hold it) or raises the flag around its key writes; a new writer is a reviewed change here');
