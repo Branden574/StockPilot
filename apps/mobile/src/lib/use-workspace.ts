@@ -74,11 +74,24 @@ interface WorkspaceState {
   activeOrgName: string | null;
   activeRole: string | null;
   warehouses: WarehouseOption[];
+  /** The warehouse list is not one a read answered (a read that failed or was
+   *  slow): the saved warehouse is shown by the name saved with it, and
+   *  retryWorkspace reads the list again. */
+  warehousesUnread: boolean;
   activeWarehouseId: string | null;
   activeWarehouseName: string | null;
 }
 
 const WAREHOUSE_STORAGE_KEY = (orgId: string) => `workspace.activeWarehouseId.${orgId}`;
+
+/**
+ * The saved warehouse's name, saved with its id as JSON `{ id, name }`: a load
+ * whose warehouse read fails or is slow shows the saved warehouse by this name
+ * (resolveWarehouses) instead of widening every list to all warehouses. A
+ * `workspace.` key, so it is cleared with the others when the account changes
+ * (account-eviction.ts).
+ */
+const WAREHOUSE_LABEL_STORAGE_KEY = (orgId: string) => `workspace.activeWarehouseLabel.${orgId}`;
 
 const listeners = new Set<(state: WorkspaceState) => void>();
 let cached: WorkspaceState = {
@@ -88,6 +101,7 @@ let cached: WorkspaceState = {
   activeOrgName: null,
   activeRole: null,
   warehouses: [],
+  warehousesUnread: false,
   activeWarehouseId: null,
   activeWarehouseName: null,
 };
@@ -102,6 +116,7 @@ function noWorkspace(loading: boolean): WorkspaceState {
     activeOrgName: null,
     activeRole: null,
     warehouses: [],
+    warehousesUnread: false,
     activeWarehouseId: null,
     activeWarehouseName: null,
   };
@@ -453,6 +468,87 @@ function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null>
       },
     );
   });
+}
+
+/** The warehouse saved for an organization, with the name saved with it (null
+ *  when none was, or it was saved for another warehouse). */
+async function savedWarehouse(orgId: string): Promise<{ id: string; name: string | null } | null> {
+  const [id, label] = await Promise.all([
+    AsyncStorage.getItem(WAREHOUSE_STORAGE_KEY(orgId)),
+    AsyncStorage.getItem(WAREHOUSE_LABEL_STORAGE_KEY(orgId)),
+  ]);
+  if (!id) return null;
+  let name: string | null = null;
+  try {
+    const parsed = label ? (JSON.parse(label) as { id?: unknown; name?: unknown }) : null;
+    if (parsed && parsed.id === id && typeof parsed.name === 'string' && parsed.name) {
+      name = parsed.name;
+    }
+  } catch {
+    // An unreadable label is no name: the read decides, as before.
+  }
+  return { id, name };
+}
+
+/** Save (or with null, clear) the name of an organization's saved warehouse.
+ *  Never fails the caller: a label not saved only means a slow load cannot
+ *  name the warehouse and shows all warehouses, as it did before. */
+async function saveWarehouseLabel(orgId: string, warehouse: WarehouseOption | null): Promise<void> {
+  const labelKey = WAREHOUSE_LABEL_STORAGE_KEY(orgId);
+  try {
+    if (warehouse) {
+      await AsyncStorage.setItem(labelKey, JSON.stringify({ id: warehouse.id, name: warehouse.name }));
+    } else {
+      await AsyncStorage.removeItem(labelKey);
+    }
+  } catch (err) {
+    console.warn('[workspace] saving the warehouse name failed', err);
+  }
+}
+
+/** What a workspace shows after its warehouse read (see resolveWarehouses). */
+interface ResolvedWarehouses {
+  warehouses: WarehouseOption[];
+  activeWarehouseId: string | null;
+  /** The list is not one a read answered: retryWorkspace reads it again. */
+  unread: boolean;
+}
+
+/**
+ * The warehouse list and the active warehouse after a warehouse read.
+ *
+ * A read that answered: its list, and the saved warehouse when it is in it,
+ * else all warehouses. The saved name is brought up to date (an app that saved
+ * only the id, or a renamed warehouse). When the saved warehouse is not in it
+ * (archived, or no longer readable), its name is cleared and its id kept, so a
+ * later slow read shows all warehouses, as this read did.
+ *
+ * A read that failed or was slow (null): the saved warehouse alone, by the
+ * name saved with it, and the list marked unread. It used to be an empty list,
+ * so the saved warehouse was "not in it" and every list quietly widened to all
+ * warehouses on a slow first load. With no name saved for it there is nothing
+ * to show it by, and the workspace shows all warehouses, as before, until the
+ * retry reads the list.
+ */
+async function resolveWarehouses(
+  orgId: string,
+  read: WarehouseOption[] | null,
+): Promise<ResolvedWarehouses> {
+  const saved = await savedWarehouse(orgId);
+  if (read === null) {
+    if (saved?.name) {
+      return {
+        warehouses: [{ id: saved.id, name: saved.name }],
+        activeWarehouseId: saved.id,
+        unread: true,
+      };
+    }
+    return { warehouses: [], activeWarehouseId: null, unread: true };
+  }
+  const active = saved ? (read.find((w) => w.id === saved.id) ?? null) : null;
+  if (active && active.name !== saved?.name) await saveWarehouseLabel(orgId, active);
+  else if (!active && saved?.name) await saveWarehouseLabel(orgId, null);
+  return { warehouses: read, activeWarehouseId: active?.id ?? null, unread: false };
 }
 
 /** How long a workspace load waits for the membership and profile reads.
@@ -864,6 +960,7 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
   }
   let warehouses: WarehouseOption[] = [];
   let activeWarehouseId: string | null = null;
+  let listUnread = false;
   // No warehouse is read for a workspace the set-up hold holds the account
   // in: the hold shows organizations only. The load that runs once the app
   // is shown again (every screen that mounts runs one) reads them.
@@ -878,11 +975,14 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
       // failed membership read above: what this account already shows stays.
       warehouses = cached.warehouses;
       activeWarehouseId = cached.activeWarehouseId;
+      listUnread = cached.warehousesUnread;
     } else {
-      warehouses = read ?? [];
-      const persistedWh = await AsyncStorage.getItem(WAREHOUSE_STORAGE_KEY(activeOrgId));
-      activeWarehouseId =
-        persistedWh && warehouses.some((w) => w.id === persistedWh) ? persistedWh : null;
+      // A first load (or another workspace) has nothing of its own on screen
+      // to keep: the saved warehouse is kept by its saved name instead.
+      const resolved = await resolveWarehouses(activeOrgId, read);
+      warehouses = resolved.warehouses;
+      activeWarehouseId = resolved.activeWarehouseId;
+      listUnread = resolved.unread;
     }
   }
   if (accountEpoch() !== epochAtStart) return;
@@ -903,6 +1003,7 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
     activeOrgName: activeOrg?.name ?? null,
     activeRole: activeOrg?.role ?? null,
     warehouses,
+    warehousesUnread: activeOrgId !== null && listUnread,
     activeWarehouseId,
     activeWarehouseName: activeWarehouse?.name ?? null,
   });
@@ -962,8 +1063,8 @@ export function workspaceLoadingNow(): boolean {
  * returns to the foreground, when the connection comes back and on each sync
  * tick.
  *
- * Nothing happens while a workspace is shown (a switch or a load chose it),
- * while a load is already running, or with nobody signed in. It is an
+ * Nothing happens while a workspace is shown (a switch or a load chose it)
+ * unless its warehouse list was never read (warehousesUnread), while a load is already running, or with nobody signed in. It is an
  * ordinary hydrate, so the account epoch and switch rules above apply to it
  * unchanged. `memberships`, when given, is a membership answer just taken
  * (leaveRemovedWorkspace): the load uses it in place of a read of its own.
@@ -972,8 +1073,13 @@ export function retryWorkspace(memberships?: OrgOption[]): Promise<void> {
   if (retrying) return retrying;
   const userId = epochUserId;
   // A load already running (a screen that just mounted) answers the same way.
-  if (!userId || cached.activeOrgId !== null || loadsRunning > 0) return Promise.resolve();
-  publish({ loading: true });
+  if (!userId || loadsRunning > 0) return Promise.resolve();
+  // A workspace is shown: it is loaded again only when its warehouse list is
+  // one no read answered, and then quietly, with no spinner over the screen
+  // already showing it.
+  const shown = cached.activeOrgId !== null;
+  if (shown && !cached.warehousesUnread) return Promise.resolve();
+  if (!shown) publish({ loading: true });
   const run = hydrate(userId, memberships)
     .catch((err: unknown) => {
       // A storage read that threw: the screen offers Try again again, never a
@@ -1064,20 +1170,24 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
     activeOrgName: orgRow?.name ?? null,
     activeRole: orgRow?.role ?? null,
     warehouses: [],
+    warehousesUnread: false,
     activeWarehouseId: null,
     activeWarehouseName: null,
   });
   // A failed read leaves this new workspace with no warehouse list yet: there
-  // is nothing of its own on screen to keep. None is read for a workspace the
-  // set-up hold holds the account in (told by the publish above).
-  const warehouses = setUpHoldIn(ownerId, orgId) ? [] : ((await loadWarehousesBounded(orgId)) ?? []);
-  const persistedWh = await AsyncStorage.getItem(WAREHOUSE_STORAGE_KEY(orgId));
-  const activeWarehouseId =
-    persistedWh && warehouses.some((w) => w.id === persistedWh) ? persistedWh : null;
+  // is nothing of its own on screen to keep, so the warehouse saved for it is
+  // kept by the name saved with it and the list is read again on the next
+  // retry (resolveWarehouses). None is read for a workspace the set-up hold
+  // holds the account in (told by the publish above).
+  const resolved: ResolvedWarehouses = setUpHoldIn(ownerId, orgId)
+    ? { warehouses: [], activeWarehouseId: null, unread: false }
+    : await resolveWarehouses(orgId, await loadWarehousesBounded(orgId));
+  const { warehouses, activeWarehouseId } = resolved;
   const activeWarehouse = warehouses.find((w) => w.id === activeWarehouseId) ?? null;
   if (epoch !== accountEpoch()) return;
   publish({
     warehouses,
+    warehousesUnread: resolved.unread,
     activeWarehouseId,
     activeWarehouseName: activeWarehouse?.name ?? null,
   });
@@ -1098,12 +1208,15 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
 
 export async function setActiveWarehouse(warehouseId: string | null): Promise<void> {
   if (!cached.activeOrgId) return;
+  const orgId = cached.activeOrgId;
   const key = WAREHOUSE_STORAGE_KEY(cached.activeOrgId);
   if (warehouseId === null) {
     await AsyncStorage.removeItem(key);
   } else {
     await AsyncStorage.setItem(key, warehouseId);
   }
+  // Its name with it, so a slow load can still show it (resolveWarehouses).
+  await saveWarehouseLabel(orgId, cached.warehouses.find((w) => w.id === warehouseId) ?? null);
   const activeWarehouse = cached.warehouses.find((w) => w.id === warehouseId) ?? null;
   publish({
     activeWarehouseId: warehouseId,

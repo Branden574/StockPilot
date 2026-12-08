@@ -737,7 +737,7 @@ describe('7. the authenticator set-up hold', () => {
     );
     const sw = functionText('src/lib/use-workspace.ts', 'switchActiveOrg');
     expect(sw).toContain(
-      'const warehouses = setUpHoldIn(ownerId, orgId) ? [] : ((await loadWarehousesBounded(orgId)) ?? []);',
+      'setUpHoldIn(ownerId, orgId) ? { warehouses: [], activeWarehouseId: null, unread: false } : await resolveWarehouses(orgId, await loadWarehousesBounded(orgId));',
     );
     // The two warehouse reads are these, and the hold is told in publish before the screens.
     expect(code('src/lib/use-workspace.ts').match(/loadWarehousesBounded\(/g)).toHaveLength(3);
