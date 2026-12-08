@@ -613,11 +613,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
   'src/screens/movements.tsx': '5c8743262dd3be9142e2e3b0166d2e2a08d3d276ae36b534c71facf3920b9b6b',
-  'src/screens/po-imports.tsx': '109f59e68d08223f885bc75e859feb002eecbb42f26f74499848ef656a243d4e',
+  // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was
+  // 109f59e6...3d4e.
+  'src/screens/po-imports.tsx': '62c2fcaad133d6bee3d6ae771f368add3120f20255eb1565882de3693f7236ff',
   // Re-pinned for B35 (Classic is meant to change: Purchase orders has an Overdue view and dates
   // follow the organization's time zone). Before this the pin was 4430bcc0...05c6.
+  // Re-pinned with the owner's yes for B55 and B35 (Classic is meant to change: the list says when it shows only the first rows, and the Overdue view says when it is
+  // empty). Before this the pin was cb35e02f...87b7.
   'src/screens/purchase-orders.tsx':
-    'cb35e02faed64d34e5d756e8dd0470cd2753b2af4e9425737e77de61d31287b7',
+    '0dd9c5779e6b8b933d532f52e4c3dfeed82baf0812c481870cc821894e52a656',
   'src/screens/rentals.tsx': 'a9b4f8ac55497379cbcfbdc1dcf11542586119945845d22499019565f2db0559',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
@@ -783,8 +787,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text size is centred like the glyph and words under it; its own list state does not; the owner
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 5f70475d...97ea.
+  // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was d605027a...acf7.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    'd605027ace4c70ec72270604af63a73d293af81dcdd354be70b96e527ceeacf7',
+    'd7ff8b28a5a27d5a77ce3d66c346602405bdbb827fcc90e90e78019ab7bf10f3',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
