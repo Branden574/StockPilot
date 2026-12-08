@@ -518,6 +518,28 @@ def find_exact(label, elements=None):
             if label_of(e).strip() == label and on_screen(e)]
 
 
+def paste_choice(hits):
+    """Pick the long-press edit menu's "Paste" out of every exact "Paste" hit.
+
+    On an iPad with iOS 27 the software keyboard's shortcut bar carries its own
+    icon-only "Paste" button (about 22 pt wide, low on the screen). Tapping it is
+    a programmatic paste, and iOS then asks "would like to paste from
+    CoreSimulatorBridge", which stalls sign-in. The edit menu's entry (near the
+    field, wider) is a user paste and raises no prompt. So drop narrow buttons
+    in the lower part of the screen and take the first hit that is left.
+
+    Not ported from the B44 iPad driver, on purpose: its record-only
+    dismiss_overlays() (smoke's flows rely on closing a notification sheet) and
+    its tolerance of idb timeouts (HID failures must stay loud, see idb()).
+    """
+    for e in hits:
+        fr = frame_of(e)
+        if fr and fr[2] < 30 and fr[1] >= SCREEN_H * 0.65:
+            continue
+        return e
+    return None
+
+
 def paste_into(el, text):
     """Type via the simulator pasteboard.
 
@@ -534,10 +556,10 @@ def paste_into(el, text):
     time.sleep(0.5)
     idb("ui", "tap", str(cx), str(cy), "--duration", "1.3")
     time.sleep(1.2)
-    hits = find_exact("Paste")
-    if not hits:
+    choice = paste_choice(find_exact("Paste"))
+    if choice is None:
         return False
-    tap_element(hits[0])
+    tap_element(choice)
     time.sleep(0.8)
     return True
 
