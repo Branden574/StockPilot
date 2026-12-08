@@ -17,6 +17,11 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 vi.mock('@/lib/auth/warehouse', () => {
   class ForbiddenError extends Error {
     readonly code = 'forbidden' as const;
+    readonly accessUnreadable: boolean;
+    constructor(message = 'Forbidden', opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
   }
   const getWarehouseAccess = vi.fn();
   return {
@@ -232,7 +237,7 @@ describe.each(READERS)('%s: a member limited to some warehouses', (_name, read) 
     expect([...messages]).toEqual(['Cycle count not found']);
   });
 
-  it('warehouse access that could not be read is an error to try again, never a count and never "not found"', async () => {
+  it('warehouse access that could not be read says so, to try again: never a count and never "not found"', async () => {
     accessUnreadable();
     for (const header of [
       { warehouse_id: null, assigned_to: ME },
@@ -240,10 +245,25 @@ describe.each(READERS)('%s: a member limited to some warehouses', (_name, read) 
     ]) {
       const { stub, svc } = svcOver(header);
       await expect(read(svc), JSON.stringify(header)).rejects.toMatchObject({
-        code: 'internal_error',
+        code: 'forbidden',
+        accessUnreadable: true,
+        message: "We couldn't check your warehouse access. Try again in a moment.",
       });
       expectNoLineRead(stub);
     }
+  });
+});
+
+describe('addNote: a member limited to some warehouses', () => {
+  it('warehouse access that could not be read says so, to try again, and no note is written', async () => {
+    accessUnreadable();
+    const { stub, svc } = svcOver({ warehouse_id: 'wh-a', status: 'completed' });
+    await expect(svc.addNote('cc-1', 'Shelf 4 recounted.')).rejects.toMatchObject({
+      code: 'forbidden',
+      accessUnreadable: true,
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    });
+    expect(stub.rpcCalls).toHaveLength(0);
   });
 });
 

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModuleId } from '@stockpilot/core';
+import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, type ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { ServiceError } from '@/server/services/context';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { makeSupabaseStub } from '@/test/supabase-mock';
@@ -148,11 +149,22 @@ describe('GET /api/v1/cycle-counts', () => {
     });
     expect((await GET(get())).status).toBe(403);
 
+  });
+
+  it('warehouse access that could not be read is the retryable 503, never an empty list', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx());
     mockListPage(async () => {
-      throw new ServiceError('internal_error', 'Could not check which warehouses you can see. Try again.');
+      throw new ForbiddenError("We couldn't check your warehouse access. Try again in a moment.", {
+        accessUnreadable: true,
+      });
     });
-    expect((await GET(get())).status).toBe(500);
+    const res = await GET(get());
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'check_failed',
+      message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+    });
   });
 
   it('an unexpected throw is a 500 with no detail', async () => {

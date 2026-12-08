@@ -25,7 +25,14 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
 vi.mock('@/lib/auth/warehouse', () => {
-  class ForbiddenError extends Error {}
+  class ForbiddenError extends Error {
+    readonly code = 'forbidden' as const;
+    readonly accessUnreadable: boolean;
+    constructor(message = 'Forbidden', opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
+  }
   return {
     ForbiddenError,
     getWarehouseAccess: vi.fn(),
@@ -204,7 +211,7 @@ describe('a member limited to some warehouses', () => {
     expect(missing.body).toEqual(NOT_FOUND);
   });
 
-  it('warehouse access that could not be read: a 500 to try again, never the exceptions and never 404', async () => {
+  it('warehouse access that could not be read: the retryable 503, never the exceptions and never 404', async () => {
     vi.mocked(getWarehouseAccess).mockResolvedValue({
       readableIds: [],
       writableIds: [],
@@ -213,8 +220,12 @@ describe('a member limited to some warehouses', () => {
       unreadable: true,
     });
     const got = await getFor('staff', { warehouse_id: 'wh-a', assigned_to: ME });
-    expect(got.res.status).toBe(500);
-    expect(got.body).not.toHaveProperty('exceptions');
+    expect(got.res.status).toBe(503);
+    expect(got.res.headers.get('Retry-After')).toBe('5');
+    expect(got.body).toEqual({
+      error: 'check_failed',
+      message: "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.",
+    });
     expect(got.stub.fromCalls).not.toContain('exception_occurrences');
     expect(got.stub.fromCalls).not.toContain('cycle_count_lines');
   });

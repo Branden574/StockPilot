@@ -3,6 +3,8 @@ import { renderToStream } from '@react-pdf/renderer';
 
 import { can, formatCycleCountNumber, resolveOrgTimezone, variantLabel } from '@stockpilot/core';
 
+import { ForbiddenError } from '@/lib/auth/warehouse';
+import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
@@ -268,6 +270,11 @@ export async function GET(
         { error: e.code, message: e.message },
         { status: serviceErrorStatus(e.code) },
       );
+    }
+    // The count read rule could not read the member's own warehouse access:
+    // the retryable 503 the other count routes answer, not a fault.
+    if (e instanceof ForbiddenError && e.accessUnreadable) {
+      return forbiddenOrInternalResponse(e, 'pdf.cycle_count');
     }
     void reportError(e, { tag: 'pdf.cycle_count' });
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });

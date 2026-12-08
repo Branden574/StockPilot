@@ -33,6 +33,7 @@ vi.mock('@/server/services/context', async (importOriginal) => ({
 const reportError = vi.fn();
 vi.mock('@/lib/error-reporter', () => ({ reportError: (...a: unknown[]) => reportError(...a) }));
 
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { ServiceError } from '@/server/services/context';
 
 import { LinkedExceptionsBlock, LinkedExceptionsView } from './linked-exceptions-block';
@@ -189,6 +190,18 @@ describe('LinkedExceptionsBlock', () => {
     render(await LinkedExceptionsBlock({ cycleCountId: 'cc-2' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Linked exceptions are unavailable right now.');
     expect(reportError).toHaveBeenCalled();
+  });
+
+  it('warehouse access that could not be read is shown as unavailable, never as nothing', async () => {
+    listForCount.mockRejectedValue(
+      new ForbiddenError("We couldn't check your warehouse access. Try again in a moment.", {
+        accessUnreadable: true,
+      }),
+    );
+    render(await LinkedExceptionsBlock({ cycleCountId: 'cc-2' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Linked exceptions are unavailable right now. Reload the page to try again.',
+    );
   });
 
   it('a reader who may not read exceptions sees nothing', async () => {
