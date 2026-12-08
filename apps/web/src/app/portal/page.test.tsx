@@ -13,11 +13,13 @@ const portal = vi.hoisted(() => ({
   catalog: [] as unknown[],
   orders: [] as unknown[],
   returnsEnabled: false,
+  orderCount: null as number | null,
 }));
 vi.mock('@/server/services/portal', () => ({
   resolvePortalContext: async () => portal.ctx,
   portalCatalog: vi.fn(async () => portal.catalog),
   portalOrders: vi.fn(async () => portal.orders),
+  portalOrderCount: vi.fn(async () => portal.orderCount),
   portalReturnsEnabled: vi.fn(async () => portal.returnsEnabled),
 }));
 vi.mock('@/lib/returns/exchange-switch', () => ({ exchangeCreateEnabled: () => true }));
@@ -44,6 +46,7 @@ beforeEach(() => {
   portal.catalog = [];
   portal.orders = [];
   portal.returnsEnabled = false;
+  portal.orderCount = null;
   shopProps.value = null;
   accountSync.userIds = [];
 });
@@ -78,6 +81,7 @@ describe('/portal, a portal customer (P5.1 step B)', () => {
     };
     portal.catalog = [{ itemId: 'i-1' }];
     portal.orders = [{ id: 'o-1' }];
+    portal.orderCount = 73;
     portal.returnsEnabled = true;
     const { container } = render(await PortalPage());
 
@@ -98,6 +102,7 @@ describe('/portal, a portal customer (P5.1 step B)', () => {
     expect(shopProps.value).toEqual({
       catalog: [{ itemId: 'i-1' }],
       orders: [{ id: 'o-1' }],
+      totalOrders: 73,
       returnsEnabled: true,
       exchangesEnabled: true,
       pricingMode: 'priced',
