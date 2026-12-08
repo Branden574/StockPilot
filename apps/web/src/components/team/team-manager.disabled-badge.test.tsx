@@ -68,6 +68,7 @@ function renderTeam(
   render(
     <TeamManager
       currentUserRole={currentUserRole}
+      currentUserId="u-viewer"
       members={members.map((m) => baseMember(m))}
       pendingInvites={[]}
       charters={[]}
@@ -160,6 +161,7 @@ describe("TeamManager — the Disabled badge's time is the organization's", () =
     return (
       <TeamManager
         currentUserRole="admin"
+        currentUserId="u-viewer"
         members={[baseMember({ id: 'm2', fullName: 'Disabled Person', disabledAt: EVENING })]}
         pendingInvites={[]}
         charters={[]}

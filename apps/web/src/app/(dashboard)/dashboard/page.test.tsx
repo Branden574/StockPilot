@@ -626,3 +626,46 @@ describe('/dashboard header: the same actions behind the same gates', () => {
     expect(findByTypeName(await DashboardHome(), 'DemoScenarios')).not.toBeNull();
   });
 });
+
+// The value card's location filter, basis toggle and Compare menu read
+// /api/dashboard/value-series, which answers manager and above (its
+// isManagerOrAbove check). The page tells the card the same thing, by role,
+// whatever the member's permission set says.
+describe('/dashboard: the value card controls follow the value-series route', () => {
+  it.each([
+    ['owner', true],
+    ['admin', true],
+    ['manager', true],
+    ['staff', false],
+    ['viewer', false],
+  ] as const)('%s: canChangeValueView is %s', async (role, expected) => {
+    calls.viewer = { role, permissions: effectivePermissions(role) };
+    const body = await startBody();
+    await body.done;
+    expect(widgetProps).toHaveBeenCalledTimes(1);
+    expect(widgetProps.mock.calls[0]![0].canChangeValueView).toBe(expected);
+  });
+
+  it('a staff member granted extra permissions is still not offered the controls', async () => {
+    calls.viewer = {
+      role: 'staff',
+      permissions: new Set([...effectivePermissions('staff'), 'reports:read', 'reports:export']),
+    };
+    const body = await startBody();
+    await body.done;
+    expect(widgetProps.mock.calls[0]![0].canChangeValueView).toBe(false);
+  });
+
+  it('every role still gets the same default series for the chart', async () => {
+    const seen: unknown[] = [];
+    for (const role of ['owner', 'staff', 'viewer'] as const) {
+      widgetProps.mockClear();
+      calls.viewer = { role, permissions: effectivePermissions(role) };
+      const body = await startBody();
+      await body.done;
+      seen.push(widgetProps.mock.calls[0]![0].valueSeries);
+    }
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
+  });
+});

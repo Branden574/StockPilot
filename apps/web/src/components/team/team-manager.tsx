@@ -132,6 +132,9 @@ interface PendingInvite {
 
 interface TeamManagerProps {
   currentUserRole: Role;
+  /** The signed-in member's user id: their own row offers neither Change role
+   *  nor Remove, which the service refuses for one's own membership. */
+  currentUserId: string;
   members: Member[];
   pendingInvites: PendingInvite[];
   charters: Array<{ id: string; name: string }>;
@@ -176,6 +179,7 @@ export const RESET_LINK_UNCONFIRMED_COPY =
 
 export function TeamManager({
   currentUserRole,
+  currentUserId,
   members,
   pendingInvites,
   charters,
@@ -230,6 +234,7 @@ export function TeamManager({
                 key={m.id}
                 member={m}
                 currentUserRole={currentUserRole}
+                currentUserId={currentUserId}
                 allCategories={allCategories}
                 initiallyGranted={grantsByUser[m.userId] ?? []}
                 charters={charters}
@@ -285,6 +290,7 @@ export function TeamManager({
 function MemberRow({
   member,
   currentUserRole,
+  currentUserId,
   allCategories,
   initiallyGranted,
   charters,
@@ -297,6 +303,7 @@ function MemberRow({
 }: {
   member: Member;
   currentUserRole: Role;
+  currentUserId: string;
   allCategories: Array<{ id: string; name: string }>;
   initiallyGranted: string[];
   charters: Array<{ id: string; name: string }>;
@@ -358,6 +365,21 @@ function MemberRow({
   // (staff/viewer). Manager/admin/owner bypass warehouse scoping entirely.
   const isWarehouseScopedRole = member.role === 'staff' || member.role === 'viewer';
   const canManageWarehouseAccess = canManage && isWarehouseScopedRole;
+  // The signed-in member's own row. The service refuses a change of one's own
+  // role and one's own removal (server/services/team.ts updateMemberRole and
+  // removeMember), so the menu offers neither here; the rest of it stays.
+  const isOwnRow = member.userId === currentUserId;
+  const canChangeRoleOrRemove = canManage && !isOwnRow;
+  // Without those two, a row whose other entries are all absent would open an
+  // empty menu, so it gets no menu button.
+  const hasRowMenu =
+    canManage &&
+    (canChangeRoleOrRemove ||
+      member.acceptedAt !== null ||
+      canManageWarehouseAccess ||
+      canManageCharters ||
+      member.role === 'viewer' ||
+      canTransferOwnership);
   const displayName = member.fullName ?? member.email;
   const removeText = removeDialogText(openWork, displayName, warehouseSingular);
   // "Warehouse access" cell: All warehouses > assigned warehouse name > em
@@ -599,7 +621,7 @@ function MemberRow({
         {member.acceptedAt ? formatRelative(member.acceptedAt) : '—'}
       </TableCell>
       <TableCell>
-        {canManage && (
+        {hasRowMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label={`Actions for ${displayName}`}>
@@ -607,17 +629,21 @@ function MemberRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Change role</DropdownMenuLabel>
-              {ASSIGNABLE_ROLES.map((r) => (
-                <DropdownMenuItem
-                  key={r}
-                  disabled={member.role === r}
-                  onClick={() => changeRole(r)}
-                >
-                  {r.charAt(0).toUpperCase() + r.slice(1)}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
+              {canChangeRoleOrRemove && (
+                <>
+                  <DropdownMenuLabel>Change role</DropdownMenuLabel>
+                  {ASSIGNABLE_ROLES.map((r) => (
+                    <DropdownMenuItem
+                      key={r}
+                      disabled={member.role === r}
+                      onClick={() => changeRole(r)}
+                    >
+                      {r.charAt(0).toUpperCase() + r.slice(1)}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {/* Only accepted members can be handed deliveries. */}
               {member.acceptedAt !== null && (
                 <DropdownMenuItem onClick={() => void toggleDriver()}>
@@ -652,9 +678,11 @@ function MemberRow({
                   Transfer ownership…
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => void openRemove()} className="text-destructive">
-                <Trash2 className="mr-2 h-4 w-4" /> Remove
-              </DropdownMenuItem>
+              {canChangeRoleOrRemove && (
+                <DropdownMenuItem onClick={() => void openRemove()} className="text-destructive">
+                  <Trash2 className="mr-2 h-4 w-4" /> Remove
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}

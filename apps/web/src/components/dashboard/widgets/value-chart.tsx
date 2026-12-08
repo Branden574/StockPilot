@@ -8,7 +8,8 @@ import type { DashboardWidgetProps } from './types';
  * which owns the card, its controls (location / basis / compare) and all
  * on-demand fetching. The default view still renders from the SSR seed with
  * ZERO extra fetches on dashboard load — the island only fetches when the
- * operator changes a control.
+ * operator changes a control. The controls are offered only to a member the
+ * series route answers (`canChangeValueView`, set by the page).
  *
  * The widget renderer (index.tsx) places it: beside the movements breakdown
  * when the two are adjacent, full width on its own.
@@ -19,6 +20,7 @@ export function ValueChartWidget({
   warehouseFilter,
   inventoryValue,
   inventoryValueDelta,
+  canChangeValueView,
 }: DashboardWidgetProps) {
   return (
     <ValueChartInteractive
@@ -28,6 +30,7 @@ export function ValueChartWidget({
       initialWarehouseId={warehouseFilter}
       initialValue={inventoryValue}
       initialDelta={inventoryValueDelta}
+      canChangeView={canChangeValueView}
     />
   );
 }
