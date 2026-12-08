@@ -65,6 +65,7 @@ import {
   type NeededByRevisionOutcome,
   type WallClock,
 } from '@stockpilot/core';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 // ── The phone's own control words (the web dialog has no chips) ─────────────
 
@@ -87,7 +88,7 @@ export const NEEDED_BY_CANNOT_OPEN_TITLE = "Can't change the needed-by date";
 /** The server answered 200 with something this build cannot read. */
 export const NEEDED_BY_ANSWER_UNREADABLE_COPY =
   "The server's answer couldn't be read, so the date may or may not have changed. Check the order's needed-by date before trying again.";
-export const NEEDED_BY_TOO_MANY_COPY = 'Too many requests. Wait a moment and try again.';
+export const NEEDED_BY_TOO_MANY_COPY = TOO_MANY_TRIES_COPY;
 
 /** The org's zone is one this phone's engine does not know (Hermes ships a
  *  reduced ICU): times would be shown in another zone than the server uses. */

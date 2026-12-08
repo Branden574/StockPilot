@@ -233,4 +233,13 @@ describe('the other review fixes', () => {
     const file = 'app/bundles/index.tsx';
     expect(code(file)).toContain(flatNorm('lg && [lg.font.displaySemi, GLASS_NAV_CAPSULE_LABEL]'));
   });
+
+  // Mutation caught: the PO import's created date back in the phone's own zone.
+  it("a PO import's created date is shown in the organization's time zone", () => {
+    const po = code('app/po-import/[id].tsx');
+    expect(po).toContain(flatNorm('formatPoImportDate(new Date(header.created_at), zone)'));
+    expect(po).toContain(flatNorm('readOrgTimeZone(supabase, orgId)'));
+    expect(po).toContain(flatNorm('nextKnownOrgZone(prev, orgId, zoneRead)'));
+    expect(po).not.toContain('new Date(header.created_at).toLocaleDateString');
+  });
 });

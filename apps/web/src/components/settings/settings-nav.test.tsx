@@ -25,7 +25,11 @@ import {
   visibleSettingsGroups,
 } from './settings-nav';
 
-const everything = { permissions: [...PERMISSIONS], modules: ['maintenance_requests' as const] };
+const everything = {
+  role: 'owner' as const,
+  permissions: [...PERMISSIONS],
+  modules: ['maintenance_requests' as const, 'public_requests' as const],
+};
 
 beforeEach(() => {
   pathHolder.current = '/dashboard/settings/security';
@@ -47,25 +51,21 @@ describe('settings gate table', () => {
     ]);
   });
 
-  it('keeps the five base destinations ungated and Maintenance requests behind both its gates', () => {
-    const base = visibleSettingsGroups({ permissions: [], modules: [] }).flatMap((g) =>
-      g.entries.map((e) => e.title),
+  it('keeps the four base destinations ungated and Maintenance requests behind both its gates', () => {
+    const base = visibleSettingsGroups({ role: 'viewer', permissions: [], modules: [] }).flatMap(
+      (g) => g.entries.map((e) => e.title),
     );
-    expect(base).toEqual([
-      'Profile',
-      'Security',
-      'Notifications',
-      'Organization',
-      'Roles & permissions',
-    ]);
+    expect(base).toEqual(['Profile', 'Security', 'Notifications', 'Roles & permissions']);
 
     const configureOnly = visibleSettingsGroups({
+      role: 'owner',
       permissions: ['maintenance_requests:configure'],
       modules: [],
     }).flatMap((g) => g.entries.map((e) => e.title));
     expect(configureOnly).not.toContain('Maintenance requests');
 
     const moduleOnly = visibleSettingsGroups({
+      role: 'owner',
       permissions: [],
       modules: ['maintenance_requests'],
     }).flatMap((g) => g.entries.map((e) => e.title));
@@ -80,8 +80,8 @@ describe('settings gate table', () => {
   // offered a destination that then turns them away.
   describe('tiles follow their pages (B11 part 4c)', () => {
     const titlesFor = (permissions: string[]) =>
-      visibleSettingsGroups({ permissions, modules: [] }).flatMap((g) =>
-        g.entries.map((e) => e.title),
+      visibleSettingsGroups({ role: 'owner', permissions, modules: ['public_requests'] }).flatMap(
+        (g) => g.entries.map((e) => e.title),
       );
 
     it('Public requests shows to someone who manages public links or edits organization details, not to an approver alone', () => {
@@ -98,10 +98,35 @@ describe('settings gate table', () => {
       expect(titlesFor(['organization:update'])).toContain('Backups & restore');
     });
 
+    it('Organization shows to an owner or an admin and to nobody below, whatever permissions they hold (B11 part d)', () => {
+      const titles = (role: 'owner' | 'admin' | 'manager' | 'staff' | 'viewer') =>
+        visibleSettingsGroups({ role, permissions: [...PERMISSIONS], modules: [] }).flatMap((g) =>
+          g.entries.map((e) => e.title),
+        );
+      expect(titles('owner')).toContain('Organization');
+      expect(titles('admin')).toContain('Organization');
+      for (const role of ['manager', 'staff', 'viewer'] as const) {
+        expect(titles(role)).not.toContain('Organization');
+      }
+    });
+
+    it('Public requests shows only while its module is on, and says so when the module could not be checked (B11 part d)', () => {
+      const base = { role: 'owner' as const, permissions: ['public_links:manage'] };
+      const find = (access: Parameters<typeof visibleSettingsGroups>[0]) =>
+        visibleSettingsGroups(access)
+          .flatMap((g) => g.entries)
+          .find((e) => e.title === 'Public requests');
+      expect(find({ ...base, modules: [] })).toBeUndefined();
+      expect(find({ ...base, modules: ['public_requests'] })?.unchecked).toBeUndefined();
+      expect(find({ ...base, modules: [], uncheckedModules: ['public_requests'] })?.unchecked).toBe(
+        true,
+      );
+    });
+
     it('the sub-nav follows the same table', () => {
       render(
         <SettingsSubNav
-          access={{ permissions: ['orders:approve', 'items:delete'], modules: [] }}
+          access={{ role: 'owner', permissions: ['orders:approve', 'items:delete'], modules: [] }}
         />,
       );
       const nav = screen.getByRole('navigation', { name: 'Settings' });
@@ -129,6 +154,7 @@ describe('settings gate table', () => {
 
     it('keeps the destination, marked unchecked, for a caller its permission shows it to', () => {
       const entries = entriesOf({
+        role: 'owner',
         permissions: ['maintenance_requests:configure'],
         modules: [],
         uncheckedModules: ['maintenance_requests'],
@@ -145,6 +171,7 @@ describe('settings gate table', () => {
 
     it('never shows it to a caller without that permission', () => {
       const entries = entriesOf({
+        role: 'owner',
         permissions: [],
         modules: [],
         uncheckedModules: ['maintenance_requests'],
@@ -161,6 +188,7 @@ describe('settings gate table', () => {
 
     it('is never the current destination, even on its own path', () => {
       const groups = visibleSettingsGroups({
+        role: 'owner',
         permissions: [...PERMISSIONS],
         modules: [],
         uncheckedModules: ['maintenance_requests'],
@@ -175,8 +203,9 @@ describe('settings gate table', () => {
       render(
         <SettingsSubNav
           access={{
+            role: 'owner',
             permissions: [...PERMISSIONS],
-            modules: [],
+            modules: ['public_requests'],
             uncheckedModules: ['maintenance_requests'],
           }}
         />,

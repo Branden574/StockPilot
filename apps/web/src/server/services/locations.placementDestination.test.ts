@@ -277,7 +277,8 @@ describe('the exception is SCOPED: ordinary location creation still needs locati
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect((res.error as ServiceError).code).toBe('forbidden');
-      expect((res.error as ServiceError).message).toMatch(/locations:manage/);
+      expect((res.error as ServiceError).message).toBe('You do not have access to do that.');
+      expect((res.error as ServiceError).missingPermission).toBe('locations:manage');
     }
     expect(stub.chainArgs.get('locations.insert')).toBeUndefined();
     expect(mints(stub)).toHaveLength(0);

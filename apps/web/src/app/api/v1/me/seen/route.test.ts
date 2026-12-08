@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModuleId } from '@stockpilot/core';
 
+import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { withApiContext } from '@/lib/auth/api-context';
+import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { reportError } from '@/lib/error-reporter';
 
 import { POST } from './route';
@@ -101,5 +104,45 @@ describe('POST /api/v1/me/seen', () => {
   it('is never cached', async () => {
     const res = await POST(req());
     expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
+/**
+ * The caller could not be worked out because a read behind withApiContext did
+ * not answer. The route answers that itself, in JSON, as the other v1 routes
+ * do (server/lib/api-error-response.ts internalErrorResponse): still a 500,
+ * so a client that sends the beacon again later keeps doing so, and never the
+ * 200 of a stamp that was tried.
+ */
+describe('POST /api/v1/me/seen: the caller could not be worked out', () => {
+  it.each([
+    ['the membership read', new MembershipUnavailableError()],
+    ['the permission read', new PermissionsUnavailableError()],
+    ['the account status read', new AccountStatusUnavailableError()],
+  ])('%s did not answer: 500 in JSON with its sentence, nothing stamped', async (_name, error) => {
+    vi.mocked(withApiContext).mockRejectedValue(error);
+    const res = await POST(req());
+    expect(res.status).toBe(500);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await res.json()).toEqual({ error: 'internal_error', message: error.message });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(reportError).mock.calls[0]![1]).toMatchObject({
+      tag: 'api.v1.me.seen',
+      level: 'warning',
+    });
+  });
+
+  it('any other failure of that read: 500 in JSON with the fixed sentence, never its own text', async () => {
+    vi.mocked(withApiContext).mockRejectedValue(new Error('connect ETIMEDOUT 10.0.0.1'));
+    const res = await POST(req());
+    expect(res.status).toBe(500);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expect(await res.json()).toEqual({
+      error: 'internal_error',
+      message: 'Something went wrong. Please try again.',
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 });

@@ -46,6 +46,7 @@ function orgServer(opts: {
 }
 
 const member = (i: number, accepted = true): OrgMemberRow => ({
+  id: `membership-${i}`,
   user_id: uuid(i),
   role: i === 0 ? 'owner' : 'staff',
   accepted_at: accepted ? '2026-09-01T00:00:00Z' : null,

@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { unstable_cache } from 'next/cache';
 
 import {
@@ -13,6 +15,47 @@ import {
   type ImageKind,
 } from '@/lib/image-decode';
 import { fetchItemImage, itemImageFetchRoute } from '@/lib/item-image-fetch';
+
+/**
+ * The failed pictures of one prefetchImagesAsDataUris call. A document with
+ * many broken pictures writes one summary line when the call ends, not one
+ * line per picture. The decoder-side failures inside the cached functions
+ * reach it through the call's async context; with no call around them (none
+ * today) they log their own line.
+ */
+type FailureTally = { count: number; reasons: Map<string, number> };
+const failureTally = new AsyncLocalStorage<FailureTally>();
+
+/** At most this many distinct reasons are written in the summary line. */
+const SUMMARY_REASON_SAMPLE = 3;
+const SUMMARY_REASON_MAX_CHARS = 120;
+
+/** A reason with anything from a '?' to the next space or ')' removed, so a
+ *  signed-URL token in an error text is never written. */
+function reasonText(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw.replace(/\?[^\s)]*/g, '').slice(0, SUMMARY_REASON_MAX_CHARS);
+}
+
+function recordPictureFailure(what: string, err: unknown): void {
+  const reason = `${what}: ${reasonText(err)}`;
+  const tally = failureTally.getStore();
+  if (!tally) {
+    console.warn(`[pdf-image] ${reason}`);
+    return;
+  }
+  tally.count += 1;
+  tally.reasons.set(reason, (tally.reasons.get(reason) ?? 0) + 1);
+}
+
+function summaryLine(tally: FailureTally, total: number): string {
+  const sample = [...tally.reasons]
+    .slice(0, SUMMARY_REASON_SAMPLE)
+    .map(([reason, n]) => `${reason} (x${n})`)
+    .join('; ');
+  const more = tally.reasons.size - SUMMARY_REASON_SAMPLE;
+  return `[pdf-image] ${tally.count} of ${total} images failed: ${sample}${more > 0 ? `; and ${more} more kinds` : ''}`;
+}
 
 /** How long one image or logo fetch may take before it is aborted. */
 export const PDF_IMAGE_TIMEOUT_MS = 8_000;
@@ -118,9 +161,7 @@ async function ensurePdfCompatibleBytes(
     if (!failedOnThePicture(err)) throw err;
     // Log why, so a blank image in a PDF is diagnosable instead of silent.
     // Caller treats null as "no image".
-    console.warn(
-      `[pdf-image] transcode failed (declaredContentType=${declaredContentType}): ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordPictureFailure(`transcode failed (declaredContentType=${declaredContentType})`, err);
     return null;
   }
 }
@@ -142,9 +183,7 @@ async function downscaleForPdf(rawBytes: Buffer, maxEdgePx: number): Promise<Buf
     });
   } catch (err) {
     if (!failedOnThePicture(err)) throw err;
-    console.warn(
-      `[pdf-image] downscale failed: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    recordPictureFailure('downscale failed', err);
     return null;
   }
 }
@@ -429,21 +468,26 @@ export async function prefetchImagesAsDataUris<K>(
       try {
         out.set(key, await dataUriFromCaches(url, maxEdgePx));
       } catch (err) {
-        console.warn(
-          `[pdf-image] prefetch failed for ${pdfImageLogLabel(url)}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        recordPictureFailure(`prefetch failed for ${pdfImageLogLabel(url)}`, err);
         out.set(key, null);
       }
     }
   }
 
-  await withHeavyShare(
-    () =>
-      Promise.all(
-        Array.from({ length: Math.min(PREFETCH_CONCURRENCY, list.length) }, () => worker()),
+  const tally: FailureTally = { count: 0, reasons: new Map() };
+  try {
+    await failureTally.run(tally, () =>
+      withHeavyShare(
+        () =>
+          Promise.all(
+            Array.from({ length: Math.min(PREFETCH_CONCURRENCY, list.length) }, () => worker()),
+          ),
+        opts.signal,
       ),
-    opts.signal,
-  );
+    );
+  } finally {
+    if (tally.count > 0) console.warn(summaryLine(tally, list.length));
+  }
   return out;
 }
 

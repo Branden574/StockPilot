@@ -105,6 +105,10 @@ import { FONT, TYPE_CEILING, capTo, palette, space, type Palette } from '@/lib/t
 import { useHoldAppearanceAdoptionWhileFocused } from '@/lib/appearance/use-adoption-hold';
 import { useTheme } from '@/lib/use-theme';
 
+/** A read made before the workspace is known: said, never dropped. */
+const SCAN_NO_WORKSPACE_MESSAGE =
+  'Could not load your workspace. Check your connection and try again.';
+
 interface FoundItem {
   id: string;
   name: string;
@@ -484,7 +488,7 @@ export default function Scan() {
   }
 
   async function onBarCodeScanned({ data }: { data: string }) {
-    if (busy || !orgId || data === lastCode) return;
+    if (busy || data === lastCode) return;
     setLastCode(data);
     setBusy(true);
     setScanning(false);
@@ -527,6 +531,18 @@ export default function Scan() {
     // /dashboard/inventory/<id> — pull the id out and load by id
     // directly. Plain barcodes (Code 128 / EAN / UPC) don't carry the
     // URL prefix, so they fall through to barcode/sku lookup.
+    // No workspace known (offline at first launch, nothing cached): said,
+    // and nothing is looked up.
+    if (!orgId) {
+      Alert.alert(
+        SCAN_LOOKUP_FAILED.title,
+        SCAN_NO_WORKSPACE_MESSAGE,
+        [{ text: 'OK', onPress: reset }],
+      );
+      setBusy(false);
+      return;
+    }
+
     const directId = parseItemId(data);
     const found = directId
       ? await loadItemById(directId)
@@ -1507,7 +1523,7 @@ export default function Scan() {
                     SKU {c.sku}
                   </Text>
                   <Text style={styles.pickerRowSubtitle} numberOfLines={1}>
-                    {c.placementLabel ?? 'No bin set'} · {c.quantityOnHand} on hand
+                    {c.placementLabel ?? 'No rack set'} · {c.quantityOnHand} on hand
                   </Text>
                 </Pressable>
               ))}

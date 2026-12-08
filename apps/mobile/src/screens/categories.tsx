@@ -12,6 +12,8 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { countItemsByCategory } from '@/lib/category-counts';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -118,12 +120,17 @@ export default function Categories() {
     const seq = ++seqRef.current;
     let rows: Category[] | null = null;
     try {
-      const { data, error } = await supabase
-        .from('categories')
-        .select('id, name, description, color, parent_id')
-        .eq('organization_id', orgId)
-        .is('deleted_at', null)
-        .order('name', { ascending: true });
+      const { data, error } = await readAllLookupPages<Omit<Category, 'itemCount'>>(
+        (from, to) =>
+          supabase
+            .from('categories')
+            .select('id, name, description, color, parent_id')
+            .eq('organization_id', orgId)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<Omit<Category, 'itemCount'>>>,
+      );
       // Only the message travels on (and into the warning below): never the
       // whole PostgREST error object.
       if (error) throw new Error(error.message);

@@ -758,7 +758,8 @@ const SCAN_WORDS = [
   'Multiple placements found',
   'Unassigned charter',
   'SKU',
-  'No bin set',
+  'No rack set',
+  'Could not load your workspace. Check your connection and try again.',
   '·',
   'on hand',
   'Cancel',
@@ -882,8 +883,23 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
 
   it('ignores a repeat of the code it just read', () => {
     expect(functionBody(src, SCAN_TAB, 'onBarCodeScanned')).toMatch(
-      /^\{\s*if \(busy \|\| !orgId \|\| data === lastCode\) return;\s*setLastCode\(data\);/,
+      /^\{\s*if \(busy \|\| data === lastCode\) return;\s*setLastCode\(data\);/,
     );
+  });
+
+  // B129: a read before the organization has loaded said nothing. A label read
+  // then now says so; the packing-slip pad does not need the organization to
+  // open, so it still opens (api falls back to the saved workspace; an order that cannot be read opens the pad).
+  it('says the organization could not be loaded for a read made without one', () => {
+    const body = functionBody(src, SCAN_TAB, 'onBarCodeScanned');
+    expect(body).toMatch(/if \(!orgId\) \{\s*Alert\.alert\(\s*SCAN_LOOKUP_FAILED\.title,\s*SCAN_NO_WORKSPACE_MESSAGE,/);
+    expect(src).toContain(
+      "const SCAN_NO_WORKSPACE_MESSAGE =\n  'Could not load your workspace. Check your connection and try again.';",
+    );
+    // After the slip branch, before any lookup.
+    const at = (t: string) => body.indexOf(t);
+    expect(at('openSignaturePad(signToken)')).toBeLessThan(at('if (!orgId) {'));
+    expect(at('if (!orgId) {')).toBeLessThan(at('const directId = parseItemId(data);'));
   });
 
   it('resolves in the same order: packing slip, item label, barcode or SKU, then ISBN or UPC', () => {
@@ -1072,7 +1088,7 @@ describe('Scan tab: the flows and their gates are unchanged', () => {
     // B26: the line names where the record's stock is by the one placement
     // rule (scan-resolve scanCandidatePlacementLabel), not its raw rack text.
     expect(rowCode).toMatch(
-      /\{c\.placementLabel \?\? 'No bin set'\} · \{c\.quantityOnHand\} on hand/,
+      /\{c\.placementLabel \?\? 'No rack set'\} · \{c\.quantityOnHand\} on hand/,
     );
     const cancel = elements(
       SCAN_TAB,

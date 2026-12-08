@@ -30,6 +30,9 @@ interface MappingRow {
   item: { name: string | null; sku: string | null } | null;
 }
 
+/** Rows shown. The read asks for one more, so a cut list is known by that row. */
+const ROW_LIMIT = 200;
+
 /** No rows yet (one array, so an empty list keeps one identity). */
 const NO_ROWS: MappingRow[] = [];
 
@@ -62,6 +65,8 @@ export default function VendorMappingsAdmin() {
   const guard = React.useRef(createSequenceGuard());
   const [loading, setLoading] = React.useState(true);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The organization whose last good read was cut at ROW_LIMIT (null: none was).
+  const [cutFor, setCutFor] = React.useState<string | null>(null);
   // The last read failed (set by every read that completes).
   const [failed, setFailed] = React.useState(false);
 
@@ -84,7 +89,7 @@ export default function VendorMappingsAdmin() {
         )
         .eq('organization_id', orgId)
         .order('approved_at', { ascending: false })
-        .limit(200);
+        .limit(ROW_LIMIT + 1);
     } catch {
       read = null;
     }
@@ -95,8 +100,11 @@ export default function VendorMappingsAdmin() {
       setLoading(false);
       return;
     }
-    const { data } = read;
+    const { data: readRows } = read;
+    const cut = (readRows ?? []).length > ROW_LIMIT;
+    const data = (readRows ?? []).slice(0, ROW_LIMIT);
     setFailed(false);
+    setCutFor(cut ? forOrg : null);
     setList({
       orgId: forOrg,
       rows: (data ?? []).map((row) => {
@@ -131,6 +139,8 @@ export default function VendorMappingsAdmin() {
     await load();
     setRefreshing(false);
   }
+
+  const cut = orgId !== null && !(failed && rows.length === 0) && cutFor === orgId;
 
   if (gate.view.kind === 'restricted') {
     return (
@@ -197,6 +207,13 @@ export default function VendorMappingsAdmin() {
               reloadNote: 'Could not refresh. Showing the last list.',
             }
           : null
+      }
+      header={
+        cut ? (
+          <Body size={12.5} muted>
+            Showing the first 200 vendor mappings.
+          </Body>
+        ) : null
       }
       data={rows}
       loading={loading || waiting}

@@ -55,7 +55,7 @@ describe('backfillBookCoversAction', () => {
     const res = await backfillBookCoversAction();
     expect(res).toMatchObject({
       ok: false,
-      error: { code: 'forbidden', message: 'Missing permission: items:create' },
+      error: { code: 'forbidden', message: 'You do not have access to do that.' },
     });
     expect(stub.fromCalls).toEqual([]);
   });

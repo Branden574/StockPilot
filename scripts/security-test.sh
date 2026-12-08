@@ -107,6 +107,15 @@ PGTAP_TESTS=(
   supabase/tests/0215_permission_override_no_escalation.test.sql
   supabase/tests/0218_lock_org_billing_columns.test.sql
   supabase/tests/0219_org_module_minplan_rls.test.sql
+  # The customer portal module is switched on only at its plan (0529, docket
+  # B126): org_can_enable_module names b2b_portal at Business, so the two
+  # write policies on organization_modules refuse a row that is on below it
+  # (42501, as for every module with a plan), allow it at the plan, on a
+  # running trial and where every module is included, and leave switching off
+  # open. The other modules answer as before; a row already on below the plan
+  # stays on. The lock footprint is
+  # scripts/db-concurrency/0529_migration_lock_footprint.sh.
+  supabase/tests/0529_customer_portal_minimum_plan.test.sql
   supabase/tests/0220_org_members_insert_owner_guard.test.sql
   # Only a platform admin creates a workspace (S20): no signed-in or anonymous
   # caller inserts an organization (RLS on, no INSERT policy since 0138), and
@@ -730,6 +739,14 @@ PGTAP_TESTS=(
   # defence in depth. The lock footprint is
   # scripts/db-concurrency/0398_migration_lock_footprint.sh.
   supabase/tests/0398_returns_contract.test.sql
+  # Exchange limits per order line (0522, docket B21 13.15 and B109 part 1):
+  # return_exchange_line_limits tells the server how many units of each
+  # handed-over line can still be exchanged. SECURITY DEFINER with an empty
+  # search_path and EXECUTE to service_role only (a member, the order's own
+  # requester and a signed-out caller are refused); its numbers are the line
+  # budget the create applies, and the create stays the authority. The lock
+  # footprint is scripts/db-concurrency/0522_migration_lock_footprint.sh.
+  supabase/tests/0522_return_exchange_line_limits.test.sql
   # Ungroup (0399, slice G1): split_item_sku gives a record that shares its
   # SKU a fresh SKU of its own. SECURITY DEFINER with EXECUTE to
   # authenticated only (anon, service_role and the private steps none); the
@@ -896,6 +913,16 @@ PGTAP_TESTS=(
   # exactly a named list (each with its reason); planted probes prove each
   # detector.
   supabase/tests/0501_export_queue_writers.test.sql
+  # A missed export event is noted and recorded once (0528, docket B85): only
+  # the member whose action it was notes it, for a record of the
+  # organization their request runs in that they could act on, less than 24
+  # hours old; only the service role records it, through publish_outbox,
+  # once, never after 24 hours and never for a record that is gone,
+  # cancelled or reversed; the table is nobody's to write, and no trigger
+  # notes or records anything. The two-session proof is
+  # scripts/db-concurrency/0528_two_runs_one_event.sh; the lock footprint is
+  # scripts/db-concurrency/0528_migration_lock_footprint.sh.
+  supabase/tests/0528_missed_export_event_requeue.test.sql
   # Small rule terms (0502, docket S103): a member updates only read_at of a
   # notification and only body, edited_at and deleted_at of a procedure
   # comment; a category names only its organization's size scale or a
@@ -1545,6 +1572,19 @@ PGTAP_TESTS=(
   # only the service role may run. The lock footprint is
   # scripts/db-concurrency/0516_migration_lock_footprint.sh.
   supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
+  # Opening stock through the stock ledger (docket S8): a new
+  # item's opening holding, on-hand and 'initial' movement are written together
+  # by open_item_stock (SECURITY DEFINER; the caller's own new item, within 15
+  # minutes, not a kit, still empty; staff or above with stock:adjust; the
+  # item's warehouse writable unless a manager). duplicate_inventory_item opens a copy's stock
+  # through it, and no invoker function outside the ledger schema but the
+  # postgres-only dedup helper and the postgres-only 0490 correction writes
+  # stock_movements. An item whose warehouse is another organization's opens
+  # in its own organization's Unplaced (0500's rule, which the seed trigger
+  # and open_item_stock now share). Two-session proof:
+  # scripts/db-concurrency/0518_opening_races.sh; lock footprint and
+  # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
+  supabase/tests/0518_opening_stock_function.test.sql
 
   # Portal Place order, placed once per key (0517): the B2B portal's write
   # (place_portal_order_request, service_role only) reads the customer's key
@@ -1557,6 +1597,79 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_same_key_two_sessions.sh; the lock footprint is
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
+  # The customer pricing mode save, as the web sends it (no migration): an
+  # admin on Business with the portal on updates the settings of the
+  # b2b_portal row that is on (enabled and tier unchanged); the update changes
+  # no row and adds none when the row is off or absent; the insert-or-update
+  # the save used to send, which leaves tier out, is refused (23502).
+  supabase/tests/portal_pricing_mode_save.test.sql
+
+  # Reopening picking and a picker who is no longer a member (0521):
+  # reopen_picking keeps the picker only while that person is an accepted
+  # member of the order's organization (an ended support seat counts as
+  # gone); otherwise the order returns with no picker and no claim, one
+  # order.picking_released row records it (cause picker_not_member, reason
+  # null, the caller as the actor), and a picker of the warehouse can claim
+  # it. Every refusal is the one it was (no approve permission, no write
+  # access to the warehouse, another organization, a blank reason), and the
+  # body without the new block is the body it replaced, with the same owner,
+  # search_path and EXECUTE list. One order holds picked stock: the units
+  # come back once, on one movement linked to the order, with the hold
+  # restored. The lock footprint is
+  # scripts/db-concurrency/0521_migration_lock_footprint.sh; a reopen and a
+  # removal in two sessions are
+  # scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
+  supabase/tests/0521_reopen_picking_former_member_picker.test.sql
+
+  # Who a cycle count can be assigned to, and who can be named a local owner
+  # or member borrower (0524): assign_cycle_count and
+  # force_reassign_cycle_count assign a count only to someone who can record
+  # every line of it (staff or above on an account that is not disabled and
+  # not an act-as seat, holding stock:adjust, with write access to every
+  # warehouse of the count; a manager when a line has no warehouse), and a
+  # Data API write of cycle_counts.assigned_to follows the same rule; a
+  # member outside the count's warehouse, a viewer, a disabled account, a
+  # seat, a removed member and another organization's member are each
+  # refused, and every check of the caller comes first and is unchanged.
+  # The two manager reads answer no one below manager, no other
+  # organization's count or warehouse, and no count the caller does not
+  # read; the four helpers have no EXECUTE for any API role. The maintenance
+  # guard's local owner check and create_rental's member borrower check
+  # refuse a disabled account. Each restated body without its tagged lines
+  # is the body it replaced. The lock footprint is
+  # scripts/db-concurrency/0524_migration_lock_footprint.sh.
+  supabase/tests/0524_count_assignee_and_named_member_rules.test.sql
+
+  # Staff hand out kits (0525, docket B160 step 2): a staff member who holds
+  # bundles:distribute and is assigned to the warehouse hands out kits; a
+  # viewer, a staff member without the permission or outside the warehouse,
+  # a pending or disabled member and another organization's staff are still
+  # refused; one hand-out per event and per retry key in every order; the
+  # four ledger.kit_* helpers answer only inside a ledger call and only for
+  # staff or above holding the permission. The two-session proof is
+  # scripts/db-concurrency/0525_staff_hand_out_races.sh; the lock footprint is
+  # scripts/db-concurrency/0525_migration_lock_footprint.sh.
+  supabase/tests/0525_kit_hand_out_by_staff.test.sql
+
+  # An industry template is applied in one transaction (0526, docket B9):
+  # apply_industry_pack runs as the caller (SECURITY INVOKER, EXECUTE to
+  # authenticated only), so every row passes the same row level security as
+  # a direct write: an owner or admin of that organization only, and the
+  # plan rule for a module. A refusal or a failure part-way keeps nothing; a
+  # second apply changes nothing; the billing column guard still sees the
+  # caller. The two-session proof is scripts/db-concurrency/0526_apply_races.sh;
+  # the lock footprint is scripts/db-concurrency/0526_migration_lock_footprint.sh.
+  supabase/tests/0526_apply_industry_pack.test.sql
+
+  # The New order request notice names a member who placed the order for
+  # themselves (0527, docket B20 part 11.8), and who is told stays as 0422 and
+  # 0508 left it, pinned case by case: the approvers of the order's warehouse
+  # once each; never another warehouse's approver, a viewer, a revoked
+  # manager, a muted approver, a disabled account, an invitation, a live or
+  # expired Act-as seat, a removed member or another organization; never an
+  # email address in the title. The lock footprint is
+  # scripts/db-concurrency/0527_migration_lock_footprint.sh.
+  supabase/tests/0527_new_order_request_notice_names_requester.test.sql
 
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
@@ -2211,6 +2324,11 @@ WEB_TESTS=(
   # GRANT or REVOKE on public or an ALTER DEFAULT PRIVILEGES ... GRANT fails
   # the file on its own.
   src/test/migration-grants.guard.test.ts
+  # 0529 (docket B126; the database half is in MANIFEST 1): the last
+  # definition of org_can_enable_module in the migrations names the customer
+  # portal, and every module it names, at the rank of that module's minPlan
+  # in the registry the web switch reads.
+  src/test/module-plan-check.guard.test.ts
   # T24: a pgTAP pin that says a database function writes nothing, or only
   # what the pin names, reads the write forms of the invariant suite
   # (_sec_inv_writer_re in security_invariants.test.sql, proved form by form
@@ -2856,6 +2974,12 @@ WEB_TESTS=(
   # anywhere else on the web, the phone and core.
   src/test/outbox-publish-sites.guard.test.ts
   src/server/lib/outbox-events.test.ts
+  # The run that records the export events an action could not record when
+  # it happened (docket B85, migration 0528): the payload is rebuilt from the
+  # stored record in the note's organization, the database function decides
+  # (once, 24 hours, the record's state), and a database without the table
+  # or the function is today's behaviour.
+  src/server/services/missed-export-events.test.ts
   # Which cycle counts a member reads: one rule (lib/auth/count-read-scope.ts)
   # for the count list, the count page and count sheet, a count's linked
   # exceptions, and the open counts the phone's sync sends. Managers and
@@ -3685,6 +3809,18 @@ MOBILE_TESTS=(
   # list is read again where the answer leaves it unknown.
   src/lib/customer-status.test.ts
   src/lib/customer-status.wire.test.ts
+  # A new Schedule event, and a serial number added, given a status or
+  # deleted on the item screen, are saved through the routes the website
+  # shares, under the organization and account on screen, one request per
+  # control at a time (the server checks who may make the change and records
+  # it); the two screens write neither table themselves, and a scan of the
+  # phone's source holds every use of the two tables to a read; only an
+  # answered success, or a read that shows the change, counts as saved; every
+  # answer is plain words, never a permission, a module id or a code word.
+  src/lib/schedule-create.test.ts
+  src/lib/serials-api.test.ts
+  src/lib/schedule-serials-server.wiring.test.ts
+  src/lib/schedule-serials.wire.test.ts
   # A passkey's bridge factor (a TOTP factor whose secret only the server
   # holds, named with the reserved prefix sp-passkey-bridge-): the code
   # screen never answers for it, whatever the order the factors are listed

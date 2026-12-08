@@ -21,6 +21,7 @@ import {
   ServiceError,
   withContext,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 import {
   createItemsFromPoLines,
@@ -2158,7 +2159,7 @@ export class PoImportsService {
         // purchase orders, migration 0493). The web asked Manage and View
         // above, so this is an access change in between: the same words as
         // the View check in assertCanDraftInto.
-        throw new ServiceError('forbidden', 'Missing permission: purchase_orders:read');
+        throw permissionRefusal('purchase_orders:read');
       }
       if (message.includes('line_amount_invalid')) {
         throw new ServiceError(

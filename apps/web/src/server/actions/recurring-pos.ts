@@ -11,7 +11,7 @@ import {
 } from '@/server/services/recurring-pos';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
-import { can, err, ok, planAllowsRecurringPos, type ActionResult, type OrgBillingState } from '@stockpilot/core';
+import { can, err, ok, planAllowsRecurringPos, type ActionResult, type OrgBillingState, permissionRefusedResult } from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
 // Recurring PO template CRUD actions.
@@ -51,7 +51,7 @@ async function runGate(opts?: { skipPlanGate?: boolean }) {
   if (!can(ctx, 'purchase_orders:read')) {
     return {
       ctx: null as never,
-      error: err('forbidden', 'Missing permission: purchase_orders:read'),
+      error: permissionRefusedResult(),
     } as const;
   }
 

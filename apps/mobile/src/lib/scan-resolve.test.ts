@@ -185,7 +185,7 @@ describe('the placement picker line (B26)', () => {
 
   it('the scan screen shows that line (source pin: the screen is not rendered under vitest)', () => {
     const src = readFileSync(resolve(__dirname, '../../app/(drawer)/(tabs)/scan.tsx'), 'utf8');
-    expect(src).toMatch(/\{c\.placementLabel \?\? 'No bin set'\} · \{c\.quantityOnHand\} on hand/);
+    expect(src).toMatch(/\{c\.placementLabel \?\? 'No rack set'\} · \{c\.quantityOnHand\} on hand/);
     expect(src).not.toMatch(/\{c\.binLocation \?\?/);
     expect(src).toContain('scanCandidatePlacementLabel(');
   });

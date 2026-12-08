@@ -888,8 +888,10 @@ select is(
               -- added line only, stripped here the same way. 0466 added lines
               -- tagged -- 0466 to distribute_bundle (a key already on a
               -- distribution of the kit is refused; 0466 P1), each an added line
-              -- only, stripped here the same way.
-              md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|RX-1|0404|0464|0466)[^\n]*', '', 'g')) as stripped,
+              -- only, stripped here the same way. 0525 added lines tagged -- 0525
+              -- to distribute_bundle (the staff hand-out path; 0525 S1), each an
+              -- added line only, stripped here the same way.
+              md5(regexp_replace(p.prosrc, '\n[^\n]*-- (0373|RX-1|0404|0464|0466|0525)[^\n]*', '', 'g')) as stripped,
               (select bool_and(btrim(m[1]) ~ '^(v_prov\s+public\.stock_draw;|v_prov := ledger\.apply_level_delta_for\([^;]+, true, v_user\);|draw,|v_prov,)\s+-- 0373$'
                                or btrim(m[1]) = '-- 0373: drawn before the insert (0197 drew after it), so this row carries its own draw.')
                  from regexp_matches(p.prosrc, '\n([^\n]*-- 0373[^\n]*)', 'g') m) as shapes_ok
@@ -945,9 +947,12 @@ select is(
        'ledger.process_return_disposition(uuid)'::regprocedure)),
   $p7$adjust_stock:false:{search_path=public}:{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}:postgres:39c71bb3ec9da1d20cc17322793fe353:inventory_items:7c3921bbc4d26bf3219f877e073bb2df
 assemble_bundle:false:{search_path=public}:{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}:postgres:39c71bb3ec9da1d20cc17322793fe353:record:1c5ed6163acfb2c91ca285a052fa7509
-distribute_bundle:false:{search_path=public}:{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}:postgres:b887a8758dd059600cfb47a9c34fc87e:uuid:a2c0b3a90915d7da486384f113ca56a9
+distribute_bundle:false:{search_path=public}:{postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres}:postgres:8803a79ea0c127cbd563a6ea634c8cfa:uuid:a2c0b3a90915d7da486384f113ca56a9
 process_return_disposition:true:{"search_path=public, extensions"}:{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}:postgres:39c71bb3ec9da1d20cc17322793fe353:returns:1547eb3193b5cc4c38570399b418da9a$p7$,
-  'P7: the four callers keep their SECURITY mode, search_path, ACL, owner, comment, return type and argument list (pinned pre-0373 values)');
+  -- Re-pinned by 0525 (distribute_bundle's comment was b887a8758dd059600cfb47a9c34fc87e):
+  -- it said "manager floor", and now says who may run the body (a manager or
+  -- above, or a staff member holding bundles:distribute). Nothing else moved.
+  'P7: the four callers keep their SECURITY mode, search_path, ACL, owner, comment, return type and argument list (pinned pre-0373 values; distribute_bundle''s comment is 0525''s)');
 select is(
   (select md5(p.prosrc) from pg_proc p where p.oid = 'pg_temp.ald_0359(uuid,numeric,text)'::regprocedure),
   '4be0f94c4390e7cd9c15a73e629133bf',

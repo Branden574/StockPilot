@@ -137,6 +137,20 @@ describe('the profile read is bounded, and an answer after a sign-out is not kep
     expect(shown.at(-1)?.fullName).toBe('Pat Example');
   });
 
+  it('a read that never answers is marked as answered at 15 s, keeping what is shown, so Home stops waiting for a name', async () => {
+    lab.hold = new Promise<void>(() => {}); // never answers
+    const first = profileHook.useProfile();
+    expect(first.loaded).toBe(false);
+    await flush();
+    expect(shown).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await flush();
+    // The hook asks for an update of what is shown, not a replacement.
+    const update = shown.at(-1) as unknown as (shownNow: Profile) => Profile;
+    expect(typeof update).toBe('function');
+    expect(update(first)).toEqual({ ...first, loaded: true });
+  });
+
   it('an answer that lands after a sign-out is not cached: the next sign-in reads again', async () => {
     const held = gate();
     lab.hold = held.wait;

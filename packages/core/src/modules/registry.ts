@@ -648,6 +648,10 @@ export const MODULE_REGISTRY: Record<ModuleId, ModuleDefinition> = {
       'price_list_items',
       'customer_catalog',
     ],
+    // The portal works on Business and above (PLANS[...].limits.b2bPortal,
+    // planAllowsB2bPortal). The switch follows the same plan: the web action
+    // reads this, and the database's org_can_enable_module names it (0529).
+    minPlan: 'business',
     // Off for every pack — explicit opt-in (Business+ plan gate applies on top).
     defaultOnFor: [],
     // Org-side management surface only; the customer-facing portal lives at

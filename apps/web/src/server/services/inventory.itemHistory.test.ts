@@ -340,6 +340,31 @@ describe('InventoryService.itemMovementHistory — rule 1: return rows are not c
   });
 });
 
+describe('InventoryService.itemMovementHistory — a posted count', () => {
+  it('hands over the reference type so the dialog can title a count-posted adjust row', async () => {
+    const counted = {
+      id: 'cc-1',
+      created_at: '2026-07-10T20:17:56.097094Z',
+      movement_type: 'adjust',
+      quantity_change: '3.0000',
+      previous_quantity: '10.0000',
+      new_quantity: '13.0000',
+      moved_quantity: null,
+      from_location_id: null,
+      to_location_id: null,
+      reason: null,
+      notes: null,
+      reference_type: 'cycle_count',
+      user_id: JORDAN.id,
+      actor: JORDAN,
+    };
+    const plain = { ...counted, id: 'cc-2', reference_type: null };
+    const page = await svcFor(stubFor([counted, plain])).itemMovementHistory({ itemId: ITEM });
+    expect(page.rows.find((r) => r.id === 'cc-1')!.referenceType).toBe('cycle_count');
+    expect(page.rows.find((r) => r.id === 'cc-2')!.referenceType).toBeNull();
+  });
+});
+
 describe('InventoryService.itemMovementHistory — pagination', () => {
   it('over-fetches exactly one row past the window to decide hasMore', async () => {
     const many = Array.from({ length: 51 }, (_, i) => ({

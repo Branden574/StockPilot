@@ -190,7 +190,7 @@ describe('POST /api/v1/schedule', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'forbidden',
-      message: 'Missing permission: schedule:manage',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
     expect(audit).not.toHaveBeenCalled();

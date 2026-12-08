@@ -248,7 +248,7 @@ describe.each(ROUTES)('the outbox route: $name', (route) => {
     expect(status).toBe(403);
     expect(body).toEqual({
       error: 'forbidden',
-      message: `Missing permission: ${route.permission}`,
+      message: `You do not have access to do that.`,
     });
   });
 

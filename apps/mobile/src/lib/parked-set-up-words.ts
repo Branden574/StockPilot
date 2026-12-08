@@ -1,4 +1,4 @@
-import { AUTHENTICATOR_SET_UP_OWED_COPY } from '@stockpilot/core';
+import { AUTHENTICATOR_SET_UP_OWED_COPY, WAREHOUSE_ACCESS_REFUSED_COPY } from '@stockpilot/core';
 
 import {
   ADJUST_STOCK_KIND,
@@ -37,10 +37,24 @@ const SET_UP_REFUSAL_SENTENCES: readonly string[] = [
 ];
 
 /**
+ * The server's old warehouse refusal, which named the operation and the
+ * warehouse's id ("User does not have write access to warehouse <id>."), with
+ * the status prefix an older build stored in front of it. A row parked before
+ * the server said WAREHOUSE_ACCESS_REFUSED_COPY still holds it; only what is
+ * displayed changes, the stored text stays.
+ */
+const OLD_WAREHOUSE_REFUSAL =
+  /^(?:API \d+:\s*)?User does not have (?:read|write) access to warehouse [\w-]+\.$/;
+
+/** An adjustment's stored message is `<change>: <sentence> Nothing was changed.` (adjust-outbox.ts). */
+const NOTHING_CHANGED_SUFFIX = ' Nothing was changed.';
+
+/**
  * The lastError to show for a stored row: the plain sentence for a REJECTED
- * row whose stored message is exactly the set-up answer (for an adjustment,
- * exactly what the drain stored for it, so the item and the change are still
- * named); otherwise the stored message unchanged.
+ * row whose stored message is exactly the set-up answer, or exactly the old
+ * warehouse refusal (for an adjustment, exactly what the drain stored for it,
+ * so the item and the change are still named); otherwise the stored message
+ * unchanged.
  */
 export function shownLastError(row: {
   status: string;
@@ -54,9 +68,16 @@ export function shownLastError(row: {
     const matched = SET_UP_REFUSAL_SENTENCES.some(
       (sentence) => refusedQueuedAdjustMessage(row.payload, sentence) === stored,
     );
-    return matched
-      ? `${describeQueuedAdjust(row.payload)}. ${PARKED_FOR_AUTHENTICATOR_COPY}`
-      : stored;
+    if (matched) return `${describeQueuedAdjust(row.payload)}. ${PARKED_FOR_AUTHENTICATOR_COPY}`;
+    const lead = `${describeQueuedAdjust(row.payload)}: `;
+    if (stored.startsWith(lead) && stored.endsWith(NOTHING_CHANGED_SUFFIX)) {
+      const sentence = stored.slice(lead.length, stored.length - NOTHING_CHANGED_SUFFIX.length);
+      if (OLD_WAREHOUSE_REFUSAL.test(sentence)) {
+        return refusedQueuedAdjustMessage(row.payload, WAREHOUSE_ACCESS_REFUSED_COPY);
+      }
+    }
+    return stored;
   }
-  return SET_UP_REFUSAL_SENTENCES.includes(stored) ? PARKED_FOR_AUTHENTICATOR_COPY : stored;
+  if (SET_UP_REFUSAL_SENTENCES.includes(stored)) return PARKED_FOR_AUTHENTICATOR_COPY;
+  return OLD_WAREHOUSE_REFUSAL.test(stored) ? WAREHOUSE_ACCESS_REFUSED_COPY : stored;
 }

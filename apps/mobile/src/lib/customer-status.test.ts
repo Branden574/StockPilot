@@ -225,6 +225,12 @@ describe('each refusal: its words, and whether the list is read again', () => {
       false,
     ],
     [
+      '429 whose message is the phone\'s own too-many-tries sentence: the same try-again sentence',
+      err(429, 'Too many tries. Wait a moment and try again.', undefined),
+      CUSTOMER_STATUS_COPY.tooMany,
+      false,
+    ],
+    [
       '400 validation_error: the route sentence',
       err(400, 'Choose a status: active or archived.', 'validation_error'),
       'Choose a status: active or archived.',

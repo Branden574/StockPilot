@@ -1132,6 +1132,97 @@ describe('getLowStockItems — a kit\'s pre-assembled stock is never low stock (
   });
 });
 
+// Rental items are in none of the Overview's figures: the functions leave
+// them out in the database (migration 0519), and the three reads the app
+// makes itself must ask for the same thing. The stub replays rows without
+// filtering, so each test pins the filter on the query.
+describe('Overview figures leave rental items out (0519)', () => {
+  const eqsOf = (stub: ReturnType<typeof makeSupabaseStub>) => {
+    const chain = stub.chains.get('inventory_items.select') ?? [];
+    const args = stub.chainArgs.get('inventory_items.select') ?? [];
+    return chain
+      .map((m, i) => ({ m, a: args[i] }))
+      .filter((c) => c.m === 'eq')
+      .map((c) => c.a);
+  };
+
+  it('summary, one warehouse: the items read asks for is_rental = false', async () => {
+    const stub = makeSupabaseStub({
+      'inventory_items.select': {
+        data: [
+          {
+            quantity_on_hand: 10,
+            reorder_point: 0,
+            unit_cost: 2,
+            status: 'active',
+            awaiting_first_receipt: false,
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedCtx.value = makeServiceContext(stub.client);
+
+    const result = await getDashboardSummary({ warehouseId: 'wh-a' });
+
+    expect(result).toEqual({
+      itemCount: 1,
+      outOfStockCount: 0,
+      lowStockCount: 0,
+      inventoryValue: 20,
+    });
+    // Without it a rental item in the warehouse is counted as an item, adds
+    // its value, and at 0 counts as out of stock.
+    expect(eqsOf(stub)).toContainEqual(['is_rental', false]);
+  });
+
+  it('summary, all warehouses: the awaiting-first-receipt rows taken off the counts are not rental items', async () => {
+    const stub = makeSupabaseStub({
+      'rpc:get_dashboard_summary': {
+        data: [{ item_count: 5, out_of_stock_count: 2, low_stock_count: 1, inventory_value: 50 }],
+        error: null,
+      },
+      'inventory_items.select': {
+        data: [{ quantity_on_hand: 0, reorder_point: 0 }],
+        error: null,
+      },
+    });
+    mockedCtx.value = makeServiceContext(stub.client);
+
+    const result = await getDashboardSummary();
+
+    expect(result.outOfStockCount).toBe(1);
+    // The function no longer counts a rental item, so a rental item awaiting
+    // its first receipt must not be taken off its out-of-stock count.
+    expect(eqsOf(stub)).toContainEqual(['is_rental', false]);
+  });
+
+  it('low stock list, one warehouse: the candidates read asks for is_rental = false', async () => {
+    const stub = makeSupabaseStub({
+      'inventory_items.select': {
+        data: [
+          {
+            id: 'real-1',
+            name: 'Stapler',
+            sku: 'S1',
+            quantity_on_hand: 0,
+            reorder_point: 2,
+            reorder_quantity: 5,
+            primary_location: null,
+          },
+        ],
+        error: null,
+      },
+    });
+    mockedCtx.value = makeServiceContext(stub.client);
+
+    const rows = await getLowStockItems(5, { warehouseId: 'wh-a' });
+
+    expect(rows.map((r) => r.id)).toEqual(['real-1']);
+    expect(eqsOf(stub)).toContainEqual(['is_rental', false]);
+  });
+});
+
 describe('getThirtyDayMetrics', () => {
   // Post-0224: getThirtyDayMetrics calls the dashboard_movement_metrics RPC
   // (per day-bucket + movement_type counts) and rolls the rows up in JS. These

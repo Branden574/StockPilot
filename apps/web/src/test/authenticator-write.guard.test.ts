@@ -1515,6 +1515,12 @@ const REVIEWED: Record<string, Reviewed> = {
     reason: 'The scheduled delivery of queued webhook events.',
     writes: ['integration_deliveries.update', 'integration_endpoints.update'],
   },
+  'server/services/missed-export-events.ts#recordMissedExportEvents': {
+    kind: 'system',
+    reason:
+      "The export drain's scheduled run over the export events a gated action could not record when it happened (docket B85, migration 0528): it records each noted event once, through a database function that is service role only.",
+    writes: ['rpc:queue_missed_export_event'],
+  },
   'server/services/price-tracking.ts#refreshBookPricesForOrg': {
     kind: 'system',
     reason:

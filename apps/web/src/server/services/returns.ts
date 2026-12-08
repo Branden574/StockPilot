@@ -26,10 +26,17 @@ import {
   type ReturnStepsRequest,
 } from '@stockpilot/core';
 
+import { reportError } from '@/lib/error-reporter';
 import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { maybeSendReturnPrompt } from '@/server/email/return-prompt';
+import {
+  RETURN_CLOSED_LINE_COLUMNS,
+  returnClosedPayload,
+  returnCreatedPayload,
+  type ReturnClosedLine,
+} from '@/server/lib/export-event-payloads';
 import { orderIdForReturnToken } from '@/server/lib/order-secrets';
 import {
   publishOutboxEvent,
@@ -1997,36 +2004,40 @@ export class RMAService {
     try {
       const { data: lines, error: linesError } = await this.ctx.supabase
         .from('return_lines')
-        .select('quantity, order_request_line:order_request_lines!order_request_line_id (unit_cost_at_request)')
+        .select(RETURN_CLOSED_LINE_COLUMNS)
         .eq('organization_id', this.ctx.organizationId)
         .eq('return_id', id);
-      if (linesError) return;
-      const rows =
-        (lines as Array<{
-          quantity: number | null;
-          order_request_line: { unit_cost_at_request: number | null } | { unit_cost_at_request: number | null }[] | null;
-        }> | null) ?? [];
-      let total = 0;
-      for (const row of rows) {
-        const ol = Array.isArray(row.order_request_line) ? (row.order_request_line[0] ?? null) : (row.order_request_line ?? null);
-        total += (Number(row.quantity) || 0) * (Number(ol?.unit_cost_at_request) || 0);
+      if (linesError) {
+        this.reportReturnClosedNotRecorded(id, linesError);
+        return;
       }
+      const rows = (lines as ReturnClosedLine[] | null) ?? [];
       // Recorded through the service client by the one export-event helper
       // (server/lib/outbox-events.ts); it never throws and reports a failed
       // write.
       await publishOutboxEvent(this.ctx, {
         topic: 'return.closed',
         aggregateId: id,
-        payload: {
-          orderRequestId: facts.orderRequestId,
-          returnNumber: facts.returnNumber,
-          lineCount: rows.length,
-          total: Math.round((total + Number.EPSILON) * 100) / 100,
-        },
+        payload: returnClosedPayload(facts, rows),
       });
-    } catch {
-      // Best-effort: a publish failure must not fail an already-committed close.
+    } catch (err) {
+      // Best-effort: a publish failure must not fail an already-committed
+      // close. It is still said: the helper never throws, so what threw is
+      // the read of the lines.
+      this.reportReturnClosedNotRecorded(id, err);
     }
+  }
+
+  /** The lines of a closed return could not be read, so its export event was not recorded: reported as a failed write is. */
+  private reportReturnClosedNotRecorded(id: string, cause: unknown): void {
+    void reportError(
+      new Error('export event not recorded: the lines of the return could not be read', { cause }),
+      {
+        tag: 'outbox.publish',
+        organizationId: this.ctx.organizationId,
+        extra: { topic: 'return.closed', aggregateId: id, reason: 'lines_read_failed' },
+      },
+    );
   }
 }
 
@@ -2042,7 +2053,7 @@ function returnCreatedEvent(
   return {
     topic: 'return.created',
     aggregateId: returnId,
-    payload: { returnId, returnNumber, orderRequestId },
+    payload: returnCreatedPayload(returnId, returnNumber, orderRequestId),
   };
 }
 
