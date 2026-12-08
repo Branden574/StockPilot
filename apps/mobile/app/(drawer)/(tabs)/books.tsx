@@ -77,7 +77,7 @@ import {
   readDisplayGroups,
   runGroupRowAccessibilityAction,
 } from '@/lib/display-groups';
-import { TRAILING_COLUMN_MAX_WIDTH, shouldStackRow } from '@/lib/dynamic-type-layout';
+import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
   listStatusPredicate,
   stockPill,
@@ -85,7 +85,8 @@ import {
   type LifecycleStatus,
 } from '@/lib/expected-items';
 import { signListThumbnails } from '@/lib/image-cache';
-import { readErrorMessage, settleIdBatchRead } from '@/lib/id-batches';
+import { readErrorMessage, settleIdBatchRead, type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readPrimaryPhotos, readRackHoldings } from '@/lib/id-reads';
 import { resolveListThumbnails } from '@/lib/list-thumbnails';
 import { onlySiteLocations } from '@/lib/location-filter';
@@ -226,6 +227,9 @@ export default function BooksScreen() {
   // user actually changes Larger Text.
   const { fontScale } = useWindowDimensions();
   const stackRows = shouldStackRow(fontScale);
+  // After a live text-size change a Text keeps its old measurement, so the head
+  // and rows are keyed on the size and measured afresh (the Items twin does the same).
+  const scaleKey = fontScaleKey(fontScale);
   const { return: returnPath } = useLocalSearchParams<{ return?: string }>();
   // The WHOLE filtered set, not a page of it (one request, capped at
   // POSTGREST_MAX_ROWS). Pagination happens below, over GROUPS, so a title's
@@ -359,13 +363,18 @@ export default function BooksScreen() {
   const loadLookups = React.useCallback(async () => {
     if (!orgId) return;
     const [cats, locs, chts] = await Promise.all([
-      supabase
-        .from('categories')
-        .select('id, name')
-        .eq('organization_id', orgId)
-        .is('deleted_at', null)
-        .ilike('name', '%book%')
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string }>(
+        (from, to) =>
+          supabase
+            .from('categories')
+            .select('id, name')
+            .eq('organization_id', orgId)
+            .is('deleted_at', null)
+            .ilike('name', '%book%')
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<{ id: string; name: string }>>,
+      ),
       // Sites only, as the web's filter offers them (core isSiteLocation, see
       // lib/location-filter.ts): never a rack, shelf, crate, bin or area, never
       // the Staging or Unplaced bucket.
@@ -376,11 +385,18 @@ export default function BooksScreen() {
           .eq('organization_id', orgId)
           .is('deleted_at', null),
       ).order('name', { ascending: true }),
-      supabase
-        .from('charters')
-        .select('id, name, code')
-        .eq('organization_id', orgId)
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string; code: string | null }>(
+        (from, to) =>
+          supabase
+            .from('charters')
+            .select('id, name, code')
+            .eq('organization_id', orgId)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<
+            PageResult<{ id: string; name: string; code: string | null }>
+          >,
+      ),
     ]);
     setBookCategories(((cats.data ?? []) as { id: string; name: string }[]) ?? []);
     setLocations(((locs.data ?? []) as { id: string; name: string }[]) ?? []);
@@ -883,6 +899,7 @@ export default function BooksScreen() {
         // the placeholder.
         return (
           <BookGroupHeaderCard
+            key={`row-${scaleKey}`}
             name={row.name}
             total={row.total}
             reorderPoint={row.reorderPoint}
@@ -901,6 +918,7 @@ export default function BooksScreen() {
       if (row.kind === 'sku-header') {
         return (
           <BookGroupHeaderCard
+            key={`row-${scaleKey}`}
             name={row.name}
             total={row.total}
             reorderPoint={row.reorderPoint}
@@ -925,6 +943,7 @@ export default function BooksScreen() {
       if (row.kind !== 'row') return null;
       return (
         <BookCard
+          key={`row-${scaleKey}`}
           book={row.item}
           placementLabel={row.placementLabel}
           groupChip={row.groupChip ?? null}
@@ -950,6 +969,7 @@ export default function BooksScreen() {
       firstImageBySku,
       stackRows,
       narrowed,
+      scaleKey,
     ],
   );
 
@@ -1006,13 +1026,14 @@ export default function BooksScreen() {
               read holds no rows, so it quotes no count rather than "0". */}
           {/* Liquid Glass says the count under the search field, as the board. */}
           {lg ? null : (
-            <Eyebrow>
+            <Eyebrow key={`eyebrow-${scaleKey}`}>
               {listFailed
                 ? 'INVENTORY · PLACEMENTS'
                 : `INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`}
             </Eyebrow>
           )}
           <Display
+            key={`title-${scaleKey}`}
             size={34}
             style={lg ? GLASS_LOOKUP.title : { marginTop: 12 }}
             accessibilityRole={lg ? 'header' : undefined}
@@ -1022,6 +1043,7 @@ export default function BooksScreen() {
         </View>
 
         <View
+          key={`search-${scaleKey}`}
           style={
             lg
               ? GLASS_LOOKUP.searchArea
@@ -1148,18 +1170,18 @@ export default function BooksScreen() {
             /* A failed read leaves no rows. Saying "No books match." under the
                failure notice would contradict it. */
             notInWorkspace ? (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Body style={{ textAlign: 'center' }}>{NOT_IN_WORKSPACE_COPY}</Body>
               </View>
             ) : listFailed ? (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>Books did not load.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Pull down to try again.
                 </Body>
               </View>
             ) : (
-              <View style={styles.empty}>
+              <View key={`empty-${scaleKey}`} style={styles.empty}>
                 <Display size={18}>No books match.</Display>
                 <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
                   Scan a book on the Scan tab to add one, or import from the web.
@@ -1173,6 +1195,7 @@ export default function BooksScreen() {
                slice, because group-whole pages hold a variable number of
                rows and `page × pageSize` would be a fiction. */
             <Paginator
+              key={`pager-${scaleKey}`}
               page={pageView.page}
               pageCount={pageView.pageCount}
               rangeStart={pageView.rangeStart}
