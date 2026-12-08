@@ -42,7 +42,9 @@ export async function startCycleCountAction(input: {
   groupIds?: string[];
   notes?: string | null;
   assignedTo?: string | null;
-}): Promise<ActionResult<{ id: string; lineCount: number; skipped: number }>> {
+}): Promise<
+  ActionResult<{ id: string; lineCount: number; skipped: number; assignedTo: string | null }>
+> {
   const parsed = startSchema.safeParse(input);
   if (!parsed.success)
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');

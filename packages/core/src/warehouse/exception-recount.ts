@@ -2,6 +2,7 @@ import { can, type Permission } from '../constants/permissions';
 import type { Role } from '../constants/roles';
 import { isManagerOrAbove } from '../constants/terminology';
 import { formatCycleCountNumber } from '../cycle-counts/cycle-count-number';
+import { COUNT_STARTED_UNASSIGNED_COPY } from '../cycle-counts/start-summary';
 import { formatStockQuantity, formatHoldingLabel } from '../inventory/stock-writeoff';
 import { formatOrgDateTime } from '../time/org-timezone';
 
@@ -605,7 +606,7 @@ export function recountResultSummary(
   let assignment: string | null = null;
   if (started) {
     if (result.assignmentFailed) {
-      assignment = 'It was started unassigned and nobody was notified. Assign it from the count.';
+      assignment = COUNT_STARTED_UNASSIGNED_COPY;
     } else if (result.assignedTo) {
       const who = opts.assigneeLabel?.trim();
       assignment = who ? `Assigned to ${who}, who gets a notification.` : 'Assigned.';

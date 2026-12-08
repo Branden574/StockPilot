@@ -30,6 +30,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { audit } from './audit';
 import { dispatchEvent } from './integration-events';
 import { readCountScope } from './lib/count-read-scope';
+import { assigneeRefusalError } from './lib/count-assignee-refusal';
 import { assertAcceptedMember, assertCountStartFloors, gateCountItems } from './lib/count-start-preflight';
 import { scheduleExceptionSync } from './lib/exception-sync-schedule';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
@@ -656,11 +657,7 @@ export class CycleCountsService {
       });
       if (error) {
         const msg = error.message ?? '';
-        if (msg.includes('invalid_assignee'))
-          throw new ServiceError(
-            'validation_error',
-            'That user is not an active member of this organization.',
-          );
+        if (msg.includes('invalid_assignee')) throw assigneeRefusalError(error);
         if (msg.includes('invalid_status_transition'))
           throw new ServiceError(
             'conflict',
@@ -905,11 +902,7 @@ export class CycleCountsService {
         throw new ServiceError('validation_error', 'A reassignment reason is required.', {
           reason: 'reassign_reason_required',
         });
-      if (msg.includes('invalid_assignee'))
-        throw new ServiceError(
-          'validation_error',
-          'That user is not an active member of this organization.',
-        );
+      if (msg.includes('invalid_assignee')) throw assigneeRefusalError(error);
       if (msg.includes('invalid_status_transition'))
         throw new ServiceError('conflict', 'This cycle count is closed — it can\'t be reassigned.');
       if (msg.includes('cycle_count_not_found'))

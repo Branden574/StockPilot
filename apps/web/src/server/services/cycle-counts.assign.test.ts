@@ -77,6 +77,34 @@ describe('CycleCountsService.assign — 0282 RPC', () => {
     });
   });
 
+  // 0524: the database names why in the error's HINT. The service carries
+  // that reason and its approved sentence (WORDING-APPROVALS-2026-12-07, item 19).
+  it('carries the refusal reason from the hint', async () => {
+    const s = stub({
+      'rpc:assign_cycle_count': {
+        data: null,
+        error: { message: 'invalid_assignee', hint: 'no_warehouse_access' },
+      },
+    });
+    const svc = new CycleCountsService(makeServiceContext(s.client, { role: 'manager' }));
+    await expect(svc.assign('cc-1', 'user-2')).rejects.toMatchObject({
+      code: 'validation_error',
+      message:
+        "That member doesn't work in every warehouse this count includes, so they can't count all of it. Choose someone else, or ask an admin to give them the warehouse.",
+      details: { reason: 'assignee_no_warehouse_access' },
+    });
+  });
+
+  it('reads a refusal with no hint as not_member', async () => {
+    const s = stub({
+      'rpc:assign_cycle_count': { data: null, error: { message: 'invalid_assignee' } },
+    });
+    const svc = new CycleCountsService(makeServiceContext(s.client, { role: 'manager' }));
+    await expect(svc.assign('cc-1', 'user-2')).rejects.toMatchObject({
+      details: { reason: 'assignee_not_member' },
+    });
+  });
+
   it('maps forbidden (warehouse write / role) to forbidden', async () => {
     const s = stub({
       'rpc:assign_cycle_count': { data: null, error: { message: 'forbidden' } },
