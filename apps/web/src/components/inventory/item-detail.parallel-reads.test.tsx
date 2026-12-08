@@ -145,6 +145,7 @@ vi.mock('@/server/services/context', async (importOriginal) => {
       constructor(
         public code: string,
         message: string,
+        public details?: unknown,
       ) {
         super(message);
         this.name = 'ServiceError';
@@ -495,6 +496,30 @@ describe('ItemDetail: reads start by what they need, not one after another', () 
 
     for (const read of ROW_KEYED_READS) expect(started).not.toContain(read);
     expect(signedUrls).not.toHaveBeenCalled();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('a failed read of the member\'s own warehouse access says so (B96 site 1), not "Page not found"', async () => {
+    control.get = async () => {
+      throw new ServiceError('conflict', 'try again', { reason: 'failed', retryable: true });
+    };
+    control.reserved = async () => {
+      throw new Error('reservations read failed');
+    };
+
+    render(
+      await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back to items' }),
+    );
+    await flush();
+
+    expect(screen.getByTestId('warehouse-blocked')).toHaveTextContent(
+      "We couldn't check your warehouse access. Try again in a moment.",
+    );
+    expect(screen.getByRole('link', { name: '← Back to items' })).toHaveAttribute(
+      'href',
+      '/dashboard/inventory',
+    );
+    for (const read of ROW_KEYED_READS) expect(started).not.toContain(read);
     expect(unhandled).toEqual([]);
   });
 

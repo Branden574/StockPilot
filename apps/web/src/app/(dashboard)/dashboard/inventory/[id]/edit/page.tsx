@@ -4,7 +4,11 @@ import { notFound, redirect } from 'next/navigation';
 import { ItemForm } from '@/components/inventory/item-form';
 import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
-import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
+import { isAccessCheckFailed } from '@/lib/auth/access-check-failed';
+import {
+  forcedWarehouseForPage,
+  WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE,
+} from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
@@ -112,6 +116,23 @@ export default async function EditItemPage({
     item = await inventorySvc.get(id);
   } catch (e) {
     if (e instanceof ServiceError && e.code === 'not_found') notFound();
+    // The member's own warehouse access could not be read (B96): say so, with
+    // the way back, instead of "Page not found".
+    if (isAccessCheckFailed(e)) {
+      return (
+        <WarehouseBlockedPage
+          className={PAGE}
+          title="Edit item"
+          back={
+            <PageHeaderBackLink href={safeReturnPath(returnParam) ?? `/dashboard/inventory/${id}`}>
+              ← Back to item
+            </PageHeaderBackLink>
+          }
+          reason="unreadable"
+          message={WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}
+        />
+      );
+    }
     throw e;
   }
 
