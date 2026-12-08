@@ -14,6 +14,7 @@ import { publishAuthState } from '@/components/auth/auth-state';
 import { linkFragment, signInNotice, type LinkFragment } from '@/lib/auth/auth-page-notices';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
 import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -27,6 +28,15 @@ import {
 } from '@stockpilot/core';
 
 const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
+
+// What a request that got no answer says. A page older than the server (its
+// Server Action is gone after a deploy) says to reload, since pressing again
+// from that page fails every time; the fixed sentence of
+// requestUnconfirmedMessage is used, and the two clauses it takes are not
+// shown in that case. Anything else keeps the sentence this form always had.
+function noAnswerMessage(e: unknown): string {
+  return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : NO_ANSWER_COPY;
+}
 
 // The fragment is read, not watched: the notice is about the link the browser
 // arrived from, and nothing on this page changes what the fragment says.
@@ -70,13 +80,15 @@ export function SignInForm() {
     try {
       res = await signInAction(values);
     } catch (e) {
-      // The request itself failed (a dropped connection, a deploy that no
-      // longer has the action). Only what is shown changes: the side panel
-      // goes back to idle and the same press can be made again. A redirect
-      // means the router is already on its way, so nothing is shown.
-      publishAuthState('idle');
+      // A redirect means the router is already on its way, so nothing is
+      // shown and the side panel keeps its state.
       if (isControlFlow(e)) return;
-      toast.error(NO_ANSWER_COPY);
+      // No usable answer came back (a dropped connection, a failure on the
+      // server, an answer lost on the way, a deploy that no longer has the
+      // action). Only what is shown changes: the side panel goes back to idle
+      // and the same press can be made again.
+      publishAuthState('idle');
+      toast.error(noAnswerMessage(e));
       return;
     }
     if (!res.ok) {

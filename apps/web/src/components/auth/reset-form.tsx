@@ -11,10 +11,20 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { requestPasswordResetAction } from '@/server/actions/auth';
 import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 
 import { requestPasswordResetSchema, type RequestPasswordResetInput } from '@stockpilot/core';
 
 const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
+
+// What a request that got no answer says. A page older than the server (its
+// Server Action is gone after a deploy) says to reload, since pressing again
+// from that page fails every time; the fixed sentence of
+// requestUnconfirmedMessage is used, and the two clauses it takes are not
+// shown in that case. Anything else keeps the sentence this form always had.
+function noAnswerMessage(e: unknown): string {
+  return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : NO_ANSWER_COPY;
+}
 
 export function ResetForm() {
   const [submitted, setSubmitted] = React.useState(false);
@@ -34,11 +44,11 @@ export function ResetForm() {
     try {
       await requestPasswordResetAction(values);
     } catch (e) {
-      // The request itself failed, so no link was asked for: say so instead of
-      // leaving the form looking as if nothing happened. A redirect means the
-      // router is already on its way.
+      // No usable answer came back, and whether a link was sent is not known:
+      // say so instead of leaving the form looking as if nothing happened. A
+      // redirect means the router is already on its way.
       if (isControlFlow(e)) return;
-      toast.error(NO_ANSWER_COPY);
+      toast.error(noAnswerMessage(e));
       return;
     }
     setSubmitted(true);

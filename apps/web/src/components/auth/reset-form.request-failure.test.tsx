@@ -21,9 +21,13 @@ vi.mock('sonner', () => ({
   },
 }));
 
+import { outOfDate } from '@/test/rejected-request';
+
 import { ResetForm } from './reset-form';
 
 const NO_ANSWER = 'Could not reach the server. Try again.';
+const RELOAD =
+  'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.';
 
 function press() {
   fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'person@example.com' } });
@@ -43,6 +47,16 @@ describe('ResetForm when the request gets no answer', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Send reset link' })).toBeEnabled(),
     );
+  });
+
+  it('tells a page older than the server to reload, and does not claim the link was sent', async () => {
+    requestPasswordResetAction.mockRejectedValue(outOfDate());
+    render(<ResetForm />);
+    press();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(RELOAD));
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByText('Check your inbox for a password reset link.')).toBeNull();
   });
 
   it('shows nothing extra when the rejection is a redirect', async () => {

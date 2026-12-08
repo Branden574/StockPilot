@@ -34,6 +34,8 @@ vi.mock('sonner', () => ({
   toast: { error: (...a: unknown[]) => toastError(...a), success: vi.fn(), warning: vi.fn() },
 }));
 
+import { outOfDate } from '@/test/rejected-request';
+
 import { MfaChallengeForm } from './mfa-challenge-form';
 
 function realRedirect(): unknown {
@@ -46,6 +48,8 @@ function realRedirect(): unknown {
 }
 
 const NO_ANSWER = 'Could not reach the server. Try again.';
+const RELOAD =
+  'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.';
 const FACTORS = [{ id: 'factor-1', friendlyName: 'Phone' }];
 const redirectError = () => realRedirect();
 
@@ -86,10 +90,36 @@ describe('MfaChallengeForm when a request gets no answer', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('Cancel and sign out still goes to sign-in when the request answers', async () => {
-    signOutAction.mockResolvedValue(undefined);
+  it('Verify & continue tells a page older than the server to reload, and keeps the code', async () => {
+    challengeFactorAction.mockRejectedValue(outOfDate());
+    render(<MfaChallengeForm factors={FACTORS} />);
+    const code = screen.getByLabelText('Authentication code');
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & continue' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(RELOAD));
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(code).toHaveValue('123456');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('Cancel and sign out tells a page older than the server to reload', async () => {
+    signOutAction.mockRejectedValue(outOfDate());
     render(<MfaChallengeForm factors={FACTORS} />);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel and sign out' }));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/signin'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(RELOAD));
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('Cancel and sign out shows nothing when the sign-out ends in its redirect (the real path)', async () => {
+    // signOutAction always ends in redirect('/'), so a press that worked
+    // rejects here and the router is already on its way.
+    signOutAction.mockRejectedValue(redirectError());
+    render(<MfaChallengeForm factors={FACTORS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and sign out' }));
+    await waitFor(() => expect(signOutAction).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(toastError).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });
