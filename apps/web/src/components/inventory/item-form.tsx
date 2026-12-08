@@ -1355,12 +1355,12 @@ export function ItemForm({
   }
 
   /**
-   * A refused CREATE that is the server's new-rack question opens the
+   * A refused create or edit that is the server's new-rack question opens the
    * question (true). Any other refusal closes it (false), and the caller says
    * the refusal as it always has.
    */
   function askNewRack(error: ActionError, target: 'rack' | 'bin'): boolean {
-    const detail = isEdit ? null : newRackQuestion(error);
+    const detail = newRackQuestion(error);
     setRackQuestion(detail ? { detail, target } : null);
     return detail !== null;
   }
@@ -1668,7 +1668,12 @@ export function ItemForm({
     const editValues = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
     const action =
       isEdit && defaults?.id
-        ? updateItemAction(defaults.id, editValues as UpdateItemInput)
+        ? updateItemAction(
+            defaults.id,
+            editValues as UpdateItemInput,
+            // Only after the person said yes to creating the edit's new rack.
+            answer.confirmNewRack ? { confirmNewRack: true } : undefined,
+          )
         : createItemAction({
             ...(finalValues as CreateItemInput),
             // Only after the person said yes to creating the item's new rack.

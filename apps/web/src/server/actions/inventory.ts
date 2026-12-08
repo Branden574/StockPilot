@@ -113,6 +113,11 @@ export async function createItemAction(
 export async function updateItemAction(
   id: string,
   input: UpdateItemInput,
+  /**
+   * The person's yes to "Create new rack 99?" for this one save (B16). The edit
+   * always asks first when it would create a rack; this is the answer.
+   */
+  answer: { confirmNewRack?: boolean } = {},
 ): Promise<
   ActionResult<{
     id: string;
@@ -131,7 +136,10 @@ export async function updateItemAction(
   }
   try {
     const svc = await InventoryService.forCurrentUser();
-    const updated = (await svc.update(id, parsed.data)) as {
+    const updated = (await svc.update(id, parsed.data, {
+      askBeforeNewRack: true,
+      confirmNewRack: answer?.confirmNewRack === true,
+    })) as {
       placementFailed?: { rackName: string };
     } | null;
     revalidatePath('/dashboard/inventory');
@@ -355,6 +363,9 @@ export async function bulkUpdateInventoryAction(input: {
   // Deliberate archive-with-stock override for a bulk archive / set_status
   // 'archived' batch. Ignored for every other op.
   acknowledgeStock?: boolean;
+  // Set rack only: the person's yes to "Create new rack 99?" (B16). The toolbar
+  // always asks first when the op would create a rack; this is the answer.
+  confirmNewRack?: boolean;
 }): Promise<
   ActionResult<{
     ok: number;
@@ -480,7 +491,15 @@ export async function bulkUpdateInventoryAction(input: {
   }
   try {
     const svc = await InventoryService.forCurrentUser();
-    const result = await svc.bulkUpdate(input);
+    // Built field by field: the question is always asked here, whatever the
+    // caller sent (askBeforeNewRack is the server's, not the request's).
+    const result = await svc.bulkUpdate({
+      ids: input.ids,
+      op: input.op,
+      acknowledgeStock: input.acknowledgeStock,
+      askBeforeNewRack: true,
+      confirmNewRack: input.confirmNewRack === true,
+    });
     revalidatePath('/dashboard/inventory');
     await revalidateInventoryListForCurrentOrg();
     revalidatePath('/dashboard/books');
