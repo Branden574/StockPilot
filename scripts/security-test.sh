@@ -730,6 +730,14 @@ PGTAP_TESTS=(
   # defence in depth. The lock footprint is
   # scripts/db-concurrency/0398_migration_lock_footprint.sh.
   supabase/tests/0398_returns_contract.test.sql
+  # Exchange limits per order line (0522, docket B21 13.15 and B109 part 1):
+  # return_exchange_line_limits tells the server how many units of each
+  # handed-over line can still be exchanged. SECURITY DEFINER with an empty
+  # search_path and EXECUTE to service_role only (a member, the order's own
+  # requester and a signed-out caller are refused); its numbers are the line
+  # budget the create applies, and the create stays the authority. The lock
+  # footprint is scripts/db-concurrency/0522_migration_lock_footprint.sh.
+  supabase/tests/0522_return_exchange_line_limits.test.sql
   # Ungroup (0399, slice G1): split_item_sku gives a record that shares its
   # SKU a fresh SKU of its own. SECURITY DEFINER with EXECUTE to
   # authenticated only (anon, service_role and the private steps none); the

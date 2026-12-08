@@ -1472,7 +1472,12 @@ actually fire.
     declined line, so every "Close as return only" failed). `return_exchange_candidates` is
     SECURITY INVOKER (the caller's item scope applies; gate: the order
     readable, `returns:manage`); `return_exchange_options` (the requester
-    tier, RX-3) is `service_role` only; `return_exchange_flags` answers the
+    tier, RX-3) is `service_role` only, and so is `return_exchange_line_limits`
+    (0522; how many units of each line can still be exchanged, read when a
+    return form opens; the create stays the authority). It asks nothing about
+    the caller, so the web checks the caller's access to the order before
+    calling it with the admin client, and passes only an order it resolved
+    itself; `return_exchange_flags` answers the
     decision-log facts the security-invoker `return_overview` needs (released
     early, received at the counter, the revision; no reason, name or rack) to
     members and the service role.
