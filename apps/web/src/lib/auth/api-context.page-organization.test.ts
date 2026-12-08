@@ -164,9 +164,10 @@ function fromPage(page: string | undefined, init: { method?: string } = {}): Req
 /** The phone's call: a bearer token and the organization it works in. */
 function fromPhone(organizationId: string, extra: Record<string, string> = {}): Request {
   const payload = { sub: USER, aal: 'aal1', exp: Math.floor(Date.now() / 1000) + 3600 };
-  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.c2ln`;
+  const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
+  const phoneCall = `${encode({ alg: 'HS256' })}.${encode(payload)}.${encode({ made: 'up' })}`;
   return new Request(URL_, {
-    headers: { authorization: `Bearer ${token}`, 'x-organization-id': organizationId, ...extra },
+    headers: { authorization: `Bearer ${phoneCall}`, 'x-organization-id': organizationId, ...extra },
   });
 }
 
