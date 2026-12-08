@@ -1732,10 +1732,10 @@ export function ItemForm({
       // safe; a create may have been made, so the person looks first.
       toast.error(
         isEdit
-          ? requestFailedMessage(e, isBook ? 'save the book' : 'save the item')
+          ? requestFailedMessage(e, isBook ? 'save this book' : 'save the item')
           : requestUnconfirmedMessage(
               e,
-              isBook ? 'the book was created' : 'the item was created',
+              isBook ? 'this book was created' : 'the item was created',
               isBook ? 'the Books list' : 'the Items list',
             ),
       );

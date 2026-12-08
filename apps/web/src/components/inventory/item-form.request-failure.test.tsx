@@ -204,7 +204,7 @@ describe('ItemForm save: a save that gets no answer says so (B40)', () => {
 
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
-        "We couldn't confirm that the book was created. Check the Books list before trying again.",
+        "We couldn't confirm that this book was created. Check the Books list before trying again.",
       ),
     );
   });
