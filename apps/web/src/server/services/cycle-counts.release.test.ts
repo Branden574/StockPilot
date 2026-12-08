@@ -578,7 +578,7 @@ describe('CycleCountsService.forceReassign', () => {
     const svc = new CycleCountsService(makeServiceContext(stub.client, { role: 'manager', userId: 'mgr' }));
     await expect(svc.forceReassign('cc-1', 'user-b', 'reason')).rejects.toMatchObject({
       code: 'validation_error',
-      message: 'That user is not an active member of this organization.',
+      message: "That account is disabled, so it can't be assigned a count.",
       details: { reason: 'assignee_disabled' },
     });
   });

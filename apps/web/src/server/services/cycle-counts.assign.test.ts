@@ -78,8 +78,7 @@ describe('CycleCountsService.assign — 0282 RPC', () => {
   });
 
   // 0524: the database names why in the error's HINT. The service carries
-  // that reason (the sentence is still the existing general one until the
-  // owner approves the per-reason words).
+  // that reason and its approved sentence (WORDING-APPROVALS-2026-12-07, item 19).
   it('carries the refusal reason from the hint', async () => {
     const s = stub({
       'rpc:assign_cycle_count': {
@@ -90,7 +89,8 @@ describe('CycleCountsService.assign — 0282 RPC', () => {
     const svc = new CycleCountsService(makeServiceContext(s.client, { role: 'manager' }));
     await expect(svc.assign('cc-1', 'user-2')).rejects.toMatchObject({
       code: 'validation_error',
-      message: 'That user is not an active member of this organization.',
+      message:
+        "That member doesn't work in every warehouse this count includes, so they can't count all of it. Choose someone else, or ask an admin to give them the warehouse.",
       details: { reason: 'assignee_no_warehouse_access' },
     });
   });

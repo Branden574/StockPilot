@@ -24,19 +24,40 @@ describe('assigneeRefusalReason (the HINT migration 0524 answers with)', () => {
   });
 });
 
+// Approved by the owner 2026-12-07 (WORDING-APPROVALS-2026-12-07.md, item 19
+// lines 212-217, "Entries 1 to 20: approved as written" at line 289).
+const APPROVED = {
+  not_member: GENERAL,
+  act_as: "That is a StockPilot support session, not someone on your team, so it can't be assigned a count.",
+  disabled: "That account is disabled, so it can't be assigned a count.",
+  view_only:
+    "That member is view-only, so they can't count. Choose someone else, or ask an admin to change their role.",
+  no_stock_adjust:
+    "That member doesn't have the Adjust on-hand permission, so they can't count. Choose someone else, or ask an admin to turn it on.",
+  needs_manager:
+    'This count includes items with no warehouse, which only a manager can count. Choose a manager.',
+  no_warehouse_access:
+    "That member doesn't work in every warehouse this count includes, so they can't count all of it. Choose someone else, or ask an admin to give them the warehouse.",
+} as const;
+
 describe('assigneeRefusalSentence', () => {
-  // No new sentence is approved yet: every reason reads the existing general
-  // one, so a refused person is never described differently from a stranger.
-  it.each(ASSIGNEE_REFUSAL_REASONS)('%s reads the existing general sentence', (reason) => {
-    expect(assigneeRefusalSentence(reason)).toBe(GENERAL);
+  it.each(ASSIGNEE_REFUSAL_REASONS)('%s reads its approved sentence', (reason) => {
+    expect(assigneeRefusalSentence(reason)).toBe(APPROVED[reason]);
+  });
+
+  it('an unknown or missing hint reads the general sentence', () => {
+    for (const hint of ['something_else', '', undefined]) {
+      const reason = assigneeRefusalReason({ message: 'invalid_assignee', hint });
+      expect(assigneeRefusalSentence(reason)).toBe(GENERAL);
+    }
   });
 });
 
 describe('assigneeRefusalError', () => {
-  it('is a validation_error carrying the reason, with the general sentence', () => {
+  it('is a validation_error carrying the reason, with its approved sentence', () => {
     const e = assigneeRefusalError({ message: 'invalid_assignee', hint: 'view_only' });
     expect(e.code).toBe('validation_error');
-    expect(e.message).toBe(GENERAL);
+    expect(e.message).toBe(APPROVED.view_only);
     expect(e.details).toEqual({ reason: 'assignee_view_only' });
   });
 });

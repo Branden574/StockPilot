@@ -25,19 +25,20 @@ export type AssigneeRefusalReason = (typeof ASSIGNEE_REFUSAL_REASONS)[number];
 export const ASSIGNEE_REFUSED_GENERAL_COPY = 'That user is not an active member of this organization.';
 
 /**
- * The sentence per reason. Only the general sentence is approved so far, so
- * every reason reads it: nobody is told more about another person than the
- * app already said. A per-reason sentence is one line here once the owner
- * approves it (WORDING-APPROVALS-2026-12-07, item 19).
+ * The sentence per reason, as the owner approved them on 2026-12-07
+ * (WORDING-APPROVALS-2026-12-07, item 19). not_member keeps the general
+ * sentence. Only a manager can assign a count, so these reach managers.
  */
 const SENTENCES: Record<AssigneeRefusalReason, string> = {
   not_member: ASSIGNEE_REFUSED_GENERAL_COPY,
-  act_as: ASSIGNEE_REFUSED_GENERAL_COPY,
-  disabled: ASSIGNEE_REFUSED_GENERAL_COPY,
-  view_only: ASSIGNEE_REFUSED_GENERAL_COPY,
-  no_stock_adjust: ASSIGNEE_REFUSED_GENERAL_COPY,
-  needs_manager: ASSIGNEE_REFUSED_GENERAL_COPY,
-  no_warehouse_access: ASSIGNEE_REFUSED_GENERAL_COPY,
+  act_as: "That is a StockPilot support session, not someone on your team, so it can't be assigned a count.",
+  disabled: "That account is disabled, so it can't be assigned a count.",
+  view_only: "That member is view-only, so they can't count. Choose someone else, or ask an admin to change their role.",
+  no_stock_adjust:
+    "That member doesn't have the Adjust on-hand permission, so they can't count. Choose someone else, or ask an admin to turn it on.",
+  needs_manager: 'This count includes items with no warehouse, which only a manager can count. Choose a manager.',
+  no_warehouse_access:
+    "That member doesn't work in every warehouse this count includes, so they can't count all of it. Choose someone else, or ask an admin to give them the warehouse.",
 };
 
 /**
