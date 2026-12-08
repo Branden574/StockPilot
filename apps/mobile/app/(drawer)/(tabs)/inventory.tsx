@@ -66,7 +66,8 @@ import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/d
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
-import { readErrorMessage } from '@/lib/id-batches';
+import { readErrorMessage, type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readPrimaryPhotos } from '@/lib/id-reads';
 import { resolveListThumbnails } from '@/lib/list-thumbnails';
 import { itemListGlyph, type ItemListGlyph } from '@/lib/item-list-glyph';
@@ -394,12 +395,17 @@ export default function Inventory() {
 
   const loadLookups = React.useCallback(async (orgIdParam: string) => {
     const [cats, locs, chts] = await Promise.all([
-      supabase
-        .from('categories')
-        .select('id, name')
-        .eq('organization_id', orgIdParam)
-        .is('deleted_at', null)
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string }>(
+        (from, to) =>
+          supabase
+            .from('categories')
+            .select('id, name')
+            .eq('organization_id', orgIdParam)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<{ id: string; name: string }>>,
+      ),
       // Sites only, as the web's filter offers them (core isSiteLocation, see
       // lib/location-filter.ts): never a rack, shelf, crate, bin or area, never
       // the Staging or Unplaced bucket.
@@ -410,11 +416,18 @@ export default function Inventory() {
           .eq('organization_id', orgIdParam)
           .is('deleted_at', null),
       ).order('name', { ascending: true }),
-      supabase
-        .from('charters')
-        .select('id, name, code')
-        .eq('organization_id', orgIdParam)
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string; code: string | null }>(
+        (from, to) =>
+          supabase
+            .from('charters')
+            .select('id, name, code')
+            .eq('organization_id', orgIdParam)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<
+            PageResult<{ id: string; name: string; code: string | null }>
+          >,
+      ),
     ]);
     setCategories(((cats.data ?? []) as { id: string; name: string }[]) ?? []);
     setLocations(((locs.data ?? []) as { id: string; name: string }[]) ?? []);
