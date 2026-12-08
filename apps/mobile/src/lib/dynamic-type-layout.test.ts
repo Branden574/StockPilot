@@ -14,6 +14,7 @@ import {
   itemTabStackedLabelRoom,
   liveFontScaleKey,
   pillWidth,
+  scrollsPinnedChrome,
   shouldCountHeaderScroll,
   shouldGlassCountHeaderScroll,
   shouldStackItemTabs,
@@ -378,5 +379,31 @@ describe('countFooterNoteScrolls', () => {
   it('a missing or invalid scale keeps the footer pinned', () => {
     for (const fs of [NaN, 0, -1, Infinity, null, undefined])
       expect(countFooterNoteScrolls('manager_posts', fs)).toBe(false);
+  });
+});
+
+describe('scrollsPinnedChrome', () => {
+  it('keeps the pinned header and footer at every ordinary size', () => {
+    for (const scale of [0.8, 1, 1.15, 1.35, ROW_STACK_FONT_SCALE]) {
+      expect(scrollsPinnedChrome(scale)).toBe(false);
+    }
+  });
+
+  it('scrolls the chrome with the content from the first accessibility size up', () => {
+    for (const scale of [1.643, 1.8, 2.286, 3.1, 3.571]) {
+      expect(scrollsPinnedChrome(scale)).toBe(true);
+    }
+  });
+
+  it('follows the same threshold as a stacked row', () => {
+    expect(scrollsPinnedChrome(ROW_STACK_FONT_SCALE + 0.01)).toBe(
+      shouldStackRow(ROW_STACK_FONT_SCALE + 0.01),
+    );
+  });
+
+  it('treats a bad scale as the default size: pinned', () => {
+    for (const scale of [undefined, null, Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+      expect(scrollsPinnedChrome(scale)).toBe(false);
+    }
   });
 });
