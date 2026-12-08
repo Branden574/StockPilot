@@ -11,6 +11,13 @@ import { Body, Mono } from '@/components/ui/text';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
+import {
+  destinationBlocksRuns,
+  readRecurringDestinations,
+  recurringSupplierLabel,
+  type RecurringDestinationRow,
+  type RecurringSupplierEmbed,
+} from '@/lib/recurring-po-marks';
 import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
 import { useTheme } from '@/lib/use-theme';
 
@@ -24,7 +31,9 @@ interface TemplateRow {
   next_run_at: string | null;
   last_run_at: string | null;
   line_items: unknown[];
-  supplier: { name: string | null } | { name: string | null }[] | null;
+  supplier_id: string | null;
+  destination_location_id: string | null;
+  supplier: RecurringSupplierEmbed | RecurringSupplierEmbed[] | null;
 }
 
 const CADENCE_LABEL: Record<string, string> = {
@@ -111,7 +120,7 @@ export default function RecurringPosScreen() {
       const { data, error } = await supabase
         .from('recurring_po_templates')
         .select(
-          'id, name, enabled, cadence, custom_days, send_mode, next_run_at, last_run_at, line_items, supplier:suppliers(name)',
+          'id, name, enabled, cadence, custom_days, send_mode, next_run_at, last_run_at, supplier_id, destination_location_id, line_items, supplier:suppliers(name, deleted_at)',
         )
         .eq('organization_id', activeOrgId)
         .order('created_at', { ascending: false })
@@ -134,6 +143,40 @@ export default function RecurringPosScreen() {
   // Only templates read for the workspace on screen.
   const list = stored && stored.orgId === activeOrgId ? stored : null;
   const rows = React.useMemo(() => list?.rows ?? [], [list]);
+  // The destinations the templates hold, by id, for the marks under a
+  // template (lib/recurring-po-marks.ts). A label read: a failed one marks no
+  // destination and never fails the list.
+  const [destinations, setDestinations] = React.useState<{
+    orgId: string;
+    rows: Record<string, RecurringDestinationRow>;
+  } | null>(null);
+  const destinationKey = React.useMemo(
+    () => [...new Set(rows.map((r) => r.destination_location_id).filter(Boolean))].sort().join(','),
+    [rows],
+  );
+  React.useEffect(() => {
+    if (!activeOrgId || !destinationKey) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const found = await readRecurringDestinations(
+          supabase,
+          activeOrgId,
+          destinationKey.split(','),
+        );
+        if (!cancelled) setDestinations({ orgId: activeOrgId, rows: found });
+      } catch (e) {
+        console.warn(
+          '[recurring-pos] destination read failed:',
+          e instanceof Error ? e.message : e,
+        );
+        if (!cancelled) setDestinations(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrgId, destinationKey]);
   // No workspace could be loaded: the read never starts, so say so (a pull
   // loads the workspace again).
   const noWorkspace = !activeOrgId && !workspaceLoading;
@@ -239,6 +282,9 @@ export default function RecurringPosScreen() {
       renderItem={(t) => (
         <TemplateCard
           row={t}
+          destinationRows={
+            destinations && destinations.orgId === activeOrgId ? destinations.rows : null
+          }
           busy={busyId === t.id}
           onToggle={(v) => void toggleEnabled(t, v)}
           onDelete={() => confirmDelete(t)}
@@ -250,11 +296,13 @@ export default function RecurringPosScreen() {
 
 function TemplateCard({
   row,
+  destinationRows,
   busy,
   onToggle,
   onDelete,
 }: {
   row: TemplateRow;
+  destinationRows: Record<string, RecurringDestinationRow> | null;
   busy: boolean;
   onToggle: (v: boolean) => void;
   onDelete: () => void;
@@ -271,6 +319,7 @@ function TemplateCard({
         day: 'numeric',
       })
     : '—';
+  const destinationProblem = destinationBlocksRuns(row.destination_location_id, destinationRows);
   const lineCount = Array.isArray(row.line_items) ? row.line_items.length : 0;
   return (
     <Card padding={14}>
@@ -281,12 +330,20 @@ function TemplateCard({
           </Body>
           <Mono size={10.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}>
             {[
-              supplierObj?.name ?? 'No supplier',
+              recurringSupplierLabel({
+                supplierId: row.supplier_id,
+                supplier: supplierObj ?? null,
+              }),
               cadence,
               `${lineCount} line${lineCount === 1 ? '' : 's'}`,
               row.enabled ? `next ${nextRun}` : 'paused',
             ].join(' · ')}
           </Mono>
+          {destinationProblem ? (
+            <Body size={12.5} color={c.warnText} style={{ marginTop: 3 }}>
+              {destinationProblem}
+            </Body>
+          ) : null}
         </View>
         {/* The mode marks a purchase order as ordered and sends nothing to
             the supplier (B105): the short name of the web's "Mark as
