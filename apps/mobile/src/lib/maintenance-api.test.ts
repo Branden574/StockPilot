@@ -212,6 +212,20 @@ describe('getMaintenanceRequest', () => {
   });
 });
 
+describe('getMaintenanceRequest photosNotLoaded', () => {
+  it('passes the count through as the server sends it', async () => {
+    apiMock.api.mockResolvedValueOnce({
+      request: {},
+      photos: [],
+      photosNotLoaded: 2,
+      emailInput: {},
+      canManage: false,
+    });
+    const res = await getMaintenanceRequest('req-1');
+    expect(res.photosNotLoaded).toBe(2);
+  });
+});
+
 describe('createMaintenanceRequest', () => {
   it('POSTs the form values verbatim, unmodified', async () => {
     apiMock.api.mockResolvedValueOnce({ id: 'new-1' });

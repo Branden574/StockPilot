@@ -173,6 +173,7 @@ import {
   resolutionPhotoUploadOptions,
   type MaintenancePhotoQueueEntry,
 } from '@/lib/maintenance-request-photos';
+import { photosNotLoadedLine } from '@/lib/maintenance-photos-not-loaded';
 import {
   checkPhotoCap,
   createPhotoAttemptGuard,
@@ -433,6 +434,8 @@ export default function MaintenanceRequestDetailScreen() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<MobileMaintenanceRequestDetail | null>(null);
   const [photos, setPhotos] = React.useState<MobileMaintenancePhoto[]>([]);
+  // How many photos the server could not load (B110); the rest still show.
+  const [photosNotLoaded, setPhotosNotLoaded] = React.useState<number | undefined>(undefined);
   // Request-photo queue (kind: 'requester') — the card that closes the gap
   // this screen shipped with: a phone could attach photos only during
   // app/maintenance/new.tsx's post-create step, and nothing routed back to
@@ -531,6 +534,7 @@ export default function MaintenanceRequestDetailScreen() {
         if (cancelled) return;
         setDetail(res.request);
         setPhotos(res.photos);
+        setPhotosNotLoaded(res.photosNotLoaded);
         setEmailContent(res.emailInput);
         // The ONE parser for the routing payload — an ABSENT field (a
         // pre-feature server) fails OPEN to the compiled constants; anything
@@ -817,6 +821,7 @@ export default function MaintenanceRequestDetailScreen() {
     try {
       const res = await getMaintenanceRequest(id);
       setPhotos(res.photos);
+      setPhotosNotLoaded(res.photosNotLoaded);
       setPhotosRefreshError(null);
       setRequestPhotoQueue((prev) =>
         reconcileRequestPhotoQueue(
@@ -1295,6 +1300,12 @@ export default function MaintenanceRequestDetailScreen() {
             step, which nothing routed back to. */}
         <Card padding={16} style={{ marginTop: 14 }}>
           <Eyebrow>{requestPhotosHeading(requesterPhotos.length)}</Eyebrow>
+
+          {photosNotLoadedLine(photosNotLoaded) ? (
+            <Body size={12.5} muted style={{ marginTop: 10 }}>
+              {photosNotLoadedLine(photosNotLoaded)}
+            </Body>
+          ) : null}
 
           {requesterPhotos.length > 0 ? (
             <MaintenancePhotoGrid

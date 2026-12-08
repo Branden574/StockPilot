@@ -155,6 +155,9 @@ export async function listMaintenanceRequests(args: {
 export async function getMaintenanceRequest(id: string): Promise<{
   request: MobileMaintenanceRequestDetail;
   photos: MobileMaintenancePhoto[];
+  /** How many photos the server could not load and left out of `photos`
+   *  (absent from servers before this answer). */
+  photosNotLoaded?: number;
   emailInput: MaintenanceEmailContent;
   emailRouting?: unknown;
   shareLink: { expiresAt: string; canShow?: boolean } | null;
