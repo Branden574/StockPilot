@@ -45,6 +45,16 @@ import { MODULE_REGISTRY, modulesForPack, type DomainPack } from '@stockpilot/co
 
 import { applyIndustryPackAction } from './industry-pack';
 
+/** PostgREST's answer for a function its schema cache does not have (before migration 0526). */
+const FUNCTION_MISSING = {
+  data: null,
+  error: {
+    code: 'PGRST202',
+    message:
+      'Could not find the function public.apply_industry_pack(p_modules, p_org_id, p_pack, p_terminology) in the schema cache',
+  },
+};
+
 /**
  * Build a stub seeded with the org row + currently-enabled modules, and wire
  * spies for organization_modules.upsert and organizations.update. Returns the
@@ -57,6 +67,9 @@ function setup(opts: {
   /** Row returned by the organizations UPDATE .select('id').maybeSingle().
    *  `null` simulates a 0-row (RLS no-match) update. Defaults to a real row. */
   updatedOrgRow?: { id: string } | null;
+  /** What rpc('apply_industry_pack') answers. Defaults to FUNCTION_MISSING: a
+   *  database from before migration 0526, so the two separate writes run. */
+  rpc?: { data: unknown; error: { code?: string; message: string } | null };
 }) {
   const upsertSpy = vi.fn((..._args: unknown[]) => ({
     then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
@@ -83,6 +96,7 @@ function setup(opts: {
       data: (opts.enabledModules ?? []).map((id) => ({ module_id: id, enabled: true })),
       error: null,
     },
+    'rpc:apply_industry_pack': opts.rpc ?? FUNCTION_MISSING,
   });
 
   const originalFrom = stub.client.from.bind(stub.client);
@@ -108,7 +122,7 @@ function setup(opts: {
   });
 
   stubHolder.stub = stub;
-  return { upsertSpy, updateSpy };
+  return { upsertSpy, updateSpy, stub };
 }
 
 describe('applyIndustryPackAction', () => {
@@ -254,6 +268,7 @@ describe('applyIndustryPackAction', () => {
     const stub = makeSupabaseStub({
       'organizations.select': { data: [{ domain_pack: null, terminology: null }], error: null },
       'organization_modules.select': { data: null, error: { message: 'boom' } },
+      'rpc:apply_industry_pack': FUNCTION_MISSING,
     });
     const originalFrom = stub.client.from.bind(stub.client);
     stub.client.from = vi.fn((table: string) => {
@@ -300,5 +315,151 @@ describe('applyIndustryPackAction', () => {
     // ... but the 0-row result means we must NOT have audited a phantom change.
     expect(audit).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Migration 0526: the whole apply is one database transaction when the
+// database has apply_industry_pack. The describe above runs every case
+// against a database that does not have it yet (the two separate writes).
+// ---------------------------------------------------------------------------
+describe('applyIndustryPackAction with apply_industry_pack (0526)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionState.role = 'owner';
+    sessionState.mfaRequired = false;
+    sessionState.mfaSatisfied = true;
+    stubHolder.stub = null;
+  });
+
+  const answer = {
+    before: {
+      domainPack: 'charter_school',
+      terminology: { charter_singular: 'Charter' },
+      enabled: ['returns', 'suppliers'],
+    },
+    after: {
+      domainPack: 'distribution',
+      terminology: { charter_singular: 'Account' },
+      enabled: ['returns', 'suppliers', 'orders'],
+      modulesEnabled: ['orders'],
+    },
+  };
+
+  it('makes one call with the pack, its non-core modules with their tiers and its labels, and no separate write', async () => {
+    const { upsertSpy, updateSpy, stub } = setup({ rpc: { data: answer, error: null } });
+
+    const result = await applyIndustryPackAction({ pack: 'distribution' });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.pack).toBe('distribution');
+      expect(result.data.enabled).toEqual(['returns', 'suppliers', 'orders']);
+    }
+
+    expect(stub.rpcCalls).toHaveLength(1);
+    expect(stub.rpcCalls[0]?.name).toBe('apply_industry_pack');
+    const args = stub.rpcCalls[0]?.args as {
+      p_org_id: string;
+      p_pack: string;
+      p_modules: Array<{ module_id: string; tier: string }>;
+      p_terminology: Record<string, string>;
+    };
+    expect(args.p_org_id).toBe('org-1');
+    expect(args.p_pack).toBe('distribution');
+    const expectedNonCore = modulesForPack('distribution').filter(
+      (id) => MODULE_REGISTRY[id].tier !== 'core',
+    );
+    expect(args.p_modules.map((m) => m.module_id).sort()).toEqual([...expectedNonCore].sort());
+    expect(
+      args.p_modules.every(
+        (m) => m.tier === MODULE_REGISTRY[m.module_id as keyof typeof MODULE_REGISTRY].tier,
+      ),
+    ).toBe(true);
+    expect(args.p_modules.every((m) => m.tier === 'optional' || m.tier === 'premium')).toBe(true);
+    expect(args.p_terminology).toEqual({ charter_singular: 'Account', charter_plural: 'Accounts' });
+
+    // Neither of the two separate writes, and no read of its own.
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(stub.fromCalls).toEqual([]);
+
+    // The audit row is written from the function's answer.
+    expect(audit).toHaveBeenCalledTimes(1);
+    const row = vi.mocked(audit).mock.calls[0]?.[0];
+    expect(row?.event).toBe('industry_pack.applied');
+    expect(row?.entityId).toBe('org-1');
+    expect(row?.before).toEqual(answer.before);
+    expect(row?.after).toEqual(answer.after);
+  });
+
+  it('a refusal or failure of the function is one generic failure: no separate write, no audit row', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const error of [
+      { code: '42501', message: 'Only owners and admins can apply an industry template.' },
+      { code: '42501', message: 'new row violates row-level security policy for table "organization_modules"' },
+      { code: 'P0002', message: 'apply_industry_pack: the organization row was not updated (0 rows).' },
+      { code: '55P03', message: 'canceling statement due to lock timeout' },
+      // A missing function that is NOT this one: a real failure, never the fallback.
+      { code: '42883', message: 'function public.has_org_role(uuid, unknown) does not exist' },
+    ]) {
+      vi.clearAllMocks();
+      const { upsertSpy, updateSpy, stub } = setup({ rpc: { data: null, error } });
+      const result = await applyIndustryPackAction({ pack: 'distribution' });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe('internal_error');
+        // The database's words never reach the person.
+        expect(result.error.message).not.toContain(error.message);
+      }
+      expect(stub.rpcCalls).toHaveLength(1);
+      expect(upsertSpy).not.toHaveBeenCalled();
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    }
+    errorSpy.mockRestore();
+  });
+
+  it('an answer in a shape the action does not know is a failure, not a second apply', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const data of [null, {}, { before: answer.before }, { ...answer, after: { enabled: 'all' } }]) {
+      vi.clearAllMocks();
+      const { upsertSpy, updateSpy } = setup({ rpc: { data, error: null } });
+      const result = await applyIndustryPackAction({ pack: 'distribution' });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe('internal_error');
+      expect(upsertSpy).not.toHaveBeenCalled();
+      expect(updateSpy).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    }
+    errorSpy.mockRestore();
+  });
+
+  it('falls back to the two separate writes when Postgres itself says the function is missing (42883)', async () => {
+    const { upsertSpy, updateSpy, stub } = setup({
+      enabledModules: [],
+      domainPack: 'charter_school',
+      rpc: {
+        data: null,
+        error: {
+          code: '42883',
+          message: 'function public.apply_industry_pack(uuid, text, jsonb, jsonb) does not exist',
+        },
+      },
+    });
+    const result = await applyIndustryPackAction({ pack: 'distribution' });
+    expect(result.ok).toBe(true);
+    expect(stub.rpcCalls).toHaveLength(1);
+    expect(upsertSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call the function for a person who is refused before any write', async () => {
+    sessionState.role = 'manager';
+    const { stub } = setup({ rpc: { data: answer, error: null } });
+    const result = await applyIndustryPackAction({ pack: 'distribution' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('forbidden');
+    expect(stub.rpcCalls).toHaveLength(0);
   });
 });

@@ -1632,6 +1632,16 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0525_migration_lock_footprint.sh.
   supabase/tests/0525_kit_hand_out_by_staff.test.sql
 
+  # An industry template is applied in one transaction (0526, docket B9):
+  # apply_industry_pack runs as the caller (SECURITY INVOKER, EXECUTE to
+  # authenticated only), so every row passes the same row level security as
+  # a direct write: an owner or admin of that organization only, and the
+  # plan rule for a module. A refusal or a failure part-way keeps nothing; a
+  # second apply changes nothing; the billing column guard still sees the
+  # caller. The two-session proof is scripts/db-concurrency/0526_apply_races.sh;
+  # the lock footprint is scripts/db-concurrency/0526_migration_lock_footprint.sh.
+  supabase/tests/0526_apply_industry_pack.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
