@@ -392,8 +392,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 last round (Classic is meant to change: a read or save the count,
   // workspace or account changed under draws and says nothing, and frees the scanner). Before
   // this the pin was 49cdddb3...0ee8.
+  // Re-pinned with the owner's recorded yes for B130 (Classic is meant to change: the count
+  // scanner stops reading behind an alert and refuses a count assigned to someone else). Before
+  // this the pin was f237e37f...fadf.
   'app/cycle-count/scan/[id].tsx':
-    'f237e37f3ab89459bd6ba0522e7ae67baa9f4591f3a2708b51413e50d455fadf',
+    '9c93db12c639f8aa5268a50f904fab08b6ed6899bc01c7606ca5639f1bf33b8e',
   // Re-pinned for B124 (Classic is meant to change: a member without items:create is told so
   // beside Create and refused before anything is sent). Before B124 the projection was
   // 1869d65f...7806, the pin it had.
