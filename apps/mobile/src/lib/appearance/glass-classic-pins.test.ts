@@ -513,7 +513,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, filter chips, search box, notes, empty and
   // error states and rows are laid out again at the new size instead of keeping the old size and
   // clipping; the list keeps its place). Before this the pin was 2e39381f...16ec.
-  'app/(drawer)/returns.tsx': '77f405884378803fe4a69391067c7760c1f27814867cb1195ebe8083e03777db',
+  // Re-pinned for B158k (Classic is meant to change: the Returns list stops after a failed load-more and offers a retry; owner's yes 2026-12-08). Before this the pin was
+  // 77f40588...77db.
+  'app/(drawer)/returns.tsx': '20f8cbc1aaf4797deda23215100d9dd2c8cc49001de3a5cf360d3adb432e27c4',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, order chip, switch, empty states and cards are
   // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
