@@ -9,7 +9,8 @@
 -- and a call with an item list finds the lines by item.
 --
 --   A1-A5  The function keeps its shape (STABLE, SECURITY DEFINER,
---          search_path public, owner postgres, the same arguments and result
+--          search_path public, with plan_cache_mode force_custom_plan beside
+--          it, owner postgres, the same arguments and result
 --          columns, run by the owner and the service role only, no 40001 or
 --          40P01), is PL/pgSQL, has the item filter once and no "is null or"
 --          form, and its body is the one 0523 states.
@@ -259,6 +260,7 @@ analyze public.cycle_counts;
 analyze public.cycle_count_lines;
 analyze public.inventory_items;
 set local enable_seqscan = off;
+set local enable_bitmapscan = off;
 -- Lines read, by the way they were reached: through each index of
 -- cycle_count_lines, and by a sequential pass. The planner looks at a few
 -- index entries of its own while it plans (two to six here), so the bound
@@ -289,6 +291,7 @@ select cmp_ok(
   '<=', 20::bigint,
   'D2: and reads the item''s lines only (at most 20 with the planner''s own looks), not the organization''s 413 counted lines');
 reset enable_seqscan;
+reset enable_bitmapscan;
 
 -- ═══ A. Shape ══════════════════════════════════════════════════════════════
 select is(
@@ -296,8 +299,8 @@ select is(
           || pg_get_userbyid(p.proowner)
      from pg_proc p join pg_language l on l.oid = p.prolang
     where p.oid = 'public._latest_count_lines(uuid, uuid[], timestamptz)'::regprocedure),
-  'plpgsql,s,true,{search_path=public},postgres',
-  'A1: _latest_count_lines is PL/pgSQL, STABLE, SECURITY DEFINER, search_path public, owned by postgres');
+  'plpgsql,s,true,{search_path=public,plan_cache_mode=force_custom_plan},postgres',
+  'A1: _latest_count_lines is PL/pgSQL, STABLE, SECURITY DEFINER, search_path public, plan_cache_mode force_custom_plan (every call planned for its own organization and list), owned by postgres');
 select is(
   (select pg_get_function_arguments(p.oid) || ' / ' || md5(pg_get_function_result(p.oid))
      from pg_proc p where p.oid = 'public._latest_count_lines(uuid, uuid[], timestamptz)'::regprocedure),

@@ -37,6 +37,19 @@
 -- same organization boundary on every join. An empty list and a list holding
 -- only nulls still return nothing.
 --
+-- ── WHY plan_cache_mode ────────────────────────────────────────────────────
+-- PL/pgSQL keeps a statement's plan for the session and, after five calls on
+-- a pooled connection, may settle on one generic plan made without the
+-- arguments. A generic plan is priced for an average organization and a list
+-- of ten items, and for the item-list statement it goes back to walking the
+-- organization's counts and their lines (measured: 8,208 pages for one item
+-- against 198, 38,148 for 500 items against 11,040, in an organization with
+-- 100,000 counted lines). The function sets plan_cache_mode =
+-- force_custom_plan, as 0379 does: every call is planned against its real
+-- organization and list, which is also what the SQL function it replaces
+-- paid on every call. It is a USERSET parameter, so the DEFINER body may set
+-- it for its own calls.
+--
 -- ── WHAT THIS MIGRATION DOES ───────────────────────────────────────────────
 --   0. Preflight: the function is the one this file was proven against
 --      (0372's body, language sql, STABLE, SECURITY DEFINER, search_path
@@ -45,12 +58,13 @@
 --      usable, and the columns the statement returns have the types the
 --      result declares (PL/pgSQL does not convert a returned column).
 --   1. The function restated. Same name, arguments, defaults and result
---      columns; still STABLE, SECURITY DEFINER, search_path public. CREATE OR
+--      columns; still STABLE, SECURITY DEFINER, search_path public, and now
+--      plan_cache_mode force_custom_plan beside it. CREATE OR
 --      REPLACE keeps the owner and the EXECUTE list; the list is stated again
 --      all the same (nothing for PUBLIC, anon or authenticated; service_role
 --      keeps it). The comment is restated with one sentence added.
---   2. Post-check: the new body, and the same security mode, search_path,
---      owner, EXECUTE list, arguments and result columns as before.
+--   2. Post-check: the new body, the two settings, and the same security
+--      mode, owner, EXECUTE list, arguments and result columns as before.
 -- Applied as one transaction (the CLI runs each migration file as one). No
 -- row is written, changed or removed. No table, column, index, policy,
 -- trigger, view or sequence is created, dropped or changed. No other function
@@ -84,8 +98,12 @@
 --
 -- ── ROLLBACK (the owner's call only) ───────────────────────────────────────
 -- A forward migration that restates 0372's function (language sql, the one
--- statement), its REVOKE, GRANT and comment. The migration stays recorded as
--- applied.
+-- statement, search_path public as its only setting, which drops
+-- plan_cache_mode), its REVOKE, GRANT and comment. The migration stays
+-- recorded as applied. Unlike this file it is not catalog-only for locks:
+-- creating a language sql function checks its statement, which takes ACCESS
+-- SHARE on cycle_counts, cycle_count_lines, inventory_items and locations
+-- until its transaction ends.
 
 set lock_timeout = '900ms';
 
@@ -232,6 +250,7 @@ language plpgsql
 stable
 security definer
 set search_path = public
+set plan_cache_mode = force_custom_plan
 as $$
 #variable_conflict use_column
 begin
@@ -338,7 +357,10 @@ comment on function public._latest_count_lines(uuid, uuid[], timestamptz) is
   'applied). item_countable = start_cycle_count''s predicate. '
   'SECURITY DEFINER, EXECUTE to service_role only. Since 0523 (docket B25) a '
   'call with an item list finds the lines by item (cycle_count_lines_item_idx) '
-  'and returns the same rows as the org-wide read restricted to those items.';
+  'and returns the same rows as the org-wide read restricted to those items; '
+  'plan_cache_mode force_custom_plan, so every call is planned for its own '
+  'organization and list. PL/pgSQL returns each column as it is: a column '
+  'whose type changes needs this function restated.';
 
 -- ═══ 2. Post-check ═════════════════════════════════════════════════════════
 do $post_b25$
@@ -361,7 +383,7 @@ begin
   end if;
   if r.lang is distinct from 'plpgsql' or r.provolatile is distinct from 's'
      or r.owner is distinct from 'postgres' or r.prosecdef is not true
-     or r.proconfig is distinct from array['search_path=public'] then
+     or r.proconfig is distinct from array['search_path=public', 'plan_cache_mode=force_custom_plan'] then
     v_bad := v_bad || format(' language %s, volatility %s, definer %s, owner %s, settings %s;',
                              r.lang, r.provolatile, r.prosecdef, r.owner, coalesce(r.proconfig::text, 'none'));
   end if;
