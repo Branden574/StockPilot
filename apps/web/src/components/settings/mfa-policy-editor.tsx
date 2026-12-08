@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import { setOrgMfaPolicyAction } from '@/server/actions/mfa';
 
 type Policy = 'optional' | 'admins_required' | 'all_required';
@@ -41,8 +43,20 @@ export function MfaPolicyEditor({ current }: { current: Policy }) {
 
   async function save() {
     setPending(true);
-    const res = await setOrgMfaPolicyAction({ policy });
-    setPending(false);
+    let res: Awaited<ReturnType<typeof setOrgMfaPolicyAction>>;
+    try {
+      res = await setOrgMfaPolicyAction({ policy });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the policy may have been saved. The choice
+      // stays as chosen and unsaved (Save and Discard stay): it is neither
+      // called saved nor put back as if the old policy were known to hold.
+      toast.error(requestUnconfirmedReloadMessage(e, 'the MFA policy was saved', 'the policy'));
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

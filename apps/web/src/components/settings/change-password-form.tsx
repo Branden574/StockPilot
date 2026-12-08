@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { showPasswordUpdatedToast } from '@/lib/auth/password-updated-toast';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { changePasswordAction } from '@/server/actions/auth';
 
 import { changePasswordSchema, type ChangePasswordInput } from '@stockpilot/core';
@@ -28,7 +30,21 @@ export function ChangePasswordForm() {
   });
 
   const onSubmit = handleSubmit(async (values) => {
-    const res = await changePasswordAction(values);
+    let res: Awaited<ReturnType<typeof changePasswordAction>>;
+    try {
+      res = await changePasswordAction(values);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the password may have been changed. The form
+      // does not say which password the account holds now: the person is
+      // told to find out before sending it again. The form library ends its
+      // own submitting state.
+      toast.error(
+        requestUnconfirmedMessage(e, 'your password was changed', 'which password signs you in'),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

@@ -22,6 +22,7 @@ import {
   recoveryCodeDoneWords,
 } from '@/lib/auth/recovery-code-words';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import {
   consumeMfaRecoveryCodeAction,
   generateMfaRecoveryCodesAction,
@@ -46,6 +47,19 @@ const dateOf = (iso: string | null) =>
 type Step = 'phone' | 'before' | 'proof' | 'name' | 'codes' | 'done';
 
 /**
+ * The device's own passkey prompt. Null when no passkey was used: the person
+ * closed the prompt, or the device refused. It is not a request to StockPilot,
+ * so what it throws is never read as "no answer".
+ */
+async function askDevice<T>(prompt: () => Promise<T>): Promise<T | null> {
+  try {
+    return await prompt();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Settings, Security: the Passkeys panel (plan section 4). The page renders
  * it only when the server answered (server/security/passkeys.ts
  * passkeysPanelFor): Add only when the server says a passkey can be added,
@@ -64,22 +78,30 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
   async function finishSetup(id: string) {
     setBusyId(id);
     setRowError(null);
+    // True once the request that finishes the setup has been sent.
+    let finishing = false;
     try {
       const start = await startPasskeySetupAction();
       if (!start.ok) return setRowError(start.error.message);
       if (start.data.kind !== 'options') return router.refresh();
-      let response: unknown;
-      try {
-        response = await startAuthentication({ optionsJSON: start.data.optionsJSON as never });
-      } catch {
-        return setRowError(PASSKEYS_PANEL_WORDS.cancelled);
-      }
+      const optionsJSON = start.data.optionsJSON as never;
+      const response = await askDevice(() => startAuthentication({ optionsJSON }));
+      if (response === null) return setRowError(PASSKEYS_PANEL_WORDS.cancelled);
+      finishing = true;
       const done = await finishPasskeySetupAction({ challengeId: start.data.challengeId, response });
       if (!done.ok) return setRowError(done.error.message);
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) return;
-      setRowError(PASSKEYS_PANEL_WORDS.noAnswer);
+      // No answer to the request that finishes the setup: it may be finished.
+      // The row keeps what the server last said (not finished) and the person
+      // is told to read the list again. The step before it changes nothing
+      // and keeps its own words.
+      setRowError(
+        finishing
+          ? requestUnconfirmedReloadMessage(e, "the passkey's setup was finished", 'your passkeys')
+          : PASSKEYS_PANEL_WORDS.noAnswer,
+      );
     } finally {
       setBusyId(null);
     }
@@ -274,19 +296,30 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
   const mustSaveCodes = data.proof === 'password';
 
   async function proveWithPasskey(): Promise<unknown | null> {
-    const start = await startConfirmAddAction();
+    let start: Awaited<ReturnType<typeof startConfirmAddAction>>;
+    try {
+      start = await startConfirmAddAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return null;
+      // No answer came back. This call only asks for the question the device
+      // answers: it adds no passkey and proves nothing, and asking again
+      // makes a fresh question. proofNext's finally ends the busy state.
+      setError(requestFailedMessage(e, 'start the passkey check'));
+      return null;
+    }
     if (!start.ok) {
       setError(start.error.message);
       return null;
     }
     if (start.data.kind !== 'options') return null;
-    try {
-      const response = await startAuthentication({ optionsJSON: start.data.optionsJSON as never });
-      return { kind: 'passkey', challengeId: start.data.challengeId, response };
-    } catch {
+    const optionsJSON = start.data.optionsJSON as never;
+    const response = await askDevice(() => startAuthentication({ optionsJSON }));
+    if (response === null) {
       setError(PASSKEYS_PANEL_WORDS.cancelled);
       return null;
     }
+    return { kind: 'passkey', challengeId: start.data.challengeId, response };
   }
 
   async function proofNext() {
@@ -318,6 +351,8 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
     }
     if (!supported) return setError(PASSKEYS_PANEL_WORDS.noSupport);
     setPending(true);
+    // True once the request that stores the passkey has been sent.
+    let storing = false;
     try {
       const start = await startAddPasskeyAction({
         proof: proofAnswer,
@@ -329,19 +364,37 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
         setStep('proof');
         return;
       }
-      let response: unknown;
-      try {
-        response = await startRegistration({ optionsJSON: start.data.optionsJSON as never });
-      } catch {
-        return setError(PASSKEYS_PANEL_WORDS.cancelled);
-      }
+      const optionsJSON = start.data.optionsJSON as never;
+      const response = await askDevice(() => startRegistration({ optionsJSON }));
+      if (response === null) return setError(PASSKEYS_PANEL_WORDS.cancelled);
+      storing = true;
       const finish = await finishAddPasskeyAction({ challengeId: start.data.challengeId, response, name });
       if (!finish.ok) {
         setError(`${finish.error.message} ${PASSKEYS_PANEL_WORDS.deviceKept}`);
         return;
       }
       if (finish.data.firstPasskey && mustSaveCodes) {
-        const made = await generateMfaRecoveryCodesAction();
+        let made: Awaited<ReturnType<typeof generateMfaRecoveryCodesAction>>;
+        try {
+          made = await generateMfaRecoveryCodesAction();
+        } catch (e) {
+          // The redirect to sign-in is already under way: say nothing.
+          if (isControlFlow(e)) return;
+          // The passkey is added (the server answered that). No answer came
+          // back about the recovery codes: a set may have been made, and it
+          // was in the answer that was lost. The last step says the passkey
+          // was added and, under it, that the codes could not be confirmed.
+          // The finally below ends the busy state.
+          setError(
+            requestUnconfirmedReloadMessage(
+              e,
+              'new recovery codes were made',
+              'how many codes remain',
+            ),
+          );
+          setStep('done');
+          return;
+        }
         if (made.ok) {
           setCodes(made.data.codes);
           setStep('codes');
@@ -351,7 +404,15 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
       setStep('done');
     } catch (e) {
       if (isControlFlow(e)) return;
-      setError(PASSKEYS_PANEL_WORDS.noAnswer);
+      // No answer to the request that stores the passkey: it may be added.
+      // The dialog says neither "added" nor that the device should drop the
+      // passkey it made; the person is told to read the list again. The step
+      // before it adds nothing and keeps its own words.
+      setError(
+        storing
+          ? requestUnconfirmedReloadMessage(e, 'the passkey was added', 'your passkeys')
+          : PASSKEYS_PANEL_WORDS.noAnswer,
+      );
     } finally {
       setPending(false);
     }
@@ -504,6 +565,7 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
               <DialogTitle>{PASSKEYS_PANEL_WORDS.add}</DialogTitle>
               <DialogDescription>{PASSKEYS_PANEL_WORDS.done}</DialogDescription>
             </DialogHeader>
+            <div role="alert">{error ? <p className="text-destructive text-[12px]">{error}</p> : null}</div>
             <DialogFooter>
               <Button onClick={onClose}>Done</Button>
             </DialogFooter>

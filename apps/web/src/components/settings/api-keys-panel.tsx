@@ -12,6 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LocalDateTime } from '@/components/ui/local-datetime';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import { createApiKeyAction, revokeApiKeyAction } from '@/server/actions/api-keys';
 
@@ -77,6 +79,11 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
   const [selected, setSelected] = React.useState<Set<string>>(new Set(['inventory:read']));
   const [busy, setBusy] = React.useState(false);
   const [newKey, setNewKey] = React.useState<string | null>(null);
+  // A Create key that got no answer (B40): the key may exist, and the list
+  // below (the server's, as last read) would not show it. The sentence stays
+  // on the panel, not in a toast that times out, until the list is read again
+  // by a create that answered or by a reload.
+  const [createUnconfirmed, setCreateUnconfirmed] = React.useState<string | null>(null);
   // "last used" is a day in the viewer's zone; the server's zone (UTC) would
   // print the next day for an evening call (React error #418). Printed once
   // hydrated.
@@ -96,9 +103,24 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
       return;
     }
     setBusy(true);
-    const res = await createApiKeyAction({ name: name.trim(), scopes: [...selected] });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof createApiKeyAction>>;
+    try {
+      res = await createApiKeyAction({ name: name.trim(), scopes: [...selected] });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the key may have been created, and its value
+      // was in the answer that was lost. The panel does not say that no key
+      // was made: it says to read the list again. The form stays as typed.
+      setCreateUnconfirmed(
+        requestUnconfirmedReloadMessage(e, 'the key was created', 'your API keys'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) return toast.error(res.error.message);
+    setCreateUnconfirmed(null);
     setNewKey(res.data.key);
     setName('');
     setSelected(new Set(['inventory:read']));
@@ -109,7 +131,19 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
   async function revoke(id: string) {
     if (!window.confirm('Revoke this key? Any integration using it will immediately stop working.'))
       return;
-    const res = await revokeApiKeyAction(id);
+    let res: Awaited<ReturnType<typeof revokeApiKeyAction>>;
+    try {
+      res = await revokeApiKeyAction(id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the key may be revoked already. Its row keeps
+      // what the server last said (Active): it is not shown as revoked on a
+      // guess, and the person is told to read the list again.
+      return toast.error(
+        requestUnconfirmedReloadMessage(e, 'the key was revoked', 'your API keys'),
+      );
+    }
     if (!res.ok) return toast.error(res.error.message);
     toast.success('Key revoked.');
     router.refresh();
@@ -142,6 +176,11 @@ export function ApiKeysPanel({ apiKeys }: { apiKeys: PanelApiKey[] }) {
       }
       bodyClassName="space-y-4"
     >
+      <div role="alert">
+        {createUnconfirmed ? (
+          <p className="text-destructive text-[13px]">{createUnconfirmed}</p>
+        ) : null}
+      </div>
       {newKey && (
         <div className="bg-sunk rounded-lg border p-3">
           <p className="text-[13px] font-medium">

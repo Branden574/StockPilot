@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import {
   renameSessionAction,
@@ -161,8 +162,20 @@ export function ActiveSessions({
   async function saveName(id: string) {
     const sent = draft.trim();
     setSavingId(id);
-    const res = await renameSessionAction({ sessionId: id, name: sent });
-    setSavingId(null);
+    let res: Awaited<ReturnType<typeof renameSessionAction>>;
+    try {
+      res = await renameSessionAction({ sessionId: id, name: sent });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The name is this member's own label for the
+      // device: it signs nothing in or out, and saving the same name again
+      // changes nothing more. The row stays open with what was typed.
+      toast.error(requestFailedMessage(e, 'rename the device'));
+      return;
+    } finally {
+      setSavingId(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

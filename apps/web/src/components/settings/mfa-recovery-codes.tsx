@@ -14,6 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import { generateMfaRecoveryCodesAction } from '@/server/actions/mfa-recovery';
 
 interface MfaRecoveryCodesProps {
@@ -31,6 +33,11 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
   // values that are unrecoverable. The "I've saved them" button is
   // disabled until one of those actions has fired.
   const [savedOnce, setSavedOnce] = React.useState(false);
+  // A Generate or Regenerate that got no answer (B40): new codes may have
+  // been made, which ends the old ones, while the count above (the server's,
+  // as last read) still describes the old set. The sentence stays on the
+  // card until codes are shown or the page is read again.
+  const [unconfirmed, setUnconfirmed] = React.useState<string | null>(null);
 
   function startGenerate() {
     if (total === 0) {
@@ -43,13 +50,28 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
 
   async function generate() {
     setBusy(true);
-    const r = await generateMfaRecoveryCodesAction();
-    setBusy(false);
-    setConfirmOpen(false);
+    let r: Awaited<ReturnType<typeof generateMfaRecoveryCodesAction>>;
+    try {
+      r = await generateMfaRecoveryCodesAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so new codes may have been made, and they were
+      // in the answer that was lost. The card does not say that the old
+      // codes still work.
+      setUnconfirmed(
+        requestUnconfirmedReloadMessage(e, 'new recovery codes were made', 'how many codes remain'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+      setConfirmOpen(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;
     }
+    setUnconfirmed(null);
     setCodes(r.data.codes);
     setSavedOnce(false);
     setOpen(true);
@@ -112,6 +134,10 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
             )}
           </p>
         )}
+      </div>
+
+      <div role="alert">
+        {unconfirmed ? <p className="text-destructive text-[13px]">{unconfirmed}</p> : null}
       </div>
 
       <div className="flex flex-wrap gap-2">
