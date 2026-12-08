@@ -19,6 +19,7 @@ import Link from 'next/link';
 import {
   formatMovementWhen,
   hasMovementTitle,
+  isCycleCountMovement,
   movementTitle,
   reasonWithoutRefLabel,
 } from '@stockpilot/core';
@@ -79,28 +80,36 @@ function specFor(e: ActivityEvent): VisualSpec {
     // A movement type the history dialog names keeps its words here too
     // (core's movementTitle); the sign of the change only picks the icon and
     // tone, and names the movement when the type is one this build has not seen.
+    if (isCycleCountMovement(e.type, e.referenceType)) {
+      // A posted count is stored as an 'adjust' movement that references the count.
+      return {
+        Icon: ClipboardCheck,
+        label: movementTitle(e.type, e.referenceType),
+        tone: 'neutral',
+      };
+    }
     return hasMovementTitle(e.type) ? { ...spec, label: movementTitle(e.type) } : spec;
   }
   return auditSpec(e);
 }
 
 function movementSpecBySign(e: ActivityEvent): VisualSpec {
-    const delta = e.delta ?? 0;
-    if (e.type === 'transfer') {
-      return { Icon: ArrowRightLeft, label: 'Stock transferred', tone: 'neutral' };
-    }
-    if (e.type === 'cycle_count') {
-      return { Icon: ClipboardCheck, label: 'Cycle count posted', tone: 'neutral' };
-    }
-    // NB: the receipt writer (post_receipt_v2 → adjust_stock) records
-    // movement_type='receive_po' — 'receipt' was a dead branch.
-    if (e.type === 'receive_po' || delta > 0) {
-      return { Icon: PackagePlus, label: 'Stock received', tone: 'pos' };
-    }
-    if (delta < 0) {
-      return { Icon: PackageMinus, label: 'Stock removed', tone: 'neg' };
-    }
-    return { Icon: RefreshCcw, label: 'Stock adjusted', tone: 'neutral' };
+  const delta = e.delta ?? 0;
+  if (e.type === 'transfer') {
+    return { Icon: ArrowRightLeft, label: 'Stock transferred', tone: 'neutral' };
+  }
+  if (e.type === 'cycle_count') {
+    return { Icon: ClipboardCheck, label: 'Cycle count posted', tone: 'neutral' };
+  }
+  // NB: the receipt writer (post_receipt_v2 → adjust_stock) records
+  // movement_type='receive_po' — 'receipt' was a dead branch.
+  if (e.type === 'receive_po' || delta > 0) {
+    return { Icon: PackagePlus, label: 'Stock received', tone: 'pos' };
+  }
+  if (delta < 0) {
+    return { Icon: PackageMinus, label: 'Stock removed', tone: 'neg' };
+  }
+  return { Icon: RefreshCcw, label: 'Stock adjusted', tone: 'neutral' };
 }
 
 function auditSpec(e: ActivityEvent): VisualSpec {

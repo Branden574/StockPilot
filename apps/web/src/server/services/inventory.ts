@@ -10242,7 +10242,7 @@ export class InventoryService {
             `
             id, movement_type, quantity_change, previous_quantity, new_quantity,
             moved_quantity, from_location_id, to_location_id, reason, notes,
-            created_at, user_id, deleted_users,
+            reference_type, created_at, user_id, deleted_users,
             actor:user_profiles!user_id (id, full_name, email)
           `,
           )
@@ -10513,6 +10513,7 @@ export class InventoryService {
         poNumber: meta?.poNumber ?? null,
         poStatus: meta?.poStatus ?? null,
         reversalReason,
+        referenceType: (r.reference_type as string | null) ?? null,
         reversal,
       };
     });
