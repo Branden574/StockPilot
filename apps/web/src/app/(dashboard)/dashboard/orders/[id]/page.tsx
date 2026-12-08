@@ -1526,7 +1526,12 @@ export default async function OrderDetailPage({
             {!isReplacement && cancelOffer !== null && (
               // B51: the offer picks the dialog's words (an approver's, or
               // the requester's own), as it does on the phone.
-              <CancelOrderButton orderId={id} status={request.status} offer={cancelOffer} />
+              <CancelOrderButton
+                orderId={id}
+                status={request.status}
+                offer={cancelOffer}
+                anythingDelivered={totalFulfilled > 0}
+              />
             )}
             <ReportProblemButton
               moduleEnabled={maintenanceModuleEnabled}
