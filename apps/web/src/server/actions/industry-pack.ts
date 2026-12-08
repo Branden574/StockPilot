@@ -27,9 +27,17 @@ import {
 // module-settings, order-status-settings): validate input cheaply BEFORE
 // touching context, then withContext() (so the org MFA policy is honored) →
 // MFA gate (fail CLOSED) → owner/admin gate → mutate via ctx.supabase →
-// audit(before/after) → revalidatePath. NO migration: this writes existing
-// columns (organization_modules rows, organizations.domain_pack, and
-// organizations.terminology) only.
+// audit(before/after) → revalidatePath. It writes existing columns only
+// (organization_modules rows, organizations.domain_pack, and
+// organizations.terminology).
+//
+// ONE TRANSACTION (migration 0526, docket B9): the writes go through the
+// database function apply_industry_pack, which runs as the signed-in caller
+// under the same row level security and keeps either all of them or none. A
+// database that does not have the function yet answers 42883 or PGRST202; the
+// action then makes the same writes as two separate requests, as it did
+// before the function existed, so the web build works before and after the
+// migration. Nothing the person reads differs between the two paths.
 //
 // NON-DESTRUCTIVE by design: applying a pack ENABLES the pack's module set and
 // SETS organizations.domain_pack, but it NEVER disables modules the org turned
@@ -97,6 +105,176 @@ function mergeTerminology(
   return { merged, changed };
 }
 
+const APPLY_FN = 'apply_industry_pack';
+
+/** What either path reports back: the state before and after, for the audit row and the answer. */
+interface AppliedPack {
+  before: { domainPack: string | null; terminology?: unknown; enabled: string[] };
+  after: { terminology?: unknown; enabled: string[]; modulesEnabled: string[] };
+}
+
+/** The function's answer (0526): { before, after }, camelCase keys as the audit row carries them. */
+const appliedSchema = z.object({
+  before: z.object({
+    domainPack: z.string().nullable(),
+    terminology: z.unknown(),
+    enabled: z.array(z.string()),
+  }),
+  after: z.object({
+    terminology: z.unknown(),
+    enabled: z.array(z.string()),
+    modulesEnabled: z.array(z.string()),
+  }),
+});
+
+/**
+ * True when the database does not have apply_industry_pack yet: PostgREST's
+ * schema cache answers PGRST202, Postgres 42883 naming it (the house rule:
+ * mfa-recovery.ts). A 42883 that names another function is a real failure.
+ */
+function isApplyFunctionMissing(error: { code?: string | null; message?: string | null }): boolean {
+  if (error.code === 'PGRST202') return true;
+  return error.code === '42883' && (error.message ?? '').includes(APPLY_FN);
+}
+
+type ActionSupabase = Awaited<ReturnType<typeof withContext>>['supabase'];
+
+/**
+ * The whole apply as one database transaction (0526). Returns null when the
+ * database does not have the function yet, and the caller falls back to the
+ * two separate writes. Any other failure throws: the function undid
+ * everything it had written.
+ */
+async function applyInOneTransaction(
+  supabase: ActionSupabase,
+  organizationId: string,
+  pack: DomainPack,
+  packModules: ModuleId[],
+): Promise<AppliedPack | null> {
+  const { data, error } = await supabase.rpc(APPLY_FN, {
+    p_org_id: organizationId,
+    p_pack: pack,
+    p_modules: packModules.map((id) => ({ module_id: id, tier: MODULE_REGISTRY[id].tier })),
+    p_terminology: presetForPack(pack).terminology ?? {},
+  });
+  if (error) {
+    if (isApplyFunctionMissing(error)) return null;
+    throw new ServiceError('internal_error', error.message);
+  }
+  const parsed = appliedSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new ServiceError(
+      'internal_error',
+      'applyIndustryPackAction: apply_industry_pack answered in a shape the action does not know.',
+    );
+  }
+  return parsed.data;
+}
+
+/**
+ * The apply as two separate requests, exactly as before 0526: for a database
+ * that does not have apply_industry_pack yet. A failure of the second write
+ * leaves the first one in place; the function is what closes that.
+ */
+async function applyInTwoWrites(
+  supabase: ActionSupabase,
+  organizationId: string,
+  userId: string,
+  pack: DomainPack,
+  packModules: ModuleId[],
+): Promise<AppliedPack> {
+  // --- Read current state (org row + enabled modules) for merge + audit. ---
+  const { data: orgRow, error: orgError } = await supabase
+    .from('organizations')
+    .select('domain_pack, terminology')
+    .eq('id', organizationId)
+    .maybeSingle();
+  if (orgError) throw new ServiceError('internal_error', orgError.message);
+
+  const { data: moduleRows, error: selectError } = await supabase
+    .from('organization_modules')
+    .select('module_id, enabled')
+    .eq('organization_id', organizationId);
+  // Fail CLOSED: if the read fails we can't know what's already enabled. Bail
+  // rather than re-stamp provenance on rows we'd otherwise think are off
+  // (mirrors module-settings.ts read guard).
+  if (selectError) throw new ServiceError('internal_error', selectError.message);
+
+  const currentEnabled = new Set<ModuleId>(
+    ((moduleRows ?? []) as Array<{ module_id: string; enabled: boolean }>)
+      .filter((r) => r.enabled)
+      .map((r) => r.module_id as ModuleId),
+  );
+  const beforeDomainPack = (orgRow as { domain_pack?: string } | null)?.domain_pack ?? null;
+  const beforeTerminology =
+    (orgRow as { terminology?: Partial<OrgTerminology> } | null)?.terminology ?? null;
+
+  // --- 1) Module set: enable every non-core pack module not already on. ---
+  // NON-DESTRUCTIVE: modules outside the pack are untouched.
+  const toEnable = packModules.filter((id) => !currentEnabled.has(id));
+
+  if (toEnable.length > 0) {
+    const stamp = { enabled_at: new Date().toISOString(), enabled_by: userId };
+    const upserts = toEnable.map((id) => ({
+      organization_id: organizationId,
+      module_id: id,
+      enabled: true,
+      tier: MODULE_REGISTRY[id].tier,
+      ...stamp,
+    }));
+    const { error: upsertError } = await supabase
+      .from('organization_modules')
+      .upsert(upserts, { onConflict: 'organization_id,module_id' });
+    if (upsertError) throw new ServiceError('internal_error', upsertError.message);
+  }
+
+  // --- 2 & 3) Org row: domain_pack + merged terminology. -------------------
+  const preset = presetForPack(pack);
+  const { merged: mergedTerminology, changed: terminologyChanged } = mergeTerminology(
+    beforeTerminology,
+    preset.terminology,
+  );
+
+  const orgUpdate: { domain_pack: DomainPack; terminology?: Partial<OrgTerminology> } = {
+    domain_pack: pack,
+  };
+  if (terminologyChanged) orgUpdate.terminology = mergedTerminology;
+
+  const { data: updatedRow, error: updateError } = await supabase
+    .from('organizations')
+    .update(orgUpdate)
+    .eq('id', organizationId)
+    .select('id')
+    .maybeSingle();
+  if (updateError) throw new ServiceError('internal_error', updateError.message);
+  // Fail CLOSED on a 0-row UPDATE: a row-count-0 update (RLS no-match) comes
+  // back with no error AND no row. Without this guard the action would return
+  // ok, the UI would show the industry template as Active, and audit would
+  // log it — but domain_pack never changed.
+  if (!updatedRow) {
+    throw new ServiceError(
+      'internal_error',
+      'applyIndustryPackAction did not persist: organization row was not updated (0 rows).',
+    );
+  }
+
+  const afterEnabled = new Set(currentEnabled);
+  for (const id of toEnable) afterEnabled.add(id);
+
+  return {
+    before: {
+      domainPack: beforeDomainPack,
+      terminology: beforeTerminology,
+      enabled: [...currentEnabled],
+    },
+    after: {
+      terminology: terminologyChanged ? mergedTerminology : beforeTerminology,
+      enabled: [...afterEnabled],
+      modulesEnabled: toEnable,
+    },
+  };
+}
+
 /**
  * Owner/admin only. Apply an industry template:
  *   1. ENABLE every (non-core) module the pack turns on by default — additive,
@@ -130,113 +308,41 @@ export async function applyIndustryPackAction(
       return err('forbidden', 'Only owners and admins can apply an industry template.');
     }
 
-    const supabase = ctx.supabase;
-
-    // --- Read current state (org row + enabled modules) for merge + audit. ---
-    const { data: orgRow, error: orgError } = await supabase
-      .from('organizations')
-      .select('domain_pack, terminology')
-      .eq('id', ctx.organizationId)
-      .maybeSingle();
-    if (orgError) throw new ServiceError('internal_error', orgError.message);
-
-    const { data: moduleRows, error: selectError } = await supabase
-      .from('organization_modules')
-      .select('module_id, enabled')
-      .eq('organization_id', ctx.organizationId);
-    // Fail CLOSED: if the read fails we can't know what's already enabled. Bail
-    // rather than re-stamp provenance on rows we'd otherwise think are off
-    // (mirrors module-settings.ts read guard).
-    if (selectError) throw new ServiceError('internal_error', selectError.message);
-
-    const currentEnabled = new Set<ModuleId>(
-      ((moduleRows ?? []) as Array<{ module_id: string; enabled: boolean }>)
-        .filter((r) => r.enabled)
-        .map((r) => r.module_id as ModuleId),
-    );
-    const beforeDomainPack = (orgRow as { domain_pack?: string } | null)?.domain_pack ?? null;
-    const beforeTerminology =
-      (orgRow as { terminology?: Partial<OrgTerminology> } | null)?.terminology ?? null;
-
-    // --- 1) Module set: enable every non-core pack module not already on. ---
     // Core modules are always-on via the registry; we deliberately do NOT write
     // rows for them (avoids noise + matches module-settings, which forbids
-    // toggling core). NON-DESTRUCTIVE: modules outside the pack are untouched.
+    // toggling core).
     const packModules = modulesForPack(pack).filter(
       (id) => MODULE_REGISTRY[id].tier !== 'core',
     );
-    const toEnable = packModules.filter((id) => !currentEnabled.has(id));
 
-    if (toEnable.length > 0) {
-      const stamp = { enabled_at: new Date().toISOString(), enabled_by: ctx.userId };
-      const upserts = toEnable.map((id) => ({
-        organization_id: ctx.organizationId,
-        module_id: id,
-        enabled: true,
-        tier: MODULE_REGISTRY[id].tier,
-        ...stamp,
-      }));
-      const { error: upsertError } = await supabase
-        .from('organization_modules')
-        .upsert(upserts, { onConflict: 'organization_id,module_id' });
-      if (upsertError) throw new ServiceError('internal_error', upsertError.message);
-    }
-
-    // --- 2 & 3) Org row: domain_pack + merged terminology. -------------------
-    const preset = presetForPack(pack);
-    const { merged: mergedTerminology, changed: terminologyChanged } = mergeTerminology(
-      beforeTerminology,
-      preset.terminology,
-    );
-
-    const orgUpdate: { domain_pack: DomainPack; terminology?: Partial<OrgTerminology> } = {
-      domain_pack: pack,
-    };
-    if (terminologyChanged) orgUpdate.terminology = mergedTerminology;
-
-    const { data: updatedRow, error: updateError } = await supabase
-      .from('organizations')
-      .update(orgUpdate)
-      .eq('id', ctx.organizationId)
-      .select('id')
-      .maybeSingle();
-    if (updateError) throw new ServiceError('internal_error', updateError.message);
-    // Fail CLOSED on a 0-row UPDATE: a row-count-0 update (RLS no-match) comes
-    // back with no error AND no row. Without this guard the action would return
-    // ok, the UI would show the industry template as Active, and audit would
-    // log it — but domain_pack never changed.
-    if (!updatedRow) {
-      throw new ServiceError(
-        'internal_error',
-        'applyIndustryPackAction did not persist: organization row was not updated (0 rows).',
-      );
-    }
+    // One transaction when the database has the function (0526); the two
+    // separate writes when it does not have it yet.
+    const applied =
+      (await applyInOneTransaction(ctx.supabase, ctx.organizationId, pack, packModules)) ??
+      (await applyInTwoWrites(ctx.supabase, ctx.organizationId, ctx.userId, pack, packModules));
 
     // --- Audit (before/after) ------------------------------------------------
-    const afterEnabled = new Set(currentEnabled);
-    for (const id of toEnable) afterEnabled.add(id);
-
     await audit({
       event: 'industry_pack.applied',
       entityType: 'organization',
       entityId: ctx.organizationId,
       before: {
-        domainPack: beforeDomainPack,
-        terminology: beforeTerminology,
-        enabled: [...currentEnabled],
+        domainPack: applied.before.domainPack,
+        terminology: applied.before.terminology,
+        enabled: applied.before.enabled,
       },
       after: {
         domainPack: pack,
-        terminology: terminologyChanged ? mergedTerminology : beforeTerminology,
-        enabled: [...afterEnabled],
-        modulesEnabled: toEnable,
+        terminology: applied.after.terminology,
+        enabled: applied.after.enabled,
+        modulesEnabled: applied.after.modulesEnabled,
       },
     });
 
     revalidatePath('/dashboard', 'layout');
     revalidatePath('/dashboard/settings/industry');
 
-    return ok({ pack, enabled: [...afterEnabled] });
+    return ok({ pack, enabled: applied.after.enabled as ModuleId[] });
   } catch (e) {
     return actionErrorResult(e, 'actions.industry_pack.apply_industry_pack');
   }

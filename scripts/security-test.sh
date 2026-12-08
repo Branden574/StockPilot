@@ -1545,6 +1545,7 @@ PGTAP_TESTS=(
   # only the service role may run. The lock footprint is
   # scripts/db-concurrency/0516_migration_lock_footprint.sh.
   supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
+0526_apply_industry_pack.test.sql
 
   # Portal Place order, placed once per key (0517): the B2B portal's write
   # (place_portal_order_request, service_role only) reads the customer's key
