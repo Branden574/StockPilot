@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { publishAuthState } from '@/components/auth/auth-state';
 import { Button } from '@/components/ui/button';
 import {
   RECOVERY_CODE_WORDS,
@@ -62,6 +63,12 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
   const [recoveryPassword, setRecoveryPassword] = React.useState('');
   const [recoveryPending, setRecoveryPending] = React.useState(false);
 
+  // Cosmetic only: the sign-in form left the side panel on its in-flight
+  // state when it moved here, so the panel is put back to idle on arrival.
+  React.useEffect(() => {
+    publishAuthState('idle');
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!factorId) {
@@ -73,6 +80,7 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
       return;
     }
     setPending(true);
+    publishAuthState('submitting');
     let res: Awaited<ReturnType<typeof challengeFactorAction>>;
     try {
       res = await challengeFactorAction({ factorId, code });
@@ -81,17 +89,21 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
       if (isControlFlow(e)) return;
       // No usable answer came back (a dropped connection, a failure on the
       // server, an answer lost on the way, a deploy that no longer has the
-      // action). The code stays in the box for another press.
+      // action). The code stays in the box for another press, and the side
+      // panel goes back to idle.
+      publishAuthState('idle');
       toast.error(noAnswerMessage(e));
       return;
     } finally {
       setPending(false);
     }
     if (!res.ok) {
+      publishAuthState('idle');
       toast.error(res.error.message);
       setCode('');
       return;
     }
+    publishAuthState('success');
     router.replace(redirect);
     router.refresh();
   }
