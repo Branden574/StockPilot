@@ -165,6 +165,10 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
     lines: 1,
     why: 'reportedMessage is the text an error report carries (docket C21): read only by lib/error-reporter-core.ts, never answered. Read in this scope (it was in the services list) since the drain-outbox cron imports nonErrorText for a report line (B85)',
   },
+  'lib/pdf/image-prefetch.ts': {
+    lines: 1,
+    why: "reasonText, the text of one failed picture: it feeds only the console line that sums up a document's failed pictures (query strings cut, 120 characters at most); the prefetch hands its callers pictures or nothing, never this text",
+  },
   'server/connectors/drainer.ts': {
     lines: 1,
     why: "a connector call's failure, stored in the sync log's last_error for the organization's integration status; the drain cron answers counts only",
