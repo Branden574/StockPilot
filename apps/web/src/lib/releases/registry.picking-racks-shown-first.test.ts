@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
  * Added by docs/whats-new-racks-visible (2026-12-04): the racks shown first on the
@@ -13,15 +14,15 @@ const ID = 'picking-racks-shown-first-2026-12';
 const PICK_ID = 'picking-rack-choice-2026-12';
 const AT = '2026-12-04T04:47:00Z';
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-08T05:19:00Z';
+const PLACEHOLDER_AT = '2026-12-08T19:39:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the racks shown first on the pick page release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the choosing the rack release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[18]?.id).toBe(ID);
-    expect(RELEASES[19]?.id).toBe(PICK_ID);
+    expect(RELEASES[20]?.id).toBe(ID);
+    expect(RELEASES[21]?.id).toBe(PICK_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
  * Added by docs/whats-new-audit-and-refusals (2026-12-03): the clearer refusals
@@ -19,8 +20,8 @@ describe('the clearer refusals and audit details release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the Admin screens release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[23]?.id).toBe(ID);
-    expect(RELEASES[24]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[25]?.id).toBe(ID);
+    expect(RELEASES[26]?.id).toBe(ADMIN_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -28,7 +29,7 @@ describe('the clearer refusals and audit details release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: AT): the phone sync label release is published directly below the draft, so the placeholder takes its minute, 2026-12-03T10:35:00Z.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T05:19:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T19:39:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === ADMIN_ID)!.publishedAt),
