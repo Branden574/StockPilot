@@ -203,7 +203,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned when receiving began to follow the database's receipt rule (Classic is meant to
   // change: Scan, the quantities and Post receipt follow showReceiveCta, manager or above with
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
-  'app/po/[id].tsx': '0213c026ac203d5f8ddadc0bac956c91c09a80b9c7f66c81d56cc43991c93b43',
+  // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
+  // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
+  'app/po/[id].tsx': '11cf5bfcccc9623575ec94526c6a75607269d46ec9b7f83959adbd5e89828c2d',
   'src/components/biometric-optin-sheet.tsx':
     '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
   // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
