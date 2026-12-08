@@ -171,12 +171,14 @@ export function MfaEnrollment({
     } finally {
       setPending(false);
     }
-    // The server answered: what it holds is known again.
-    setDisableUnconfirmed(null);
     if (!res.ok) {
+      // A refusal of this try says nothing about an earlier try that got no
+      // answer, so the sentence on the box stays.
       toast.error(res.error.message);
       return;
     }
+    // The change was answered and the page is read again below.
+    setDisableUnconfirmed(null);
     setDisableTarget(null);
     toast.success('Authenticator disabled.');
     router.refresh();

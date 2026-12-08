@@ -653,7 +653,7 @@ describe('Settings > Security > Authenticator app when a request gets no answer'
     expect(within(onBox()).getByRole('alert')).toHaveTextContent(DISABLE_SENTENCE);
   });
 
-  it('Disable: a later try clears the sentence in the question, and an answer takes it off the box', async () => {
+  it('Disable: a later try that is refused clears the sentence in the question and leaves it on the box', async () => {
     const dialog = await disable(offline());
     await saysOnly(DISABLE_SENTENCE);
     mocked(unenrollFactorAction).mockResolvedValueOnce({
@@ -662,11 +662,11 @@ describe('Settings > Security > Authenticator app when a request gets no answer'
     });
     await click('Disable', dialog);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Made-up refusal.'));
-    // The refusal is the server's answer: nothing is unconfirmed any more.
+    // The refusal answers this try only: the earlier try is still unconfirmed.
     expect(within(dialog).queryByRole('alert')).toBeNull();
     await click('Cancel', dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByText(DISABLE_SENTENCE)).toBeNull();
+    expect(screen.getByText(DISABLE_SENTENCE)).toBeInTheDocument();
   });
 
   it('Disable: a redirect to sign-in says nothing and lets nothing escape', async () => {
@@ -702,6 +702,18 @@ describe('Settings > Security > Organization MFA policy when Save gets no answer
     await saysOnly(POLICY_SENTENCE);
     await click('Discard');
     expect(screen.getByRole('radio', { name: /Optional/ })).toBeChecked();
+    expect(screen.getByRole('alert')).toHaveTextContent(POLICY_SENTENCE);
+  });
+
+  it('a later save that is refused leaves the sentence in the editor', async () => {
+    await save(offline());
+    await saysOnly(POLICY_SENTENCE);
+    mocked(setOrgMfaPolicyAction).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'forbidden', message: 'Made-up refusal.' },
+    });
+    await click('Save policy');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Made-up refusal.'));
     expect(screen.getByRole('alert')).toHaveTextContent(POLICY_SENTENCE);
   });
 
