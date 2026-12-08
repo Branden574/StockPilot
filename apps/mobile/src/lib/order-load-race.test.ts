@@ -552,8 +552,11 @@ describe('(4) a single load is unchanged: managers, pickers and a failed read', 
   const before = (input: Parameters<typeof orderWarehouseAccessAsShown>[0]) =>
     orderWarehouseAccess(input);
 
-  it('a manager: no warehouse read, every approver control on any warehouse, as before', async () => {
-    for (const { status, fulfillmentType } of APPROVER_STATUSES) {
+  // One test per status: the nine loads each run real async work, and together
+  // in one test they could pass the 5 s limit on a slow runner.
+  it.each(APPROVER_STATUSES)(
+    'a manager at $status: no warehouse read, every approver control on any warehouse, as before',
+    async ({ status, fulfillmentType }) => {
       const { s, reads } = await singleLoad(
         'manager',
         SAVED_MANAGER,
@@ -566,8 +569,8 @@ describe('(4) a single load is unchanged: managers, pickers and a failed read', 
       const now = offeredButtons(s.state.order!, view);
       expect(now, status).toEqual(offeredButtons(s.state.order!, view, before));
       expect(now.actions.length + (now.cancel ? 1 : 0), status).toBeGreaterThan(0);
-    }
-  });
+    },
+  );
 
   it('a picker (staff, no orders:approve): Claim and the pick in their own warehouse only, read at a picking status, as before', async () => {
     const view = { role: 'staff' as const, permissions: SAVED_PICKER };
