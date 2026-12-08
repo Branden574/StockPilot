@@ -119,11 +119,30 @@ export class RentalsService {
     // One instant for every read of this listing, so the Overdue count and its
     // rows agree.
     const nowIso = new Date().toISOString();
-    const view = (head: boolean) => {
-      // The column list is a plain string: a head count reads no columns.
+    // The row read and the count read are two plain chains (the filters are
+    // the same in both): the first page asks the row read for the exact count.
+    const readPage = async (page: number) => {
       let query = this.ctx.supabase
         .from('rentals')
-        .select((head ? 'id' : '*, lines:rental_lines(*)') as string, { count: 'exact', head })
+        .select('*, lines:rental_lines(*)', { count: 'exact' })
+        .eq('organization_id', this.ctx.organizationId);
+      if (filters.warehouseId) {
+        query = query.eq('warehouse_id', filters.warehouseId);
+      }
+      if (filters.status === 'overdue') {
+        query = query.eq('status', 'out').lt('expected_return_at', nowIso);
+      } else if (filters.status && filters.status !== 'all') {
+        query = query.eq('status', filters.status);
+      }
+      return query
+        .order('checked_out_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range((page - 1) * pageSize, page * pageSize - 1);
+    };
+    const countRentals = async () => {
+      let query = this.ctx.supabase
+        .from('rentals')
+        .select('id', { count: 'exact', head: true })
         .eq('organization_id', this.ctx.organizationId);
       if (filters.warehouseId) {
         query = query.eq('warehouse_id', filters.warehouseId);
@@ -135,11 +154,6 @@ export class RentalsService {
       }
       return query;
     };
-    const readPage = (page: number) =>
-      view(false)
-        .order('checked_out_at', { ascending: false })
-        .order('id', { ascending: false })
-        .range((page - 1) * pageSize, page * pageSize - 1);
 
     // The first page is one read that carries the exact count. A later page
     // counts first (a head query, no rows), clamps to the last page that
@@ -148,7 +162,7 @@ export class RentalsService {
     let page = rentalsPage(filters.page);
     let counted: number | null = null;
     if (page > 1) {
-      const head = await view(true);
+      const head = await countRentals();
       if (head.error) throw new ServiceError('internal_error', head.error.message);
       counted = head.count ?? 0;
       page = Math.min(page, Math.max(1, Math.ceil(counted / pageSize)));
