@@ -86,6 +86,11 @@ const REWRITES: { re: RegExp; to: (m: RegExpMatchArray) => string }[] = [
   // full Items tab.
   { re: /\/dashboard\/inventory(\?.*)?$/, to: () => '/inventory' },
   { re: new RegExp(`/dashboard/purchase-orders/${UUID}`), to: (m) => `/po/${m[1]}` },
+  // The Recurring purchase orders page (a What's New link) has a native twin
+  // in the drawer. A word is never a 36-char id, so the order against the
+  // /<uuid> rule is for readability; it must sit before the bare list rule.
+  // Cold start: app/dashboard/purchase-orders/recurring.tsx. Query dropped.
+  { re: /\/dashboard\/purchase-orders\/recurring(\?.*)?$/, to: () => '/recurring-pos' },
   // The auto-reorder and recurring-po crons notify with the BARE list path
   // '/dashboard/purchase-orders' (no id — they create N drafts at once), so
   // the /<uuid> rule above never matched and "Auto-reorder created 3 draft
