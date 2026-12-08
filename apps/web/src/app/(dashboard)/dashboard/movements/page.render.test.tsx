@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -324,8 +324,31 @@ describe('Movements page: From and To cut days at the organization midnight', ()
         since: '2026-01-10T00:00:00.000Z',
         until: '2026-01-11T00:00:00.000Z',
       });
-      expect(screen.getByRole('heading', { level: 1, name: 'Stock movements' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Stock movements' }),
+      ).toBeInTheDocument();
       cleanup();
     }
+  });
+
+  it('the small-ledger page hands the organization zone to the table that cuts From and To', async () => {
+    h.orgRow = async () => ({ timezone: 'America/Los_Angeles' });
+    instantLedger([
+      mv({
+        id: 'm-a',
+        created_at: '2026-01-10T07:58:00.000Z',
+        item: { id: 'i-a', name: 'Before midnight', sku: 'A' },
+      }),
+      mv({
+        id: 'm-b',
+        created_at: '2026-01-10T08:02:00.000Z',
+        item: { id: 'i-b', name: 'After midnight', sku: 'B' },
+      }),
+    ]);
+    await renderPage();
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-01-10' } });
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-01-10' } });
+    expect(screen.queryByText('Before midnight')).toBeNull();
+    expect(screen.getByText('After midnight')).toBeInTheDocument();
   });
 });

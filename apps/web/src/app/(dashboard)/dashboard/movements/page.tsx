@@ -333,7 +333,11 @@ export default async function MovementsPage({
             action={<StateLink href="/dashboard/inventory">Go to inventory</StateLink>}
           />
         ) : instant ? (
-          <MovementsInstantTable rows={instantRows} canEditNotes={canEditNotes} />
+          <MovementsInstantTable
+            rows={instantRows}
+            canEditNotes={canEditNotes}
+            timeZone={orgRow?.timezone ?? null}
+          />
         ) : visible.length === 0 ? (
           hasActiveFilters ? (
             <StatePanel
