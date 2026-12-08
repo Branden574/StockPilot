@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import {
   can,
   DASHBOARD_WIDGETS,
+  isManagerOrAbove,
   resolveDashboardWidgets,
   type DashboardLayout,
 } from '@stockpilot/core';
@@ -572,6 +573,10 @@ async function DashboardBody({
     // Already-fetched (request-cached) warehouse list — feeds the value card's
     // interactive location filter without any extra round-trip.
     warehouses: warehousesList,
+    // The value card's location filter, basis toggle and Compare menu read
+    // /api/dashboard/value-series, which refuses below manager. The same
+    // check as that route, so the card offers them only to who it answers.
+    canChangeValueView: isManagerOrAbove(ctx.role),
     barValues,
     breakdownRows,
     analytics: {

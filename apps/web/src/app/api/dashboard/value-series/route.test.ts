@@ -86,6 +86,21 @@ describe('GET /api/dashboard/value-series', () => {
     expect(loader).not.toHaveBeenCalled();
   });
 
+  // The dashboard page offers the value card's controls by the same rule
+  // (page.test.tsx: canChangeValueView), so the two lists must stay the same.
+  it.each([
+    ['owner', 200],
+    ['admin', 200],
+    ['manager', 200],
+    ['staff', 403],
+    ['viewer', 403],
+  ] as const)('%s gets %i', async (role, status) => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx(role));
+    stubLoader();
+    const res = await GET(buildRequest('?mode=previous&days=30&basis=cost'));
+    expect(res.status).toBe(status);
+  });
+
   it('returns 200 JSON for a manager and passes parsed params through', async () => {
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx('manager'));
     const loader = stubLoader();

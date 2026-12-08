@@ -30,7 +30,9 @@ import type { DeltaToken } from './types';
  * old static card and does not touch the load-perf fan-out. Every deviation
  * (basis toggle, location filter, Compare menu) fetches ON DEMAND from
  * GET /api/dashboard/value-series (Unit A), and returning to the exact default
- * restores the SSR seed rather than re-fetching it.
+ * restores the SSR seed rather than re-fetching it. The route answers manager
+ * and above only, so the three controls are drawn only with `canChangeView`
+ * (the page's copy of that check); everyone else keeps the default view.
  *
  * The endpoint (Unit A) has no dedicated single-line mode, so the PRIMARY line
  * for a non-default (basis, location) is sourced from `mode=previous` and its
@@ -94,6 +96,13 @@ interface ValueChartInteractiveProps {
    */
   initialValue?: number;
   initialDelta?: DeltaToken;
+  /**
+   * Whether this member may change the view. The location filter, the basis
+   * toggle and the Compare menu each read GET /api/dashboard/value-series,
+   * which answers manager and above only; the dashboard page passes that
+   * route's own check here. False: the default chart, and none of the three.
+   */
+  canChangeView: boolean;
   /** Applied to the outer card (the renderer's cell makes it fill the row). */
   className?: string;
 }
@@ -156,6 +165,7 @@ export function ValueChartInteractive({
   initialWarehouseId,
   initialValue,
   initialDelta,
+  canChangeView,
   className,
 }: ValueChartInteractiveProps) {
   const initialPoints = React.useMemo<ChartPoint[]>(
@@ -277,8 +287,9 @@ export function ValueChartInteractive({
 
   // 32 px filter buttons and the 28 px basis toggle, 8 px apart: below sm and
   // on coarse pointers each button grows an invisible 44 px target, which this
-  // gap keeps from overlapping.
-  const controls = (
+  // gap keeps from overlapping. Offered only to a member the series route
+  // answers: without them the view stays the default, which fetches nothing.
+  const controls = !canChangeView ? undefined : (
     <>
       {/* Location filter */}
       <DropdownMenu>

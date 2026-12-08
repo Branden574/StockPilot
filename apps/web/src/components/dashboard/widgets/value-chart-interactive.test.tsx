@@ -62,6 +62,7 @@ function renderCard(overrides: Partial<React.ComponentProps<typeof ValueChartInt
       initialSeries={SEED}
       warehouses={WAREHOUSES}
       initialWarehouseId={null}
+      canChangeView
       {...overrides}
     />,
   );
@@ -351,3 +352,47 @@ describe('ValueChartInteractive: the figure', () => {
 function previousPayloadResponse(basis: 'cost' | 'retail', current: number, prev: number) {
   return okJson(previousPayload(basis, current, prev));
 }
+
+// The card's three controls (location, basis, Compare) each read
+// /api/dashboard/value-series, which answers manager and above only. A member
+// that route refuses gets the default chart, as before, and none of the three.
+describe('ValueChartInteractive: the controls follow who may read the series', () => {
+  it('with canChangeView, offers the location filter, the basis toggle and the Compare menu', () => {
+    renderCard({ canChangeView: true });
+    expect(screen.getByRole('button', { name: 'All locations' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Value basis' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retail' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Compare' })).toBeTruthy();
+  });
+
+  it('without it, offers none of the three and still draws the default chart, its figure and its words', () => {
+    const { container } = renderCard({
+      canChangeView: false,
+      initialValue: 1234,
+      initialDelta: { label: '+1.0%', direction: 'up' },
+    });
+
+    expect(screen.queryByRole('button', { name: 'All locations' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Value basis' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cost' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retail' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Compare' })).toBeNull();
+    expect(container.querySelector('[data-slot="chart-card-controls"]')).toBeNull();
+
+    const chart = screen.getByTestId('big-chart');
+    expect(chart.getAttribute('data-variant')).toBe('single');
+    expect(chart.getAttribute('data-first')).toBe('100');
+    expect(screen.getByText('Inventory value · 30 days')).toBeTruthy();
+    expect(screen.getByText('USD · cost basis · all locations')).toBeTruthy();
+    expect(container.querySelector('[data-slot="value-figure"]')?.textContent).toContain('$1,234');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('without it, a chart seeded for one location names that location and offers no way to change it', () => {
+    renderCard({ canChangeView: false, initialWarehouseId: 'wh-2' });
+    expect(screen.getByText('USD · cost basis · Overflow Depot')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Overflow Depot' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

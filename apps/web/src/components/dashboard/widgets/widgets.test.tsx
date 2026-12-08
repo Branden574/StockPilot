@@ -71,6 +71,7 @@ function makeProps(overrides: Partial<DashboardWidgetProps> = {}): DashboardWidg
     warehouseFilter: null,
     valueSeries: [],
     warehouses: [],
+    canChangeValueView: true,
     barValues: [],
     breakdownRows: [],
     analytics: { valueSeries: {}, byCategory: [], byWarehouse: [], movementBars: [] },
