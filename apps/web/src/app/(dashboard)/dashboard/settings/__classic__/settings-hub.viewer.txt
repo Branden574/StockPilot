@@ -42,19 +42,6 @@
                   "Weekly digest email and preferences."
               <svg aria-hidden="true" class="lucide lucide-chevron-right text-ink-4 group-hover:text-foreground size-3.5 shrink-0 transition-colors" fill="none" height="24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" stroke="currentColor" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
                 <path d="m9 18 6-6-6-6">
-      <section aria-labelledby="settings-group-workspace" class="bg-card mb-4 break-inside-avoid overflow-hidden rounded-lg border">
-        <h2 class="border-border text-foreground border-b px-[18px] py-3.5 text-[13.5px] font-medium leading-5" id="settings-group-workspace">
-          "Workspace"
-        <ul class="divide-border divide-y">
-          <li>
-            <a class="hover:bg-muted group flex min-h-11 items-center gap-3 px-[18px] py-3 transition-colors focus-visible:ring-inset focus-visible:ring-offset-0" href="/dashboard/settings/organization">
-              <span class="min-w-0 flex-1">
-                <h3 class="text-foreground block text-[13.5px] font-medium leading-5">
-                  "Organization"
-                <span class="text-muted-foreground mt-0.5 block text-[12.5px] leading-[18px]">
-                  "Name, labels for charters and warehouses."
-              <svg aria-hidden="true" class="lucide lucide-chevron-right text-ink-4 group-hover:text-foreground size-3.5 shrink-0 transition-colors" fill="none" height="24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" stroke="currentColor" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
-                <path d="m9 18 6-6-6-6">
       <section aria-labelledby="settings-group-access" class="bg-card mb-4 break-inside-avoid overflow-hidden rounded-lg border">
         <h2 class="border-border text-foreground border-b px-[18px] py-3.5 text-[13.5px] font-medium leading-5" id="settings-group-access">
           "Access"

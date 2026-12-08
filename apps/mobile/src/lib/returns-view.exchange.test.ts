@@ -646,8 +646,11 @@ describe('what each sheet says happens to the replacement (review fix P2)', () =
   });
 
   it('Cancel return of a return only, or after the replacement was cancelled, says nothing about one', () => {
-    expect(words('cancel', undefined)).toEqual([]);
-    expect(words('cancel', live({ live: false, status: 'cancelled', class: 'none' }))).toEqual([]);
+    // B21: with no live replacement the sheet still says what cancelling does
+    // (the web dialog's own sentence), and nothing about a replacement.
+    const nothing = [{ key: 'effect', text: 'Nothing moves. The return closes as cancelled.' }];
+    expect(words('cancel', undefined)).toEqual(nothing);
+    expect(words('cancel', live({ live: false, status: 'cancelled', class: 'none' }))).toEqual(nothing);
   });
 
   it('Cancel replacement keeps the picked and in-transit warnings first, then says what it does', () => {

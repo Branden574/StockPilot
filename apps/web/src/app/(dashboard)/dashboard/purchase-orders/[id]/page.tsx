@@ -88,6 +88,15 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
     return <PoAccessDenied />;
   }
 
+  // Receiving is an optional module an owner or admin can switch off while
+  // Purchase orders stays on (B67). Its receipts read refuses with
+  // module_disabled then, and read beside the purchase order it took this
+  // whole page to the error page. Off, the page reads no receipts and leaves
+  // the Receipts section out, as the PO's PDF does, and offers no receiving:
+  // no Receive items, no receiving note and no card asking for a warehouse to
+  // receive into. Each line's received against ordered stays.
+  const receivingOn = (await checkModuleAccess('receiving')).enabled;
+
   const [
     poSvc,
     inventorySvc,
@@ -130,7 +139,9 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
     // an operator's choice. Reading one back is a different question from
     // offering it, and `isUserFacingLocation` stays untouched.
     locationsSvc.list(),
-    receivingSvc.listForPurchaseOrder(id),
+    receivingOn
+      ? receivingSvc.listForPurchaseOrder(id)
+      : Promise.resolve({ receipts: [], lines: [] }),
     warehousesSvc.listNames(),
     poAttachSvc.list(id),
   ]);
@@ -175,6 +186,7 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
 
   const status = po.status as string;
   const receivableHere =
+    receivingOn &&
     (status === 'ordered' || status === 'expected_inbound' || status === 'partially_received') &&
     warehouseId !== null;
   // Receiving and reversing a receipt ask stock:adjust (ReceivingService
@@ -299,8 +311,10 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
         receive against — covering BOTH a missing destination AND a destination
         location that has no warehouse_id. The latter is the dead-end that hid
         the Receive button with no way out: the destination was set, so the old
-        `!destination_location_id` gate never fired. */}
-      {warehouseId === null &&
+        `!destination_location_id` gate never fired. Only with Receiving on:
+        the card is about receiving (B67). */}
+      {receivingOn &&
+        warehouseId === null &&
         (status === 'expected_inbound' ||
           status === 'ordered' ||
           status === 'partially_received' ||
@@ -366,16 +380,18 @@ export default async function PoDetailPage({ params }: { params: Promise<{ id: s
               expectedAt={(po.expected_at as string | null) ?? null}
             />
 
-            <DetailSection title="Receipts" bodyClassName="max-sm:px-3">
-              <ReceiptHistory
-                receipts={receiptData.receipts}
-                lines={receiptData.lines}
-                items={Object.fromEntries(
-                  referencedItems.map((i) => [i.id, { name: i.name, sku: i.sku }]),
-                )}
-                canReverse={canReverse}
-              />
-            </DetailSection>
+            {receivingOn && (
+              <DetailSection title="Receipts" bodyClassName="max-sm:px-3">
+                <ReceiptHistory
+                  receipts={receiptData.receipts}
+                  lines={receiptData.lines}
+                  items={Object.fromEntries(
+                    referencedItems.map((i) => [i.id, { name: i.name, sku: i.sku }]),
+                  )}
+                  canReverse={canReverse}
+                />
+              </DetailSection>
+            )}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">

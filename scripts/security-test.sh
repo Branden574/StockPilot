@@ -730,6 +730,14 @@ PGTAP_TESTS=(
   # defence in depth. The lock footprint is
   # scripts/db-concurrency/0398_migration_lock_footprint.sh.
   supabase/tests/0398_returns_contract.test.sql
+  # Exchange limits per order line (0522, docket B21 13.15 and B109 part 1):
+  # return_exchange_line_limits tells the server how many units of each
+  # handed-over line can still be exchanged. SECURITY DEFINER with an empty
+  # search_path and EXECUTE to service_role only (a member, the order's own
+  # requester and a signed-out caller are refused); its numbers are the line
+  # budget the create applies, and the create stays the authority. The lock
+  # footprint is scripts/db-concurrency/0522_migration_lock_footprint.sh.
+  supabase/tests/0522_return_exchange_line_limits.test.sql
   # Ungroup (0399, slice G1): split_item_sku gives a record that shares its
   # SKU a fresh SKU of its own. SECURITY DEFINER with EXECUTE to
   # authenticated only (anon, service_role and the private steps none); the
@@ -1545,6 +1553,19 @@ PGTAP_TESTS=(
   # only the service role may run. The lock footprint is
   # scripts/db-concurrency/0516_migration_lock_footprint.sh.
   supabase/tests/0516_returns_disposition_grant_and_signature_lookup.test.sql
+  # Opening stock through the stock ledger (docket S8): a new
+  # item's opening holding, on-hand and 'initial' movement are written together
+  # by open_item_stock (SECURITY DEFINER; the caller's own new item, within 15
+  # minutes, not a kit, still empty; staff or above with stock:adjust; the
+  # item's warehouse writable unless a manager). duplicate_inventory_item opens a copy's stock
+  # through it, and no invoker function outside the ledger schema but the
+  # postgres-only dedup helper and the postgres-only 0490 correction writes
+  # stock_movements. An item whose warehouse is another organization's opens
+  # in its own organization's Unplaced (0500's rule, which the seed trigger
+  # and open_item_stock now share). Two-session proof:
+  # scripts/db-concurrency/0518_opening_races.sh; lock footprint and
+  # preflight: scripts/db-concurrency/0518_migration_lock_footprint.sh.
+  supabase/tests/0518_opening_stock_function.test.sql
 
   # Portal Place order, placed once per key (0517): the B2B portal's write
   # (place_portal_order_request, service_role only) reads the customer's key
@@ -1557,6 +1578,59 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0517_same_key_two_sessions.sh; the lock footprint is
   # scripts/db-concurrency/0517_migration_lock_footprint.sh.
   supabase/tests/portal_order_submission_key.test.sql
+  # The customer pricing mode save, as the web sends it (no migration): an
+  # admin on Business with the portal on updates the settings of the
+  # b2b_portal row that is on (enabled and tier unchanged); the update changes
+  # no row and adds none when the row is off or absent; the insert-or-update
+  # the save used to send, which leaves tier out, is refused (23502).
+  supabase/tests/portal_pricing_mode_save.test.sql
+
+  # Reopening picking and a picker who is no longer a member (0521):
+  # reopen_picking keeps the picker only while that person is an accepted
+  # member of the order's organization (an ended support seat counts as
+  # gone); otherwise the order returns with no picker and no claim, one
+  # order.picking_released row records it (cause picker_not_member, reason
+  # null, the caller as the actor), and a picker of the warehouse can claim
+  # it. Every refusal is the one it was (no approve permission, no write
+  # access to the warehouse, another organization, a blank reason), and the
+  # body without the new block is the body it replaced, with the same owner,
+  # search_path and EXECUTE list. One order holds picked stock: the units
+  # come back once, on one movement linked to the order, with the hold
+  # restored. The lock footprint is
+  # scripts/db-concurrency/0521_migration_lock_footprint.sh; a reopen and a
+  # removal in two sessions are
+  # scripts/db-concurrency/0521_reopen_vs_removal_race.sh.
+  supabase/tests/0521_reopen_picking_former_member_picker.test.sql
+
+  # Who a cycle count can be assigned to, and who can be named a local owner
+  # or member borrower (0524): assign_cycle_count and
+  # force_reassign_cycle_count assign a count only to someone who can record
+  # every line of it (staff or above on an account that is not disabled and
+  # not an act-as seat, holding stock:adjust, with write access to every
+  # warehouse of the count; a manager when a line has no warehouse), and a
+  # Data API write of cycle_counts.assigned_to follows the same rule; a
+  # member outside the count's warehouse, a viewer, a disabled account, a
+  # seat, a removed member and another organization's member are each
+  # refused, and every check of the caller comes first and is unchanged.
+  # The two manager reads answer no one below manager, no other
+  # organization's count or warehouse, and no count the caller does not
+  # read; the four helpers have no EXECUTE for any API role. The maintenance
+  # guard's local owner check and create_rental's member borrower check
+  # refuse a disabled account. Each restated body without its tagged lines
+  # is the body it replaced. The lock footprint is
+  # scripts/db-concurrency/0524_migration_lock_footprint.sh.
+  supabase/tests/0524_count_assignee_and_named_member_rules.test.sql
+
+  # Staff hand out kits (0525, docket B160 step 2): a staff member who holds
+  # bundles:distribute and is assigned to the warehouse hands out kits; a
+  # viewer, a staff member without the permission or outside the warehouse,
+  # a pending or disabled member and another organization's staff are still
+  # refused; one hand-out per event and per retry key in every order; the
+  # four ledger.kit_* helpers answer only inside a ledger call and only for
+  # staff or above holding the permission. The two-session proof is
+  # scripts/db-concurrency/0525_staff_hand_out_races.sh; the lock footprint is
+  # scripts/db-concurrency/0525_migration_lock_footprint.sh.
+  supabase/tests/0525_kit_hand_out_by_staff.test.sql
 
   # An industry template is applied in one transaction (0526, docket B9):
   # apply_industry_pack runs as the caller (SECURITY INVOKER, EXECUTE to

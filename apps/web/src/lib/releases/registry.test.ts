@@ -30107,9 +30107,10 @@ describe('the ended-session, Group selected page and other web fixes release (en
     expect(proxy).toContain("url.searchParams.set('redirect', `${pathname}${search}`);");
     expect(source('components/auth/sign-in-form.tsx')).toContain('router.replace(redirect);');
     // An old sign-in page never caught the rejected action, so it showed no
-    // message and stayed as it was.
+    // message and stayed as it was. Today's form catches it and says to
+    // reload; the call is the same one.
     expect(source('components/auth/sign-in-form.tsx')).toContain(
-      'const res = await signInAction(values);',
+      'res = await signInAction(values);',
     );
     expect(entry('ended-session-goes-to-sign-in').whyItMatters).toContain(
       'Pressing Sign in on an old sign-in page left you on that page.',

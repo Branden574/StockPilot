@@ -370,7 +370,8 @@ export function processingHint(line: MobileReturnWorkbenchLine, choice: RestockC
 
 /** The deny sheet's help: only a requester's RMA tells anyone (review). */
 export function denyHelp(wb: Pick<MobileReturnWorkbench, 'return'>): string {
-  return wb.return.source === 'requester' ? RETURNS_COPY.denyReasonHelp : RETURNS_COPY.denyReasonHelpInternal;
+  const help = wb.return.source === 'requester' ? RETURNS_COPY.denyReasonHelp : RETURNS_COPY.denyReasonHelpInternal;
+  return `${RETURNS_COPY.denyNothingMoves} ${help}`;
 }
 
 // ── Step outcomes ──────────────────────────────────────────────────────────
@@ -626,12 +627,18 @@ export function exchangeSheetConsequences(
   if (!action) return [];
   const shown = exchangeOf(wb).replacement;
   const live = shown?.live ? shown : null;
-  return exchangeActionConsequences(action, {
+  const words = exchangeActionConsequences(action, {
     replacementStatus: live?.status ?? null,
     anythingHandedOver: live ? live.class === 'handed_over' || live.lines.some((l) => l.fulfilled > 0) : false,
     replacementOrderNumber: live?.orderNumber ?? null,
     held: live ? live.held : null,
   });
+  // B21: Cancel return with nothing waiting on a replacement still says what
+  // it does, as the web dialog does (core answers nothing then).
+  if (action === 'cancel' && words.length === 0) {
+    return [{ key: 'effect', text: RETURNS_COPY.cancelReturnNothingMoves }];
+  }
+  return words;
 }
 
 /** A refused approval's short items as sentences ("Walk New Hire Shirt, L: 0 available, 1 needed."). */

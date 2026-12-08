@@ -54,6 +54,7 @@ const PO_LIST = 'src/screens/purchase-orders.tsx';
 const IMPORTS = 'src/screens/po-imports.tsx';
 const RECURRING = 'app/(drawer)/recurring-pos.tsx';
 const SUPPLIERS = 'src/screens/suppliers.tsx';
+const VENDOR_MAPPINGS = 'app/(drawer)/admin/vendor-mappings.tsx';
 const FILES = [RECEIVE, PO_LIST, IMPORTS, RECURRING, SUPPLIERS];
 
 const MODES: [string, Palette][] = [
@@ -188,8 +189,8 @@ const LISTS = [
     eyebrow:
       "list === null || failedEmpty ? 'PROCUREMENT · POs' : `PROCUREMENT · ${rows.length} POs`",
     empty: [
-      'emptyTitle="No POs yet."',
-      'emptyBody="Create purchase orders on the web; the open ones show on the POs tab for receiving."',
+      "emptyTitle={overdueOnly ? 'No overdue purchase orders.' : 'No POs yet.'}",
+      "emptyBody={ overdueOnly ? '' : 'Create purchase orders on the web; the open ones show on the POs tab for receiving.' }",
     ],
   },
   {
@@ -663,6 +664,95 @@ describe('the rows and controls VoiceOver and a finger reach', () => {
     ]) {
       expect(suppliers).toContain(words);
     }
+  });
+});
+
+/**
+ * B55: a list the phone reads up to a fixed number of rows says so, in the
+ * owner-approved line, when and only when the read was cut. The cut is known
+ * from the read itself: it asks for one row more than it shows and shows the
+ * limit, so a list with exactly the limit says nothing (a length equal to the
+ * limit would also be true of a list that was not cut). Same shape as the
+ * Locations line (src/lib/locations-list.ts): a muted 12.5 line in the
+ * screen's header slot.
+ */
+const CUT_LISTS = [
+  {
+    file: RECURRING,
+    limit: 200,
+    line: 'Showing the first 200 recurring purchase orders.',
+  },
+  {
+    file: PO_LIST,
+    limit: 100,
+    line: 'Showing the first 100 purchase orders.',
+  },
+  {
+    file: IMPORTS,
+    limit: 100,
+    line: 'Showing the first 100 purchase order imports.',
+  },
+  {
+    file: VENDOR_MAPPINGS,
+    limit: 200,
+    line: 'Showing the first 200 vendor mappings.',
+  },
+] as const;
+
+describe('B55: a list cut at its limit says so, and only then', () => {
+  describe.each(CUT_LISTS)('$file', ({ file, limit, line }) => {
+    const code = flatCode(file);
+
+    it('reads one row more than it shows, shows the limit, and knows the cut from that row', () => {
+      expect(code).toContain(`const ROW_LIMIT = ${limit};`);
+      expect(code).toContain('.limit(ROW_LIMIT + 1)');
+      expect(code).not.toContain(`.limit(${limit})`);
+      expect(code).toContain('.slice(0, ROW_LIMIT)');
+      expect(code).toMatch(/\.length > ROW_LIMIT\b/);
+      // A length equal to the limit is also a list that was not cut.
+      expect(code).not.toMatch(/\.length (>=|===) ROW_LIMIT\b/);
+    });
+
+    it('says the approved line once, muted, only while the read was cut', () => {
+      expect(sourceOf(file).split(line)).toHaveLength(2);
+      expect(code).toMatch(
+        new RegExp(
+          `\\bcut \\? \\( <Body size=\\{12\\.5\\} muted> ?${line.replace(/\./g, '\\.')} ?</Body> \\) : null`,
+        ),
+      );
+    });
+
+    it('keeps the cut for the organization the read was for, never another', () => {
+      expect(code).toMatch(/const \[cutFor, setCutFor\] = React\.useState</);
+      expect(code).toMatch(/\bcutFor\b[^;]*=== /);
+    });
+  });
+
+  it('Purchase orders: the Overdue view says the line too when its read was cut', () => {
+    const code = flatCode(PO_LIST);
+    // The Overdue read is its own (filtered) read of the same size, so the
+    // cut it reports is the Overdue view's own; the line is not inside the
+    // Overdue-only count line.
+    expect(code).toContain(
+      'const cut = list !== null && !failedEmpty && cutFor === `${orgId}|${overdueOnly}`;',
+    );
+    expect(code).toContain(
+      '{overdueOnly && list !== null && !failedEmpty ? ( <Body size={13.5}>{overdueCountLine(rows.length)}</Body> ) : null}',
+    );
+    const countAt = code.indexOf('overdueCountLine(rows.length)');
+    const cutAt = code.indexOf('{cut ? (');
+    expect(cutAt).toBeGreaterThan(countAt);
+  });
+
+  it('Purchase orders: an empty Overdue view says the approved sentence in the empty state, with no other words', () => {
+    const code = flatCode(PO_LIST);
+    expect(code).toContain(
+      "emptyTitle={overdueOnly ? 'No overdue purchase orders.' : 'No POs yet.'}",
+    );
+    expect(code).toContain(
+      "emptyBody={ overdueOnly ? '' : 'Create purchase orders on the web; the open ones show on the POs tab for receiving.' }",
+    );
+    expect(sourceOf(PO_LIST).split('No overdue purchase orders.')).toHaveLength(2);
   });
 });
 

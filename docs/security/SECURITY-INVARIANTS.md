@@ -519,16 +519,33 @@ null ACL — which is itself `PUBLIC`-executable, and is what a
   judges them on their bodies. Code that asks about another member
   (`assign_picking`'s picker check, the New order request audience in
   `_notify_order_request_changes`, the purchase order notice reader
-  `_notify_po_readable_by`) calls the definer-only twins
+  `_notify_po_readable_by`, and since 0524 the cycle count assignee rule
+  `_cycle_count_assignee_block`) calls the definer-only twins
   `_subject_can_access_warehouse` / `_subject_can_access_inventory` (no API
   role may execute them). INV-43 holds every function body and policy to
   passing the caller (`auth.uid()` in any wrapping, or a variable the body
   declares once from it and never changes by `:=`, a `v = ...` statement,
   INTO, a FOR or FOREACH loop or a second declaration; forms the text cannot
   tell apart count as not the caller), with INV-43b as its control. INV-44
-  allows only those three functions to name a twin (no other function, view
+  allows only those four functions to name a twin (no other function, view
   or policy), with INV-44b as its control. Operator SQL with no sign-in gets
   false from the public gates and should call the twins.
+  The fourth is reached at the manager floor, not the admin floor of the
+  public gates. No API role may execute `_cycle_count_assignee_block`, but
+  two functions `authenticated` may execute reach it,
+  `cycle_count_assignee_block` and `cycle_count_assignee_options` (0524), and
+  both ask `has_org_role(organization, 'manager')` of their caller first, the
+  floor `assign_cycle_count` asks. `assign_cycle_count` and
+  `force_reassign_cycle_count` reach it too, through
+  `_assert_cycle_count_assignee`, after their own manager check. So a manager
+  of an organization, who is not an admin, learns for a member of that
+  organization whether they can be assigned a count in given warehouses of
+  it: that is, which of its warehouses a staff member can write, and whether
+  a member holds `stock:adjust`. Nothing about another organization is
+  answered (a person outside it is always `not_member`; a count or warehouse
+  outside it is refused). This was decided for the lists that show only
+  people who can count a count (docket item B93, open question 4 of its
+  plan, accepted 2026-11-02).
 - **Tested at**: INV-25 (the sweep), INV-26 (allowlist E polices itself: no
   stale entry, and no entry that writes), with INV-29, INV-30, INV-30b and
   INV-30c as the controls. What INV-26 judges:
@@ -688,7 +705,12 @@ select p.proname,
   ledger RPC), staff+ of the item's own org, the location in that org, and
   manager+ or `caller_can_write_location`. The one allowlisted entry,
   `ledger.cycle_count_line_superseded` (0369), returns a boolean, writes
-  nothing, and answers only inside a ledger transaction.
+  nothing, and answers only inside a ledger transaction. The four `ledger.kit_*`
+  helpers of the staff hand-out path (0525: `kit_for_staff_hand_out`,
+  `kit_hand_out_key`, `kit_hand_out_key_begin`, `kit_hand_out_key_done`) each
+  check in their own body `ledger.active()`, the staff role in the
+  organization (`has_org_role`) and `bundles:distribute` there
+  (`has_permission`); none is allowlisted.
 - **Tested at**: INV-31 (the sweep, reading bodies through the same strip
   pass and `_sec_inv_gate_re` as INV-25, plus allowlist F's own audit, which
   is the view INV-26 reads: no stale entry, and no entry that writes, runs
@@ -918,9 +940,11 @@ actually fire.
 - **Enforced by**: every holdings statement runs in `SECURITY DEFINER` code:
   `ledger.apply_holding_delta` (0371, for `adjust_stock`/`transfer_stock`),
   `apply_level_delta` (0331), `apply_cycle_count_location_delta`,
-  `_cycle_count_org_stock_sum`, `tg_seed_initial_level` and
-  `compensate_opening_stock`. The invoker ledger bodies keep only the item
-  lock, the gates, the on-hand update and the movement row.
+  `_cycle_count_org_stock_sum`, `tg_seed_initial_level`,
+  `compensate_opening_stock`, `open_item_stock` and `_opening_stock_location`
+  (a new item's opening holding, written with its on-hand and its 'initial'
+  movement). The invoker ledger bodies keep only the item lock, the
+  gates, the on-hand update and the movement row.
 - **Tested at**: INV-33 (the sweep) and INV-34 (plants an invoker reader,
   which must be caught, and a function that names the table only in a
   comment, which must not). Behaviourally, section E of
@@ -1106,6 +1130,16 @@ actually fire.
     M); nobody but the owner and `service_role` may delete a key row (0464).
     The SECURITY DEFINER RMA functions run as the table owner and are not
     held, and they still never trust a row they did not complete (below).
+    Since 0525 the key row of a kit hand-out by a staff member is read and
+    written by three SECURITY DEFINER helpers in `ledger`
+    (`kit_hand_out_key` reads it, `kit_hand_out_key_begin` and
+    `kit_hand_out_key_done` write it), as the table owner, only inside a
+    ledger call and only for a caller who is staff or above and holds
+    `bundles:distribute` in that organization; `ledger.distribute_bundle`
+    uses them for a caller below manager and its own flagged statements for
+    everyone else. The table's two policies are unchanged (0506 still shows
+    key rows to managers and above only). 0466 G8 lists every function that
+    writes the table.
     The policy `idempotency_keys_write` is unchanged (narrowing it would make
     supautils lock every policy_grants table at push time; the guard does
     the work). The read boundary is also wider than
@@ -1132,7 +1166,13 @@ actually fire.
     The private helpers (`_return_*`, the three guard trigger functions) and
     the four `ledger.return_*` helpers hold no EXECUTE for PUBLIC, `anon`,
     `authenticated` or `service_role`; the `ledger` helpers are INVOKER, so
-    0359 test 15 still lists exactly four DEFINER `ledger` functions. Every
+    they add nothing to 0359 test 15, which lists the DEFINER `ledger`
+    functions by name: eight, the four it had (`apply_holding_delta`,
+    `apply_level_delta_for`, `cycle_count_line_superseded`,
+    `process_return_disposition`) and, since 0525, the four `ledger.kit_*`
+    helpers of the staff hand-out path (`kit_for_staff_hand_out`,
+    `kit_hand_out_key`, `kit_hand_out_key_begin`, `kit_hand_out_key_done`;
+    0394 A9 pins the same list). Every
     write locks the RMA row first under `lock_timeout = '5s'`, so a blocked
     caller is refused with 55P03, and no function raises 40001 or 40P01
     (PostgREST retries those forever). The functions never trust a key row
@@ -1470,7 +1510,12 @@ actually fire.
     declined line, so every "Close as return only" failed). `return_exchange_candidates` is
     SECURITY INVOKER (the caller's item scope applies; gate: the order
     readable, `returns:manage`); `return_exchange_options` (the requester
-    tier, RX-3) is `service_role` only; `return_exchange_flags` answers the
+    tier, RX-3) is `service_role` only, and so is `return_exchange_line_limits`
+    (0522; how many units of each line can still be exchanged, read when a
+    return form opens; the create stays the authority). It asks nothing about
+    the caller, so the web checks the caller's access to the order before
+    calling it with the admin client, and passes only an order it resolved
+    itself; `return_exchange_flags` answers the
     decision-log facts the security-invoker `return_overview` needs (released
     early, received at the counter, the revision; no reason, name or rack) to
     members and the service role.

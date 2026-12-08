@@ -410,3 +410,39 @@ describe("B42: the table hands the page's canStartCount to the bulk bar", () => 
     expect(spy.canStartCount).toBe(false);
   });
 });
+
+describe('C4: Escape clears the selection', () => {
+  function mount() {
+    return render(
+      <InventoryTable
+        items={[row('a'), row('b')] as never}
+        lookups={LOOKUPS}
+        total={2}
+        initialQuery=""
+        pageSize={30}
+      />,
+    );
+  }
+
+  it('clears it when focus is on a row box', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Item a' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Item b' }));
+    expect(spy.selectedIds.sort()).toEqual(['a', 'b']);
+    await user.keyboard('{Escape}');
+    expect(spy.selectedIds).toEqual([]);
+    expect(screen.getByRole('checkbox', { name: 'Select Item a' })).not.toBeChecked();
+  });
+
+  it('does nothing when something else already took the Escape', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Item a' }));
+    const box = screen.getByRole('checkbox', { name: 'Select Item a' });
+    // A menu or popover that handled the key has called preventDefault.
+    box.addEventListener('keydown', (e) => e.preventDefault());
+    await user.keyboard('{Escape}');
+    expect(spy.selectedIds).toEqual(['a']);
+  });
+});

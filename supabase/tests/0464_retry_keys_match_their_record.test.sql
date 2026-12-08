@@ -170,8 +170,10 @@ end $$;
 -- A definition with every line tagged '-- 0464' removed: the body as it was
 -- before 0464 (P4 proves it by md5). 0466 later added lines tagged '-- 0466'
 -- to both bodies (each an added line only, 0466 P1); they are removed too.
+-- 0525 added lines tagged '-- 0525' to the kit body (each an added line only,
+-- 0525 S1); they are removed too.
 create function pg_temp.pre0464(p_sig text) returns text language sql stable as $$
-  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- (0464|0466)[^\n]*', '', 'g')
+  select regexp_replace(pg_get_functiondef(to_regprocedure(p_sig)), E'\n[^\n]*-- (0464|0466|0525)[^\n]*', '', 'g')
 $$;
 create temp table defs (k text primary key, def text not null);
 insert into defs (k, def) values
@@ -222,12 +224,14 @@ select is(
 select is(
   -- Re-pinned by 0466 (was kit f0fac64f, rcpt ecd99069): 0466 added lines tagged
   -- -- 0466 to both bodies (0466 P1); they are removed with this file's own.
-  (select string_agg(v.k || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- (0464|0466)[^\n]*', '', 'g'))
+  -- Re-pinned by 0525 (was kit 52aa3248): 0525 added lines tagged -- 0525 to
+  -- the kit body (0525 S1); they are removed with this file's own.
+  (select string_agg(v.k || '=' || md5(p.prosrc) || '|' || md5(regexp_replace(p.prosrc, E'\n[^\n]*-- (0464|0466|0525)[^\n]*', '', 'g'))
                      || '|' || (select count(*) from regexp_matches(p.prosrc, '-- 0464', 'g'))::text, ' ' order by v.k)
      from (values ('kit',  'ledger.distribute_bundle(uuid,numeric,uuid,boolean,uuid,text,text)'),
                   ('rcpt', 'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)')) v(k, sig)
      join pg_proc p on p.oid = v.sig::regprocedure),
-  'kit=52aa32489d62af5c89355b67f6493ea3|ebe22d594c11813464c7d50accae54a7|17 rcpt=43d8753704c547012befef950747b965|f044c3a1ea7b125a094a42f736db77c8|12',
+  'kit=d4886f04884f1c51e5979987bc381226|ebe22d594c11813464c7d50accae54a7|17 rcpt=43d8753704c547012befef950747b965|f044c3a1ea7b125a094a42f736db77c8|12',
   'P4: each body is 0464''s text, and removing its lines tagged -- 0464 (17 and 12) gives the live pre-0464 body exactly (ebe22d59, f044c3a1): the added lines are the only change');
 select is(
   (select string_agg(p.oid::regprocedure::text || ':' || p.prosecdef::text || ':' || p.proconfig::text || ':' || pg_get_userbyid(p.proowner)
@@ -298,7 +302,12 @@ select is(
   -- 0491-0493, 0495 and 0496 applied.
   -- Re-pinned by 0505 (was de59c8e1|18 / 58b5e477|18): ledger._seal's warehouse arm
   -- gained the act-as expiry term (docket S47); nothing else in ledger moved.
-  'efb6e2af44be53607676d4baed0126a3|18 / 1e74c1b079b38098a8513c15f851eabe|18',
+  -- Re-pinned by 0525 (was 'efb6e2af44be53607676d4baed0126a3|18 /
+  -- 1e74c1b079b38098a8513c15f851eabe|18'): the kit body gained its lines tagged
+  -- -- 0525, which are taken out with the others on the second side, and the
+  -- four ledger.kit_* helpers were added, which stay on both sides (18 to 22).
+  -- 0525's S6 ties the move to those alone.
+  'cac9b19f7efd3ba2fbd32b49e5c2cb78|22 / 5fd7ab6fa641c3a5602be8a393f6222d|22',
   'P8: the ledger.* fingerprint 0383 Z2 and 0385 Z2 pin is de59c8e1|18 after 0464, 0466, 0491, 0495 and 0496, and with the two bodies taken back to their pre-0464 text it is 58b5e477|18 (cee53205|18 before 0496, c07a2946|18 before 0495, cfc03152|18 before 0491; 0496''s and 0495''s P1 tie their moves to the draw engine alone; 0491''s C9 and C10 tie the move to ledger.reverse_receipt alone)');
 
 -- ══ R. Receipts ═══════════════════════════════════════════════════════════
@@ -481,8 +490,9 @@ select is(
              = (select k.created_at from public.idempotency_keys k where k.organization_id = :org and k.scope = 'bundle_distribution' and k.key = 'kk-old'))::text
   || '|' || (pg_temp.keep(:mgr, pg_temp.kit_sql(1, 'kk-old'))::uuid = (select id from ids where k = 'dOld'))::text
   || '|' || (select count(*) from public.bundle_distributions where bundle_id = :bn),
-  '52aa32489d62af5c89355b67f6493ea3|null|true|true|6',
-  'K9: a distribution made by the pre-0464 body carries no key and the time of its key row, and 0464''s body (as 0466 restates it) answers its replay with it');
+  -- Re-pinned by 0525 (was 52aa3248): the live kit body is 0525's (0525 S1).
+  'd4886f04884f1c51e5979987bc381226|null|true|true|6',
+  'K9: a distribution made by the pre-0464 body carries no key and the time of its key row, and 0464''s body (as 0466 and 0525 restate it) answers its replay with it');
 select is(
   pg_temp.attempt('authenticated', :mgr, pg_temp.kit_sql(1, 'kk-old'),
     format('update public.bundle_distributions set distributed_at = distributed_at - interval ''1 second'' where id = %L', (select id from ids where k = 'dOld'))),

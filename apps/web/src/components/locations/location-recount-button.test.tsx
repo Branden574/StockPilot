@@ -158,7 +158,7 @@ describe('LocationRecountButton', () => {
     await open();
     await waitFor(() =>
       expect(screen.getByTestId('recount-blocked')).toHaveTextContent(
-        'Cycle Counts is turned off for this organization, so a recount cannot be started.',
+        'Cycle counts are turned off for this organization, so a recount cannot be started.',
       ),
     );
     expect(screen.queryByRole('button', { name: 'Start recount' })).not.toBeInTheDocument();
