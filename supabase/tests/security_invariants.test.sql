@@ -3511,11 +3511,12 @@ drop function public.zz_inv43_param(uuid), public.zz_inv43_var(uuid), public.zz_
               public.zz_inv43_eq(uuid), public.zz_inv43_foreach(uuid[]), public.zz_inv43_nested(uuid),
               public.zz_inv43_ok_cmp();
 
--- INV-44. Only three functions name the definer-only twins (S53).
+-- INV-44. Only four functions name the definer-only twins (S53; the fourth
+-- since 0524).
 -- public._subject_can_access_warehouse and _subject_can_access_inventory
 -- answer about any member, so a function an API role can reach that passes
 -- them a member it was given would answer "may member X use warehouse W?"
--- again. Allowlist T holds the three functions that ask about another member
+-- again. Allowlist T holds the four functions that ask about another member
 -- for a reason (each answers no API role, or checks its caller first); no
 -- other function body (any language, any schema but the system ones), view,
 -- materialized view or policy may name a twin. Read from the code skeleton
@@ -3528,7 +3529,9 @@ insert into _sec_inv_subject_twin_allow (fn, why) values
   ('public._notify_order_request_changes()',
    'trigger function: the New order request audience; no API role may execute it'),
   ('public._notify_po_readable_by(uuid,uuid)',
-   'purchase order notice reader; no API role may execute it');
+   'purchase order notice reader; no API role may execute it'),
+  ('public._cycle_count_assignee_block(uuid,uuid,uuid[],boolean)',
+   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it, and each caller asks has_org_role manager of its own caller first');
 create temporary view _sec_inv_subject_twin_names as
   with src as (
     select n.nspname || '.' || p.proname || '('
@@ -3569,10 +3572,10 @@ select is(
         where not exists (select 1 from _sec_inv_subject_twin_names t where t.fn = a.fn)
      ) v),
   '',
-  'INV-44: only assign_picking, _notify_order_request_changes and _notify_po_readable_by name the definer-only twins; no other function, view or policy does'
+  'INV-44: only assign_picking, _notify_order_request_changes, _notify_po_readable_by and _cycle_count_assignee_block name the definer-only twins; no other function, view or policy does'
 );
 
--- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the three allowlisted
+-- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the four allowlisted
 -- functions are found, and a planted function, view and policy that name a
 -- twin are named, while a function naming one in a comment and a string only
 -- is not. The probes are dropped at once.
@@ -3592,8 +3595,8 @@ select is(
     where t.fn in (select a.fn from _sec_inv_subject_twin_allow a))::text || ' ' ||
   (select coalesce(string_agg(t.fn, ', ' order by t.fn collate "C"), '')
      from _sec_inv_subject_twin_names t where t.fn like '%zz_inv44%'),
-  '3 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
-  'INV-44b control: the three allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
+  '4 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
+  'INV-44b control: the four allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
 );
 
 drop policy zz_inv44_pol on public.zz_inv44_t;
