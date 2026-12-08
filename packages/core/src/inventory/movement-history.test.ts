@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatHistoryMovement,
   historyNote,
+  hasMovementTitle,
   movementTitle,
   type ItemHistoryMovement,
 } from './movement-history';
@@ -189,6 +190,9 @@ describe('movementTitle — rule 1: say what the record IS, never guess intent',
     expect(movementTitle('add')).toBe('Stock added');
     expect(movementTitle('remove')).toBe('Stock removed');
     expect(movementTitle('adjust')).toBe('Stock adjusted');
+    expect(hasMovementTitle('adjust')).toBe(true);
+    expect(hasMovementTitle('adjustment')).toBe(false);
+    expect(hasMovementTitle('toString')).toBe(false);
     expect(movementTitle('correction')).toBe('Correction');
     expect(movementTitle('transfer')).toBe('Stock transferred');
     expect(movementTitle('receive_po')).toBe('Stock received');
