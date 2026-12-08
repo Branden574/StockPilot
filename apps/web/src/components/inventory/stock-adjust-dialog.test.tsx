@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -160,6 +160,85 @@ describe('StockAdjustDialog', () => {
         checkManualStockReason(sent as Parameters<typeof checkManualStockReason>[0]),
       ).toMatchObject({ ok: true });
     }
+  });
+
+  // Manual adjustment and Correction go either way (core MANUAL_MOVEMENT_DIRECTION
+  // is null for both). The direction control uses only words the dialog already
+  // has: "Stock added" and "Stock removed". A downward change is recorded under
+  // its own type, not as a removal.
+  describe('Manual adjustment and Correction can go down as well as up', () => {
+    async function chooseType(user: ReturnType<typeof userEvent.setup>, label: string) {
+      await user.click(screen.getByLabelText('Type of change'));
+      await user.click(await screen.findByRole('option', { name: label }));
+    }
+
+    it.each([
+      ['Manual adjustment', 'adjust'],
+      ['Correction', 'correction'],
+    ])(
+      '%s: a downward change is sent under its own type with a negative quantity',
+      async (label, type) => {
+        const user = userEvent.setup();
+        open();
+        await chooseType(user, label);
+        const direction = screen.getByRole('radiogroup');
+        expect(within(direction).getByRole('radio', { name: 'Stock added' })).toBeChecked();
+        await user.click(within(direction).getByRole('radio', { name: 'Stock removed' }));
+        expect(within(direction).getByRole('radio', { name: 'Stock removed' })).toBeChecked();
+        fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '4' } });
+        expect(screen.getByText('6')).toBeInTheDocument();
+        await chooseReason(user, 'Correction of an earlier entry');
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+        await waitFor(() => expect(adjustStockAction).toHaveBeenCalledTimes(1));
+        expect(adjustStockAction).toHaveBeenCalledWith(
+          expect.objectContaining({ quantityChange: -4, movementType: type }),
+        );
+        expect(
+          checkManualStockReason(
+            adjustStockAction.mock.calls[0]![0] as Parameters<typeof checkManualStockReason>[0],
+          ),
+        ).toMatchObject({ ok: true });
+      },
+    );
+
+    it('offers the removal reasons once it goes down, and drops an add-only reason', async () => {
+      const user = userEvent.setup();
+      open();
+      await chooseType(user, 'Manual adjustment');
+      await chooseReason(user, 'Found during a count');
+      await user.click(screen.getByRole('radio', { name: 'Stock removed' }));
+      expect(screen.getByLabelText('Reason')).toHaveTextContent('Choose a reason');
+      await user.click(screen.getByLabelText('Reason'));
+      expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+        'Damaged or lost',
+        'Correction of an earlier entry',
+        'Other',
+      ]);
+    });
+
+    it('keeps the stock floor: a downward change past what is on hand cannot be applied', async () => {
+      const user = userEvent.setup();
+      open();
+      await chooseType(user, 'Correction');
+      await user.click(screen.getByRole('radio', { name: 'Stock removed' }));
+      await chooseReason(user, 'Correction of an earlier entry');
+      fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '11' } });
+      expect(screen.getByText('-1')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+      expect(adjustStockAction).not.toHaveBeenCalled();
+    });
+
+    it('has no direction control for a type that only goes one way, and choosing another type goes back to up', async () => {
+      const user = userEvent.setup();
+      open();
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      await chooseType(user, 'Manual adjustment');
+      await user.click(screen.getByRole('radio', { name: 'Stock removed' }));
+      await chooseType(user, 'Stock removed');
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      await chooseType(user, 'Correction');
+      expect(screen.getByRole('radio', { name: 'Stock added' })).toBeChecked();
+    });
   });
 
   it('shows the open purchase order warning, and Add by hand anyway sends it acknowledged', async () => {

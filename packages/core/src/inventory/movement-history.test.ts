@@ -199,6 +199,16 @@ describe('movementTitle — rule 1: say what the record IS, never guess intent',
     expect(movementTitle('cycle_count')).toBe('Cycle count posted');
   });
 
+  // Owner-approved 2026-12-08 (OWNER-LIST-2026-12-08.md line 299): a damage or
+  // loss write-off reads "Damage / loss" on both the item page and the Staging
+  // history, the words the Adjust stock dialog already uses.
+  it('titles a damage or loss write-off "Damage / loss"', () => {
+    expect(movementTitle('damage')).toBe('Damage / loss');
+    expect(movementTitle('loss')).toBe('Damage / loss');
+    expect(hasMovementTitle('damage')).toBe(true);
+    expect(hasMovementTitle('loss')).toBe(true);
+  });
+
   // A posted count is stored as movement_type 'adjust' with reference_type
   // 'cycle_count', so its title comes from the reference.
   it('names an adjust movement written by a posted count "Cycle count posted"', () => {
