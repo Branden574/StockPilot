@@ -13,10 +13,25 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
 import { purgeInterruptedRuns } from '@/lib/interrupted-run';
+import {
+  isActionOutOfDate,
+  requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
+} from '@/lib/request-failure';
 import { deleteOwnAccountAction, requestAccountDeletionCodeAction } from '@/server/actions/profile';
 
 import { ACCOUNT_DELETE_CODE_RE } from '@stockpilot/core';
+
+/**
+ * What "Email me a code instead" says when it got no answer (the owner's
+ * sentence for this one place, 2026-12-08): a code may have been emailed, but
+ * it is checked with something that was in the answer that was lost, so it
+ * cannot be used here.
+ */
+const DELETION_CODE_UNCONFIRMED_COPY =
+  "We couldn't confirm that the code was sent. A code that arrives now will not work; ask for a new one.";
 
 /**
  * Button + critical-confirm dialog that lets a user delete their own
@@ -85,8 +100,25 @@ export function DeleteAccountButton({
   async function sendCode() {
     setRefusal(null);
     setSending(true);
-    const res = await requestAccountDeletionCodeAction();
-    setSending(false);
+    let res: Awaited<ReturnType<typeof requestAccountDeletionCodeAction>>;
+    try {
+      res = await requestAccountDeletionCodeAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so a code may have been emailed. The dialog
+      // stays on the password and says so inside itself (a toast would sit
+      // behind it). A page older than the server sent nothing at all.
+      setRefusal({
+        message: isActionOutOfDate(e)
+          ? requestUnconfirmedMessage(e, 'the code was sent', 'your email')
+          : DELETION_CODE_UNCONFIRMED_COPY,
+        lastOwner: false,
+      });
+      return;
+    } finally {
+      setSending(false);
+    }
     if (!res.ok) {
       setRefusal({ message: res.error.message, lastOwner: false });
       return;
@@ -111,8 +143,28 @@ export function DeleteAccountButton({
       : method === 'password'
         ? { password }
         : { code, challenge: challenge ?? '' };
-    const res = await deleteOwnAccountAction({ confirm: 'DELETE', ...credential });
-    setPending(false);
+    let res: Awaited<ReturnType<typeof deleteOwnAccountAction>>;
+    try {
+      res = await deleteOwnAccountAction({ confirm: 'DELETE', ...credential });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the account may be deleted and this session
+      // ended. The dialog says neither "deleted" nor that nothing happened:
+      // it stays open, on this page, with the sentence inside it, and a
+      // reload shows which (a deleted account lands on sign-in).
+      setRefusal({
+        message: requestUnconfirmedReloadMessage(
+          e,
+          'your account was deleted',
+          'whether you are still signed in',
+        ),
+        lastOwner: false,
+      });
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
       const reason = (res.error.details as { reason?: unknown } | undefined)?.reason;
       if (reason === 'credential_required') {
