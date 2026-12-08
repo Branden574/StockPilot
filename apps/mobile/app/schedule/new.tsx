@@ -35,6 +35,7 @@ import { GLASS_ITEM } from '@/components/ui/glass/screens/item';
 import { GLASS_LIST, glassListTitle } from '@/components/ui/glass/screens/list';
 import { GLASS_OPS } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { useAuth } from '@/lib/auth-context';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { readOrgTimeZone } from '@/lib/order-readiness';
 import {
@@ -44,6 +45,12 @@ import {
   formatEventStart,
 } from '@/lib/org-zone-times';
 import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
+import {
+  SCHEDULE_CREATE_FAILED_TITLE,
+  createScheduleEvent,
+  type ScheduleCreateOutcome,
+} from '@/lib/schedule-create';
+import { isOnline } from '@/lib/sync';
 import { useOrg } from '@/lib/use-org';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
@@ -54,8 +61,9 @@ interface WarehouseRow {
 }
 
 /**
- * Mobile MVP for scheduling an event. Inserts into `schedule_events`
- * with the same shape the web's calendar uses. Date picking is
+ * Mobile MVP for scheduling an event. The event is saved by the server
+ * (schedule-create.ts), through the route the web's calendar shares, which
+ * checks who may add it and records it. Date picking is
  * intentionally simple (days from now + time-of-day picker) — a real
  * native calendar UX is its own follow-up; this still gets you on the
  * shared org calendar.
@@ -69,6 +77,8 @@ interface WarehouseRow {
 export default function NewScheduleEvent() {
   const router = useRouter();
   const { orgId } = useOrg();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const { c } = useTheme();
   // Liquid Glass (an inferred extension of the iOS boards' grouped forms):
   // the scene, Back in the glass nav, the title block and the form 16 from
@@ -93,6 +103,15 @@ export default function NewScheduleEvent() {
   const [location, setLocation] = React.useState('');
   const [requesterName, setRequesterName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  // The account and organization on screen. An event is sent under them, and
+  // an answer that arrives after either changed says nothing.
+  const shownFor = `${userId ?? ''}:${orgId ?? ''}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
+  // Held in a ref too, so two taps in one frame send one event.
+  const submitting = React.useRef(false);
   // The organization's time zone, read the way the Receive screen reads it.
   // Until it is read the times use the phone's own clock, as they did.
   const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
@@ -141,26 +160,35 @@ export default function NewScheduleEvent() {
 
   const canSubmit =
     Boolean(orgId) &&
+    Boolean(userId) &&
     title.trim().length > 0 &&
     Boolean(startsAt) &&
     !busy;
 
+  // The server saves the event. The screen goes back only once the server
+  // has answered that it is on the Schedule.
   async function submit() {
-    if (!orgId || !startsAt) return;
+    if (!orgId || !userId || !startsAt) return;
+    if (submitting.current) return;
+    submitting.current = true;
+    const startedFor = shownForRef.current;
     setBusy(true);
-    const { error } = await supabase.from('schedule_events').insert({
-      organization_id: orgId,
-      title: title.trim(),
-      starts_at: startsAt.toISOString(),
-      ends_at: endsAt?.toISOString() ?? null,
-      all_day: allDay,
-      location_text: location.trim() || null,
-      warehouse_id: warehouseId,
-      requester_name: requesterName.trim() || null,
-    });
-    setBusy(false);
-    if (error) {
-      Alert.alert('Could not schedule', error.message);
+    let outcome: ScheduleCreateOutcome;
+    try {
+      outcome = await createScheduleEvent(
+        { title, startsAt, endsAt, allDay, location, warehouseId, requesterName },
+        orgId,
+        userId,
+        isOnline,
+      );
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+    if (shownForRef.current !== startedFor) return;
+    if (outcome.kind !== 'saved') {
+      // A refusal, or no clear answer: the form stays as it is.
+      Alert.alert(SCHEDULE_CREATE_FAILED_TITLE, outcome.message);
       return;
     }
     router.back();

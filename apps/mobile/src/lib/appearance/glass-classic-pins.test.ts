@@ -194,7 +194,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // workspace does not give up while the stored session is still being read at a cold start from a
   // link; no new wording; the item screen is one of the two files this change may re-pin). Before
   // this the pin was 1ff820ae...a657.
-  'app/item/[id].tsx': '0502769d5eb843e197ebaacc303e8f7c34eca2c5bad6d8801140b42b3ab5fbc8',
+  // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
+  // changes are saved through the server). Before this the pin was 0502769d...fbc8.
+  'app/item/[id].tsx': 'f51a4c7536686a97ef524a58b874462718c2bb21a484fd092c90e5c13b65290b',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -544,7 +546,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // organization's time zone; New event reads the typed day and time in it, saves them as that
   // zone's clock, and shows the start and end in it, and until the zone is read the phone's own
   // clock is used as before). Before this the pin was 835390cf...4058.
-  'app/schedule/new.tsx': 'c36c83b3ca76cd671e9d15c78da9234c3594186032135466e37bbbe7ff3afb57',
+  // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
+  // changes are saved through the server). Before this the pin was c36c83b3...fb57.
+  'app/schedule/new.tsx': '499ffa1668c28d34e93b59ef3ca79e6bfbb0530fd93f28442abd4e810c25af91',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
   'src/components/book-order-charter-sheet.tsx':
     '2b80357d987c5079ee2b3bd616ea59ada33b62c8288fa389364bfaa1d02ffeae',
