@@ -42,10 +42,12 @@
 --   day it stores from now on leaves rental items out of all three columns.
 --   PART B, the stored days (a data change; it stands alone below).
 --     8. org_daily_stats_rental_correction(): a read-only function that
---        returns, for each stored day it would change, the stored value,
---        the rental items' share and the corrected value.
---     9. The correction: org_daily_stats.inventory_value loses the rental
---        share on those days, once. The table's comment records it.
+--        returns, for each stored day it would change, what is stored, the
+--        rental items' share and the corrected figure, for the value and
+--        for the two counts. It answers no row once the correction is in.
+--     9. The correction: inventory_value, item_count and low_out_count of
+--        those days lose the rental share, once. The table's comment
+--        records it.
 --   10. Postcheck.
 --
 -- An organization with no rental items gets the same answer from every one
@@ -55,45 +57,59 @@
 -- org_daily_stats holds one row per organization and closed UTC day (0230):
 -- what the nightly refresh saw at 00:10 UTC or, for 0230's one-time 120-day
 -- backfill and for a missed night, a reconstruction. Managers and above read
--- the Overview's lines from it. Every stored value counted rental items.
--- Left alone, the value line would drop by the organization's rental value
--- on the day this file is applied and "vs. 30 days ago" would compare a
--- value without rental items to one with them for 30 days (90 on the 90-day
--- line).
+-- the Overview's lines from it. Every stored figure counted rental items.
+-- Left alone, each line would drop by the organization's rental items on
+-- the day this file is applied: the value by their value, Items on hand by
+-- their number (100 items of which 20 are rental items would read 80 and
+-- "-20%" with nothing changed in the warehouse), the low/out line by those
+-- of them that are low or out. The comparison with 30 days ago would stay
+-- wrong for 30 days (90 on the 90-day line).
 --
--- What changes: inventory_value only, on a stored day of an organization
--- that holds at least one active, not deleted rental item with a unit cost
--- above 0. The day loses the rental share: for each such item created
--- before the day's close ((day + 1) 00:00 UTC), its unit cost times its
--- quantity at that close (today's quantity less its movements since, never
--- below 0). The corrected value is never below 0. item_count,
--- low_out_count and computed_at are not written.
+-- Which rows: a stored day of an organization that holds at least one
+-- active, not deleted rental item created before that day's close, (day +
+-- 1) 00:00 UTC. A day of an organization with no rental items is never
+-- read, let alone written.
 --
--- It is an estimate from today's rental items, quantities and costs. A day
--- keeps a small leftover for a rental item deleted or archived since, a
--- cost lowered since, or stock set without a movement; a cost raised since
--- takes out too much, which is why the result stops at 0. The part of each
--- stored value that is not rental items stays as recorded.
+-- How each share of a stored day is derived, from today's rental items
+-- (active, not deleted) that were created before the day's close. An item's
+-- quantity then is today's quantity less the sum of its movements since the
+-- close.
+--   inventory_value  less the sum of unit cost x quantity then (a quantity
+--                    then below 0 counts as 0)
+--   item_count       less the number of those items
+--   low_out_count    less the number of them whose quantity then is at or
+--                    below their reorder point (today's), or at or below 0
+--                    when they have none: the test the history functions
+--                    apply to every item
+-- No result goes below 0. computed_at is not written.
 --
--- NOT corrected: the stored item_count and low_out_count. They keep the
--- rental items they were stored with, so for an organization with rental
--- items the item and low/out lines step down by its rental items on the day
--- this file is applied, until those days leave the window (30 or 90 days).
--- Organizations with no rental items see no step. Correcting those two
--- columns needs its own rule (which rental items were low or out on a past
--- day) and is left for a later change.
+-- It is an estimate, and this is its error:
+--   * a rental item archived or deleted since that day is not in today's
+--     set: its value, its 1 in the item count and its 1 in the low/out
+--     count (if it was low or out) stay in the day. The line then steps
+--     down on the day it was archived, which is what happened;
+--   * an item made a rental item since that day is taken out of days when
+--     it was ordinary stock; an item that stopped being one stays in;
+--   * value: a unit cost lowered since leaves a remainder; one raised (or
+--     first entered) since takes out too much, down to 0 at the worst;
+--   * low/out: the reorder point is today's, so a reorder point changed
+--     since can miss or add 1 for that item on earlier days;
+--   * stock set without a movement is read at today's quantity on every
+--     day, and movements between 00:00 and the 00:10 UTC refresh fall on
+--     the other side of the close.
+-- The part of each stored figure that is not rental items stays as stored.
 --
 -- Once: the correction writes a marker into the table's comment in the same
--- statement as the rows. With the marker present the block changes no row,
--- so the file can be run again (after a failed attempt, or by mistake) and
+-- statement as the rows. With the marker present the block changes no row
+-- and the reader returns none, so the file can be run again (after a failed attempt, or by mistake) and
 -- gives the same result: the functions are restated to the same bodies, the
 -- grants are restated, the stored days are left as the first run left them.
 --
 -- How many rows: at most one per stored day of each organization that holds
--- such a rental item. 0230 stored 120 days per organization when it was
--- applied (2026-07) and the nightly job adds one a day; nothing removes
--- rows, so that is about 275 rows per such organization in 2026-12 and one
--- more each day. Organizations with no rental items contribute none.
+-- a rental item. 0230 stored 120 days per organization when it was applied
+-- (2026-07) and the nightly job adds one a day; nothing removes rows, so
+-- that is about 275 rows per such organization in 2026-12 and one more each
+-- day. Organizations with no rental items contribute none.
 --   select count(*), count(distinct organization_id)
 --     from public.org_daily_stats_rental_correction();
 -- gives the exact number; before the file is applied, the function's
@@ -141,9 +157,9 @@
 -- A forward migration: restate the seven functions from the files named in
 -- PART A (with `set search_path = public` on each) and drop
 -- org_daily_stats_rental_correction. The stored days: restore
--- inventory_value from the data dump taken before this file was applied,
--- only for the rows the correction changed (the helper's rows, saved
--- before), and only then put 0230's table comment back. Never restore the
+-- inventory_value, item_count and low_out_count from a copy of the table
+-- saved just before this file was applied, only for days stored before it,
+-- and only then put 0230's table comment back. Never restore the
 -- table whole (days stored after this file already leave rental items out),
 -- and never remove the marker from the comment without restoring those
 -- rows: the correction would run a second time.
@@ -185,7 +201,7 @@ begin
     select 1 from pg_proc p
      where p.pronamespace = 'public'::regnamespace
        and p.proname = 'org_daily_stats_rental_correction'
-       and (p.pronargs <> 0 or md5(p.prosrc) <> '09b7e36123077e528ad4afc226559b32')
+       and (p.pronargs <> 0 or md5(p.prosrc) <> 'e5dd5883dd8b59d01dedbc5062634236')
   ) then
     v_bad := v_bad || ' org_daily_stats_rental_correction exists with another body;';
   end if;
@@ -663,8 +679,8 @@ comment on function public.dashboard_history_series(uuid, uuid, int) is
   'day_index 0..N-1 oldest to newest. Closed days are read from org_daily_stats (managers and above); TODAY is '
   'computed live. Falls back to dashboard_history_series_reconstructed when p_warehouse_id is set or any closed '
   'day is missing from the caller''s RLS view of org_daily_stats. Since 0519 rental items are left out of TODAY '
-  'and of the reconstructed path; stored days written before 0519 had the rental share taken out of '
-  'inventory_value once and keep their item_count and low_out_count as stored. SECURITY INVOKER, called with '
+  'and of the reconstructed path; stored days written before 0519 had the rental items'' share taken out of all '
+  'three columns once (an estimate). SECURITY INVOKER, called with '
   'the user''s client; authenticated may execute; anon/public revoked.';
 
 -- ═══ 7. dashboard_value_series (0275) ═════════════════════════════════════
@@ -777,76 +793,125 @@ comment on function public.dashboard_value_series(uuid, uuid, int, text) is
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- PART B. The stored days. The only part of this file that writes rows:
--- org_daily_stats.inventory_value, and nothing else. See PART B IN FULL in
--- the header for what it changes, how many rows, and why it runs once.
+-- org_daily_stats.inventory_value, item_count and low_out_count. See PART B
+-- IN FULL in the header for what it changes, how many rows, and why it runs
+-- once.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ═══ 8. The correction's reader ═══════════════════════════════════════════
--- Read-only. One row per stored day the correction changes. It holds every
--- rule of the correction, so a check before the release, the block below
--- and the tests all read the same thing.
+-- Read-only. One row per stored day the correction changes, with what is
+-- stored, the rental items' share and the corrected figure for each of the
+-- three columns. It holds every rule of the correction, so a check before
+-- the release, the block below and the tests all read the same thing. Once
+-- the marker is in the table's comment it returns no row: kept rather than
+-- dropped so the tests and the lock script run this text and not a copy,
+-- and unable to feed a second application.
 create or replace function public.org_daily_stats_rental_correction()
 returns table (
   organization_id uuid,
   day             date,
-  stored_value    numeric,
-  rental_value    numeric,
-  corrected_value numeric
+  stored_value            numeric,
+  rental_value            numeric,
+  corrected_value         numeric,
+  stored_item_count       int,
+  rental_item_count       int,
+  corrected_item_count    int,
+  stored_low_out_count    int,
+  rental_low_out_count    int,
+  corrected_low_out_count int
 )
 language sql
 stable
 security invoker
 set search_path = public
 as $$
-  with rental_items as (
-    -- The rental items that carry a value today: active, not deleted, with a
-    -- unit cost above 0.
+  with armed as (
+    -- Once the correction is applied the table's comment holds the marker,
+    -- and this function answers no row: its result cannot be applied twice.
+    select position('[0519: rental items taken out of the stored days]'
+                    in coalesce(obj_description('public.org_daily_stats'::regclass, 'pg_class'), '')) = 0 as yes
+  ),
+  rental_items as (
+    -- Today's rental items: active and not deleted.
     select
       it.id,
       it.organization_id,
-      it.quantity_on_hand::numeric as qty,
-      it.unit_cost::numeric        as cost,
+      coalesce(it.quantity_on_hand, 0)::numeric as qty,
+      coalesce(it.unit_cost, 0)::numeric        as cost,
+      coalesce(it.reorder_point, 0)::numeric    as reorder,
       it.created_at
     from public.inventory_items it
     where it.is_rental
       and it.status = 'active'
       and it.deleted_at is null
-      and it.unit_cost > 0
   ),
-  shares as (
+  at_close as (
     -- Per stored day D: each rental item created before D's close, (D + 1)
-    -- 00:00 UTC, at its quantity then (today's less its movements since,
-    -- never below 0; one lookup on stock_movements_item_created_idx).
+    -- 00:00 UTC, with its quantity then: today's less its movements since
+    -- (one lookup on stock_movements_item_created_idx).
     select
       s.organization_id,
       s.day,
-      s.inventory_value as stored_value,
-      sum(
-        ri.cost * greatest(
-          ri.qty - coalesce((
-            select sum(sm.quantity_change)
-            from public.stock_movements sm
-            where sm.item_id = ri.id
-              and sm.created_at >= ((s.day + 1)::timestamp at time zone 'utc')
-          ), 0),
-          0
-        )
-      )::numeric as rental_value
+      s.inventory_value,
+      s.item_count,
+      s.low_out_count,
+      ri.cost,
+      ri.reorder,
+      ri.qty - coalesce((
+        select sum(sm.quantity_change)
+        from public.stock_movements sm
+        where sm.item_id = ri.id
+          and sm.created_at >= ((s.day + 1)::timestamp at time zone 'utc')
+      ), 0) as qty_then
     from public.org_daily_stats s
     join rental_items ri
       on ri.organization_id = s.organization_id
      and ri.created_at < ((s.day + 1)::timestamp at time zone 'utc')
-    group by s.organization_id, s.day, s.inventory_value
+    where (select yes from armed)
+  ),
+  shares as (
+    select
+      ac.organization_id,
+      ac.day,
+      ac.inventory_value as stored_value,
+      ac.item_count      as stored_item_count,
+      ac.low_out_count   as stored_low_out_count,
+      -- Value: unit cost times the quantity then, never below 0.
+      coalesce(sum(greatest(ac.cost, 0) * greatest(ac.qty_then, 0)), 0)::numeric as rental_value,
+      -- Items: each rental item that existed then.
+      count(*)::int as rental_item_count,
+      -- Low or out: the history functions' own test, on the quantity then
+      -- and today's reorder point.
+      (count(*) filter (
+        where ac.qty_then <= (case when ac.reorder > 0 then ac.reorder else 0 end)
+      ))::int as rental_low_out_count
+    from at_close ac
+    group by ac.organization_id, ac.day, ac.inventory_value, ac.item_count, ac.low_out_count
+  ),
+  corrected as (
+    select
+      sh.*,
+      greatest(sh.stored_value - sh.rental_value, 0)::numeric              as corrected_value,
+      greatest(sh.stored_item_count - sh.rental_item_count, 0)::int        as corrected_item_count,
+      greatest(sh.stored_low_out_count - sh.rental_low_out_count, 0)::int  as corrected_low_out_count
+    from shares sh
   )
   select
-    sh.organization_id,
-    sh.day,
-    sh.stored_value,
-    sh.rental_value,
-    greatest(sh.stored_value - sh.rental_value, 0)::numeric as corrected_value
-  from shares sh
-  where sh.rental_value > 0
-    and sh.stored_value > 0
+    c.organization_id,
+    c.day,
+    c.stored_value,
+    c.rental_value,
+    c.corrected_value,
+    c.stored_item_count,
+    c.rental_item_count,
+    c.corrected_item_count,
+    c.stored_low_out_count,
+    c.rental_low_out_count,
+    c.corrected_low_out_count
+  from corrected c
+  where c.corrected_value <> c.stored_value
+     or c.corrected_item_count <> c.stored_item_count
+     or c.corrected_low_out_count <> c.stored_low_out_count
 $$;
 
 -- A new function starts with EXECUTE for PUBLIC plus the default grants.
@@ -854,22 +919,23 @@ revoke all on function public.org_daily_stats_rental_correction() from public, a
 grant execute on function public.org_daily_stats_rental_correction() to service_role;
 
 comment on function public.org_daily_stats_rental_correction() is
-  'Read-only (0519). One row per stored org_daily_stats day whose inventory_value still holds rental items: the '
-  'stored value, the rental items'' share at that day''s close (each active, not deleted rental item with a '
-  'unit cost above 0 created before (day + 1) 00:00 UTC, at unit_cost x its quantity then: today''s quantity '
-  'less its movements since, never below 0) and the corrected value (stored less share, never below 0). 0519 '
-  'applied corrected_value once and marked the table''s comment. It does not know which days were corrected: '
-  'never write its result to the table again. EXECUTE: service_role only.';
+  'Read-only (0519). One row per stored org_daily_stats day that still holds rental items: what is stored, the '
+  'rental items'' share at that day''s close and the corrected figure (stored less share, never below 0) for '
+  'inventory_value, item_count and low_out_count. The share is taken from today''s active, not deleted rental '
+  'items created before (day + 1) 00:00 UTC, at their quantity then (today''s less their movements since). 0519 '
+  'applied the corrected figures once and marked the table''s comment; with the marker there this function '
+  'returns no row. EXECUTE: service_role only.';
 
 -- ═══ 9. The correction, once ══════════════════════════════════════════════
 set statement_timeout = '30s';
 
 do $fix$
 declare
-  v_marker  constant text := '[0519: rental share taken out of inventory_value]';
+  v_marker  constant text := '[0519: rental items taken out of the stored days]';
   v_comment text := coalesce(obj_description('public.org_daily_stats'::regclass, 'pg_class'), '');
   v_changed int;
   v_floored int;
+  v_counts  int;
   v_orgs    int;
 begin
   if position(v_marker in v_comment) > 0 then
@@ -877,20 +943,27 @@ begin
     return;
   end if;
 
-  -- One pass of the reader; only inventory_value, only its rows.
+  -- One pass of the reader; its three columns, only its rows, each row on
+  -- its own organization and day.
   with c as materialized (
     select * from public.org_daily_stats_rental_correction()
   ),
   upd as (
     update public.org_daily_stats s
-       set inventory_value = c.corrected_value
+       set inventory_value = c.corrected_value,
+           item_count      = c.corrected_item_count,
+           low_out_count   = c.corrected_low_out_count
       from c
      where s.organization_id = c.organization_id
        and s.day = c.day
-    returning s.organization_id, (c.rental_value > c.stored_value) as floored
+    returning s.organization_id,
+              (c.rental_value > c.stored_value) as floored,
+              (c.rental_item_count > c.stored_item_count
+               or c.rental_low_out_count > c.stored_low_out_count) as count_floored
   )
-  select count(*), count(*) filter (where floored), count(distinct upd.organization_id)
-    into v_changed, v_floored, v_orgs
+  select count(*), count(*) filter (where floored), count(*) filter (where count_floored),
+         count(distinct upd.organization_id)
+    into v_changed, v_floored, v_counts, v_orgs
     from upd;
 
   -- The marker, in the same statement as the rows. 0230's comment restated;
@@ -900,14 +973,13 @@ begin
     'Close-of-UTC-day Overview snapshot per organization (0230): active item count, cost-basis inventory value, '
     'low/out-of-stock count. Written by refresh_org_daily_stats (nightly pg_cron 00:10 UTC, and a missed '
     'night''s days). A closed day is not rewritten by later edits, with one exception: '
-    '[0519: rental share taken out of inventory_value] on every day stored before it, an estimate from the '
-    'rental items, quantities and costs of that moment (a day can keep a small leftover, or stop at 0). Days '
-    'stored since leave rental items out of all three columns; item_count and low_out_count of earlier days '
-    'still count them. SELECT is for managers and above only (rls_manager_org_ids): the rows are '
-    'organization-wide totals.';
+    '[0519: rental items taken out of the stored days] on every day stored before it, in all three columns, an '
+    'estimate from the rental items, quantities, costs and reorder points of that moment (a day can keep a '
+    'small leftover, or stop at 0). Days stored since leave rental items out by rule. SELECT is for managers '
+    'and above only (rls_manager_org_ids): the rows are organization-wide totals.';
 
-  raise notice '0519: rental share taken out of % stored days in % organizations (% stopped at 0).',
-    v_changed, v_orgs, v_floored;
+  raise notice '0519: rental items taken out of % stored days in % organizations (% with a value stopped at 0, % with a count stopped at 0).',
+    v_changed, v_orgs, v_floored, v_counts;
 end
 $fix$;
 
@@ -930,7 +1002,7 @@ begin
         ('public.dashboard_history_series_reconstructed(uuid,uuid,integer)', '23bc2c2af2487e9d0c037ab8ae8a4de1'),
         ('public.dashboard_history_series(uuid,uuid,integer)',              '7ea2c43a27c4d0b633be40426ccf89a1'),
         ('public.dashboard_value_series(uuid,uuid,integer,text)',           'fd18a3ea889331e7e4c03726455adc93'),
-        ('public.org_daily_stats_rental_correction()',                      '09b7e36123077e528ad4afc226559b32')
+        ('public.org_daily_stats_rental_correction()',                      'e5dd5883dd8b59d01dedbc5062634236')
       ) v(sig, now_is)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop
@@ -939,7 +1011,7 @@ begin
     end if;
   end loop;
 
-  if position('[0519: rental share taken out of inventory_value]'
+  if position('[0519: rental items taken out of the stored days]'
               in coalesce(obj_description('public.org_daily_stats'::regclass, 'pg_class'), '')) = 0 then
     v_bad := v_bad || ' org_daily_stats comment has no marker;';
   end if;

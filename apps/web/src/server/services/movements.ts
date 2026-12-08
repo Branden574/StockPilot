@@ -829,9 +829,9 @@ export function mapHistorySeries(rows: HistorySeriesRow[], rangeDays: number): D
  *
  * RENTAL ITEMS (migration 0519): today, the reconstructed path and every day
  * stored since leave rental items out of all three series. Days stored
- * before it had the rental items' share taken out of their value once (an
- * estimate, the one time stored days were rewritten); their item and low/out
- * counts still include rental items until those days leave the window.
+ * before it had the rental items' share taken out of all three once (an
+ * estimate, the one time stored days were rewritten), so no line steps on
+ * the day of the change.
  *
  * SECURITY: dashboard_history_series stays SECURITY INVOKER and is called via
  * the USER client (ctx.supabase). Snapshot rows are org-wide aggregates

@@ -2,8 +2,8 @@
 #
 # Lock footprint and second run of migration 0519: seven functions restated
 # (CREATE OR REPLACE, the same grants), one new read-only function, and one
-# data change, org_daily_stats.inventory_value on the stored days of
-# organizations that hold rental items.
+# data change: inventory_value, item_count and low_out_count on the stored
+# days of organizations that hold rental items.
 #
 #   1.  The table locks the whole file holds when it ends: ACCESS SHARE on the
 #       tables its SQL bodies read, and on org_daily_stats also ROW EXCLUSIVE
@@ -13,12 +13,18 @@
 #       committed), a reader of org_daily_stats and of inventory_items reads at
 #       once, and a writer can take its lock on inventory_items and
 #       stock_movements at once: nothing queues behind the file.
-#   3.  The data change, on made-up rows inside one transaction that is rolled
-#       back: an organization with a rental item (3 x 100) and 120 stored days
-#       of 320 ends with 120 days of 20; an organization with no rental item
-#       keeps its 120 days of 20; item_count, low_out_count and computed_at
-#       are unchanged on all 240.
-#   4.  A second run of the file in that same transaction changes no row.
+#   3.  The data change, run by the file's own block on made-up rows inside
+#       one transaction that is rolled back. One organization holds a stapler
+#       (10 x 2) and three rental items: a projector (3 x 100), a tripod at 0,
+#       and a speaker (4 x 10) that has existed for 60 days. Its 120 stored
+#       days hold the rental items of their own day (4 items, 360 and 1 low or
+#       out for the last 60 days; 3 items, 320 and 1 before), so the share
+#       differs by day. Every one of the 120 days must end at 1 item, 20 and
+#       0 low or out: a correction that landed on another day would leave
+#       some days at other figures. An organization with no rental item keeps
+#       its 120 days; computed_at is unchanged on all 240.
+#   4.  A second run of the file in that same transaction changes no row, and
+#       the reader returns none.
 #   5.  The stack is unchanged afterwards (every session rolls back).
 #
 # Needs the head before 0519 (org_daily_stats' comment without the marker).
@@ -54,7 +60,7 @@ cleanup() { wait 2> /dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
 [ -n "$MIG" ] && [ -f "$MIG" ] || { echo "missing supabase/migrations/0519_*.sql"; exit 1; }
-MARKER='[0519: rental share taken out of inventory_value]'
+MARKER='[0519: rental items taken out of the stored days]'
 STATE_SQL="select (position('$MARKER' in coalesce(obj_description('public.org_daily_stats'::regclass, 'pg_class'), '')) > 0)::text
   || '|' || (select count(*) from pg_proc where proname = 'org_daily_stats_rental_correction')
   || '|' || (select md5(string_agg(md5(p.prosrc), ',' order by p.proname)) from pg_proc p
@@ -62,7 +68,7 @@ STATE_SQL="select (position('$MARKER' in coalesce(obj_description('public.org_da
                 and p.proname in ('get_dashboard_summary', 'inventory_value', 'low_stock_count', 'low_stock_items',
                                   'dashboard_history_series_reconstructed', 'dashboard_history_series',
                                   'dashboard_value_series'))
-  || '|' || (select count(*) || '/' || coalesce(sum(inventory_value), 0) from public.org_daily_stats)"
+  || '|' || (select count(*) || '/' || coalesce(sum(inventory_value), 0) || '/' || coalesce(sum(item_count), 0) || '/' || coalesce(sum(low_out_count), 0) from public.org_daily_stats)"
 BEFORE="$(q "$STATE_SQL")"
 case "$BEFORE" in
   "false|0|"*) ;;
@@ -121,22 +127,34 @@ insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, unit_cost, status, tracking_type, is_rental, created_at) values
   ('0519aaaa-0000-4000-8000-000000000a01', '0519aaaa-0000-4000-8000-00000000000a', '0519aaaa-0000-4000-8000-0000000000b1', 'FP-1', 'Stapler',   10,   2, 'active', 'none', false, now() - interval '200 days'),
   ('0519aaaa-0000-4000-8000-000000000a02', '0519aaaa-0000-4000-8000-00000000000a', '0519aaaa-0000-4000-8000-0000000000b1', 'FP-2', 'Projector',  3, 100, 'active', 'none', true,  now() - interval '200 days'),
+  ('0519aaaa-0000-4000-8000-000000000a03', '0519aaaa-0000-4000-8000-00000000000a', '0519aaaa-0000-4000-8000-0000000000b1', 'FP-4', 'Tripod',     0,  50, 'active', 'none', true,  now() - interval '200 days'),
+  ('0519aaaa-0000-4000-8000-000000000a04', '0519aaaa-0000-4000-8000-00000000000a', '0519aaaa-0000-4000-8000-0000000000b1', 'FP-5', 'Speaker',    4,  10, 'active', 'none', true,
+   (((now() at time zone 'utc')::date)::timestamp at time zone 'utc') - interval '60 days' + interval '6 hours'),
   ('0519aaaa-0000-4000-8000-000000000b01', '0519aaaa-0000-4000-8000-00000000000b', '0519aaaa-0000-4000-8000-0000000000b2', 'FP-3', 'Stapler',   10,   2, 'active', 'none', false, now() - interval '200 days');
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
-select x.o, (now() at time zone 'utc')::date - k, x.c, x.v, 0, timestamptz '2026-01-01 00:10:00+00'
-  from generate_series(1, 120) k,
-       (values ('0519aaaa-0000-4000-8000-00000000000a'::uuid, 2, 320), ('0519aaaa-0000-4000-8000-00000000000b'::uuid, 1, 20)) x(o, c, v);"
-SUM_SQL="select string_agg(format('%s:%s/%s/%s/%s/%s', right(g.o::text, 1), g.n, g.v, g.ic, g.lc, g.ca), ' ' order by g.o)
+select '0519aaaa-0000-4000-8000-00000000000a', (now() at time zone 'utc')::date - k,
+       1 + case when k <= 60 then 3 else 2 end, 20 + case when k <= 60 then 340 else 300 end, 1,
+       timestamptz '2026-01-01 00:10:00+00'
+  from generate_series(1, 120) k;
+insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
+select '0519aaaa-0000-4000-8000-00000000000b', (now() at time zone 'utc')::date - k, 1, 20, 0, timestamptz '2026-01-01 00:10:00+00'
+  from generate_series(1, 120) k;"
+# Per organization: days / sum of value / sum of items / sum of low or out /
+# distinct (items, value, low or out) / distinct computed_at.
+SUM_SQL="select string_agg(format('%s:%s/%s/%s/%s/%s/%s', right(g.o::text, 1), g.n, g.v, g.ic, g.lc, g.kinds, g.ca), ' ' order by g.o)
   from (select s.organization_id as o, count(*) as n, trim_scale(sum(s.inventory_value)) as v, sum(s.item_count) as ic,
-               sum(s.low_out_count) as lc, count(distinct s.computed_at) as ca
+               sum(s.low_out_count) as lc,
+               count(distinct (s.item_count, trim_scale(s.inventory_value), s.low_out_count)) as kinds,
+               count(distinct s.computed_at) as ca
           from public.org_daily_stats s where s.organization_id::text like '0519aaaa-%' group by 1) g"
+READER_SQL="select count(*) from public.org_daily_stats_rental_correction()"
 {
   echo "begin;"; echo "$SEED"
   echo "select 'SEEDED|' || ($SUM_SQL);"
   cat "$MIG"
   echo "select 'FIRST|' || ($SUM_SQL);"
   cat "$MIG"
-  echo "select 'SECOND|' || ($SUM_SQL);"
+  echo "select 'SECOND|' || ($SUM_SQL) || '|reader ' || ($READER_SQL);"
   echo "rollback;"
 } | "${PSQL[@]}" > "$TMP/3.out" 2> "$TMP/3.err"
 rc=$?
@@ -146,13 +164,13 @@ second="$(sed -n 's/^SECOND|//p' "$TMP/3.out")"
 if [ $rc -ne 0 ]; then
   bad "3: the file failed: $(tr '\n' ' ' < "$TMP/3.err" | cut -c1-300)"
 else
-  if [ "$seeded" = "a:120/38400/240/0/1 b:120/2400/120/0/1" ] && [ "$first" = "a:120/2400/240/0/1 b:120/2400/120/0/1" ]; then
-    ok "3: 120 stored days of 320 became 120 of 20 for the organization with a rental item; the other organization's 120 days, and every item_count, low_out_count and computed_at, are unchanged"
+  if [ "$seeded" = "a:120/40800/420/120/2/1 b:120/2400/120/0/1/1" ] && [ "$first" = "a:120/2400/120/0/1/1 b:120/2400/120/0/1/1" ]; then
+    ok "3: each of the 120 stored days lost its own day's rental items (4 items and 360, or 3 and 320, and 1 low or out) and ends at 1 item, 20 and 0; the other organization's 120 days and every computed_at are unchanged"
   else
     bad "3: seeded [$seeded] after the file [$first]"
   fi
-  if [ -n "$second" ] && [ "$second" = "$first" ] && grep -q 'corrected before; no row changed' "$TMP/3.err"; then
-    ok "4: a second run of the file changed no row"
+  if [ -n "$second" ] && [ "$second" = "$first|reader 0" ] && grep -q 'corrected before; no row changed' "$TMP/3.err"; then
+    ok "4: a second run of the file changed no row, and the reader returns none"
   else
     bad "4: after a second run [$second]: $(tr '\n' ' ' < "$TMP/3.err" | cut -c1-200)"
   fi

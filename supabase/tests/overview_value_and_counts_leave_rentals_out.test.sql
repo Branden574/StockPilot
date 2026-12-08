@@ -22,12 +22,14 @@
 -- S.  Shape and grants: the seven functions keep SECURITY INVOKER, STABLE,
 --     search_path public and a signed-in member's EXECUTE; the correction's
 --     reader is for service_role only.
--- H.  The stored days. The reader returns each day's rental share (an item
---     counts from the day it existed, at its quantity that day; archived,
---     deleted and zero-cost rental items add nothing) and a corrected value
---     that never goes below 0. Applied, only inventory_value changes, only on
---     those days; N's stored days are untouched. The table's comment carries
---     the marker that makes the correction run once.
+-- H.  The stored days. The reader returns each day's rental share of the
+--     value, the item count and the low/out count (an item counts from the
+--     day it existed, at its quantity that day; archived and deleted rental
+--     items add nothing) and corrected figures that never go below 0.
+--     Applied, each day gets its own correction, computed_at is untouched,
+--     N's stored days are untouched, and with the marker in the table's
+--     comment the reader returns no row and a second application changes
+--     nothing.
 --
 -- now() is transaction_timestamp(), constant for this begin/rollback block.
 -- N and P place their movements relative to now() (the rebuilt path uses
@@ -37,7 +39,7 @@
 
 begin;
 
-select plan(47);
+select plan(53);
 
 -- ══ Fixtures ══════════════════════════════════════════════════════════════
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -118,23 +120,33 @@ values
   ('b7890000-0000-4000-8000-00000000000b', 'b7890000-0000-4000-8000-000000000b01', 'add', 3, 7, 10, now() - interval '36 hours'),
   ('b7890000-0000-4000-8000-00000000000b', 'b7890000-0000-4000-8000-000000000b06', 'add', 2, 1, 3,  now() - interval '60 hours');
 
--- H: one item worth 20 (10 x 2) and rental items. Times are from today's UTC
--- midnight (M). A stored day k days back closes at M - (k - 1) days.
---   projector  cost 100, 3 now; it gained 1 at M - 30h, so it held 2 at every
---              close up to M - 48h (k >= 3) and 3 at the two after (k = 1, 2)
---   speaker    cost 10, 4 now, created at M - 5 days + 6h with its stock
---              and no movement: it existed at the closes of k = 1..5 only,
---              and only its creation time says so
---   archived, deleted and zero-cost rental items: no share on any day
--- So the rental share is 340 for k = 1, 2; 240 for k = 3..5; 200 for k = 6..29.
+-- H: two items that are not rental items (a stapler, 10 x 2 = 20, and a glue
+-- stick at 0: 2 items, value 20, 1 low or out) and rental items. Times are
+-- from today's UTC midnight (M). A stored day k days back closes at
+-- M - (k - 1) days.
+--   projector  cost 100, reorder point 2, 3 now; it gained 1 at M - 30h, so
+--              it held 2 at every close up to M - 48h (k >= 3: low) and 3 at
+--              the two after (k = 1, 2: not low)
+--   speaker    cost 10, 4 now, created at M - 5 days + 6h with its stock and
+--              no movement: it existed at the closes of k = 1..5 only, and
+--              only its creation time says so
+--   tripod     at 0 on every day: out
+--   easel      cost 0: an item, no value
+--   archived and deleted rental items: no share on any day
+-- The rental share by days back:
+--   value        340 for k = 1, 2; 240 for k = 3..5; 200 for k = 6..29
+--   items          4 for k = 1..5;   3 for k = 6..29
+--   low or out     1 for k = 1, 2;   2 for k = 3..29
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, unit_cost, reorder_point,
    status, tracking_type, is_rental, created_at, deleted_at)
 values
   ('b7890000-0000-4000-8000-000000000c01', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
    'RRH-1', 'Stapler',          10,    2, 0, 'active',   'none', false, now() - interval '100 days', null),
+  ('b7890000-0000-4000-8000-000000000c08', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
+   'RRH-8', 'Glue stick',        0,    5, 0, 'active',   'none', false, now() - interval '100 days', null),
   ('b7890000-0000-4000-8000-000000000c02', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
-   'RRH-2', 'Projector',         3,  100, 0, 'active',   'none', true,  now() - interval '100 days', null),
+   'RRH-2', 'Projector',         3,  100, 2, 'active',   'none', true,  now() - interval '100 days', null),
   ('b7890000-0000-4000-8000-000000000c03', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
    'RRH-3', 'Speaker',           4,   10, 0, 'active',   'none', true,
    (((now() at time zone 'utc')::date)::timestamp at time zone 'utc') - interval '5 days' + interval '6 hours', null),
@@ -144,9 +156,13 @@ values
    'RRH-5', 'Removed screen',    5, 1000, 0, 'active',   'none', true,  now() - interval '100 days', now()),
   ('b7890000-0000-4000-8000-000000000c06', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
    'RRH-6', 'Donated easel',     5,    0, 0, 'active',   'none', true,  now() - interval '100 days', null),
-  -- C: rental items only, 3 x 100 today.
+  ('b7890000-0000-4000-8000-000000000c07', 'b7890000-0000-4000-8000-00000000000c', 'b7890000-0000-4000-8000-0000000000b3',
+   'RRH-7', 'Tripod',            0,   50, 0, 'active',   'none', true,  now() - interval '100 days', null),
+  -- C: rental items only: a projector, 3 x 100 today, and a tripod at 0.
   ('b7890000-0000-4000-8000-000000000d01', 'b7890000-0000-4000-8000-00000000000d', 'b7890000-0000-4000-8000-0000000000b4',
-   'RRC-1', 'Projector',         3,  100, 0, 'active',   'none', true,  now() - interval '100 days', null);
+   'RRC-1', 'Projector',         3,  100, 0, 'active',   'none', true,  now() - interval '100 days', null),
+  ('b7890000-0000-4000-8000-000000000d02', 'b7890000-0000-4000-8000-00000000000d', 'b7890000-0000-4000-8000-0000000000b4',
+   'RRC-2', 'Tripod',            0,    0, 0, 'active',   'none', true,  now() - interval '100 days', null);
 
 insert into public.stock_movements
   (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, created_at)
@@ -377,32 +393,47 @@ select throws_ok(
 reset role;
 
 select ok(
-  position('[0519: rental share taken out of inventory_value]'
+  position('[0519: rental items taken out of the stored days]'
            in obj_description('public.org_daily_stats'::regclass, 'pg_class')) > 0,
-  'org_daily_stats'' comment carries the marker: the correction changes no row a second time');
+  'org_daily_stats'' comment carries the marker');
 
 -- ══ H. The stored days ════════════════════════════════════════════════════
 -- (H's and C's items and movements are in the fixtures at the top.)
--- H's 29 stored days as they were stored before 0519: 20 plus that day's
--- rental share, 4 items, 1 low or out.
+-- H's 29 stored days as they were stored before 0519: the two items that are
+-- not rental items (2 items, 20, 1 low or out) plus that day's rental share.
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
-select 'b7890000-0000-4000-8000-00000000000c', (now() at time zone 'utc')::date - k, 4,
-       20 + case when k <= 2 then 340 when k <= 5 then 240 else 200 end, 1,
+select 'b7890000-0000-4000-8000-00000000000c', (now() at time zone 'utc')::date - k,
+       2 + case when k <= 5 then 4 else 3 end,
+       20 + case when k <= 2 then 340 when k <= 5 then 240 else 200 end,
+       1 + case when k <= 2 then 1 else 2 end,
        timestamptz '2026-01-01 00:10:00+00'
   from generate_series(1, 29) k;
--- C: yesterday 250 (below today's 300 of rental items: its costs rose
--- since), and the day before 0.
+-- C: yesterday 1 item worth 250 (below today's 2 rental items worth 300: one
+-- was added and a cost rose since), and the day before nothing at all.
 insert into public.org_daily_stats (organization_id, day, item_count, inventory_value, low_out_count, computed_at)
 values
   ('b7890000-0000-4000-8000-00000000000d', (now() at time zone 'utc')::date - 1, 1, 250, 0, timestamptz '2026-01-01 00:10:00+00'),
-  ('b7890000-0000-4000-8000-00000000000d', (now() at time zone 'utc')::date - 2, 1,   0, 0, timestamptz '2026-01-01 00:10:00+00');
+  ('b7890000-0000-4000-8000-00000000000d', (now() at time zone 'utc')::date - 2, 0,   0, 0, timestamptz '2026-01-01 00:10:00+00');
 
 create temp table _rr_before on commit drop as
   select * from public.org_daily_stats where organization_id::text like 'b7890000-%';
 
+-- 0519 has run on this database, so the marker is in place and the reader
+-- must answer nothing, whatever is stored.
 select is(
-  (select count(*)::int from public.org_daily_stats_rental_correction() c
-    where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
+  (select count(*)::int from public.org_daily_stats_rental_correction()),
+  0,
+  'with the marker in the table''s comment the reader returns no row, whatever is stored');
+
+-- From here the days above stand for days stored before 0519: the marker is
+-- taken out (inside this transaction) so the reader answers for them.
+comment on table public.org_daily_stats is 'marker removed for this test';
+
+create temp table _rr_preview on commit drop as
+  select * from public.org_daily_stats_rental_correction();
+
+select is(
+  (select count(*)::int from _rr_preview c where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
   29,
   'H: the reader returns each of the 29 stored days');
 select is(
@@ -410,43 +441,72 @@ select is(
      from (select min((now() at time zone 'utc')::date - c.day) as lo,
                   max((now() at time zone 'utc')::date - c.day) as hi,
                   trim_scale(c.rental_value) as rv
-             from public.org_daily_stats_rental_correction() c
+             from _rr_preview c
             where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'
             group by trim_scale(c.rental_value)) g),
   '1-2:340 3-5:240 6-29:200',
-  'H: the rental share by days back: both items at today''s quantity, then the projector at 2, then the projector alone');
+  'H: the value share by days back: both priced items at today''s quantity, then the projector at 2, then the projector alone');
 select is(
-  (select string_agg(distinct trim_scale(c.corrected_value)::text, ',')
-     from public.org_daily_stats_rental_correction() c
+  (select string_agg(format('%s-%s:%s', g.lo, g.hi, g.n), ' ' order by g.lo)
+     from (select min((now() at time zone 'utc')::date - c.day) as lo,
+                  max((now() at time zone 'utc')::date - c.day) as hi,
+                  c.rental_item_count as n
+             from _rr_preview c
+            where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'
+            group by c.rental_item_count) g),
+  '1-5:4 6-29:3',
+  'H: the item share by days back: four rental items while the speaker existed, three before; archived and deleted ones never');
+select is(
+  (select string_agg(format('%s-%s:%s', g.lo, g.hi, g.n), ' ' order by g.lo)
+     from (select min((now() at time zone 'utc')::date - c.day) as lo,
+                  max((now() at time zone 'utc')::date - c.day) as hi,
+                  c.rental_low_out_count as n
+             from _rr_preview c
+            where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'
+            group by c.rental_low_out_count) g),
+  '1-2:1 3-29:2',
+  'H: the low/out share by days back: the tripod at 0 every day, and the projector on the days it held its reorder point of 2');
+select is(
+  (select string_agg(distinct format('%s/%s/%s', c.corrected_item_count, trim_scale(c.corrected_value), c.corrected_low_out_count), ',')
+     from _rr_preview c
     where c.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
-  '20',
-  'H: every day''s corrected value is 20, the part that is not rental items');
+  '2/20/1',
+  'H: every day corrects to 2 items, 20 and 1 low or out, the part that is not rental items');
 select is(
-  (select count(*)::int from public.org_daily_stats_rental_correction() c
-    where c.stored_value <> (select b.inventory_value from _rr_before b
-                              where b.organization_id = c.organization_id and b.day = c.day)),
-  0,
-  'the reader reports each day''s stored value as it is');
+  (select count(*)::int from _rr_preview c
+     join _rr_before b on b.organization_id = c.organization_id and b.day = c.day
+    where c.stored_value = b.inventory_value
+      and c.stored_item_count = b.item_count
+      and c.stored_low_out_count = b.low_out_count),
+  (select count(*)::int from _rr_preview),
+  'the reader reports each day''s stored figures as they are');
 select is(
-  (select count(*)::int from public.org_daily_stats_rental_correction() c
+  (select count(*)::int from _rr_preview c
     where c.organization_id in ('b7890000-0000-4000-8000-00000000000a', 'b7890000-0000-4000-8000-00000000000b')),
   0,
   'N (stored days, no rental items) has no row in the reader');
 select is(
-  (select format('%s/%s/%s', trim_scale(c.stored_value), trim_scale(c.rental_value), trim_scale(c.corrected_value))
-     from public.org_daily_stats_rental_correction() c
+  (select string_agg(format('%s/%s/%s %s/%s/%s %s/%s/%s',
+            trim_scale(c.stored_value), trim_scale(c.rental_value), trim_scale(c.corrected_value),
+            c.stored_item_count, c.rental_item_count, c.corrected_item_count,
+            c.stored_low_out_count, c.rental_low_out_count, c.corrected_low_out_count), ' | ')
+     from _rr_preview c
     where c.organization_id = 'b7890000-0000-4000-8000-00000000000d'),
-  '250/300/0',
-  'C: a share above the stored value corrects to 0, never below; its day stored at 0 has no row');
+  '250/300/0 1/2/0 0/1/0',
+  'C: a share above what is stored corrects to 0, never below, for the value and for a count; its day stored at 0 has no row');
 
--- The correction as 0519 applies it: the reader's corrected_value, on the
--- reader's days. (Restated here: 0519 ran before these rows existed. Every
--- rule it applies is in the reader, which the assertions above call.)
+-- The correction as 0519 applies it: the reader's corrected figures, each on
+-- its own organization and day. (Restated here: 0519 ran before these rows
+-- existed. Every rule it applies is in the reader, which the assertions
+-- above read; scripts/db-concurrency/0519_migration_lock_footprint.sh runs
+-- the file's own block on days whose shares differ.)
 with c as materialized (
   select * from public.org_daily_stats_rental_correction()
 )
 update public.org_daily_stats s
-   set inventory_value = c.corrected_value
+   set inventory_value = c.corrected_value,
+       item_count      = c.corrected_item_count,
+       low_out_count   = c.corrected_low_out_count
   from c
  where s.organization_id = c.organization_id
    and s.day = c.day
@@ -456,52 +516,93 @@ select is(
   (select string_agg(distinct trim_scale(s.inventory_value)::text, ',')
      from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
   '20',
-  'H: every stored day is 20 after the correction');
+  'H: every stored value is 20 after the correction');
 select is(
-  (select string_agg(trim_scale(s.inventory_value)::text, ',' order by s.day desc)
+  (select string_agg(distinct s.item_count::text, ',')
+     from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
+  '2',
+  'H: every stored item count is 2 after the correction (it was 6 or 5 with the rental items)');
+select is(
+  (select string_agg(distinct s.low_out_count::text, ',')
+     from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000c'),
+  '1',
+  'H: every stored low/out count is 1 after the correction (it was 2 or 3 with the rental items)');
+-- The right day: each stored day holds its own day's correction. A
+-- correction that landed on another day of the same organization would
+-- leave a value other than (before less that day's share).
+select is(
+  (select count(*)::int from public.org_daily_stats s
+     join _rr_before b on b.organization_id = s.organization_id and b.day = s.day
+     left join _rr_preview c on c.organization_id = s.organization_id and c.day = s.day
+    where s.inventory_value <> greatest(b.inventory_value - coalesce(c.rental_value, 0), 0)
+       or s.item_count      <> greatest(b.item_count - coalesce(c.rental_item_count, 0), 0)
+       or s.low_out_count   <> greatest(b.low_out_count - coalesce(c.rental_low_out_count, 0), 0)),
+  0,
+  'every stored day holds what it held before less its own day''s share, in all three columns; days with no share are as before');
+select is(
+  (select string_agg(format('%s/%s/%s', s.item_count, trim_scale(s.inventory_value), s.low_out_count), ' ' order by s.day desc)
      from public.org_daily_stats s where s.organization_id = 'b7890000-0000-4000-8000-00000000000d'),
-  '0,0',
-  'C: the day above 0 is now 0; the day at 0 is unchanged');
+  '0/0/0 0/0/0',
+  'C: yesterday is now 0 items and 0; the day stored at 0 is unchanged');
 select is(
   (select count(*)::int from public.org_daily_stats s
      join _rr_before b on b.organization_id = s.organization_id and b.day = s.day
     where s.organization_id = 'b7890000-0000-4000-8000-00000000000a'
-      and s.inventory_value = b.inventory_value),
+      and s.inventory_value = b.inventory_value
+      and s.item_count = b.item_count
+      and s.low_out_count = b.low_out_count),
   29,
-  'N: none of its 29 stored values changed');
+  'N: none of its 29 stored days changed in any column');
 select is(
   (select count(*)::int from public.org_daily_stats s
      join _rr_before b on b.organization_id = s.organization_id and b.day = s.day
-    where s.item_count = b.item_count
-      and s.low_out_count = b.low_out_count
-      and s.computed_at = b.computed_at),
+    where s.computed_at = b.computed_at),
   (select count(*)::int from _rr_before),
-  'item_count, low_out_count and computed_at are unchanged on every stored day');
-select is(
-  (select count(*)::int from public.org_daily_stats s where s.organization_id::text like 'b7890000-%'),
-  (select count(*)::int from _rr_before),
-  'no stored day was added or removed');
-select is(
-  (select count(*)::int from public.org_daily_stats_rental_correction() c
-    where c.organization_id = 'b7890000-0000-4000-8000-00000000000d'),
-  0,
-  'C: a day corrected to 0 is not returned again');
+  'computed_at is unchanged on every stored day, and no day was added or removed');
 
--- H's manager reads the stored days: the value line is flat at 20 through
--- TODAY (no drop on the day of the change). The stored item and low/out
--- counts are as they were stored (4 and 1, rental items included); TODAY's
--- leave rental items out (1 item, 0 low or out).
+-- A second application. With the marker back (as 0519 leaves it) the reader
+-- returns nothing, so the same statement changes no row. Without the marker
+-- it would take the rental items out again: that is what the marker stops.
+select ok(
+  (select count(*) from public.org_daily_stats_rental_correction()
+    where organization_id = 'b7890000-0000-4000-8000-00000000000c') > 0,
+  'without the marker the reader would answer for the corrected days again');
+comment on table public.org_daily_stats is
+  'as 0519 leaves it: [0519: rental items taken out of the stored days]';
+create temp table _rr_after_first on commit drop as
+  select * from public.org_daily_stats where organization_id::text like 'b7890000-%';
+with c as materialized (
+  select * from public.org_daily_stats_rental_correction()
+)
+update public.org_daily_stats s
+   set inventory_value = c.corrected_value,
+       item_count      = c.corrected_item_count,
+       low_out_count   = c.corrected_low_out_count
+  from c
+ where s.organization_id = c.organization_id
+   and s.day = c.day;
+select is(
+  (select count(*)::int from public.org_daily_stats s
+     join _rr_after_first f on f.organization_id = s.organization_id and f.day = s.day
+    where s.inventory_value = f.inventory_value
+      and s.item_count = f.item_count
+      and s.low_out_count = f.low_out_count),
+  (select count(*)::int from _rr_after_first),
+  'a second application, with the marker in place, changes no stored day');
+
+-- H's manager reads the stored days: all three lines are flat through TODAY
+-- (2 items, 20, 1 low or out): no drop on the day of the change.
 set local "request.jwt.claim.sub" to 'b7890000-0000-4000-8000-0000000000a3';
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
 select is(public._rr_lines('lines', 'b7890000-0000-4000-8000-00000000000c', null),
-  '0-28:4/20/1 29-29:1/20/0',
-  'H: the value line is 20 on every stored day and TODAY; stored counts are as stored, TODAY''s leave rental items out');
+  '0-29:2/20/1',
+  'H: the item, value and low/out lines are the same on every stored day and TODAY');
 select is(
   (select format('%s/%s/%s/%s', s.item_count, s.out_of_stock_count, s.low_stock_count, trim_scale(s.inventory_value))
      from public.get_dashboard_summary('b7890000-0000-4000-8000-00000000000c') s),
-  '1/0/0/20',
-  'H: the summary is the one item that is not a rental item, value 20');
+  '2/1/0/20',
+  'H: the summary is the two items that are not rental items: 1 out of stock, value 20');
 reset role;
 
 select * from finish();
