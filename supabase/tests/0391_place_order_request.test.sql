@@ -1,4 +1,7 @@
 -- supabase/tests/0391_place_order_request.test.sql
+-- Re-pinned by 0527 (B20): the md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved. The set fingerprint Z2 derives from it (0fb4ebfe|8 -> 6610f33d|8) moved with it.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of cancel_order_request dfbd31ed->bf4aefee moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -923,7 +926,9 @@ select is(
   -- Re-pinned by 0508 (S53; was ca103ffa6669cdb7b885099c9a794fb5): the approver
   -- audience asks the definer-only twin (two lines tagged -- S53; 0508 R3, F3); the
   -- same people are told.
-  '_notify_order_request_changes()|28ebc201defa5d57d8ea10ee34c4521e|true|{search_path=public}|postgres\n'
+  -- Re-pinned by 0527 (B20; was 28ebc201defa5d57d8ea10ee34c4521e): the New order request title names a
+  -- member who placed the order for themselves (0527 S3); the same people are told.
+  '_notify_order_request_changes()|fe44a1d2e2fde8372276eed01e4fd606|true|{search_path=public}|postgres\n'
   -- Re-pinned by the notice audience migration (S36a; was 679e6193e3dbe5644055e835e8209043):
   -- one added line leaves an Act-as seat out (that suite's T7b); placing an order no
   -- longer calls it.
@@ -988,7 +993,7 @@ select is(
   -- md5 (438e6764) put back give the old value.
   -- Re-pinned by 0508 (S53; was 0c08ac66a8b7832bf06c3edfe9ba9468|8): only the md5 of
   -- _notify_order_request_changes moved (Z1 above).
-  '0fb4ebfed62a001568c0a498de6c6e86|8',
+  '6610f33d6c37ce9ada469231dc6140f8|8',
   'Z2: the set fingerprint of the first eight (0385 Z1 form, grants included) equals production''s at build start (it moved from the plan''s 5992f083...|8 only by 0390''s cancel_order_request edit)');
 select is(
   (select string_agg(x.relname || '=' || x.v, E'\n' order by x.relname) from (

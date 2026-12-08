@@ -2,9 +2,11 @@ import type { AreaSites } from './sites';
 
 /**
  * Sign-in and invite screens (components/auth, app/invite). These are
- * security paths: slice 7 listed their calls and left them, except Accept
- * invite, which has no credentials in it. Not a whole area: the sign-in,
- * sign-up, password, authenticator and session calls are for their own item.
+ * security paths. Slice 7 converted Accept invite; part B converted the
+ * sign-in, reset-link, authenticator-code and Cancel and sign out calls, and
+ * changed only how a request that gets no answer is shown. Not a whole area:
+ * sign-up, the recovery code and the calls in the other auth files (the
+ * step-up modal, the new-password form, the passkey button) are not listed.
  */
 export const accountEntry: AreaSites = {
   area: 'Sign-in and invites',
@@ -13,6 +15,11 @@ export const accountEntry: AreaSites = {
   converted: [
     // Slice 7.
     { file: 'app/invite/[token]/accept-button.tsx', action: 'acceptInviteAction' },
+    // Part B: only how a request that gets no answer is shown.
+    { file: 'components/auth/sign-in-form.tsx', action: 'signInAction', busy: 'none' },
+    { file: 'components/auth/reset-form.tsx', action: 'requestPasswordResetAction', busy: 'none' },
+    { file: 'components/auth/mfa-challenge-form.tsx', action: 'challengeFactorAction' },
+    { file: 'components/auth/mfa-challenge-form.tsx', action: 'signOutAction', busy: 'none' },
   ],
   unconverted: [
     {
@@ -21,11 +28,6 @@ export const accountEntry: AreaSites = {
       waitsFor:
         'a security path (sign-up): left to its own item. The account may have been created, ' +
         'so the sentence would be shape (b)',
-    },
-    {
-      file: 'components/auth/mfa-challenge-form.tsx',
-      action: 'challengeFactorAction',
-      waitsFor: 'a security path (the authenticator code): left to its own item',
     },
     {
       file: 'components/auth/mfa-challenge-form.tsx',

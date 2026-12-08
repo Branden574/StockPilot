@@ -521,7 +521,10 @@ select is(
      from (values
        ('act',       'public.exception_occurrence_act(uuid, text, text, text)',            '0bc9284d1235b3d351a0874a2737e6e3'),
        ('can_act',   'public._exc_occurrence_can_act(uuid, uuid, uuid)',                   '26d986400027c5bbc655c0fba07376e3'),
-       ('latest',    'public._latest_count_lines(uuid, uuid[], timestamptz)',              'fbf8501a3022fe84a9209c3ddfe1dd09'),
+       -- Re-pinned by 0523 (was fbf8501a3022fe84a9209c3ddfe1dd09, 0372's body): PL/pgSQL
+       -- with the statement once per case, so a call with an item list finds the lines
+       -- by item; the same rows (0523 B1-B8).
+       ('latest',    'public._latest_count_lines(uuid, uuid[], timestamptz)',              'bdb1f8cd788658e1175d9f198b7d2f3e'),
        ('link',      'public._exc_link_recount(uuid, uuid)',                               'aca3114bc8688ca7f6b2de032bc57d8f'),
        ('rechecks',  'public.cycle_count_line_rechecks(public.cycle_count_lines)',         'd9b450a79b8b516c891fa79db1a021e7'),
        -- Re-pinned by 0466 (was b22850a25b3b92d9a5f1ed02aa717aad): lines tagged -- 0466

@@ -242,12 +242,19 @@ select is(
 -- not depend on the caller's read scope), with the same gate in its body.
 -- Its helper ledger._seal and the forget trigger function
 -- ledger.tg_forget_draw_scope are SECURITY INVOKER with no API EXECUTE, so
--- they are not on this list. The eight moved bodies keep their kind.
+-- they are not on this list. The eight moved bodies keep their kind. 0525
+-- adds the four ledger.kit_* helpers of the staff hand-out path (the kit row
+-- and the retry key, read and written for staff who hold bundles:distribute):
+-- SECURITY DEFINER on purpose (the bundles update rule and the retry-key
+-- rules admit managers and above only, and stay that way), each gated in its
+-- body on a ledger call, the staff role and the permission (0525 S4, S5, H1,
+-- H2).
 select is(
   array(select p.proname::text from pg_proc p
          where p.pronamespace = 'ledger'::regnamespace and p.prosecdef order by 1),
-  array['apply_holding_delta', 'apply_level_delta_for', 'cycle_count_line_superseded', 'process_return_disposition'],
-  '15: only process_return_disposition''s body (and the 0369 superseded probe, the 0371 holdings writer and the 0373 draw engine) is SECURITY DEFINER, as before the move');
+  array['apply_holding_delta', 'apply_level_delta_for', 'cycle_count_line_superseded',
+        'kit_for_staff_hand_out', 'kit_hand_out_key', 'kit_hand_out_key_begin', 'kit_hand_out_key_done', 'process_return_disposition'],
+  '15: only process_return_disposition''s body (and the 0369 superseded probe, the 0371 holdings writer, the 0373 draw engine and the four 0525 staff hand-out helpers) is SECURITY DEFINER, as before the move');
 select ok(
   not has_schema_privilege('anon', 'ledger', 'usage')
   and has_schema_privilege('authenticated', 'ledger', 'usage'),

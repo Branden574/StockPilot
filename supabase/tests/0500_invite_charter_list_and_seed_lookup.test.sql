@@ -125,22 +125,23 @@ select is(
     where polrelid = 'public.organization_invites'::regclass and polname = 'organization_invites_insert'),
   '29b9b70ad03443a5e44e0a45866cb212',
   'R1: the invite insert rule is 0500''s');
+-- Changed on purpose by 0518: the trigger now takes its destination from
+-- public._opening_stock_location (shared with open_item_stock), which carries
+-- 0500's two terms. This pinned 0500's own body
+-- ('89639fc38beccfe7d7956181c62eb0b7', and '79cff11b3a75138078a439d8ef176b83'
+-- with the two changes undone); T1 to T3 above still prove the behaviour.
 select is(
-  (select md5(prosrc) || '|' || md5(replace(replace(prosrc,
-$new$  -- S100: only a warehouse of the item's own organization, and only that
-  -- organization's Unplaced location in it; otherwise the org-level bucket
-  -- below.
-  if v_loc is null and new.warehouse_id is not null
-     and exists (select 1 from public.warehouses w
-                  where w.id = new.warehouse_id and w.organization_id = new.organization_id) then
-$new$, $old$  if v_loc is null and new.warehouse_id is not null then
-$old$), $new2$      where warehouse_id = new.warehouse_id and organization_id = new.organization_id
+  (select md5(prosrc) from pg_proc where oid = 'public.tg_seed_initial_level()'::regprocedure)
+  || '|' || coalesce(
+    (select (position($a$     and exists (select 1 from public.warehouses w
+                  where w.id = p_item.warehouse_id and w.organization_id = p_item.organization_id) then
+$a$ in prosrc) > 0
+             and position($b$      where warehouse_id = p_item.warehouse_id and organization_id = p_item.organization_id
         and kind = 'unplaced' and deleted_at is null
-$new2$, $old2$      where warehouse_id = new.warehouse_id and kind = 'unplaced' and deleted_at is null
-$old2$))
-     from pg_proc where oid = 'public.tg_seed_initial_level()'::regprocedure),
-  '89639fc38beccfe7d7956181c62eb0b7|79cff11b3a75138078a439d8ef176b83',
-  'R2: the trigger body is 0500''s, and undoing its two changes gives the body it replaced exactly');
+$b$ in prosrc) > 0)::text
+       from pg_proc where oid = to_regprocedure('public._opening_stock_location(public.inventory_items)')), 'missing'),
+  '87a9306b07f51b9acc55d647632ad2f9|true',
+  'R2: the trigger body is 0518''s, and the location function it calls carries 0500''s two terms');
 
 select * from finish();
 rollback;

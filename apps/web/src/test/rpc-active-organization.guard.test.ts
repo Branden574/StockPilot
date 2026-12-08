@@ -317,6 +317,10 @@ const REGISTRY: Record<string, Entry> = {
     'not_org_data',
     "The caller's own sessions: a password change ends the account's other sessions in the database when the Auth server's sign-out of them answers an error.",
   ],
+  'server/actions/industry-pack.ts::apply_industry_pack': [
+    'takes_org',
+    "The active organization from the request context; the function refuses anyone who is not an owner or admin of it and runs under the caller's row level security (0526).",
+  ],
   'server/actions/mfa-recovery.ts::consume_mfa_recovery_code': [
     'not_org_data',
     "The caller's own MFA recovery codes.",

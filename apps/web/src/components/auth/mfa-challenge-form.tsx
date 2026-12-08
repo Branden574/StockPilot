@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { publishAuthState } from '@/components/auth/auth-state';
 import { Button } from '@/components/ui/button';
 import {
   RECOVERY_CODE_WORDS,
@@ -12,6 +13,8 @@ import {
   recoveryCodeDoneWords,
 } from '@/lib/auth/recovery-code-words';
 import { safeRedirectPath } from '@/lib/auth/safe-redirect';
+import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +40,17 @@ interface MfaChallengeFormProps {
   factors: MfaChallengeFactor[];
 }
 
+const NO_ANSWER_COPY = 'Could not reach the server. Try again.';
+
+// What a request that got no answer says. A page older than the server (its
+// Server Action is gone after a deploy) says to reload, since pressing again
+// from that page fails every time; the fixed sentence of
+// requestUnconfirmedMessage is used, and the two clauses it takes are not
+// shown in that case. Anything else keeps the sentence this form always had.
+function noAnswerMessage(e: unknown): string {
+  return isActionOutOfDate(e) ? requestUnconfirmedMessage(e, '', '') : NO_ANSWER_COPY;
+}
+
 export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
   const router = useRouter();
   const params = useSearchParams();
@@ -49,6 +63,12 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
   const [recoveryPassword, setRecoveryPassword] = React.useState('');
   const [recoveryPending, setRecoveryPending] = React.useState(false);
 
+  // Cosmetic only: the sign-in form left the side panel on its in-flight
+  // state when it moved here, so the panel is put back to idle on arrival.
+  React.useEffect(() => {
+    publishAuthState('idle');
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!factorId) {
@@ -60,13 +80,30 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
       return;
     }
     setPending(true);
-    const res = await challengeFactorAction({ factorId, code });
-    setPending(false);
+    publishAuthState('submitting');
+    let res: Awaited<ReturnType<typeof challengeFactorAction>>;
+    try {
+      res = await challengeFactorAction({ factorId, code });
+    } catch (e) {
+      // A redirect: the router is already on its way, so nothing is shown.
+      if (isControlFlow(e)) return;
+      // No usable answer came back (a dropped connection, a failure on the
+      // server, an answer lost on the way, a deploy that no longer has the
+      // action). The code stays in the box for another press, and the side
+      // panel goes back to idle.
+      publishAuthState('idle');
+      toast.error(noAnswerMessage(e));
+      return;
+    } finally {
+      setPending(false);
+    }
     if (!res.ok) {
+      publishAuthState('idle');
       toast.error(res.error.message);
       setCode('');
       return;
     }
+    publishAuthState('success');
     router.replace(redirect);
     router.refresh();
   }
@@ -110,7 +147,15 @@ export function MfaChallengeForm({ factors }: MfaChallengeFormProps) {
     // (lib/interrupted-run). Before the request, which answers with a redirect.
     purgeInterruptedRuns();
     forgetAppearanceAccount();
-    await signOutAction();
+    try {
+      await signOutAction();
+    } catch (e) {
+      if (isControlFlow(e)) return;
+      toast.error(noAnswerMessage(e));
+      return;
+    }
+    // signOutAction ends in a redirect, so a sign-out that worked rejects above
+    // and returns there; this is only reached if a call ever resolves.
     router.replace('/signin');
     router.refresh();
   }

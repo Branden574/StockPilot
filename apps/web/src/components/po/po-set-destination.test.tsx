@@ -82,3 +82,19 @@ describe('PoSetDestination for someone who may not set it (B11)', () => {
     expect(container.textContent).not.toContain('Admin → Warehouses');
   });
 });
+
+describe('PoSetDestination picker name', () => {
+  it('names the warehouse picker by the banner heading already on screen', () => {
+    render(<PoSetDestination poId="po-1" warehouses={WAREHOUSES} />);
+    expect(screen.getByRole('combobox', { name: 'No destination set.' })).toBeInTheDocument();
+  });
+
+  it('names it by the unlinked-destination heading in that variant', () => {
+    render(<PoSetDestination poId="po-1" warehouses={WAREHOUSES} hasUnreceivableDestination />);
+    expect(
+      screen.getByRole('combobox', {
+        name: "This PO's destination isn't linked to a warehouse.",
+      }),
+    ).toBeInTheDocument();
+  });
+});
