@@ -85,11 +85,16 @@ interface WorkspaceState {
 const WAREHOUSE_STORAGE_KEY = (orgId: string) => `workspace.activeWarehouseId.${orgId}`;
 
 /**
- * The saved warehouse's name, saved with its id as JSON `{ id, name }`: a load
- * whose warehouse read fails or is slow shows the saved warehouse by this name
- * (resolveWarehouses) instead of widening every list to all warehouses. A
- * `workspace.` key, so it is cleared with the others when the account changes
- * (account-eviction.ts).
+ * The saved warehouse's name, saved with its id and the account that saved it
+ * as JSON `{ id, name, ownerId }`: a load whose warehouse read fails or is
+ * slow shows the saved warehouse by this name (resolveWarehouses) instead of
+ * widening every list to all warehouses.
+ *
+ * WHOSE NAME IS THIS? A `workspace.` key, so a sign-out and an eviction remove
+ * it (account-eviction.ts), but three exits keep those keys on purpose for the
+ * person coming back (workspace-keys.ts). So the name carries its owner, like
+ * the saved workspace beside it, and a name saved by another account (or by
+ * none) is no name: that account's own read decides.
  */
 const WAREHOUSE_LABEL_STORAGE_KEY = (orgId: string) => `workspace.activeWarehouseLabel.${orgId}`;
 
@@ -388,12 +393,19 @@ let workspaceSaves = 0;
  * BEFORE it is removed, and nothing is removed when that cannot be recorded:
  * the next load still clears the cache. Not when a workspace was saved since
  * this started (a load or a switch chose one: its save stands), nor when the
- * account changed. Never throws.
+ * account changed. The warehouse saved for the workspace that was left, and
+ * its name, are removed first. Never throws.
  */
 async function forgetLeftWorkspace(userId: string, orgId: string): Promise<void> {
   const epochAtStart = accountEpoch();
   const savesAtStart = workspaceSaves;
   try {
+    // The warehouse chosen in it, and its saved name, go whatever is decided
+    // about the saved record below: they are this workspace's alone, and an
+    // account added back to it starts from all warehouses. Asked for before
+    // anything is waited for, so the caller's account check still holds.
+    const key = WAREHOUSE_STORAGE_KEY(orgId);
+    await Promise.all([AsyncStorage.removeItem(key), saveWarehouseLabel(orgId, userId, null)]);
     const saved = await readSavedWorkspace(AsyncStorage);
     if (saved.orgId !== orgId || (saved.ownerId !== null && saved.ownerId !== userId)) return;
     if (workspaceSaves !== savesAtStart || accountEpoch() !== epochAtStart) return;
@@ -471,8 +483,12 @@ function loadWarehousesBounded(orgId: string): Promise<WarehouseOption[] | null>
 }
 
 /** The warehouse saved for an organization, with the name saved with it (null
- *  when none was, or it was saved for another warehouse). */
-async function savedWarehouse(orgId: string): Promise<{ id: string; name: string | null } | null> {
+ *  when none was, or it was saved for another warehouse or by another
+ *  account than `userId`). */
+async function savedWarehouse(
+  orgId: string,
+  userId: string,
+): Promise<{ id: string; name: string | null } | null> {
   const [id, label] = await Promise.all([
     AsyncStorage.getItem(WAREHOUSE_STORAGE_KEY(orgId)),
     AsyncStorage.getItem(WAREHOUSE_LABEL_STORAGE_KEY(orgId)),
@@ -480,8 +496,16 @@ async function savedWarehouse(orgId: string): Promise<{ id: string; name: string
   if (!id) return null;
   let name: string | null = null;
   try {
-    const parsed = label ? (JSON.parse(label) as { id?: unknown; name?: unknown }) : null;
-    if (parsed && parsed.id === id && typeof parsed.name === 'string' && parsed.name) {
+    const parsed = label
+      ? (JSON.parse(label) as { id?: unknown; name?: unknown; ownerId?: unknown })
+      : null;
+    if (
+      parsed &&
+      parsed.id === id &&
+      parsed.ownerId === userId &&
+      typeof parsed.name === 'string' &&
+      parsed.name
+    ) {
       name = parsed.name;
     }
   } catch {
@@ -490,14 +514,22 @@ async function savedWarehouse(orgId: string): Promise<{ id: string; name: string
   return { id, name };
 }
 
-/** Save (or with null, clear) the name of an organization's saved warehouse.
- *  Never fails the caller: a label not saved only means a slow load cannot
- *  name the warehouse and shows all warehouses, as it did before. */
-async function saveWarehouseLabel(orgId: string, warehouse: WarehouseOption | null): Promise<void> {
+/** Save (or with null, clear) the name of an organization's saved warehouse,
+ *  for the account `userId`. Never fails the caller: a label not saved only
+ *  means a slow load cannot name the warehouse and shows all warehouses, as it
+ *  did before. The storage call is asked for before this first waits, so a
+ *  caller that has just checked the account is still the same has its write
+ *  ahead of any removal asked for later. */
+async function saveWarehouseLabel(
+  orgId: string,
+  userId: string,
+  warehouse: WarehouseOption | null,
+): Promise<void> {
   const labelKey = WAREHOUSE_LABEL_STORAGE_KEY(orgId);
   try {
     if (warehouse) {
-      await AsyncStorage.setItem(labelKey, JSON.stringify({ id: warehouse.id, name: warehouse.name }));
+      const value = JSON.stringify({ id: warehouse.id, name: warehouse.name, ownerId: userId });
+      await AsyncStorage.setItem(labelKey, value);
     } else {
       await AsyncStorage.removeItem(labelKey);
     }
@@ -512,6 +544,10 @@ interface ResolvedWarehouses {
   activeWarehouseId: string | null;
   /** The list is not one a read answered: retryWorkspace reads it again. */
   unread: boolean;
+  /** The saved name to write: a warehouse to save, null to clear it, absent
+   *  to leave it. The CALLER writes it (saveWarehouseLabel), after it has
+   *  checked that the account is still the one this was resolved for. */
+  label?: WarehouseOption | null;
 }
 
 /**
@@ -519,22 +555,24 @@ interface ResolvedWarehouses {
  *
  * A read that answered: its list, and the saved warehouse when it is in it,
  * else all warehouses. The saved name is brought up to date (an app that saved
- * only the id, or a renamed warehouse). When the saved warehouse is not in it
- * (archived, or no longer readable), its name is cleared and its id kept, so a
- * later slow read shows all warehouses, as this read did.
+ * only the id, a renamed warehouse, or a name another account saved). When the
+ * saved warehouse is not in it (archived, or no longer readable), its name is
+ * cleared and its id kept, so a later slow read shows all warehouses, as this
+ * read did. Nothing is written here: the answer says what to save (`label`).
  *
  * A read that failed or was slow (null): the saved warehouse alone, by the
  * name saved with it, and the list marked unread. It used to be an empty list,
  * so the saved warehouse was "not in it" and every list quietly widened to all
- * warehouses on a slow first load. With no name saved for it there is nothing
- * to show it by, and the workspace shows all warehouses, as before, until the
- * retry reads the list.
+ * warehouses on a slow first load. With no name saved for it by this account
+ * there is nothing to show it by, and the workspace shows all warehouses, as
+ * before, until the retry reads the list.
  */
 async function resolveWarehouses(
   orgId: string,
+  userId: string,
   read: WarehouseOption[] | null,
 ): Promise<ResolvedWarehouses> {
-  const saved = await savedWarehouse(orgId);
+  const saved = await savedWarehouse(orgId, userId);
   if (read === null) {
     if (saved?.name) {
       return {
@@ -546,9 +584,14 @@ async function resolveWarehouses(
     return { warehouses: [], activeWarehouseId: null, unread: true };
   }
   const active = saved ? (read.find((w) => w.id === saved.id) ?? null) : null;
-  if (active && active.name !== saved?.name) await saveWarehouseLabel(orgId, active);
-  else if (!active && saved?.name) await saveWarehouseLabel(orgId, null);
-  return { warehouses: read, activeWarehouseId: active?.id ?? null, unread: false };
+  const resolved: ResolvedWarehouses = {
+    warehouses: read,
+    activeWarehouseId: active?.id ?? null,
+    unread: false,
+  };
+  if (active && active.name !== saved?.name) resolved.label = active;
+  else if (!active && saved?.name) resolved.label = null;
+  return resolved;
 }
 
 /** How long a workspace load waits for the membership and profile reads.
@@ -961,6 +1004,7 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
   let warehouses: WarehouseOption[] = [];
   let activeWarehouseId: string | null = null;
   let listUnread = false;
+  let warehouseLabel: WarehouseOption | null | undefined;
   // No warehouse is read for a workspace the set-up hold holds the account
   // in: the hold shows organizations only. The load that runs once the app
   // is shown again (every screen that mounts runs one) reads them.
@@ -979,13 +1023,19 @@ async function loadWorkspace(userId: string, given?: OrgOption[]) {
     } else {
       // A first load (or another workspace) has nothing of its own on screen
       // to keep: the saved warehouse is kept by its saved name instead.
-      const resolved = await resolveWarehouses(activeOrgId, read);
+      const resolved = await resolveWarehouses(activeOrgId, userId, read);
       warehouses = resolved.warehouses;
       activeWarehouseId = resolved.activeWarehouseId;
       listUnread = resolved.unread;
+      warehouseLabel = resolved.label;
     }
   }
   if (accountEpoch() !== epochAtStart) return;
+  // The saved name, only now that the account is known to be the same: asked
+  // for in the same step as the check, and not waited for (it never fails).
+  if (activeOrgId && warehouseLabel !== undefined) {
+    void saveWarehouseLabel(activeOrgId, userId, warehouseLabel);
+  }
   if (switchesStarted !== switchesAtStart) {
     // A switch started during the warehouse read: same as above. A cache wipe
     // made here may have discarded the switch's own pull, so ask for another.
@@ -1063,8 +1113,9 @@ export function workspaceLoadingNow(): boolean {
  * returns to the foreground, when the connection comes back and on each sync
  * tick.
  *
- * Nothing happens while a workspace is shown (a switch or a load chose it)
- * unless its warehouse list was never read (warehousesUnread), while a load is already running, or with nobody signed in. It is an
+ * Nothing happens while a load is already running, with nobody signed in, or
+ * while a workspace is shown (a switch or a load chose it), unless that
+ * workspace's warehouse list was never read (warehousesUnread). It is an
  * ordinary hydrate, so the account epoch and switch rules above apply to it
  * unchanged. `memberships`, when given, is a membership answer just taken
  * (leaveRemovedWorkspace): the load uses it in place of a read of its own.
@@ -1181,10 +1232,12 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
   // holds the account in (told by the publish above).
   const resolved: ResolvedWarehouses = setUpHoldIn(ownerId, orgId)
     ? { warehouses: [], activeWarehouseId: null, unread: false }
-    : await resolveWarehouses(orgId, await loadWarehousesBounded(orgId));
+    : await resolveWarehouses(orgId, ownerId, await loadWarehousesBounded(orgId));
   const { warehouses, activeWarehouseId } = resolved;
   const activeWarehouse = warehouses.find((w) => w.id === activeWarehouseId) ?? null;
   if (epoch !== accountEpoch()) return;
+  // The saved name, after the account check (see loadWorkspace).
+  if (resolved.label !== undefined) void saveWarehouseLabel(orgId, ownerId, resolved.label);
   publish({
     warehouses,
     warehousesUnread: resolved.unread,
@@ -1209,6 +1262,8 @@ async function switchActiveOrg(orgId: string, epoch: number): Promise<void> {
 export async function setActiveWarehouse(warehouseId: string | null): Promise<void> {
   if (!cached.activeOrgId) return;
   const orgId = cached.activeOrgId;
+  // Whose name it is: the account signed in now.
+  const userId = epochUserId;
   const key = WAREHOUSE_STORAGE_KEY(cached.activeOrgId);
   if (warehouseId === null) {
     await AsyncStorage.removeItem(key);
@@ -1216,7 +1271,14 @@ export async function setActiveWarehouse(warehouseId: string | null): Promise<vo
     await AsyncStorage.setItem(key, warehouseId);
   }
   // Its name with it, so a slow load can still show it (resolveWarehouses).
-  await saveWarehouseLabel(orgId, cached.warehouses.find((w) => w.id === warehouseId) ?? null);
+  // With no account known no name is saved: a slow load shows all warehouses.
+  if (userId) {
+    await saveWarehouseLabel(
+      orgId,
+      userId,
+      cached.warehouses.find((w) => w.id === warehouseId) ?? null,
+    );
+  }
   const activeWarehouse = cached.warehouses.find((w) => w.id === warehouseId) ?? null;
   publish({
     activeWarehouseId: warehouseId,
