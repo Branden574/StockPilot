@@ -199,7 +199,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // this the pin was 1ff820ae...a657.
   // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
   // changes are saved through the server). Before this the pin was 0502769d...fbc8.
-  'app/item/[id].tsx': 'f51a4c7536686a97ef524a58b874462718c2bb21a484fd092c90e5c13b65290b',
+  // Re-pinned with the owner's yes of 2026-12-08 (Classic is meant to change: an unknown result has
+  // its own title and is remembered until it is confirmed). Before this the pin was
+  // f51a4c75...290b.
+  // Re-pinned again under the same yes (Classic is meant to change: an unknown result has its own
+  // title and is remembered until it is confirmed; here, a pull whose read fails leaves the card as
+  // it was, and a read begun before a status change or delete is not shown over its result). Before
+  // this the pin was 50b36bb3...aad0.
+  'app/item/[id].tsx': '574cec2de9ee3949fecec86c0b83acd14fadad53bad6df339aa06b59df048568',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -561,7 +568,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // clock is used as before). Before this the pin was 835390cf...4058.
   // Re-pinned with the owner's yes for S114 (Classic is meant to change: Schedule events and serial
   // changes are saved through the server). Before this the pin was c36c83b3...fb57.
-  'app/schedule/new.tsx': '499ffa1668c28d34e93b59ef3ca79e6bfbb0530fd93f28442abd4e810c25af91',
+  // Re-pinned with the owner's yes of 2026-12-08 (Classic is meant to change: an unknown result has
+  // its own title and is remembered until it is confirmed). Before this the pin was
+  // 499ffa16...af91.
+  'app/schedule/new.tsx': 'e42f0bac4454e9b7c0431162e49e0428a0e34ab990377dd21dc8f5bfcfdc214c',
   'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
   'src/components/book-order-charter-sheet.tsx':
     '2b80357d987c5079ee2b3bd616ea59ada33b62c8288fa389364bfaa1d02ffeae',
