@@ -74,7 +74,7 @@ beforeEach(() => {
 
 // A supabase stub whose .rpc(name) resolves to the given result. The count
 // is read in the organization before the RPC (S39) and is found.
-function rpcStub(result: { data: unknown; error: { message: string } | null }) {
+function rpcStub(result: { data: unknown; error: { message: string; hint?: string } | null }) {
   const stub = makeSupabaseStub({ 'cycle_counts.select': { data: { id: 'cc-1' }, error: null } });
   // makeSupabaseStub's client exposes .rpc; override it for this test.
   (stub.client as unknown as { rpc: unknown }).rpc = vi.fn(async () => result);
@@ -571,6 +571,16 @@ describe('CycleCountsService.forceReassign', () => {
     const stub = rpcStub({ data: null, error: { message: 'invalid_assignee' } });
     const svc = new CycleCountsService(makeServiceContext(stub.client, { role: 'manager', userId: 'mgr' }));
     await expect(svc.forceReassign('cc-1', 'ghost', 'reason')).rejects.toMatchObject({ code: 'validation_error' });
+  });
+
+  it('carries the refusal reason from the hint (0524)', async () => {
+    const stub = rpcStub({ data: null, error: { message: 'invalid_assignee', hint: 'disabled' } });
+    const svc = new CycleCountsService(makeServiceContext(stub.client, { role: 'manager', userId: 'mgr' }));
+    await expect(svc.forceReassign('cc-1', 'user-b', 'reason')).rejects.toMatchObject({
+      code: 'validation_error',
+      message: 'That user is not an active member of this organization.',
+      details: { reason: 'assignee_disabled' },
+    });
   });
 });
 

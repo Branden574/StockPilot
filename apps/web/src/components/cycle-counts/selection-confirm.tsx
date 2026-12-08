@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { toast } from 'sonner';
 
-import { cycleCountStartedMessage } from '@stockpilot/core';
+import { countStartedUnassignedNotice, cycleCountStartedMessage } from '@stockpilot/core';
 
 import { CountItemPicker } from '@/components/cycle-counts/count-item-picker';
 import { Button } from '@/components/ui/button';
@@ -108,6 +108,9 @@ export function SelectionConfirm({
     } else {
       toast.success(summary);
     }
+    // A chosen assignee the database refused leaves the count unassigned.
+    const unassigned = countStartedUnassignedNotice(assignee !== UNASSIGNED, r.data.assignedTo);
+    if (unassigned) toast.message(unassigned);
     useCountSelection.getState().clear();
     router.push(`/dashboard/cycle-counts/${r.data.id}`);
   }
