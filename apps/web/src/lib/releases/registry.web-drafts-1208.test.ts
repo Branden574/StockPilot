@@ -1,0 +1,392 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  MODULE_REGISTRY,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+  RETURNS_COPY,
+  formatMovementWhen,
+  movementTitle,
+} from '@stockpilot/core';
+import { modulePlanRefusalMessage } from '@/lib/modules/module-plan';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/web-drafts-1208 (2026-12-08): the two web releases the owner approved on 2026-12-08 as written
+ * (WHATS-NEW-DRAFT-NIGHT-1208.md entries 1 to 17, and the customer portal plan rule worded on OWNER-LIST-2026-12-08.md).
+ * Every sentence an entry quotes is pinned to the line of code that shows it.
+ */
+const A_ID = 'buttons-tiles-time-zones-and-keyboard-2026-12';
+const B_ID = 'sign-in-search-and-reports-2026-12';
+const PLAIN_ID = 'plain-refusals-and-warehouse-access-check-2026-12';
+const A_AT = '2026-12-08T19:38:00Z';
+const B_AT = '2026-12-08T19:39:00Z';
+const releaseA = () => RELEASES.find((r) => r.id === A_ID)!;
+const releaseB = () => RELEASES.find((r) => r.id === B_ID)!;
+const entry = (rel: ReturnType<typeof releaseA>, id: string) =>
+  rel.entries.find((e) => e.id === id)!;
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const web = (path: string) => source(`../../${path}`);
+
+const ITEMS_LINK = { href: '/dashboard/inventory', label: 'Open Items' };
+const ITEMS_AUDIENCE = { anyPermission: ['items:read'] };
+
+describe('the web drafts of 2026-12-08: the two releases', () => {
+  it('are published once each, at revision 1, directly below the Liquid Glass draft and above the plain refusals release, the sign-in one on top', () => {
+    expect(RELEASES.filter((r) => r.id === A_ID)).toHaveLength(1);
+    expect(RELEASES.filter((r) => r.id === B_ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(B_ID);
+    expect(RELEASES[2]?.id).toBe(A_ID);
+    expect(RELEASES[3]?.id).toBe(PLAIN_ID);
+    for (const r of [releaseA(), releaseB()]) {
+      expect(r.status).toBe('published');
+      expect(r.revision).toBe(1);
+      expect(r.audience).toBeUndefined();
+    }
+  });
+
+  it('are dated whole minutes in the past, each after the release below, and the Liquid Glass placeholder takes the newest minute', () => {
+    expect(releaseA().publishedAt).toBe(A_AT);
+    expect(releaseB().publishedAt).toBe(B_AT);
+    expect(RELEASES[0]!.publishedAt).toBe(B_AT);
+    expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
+    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+  });
+
+  it('carry entries 1 to 9 in the first release and entries 10 to 17 and the portal plan rule in the second, in order', () => {
+    expect(releaseA().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['new-book-and-new-rental-need-a-warehouse', 'improved', 'Books and Rentals'],
+      ['return-sheet-shows-whole-item-name', 'fixed', 'Returns'],
+      ['purchase-order-opens-with-receiving-off', 'fixed', 'Purchase orders'],
+      ['settings-tiles-follow-the-pages-behind-them', 'improved', 'Settings'],
+      ['movement-times-use-organization-time-zone', 'improved', 'Movements and item history'],
+      ['portal-pricing-mode-saves', 'fixed', 'Customers'],
+      ['escape-gives-focus-back', 'fixed', 'Keyboard'],
+      ['items-and-books-keyboard', 'improved', 'Items and Books'],
+      ['screen-reader-names-and-focus-rings', 'improved', 'Accessibility'],
+    ]);
+    expect(releaseB().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['recount-and-stock-adjust-sentences', 'fixed', 'Cycle counts and Items'],
+      ['sign-in-pages-say-when-no-answer', 'fixed', 'Sign-in'],
+      ['items-search-result-shows-its-rack', 'fixed', 'Items'],
+      ['item-page-names-adjust-and-correction', 'fixed', 'Item page'],
+      ['items-and-books-menus-named', 'improved', 'Items and Books'],
+      ['rentals-list-pages-of-50', 'improved', 'Rentals'],
+      ['reports-count-every-item-and-kit', 'fixed', 'Reports'],
+      ['search-survives-browser-back', 'fixed', 'Items, Books and Rentals'],
+      ['customer-portal-switch-follows-your-plan', 'improved', 'Customers'],
+    ]);
+  });
+
+  it('address each linked entry to the page it opens, as the page gates it', () => {
+    const linked = (rel: ReturnType<typeof releaseA>) =>
+      rel.entries.filter((e) => e.link).map((e) => [e.id, e.link, e.audience]);
+    expect(linked(releaseA())).toEqual([
+      [
+        'purchase-order-opens-with-receiving-off',
+        { href: '/dashboard/purchase-orders', label: 'Open purchase orders' },
+        { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      ],
+      [
+        'movement-times-use-organization-time-zone',
+        { href: '/dashboard/movements', label: 'Open Movements' },
+        { anyPermission: ['activity_logs:read'] },
+      ],
+      [
+        'portal-pricing-mode-saves',
+        { href: '/dashboard/customers', label: 'Open Customers' },
+        { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      ],
+      ['items-and-books-keyboard', ITEMS_LINK, ITEMS_AUDIENCE],
+    ]);
+    expect(linked(releaseB())).toEqual([
+      ['items-search-result-shows-its-rack', ITEMS_LINK, ITEMS_AUDIENCE],
+      ['item-page-names-adjust-and-correction', ITEMS_LINK, ITEMS_AUDIENCE],
+      ['items-and-books-menus-named', ITEMS_LINK, ITEMS_AUDIENCE],
+      [
+        'rentals-list-pages-of-50',
+        { href: '/dashboard/rentals', label: 'Open Rentals' },
+        { anyPermission: ['rentals:read', 'rentals:create'], modules: ['rentals'] },
+      ],
+      [
+        'reports-count-every-item-and-kit',
+        { href: '/dashboard/reports', label: 'Open Reports' },
+        { anyPermission: ['reports:read'] },
+      ],
+      ['search-survives-browser-back', ITEMS_LINK, ITEMS_AUDIENCE],
+      [
+        'customer-portal-switch-follows-your-plan',
+        { href: '/dashboard/customers', label: 'Open Customers' },
+        { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      ],
+    ]);
+    // The pages the three new links open: Customers checks the module and customers:manage, Rentals and Reports are
+    // open to the permissions named.
+    const customers = web('app/(dashboard)/dashboard/customers/page.tsx');
+    expect(customers).toContain("checkModuleAccess('b2b_portal')");
+    expect(customers).toContain("can(ctx, 'customers:manage')");
+  });
+});
+
+describe('the web drafts of 2026-12-08: the words are pinned to the code', () => {
+  it('entry 1: New book, Bulk ISBN import, Add your first book and New rental are offered by the pages, behind the warehouse rule', () => {
+    const books = web('app/(dashboard)/dashboard/books/page.tsx');
+    expect(books).toContain('<Link href="/dashboard/books/import">Bulk ISBN import</Link>');
+    expect(books).toContain('<Link href="/dashboard/books/new">+ New book</Link>');
+    expect(books).toContain(
+      "cta={canCreate ? { label: 'Add your first book', href: '/dashboard/books/new' } : undefined}",
+    );
+    const rentals = web('app/(dashboard)/dashboard/rentals/page.tsx');
+    expect(rentals).toContain('<Link href="/dashboard/rentals/new">+ New rental</Link>');
+    expect(entry(releaseA(), 'new-book-and-new-rental-need-a-warehouse').whatChanged).toContain(
+      '"Add your first book"',
+    );
+  });
+
+  it('entry 2: the sheet is called Return or exchange, and the name under a size wraps', () => {
+    expect(RETURNS_COPY.requesterReturnOrExchange).toBe('Return or exchange');
+    expect(entry(releaseA(), 'return-sheet-shows-whole-item-name').whatChanged).toContain(
+      `"${RETURNS_COPY.requesterReturnOrExchange}"`,
+    );
+    const sheet = web('components/returns/requester-return-sheet.tsx');
+    expect(sheet).toContain(
+      '<span className="text-muted-foreground block break-words text-[12px]">{option.name}</span>',
+    );
+  });
+
+  it('entry 3: the purchase order page shows the quoted error words only through the boundary, and says Receive items and the Receipts section are for Receiving on', () => {
+    const boundary = web('app/(dashboard)/error.tsx');
+    expect(boundary).toContain('Something broke loading this page');
+    const page = web('app/(dashboard)/dashboard/purchase-orders/[id]/page.tsx');
+    expect(page).toContain(
+      'no Receive items, no receiving note and no card asking for a warehouse to',
+    );
+    const text = entry(releaseA(), 'purchase-order-opens-with-receiving-off').whatChanged;
+    expect(text).toContain('"Something broke loading this page"');
+    expect(text).toContain('no Receive items, no receiving note beside Line items');
+  });
+
+  it('entry 4: the unchecked sentence is the one the Settings tiles show', () => {
+    const nav = web('components/settings/settings-nav.tsx');
+    expect(nav).toContain(
+      `export const SETTINGS_ENTRY_UNCHECKED_NOTE = "We couldn't check whether this module is on.";`,
+    );
+    expect(entry(releaseA(), 'settings-tiles-follow-the-pages-behind-them').whatChanged).toContain(
+      '"We couldn\'t check whether this module is on."',
+    );
+  });
+
+  it('entry 5: a movement time reads like "Oct 4, 2026, 10:30 PM" in the organization zone, in US English', () => {
+    expect(formatMovementWhen('2026-10-05T05:30:00Z', 'America/Los_Angeles')).toBe(
+      'Oct 4, 2026, 10:30 PM',
+    );
+    expect(entry(releaseA(), 'movement-times-use-organization-time-zone').whatChanged).toContain(
+      '"Oct 4, 2026, 10:30 PM"',
+    );
+    expect(web('components/movements/movements-table.tsx')).toContain('formatMovementWhen');
+    expect(web('components/inventory/activity-feed.tsx')).toContain('movementTitle(');
+  });
+
+  it('entry 6: Save says Pricing mode saved., and below Business says what the plan rule says', () => {
+    expect(web('components/customers/portal-pricing-mode-panel.tsx')).toContain(
+      "toast.success('Pricing mode saved.');",
+    );
+    expect(MODULE_REGISTRY.b2b_portal.title).toBe('B2B customer accounts');
+    expect(MODULE_REGISTRY.b2b_portal.minPlan).toBe('business');
+    const sentence =
+      'B2B customer accounts requires the business plan or higher. Upgrade to enable it.';
+    expect(modulePlanRefusalMessage(MODULE_REGISTRY.b2b_portal.title, 'business')).toBe(sentence);
+    const service = web('server/services/customers.ts');
+    expect(service).toContain(
+      'modulePlanRefusalMessage(MODULE_REGISTRY.b2b_portal.title, minPlan),',
+    );
+    const text = entry(releaseA(), 'portal-pricing-mode-saves').whatChanged;
+    expect(text).toContain(`"${sentence}"`);
+    expect(text).toContain('"Pricing mode saved."');
+    expect(text).toContain('"An internal error occurred. Please try again."');
+    expect(web('server/services/context.ts')).toContain(
+      "const generic = 'An internal error occurred. Please try again.';",
+    );
+  });
+
+  it('entry 7: the nine dialogs and drawers get their focus back from the shared dialog and sheet', () => {
+    expect(web('components/ui/use-opener-focus.tsx').length).toBeGreaterThan(0);
+    expect(web('components/ui/dialog-focus-return.guard.test.ts')).toContain('Invite member');
+    const text = entry(releaseA(), 'escape-gives-focus-back').whatChanged;
+    for (const name of [
+      'Keyboard shortcuts',
+      'Count this item',
+      'Make this its own item',
+      'Cancel request',
+      'Approve partial',
+      'Invite member',
+    ]) {
+      expect(text).toContain(name);
+    }
+    expect(web('components/team/team-manager.tsx')).toContain('Invite member');
+    expect(web('components/orders/cancel-order-button.tsx')).toContain("label: 'Cancel request'");
+  });
+
+  it('entry 8: the open filter is named Filter by <name> and Jump to page and the page line read as quoted', () => {
+    const table = web('components/inventory/inventory-table.tsx');
+    expect(table).toContain('aria-label={`Filter by ${label}`}');
+    for (const label of ['Category', 'Location', 'Charter'])
+      expect(table).toContain(`label="${label}"`);
+    expect(table).toContain('aria-label="Jump to page"');
+    expect(table).toContain('Page {formatNumber(safePage)} of {formatNumber(totalPages)}');
+    expect(entry(releaseA(), 'items-and-books-keyboard').whatChanged).toContain(
+      '"Filter by Category"',
+    );
+  });
+
+  it('entry 9: the chart, the columns, the card and the photo button carry the quoted names', () => {
+    expect(web('components/dashboard/charts/inventory-value-widget.tsx')).toContain(
+      'aria-label="Inventory value over time"',
+    );
+    expect(web('components/dashboard/widgets/recent-activity.tsx')).toContain(
+      "const LOW_STOCK_COLUMNS = ['Item', 'On hand', 'Reorder', 'Coverage', '14-day', 'Status'] as const;",
+    );
+    expect(web('components/po/po-set-destination.tsx')).toContain('No destination set.');
+    expect(web('components/inventory/image-uploader.tsx')).toContain(
+      'aria-label="Open image full screen"',
+    );
+    expect(entry(releaseA(), 'screen-reader-names-and-focus-rings').whatChanged).toContain(
+      '"Open image full screen"',
+    );
+  });
+
+  it("entry 10: the recount sentence and the stock adjust access sentence are core's words", () => {
+    const recount = source('../../../../../packages/core/src/warehouse/exception-recount.ts');
+    expect(recount).toContain(
+      "module_disabled: 'Cycle counts are turned off for this organization, so a recount cannot be started.',",
+    );
+    expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(
+      "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.",
+    );
+    const text = entry(releaseB(), 'recount-and-stock-adjust-sentences').whatChanged;
+    expect(text).toContain(
+      '"Cycle counts are turned off for this organization, so a recount cannot be started."',
+    );
+    expect(text).toContain(`"${ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY}"`);
+  });
+
+  it('entry 11: the three sign-in pages say Could not reach the server, and an old page says it was updated', () => {
+    for (const form of ['sign-in-form', 'reset-complete-form', 'mfa-challenge-form']) {
+      expect(web(`components/auth/${form}.tsx`)).toContain(
+        "const NO_ANSWER_COPY = 'Could not reach the server. Try again.';",
+      );
+    }
+    expect(web('lib/request-failure.ts')).toContain(
+      "'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.'",
+    );
+    const entryB = entry(releaseB(), 'sign-in-pages-say-when-no-answer');
+    expect(entryB.whatChanged).toContain('"Could not reach the server. Try again."');
+    expect(entryB.whatChanged).toContain(
+      '"StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again."',
+    );
+    expect(web('components/auth/auth-stage.tsx')).toContain('Verifying');
+  });
+
+  it('entry 12: search results carry the rack, and the count line counts items', () => {
+    expect(web('app/api/items/search/route.ts').length).toBeGreaterThan(0);
+    expect(web('components/inventory/inventory-table.tsx')).toContain('Showing');
+    expect(entry(releaseB(), 'items-search-result-shows-its-rack').whatChanged).toContain(
+      'The count line over the results counts items, not rack lines.',
+    );
+  });
+
+  it("entry 13: the nine movement names are core's, and a posted count reads Cycle count posted", () => {
+    expect(
+      [
+        'initial',
+        'add',
+        'remove',
+        'adjust',
+        'correction',
+        'transfer',
+        'receive_po',
+        'cycle_count',
+        'return',
+      ].map((t) => movementTitle(t)),
+    ).toEqual([
+      'Opening count',
+      'Stock added',
+      'Stock removed',
+      'Stock adjusted',
+      'Correction',
+      'Stock transferred',
+      'Stock received',
+      'Cycle count posted',
+      'Returned to stock',
+    ]);
+    expect(movementTitle('adjust', 'cycle_count')).toBe('Cycle count posted');
+    const text = entry(releaseB(), 'item-page-names-adjust-and-correction').whatChanged;
+    for (const name of [
+      'Stock adjusted',
+      'Correction',
+      'Stock added',
+      'Stock removed',
+      'Opening count',
+      'Returned to stock',
+      'Stock transferred',
+      'Stock received',
+      'Cycle count posted',
+    ]) {
+      expect(text).toContain(`"${name}"`);
+    }
+  });
+
+  it('entry 14: the five menus take the name of the button that opened them', () => {
+    const table = web('components/inventory/inventory-table.tsx');
+    expect(table).toContain(
+      '<PopoverContent align="start" aria-label="Save view" className="w-[280px] p-3">',
+    );
+    expect(table).toContain(
+      '<PopoverContent align="end" aria-label="Export" className="w-[240px] p-1.5">',
+    );
+    expect(table).toContain(
+      '<PopoverContent align="start" aria-label={triggerName} className="w-[220px] p-1">',
+    );
+    expect(table).toContain(
+      '<PopoverContent align="end" aria-label={triggerName} className="w-[200px] p-1">',
+    );
+    expect(table).toContain('aria-label="Jump to page"');
+  });
+
+  it('entry 15: the Rentals list is 50 a page', () => {
+    expect(web('server/services/rentals.ts')).toContain('export const RENTALS_PAGE_SIZE = 50;');
+    expect(entry(releaseB(), 'rentals-list-pages-of-50').whatChanged).toContain(
+      '50 rentals a page',
+    );
+  });
+
+  it('entry 16: the reports read every row page by page, and the entry says the figures can differ', () => {
+    const reports = web('server/services/reports.ts');
+    expect(reports).toContain('const AGGREGATE_MAX_PAGES = 100;');
+    expect(reports).toContain('const from = n * PAGE_SIZE;');
+    expect(entry(releaseB(), 'reports-count-every-item-and-kit').howItAffectsYou).toContain(
+      "these reports' figures can differ from what you saw before",
+    );
+  });
+
+  it('entry 17: a list seeds its search box from the address', () => {
+    expect(web('components/inventory/inventory-table.tsx')).toContain(
+      "React.useState(initialQuery || (params.get('q') ?? ''));",
+    );
+  });
+
+  it("entry 18: the portal switch follows the plan, in the owner's words, and the module registry names the minimum", () => {
+    expect(MODULE_REGISTRY.b2b_portal.minPlan).toBe('business');
+    const e = entry(releaseB(), 'customer-portal-switch-follows-your-plan');
+    expect(e.title).toBe('The customer portal switch follows your plan');
+    expect(`${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou}`).toBe(
+      'B2B customer accounts can be switched on only on the Business plan or above, the plans the customer portal works on. On a lower plan the switch now says so instead of turning on a page where nothing could be done. If your organization already has it on, nothing is changed.',
+    );
+    expect(e.whatToDo).toBe('No action needed.');
+    expect(web('server/actions/module-settings.ts')).toContain(
+      'modulePlanRefusalMessage(MODULE_REGISTRY[blocked.id].title, blocked.minPlan),',
+    );
+  });
+});
