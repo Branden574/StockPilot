@@ -271,11 +271,25 @@ describe('D25: a failed read on a drawer list is said, never shown as an empty l
         `const seq = ++seqRef.current; let rows: ${rowType}[] | null = null; try {`,
       );
       // Only the message is logged, never the whole PostgREST error object.
-      expect(code).toContain(
-        `} catch (e) { console.warn('[${tag}] load failed:', e instanceof Error ? e.message : e); } if (seq !== seqRef.current) return; setStored((prev) => settleList(prev, ${orgVar}, rows));`,
-      );
-      // Only the workspace on screen.
-      expect(code).toContain(`const list = stored && stored.orgId === ${orgVar} ? stored : null;`);
+      if (file === PO_LIST) {
+        // The PO list also learns the organization's zone (B35) and keeps its
+        // rows per view (All, Overdue); the newest-read check still comes
+        // before anything lands, and the list is still the workspace on screen's.
+        expect(code).toContain(
+          `} catch (e) { console.warn('[${tag}] load failed:', e instanceof Error ? e.message : e); } const read = await zoneRead; if (seq !== seqRef.current) return; const known = nextKnownOrgZone(knownZoneRef.current, ${orgVar}, read); knownZoneRef.current = known; setKnownZone(known); setStored((prev) => ({ ...settleList(prev && prev.overdueOnly === overdueOnly ? prev : null, ${orgVar}, rows), overdueOnly, }));`,
+        );
+        expect(code).toContain(
+          `const list = stored && stored.orgId === ${orgVar} && stored.overdueOnly === overdueOnly ? stored : null;`,
+        );
+      } else {
+        expect(code).toContain(
+          `} catch (e) { console.warn('[${tag}] load failed:', e instanceof Error ? e.message : e); } if (seq !== seqRef.current) return; setStored((prev) => settleList(prev, ${orgVar}, rows));`,
+        );
+        // Only the workspace on screen.
+        expect(code).toContain(
+          `const list = stored && stored.orgId === ${orgVar} ? stored : null;`,
+        );
+      }
       expect(code).toContain(`const noWorkspace = !${orgVar} && !workspaceLoading;`);
     });
 
@@ -613,7 +627,7 @@ describe('the rows and controls VoiceOver and a finger reach', () => {
       "— {po.supplier?.name ?? 'No supplier'}",
       '${po.total.toFixed(0)}',
       '`ETA ${formatCalendarDate(po.expected_at)}`',
-      "`created ${new Date(po.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`",
+      'poCreatedLabel(po.created_at, zone)',
     ]) {
       expect(po).toContain(words);
     }
