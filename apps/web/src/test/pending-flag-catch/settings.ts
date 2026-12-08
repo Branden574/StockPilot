@@ -126,6 +126,10 @@ export const settings: AreaSites = {
     // The new codes were in the answer: the sentence stays on the card.
     { file: `${S}/mfa-recovery-codes.tsx`, action: 'generateMfaRecoveryCodesAction' },
     { file: `${S}/passkeys-panel.tsx`, action: 'finishPasskeySetupAction' },
+    // Remove says its sentence inside the open question and on the panel.
+    { file: `${S}/passkeys-panel.tsx`, action: 'removePasskeyAction' },
+    // A recovery code from the Security page: it may be spent already.
+    { file: `${S}/passkeys-panel.tsx`, action: 'consumeMfaRecoveryCodeAction' },
     // The passkey proof before adding one: it only asks for the question the
     // device answers, so it says to try again. proofNext's finally ends the
     // busy state.

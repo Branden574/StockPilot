@@ -15,8 +15,28 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
+import { isActionOutOfDate, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { generateMfaRecoveryCodesAction } from '@/server/actions/mfa-recovery';
+
+/**
+ * What is said when making recovery codes got no answer (the owner's sentence
+ * for this one place, 2026-12-08): a new set may have been made and never
+ * shown, so the way forward is a new set, whatever happened. The first
+ * passkey's recovery codes (passkeys-panel.tsx) say the same.
+ */
+export const RECOVERY_CODES_UNCONFIRMED_COPY =
+  "We couldn't confirm that new recovery codes were made. Generate a new set and save it; codes you saved earlier may no longer work.";
+
+/**
+ * The sentence for a request for recovery codes that was rejected: the owner's
+ * sentence after no answer; a page older than the server sent nothing, and
+ * gets the shared sentence for that.
+ */
+export function recoveryCodesUnconfirmedMessage(e: unknown): string {
+  return isActionOutOfDate(e)
+    ? requestUnconfirmedMessage(e, 'new recovery codes were made', 'your recovery codes')
+    : RECOVERY_CODES_UNCONFIRMED_COPY;
+}
 
 interface MfaRecoveryCodesProps {
   total: number;
@@ -36,8 +56,12 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
   // A Generate or Regenerate that got no answer (B40): new codes may have
   // been made, which ends the old ones, while the count above (the server's,
   // as last read) still describes the old set. The sentence stays on the
-  // card until codes are shown or the page is read again.
+  // card until codes are shown or the page is read again. When it was the
+  // Regenerate question that got no answer, the question stays open and says
+  // it inside itself too (confirmError: cleared when the question opens and
+  // on each try).
   const [unconfirmed, setUnconfirmed] = React.useState<string | null>(null);
+  const [confirmError, setConfirmError] = React.useState<string | null>(null);
 
   function startGenerate() {
     if (total === 0) {
@@ -45,10 +69,12 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
       void generate();
       return;
     }
+    setConfirmError(null);
     setConfirmOpen(true);
   }
 
   async function generate() {
+    setConfirmError(null);
     setBusy(true);
     let r: Awaited<ReturnType<typeof generateMfaRecoveryCodesAction>>;
     try {
@@ -59,14 +85,14 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
       // No answer came back, so new codes may have been made, and they were
       // in the answer that was lost. The card does not say that the old
       // codes still work.
-      setUnconfirmed(
-        requestUnconfirmedReloadMessage(e, 'new recovery codes were made', 'how many codes remain'),
-      );
+      const sentence = recoveryCodesUnconfirmedMessage(e);
+      setUnconfirmed(sentence);
+      setConfirmError(sentence);
       return;
     } finally {
       setBusy(false);
-      setConfirmOpen(false);
     }
+    setConfirmOpen(false);
     if (!r.ok) {
       toast.error(r.error.message);
       return;
@@ -158,6 +184,7 @@ export function MfaRecoveryCodes({ total, unused }: MfaRecoveryCodesProps) {
         description="Any existing recovery codes will stop working immediately. Make sure you have access to your authenticator app, or save the new codes before closing the next dialog."
         confirmLabel="Regenerate"
         pending={busy}
+        error={confirmError}
         onConfirm={generate}
       />
 

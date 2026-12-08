@@ -105,6 +105,9 @@ const unconfirmed = (what: string, check: string) =>
   `We couldn't confirm that ${what}. Check ${check} before trying again.`;
 const reload = (what: string, see: string) =>
   `We couldn't confirm that ${what}. Reload the page to see ${see} before trying again.`;
+// The owner's sentence for recovery codes that got no answer (2026-12-08).
+const CODES_UNCONFIRMED =
+  "We couldn't confirm that new recovery codes were made. Generate a new set and save it; codes you saved earlier may no longer work.";
 const NOTHING_CHANGED =
   'StockPilot was updated since this page was opened, so nothing was changed. Reload the page, then try again.';
 
@@ -434,11 +437,18 @@ describe('Settings > Profile > Delete my account when a request gets no answer',
 
   it('the emailed code: says it could not be confirmed, stays on the password, and the link works again', async () => {
     const dialog = await sendCode(offline());
-    await saysOnly(unconfirmed('the code was sent', 'your email'));
+    await saysOnly(
+      "We couldn't confirm that the code was sent. A code that arrives now will not work; ask for a new one.",
+    );
     expect(
       within(dialog).getByRole('button', { name: DELETE_ACCOUNT_CONFIRM_COPY.emailCode }),
     ).toBeEnabled();
     expect(within(dialog).queryByLabelText(DELETE_ACCOUNT_CONFIRM_COPY.codeLabel)).toBeNull();
+  });
+
+  it('the emailed code: a page older than the server says nothing was changed', async () => {
+    await sendCode(outOfDate());
+    await saysOnly(NOTHING_CHANGED);
   });
 
   it('the emailed code: a redirect to sign-in says nothing and lets nothing escape', async () => {
@@ -610,20 +620,53 @@ describe('Settings > Security > Authenticator app when a request gets no answer'
     return dialog;
   }
 
-  it('Disable: says inside the question that it could not be confirmed, and keeps saying so on the card', async () => {
+  const DISABLE_SENTENCE = reload(
+    'the authenticator was turned off',
+    'whether two-factor authentication is on',
+  );
+  /** The box that says two-factor authentication is on. */
+  const onBox = () => screen.getByText('Two-factor authentication is on').parentElement!;
+
+  it('Disable: says inside the question that it could not be confirmed, and then in the box that says two-factor is on', async () => {
     const dialog = await disable(offline());
-    const sentence = reload(
-      'the authenticator was turned off',
-      'whether two-factor authentication is on',
-    );
-    await saysOnly(sentence);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(sentence);
+    await saysOnly(DISABLE_SENTENCE);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(DISABLE_SENTENCE);
     expect(within(dialog).getByRole('button', { name: 'Disable' })).toBeEnabled();
-    // Closed, the card still says it next to "Two-factor authentication is on".
+    // Closed, the box that says "on" says it too: "on" is never shown alone.
     await click('Cancel', dialog);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+    expect(within(onBox()).getByRole('alert')).toHaveTextContent(DISABLE_SENTENCE);
+    expect(said()).toEqual([DISABLE_SENTENCE]);
     expect(screen.queryByText('Two-factor authentication is off')).toBeNull();
+  });
+
+  it('Disable: the question opened again starts with nothing said inside it, and the box still says it', async () => {
+    const dialog = await disable(offline());
+    await saysOnly(DISABLE_SENTENCE);
+    await click('Cancel', dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await click(/Disable/);
+    const again = screen.getByRole('dialog');
+    expect(within(again).queryByRole('alert')).toBeNull();
+    await click('Cancel', again);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(onBox()).getByRole('alert')).toHaveTextContent(DISABLE_SENTENCE);
+  });
+
+  it('Disable: a later try clears the sentence in the question, and an answer takes it off the box', async () => {
+    const dialog = await disable(offline());
+    await saysOnly(DISABLE_SENTENCE);
+    mocked(unenrollFactorAction).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'forbidden', message: 'Made-up refusal.' },
+    });
+    await click('Disable', dialog);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Made-up refusal.'));
+    // The refusal is the server's answer: nothing is unconfirmed any more.
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    await click('Cancel', dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText(DISABLE_SENTENCE)).toBeNull();
   });
 
   it('Disable: a redirect to sign-in says nothing and lets nothing escape', async () => {
@@ -641,12 +684,34 @@ describe('Settings > Security > Organization MFA policy when Save gets no answer
     await click('Save policy');
   }
 
-  it('says it could not be confirmed, keeps the choice as chosen and unsaved, and Save works again', async () => {
+  const POLICY_SENTENCE = reload('the MFA policy was saved', 'the policy');
+
+  it('says in the editor that it could not be confirmed, keeps the choice as chosen and unsaved, and Save works again', async () => {
     await save(offline());
-    await saysOnly(reload('the MFA policy was saved', 'the policy'));
+    await saysOnly(POLICY_SENTENCE);
+    // In the editor, not a toast: it does not time out.
+    expect(screen.getByRole('alert')).toHaveTextContent(POLICY_SENTENCE);
+    expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByRole('radio', { name: /Required for everyone/ })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Save policy' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled();
+  });
+
+  it('Discard after it leaves the sentence beside the earlier policy', async () => {
+    await save(offline());
+    await saysOnly(POLICY_SENTENCE);
+    await click('Discard');
+    expect(screen.getByRole('radio', { name: /Optional/ })).toBeChecked();
+    expect(screen.getByRole('alert')).toHaveTextContent(POLICY_SENTENCE);
+  });
+
+  it('a save that is answered takes the sentence away', async () => {
+    await save(offline());
+    await saysOnly(POLICY_SENTENCE);
+    mocked(setOrgMfaPolicyAction).mockResolvedValueOnce({ ok: true, data: undefined });
+    await click('Save policy');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('MFA policy updated.'));
+    expect(screen.queryByText(POLICY_SENTENCE)).toBeNull();
   });
 
   it('a redirect to sign-in says nothing and lets nothing escape', async () => {
@@ -664,13 +729,30 @@ describe('Settings > Security > Recovery codes when Regenerate gets no answer', 
     await click('Regenerate', screen.getByRole('dialog'));
   }
 
-  it('says on the card that new codes could not be confirmed, shows no codes, and the button works again', async () => {
+  const CODES_SENTENCE = CODES_UNCONFIRMED;
+
+  it('says inside the question that new codes could not be confirmed, then on the card, and shows no codes', async () => {
     await regenerate(offline());
-    await saysOnly(reload('new recovery codes were made', 'how many codes remain'));
-    expect(screen.getByRole('alert')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await saysOnly(CODES_SENTENCE);
+    // The question stays open with the sentence inside it.
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(CODES_SENTENCE);
+    expect(within(dialog).getByRole('button', { name: 'Regenerate' })).toBeEnabled();
     expect(screen.queryByText('Save your recovery codes')).toBeNull();
+    // Closed, the card still says it.
+    await click('Cancel', dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(said()).toEqual([CODES_SENTENCE]);
     expect(screen.getByRole('button', { name: 'Regenerate codes' })).toBeEnabled();
+  });
+
+  it('the question opened again starts with nothing said inside it', async () => {
+    await regenerate(offline());
+    await saysOnly(CODES_SENTENCE);
+    await click('Cancel', screen.getByRole('dialog'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await click('Regenerate codes');
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull();
   });
 
   it('a page older than the server says nothing was changed', async () => {
@@ -681,14 +763,16 @@ describe('Settings > Security > Recovery codes when Regenerate gets no answer', 
   it('a redirect to sign-in says nothing and lets nothing escape', async () => {
     await regenerate(signInRedirect());
     await saysNothing();
-    expect(screen.getByRole('button', { name: 'Regenerate codes' })).toBeEnabled();
+    expect(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Regenerate' }),
+    ).toBeEnabled();
   });
 
   it('the first set: says the same, with no question to close', async () => {
     rejects(generateMfaRecoveryCodesAction);
     render(<MfaRecoveryCodes total={0} unused={0} />);
     await click('Generate codes');
-    await saysOnly(reload('new recovery codes were made', 'how many codes remain'));
+    await saysOnly(CODES_UNCONFIRMED);
     expect(screen.getByRole('button', { name: 'Generate codes' })).toBeEnabled();
   });
 });

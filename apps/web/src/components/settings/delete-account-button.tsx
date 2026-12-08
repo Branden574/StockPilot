@@ -15,10 +15,23 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isControlFlow } from '@/lib/control-flow';
 import { purgeInterruptedRuns } from '@/lib/interrupted-run';
-import { requestUnconfirmedMessage, requestUnconfirmedReloadMessage } from '@/lib/request-failure';
+import {
+  isActionOutOfDate,
+  requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
+} from '@/lib/request-failure';
 import { deleteOwnAccountAction, requestAccountDeletionCodeAction } from '@/server/actions/profile';
 
 import { ACCOUNT_DELETE_CODE_RE } from '@stockpilot/core';
+
+/**
+ * What "Email me a code instead" says when it got no answer (the owner's
+ * sentence for this one place, 2026-12-08): a code may have been emailed, but
+ * it is checked with something that was in the answer that was lost, so it
+ * cannot be used here.
+ */
+const DELETION_CODE_UNCONFIRMED_COPY =
+  "We couldn't confirm that the code was sent. A code that arrives now will not work; ask for a new one.";
 
 /**
  * Button + critical-confirm dialog that lets a user delete their own
@@ -95,9 +108,11 @@ export function DeleteAccountButton({
       if (isControlFlow(e)) return;
       // No answer came back, so a code may have been emailed. The dialog
       // stays on the password and says so inside itself (a toast would sit
-      // behind it).
+      // behind it). A page older than the server sent nothing at all.
       setRefusal({
-        message: requestUnconfirmedMessage(e, 'the code was sent', 'your email'),
+        message: isActionOutOfDate(e)
+          ? requestUnconfirmedMessage(e, 'the code was sent', 'your email')
+          : DELETION_CODE_UNCONFIRMED_COPY,
         lastOwner: false,
       });
       return;

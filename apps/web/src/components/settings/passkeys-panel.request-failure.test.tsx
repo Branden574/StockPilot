@@ -37,10 +37,14 @@ vi.mock('@/server/actions/passkeys', () => ({
 
 import { toast } from 'sonner';
 
-import { generateMfaRecoveryCodesAction } from '@/server/actions/mfa-recovery';
+import {
+  consumeMfaRecoveryCodeAction,
+  generateMfaRecoveryCodesAction,
+} from '@/server/actions/mfa-recovery';
 import {
   finishAddPasskeyAction,
   finishPasskeySetupAction,
+  removePasskeyAction,
   startAddPasskeyAction,
   startConfirmAddAction,
   startPasskeySetupAction,
@@ -260,10 +264,17 @@ describe('Passkeys > the first passkey when its recovery codes get no answer', (
 
   it('says the passkey was added (the server answered that) and that new codes could not be confirmed', async () => {
     const dialog = await addFirst(offline());
-    await saysOnly(reload('new recovery codes were made', 'how many codes remain'));
+    await saysOnly(
+      "We couldn't confirm that new recovery codes were made. Generate a new set and save it; codes you saved earlier may no longer work.",
+    );
     expect(within(dialog).getByText(PASSKEYS_PANEL_WORDS.done)).toBeInTheDocument();
     expect(within(dialog).queryByText('Save your recovery codes')).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Done' })).toBeEnabled();
+  });
+
+  it('a page older than the server says nothing was changed', async () => {
+    await addFirst(outOfDate());
+    await saysOnly(NOTHING_CHANGED);
   });
 
   it('a redirect to sign-in says nothing and lets nothing escape', async () => {
@@ -291,5 +302,98 @@ describe('Passkeys > Add a passkey when the passkey check cannot start', () => {
     const dialog = await prove(signInRedirect());
     await saysNothing();
     expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+});
+
+describe('Passkeys > Remove when the request gets no answer', () => {
+  const SENTENCE = reload('the passkey was removed', 'your passkeys');
+
+  async function remove(error: Error) {
+    rejects(removePasskeyAction, error);
+    render(<PasskeysPanel data={panel()} />);
+    await click('Remove');
+    const dialog = screen.getByRole('dialog');
+    await click('Remove', dialog);
+    return dialog;
+  }
+
+  it('says inside the question that it could not be confirmed, and the passkey is still listed', async () => {
+    const dialog = await remove(offline());
+    await saysOnly(SENTENCE);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(SENTENCE);
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeEnabled();
+    expect(refresh).not.toHaveBeenCalled();
+    // Closed, the panel still says it, by the passkey that is still listed.
+    await click('Cancel', dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(alerts()).toEqual([SENTENCE]);
+    expect(screen.getByText('Made-up laptop')).toBeInTheDocument();
+  });
+
+  it('the question opened again starts with nothing said inside it', async () => {
+    const dialog = await remove(offline());
+    await saysOnly(SENTENCE);
+    await click('Cancel', dialog);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await click('Remove');
+    expect(within(screen.getByRole('dialog')).queryByText(SENTENCE)).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it('a page older than the server says nothing was changed', async () => {
+    await remove(outOfDate());
+    await saysOnly(NOTHING_CHANGED);
+  });
+
+  it('a redirect to sign-in says nothing and lets nothing escape', async () => {
+    const dialog = await remove(signInRedirect());
+    await saysNothing();
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeEnabled();
+  });
+});
+
+describe('Passkeys > Use a recovery code when the request gets no answer', () => {
+  async function useCode(error: Error) {
+    rejects(consumeMfaRecoveryCodeAction, error);
+    render(
+      <PasskeysPanel
+        data={panel({
+          passkeys: [{ ...KEY, unfinished: true }],
+          aal2: false,
+          onlyMethodUnfinished: true,
+          canAdd: false,
+        })}
+      />,
+    );
+    await click(PASSKEYS_PANEL_WORDS.useRecoveryCode);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Recovery code'), {
+      target: { value: 'MADE-UP-CODE' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Your password'), {
+      target: { value: 'Typed-value-1' },
+    });
+    await click('Use recovery code', dialog);
+    return dialog;
+  }
+
+  it('says inside the dialog that it could not be confirmed, and the button works again', async () => {
+    const dialog = await useCode(offline());
+    await saysOnly(reload('the recovery code was used', 'your sign-in methods'));
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Use recovery code' })).toBeEnabled();
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('a page older than the server says nothing was changed', async () => {
+    await useCode(outOfDate());
+    await saysOnly(NOTHING_CHANGED);
+  });
+
+  it('a redirect to sign-in says nothing and lets nothing escape', async () => {
+    const dialog = await useCode(signInRedirect());
+    await saysNothing();
+    expect(within(dialog).getByRole('button', { name: 'Use recovery code' })).toBeEnabled();
   });
 });

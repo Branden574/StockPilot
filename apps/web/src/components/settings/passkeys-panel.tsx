@@ -39,6 +39,7 @@ import {
 
 import type { PasskeysPanel as PanelData } from '@/server/security/passkeys';
 
+import { recoveryCodesUnconfirmedMessage } from './mfa-recovery-codes';
 import { addPasskeyBeforeWords, PASSKEYS_PANEL_WORDS } from './passkeys-copy';
 
 const dateOf = (iso: string | null) =>
@@ -73,6 +74,9 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
   const [rowError, setRowError] = React.useState<string | null>(null);
   const [renaming, setRenaming] = React.useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = React.useState<string | null>(null);
+  // A Remove that got no answer, said inside the open question (the panel's
+  // own line is under it). Cleared when the question opens and on each try.
+  const [removeError, setRemoveError] = React.useState<string | null>(null);
   const [recovering, setRecovering] = React.useState(false);
 
   async function finishSetup(id: string) {
@@ -110,6 +114,7 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
   async function remove(id: string) {
     setBusyId(id);
     setRowError(null);
+    setRemoveError(null);
     try {
       const r = await removePasskeyAction({ passkeyId: id });
       if (!r.ok) return setRowError(r.error.message);
@@ -117,7 +122,17 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
       router.refresh();
     } catch (e) {
       if (isControlFlow(e)) return;
-      setRowError(PASSKEYS_PANEL_WORDS.noAnswer);
+      // No answer came back, so the passkey may be removed already. Its row
+      // keeps what the server last said (still listed), and the person is
+      // told to read the list again: inside the open question, and on the
+      // panel once it is closed.
+      const sentence = requestUnconfirmedReloadMessage(
+        e,
+        'the passkey was removed',
+        'your passkeys',
+      );
+      setRemoveError(sentence);
+      setRowError(sentence);
     } finally {
       setBusyId(null);
     }
@@ -181,7 +196,10 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setRemoving(p.id)}
+                  onClick={() => {
+                    setRemoveError(null);
+                    setRemoving(p.id);
+                  }}
                   disabled={busyId !== null || !data.aal2}
                 >
                   Remove
@@ -265,6 +283,9 @@ export function PasskeysPanel({ data }: { data: PanelData }) {
             <DialogTitle>Remove passkey</DialogTitle>
             <DialogDescription>{PASSKEYS_PANEL_WORDS.removeConfirm}</DialogDescription>
           </DialogHeader>
+          <div role="alert">
+            {removeError ? <p className="text-destructive text-[12px]">{removeError}</p> : null}
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRemoving(null)}>
               Cancel
@@ -385,13 +406,7 @@ function AddPasskeyDialog({ data, onClose }: { data: PanelData; onClose: () => v
           // was in the answer that was lost. The last step says the passkey
           // was added and, under it, that the codes could not be confirmed.
           // The finally below ends the busy state.
-          setError(
-            requestUnconfirmedReloadMessage(
-              e,
-              'new recovery codes were made',
-              'how many codes remain',
-            ),
-          );
+          setError(recoveryCodesUnconfirmedMessage(e));
           setStep('done');
           return;
         }
@@ -610,7 +625,12 @@ function RecoveryCodeDialog({ onClose }: { onClose: () => void }) {
       router.refresh();
     } catch (err) {
       if (isControlFlow(err)) return;
-      setError(PASSKEYS_PANEL_WORDS.noAnswer);
+      // No answer came back, so the code may be spent and every second step
+      // removed already. The dialog does not say to send the code again: the
+      // person is told to read the page first.
+      setError(
+        requestUnconfirmedReloadMessage(err, 'the recovery code was used', 'your sign-in methods'),
+      );
     } finally {
       setPending(false);
     }
