@@ -15,17 +15,18 @@ describe('the more screens say what did not happen release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('menus-and-messages-follow-access-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('menus-and-messages-follow-access-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: AT): the settings messages and page rules release is published above this one, so the placeholder takes its minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T03:50:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
   });
 
   it('has the eleven entries, in order', () => {

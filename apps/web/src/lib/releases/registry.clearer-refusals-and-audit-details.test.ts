@@ -19,8 +19,8 @@ describe('the clearer refusals and audit details release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the Admin screens release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[21]?.id).toBe(ID);
-    expect(RELEASES[22]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[22]?.id).toBe(ID);
+    expect(RELEASES[23]?.id).toBe(ADMIN_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -28,7 +28,7 @@ describe('the clearer refusals and audit details release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: AT): the phone sync label release is published directly below the draft, so the placeholder takes its minute, 2026-12-03T10:35:00Z.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T15:46:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T03:50:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === ADMIN_ID)!.publishedAt),

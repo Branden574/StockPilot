@@ -239,7 +239,9 @@ export const RELEASES: Release[] = [
     // and plainer words release below is dated 2026-12-07T06:20:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-messages-and-access-1207 (2026-12-07; was: '2026-12-07T06:20:00Z'): the more screens
     // say what did not happen release below is dated 2026-12-07T15:46:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-07T15:46:00Z',
+    // Moved again by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings
+    // messages and page rules release below is dated 2026-12-08T03:50:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-08T03:50:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -324,6 +326,184 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'security-settings-messages-and-page-rules-2026-12',
+    revision: 1,
+    // Web only (PRs #835, #836, #837, #839, #840, #841, #843). The phone is unchanged.
+    // Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Settings say what could not be confirmed, and more menus, tours and buttons show only what you can use',
+    summary:
+      'Security, Profile, API keys and Integrations in Settings say what could not be confirmed when a request gets no answer. Webhook buttons wait for their answer. The Overview chart, Team, Help, the command search and purchase orders show only what you can use. Cycle counts say when your warehouse access could not be checked, and Movements dates follow the organization\'s midnight. These are web changes.',
+    publishedAt: '2026-12-08T03:50:00Z',
+    entries: [
+      {
+        id: 'security-settings-say-what-could-not-be-confirmed',
+        category: 'improved',
+        area: 'Settings: Security',
+        title: 'Security settings say what could not be confirmed when a request gets no answer',
+        whatChanged:
+          'On Settings, Security, a request that gets no answer now says what could not be confirmed and where to look, for example "We couldn\'t confirm that your password was changed. Check which password signs you in before trying again." or "We couldn\'t confirm that the authenticator was turned on. Reload the page to see whether two-factor authentication is on before trying again." Passkeys, device names, sign-in alerts and the organization MFA policy do the same. On a page older than the latest StockPilot update, these say to reload the page, then try again.',
+        whyItMatters:
+          'After no answer, the page cannot know whether the change was saved, so it says what it could not confirm instead of leaving you waiting.',
+        howItAffectsYou:
+          'Each screen keeps showing what it last confirmed and its buttons work again. No screen says that the change was made or that it was not. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Follow the sentence: it says whether to reload the page or to check somewhere else before you try again, so the same change is not made twice.',
+        link: { href: '/dashboard/settings/security', label: 'Open Security settings' },
+      },
+      {
+        id: 'profile-keys-integrations-say-what-could-not-be-confirmed',
+        category: 'improved',
+        area: 'Settings: Profile and connections',
+        title: 'Email change, account deletion, API keys and connections say what could not be confirmed',
+        whatChanged:
+          'On Settings, Profile, API keys and Integrations, a request that gets no answer now says what could not be confirmed. Examples: "We couldn\'t confirm that the email change was started. Reload the page to see whether it is pending before trying again." and "We couldn\'t confirm that the key was created. Reload the page to see your API keys before trying again." The same goes for Delete account, Create key, Revoke, and the QuickBooks, EasyPost and Sage Intacct connections. Import items from Intacct says "We couldn\'t confirm that the items were imported. Check the items list before trying again."',
+        whyItMatters:
+          'After no answer, the page cannot know whether the change was saved.',
+        howItAffectsYou:
+          'The page keeps showing what it last confirmed, for example a key still shown as Active, and its buttons work again. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Follow the sentence before you try again. For Import items from Intacct, check the items list first.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+      {
+        id: 'webhook-buttons-wait-for-their-answer',
+        category: 'fixed',
+        area: 'Settings: Webhooks',
+        title: 'Webhook buttons wait for their answer',
+        whatChanged:
+          'In Settings, Webhooks & alerts, while a request for an endpoint is on its way, that row\'s Send test, Disable or Enable, and Delete buttons are turned off. They come back after the answer, after a refusal, and after no answer. Other rows stay usable.',
+        whyItMatters:
+          'Pressing a button a second time before the first request finished could send the request again, for example a second test message.',
+        howItAffectsYou:
+          'You may see a row\'s three buttons greyed out for a moment after you press one. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'overview-value-chart-controls-for-managers',
+        category: 'fixed',
+        area: 'Overview',
+        title: 'The Overview value chart shows its filters only to people who can use them',
+        whatChanged:
+          'On Overview, the location filter, the Cost and Retail toggle and the Compare menu on the Inventory value chart are now shown only to owners, admins and managers. Staff and view-only members see the same chart without those three controls.',
+        whyItMatters:
+          'For staff and view-only members, each of the three ended in "Couldn\'t load this view. Please try again."',
+        howItAffectsYou:
+          'Owners, admins and managers see no change. Extra permissions granted to a staff or view-only member do not bring the controls back. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need the chart filters, ask an owner or admin about your role.',
+        link: { href: '/dashboard', label: 'Open Overview' },
+      },
+      {
+        id: 'team-own-row-no-change-role-or-remove',
+        category: 'fixed',
+        area: 'Team',
+        title: 'Your own row on Team no longer offers Change role or Remove',
+        whatChanged:
+          'On Team, the menu on your own row no longer shows Change role or Remove. The rest of the menu stays, such as Send password reset.',
+        whyItMatters:
+          'The server does not allow you to change your own role or remove your own membership, so those two entries could only fail.',
+        howItAffectsYou:
+          'Other members\' rows are unchanged. To change your role or leave, another admin does it. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Ask another admin to change your role or remove you.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite'] },
+      },
+      {
+        id: 'help-lists-only-tours-you-can-open',
+        category: 'improved',
+        area: 'Help',
+        title: 'Help lists only the page tours you can open',
+        whatChanged:
+          'Help & Learning now lists a page tour only when you can open that tour\'s page. If a module is switched off, its tours are not listed. In the workflow guides, a step that starts a tour keeps its words and loses only its link when you cannot open that page.',
+        whyItMatters:
+          'Before, every tour was listed, and some started on a page you are sent away from, or on a module that is switched off.',
+        howItAffectsYou:
+          'Which tours you see follows your role and permissions and the modules your organization has on. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If a tour you expect is missing, ask an owner or admin whether you have access to that page.',
+      },
+      {
+        id: 'demo-scenarios-follow-your-access',
+        category: 'improved',
+        area: 'Overview (demo organization)',
+        title: 'The demo organization\'s guided scenarios show only the ones you can open',
+        whatChanged:
+          'In the demo organization, the guided scenarios card on Overview now shows a link only when you can open its page. The card\'s sentence now reads "This organization is sample data — try anything, break nothing. Guided scenarios:". If no scenario is left, the card is not shown.',
+        whyItMatters:
+          'The sentence used to say "Five guided scenarios", which is no longer true for everyone.',
+        howItAffectsYou:
+          'Only the demo organization is affected. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'search-and-shortcuts-follow-page-permissions',
+        category: 'improved',
+        area: 'Search and shortcuts',
+        title: 'Search and shortcuts offer only the pages you can open',
+        whatChanged:
+          'The command search and the g and n shortcuts now offer Items, Categories, Locations and Suppliers only to members who can open those pages.',
+        whyItMatters:
+          'A destination is now offered only when its page would let you in.',
+        howItAffectsYou:
+          'Which of the four you are offered follows your role and permissions. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'purchase-order-buttons-follow-manage-permission',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'A purchase order page shows its action buttons only to people who can use them',
+        whatChanged:
+          'On a purchase order, Edit, Mark as ordered, Cancel PO and Make recurring are now shown only to members who can manage purchase orders. Download PDF and the rest of the page stay for everyone who can read purchase orders. When the buttons are hidden, no empty space is left in the page header.',
+        whyItMatters:
+          'The server refuses all four without the manage permission, so they were buttons that could only fail.',
+        howItAffectsYou:
+          'By default owners, admins and managers see all four, and staff and view-only members see none. A member whose manage permission was changed follows the change. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need these buttons, ask an owner or admin to give you the manage purchase orders permission.',
+        link: { href: '/dashboard/purchase-orders', label: 'Open purchase orders' },
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'cycle-counts-say-when-warehouse-access-could-not-be-checked',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Cycle counts say when your warehouse access could not be checked',
+        whatChanged:
+          'If the check of which warehouses you can see fails, the Cycle counts page now shows its heading and "We couldn\'t check your warehouse access. Try again in a moment." A count\'s page shows the Back to cycle counts link and the same sentence.',
+        whyItMatters:
+          'Before, these pages showed a general error card or "Page not found", which was not true.',
+        howItAffectsYou:
+          'This shows only while the check is failing. This entry is about the web pages.',
+        whatToDo:
+          'Wait a moment and reload the page.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'movements-days-follow-organization-midnight',
+        category: 'fixed',
+        area: 'Movements',
+        title: 'Movements From and To dates, and the CSV export, follow the organization\'s midnight',
+        whatChanged:
+          'On Movements, the From and To dates now cut each day at midnight in the organization\'s time zone, on the page and in the CSV export. They used to cut at midnight UTC. If the organization\'s time zone is missing or cannot be read, the dates are cut at midnight UTC as before.',
+        whyItMatters:
+          'A day picked in From and To could drop that day\'s evening and include the evening before, depending on the time zone.',
+        howItAffectsYou:
+          'The page, the small-ledger view and the CSV file now hold the same rows for the same dates. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you saved a Movements CSV for a date range before this change, export it again to compare.',
+        link: { href: '/dashboard/movements', label: 'Open Movements' },
+        audience: { anyPermission: ['activity_logs:read'] },
       },
     ],
   },

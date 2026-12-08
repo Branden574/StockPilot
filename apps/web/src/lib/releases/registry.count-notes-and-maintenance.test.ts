@@ -19,15 +19,15 @@ describe('the count notes and maintenance release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the rack and crate release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[29]?.id).toBe(ID);
-    expect(RELEASES[30]?.id).toBe(CRATE_ID);
+    expect(RELEASES[30]?.id).toBe(ID);
+    expect(RELEASES[31]?.id).toBe(CRATE_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-07T15:46:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T03:50:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === CRATE_ID)!.publishedAt),
