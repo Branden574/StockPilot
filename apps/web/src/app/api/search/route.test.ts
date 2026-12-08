@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AUTHENTICATOR_SET_UP_OWED_COPY, type ModuleId } from '@stockpilot/core';
+import {
+  AUTHENTICATOR_SET_UP_OWED_COPY,
+  ROLE_PERMISSIONS,
+  type ModuleId,
+  type Permission,
+  type Role,
+} from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
@@ -308,5 +314,109 @@ describe('GET /api/search', () => {
     );
     // URL decode -> "%foo,(bar)", then strip [%,()] -> "foobar".
     expect(orCall?.[0]).toBe('name.ilike.%foobar%,sku.ilike.%foobar%,barcode.ilike.%foobar%');
+  });
+});
+
+/**
+ * Each group of the answer asks the permission of the page its results open:
+ * items the Items page's (items:read), suppliers the Suppliers page's
+ * (suppliers:read). A member without one gets that group empty, as a member
+ * with no warehouse gets no items; the other groups are unchanged.
+ */
+describe('GET /api/search: a group asks the permission its page asks', () => {
+  const ROLES: Role[] = ['owner', 'admin', 'manager', 'staff', 'viewer'];
+  const without = (role: Role, ...taken: Permission[]) =>
+    new Set<Permission>(ROLE_PERMISSIONS[role].filter((p) => !taken.includes(p)));
+
+  const seeded = () =>
+    makeSupabaseStub({
+      'inventory_items.select': {
+        data: [
+          { id: 'i-1', name: 'Sample kettle', sku: 'K-1', quantity_on_hand: 3, warehouse_id: 'wh-1' },
+        ],
+        error: null,
+      },
+      'purchase_orders.select': {
+        data: [{ id: 'po-1', po_number: 'PO-KET-1', status: 'open' }],
+        error: null,
+      },
+      'suppliers.select': { data: [{ id: 's-1', name: 'Kettle Supply Co' }], error: null },
+      'warehouses.select': { data: [{ id: 'wh-1', name: 'Kettle Yard' }], error: null },
+    });
+
+  const ITEMS = [
+    { id: 'i-1', name: 'Sample kettle', sku: 'K-1', quantity: 3, imageUrl: null, previewUrl: null },
+  ];
+  const PURCHASE_ORDERS = [{ id: 'po-1', poNumber: 'PO-KET-1', status: 'open' }];
+  const SUPPLIERS = [{ id: 's-1', name: 'Kettle Supply Co' }];
+  const WAREHOUSES = [{ id: 'wh-1', name: 'Kettle Yard' }];
+
+  async function search(role: Role, permissions: Set<Permission>) {
+    const stub = seeded();
+    vi.mocked(withApiContext).mockResolvedValueOnce({
+      ...buildCtx(stub.client),
+      role,
+      permissions,
+    } as never);
+    vi.mocked(getWarehouseAccess).mockResolvedValueOnce(ALL_ACCESS);
+    const res = await GET(new Request('https://test.local/api/search?q=kettle'));
+    return { res, stub, body: await res.json() };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(ROLES)('a %s with the role defaults gets every group, as before', async (role) => {
+    const { res, body } = await search(role, new Set(ROLE_PERMISSIONS[role]));
+    expect(res.status).toBe(200);
+    expect(body).toEqual({
+      items: ITEMS,
+      purchaseOrders: PURCHASE_ORDERS,
+      suppliers: SUPPLIERS,
+      warehouses: WAREHOUSES,
+    });
+  });
+
+  it.each(ROLES.filter((r) => r !== 'owner'))(
+    'a %s without items:read gets no items; the other groups are unchanged',
+    async (role) => {
+      const { res, stub, body } = await search(role, without(role, 'items:read'));
+      expect(res.status).toBe(200);
+      expect(body).toEqual({
+        items: [],
+        purchaseOrders: PURCHASE_ORDERS,
+        suppliers: SUPPLIERS,
+        warehouses: WAREHOUSES,
+      });
+      expect(stub.fromCalls).not.toContain('inventory_items');
+      expect(stub.fromCalls).not.toContain('item_images');
+    },
+  );
+
+  it.each(ROLES.filter((r) => r !== 'owner'))(
+    'a %s without suppliers:read gets no suppliers; the other groups are unchanged',
+    async (role) => {
+      const { res, stub, body } = await search(role, without(role, 'suppliers:read'));
+      expect(res.status).toBe(200);
+      expect(body).toEqual({
+        items: ITEMS,
+        purchaseOrders: PURCHASE_ORDERS,
+        suppliers: [],
+        warehouses: WAREHOUSES,
+      });
+      expect(stub.fromCalls).not.toContain('suppliers');
+    },
+  );
+
+  it('a member without either gets neither', async () => {
+    const { body, stub } = await search('staff', without('staff', 'items:read', 'suppliers:read'));
+    expect(body).toEqual({
+      items: [],
+      purchaseOrders: PURCHASE_ORDERS,
+      suppliers: [],
+      warehouses: WAREHOUSES,
+    });
+    expect(stub.fromCalls).toEqual(expect.arrayContaining(['purchase_orders', 'warehouses']));
   });
 });

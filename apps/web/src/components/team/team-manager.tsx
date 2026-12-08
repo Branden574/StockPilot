@@ -52,7 +52,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import {
+  isActionOutOfDate,
+  requestFailedMessage,
+  requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
+} from '@/lib/request-failure';
 import {
   getMemberOpenWorkAction,
   inviteMemberAction,
@@ -127,6 +132,9 @@ interface PendingInvite {
 
 interface TeamManagerProps {
   currentUserRole: Role;
+  /** The signed-in member's user id: their own row offers neither Change role
+   *  nor Remove, which the service refuses for one's own membership. */
+  currentUserId: string;
   members: Member[];
   pendingInvites: PendingInvite[];
   charters: Array<{ id: string; name: string }>;
@@ -161,8 +169,17 @@ interface TeamManagerProps {
 
 const ASSIGNABLE_ROLES: Role[] = ROLES.filter((r) => r !== 'owner');
 
+/**
+ * What Send password reset says when it got no answer (B40; the owner's
+ * sentence for this one place, 2026-12-07): the email may have been sent, and
+ * only the member can say whether it arrived.
+ */
+export const RESET_LINK_UNCONFIRMED_COPY =
+  "We couldn't confirm that the reset link was sent. Check with the member before trying again.";
+
 export function TeamManager({
   currentUserRole,
+  currentUserId,
   members,
   pendingInvites,
   charters,
@@ -217,6 +234,7 @@ export function TeamManager({
                 key={m.id}
                 member={m}
                 currentUserRole={currentUserRole}
+                currentUserId={currentUserId}
                 allCategories={allCategories}
                 initiallyGranted={grantsByUser[m.userId] ?? []}
                 charters={charters}
@@ -272,6 +290,7 @@ export function TeamManager({
 function MemberRow({
   member,
   currentUserRole,
+  currentUserId,
   allCategories,
   initiallyGranted,
   charters,
@@ -284,6 +303,7 @@ function MemberRow({
 }: {
   member: Member;
   currentUserRole: Role;
+  currentUserId: string;
   allCategories: Array<{ id: string; name: string }>;
   initiallyGranted: string[];
   charters: Array<{ id: string; name: string }>;
@@ -345,6 +365,21 @@ function MemberRow({
   // (staff/viewer). Manager/admin/owner bypass warehouse scoping entirely.
   const isWarehouseScopedRole = member.role === 'staff' || member.role === 'viewer';
   const canManageWarehouseAccess = canManage && isWarehouseScopedRole;
+  // The signed-in member's own row. The service refuses a change of one's own
+  // role and one's own removal (server/services/team.ts updateMemberRole and
+  // removeMember), so the menu offers neither here; the rest of it stays.
+  const isOwnRow = member.userId === currentUserId;
+  const canChangeRoleOrRemove = canManage && !isOwnRow;
+  // Without those two, a row whose other entries are all absent would open an
+  // empty menu, so it gets no menu button.
+  const hasRowMenu =
+    canManage &&
+    (canChangeRoleOrRemove ||
+      member.acceptedAt !== null ||
+      canManageWarehouseAccess ||
+      canManageCharters ||
+      member.role === 'viewer' ||
+      canTransferOwnership);
   const displayName = member.fullName ?? member.email;
   const removeText = removeDialogText(openWork, displayName, warehouseSingular);
   // "Warehouse access" cell: All warehouses > assigned warehouse name > em
@@ -363,10 +398,12 @@ function MemberRow({
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back. Choosing the same role again is safe: when the
-      // member already has it, the server changes and records nothing
-      // (server/services/team.ts updateMemberRole).
-      toast.error(requestFailedMessage(e, 'change the role'));
+      // No answer came back, and the role may have been changed: the row
+      // still shows the old one, so the person is told to reload and look.
+      // Choosing the same role again is safe: when the member already has it,
+      // the server changes and records nothing (server/services/team.ts
+      // updateMemberRole).
+      toast.error(requestUnconfirmedReloadMessage(e, 'the role was changed', "the member's role"));
       return;
     }
     if (!res.ok) toast.error(res.error.message);
@@ -457,8 +494,24 @@ function MemberRow({
 
   async function confirmSendReset() {
     setResetBusy(true);
-    const res = await sendMemberPasswordResetAction(member.userId);
-    setResetBusy(false);
+    let res: Awaited<ReturnType<typeof sendMemberPasswordResetAction>>;
+    try {
+      res = await sendMemberPasswordResetAction(member.userId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the email may have been sent. The dialog
+      // stays open; nothing is sent again unless the button is pressed. A
+      // page older than the server sent nothing at all.
+      toast.error(
+        isActionOutOfDate(e)
+          ? requestUnconfirmedMessage(e, 'the reset link was sent', 'with the member')
+          : RESET_LINK_UNCONFIRMED_COPY,
+      );
+      return;
+    } finally {
+      setResetBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -568,7 +621,7 @@ function MemberRow({
         {member.acceptedAt ? formatRelative(member.acceptedAt) : '—'}
       </TableCell>
       <TableCell>
-        {canManage && (
+        {hasRowMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" aria-label={`Actions for ${displayName}`}>
@@ -576,17 +629,21 @@ function MemberRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Change role</DropdownMenuLabel>
-              {ASSIGNABLE_ROLES.map((r) => (
-                <DropdownMenuItem
-                  key={r}
-                  disabled={member.role === r}
-                  onClick={() => changeRole(r)}
-                >
-                  {r.charAt(0).toUpperCase() + r.slice(1)}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
+              {canChangeRoleOrRemove && (
+                <>
+                  <DropdownMenuLabel>Change role</DropdownMenuLabel>
+                  {ASSIGNABLE_ROLES.map((r) => (
+                    <DropdownMenuItem
+                      key={r}
+                      disabled={member.role === r}
+                      onClick={() => changeRole(r)}
+                    >
+                      {r.charAt(0).toUpperCase() + r.slice(1)}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {/* Only accepted members can be handed deliveries. */}
               {member.acceptedAt !== null && (
                 <DropdownMenuItem onClick={() => void toggleDriver()}>
@@ -621,9 +678,11 @@ function MemberRow({
                   Transfer ownership…
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => void openRemove()} className="text-destructive">
-                <Trash2 className="mr-2 h-4 w-4" /> Remove
-              </DropdownMenuItem>
+              {canChangeRoleOrRemove && (
+                <DropdownMenuItem onClick={() => void openRemove()} className="text-destructive">
+                  <Trash2 className="mr-2 h-4 w-4" /> Remove
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -1053,11 +1112,18 @@ function MemberChartersDialog({
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back. Saving the same ticks again leaves the member
-      // with exactly those (server/services/team.ts
-      // setMemberCharterAssignments removes and adds only the difference), so
-      // it is safe to repeat.
-      toast.error(requestFailedMessage(e, `save the ${charterSingular.toLowerCase()} access`));
+      // No answer came back, and the access may have been saved: the dialog
+      // stays open with the ticks, and the person is told to reload and look.
+      // Saving the same ticks again leaves the member with exactly those
+      // (server/services/team.ts setMemberCharterAssignments removes and adds
+      // only the difference), so it is safe to repeat.
+      toast.error(
+        requestUnconfirmedReloadMessage(
+          e,
+          `the ${charterSingular.toLowerCase()} access was saved`,
+          "the member's access",
+        ),
+      );
       return;
     } finally {
       setBusy(false);
@@ -1175,11 +1241,18 @@ function MemberWarehouseAccessDialog({
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back. Saving the same choice again leaves the member
-      // with the same access (server/services/team.ts
-      // setMemberWarehouseAccess adds only what is missing), so it is safe to
-      // repeat.
-      toast.error(requestFailedMessage(e, `save the ${whLower} access`));
+      // No answer came back, and the access may have been saved: the dialog
+      // stays open with the choice, and the person is told to reload and
+      // look. Saving the same choice again leaves the member with the same
+      // access (server/services/team.ts setMemberWarehouseAccess adds only
+      // what is missing), so it is safe to repeat.
+      toast.error(
+        requestUnconfirmedReloadMessage(
+          e,
+          `the ${whLower} access was saved`,
+          "the member's access",
+        ),
+      );
       return;
     } finally {
       setBusy(false);

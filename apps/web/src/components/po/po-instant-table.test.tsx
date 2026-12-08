@@ -160,3 +160,16 @@ describe('PoInstantTable with a zone this runtime does not know', () => {
     view.unmount();
   });
 });
+
+// Walk 2026-12-07 (axe empty-table-header): the last column's header had an
+// aria-label but no text, which axe does not accept. It now holds the same
+// word as visually hidden text.
+describe('PoInstantTable header cells', () => {
+  it('gives the link column a header with real (visually hidden) text', () => {
+    const view = renderDom(<PoInstantTable rows={[ROWS[0]!]} supplierNames={{}} timeZone="UTC" />);
+    const headers = Array.from(view.container.querySelectorAll('th'));
+    expect(headers.every((th) => (th.textContent ?? '').trim() !== '')).toBe(true);
+    expect(headers.at(-1)?.textContent).toBe('Open');
+    view.unmount();
+  });
+});

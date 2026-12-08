@@ -3,7 +3,9 @@ import * as React from 'react';
 import { View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
+import { CutShortNote } from '@/components/cut-short-note';
 import { DataListScreen } from '@/components/data-list-screen';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import { GLASS_BARE_CARD, GlassJoinedRow } from '@/components/ui/glass/screens/admin';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Pill } from '@/components/ui/pill';
@@ -50,10 +52,12 @@ export default function UoMConversionsAdmin() {
   // The rows on screen and the workspace they were read for: a failed read
   // keeps them only when they are this workspace's (never the last
   // workspace's rows under "Could not refresh" after a switch).
-  const [list, setList] = React.useState<{ orgId: string; rows: ConversionRow[] } | null>(null);
+  const [list, setList] = React.useState<{ orgId: string; rows: ConversionRow[]; cut: boolean } | null>(null);
   // Only rows read for the workspace on screen: after a switch, never the
   // previous workspace's while this one's read is out.
   const rows = list !== null && list.orgId === orgId ? list.rows : NO_ROWS;
+  // The read held more than the screen shows: said under the title.
+  const cut = list !== null && list.orgId === orgId && list.cut;
   // Only the newest read changes the list: an older one that lands last
   // (the previous workspace's, or a slow refresh) is dropped.
   const guard = React.useRef(createSequenceGuard());
@@ -79,7 +83,8 @@ export default function UoMConversionsAdmin() {
         )
         .eq('organization_id', orgId)
         .order('created_at', { ascending: false })
-        .limit(200);
+        // One row more than shown, so a cut list is known (lib/list-cut-short.ts).
+        .limit(CUT_SHORT_LISTS.unitsOfMeasure.limit + 1);
     } catch {
       read = null;
     }
@@ -90,11 +95,11 @@ export default function UoMConversionsAdmin() {
       setLoading(false);
       return;
     }
-    const { data } = read;
+    const { rows: shown, cut: wasCut } = firstRows(read.data, CUT_SHORT_LISTS.unitsOfMeasure);
     setFailed(false);
     setList({
       orgId: forOrg,
-      rows: (data ?? []).map((row) => {
+      rows: shown.map((row) => {
         const r = row as Record<string, unknown>;
         const i = r.item as { name: string | null; sku: string | null } | { name: string | null; sku: string | null }[] | null;
         return {
@@ -107,6 +112,7 @@ export default function UoMConversionsAdmin() {
           item: Array.isArray(i) ? i[0] ?? null : i,
         };
       }),
+      cut: wasCut,
     });
     setLoading(false);
   }, [orgId, allowed]);
@@ -189,6 +195,7 @@ export default function UoMConversionsAdmin() {
           : null
       }
       data={rows}
+      header={cut ? <CutShortNote line={CUT_SHORT_LISTS.unitsOfMeasure.line} /> : undefined}
       loading={loading || waiting}
       refreshing={refreshing}
       onRefresh={refresh}

@@ -321,6 +321,19 @@ describe('forbiddenOrInternalResponse', () => {
     });
   });
 
+  it('a read can ask for the read sentence: the same 503, Retry-After and code, other words', async () => {
+    const err = new ForbiddenError('x', { accessUnreadable: true });
+    const res = forbiddenOrInternalResponse(err, 'api.test.route', {
+      accessUnreadableMessage: "We couldn't check your warehouse access. Try again in a moment.",
+    });
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'check_failed',
+      message: "We couldn't check your warehouse access. Try again in a moment.",
+    });
+  });
+
   it('anything else is the internal error answer', async () => {
     const err = new TypeError("Cannot read properties of null (reading 'warehouse_id')");
     const res = forbiddenOrInternalResponse(err, 'api.test.route', { organizationId: 'org-1' });

@@ -7,17 +7,19 @@ import { audit } from '@/server/services/audit';
 import { ServiceError, withContext, type ServiceContext } from '@/server/services/context';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 import { actionErrorResult } from '@/server/lib/action-error-result';
+import {
+  modulePlanRefusalMessage,
+  planCoversModule,
+  type ModulePlanOrgRow,
+} from '@/lib/modules/module-plan';
 
 import {
   MODULE_REGISTRY,
-  PLAN_IDS,
   computeModuleChangeSet,
-  resolveEffectivePlan,
   err,
   ok,
   type ActionResult,
   type ModuleId,
-  type OrgBillingState,
   type PlanId,
 } from '@stockpilot/core';
 
@@ -161,20 +163,15 @@ export async function setModuleEnabledAction(
           )
           .eq('id', ctx.organizationId)
           .maybeSingle();
-        const orgRow = (org as (OrgBillingState & { all_modules_comp?: boolean }) | null) ?? {
-          plan: null,
-        };
-        // A platform "comp all modules" grant bypasses the plan gate entirely.
-        if (!orgRow.all_modules_comp) {
-          const tier = resolveEffectivePlan(orgRow).tier;
-          const rank = PLAN_IDS.indexOf(tier);
-          const blocked = gated.find((m) => PLAN_IDS.indexOf(m.minPlan) > rank);
-          if (blocked) {
-            return err(
-              'forbidden',
-              `${MODULE_REGISTRY[blocked.id].title} requires the ${MODULE_REGISTRY[blocked.id].minPlan} plan or higher. Upgrade to enable it.`,
-            );
-          }
+        // A platform "comp all modules" grant bypasses the plan gate entirely
+        // (planCoversModule checks it first). An unreadable row allows nothing.
+        const orgRow = org as ModulePlanOrgRow | null;
+        const blocked = gated.find((m) => !planCoversModule(orgRow, m.minPlan));
+        if (blocked) {
+          return err(
+            'forbidden',
+            modulePlanRefusalMessage(MODULE_REGISTRY[blocked.id].title, blocked.minPlan),
+          );
         }
       }
     }

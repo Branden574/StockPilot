@@ -30,10 +30,6 @@
             <path d="m7 10 5 5 5-5">
           " Download PDF"
         <span data-testid="file-actions">
-        <button type="button">
-          "Make recurring"
-        <span data-testid="po-actions-secondary">
-        <span data-testid="po-actions-commit">
   <div class="@container min-w-0">
     <div class="@min-[856px]:grid-cols-[minmax(0,1.7fr)_minmax(280px,1fr)] grid items-start gap-4">
       <div class="flex min-w-0 flex-col gap-4">

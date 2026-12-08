@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { withApiContext } from '@/lib/auth/api-context';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 
 import { parseCycleCountStatusFilter } from '@stockpilot/core';
@@ -83,7 +84,9 @@ export async function GET(req: NextRequest) {
   } catch (e) {
     // A warehouse refusal is a 403, or the retryable 503 when the caller's
     // own access could not be read.
-    return serviceErrorResponse(e, 'api.v1.cycle_counts.list');
+    return serviceErrorResponse(e, 'api.v1.cycle_counts.list', {
+      accessUnreadableMessage: WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE,
+    });
   }
 }
 

@@ -1,19 +1,15 @@
-import type { AreaSites, UnconvertedSite } from './sites';
+import type { AreaSites } from './sites';
 
 const S = 'components/settings';
-
-/** Why a sign-in or security screen under Settings was left as it is. */
-const SECURITY = 'security path: needs the security reviewer';
-
-const security = (file: string, ...actions: string[]): UnconvertedSite[] =>
-  actions.map((action) => ({ file: `${S}/${file}`, action, waitsFor: SECURITY }));
 
 /**
  * Settings (components/settings): slice 5 converted the calls its list named
  * that are not on a sign-in or security screen, and slice 8 the calls the
- * scanner did not list (they have no busy state of their own). Not yet a
- * whole area: the security screens and the calls that handle a credential
- * are listed under `unconverted`, each with why it waits.
+ * scanner did not list (they have no busy state of their own), and slice 9
+ * the Roles and permissions matrix, and slice 10 the sign-in and security
+ * screens and the calls that handle a credential. Nothing is listed as
+ * waiting. Not yet marked a whole area: the calls already in the shape before
+ * these slices (their own items) are not all listed here.
  */
 export const settings: AreaSites = {
   area: 'Settings',
@@ -66,10 +62,15 @@ export const settings: AreaSites = {
     },
     { file: `${S}/restore-snapshot-button.tsx`, action: 'restoreFromPointAction' },
     { file: `${S}/webhooks-panel.tsx`, action: 'createIntegrationEndpointAction' },
+    // The webhook row buttons (Send test, Enable or Disable, Delete) hold the
+    // row's busy state until the call ends, cleared in a finally.
+    { file: `${S}/webhooks-panel.tsx`, action: 'testIntegrationEndpointAction' },
+    { file: `${S}/webhooks-panel.tsx`, action: 'setIntegrationEndpointEnabledAction' },
+    { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction' },
 
     // Slice 8: the calls the scanner did not list. None has a busy state of
     // its own to clear: a React transition (or the form library) ends its own
-    // pending flag, and the webhook row buttons have none.
+    // pending flag.
     // Save changes; Reset to default was already in this shape (B54).
     { file: `${S}/dashboard-customizer.tsx`, action: 'setDashboardLayoutAction', busy: 'none' },
     { file: `${S}/industry-packs.tsx`, action: 'applyIndustryPackAction', busy: 'none' },
@@ -79,13 +80,76 @@ export const settings: AreaSites = {
     { file: `${S}/nav-customizer.tsx`, action: 'setNavOverridesAction', busy: 'none' },
     { file: `${S}/sage-intacct-card.tsx`, action: 'saveIntacctSettingsAction', busy: 'none' },
     { file: `${S}/terminology-editor.tsx`, action: 'updateTerminologyAction', busy: 'none' },
-    { file: `${S}/webhooks-panel.tsx`, action: 'testIntegrationEndpointAction', busy: 'none' },
-    {
-      file: `${S}/webhooks-panel.tsx`,
-      action: 'setIntegrationEndpointEnabledAction',
-      busy: 'none',
-    },
-    { file: `${S}/webhooks-panel.tsx`, action: 'deleteIntegrationEndpointAction', busy: 'none' },
+
+    // Slice 9: Roles and permissions. A save that got no answer may still
+    // have been saved, so the box is shown ticked when either its old value
+    // or the chosen one was ticked, with the owner's sentence (2026-12-07).
+    // After no answer the Auditor preset shows the boxes it grants ticked.
+    // Each finally ends the box's (or the preset button's) busy state and
+    // takes the "Saving…" toast down when no answer replaced it; the
+    // sentence has a toast of its own.
+    { file: `${S}/role-permission-matrix.tsx`, action: 'setRolePermissionOverrideAction' },
+    { file: `${S}/role-permission-matrix.tsx`, action: 'setUserPermissionOverrideAction' },
+    { file: `${S}/role-permission-matrix.tsx`, action: 'applyAuditorPresetAction' },
+
+    // Slice 10: the sign-in and security screens, and the calls that handle
+    // a stored credential. After no answer the page does not know what the
+    // server holds, so every one of these that grants, creates, revokes,
+    // removes, turns on or turns off says "We couldn't confirm that ..." and
+    // where to look, and leaves on screen what the server last confirmed.
+    // A device's name: the member's own label, safe to save again.
+    { file: `${S}/active-sessions.tsx`, action: 'renameSessionAction' },
+    // The new key's value was in the answer: the sentence stays on the panel.
+    { file: `${S}/api-keys-panel.tsx`, action: 'createApiKeyAction' },
+    // The Revoke button has no busy state.
+    { file: `${S}/api-keys-panel.tsx`, action: 'revokeApiKeyAction', busy: 'none' },
+    // The form library ends its own submitting state.
+    { file: `${S}/change-password-form.tsx`, action: 'changePasswordAction', busy: 'none' },
+    // Deleting the account takes an emailed code or the password. Both say
+    // their sentence inside the dialog, which stays open.
+    { file: `${S}/delete-account-button.tsx`, action: 'requestAccountDeletionCodeAction' },
+    { file: `${S}/delete-account-button.tsx`, action: 'deleteOwnAccountAction' },
+    { file: `${S}/email-settings-card.tsx`, action: 'cancelEmailChangeAction' },
+    // Resend and the request itself (resendEmailChangeAction,
+    // requestEmailChangeAction) are sent through the card's withStepUp, which
+    // has no catch of its own: both callers await it inside the try and
+    // catch. Resend clears its busy state in a finally; the request is a
+    // form, and the form library ends its own submitting state.
+    { file: `${S}/email-settings-card.tsx`, action: 'withStepUp', busy: 'none' },
+    { file: `${S}/mfa-enrollment.tsx`, action: 'enrollFactorAction' },
+    { file: `${S}/mfa-enrollment.tsx`, action: 'verifyEnrollmentAction' },
+    // The sentence shows inside the question, then stays on the card.
+    { file: `${S}/mfa-enrollment.tsx`, action: 'unenrollFactorAction' },
+    { file: `${S}/mfa-policy-editor.tsx`, action: 'setOrgMfaPolicyAction' },
+    // The new codes were in the answer: the sentence stays on the card.
+    { file: `${S}/mfa-recovery-codes.tsx`, action: 'generateMfaRecoveryCodesAction' },
+    { file: `${S}/passkeys-panel.tsx`, action: 'finishPasskeySetupAction' },
+    // Remove says its sentence inside the open question and on the panel.
+    { file: `${S}/passkeys-panel.tsx`, action: 'removePasskeyAction' },
+    // A recovery code from the Security page: it may be spent already.
+    { file: `${S}/passkeys-panel.tsx`, action: 'consumeMfaRecoveryCodeAction' },
+    // The passkey proof before adding one: it only asks for the question the
+    // device answers, so it says to try again. proofNext's finally ends the
+    // busy state.
+    { file: `${S}/passkeys-panel.tsx`, action: 'startConfirmAddAction', busy: 'none' },
+    { file: `${S}/passkeys-panel.tsx`, action: 'finishAddPasskeyAction' },
+    // The first passkey's recovery codes, in a try of their own inside the
+    // Add's try, whose finally ends the busy state.
+    { file: `${S}/passkeys-panel.tsx`, action: 'generateMfaRecoveryCodesAction', busy: 'none' },
+    { file: `${S}/sign-in-alert-answers.tsx`, action: 'confirmSignInAlertAction' },
+    // The finally ends the busy state unless the browser is already leaving
+    // for the password reset after an answered report.
+    { file: `${S}/sign-in-alert-answers.tsx`, action: 'reportSignInAlertAction' },
+    // QuickBooks, EasyPost and Sage Intacct: Connect, Disconnect and the
+    // Sage Intacct import each run in a React transition, which ends its own
+    // pending flag.
+    { file: `${S}/integrations-panel.tsx`, action: 'beginConnectAction', busy: 'none' },
+    { file: `${S}/integrations-panel.tsx`, action: 'disconnectAction', busy: 'none' },
+    { file: `${S}/integrations-panel.tsx`, action: 'connectEasyPostAction', busy: 'none' },
+    { file: `${S}/integrations-panel.tsx`, action: 'disconnectEasyPostAction', busy: 'none' },
+    { file: `${S}/sage-intacct-card.tsx`, action: 'beginConnectAction', busy: 'none' },
+    { file: `${S}/sage-intacct-card.tsx`, action: 'disconnectAction', busy: 'none' },
+    { file: `${S}/sage-intacct-card.tsx`, action: 'importFromIntacctAction', busy: 'none' },
 
     // In the shape before this slice (their own PRs), listed so it stays.
     { file: `${S}/restore-button.tsx`, action: 'restoreDeletedAction' },
@@ -99,72 +163,7 @@ export const settings: AreaSites = {
     // Each chunk of the import; the wizard's step is set after the loop.
     { file: `${S}/sage50-import-wizard.tsx`, action: 'importSage50Action', busy: 'none' },
   ],
-  unconverted: [
-    // Sign-in and security screens: left exactly as they are.
-    ...security('active-sessions.tsx', 'renameSessionAction'),
-    ...security('api-keys-panel.tsx', 'createApiKeyAction', 'revokeApiKeyAction'),
-    ...security('change-password-form.tsx', 'changePasswordAction'),
-    // Deleting the account takes an emailed code or the password.
-    ...security(
-      'delete-account-button.tsx',
-      'requestAccountDeletionCodeAction',
-      'deleteOwnAccountAction',
-    ),
-    // Changing the sign-in email, behind an authenticator step-up. Resend
-    // and the request itself (resendEmailChangeAction, requestEmailChangeAction)
-    // are sent through the card's withStepUp and wait with this one.
-    ...security('email-settings-card.tsx', 'cancelEmailChangeAction'),
-    ...security(
-      'mfa-enrollment.tsx',
-      'enrollFactorAction',
-      'verifyEnrollmentAction',
-      'unenrollFactorAction',
-    ),
-    ...security('mfa-policy-editor.tsx', 'setOrgMfaPolicyAction'),
-    ...security('mfa-recovery-codes.tsx', 'generateMfaRecoveryCodesAction'),
-    // The passkey proof before adding one (proofNext) is among these.
-    ...security(
-      'passkeys-panel.tsx',
-      'finishPasskeySetupAction',
-      'startConfirmAddAction',
-      'finishAddPasskeyAction',
-      'generateMfaRecoveryCodesAction',
-    ),
-    // Roles and permissions: a save that got no answer may still have been
-    // saved, so what the box then shows needs its own wording decision.
-    ...security(
-      'role-permission-matrix.tsx',
-      'setRolePermissionOverrideAction',
-      'setUserPermissionOverrideAction',
-      'applyAuditorPresetAction',
-    ),
-    ...security(
-      'sign-in-alert-answers.tsx',
-      'confirmSignInAlertAction',
-      'reportSignInAlertAction',
-    ),
-
-    // Calls that handle a stored credential: left exactly as they are.
-    // QuickBooks: Connect starts the OAuth hand-off (it stores the state the
-    // callback checks); Disconnect destroys the stored token. EasyPost:
-    // Connect takes the API key and the webhook signing secret; Disconnect
-    // destroys the stored key.
-    ...security(
-      'integrations-panel.tsx',
-      'beginConnectAction',
-      'disconnectAction',
-      'connectEasyPostAction',
-      'disconnectEasyPostAction',
-    ),
-    // Sage Intacct: Connect and Disconnect as above; the import reads with
-    // the stored token and, near its expiry, rotates and stores a new pair.
-    ...security(
-      'sage-intacct-card.tsx',
-      'beginConnectAction',
-      'disconnectAction',
-      'importFromIntacctAction',
-    ),
-  ],
+  unconverted: [],
   ownShape: [
     {
       file: `${S}/email-routing-panel.tsx`,

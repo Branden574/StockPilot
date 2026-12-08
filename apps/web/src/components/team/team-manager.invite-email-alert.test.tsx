@@ -40,6 +40,7 @@ function renderTeam() {
   return render(
     <TeamManager
       currentUserRole="admin"
+      currentUserId="u-viewer"
       members={[
         {
           id: 'm-owner',

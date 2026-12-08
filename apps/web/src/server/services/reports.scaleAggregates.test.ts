@@ -42,7 +42,14 @@ beforeEach(() => {
 
 /** A service context whose (caller's) client answers rpc() through rpcMock. */
 function ctxOf(client: any) {
-  client.rpc = (name: string, args: Record<string, unknown>) => rpcMock(name, args);
+  // Chainable like supabase-js's: the per-item and per-bundle aggregates are
+  // read in ordered pages (`.order().range()`); these fixtures hold under one
+  // page, so every window is the whole answer.
+  client.rpc = (name: string, args: Record<string, unknown>) => {
+    const answer = Promise.resolve(rpcMock(name, args));
+    const chain: any = Object.assign(answer, { order: () => chain, range: () => chain });
+    return chain;
+  };
   return makeServiceContext(client);
 }
 

@@ -1,4 +1,4 @@
-import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
+import { useFocusEffect, useIsFocused, useNavigation, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   Barcode,
@@ -66,7 +66,8 @@ import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/d
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
-import { readErrorMessage } from '@/lib/id-batches';
+import { readErrorMessage, type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readPrimaryPhotos } from '@/lib/id-reads';
 import { resolveListThumbnails } from '@/lib/list-thumbnails';
 import { itemListGlyph, type ItemListGlyph } from '@/lib/item-list-glyph';
@@ -82,6 +83,7 @@ import {
   paginateGroups,
   readIsComplete,
 } from '@/lib/inventory-paging';
+import { useDisplayGroupReveal } from '@/lib/use-display-group-reveal';
 import { supabase } from '@/lib/supabase';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useRole } from '@/lib/use-role';
@@ -393,12 +395,17 @@ export default function Inventory() {
 
   const loadLookups = React.useCallback(async (orgIdParam: string) => {
     const [cats, locs, chts] = await Promise.all([
-      supabase
-        .from('categories')
-        .select('id, name')
-        .eq('organization_id', orgIdParam)
-        .is('deleted_at', null)
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string }>(
+        (from, to) =>
+          supabase
+            .from('categories')
+            .select('id, name')
+            .eq('organization_id', orgIdParam)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<{ id: string; name: string }>>,
+      ),
       // Sites only, as the web's filter offers them (core isSiteLocation, see
       // lib/location-filter.ts): never a rack, shelf, crate, bin or area, never
       // the Staging or Unplaced bucket.
@@ -409,11 +416,18 @@ export default function Inventory() {
           .eq('organization_id', orgIdParam)
           .is('deleted_at', null),
       ).order('name', { ascending: true }),
-      supabase
-        .from('charters')
-        .select('id, name, code')
-        .eq('organization_id', orgIdParam)
-        .order('name', { ascending: true }),
+      readAllLookupPages<{ id: string; name: string; code: string | null }>(
+        (from, to) =>
+          supabase
+            .from('charters')
+            .select('id, name, code')
+            .eq('organization_id', orgIdParam)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<
+            PageResult<{ id: string; name: string; code: string | null }>
+          >,
+      ),
     ]);
     setCategories(((cats.data ?? []) as { id: string; name: string }[]) ?? []);
     setLocations(((locs.data ?? []) as { id: string; name: string }[]) ?? []);
@@ -656,23 +670,6 @@ export default function Inventory() {
     setExpandedExplicitGroups(new Set());
   }, [q, filter, activeWarehouseId]);
 
-  // A grouping saved elsewhere (the review screen, the item screen): re-read
-  // the memberships only. A display group changes nothing on a record, so the
-  // rows in hand stay right.
-  React.useEffect(() => {
-    if (!orgId) return;
-    let live = true;
-    const off = onDisplayGroupsChanged(() => {
-      void readDisplayGroups(supabase as never, orgId).then((next) => {
-        if (live) setDisplayGroups(next);
-      });
-    });
-    return () => {
-      live = false;
-      off();
-    };
-  }, [orgId]);
-
   // NOT keyed on `page` any more: a page flip is a client-side slice of the
   // set already in memory, so it costs no request and no skeleton.
   React.useEffect(() => {
@@ -905,6 +902,41 @@ export default function Inventory() {
       truncated,
     ],
   );
+
+  // After Group selected the list turns to the page that shows the new group
+  // and scrolls its header into view, once this tab is on screen again (B58,
+  // the web's B5); a group that does not form here moves nothing.
+  const isFocused = useIsFocused();
+  const { reveal: revealGroup, onScrollToIndexFailed: onRevealScrollFailed } =
+    useDisplayGroupReveal({
+      units,
+      rows: groupedRows,
+      page: pageView.page,
+      groupsPerPage: GROUPS_PER_PAGE,
+      onPageChange,
+      listRef,
+      focused: isFocused,
+    });
+
+  // A grouping saved elsewhere (the review screen, the item screen): re-read
+  // the memberships only. A display group changes nothing on a record, so the
+  // rows in hand stay right. A Group selected names its group: shown once the
+  // memberships that form it are set.
+  React.useEffect(() => {
+    if (!orgId) return;
+    let live = true;
+    const off = onDisplayGroupsChanged((revealId) => {
+      void readDisplayGroups(supabase as never, orgId).then((next) => {
+        if (!live) return;
+        setDisplayGroups(next);
+        if (revealId) revealGroup(revealId);
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [orgId, revealGroup]);
 
   // P5: an explicit header says "N matching" under a search or a filter.
   const narrowed = listIsNarrowed(q, filter);
@@ -1280,6 +1312,7 @@ export default function Inventory() {
             />
           }
           renderItem={renderItem}
+          onScrollToIndexFailed={onRevealScrollFailed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           initialNumToRender={12}

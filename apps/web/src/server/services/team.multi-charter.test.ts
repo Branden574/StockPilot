@@ -166,7 +166,7 @@ describe('TeamService.invite — multi-charter', () => {
         inviterName: 'Boss',
         warehouseId: '33333333-3333-3333-3333-333333333333',
       }),
-    ).rejects.toThrow(/permission/i);
+    ).rejects.toThrow('You do not have access to do that.');
   });
 });
 
@@ -297,7 +297,7 @@ describe('TeamService.setMemberCharterAssignments — reconcile', () => {
     const svc = new TeamService(makeServiceContext(stub.client, { role: 'manager' }));
     await expect(
       svc.setMemberCharterAssignments({ userId, warehouseId, charterIds: [] }),
-    ).rejects.toThrow(/permission/i);
+    ).rejects.toThrow('You do not have access to do that.');
   });
 });
 

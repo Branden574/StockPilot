@@ -237,7 +237,13 @@ export const RELEASES: Release[] = [
     // and Resend release below is dated 2026-12-07T04:12:00Z, so the placeholder is that same minute.
     // Moved again by docs/whats-new-wording-1207 (2026-12-07; was: '2026-12-07T04:12:00Z'): the settings ask first
     // and plainer words release below is dated 2026-12-07T06:20:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-07T06:20:00Z',
+    // Moved again by docs/whats-new-messages-and-access-1207 (2026-12-07; was: '2026-12-07T06:20:00Z'): the more screens
+    // say what did not happen release below is dated 2026-12-07T15:46:00Z, so the placeholder is that same minute.
+    // Moved again by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings
+    // messages and page rules release below is dated 2026-12-08T03:50:00Z, so the placeholder is that same minute.
+    // Moved again by release-notes/plain-refusals (2026-12-08; was: '2026-12-08T03:50:00Z'): the plain refusals and
+    // warehouse access check release below is dated 2026-12-08T05:19:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-08T05:19:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -322,6 +328,608 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'plain-refusals-and-warehouse-access-check-2026-12',
+    revision: 1,
+    // PR #862 (web and phone: the sentences come from the server). Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'A refused action says so in one plain sentence',
+    summary:
+      'When you do not have access to do something, StockPilot now says "You do not have access to do that." instead of naming an internal permission. Cycle count sheets and lists say when your warehouse access could not be checked.',
+    publishedAt: '2026-12-08T05:19:00Z',
+    entries: [
+      {
+        id: 'refused-action-says-one-plain-sentence',
+        category: 'improved',
+        area: 'Messages',
+        title: 'A refused action says "You do not have access to do that."',
+        whatChanged:
+          'When an action is refused because your role does not include it, the message is now "You do not have access to do that." Before, it read "Missing permission:" followed by an internal name such as orders:approve.',
+        whyItMatters:
+          'The old message used a name that only appears inside StockPilot and did not say what to do next.',
+        howItAffectsYou:
+          'What you can and cannot do has not changed, only the words. The sentence comes from the server, so you see it on the web and in the phone app.',
+        whatToDo:
+          'If you need to do something you are refused, ask an owner or admin about your role.',
+      },
+      {
+        id: 'count-sheet-and-list-say-when-warehouse-access-not-checked',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Count sheets and count lists say when your warehouse access could not be checked',
+        whatChanged:
+          'When StockPilot cannot check which warehouses you work in, opening a count sheet, the count list in the phone app, or a count\'s linked exceptions now says "We couldn\'t check your warehouse access. Try again in a moment." Before, these said that nothing was changed, which did not fit a page that only shows information.',
+        whyItMatters:
+          'The sentence now matches what you were doing: you were opening something, not changing it.',
+        howItAffectsYou:
+          'Nothing is lost when you see this sentence. Adding a note to a count keeps its own sentence, which says that nothing was changed.',
+        whatToDo:
+          'Wait a moment and try again.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  {
+    id: 'security-settings-messages-and-page-rules-2026-12',
+    revision: 1,
+    // Web only (PRs #835, #836, #837, #839, #840, #841, #843). The phone is unchanged.
+    // Left out on purpose: how the checks are made and anything about misuse.
+    status: 'published',
+    title: 'Settings say what could not be confirmed, and more menus, tours and buttons show only what you can use',
+    summary:
+      'Security, Profile, API keys and Integrations in Settings say what could not be confirmed when a request gets no answer. Webhook buttons wait for their answer. The Overview chart, Team, Help, the command search and purchase orders show only what you can use. Cycle counts say when your warehouse access could not be checked, and Movements dates follow the organization\'s midnight. These are web changes.',
+    publishedAt: '2026-12-08T03:50:00Z',
+    entries: [
+      {
+        id: 'security-settings-say-what-could-not-be-confirmed',
+        category: 'improved',
+        area: 'Settings: Security',
+        title: 'Security settings say what could not be confirmed when a request gets no answer',
+        whatChanged:
+          'On Settings, Security, a request that gets no answer now says what could not be confirmed and where to look, for example "We couldn\'t confirm that your password was changed. Check which password signs you in before trying again." or "We couldn\'t confirm that the authenticator was turned on. Reload the page to see whether two-factor authentication is on before trying again." Passkeys, device names, sign-in alerts and the organization MFA policy do the same. On a page older than the latest StockPilot update, these say to reload the page, then try again.',
+        whyItMatters:
+          'After no answer, the page cannot know whether the change was saved, so it says what it could not confirm instead of leaving you waiting.',
+        howItAffectsYou:
+          'Each screen keeps showing what it last confirmed and its buttons work again. No screen says that the change was made or that it was not. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Follow the sentence: it says whether to reload the page or to check somewhere else before you try again, so the same change is not made twice.',
+        link: { href: '/dashboard/settings/security', label: 'Open Security settings' },
+      },
+      {
+        id: 'profile-keys-integrations-say-what-could-not-be-confirmed',
+        category: 'improved',
+        area: 'Settings: Profile and connections',
+        title: 'Email change, account deletion, API keys and connections say what could not be confirmed',
+        whatChanged:
+          'On Settings, Profile, API keys and Integrations, a request that gets no answer now says what could not be confirmed. Examples: "We couldn\'t confirm that the email change was started. Reload the page to see whether it is pending before trying again." and "We couldn\'t confirm that the key was created. Reload the page to see your API keys before trying again." The same goes for Delete account, Create key, Revoke, and the QuickBooks, EasyPost and Sage Intacct connections. Import items from Intacct says "We couldn\'t confirm that the items were imported. Check the items list before trying again."',
+        whyItMatters:
+          'After no answer, the page cannot know whether the change was saved.',
+        howItAffectsYou:
+          'The page keeps showing what it last confirmed, for example a key still shown as Active, and its buttons work again. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Follow the sentence before you try again. For Import items from Intacct, check the items list first.',
+        link: { href: '/dashboard/settings/profile', label: 'Open Profile settings' },
+      },
+      {
+        id: 'webhook-buttons-wait-for-their-answer',
+        category: 'fixed',
+        area: 'Settings: Webhooks',
+        title: 'Webhook buttons wait for their answer',
+        whatChanged:
+          'In Settings, Webhooks & alerts, while a request for an endpoint is on its way, that row\'s Send test, Disable or Enable, and Delete buttons are turned off. They come back after the answer, after a refusal, and after no answer. Other rows stay usable.',
+        whyItMatters:
+          'Pressing a button a second time before the first request finished could send the request again, for example a second test message.',
+        howItAffectsYou:
+          'You may see a row\'s three buttons greyed out for a moment after you press one. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'overview-value-chart-controls-for-managers',
+        category: 'fixed',
+        area: 'Overview',
+        title: 'The Overview value chart shows its filters only to people who can use them',
+        whatChanged:
+          'On Overview, the location filter, the Cost and Retail toggle and the Compare menu on the Inventory value chart are now shown only to owners, admins and managers. Staff and view-only members see the same chart without those three controls.',
+        whyItMatters:
+          'For staff and view-only members, each of the three ended in "Couldn\'t load this view. Please try again."',
+        howItAffectsYou:
+          'Owners, admins and managers see no change. Extra permissions granted to a staff or view-only member do not bring the controls back. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need the chart filters, ask an owner or admin about your role.',
+        link: { href: '/dashboard', label: 'Open Overview' },
+      },
+      {
+        id: 'team-own-row-no-change-role-or-remove',
+        category: 'fixed',
+        area: 'Team',
+        title: 'Your own row on Team no longer offers Change role or Remove',
+        whatChanged:
+          'On Team, the menu on your own row no longer shows Change role or Remove. The rest of the menu stays, such as Send password reset.',
+        whyItMatters:
+          'The server does not allow you to change your own role or remove your own membership, so those two entries could only fail.',
+        howItAffectsYou:
+          'Other members\' rows are unchanged. To change your role or leave, another admin does it. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Ask another admin to change your role or remove you.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite'] },
+      },
+      {
+        id: 'help-lists-only-tours-you-can-open',
+        category: 'improved',
+        area: 'Help',
+        title: 'Help lists only the page tours you can open',
+        whatChanged:
+          'Help & Learning now lists a page tour only when you can open that tour\'s page. If a module is switched off, its tours are not listed. In the workflow guides, a step that starts a tour keeps its words and loses only its link when you cannot open that page.',
+        whyItMatters:
+          'Before, every tour was listed, and some started on a page you are sent away from, or on a module that is switched off.',
+        howItAffectsYou:
+          'Which tours you see follows your role and permissions and the modules your organization has on. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If a tour you expect is missing, ask an owner or admin whether you have access to that page.',
+      },
+      {
+        id: 'demo-scenarios-follow-your-access',
+        category: 'improved',
+        area: 'Overview (demo organization)',
+        title: 'The demo organization\'s guided scenarios show only the ones you can open',
+        whatChanged:
+          'In the demo organization, the guided scenarios card on Overview now shows a link only when you can open its page. The card\'s sentence now reads "This organization is sample data — try anything, break nothing. Guided scenarios:". If no scenario is left, the card is not shown.',
+        whyItMatters:
+          'The sentence used to say "Five guided scenarios", which is no longer true for everyone.',
+        howItAffectsYou:
+          'Only the demo organization is affected. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'search-and-shortcuts-follow-page-permissions',
+        category: 'improved',
+        area: 'Search and shortcuts',
+        title: 'Search and shortcuts offer only the pages you can open',
+        whatChanged:
+          'The command search and the g and n shortcuts now offer Items, Categories, Locations and Suppliers only to members who can open those pages.',
+        whyItMatters:
+          'A destination is now offered only when its page would let you in.',
+        howItAffectsYou:
+          'Which of the four you are offered follows your role and permissions. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'purchase-order-buttons-follow-manage-permission',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'A purchase order page shows its action buttons only to people who can use them',
+        whatChanged:
+          'On a purchase order, Edit, Mark as ordered, Cancel PO and Make recurring are now shown only to members who can manage purchase orders. Download PDF and the rest of the page stay for everyone who can read purchase orders. When the buttons are hidden, no empty space is left in the page header.',
+        whyItMatters:
+          'The server refuses all four without the manage permission, so they were buttons that could only fail.',
+        howItAffectsYou:
+          'By default owners, admins and managers see all four, and staff and view-only members see none. A member whose manage permission was changed follows the change. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need these buttons, ask an owner or admin to give you the manage purchase orders permission.',
+        link: { href: '/dashboard/purchase-orders', label: 'Open purchase orders' },
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'cycle-counts-say-when-warehouse-access-could-not-be-checked',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Cycle counts say when your warehouse access could not be checked',
+        whatChanged:
+          'If the check of which warehouses you can see fails, the Cycle counts page now shows its heading and "We couldn\'t check your warehouse access. Try again in a moment." A count\'s page shows the Back to cycle counts link and the same sentence.',
+        whyItMatters:
+          'Before, these pages showed a general error card or "Page not found", which was not true.',
+        howItAffectsYou:
+          'This shows only while the check is failing. This entry is about the web pages.',
+        whatToDo:
+          'Wait a moment and reload the page.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'movements-days-follow-organization-midnight',
+        category: 'fixed',
+        area: 'Movements',
+        title: 'Movements From and To dates, and the CSV export, follow the organization\'s midnight',
+        whatChanged:
+          'On Movements, the From and To dates now cut each day at midnight in the organization\'s time zone, on the page and in the CSV export. They used to cut at midnight UTC. If the organization\'s time zone is missing or cannot be read, the dates are cut at midnight UTC as before.',
+        whyItMatters:
+          'A day picked in From and To could drop that day\'s evening and include the evening before, depending on the time zone.',
+        howItAffectsYou:
+          'The page, the small-ledger view and the CSV file now hold the same rows for the same dates. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you saved a Movements CSV for a date range before this change, export it again to compare.',
+        link: { href: '/dashboard/movements', label: 'Open Movements' },
+        audience: { anyPermission: ['activity_logs:read'] },
+      },
+    ],
+  },
+  {
+    id: 'messages-organization-and-permission-rules-2026-12',
+    revision: 1,
+    // Web only (PRs #821 to #831 and #833). The phone is unchanged. Left out on purpose: how the checks are made.
+    // Still owed: the Sage 50 line (B12, merged as #386, promised in ended-session-group-page-fixes-2026-10), held
+    // until the page is walked across an ended session.
+    status: 'published',
+    title: 'More screens say what did not happen, the web says "organization", and pages follow your permissions',
+    summary:
+      'Orders, purchase orders, receiving, cycle counts, Settings, Admin, Team, Customers and Billing now say what did not happen when a request gets no answer, and what to do next. Permissions and Team access say when a change could not be confirmed. The web says organization where it said workspace. The Items bulk bar and several pages follow your permissions, and a view-only member cannot save on a cycle count. These are web changes; the phone is unchanged.',
+    publishedAt: '2026-12-07T15:46:00Z',
+    entries: [
+      {
+        id: 'orders-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Orders say what did not happen when a request gets no answer',
+        whatChanged:
+          'When a request on an order gets no answer, the button now stops waiting and says one sentence. Where trying again is safe it says, for example, "We couldn\'t save the notes. Check your connection and try again." Where the change may have gone through it says, for example, "We couldn\'t confirm that the order was closed. Check the order before trying again." A page older than the latest StockPilot update says to reload the page.',
+        whyItMatters:
+          'Before, the spinner kept turning or an error page appeared, with no sentence about what had not happened.',
+        howItAffectsYou:
+          'This covers approving, denying, picking, packing, staging, in transit, closing, the signature, assigning a driver or picker, adding or removing items, changing a quantity, notes, the deadline, proof of delivery, holding stock and cancelling. These are web changes; the phone is unchanged.',
+        whatToDo:
+          'If you see the second sentence, open the order and check it before you try again, so the same change is not made twice.',
+        link: { href: '/dashboard/orders', label: 'Open Orders' },
+        audience: { modules: ['orders'] },
+      },
+      {
+        id: 'purchase-orders-receiving-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Purchase orders',
+        title: 'Purchase orders, imports, receiving and suppliers say what did not happen',
+        whatChanged:
+          'Saving, renaming, sending, cancelling and attaching on a purchase order, the steps of a purchase order import, the recurring order panel, the supplier list and the supplier form now say what did not happen when a request gets no answer, in the same two sentences as Orders. Post receipt asks for a second press: "We couldn\'t confirm that the receipt was posted. Press Post receipt again: a receipt is never posted twice."',
+        whyItMatters:
+          'Before, these buttons kept their spinner or went to an error page. For a receipt, you could not tell whether the stock had been added.',
+        howItAffectsYou:
+          'Pressing Post receipt again is safe: if the first press did arrive, you are shown that receipt and nothing is added a second time, even if you closed and reopened the dialog. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If a receipt does not confirm, press Post receipt again. For any other "could not confirm" sentence, check the purchase order before you try again.',
+        link: { href: '/dashboard/purchase-orders', label: 'Open purchase orders' },
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'counts-bundles-schedule-reports-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Counts, Schedule and more',
+        title: 'Cycle counts, bundles, Schedule, procedures, reports and support say what did not happen',
+        whatChanged:
+          'Buttons on cycle counts, bundles, Schedule, procedures and reports, and on exceptions, movements, maintenance requests, the Support form and Accept invite, now say what did not happen when a request gets no answer, in the same two sentences as Orders. Examples are Draft PO from suggestions, an exception\'s Acknowledge, Add note and Check now, a movement\'s note, and a maintenance request\'s Archive and Cancel request.',
+        whyItMatters:
+          'Before, these buttons kept their spinner, or stopped and said nothing.',
+        howItAffectsYou:
+          'This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you see "could not confirm", check the place the sentence names before you try again.',
+      },
+      {
+        id: 'admin-team-customers-billing-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Admin, Team and Billing',
+        title: 'Admin, Team, Customers and Billing say what did not happen',
+        whatChanged:
+          'Buttons on the Admin, Team, Customers and Billing pages now say what did not happen when a request gets no answer, in the same two sentences as Orders. "We couldn\'t confirm that ..." is used where the change may have gone through: a new warehouse, category, location, tag or customer, an invite sent, resent or revoked, a member removed, and ownership transferred.',
+        whyItMatters:
+          'Before, these buttons kept their spinner, said nothing, or went to an error page.',
+        howItAffectsYou:
+          'Changing a role, a member\'s access and Send password reset have their own sentences, told in the Permissions and Team entry. These are web changes; the phone is unchanged.',
+        whatToDo:
+          'If you see "could not confirm", check the list the sentence names (for example Pending invites) before you try again.',
+      },
+      {
+        id: 'settings-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Settings say what did not happen when a request gets no answer',
+        whatChanged:
+          'Saving, uploading, archiving and switching on the Settings pages now say what did not happen when a request gets no answer, in the same two sentences as Orders. This includes the dashboard layout, the navigation, the terminology labels, an industry setup, the QuickBooks account mapping and the Sage Intacct settings. A switch that got no answer goes back to what it showed. Moving a custom field up or down says: "We couldn\'t confirm that the fields were reordered. Reload the page to see their order before trying again."',
+        whyItMatters:
+          'Before, a switch could stay on after the save failed, and buttons kept their spinner or said nothing.',
+        howItAffectsYou:
+          'A "could not confirm" sentence covers a restore point, a restore, a new field, a new or duplicated public link, the digest preview, and on webhooks a new endpoint, a test, and enabling or disabling an endpoint. The sign-in and security screens (sessions, API keys, authenticator, passkeys, sign-in alerts, password, email change, delete account) and connecting or disconnecting QuickBooks, Sage Intacct and EasyPost are not changed yet. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you see "could not confirm", check the place the sentence names before you try again.',
+      },
+      {
+        id: 'permissions-team-access-say-what-could-not-be-confirmed',
+        category: 'improved',
+        area: 'Permissions and Team',
+        title: 'Permissions and Team access say what could not be confirmed',
+        whatChanged:
+          'On Permissions in Settings, a box or the Auditor preset that gets no answer now says "We couldn\'t confirm that the permission was saved. Reload the page to see the permissions before trying again." On Team, Change role says "We couldn\'t confirm that the role was changed. Reload the page to see the member\'s role before trying again.", and saving a member\'s warehouse or charter access says the same about the member\'s access. Send password reset says "We couldn\'t confirm that the reset link was sent. Check with the member before trying again."',
+        whyItMatters:
+          'After no answer, the page cannot know whether the change was saved. For access, guessing wrong could show a member with less access than they hold.',
+        howItAffectsYou:
+          'Until you reload, a permission box whose save could not be confirmed is shown ticked if it was ticked before or was just ticked, so the page never shows less access than may be held. The message keeps its own place and is not replaced by a later "Saved". These are web changes; the phone is unchanged.',
+        whatToDo:
+          'Reload the page and read what it shows before you change the same thing again. For a reset link, ask the member whether the email arrived.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite'] },
+      },
+      {
+        id: 'web-says-organization',
+        category: 'improved',
+        area: 'Wording',
+        title: 'The web says "organization" where it said "workspace"',
+        whatChanged:
+          'Sentences and labels across Items, Books, Team, Settings, onboarding, the unsubscribe pages and the tours now say "organization" instead of "workspace". The rest of each sentence is unchanged.',
+        whyItMatters:
+          'The app uses one word for the thing you belong to.',
+        howItAffectsYou:
+          'A few places still say "workspace" for now, for example the Settings and sidebar group heading and "Workspace timezone". Emails, the public pages and the phone are not changed.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'view-only-member-cannot-save-on-cycle-count',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'A view-only member cannot save on a cycle count',
+        whatChanged:
+          'A view-only member cannot save on a cycle count: entering or clearing a count, an AI shelf scan, cancelling, posting, adding a note and releasing a count are each refused with "Your role is view-only, so nothing was saved. Ask an admin if you need to make changes." Reading a count is unchanged.',
+        whyItMatters:
+          'The rule is now applied to every way of saving on a count, not only the count boxes.',
+        howItAffectsYou:
+          'Everyone else works as before. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need to enter counts, ask an owner or admin to change your role.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'pages-follow-your-permissions',
+        category: 'improved',
+        area: 'Permissions',
+        title: 'Pages follow your permissions',
+        whatChanged:
+          'The Items, Books, Categories, Locations and Suppliers pages, and an item, book or rental item page, now ask for the same permission as their link in the sidebar. A member without it is sent to the dashboard.',
+        whyItMatters:
+          'A page and its menu link now agree, so a link you cannot use is not a page you can still open by its address.',
+        howItAffectsYou:
+          'Every default role holds these permissions, so you are affected only if someone took one away from you. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you are sent to the dashboard from a page you need, ask an owner or admin for the permission.',
+      },
+      {
+        id: 'items-bulk-bar-shows-what-you-can-use',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'The bulk bar on Items shows only what you can use',
+        whatChanged:
+          'With items selected on Items, Books or Rental items, Set category, Set supplier, Add tags, Remove tags, Set location, Set rack, Archive and Restore now show only to people who can edit items, and Create draft POs only to people who can manage purchase orders while Purchase orders is turned on. On Bulk ISBN import, a row whose lookup gets no answer now says "We couldn\'t reach the server. Check your connection and try again."',
+        whyItMatters:
+          'These actions were already refused for people without the permission; the buttons now match.',
+        howItAffectsYou:
+          'If you cannot edit items you still see Print labels and Clear, and Start an order if you can place orders. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'To use an action you no longer see, ask an owner or admin for the permission.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'stage-tiles-and-group-chips-keep-their-place',
+        category: 'improved',
+        area: 'Layout',
+        title: 'Stage tiles and group chips keep to their place',
+        whatChanged:
+          'On a narrow screen the row of stage tiles on Orders and Maintenance no longer ends with a single tile on its own row. In the Items and Books tables, a long "In group" or "Same SKU as records in" chip now wraps inside the Item column, so the table no longer scrolls sideways. In Grid view that chip stays inside its card on one line, and Add to group sits under it where it can be clicked.',
+        whyItMatters:
+          'A lone tile looked like a mistake, a long chip pushed the table wider than the screen, and on a Grid card Add to group could fall outside the card.',
+        howItAffectsYou:
+          'A short chip, and a card without the chip, are unchanged. Nothing changes for the stage tiles on a wide screen. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  {
+    id: 'menus-and-messages-follow-access-2026-12',
+    revision: 1,
+    // Web only (PRs #811, #813, #815, #816, #817, #818, #819, #820); the phone is unchanged until its next
+    // update, except the morning briefing notification, which the server writes. Left out on purpose: how the checks are
+    // made and anything about misuse.
+    status: 'published',
+    title: 'Messages say what did not happen, and menus show only what you can use',
+    summary:
+      "When a request in Items or Books gets no answer, the screen now says what did not happen and what to do. Settings tiles, Billing buttons, report downloads, Search, shortcuts and procedure comments now show only what you can use. A view-only member sees the read-only cycle count, Today's briefing counts every low-stock item, and a refused return step stays on the page. These are web changes; the phone is unchanged until its next update, except the morning briefing notification the server writes.",
+    publishedAt: '2026-12-07T07:35:00Z',
+    entries: [
+      {
+        id: 'items-books-say-what-did-not-happen',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'Items and Books say what did not happen when a request gets no answer',
+        whatChanged:
+          'When a request in Items or Books gets no answer, the screen now stops waiting and says what did not happen. Where trying again is safe it says, for example, "We couldn\'t save the view. Check your connection and try again." Where the change may have gone through, as with stock, it says "We couldn\'t confirm that the stock was adjusted. Check the item\'s stock before trying again." A page older than the latest StockPilot update says to reload the page.',
+        whyItMatters:
+          'Before, the spinner kept turning or an error page appeared, with no sentence about what had not happened.',
+        howItAffectsYou:
+          'This covers adjusting, transferring, removing and placing stock, bulk actions, the CSV and ISBN imports, serial numbers, saved views, product groups, duplicating an item, photos, prices and the scan shortcut. The item form and the sized-variants button are not changed yet. These are web changes; the phone is unchanged.',
+        whatToDo:
+          'If you see the second sentence, check the place it names before you try again, so the same change is not made twice.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'settings-billing-show-only-what-you-can-use',
+        category: 'improved',
+        area: 'Settings and Billing',
+        title: 'Settings tiles and Billing buttons show only what you can use',
+        whatChanged:
+          'In Settings, the Public requests tile now shows only to people who have Manage public request links or Edit organization details, and the Backups & restore tile only to people who have Edit organization details. These are the rules the pages already apply. On Billing, the Upgrade to Pro, Upgrade to Business and Manage subscription buttons now show only to people who have Manage billing.',
+        whyItMatters:
+          'A tile or button that leads to something you cannot use is no longer shown.',
+        howItAffectsYou:
+          'A manager no longer sees the Public requests tile unless given one of those permissions. Someone who can read Billing but not manage it, which includes admins, still sees the plan and its limits without the buttons. The Organization tile is not changed yet. These are web changes; the phone is unchanged.',
+        whatToDo:
+          'To use Public requests or Backups & restore, ask an owner or admin. To change the plan, ask an owner.',
+      },
+      {
+        id: 'cycle-count-view-only-member-read-only',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'A view-only member sees the read-only cycle count',
+        whatChanged:
+          'A member whose role is view-only now opens a cycle count as the read-only count, with no boxes to type quantities into, whatever extra permissions they were given.',
+        whyItMatters:
+          'Saving a count is refused for a view-only member, so the boxes only led to a refusal.',
+        howItAffectsYou:
+          'Everyone else sees the same count as before. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you need to enter counts, ask an owner or admin to change your role.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'briefing-low-stock-number-real-total',
+        category: 'fixed',
+        area: 'Briefing',
+        title: "Today's briefing counts every low-stock item",
+        whatChanged:
+          "Today's briefing and the morning briefing notification now say how many items are at or under their reorder point using the Overview's own number, even when that is more than 8. Before, the line could stop at 8, the length of the short list under it.",
+        whyItMatters:
+          'The briefing and the Overview now agree.',
+        howItAffectsYou:
+          "The list under the line still shows the first 8 items. If the Overview's number cannot be read, the line counts the items in the list, as before. The notification reaches phones now, because the server writes it.",
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/insights', label: 'Open Briefing' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'refused-return-step-stays-on-page',
+        category: 'improved',
+        area: 'Returns',
+        title: 'A refused return step stays on the page',
+        whatChanged:
+          'On a return, when Approve, Receive or Process is refused, the reason now stays on the page in a box with a Done button, until you choose Done or try again. It still shows briefly as a message too.',
+        whyItMatters:
+          'A message that disappears is easy to miss, and the reason is what tells you what to do next.',
+        howItAffectsYou:
+          'The reason is the same sentence as before. This is a web change; the phone is unchanged until its next update.',
+        whatToDo:
+          'Read the reason, then choose Done or try the step again.',
+        link: { href: '/dashboard/returns', label: 'Open Returns' },
+        audience: { anyPermission: ['returns:manage'], modules: ['returns'] },
+      },
+      {
+        id: 'procedure-comments-only-for-people-who-can-post',
+        category: 'improved',
+        area: 'Procedures',
+        title: 'Procedure comments and Reply show only to people who can post',
+        whatChanged:
+          'On a procedure, the comment box ("Add a comment…") and the Reply button now show only to people who can post comments, which needs the Manage categories permission. Everyone who can open the procedure still reads the discussion, and your own comment keeps Edit and Delete. When a procedure video upload gets no answer, it now says "We couldn\'t reach the server. Check your connection and try again."',
+        whyItMatters:
+          "The comment box and Reply were shown to people whose comment would be refused. The upload used to show the browser's own words.",
+        howItAffectsYou:
+          'If you cannot post, you read the discussion without the box and the Reply button. Refusals keep their own sentences. These are web changes; the phone is unchanged.',
+        whatToDo:
+          'To post a comment, ask an owner or admin for the Manage categories permission.',
+        link: { href: '/dashboard/procedures', label: 'Open Procedures' },
+        audience: { modules: ['procedures'] },
+      },
+      {
+        id: 'ai-assistant-connection-sentence',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'The AI Assistant says when it could not reach the server',
+        whatChanged:
+          'In the AI Assistant, when opening a saved chat, deleting a chat or sending a message gets no answer, it now says "We couldn\'t reach the server. Check your connection and try again." instead of the browser\'s own words.',
+        whyItMatters:
+          "The browser's words, such as a failed fetch, say nothing about what to do.",
+        howItAffectsYou:
+          'When the server answers with a refusal, the refusal keeps its own sentence. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'If you see it, check your connection and try again.',
+        link: { href: '/dashboard/ai', label: 'Open AI Assistant' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'search-and-shortcuts-list-what-you-can-open',
+        category: 'improved',
+        area: 'Search and shortcuts',
+        title: 'Search and the keyboard shortcuts list only what you can open',
+        whatChanged:
+          'Search (Cmd+K, or Ctrl+K) now lists under "Jump to" only the pages you can open, and its "Quick actions" (New item, New purchase order and New cycle count) only the ones you can create. The g and n key sequences and the Keyboard shortcuts list follow the same rules: a sequence that leads to a page you cannot open does nothing and is not listed. With a screen reader, Search now says "No matches." when nothing matches.',
+        whyItMatters:
+          "These lists used to offer every page, whether or not your role, permissions and the organization's features let you open it.",
+        howItAffectsYou:
+          'The rules are the same ones the sidebar links and the pages use. A group with nothing left is not drawn. The words "No matches." were already shown; they are now also spoken. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+      },
+      {
+        id: 'report-downloads-only-for-people-who-can-export',
+        category: 'improved',
+        area: 'Reports',
+        title: 'Report downloads show only to people who can export reports',
+        whatChanged:
+          'On the report pages and the Reports page, the CSV, Excel and PDF buttons now show only to people who have Export reports. The Export button on the Overview shows only to people who can read and export reports. On Reorder forecast, the Draft PO from suggestions button shows only to people who can manage and read purchase orders while Purchase orders is turned on.',
+        whyItMatters:
+          'A button that would be refused is no longer shown.',
+        howItAffectsYou:
+          'If you can read reports but not export them, you read each report as before, with the range pickers and filters, and see no download buttons. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'To download reports, ask an owner or admin for the Export reports permission.',
+        link: { href: '/dashboard/reports', label: 'Open Reports' },
+        audience: { anyPermission: ['reports:read'] },
+      },
+      {
+        id: 'ai-assistant-message-too-long-stays-in-box',
+        category: 'improved',
+        area: 'AI Assistant',
+        title: 'An AI Assistant message that is too long stays in the box',
+        whatChanged:
+          'In the AI Assistant, a message longer than 2,000 characters is no longer sent. It stays in the box, and a note above the box says "Your message is too long. Keep it to 2,000 characters or fewer." A message of exactly 2,000 characters is sent.',
+        whyItMatters:
+          'Before, the message appeared as your turn and the box was emptied, and only then was it refused.',
+        howItAffectsYou:
+          'The note is read aloud by a screen reader. It goes away when the message is short enough, when you send, or when you start a new chat. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'Shorten the message, or send it in two parts.',
+        link: { href: '/dashboard/ai', label: 'Open AI Assistant' },
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'dashed-isbn-13-counted-once',
+        category: 'fixed',
+        area: 'Books',
+        title: 'An ISBN-13 written with dashes or spaces is counted once',
+        whatChanged:
+          'When Bulk ISBN import reads a file you upload, an ISBN-13 written with dashes or spaces is now counted once. Before, the same digits were also read as a made-up ISBN-10, so the list counted extra ISBNs and showed a failed lookup row for each made-up one.',
+        whyItMatters:
+          'A list of dashed ISBN-13s could look longer than it was.',
+        howItAffectsYou:
+          'An ISBN-10 that follows a stray 978 is still found. The order of the list is unchanged. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/books/import', label: 'Open Bulk ISBN import' },
+        audience: { anyPermission: ['items:import'], modules: ['books'] },
+      },
+      {
+        id: 'invite-email-required-read-aloud',
+        category: 'improved',
+        area: 'Team',
+        title: '"Email is required." is read aloud on the invite form',
+        whatChanged:
+          'When you send Invite a member with no email, a screen reader now reads the note under the Email field, "Email is required.", as it appears.',
+        whyItMatters:
+          'The note was only seen, not spoken.',
+        howItAffectsYou:
+          'The words do not change, and nothing looks different. This is a web change; the phone is unchanged.',
+        whatToDo:
+          'No action needed.',
+        link: { href: '/dashboard/team', label: 'Team' },
+        audience: { anyPermission: ['members:invite'] },
       },
     ],
   },

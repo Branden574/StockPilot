@@ -104,7 +104,7 @@ describe('GET /api/reports/[slug]/csv: the caller is checked before the export b
     const s = signIn({ role: 'viewer', permissions: new Set(['reports:export']) });
     const r = await get('stock-movements', '?days=30');
     expect(r.status).toBe(403);
-    expect(r.body?.message).toMatch(/reports:read/);
+    expect(r.body?.message).toBe('You do not have access to do that.');
     expect(exportRateLimited).not.toHaveBeenCalled();
     expect(s.rpcCalls).toEqual([]);
   });

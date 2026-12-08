@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { LocalDateTime } from '@/components/ui/local-datetime';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import {
   NOT_ME_WORDS,
   signInAlertBadges,
@@ -84,8 +86,21 @@ function AnswerButtons({ alert }: { alert: MySignInAlert }) {
 
   async function wasMe() {
     setConfirming(true);
-    const res = await confirmSignInAlertAction({ alertId: alert.id });
-    setConfirming(false);
+    let res: Awaited<ReturnType<typeof confirmSignInAlertAction>>;
+    try {
+      res = await confirmSignInAlertAction({ alertId: alert.id });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the alert may be marked already. It stays
+      // open here, with both answers, as the server last said.
+      toast.error(
+        requestUnconfirmedReloadMessage(e, 'this sign-in was marked as yours', 'the alert'),
+      );
+      return;
+    } finally {
+      setConfirming(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;
@@ -97,15 +112,36 @@ function AnswerButtons({ alert }: { alert: MySignInAlert }) {
   async function notMe() {
     setError(null);
     setReporting(true);
-    const res = await reportSignInAlertAction({ alertId: alert.id });
-    if (!res.ok) {
-      setReporting(false);
-      setError(res.error.message);
-      // Reported already, from the email's link or another tab: show it so.
-      if (res.error.code === 'conflict') router.refresh();
-      return;
+    // True once the browser is on its way to the password reset: the question
+    // then stays held until the page is gone, as before.
+    let leaving = false;
+    try {
+      const res = await reportSignInAlertAction({ alertId: alert.id });
+      if (!res.ok) {
+        setError(res.error.message);
+        // Reported already, from the email's link or another tab: show it so.
+        if (res.error.code === 'conflict') router.refresh();
+        return;
+      }
+      leaving = true;
+      leaveAfterReport.go('/reset');
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so every session may have been ended, this one
+      // too. The question stays open and says so inside itself: it does not
+      // say the sessions are ended, nor that they are not, and the browser is
+      // not sent to the reset page on a guess.
+      setError(
+        requestUnconfirmedReloadMessage(
+          e,
+          'every session was ended',
+          'whether you are still signed in',
+        ),
+      );
+    } finally {
+      if (!leaving) setReporting(false);
     }
-    leaveAfterReport.go('/reset');
   }
 
   return (

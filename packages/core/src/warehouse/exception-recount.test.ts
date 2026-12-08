@@ -474,7 +474,7 @@ describe('recountDisabledReason / selection', () => {
   // real reason was the Cycle Counts module being off.
   it('says the real reason Recount is withheld', () => {
     expect(recountUnavailableCopy('module_disabled')).toBe(
-      'Cycle Counts is turned off for this organization, so a recount cannot be started.',
+      'Cycle counts are turned off for this organization, so a recount cannot be started.',
     );
     expect(recountUnavailableCopy('not_permitted')).toBe(RECOUNT_MANAGER_ONLY_COPY);
     // Unknown or missing: the permission rule, as before.

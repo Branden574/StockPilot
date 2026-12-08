@@ -89,6 +89,21 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
   const [selected, setSelected] = React.useState<Set<string>>(new Set(['order.created']));
   const [busy, setBusy] = React.useState(false);
   const [newSecret, setNewSecret] = React.useState<string | null>(null);
+  // Rows with a request on its way. The ref answers a second press that lands
+  // before the next render; the state disables the row's buttons.
+  const [busyRows, setBusyRows] = React.useState<ReadonlySet<string>>(new Set());
+  const busyRowsRef = React.useRef<Set<string>>(new Set());
+
+  function startRow(id: string): boolean {
+    if (busyRowsRef.current.has(id)) return false;
+    busyRowsRef.current.add(id);
+    setBusyRows(new Set(busyRowsRef.current));
+    return true;
+  }
+  function endRow(id: string) {
+    busyRowsRef.current.delete(id);
+    setBusyRows(new Set(busyRowsRef.current));
+  }
 
   const toggleEvent = (e: string) =>
     setSelected((prev) => {
@@ -137,6 +152,7 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
   }
 
   async function test(id: string) {
+    if (!startRow(id)) return;
     let res: Awaited<ReturnType<typeof testIntegrationEndpointAction>>;
     try {
       res = await testIntegrationEndpointAction(id);
@@ -147,6 +163,8 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
       // again would post a second test message to the destination.
       toast.error(requestUnconfirmedMessage(e, 'the test was sent', 'the destination'));
       return;
+    } finally {
+      endRow(id);
     }
     if (!res.ok) return toast.error(res.error.message);
     if (res.data.ok) toast.success('Test delivered — check the destination.');
@@ -154,6 +172,7 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
   }
 
   async function toggleEnabled(ep: PanelEndpoint) {
+    if (!startRow(ep.id)) return;
     const enable = !ep.enabled;
     let res: Awaited<ReturnType<typeof setIntegrationEndpointEnabledAction>>;
     try {
@@ -173,6 +192,8 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
         ),
       );
       return;
+    } finally {
+      endRow(ep.id);
     }
     if (!res.ok) return toast.error(res.error.message);
     router.refresh();
@@ -180,6 +201,7 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
 
   async function remove(id: string) {
     if (!window.confirm('Delete this endpoint? Events will stop being delivered to it.')) return;
+    if (!startRow(id)) return;
     let res: Awaited<ReturnType<typeof deleteIntegrationEndpointAction>>;
     try {
       res = await deleteIntegrationEndpointAction(id);
@@ -190,6 +212,8 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
       // again removes nothing else: the server answers that it is not found.
       toast.error(requestFailedMessage(e, 'delete the endpoint'));
       return;
+    } finally {
+      endRow(id);
     }
     if (!res.ok) return toast.error(res.error.message);
     toast.success('Endpoint deleted.');
@@ -318,54 +342,64 @@ export function WebhooksPanel({ endpoints }: { endpoints: PanelEndpoint[] }) {
         <p className="text-muted-foreground text-[13px]">No endpoints yet.</p>
       ) : endpoints.length > 0 ? (
         <ul className="divide-border divide-y rounded-lg border">
-          {endpoints.map((ep) => (
-            <li
-              key={ep.id}
-              className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Badge variant={ep.enabled ? 'success' : 'outline'} dot>
-                    {TYPE_LABEL[ep.type]}
-                  </Badge>
-                  <span className="text-muted-foreground truncate font-mono text-[12px]">
-                    {ep.url}
-                  </span>
+          {endpoints.map((ep) => {
+            const rowBusy = busyRows.has(ep.id);
+            return (
+              <li
+                key={ep.id}
+                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Badge variant={ep.enabled ? 'success' : 'outline'} dot>
+                      {TYPE_LABEL[ep.type]}
+                    </Badge>
+                    <span className="text-muted-foreground truncate font-mono text-[12px]">
+                      {ep.url}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground mt-1 text-[12px]">
+                    {ep.eventTypes.length} event{ep.eventTypes.length === 1 ? '' : 's'}
+                    {ep.description ? ` · ${ep.description}` : ''}
+                    {ep.lastStatus ? ` · last: ${ep.lastStatus}` : ''}
+                  </div>
                 </div>
-                <div className="text-muted-foreground mt-1 text-[12px]">
-                  {ep.eventTypes.length} event{ep.eventTypes.length === 1 ? '' : 's'}
-                  {ep.description ? ` · ${ep.description}` : ''}
-                  {ep.lastStatus ? ` · last: ${ep.lastStatus}` : ''}
-                </div>
-              </div>
-              {/* 8 px apart: the small buttons' 44 px touch areas (coarse
+                {/* 8 px apart: the small buttons' 44 px touch areas (coarse
                   pointers) must not overlap. */}
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void test(ep.id)}
-                  title="Send test"
-                  aria-label={`Send test to ${endpointName(ep)}`}
-                >
-                  <Send className="h-4 w-4" />
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => void toggleEnabled(ep)}>
-                  {ep.enabled ? 'Disable' : 'Enable'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void remove(ep.id)}
-                  title="Delete"
-                  aria-label={`Delete ${endpointName(ep)}`}
-                  className="text-destructive"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
-            </li>
-          ))}
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void test(ep.id)}
+                    disabled={rowBusy}
+                    title="Send test"
+                    aria-label={`Send test to ${endpointName(ep)}`}
+                  >
+                    <Send className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void toggleEnabled(ep)}
+                    disabled={rowBusy}
+                  >
+                    {ep.enabled ? 'Disable' : 'Enable'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void remove(ep.id)}
+                    disabled={rowBusy}
+                    title="Delete"
+                    aria-label={`Delete ${endpointName(ep)}`}
+                    className="text-destructive"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </SettingsPanel>

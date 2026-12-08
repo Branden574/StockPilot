@@ -3,7 +3,8 @@ import type { AreaSites } from './sites';
 /**
  * Support: the signed-in Support page's form (components/support), the public
  * support form (components/marketing) and the Zendesk page (components/zendesk).
- * Every awaited Server Action in them is accounted for since slice 7.
+ * Every awaited Server Action in them is accounted for since slice 7, and
+ * converted since slice 9.
  */
 export const support: AreaSites = {
   area: 'Support',
@@ -30,18 +31,11 @@ export const support: AreaSites = {
       action: 'disconnectZendeskAction',
       busy: 'none',
     },
+    // Slice 9: the public form (Send ticket), used signed out. The ticket
+    // may have been sent and a visitor has nowhere to look, so it says the
+    // owner's sentence for it (2026-12-07) and keeps what was typed.
+    { file: 'components/marketing/support-form.tsx', action: 'createSupportTicketAction' },
   ],
-  unconverted: [
-    {
-      file: 'components/marketing/support-form.tsx',
-      action: 'createSupportTicketAction',
-      waitsFor:
-        'NEEDS WORDS. The public form (Send ticket) is used signed out, the ticket may have been ' +
-        'sent, and a second send makes a second ticket, so shape (a) is not true; a visitor has ' +
-        'nowhere to look, so shape (b) has no "where to look". A sentence it could say: ' +
-        "\"We couldn't confirm that your ticket was sent. If you don't hear from us in 2 " +
-        'business days, send it again."',
-    },
-  ],
+  unconverted: [],
   ownShape: [],
 };

@@ -180,6 +180,7 @@ export default async function TeamPage() {
         title={title}
         subline="Invite, assign roles, and manage organization access."
         currentUserRole={ctx.role}
+        currentUserId={ctx.userId}
         members={members.map((m) => ({
           id: m.id,
           userId: m.user_id,

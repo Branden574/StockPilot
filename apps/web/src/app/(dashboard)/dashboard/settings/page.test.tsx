@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { effectivePermissions } from '@stockpilot/core';
+import { effectivePermissions, PERMISSIONS } from '@stockpilot/core';
 
 // Binding constraint 6: the maintenance-requests hub tile must be hidden
 // when the module is disabled AND respect the configure-only permission gate
@@ -38,8 +38,16 @@ const moduleAccess = vi.hoisted(() => ({
     checkFailed?: boolean;
   },
 }));
+const publicRequestsAccess = vi.hoisted(() => ({
+  current: { enabled: true, canManage: false } as {
+    enabled: boolean;
+    canManage: boolean;
+    checkFailed?: boolean;
+  },
+}));
 vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async (moduleId: string) => {
+    if (moduleId === 'public_requests') return publicRequestsAccess.current;
     if (moduleId !== 'maintenance_requests') throw new Error(`unexpected module ${moduleId}`);
     return moduleAccess.current;
   }),
@@ -62,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   setCtx('owner');
   moduleAccess.current = { enabled: true, canManage: false };
+  publicRequestsAccess.current = { enabled: true, canManage: false };
 });
 
 describe('Maintenance requests hub tile', () => {
@@ -153,7 +162,7 @@ describe('Email routing hub tile (per-org email routing, migration 0337)', () =>
 describe('grouped hub (redesign W-ST-01)', () => {
   const linkHrefs = () => screen.getAllByRole('link').map((a) => a.getAttribute('href'));
 
-  it('shows a staff member the five base destinations in Account, Workspace and Access', async () => {
+  it('shows a staff member the four base destinations in Account and Access', async () => {
     setCtx('staff');
     render(await SettingsPage());
     expect(new Set(linkHrefs())).toEqual(
@@ -161,13 +170,11 @@ describe('grouped hub (redesign W-ST-01)', () => {
         '/dashboard/settings/profile',
         '/dashboard/settings/security',
         '/dashboard/settings/notifications',
-        '/dashboard/settings/organization',
         '/dashboard/settings/roles',
       ]),
     );
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Account',
-      'Workspace',
       'Access',
     ]);
   });
@@ -178,7 +185,7 @@ describe('grouped hub (redesign W-ST-01)', () => {
   it('adds the Audit log for a manager, and nothing else', async () => {
     setCtx('manager');
     render(await SettingsPage());
-    expect(linkHrefs()).toHaveLength(6);
+    expect(linkHrefs()).toHaveLength(5);
     expect(linkHrefs()).toContain('/dashboard/audit');
     expect(linkHrefs()).not.toContain('/dashboard/settings/public-requests');
   });
@@ -186,7 +193,7 @@ describe('grouped hub (redesign W-ST-01)', () => {
   it('adds Public requests for a manager given "Manage public links"', async () => {
     setCtx('manager', [...effectivePermissions('manager'), 'public_links:manage']);
     render(await SettingsPage());
-    expect(linkHrefs()).toHaveLength(7);
+    expect(linkHrefs()).toHaveLength(6);
     expect(linkHrefs()).toContain('/dashboard/settings/public-requests');
   });
 
@@ -195,6 +202,33 @@ describe('grouped hub (redesign W-ST-01)', () => {
     render(await SettingsPage());
     expect(linkHrefs()).toContain('/dashboard/settings/recovery');
     expect(linkHrefs()).not.toContain('/dashboard/settings/restore-points');
+  });
+
+  // B11 part d: a tile follows its page. The Organization page and its actions
+  // ask the owner or admin role; the Public requests page asks its module.
+  it('offers Organization to an owner and an admin, and to no one below, even with every permission', async () => {
+    for (const role of ['owner', 'admin'] as const) {
+      setCtx(role);
+      const { unmount } = render(await SettingsPage());
+      expect(linkHrefs()).toContain('/dashboard/settings/organization');
+      unmount();
+    }
+    for (const role of ['manager', 'staff', 'viewer'] as const) {
+      setCtx(role, [...PERMISSIONS]);
+      const { unmount } = render(await SettingsPage());
+      expect(linkHrefs()).not.toContain('/dashboard/settings/organization');
+      unmount();
+    }
+  });
+
+  it('hides Public requests while its module is off, and shows it while on', async () => {
+    publicRequestsAccess.current = { enabled: false, canManage: true };
+    const off = render(await SettingsPage());
+    expect(linkHrefs()).not.toContain('/dashboard/settings/public-requests');
+    off.unmount();
+    publicRequestsAccess.current = { enabled: true, canManage: true };
+    render(await SettingsPage());
+    expect(linkHrefs()).toContain('/dashboard/settings/public-requests');
   });
 
   it('shows the owner all 21 destinations once each, as plain anchors that are never prefetched on sight', async () => {

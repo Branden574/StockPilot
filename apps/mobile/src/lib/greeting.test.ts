@@ -3,7 +3,13 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { dayPartAt, homeGreeting, nextDayPartChange } from './greeting';
+import {
+  dayPartAt,
+  homeGreeting,
+  homeGreetingName,
+  homeWorkspaceLabel,
+  nextDayPartChange,
+} from './greeting';
 
 /**
  * THE HOME SCREEN'S GREETING (walk 2026-09-28/29).
@@ -114,5 +120,88 @@ describe('Home reads the clock, and reads it again when it comes back', () => {
     );
     expect(focus).toMatch(/readClock\(\);\s*return \(\) => clearTimeout\(timer\);/);
     expect(src).toMatch(/async function onRefresh\(\) \{\s*setNow\(new Date\(\)\);/);
+  });
+});
+
+// B71: at every launch Home read the email address's first part and "Your
+// workspace" for a moment before the real names. Both now show nothing until
+// there is something real to show.
+describe('homeGreetingName: who Home greets', () => {
+  it('greets by the first word of the full name, loaded or not', () => {
+    expect(homeGreetingName('Avery Quinn', true)).toBe('Avery');
+    expect(homeGreetingName('  Avery   Quinn ', false)).toBe('Avery');
+  });
+
+  it('shows no name while the profile is loading without one', () => {
+    for (const none of [null, undefined, '', '   ']) {
+      expect(homeGreetingName(none, false)).toBeNull();
+    }
+  });
+
+  it('greets "there" once the profile has loaded with no full name', () => {
+    for (const none of [null, undefined, '', '   ']) {
+      expect(homeGreetingName(none, true)).toBe('there');
+    }
+  });
+});
+
+describe('homeWorkspaceLabel: the workspace Home names', () => {
+  const base = {
+    signedIn: true,
+    activeOrgId: 'org-1',
+    activeOrgName: 'Example Co',
+    workspaceLoading: false,
+  };
+
+  it('names the active workspace, or says Workspace when its name is not known', () => {
+    expect(homeWorkspaceLabel(base)).toBe('Example Co');
+    expect(homeWorkspaceLabel({ ...base, workspaceLoading: true })).toBe('Example Co');
+    expect(homeWorkspaceLabel({ ...base, activeOrgName: null })).toBe('Workspace');
+  });
+
+  it('names nothing while the workspace is loading', () => {
+    expect(homeWorkspaceLabel({ ...base, activeOrgId: null, workspaceLoading: true })).toBeNull();
+    expect(
+      homeWorkspaceLabel({ ...base, signedIn: false, activeOrgId: null, workspaceLoading: true }),
+    ).toBeNull();
+  });
+
+  it('says Your workspace once loading has ended with none, as before', () => {
+    expect(homeWorkspaceLabel({ ...base, activeOrgId: null, activeOrgName: null })).toBe(
+      'Your workspace',
+    );
+  });
+});
+
+describe('Home shows no stand-in names at launch', () => {
+  const code = readFileSync(path.resolve(__dirname, '../../app/(drawer)/(tabs)/index.tsx'), 'utf8')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+
+  it('greets by homeGreetingName, never by the email address', () => {
+    expect(code).toContain(
+      'const greetingName = homeGreetingName(profile.fullName, profile.loaded);',
+    );
+    expect(code).not.toMatch(/email\.split\('@'\)/);
+    expect(code).toMatch(/\{greetingName !== null \? <Em>\{greetingName\}\.<\/Em> : '\\u00a0'\}/);
+  });
+
+  it('names the workspace by homeWorkspaceLabel, in both appearances, only once there is one', () => {
+    expect(code).toMatch(
+      /const orgLabel = homeWorkspaceLabel\(\{\s*signedIn: !!user,\s*activeOrgId,\s*activeOrgName,\s*workspaceLoading,\s*\}\);/,
+    );
+    expect(code).toContain('{orgLabel !== null ? `${orgLabel} · ` : null}');
+    expect(code).toContain('{lg && orgLabel === null ? null : (');
+    expect(code).not.toContain("'Your workspace'");
+  });
+
+  it('the profile says when its read has answered, and a cached profile is shown at once', () => {
+    const hook = readFileSync(path.resolve(__dirname, './use-profile.ts'), 'utf8');
+    expect(hook).toMatch(/loaded: boolean;/);
+    expect(hook).toMatch(
+      /const cached = user \? cache\.get\(profileCacheKey\(user\)\) : undefined;\s*if \(cached\) return cached;/,
+    );
+    expect(hook).toMatch(/const next: Profile = \{[\s\S]*?loaded: true,[\s\S]*?\};/);
   });
 });

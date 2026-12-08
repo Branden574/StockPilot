@@ -106,9 +106,9 @@ const REFUSED: Array<[string, Role, PermissionOverride[], string]> = [
       { permission: 'purchase_orders:manage', granted: true },
       { permission: 'stock:adjust', granted: false },
     ],
-    'Missing permission: stock:adjust',
+    'You do not have access to do that.',
   ],
-  ['viewer', 'viewer', [], 'Missing permission: stock:adjust'],
+  ['viewer', 'viewer', [], 'You do not have access to do that.'],
   [
     'viewer granted stock:adjust',
     'viewer',
@@ -119,7 +119,7 @@ const REFUSED: Array<[string, Role, PermissionOverride[], string]> = [
     'manager without stock:adjust',
     'manager',
     [{ permission: 'stock:adjust', granted: false }],
-    'Missing permission: stock:adjust',
+    'You do not have access to do that.',
   ],
   // A purchase order is received, and a receipt on it reversed, only by
   // someone who may read it: the service asks View purchase orders after the
@@ -128,7 +128,7 @@ const REFUSED: Array<[string, Role, PermissionOverride[], string]> = [
     'manager without purchase_orders:read',
     'manager',
     [{ permission: 'purchase_orders:read', granted: false }],
-    'Missing permission: purchase_orders:read',
+    'You do not have access to do that.',
   ],
 ];
 

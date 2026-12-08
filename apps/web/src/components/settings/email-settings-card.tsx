@@ -21,6 +21,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import {
   cancelEmailChangeAction,
   requestEmailChangeAction,
@@ -179,6 +181,19 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
       });
       toast.success(`Verification re-sent to ${res.data.pendingEmail}.`);
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so new links may have been sent (and the earlier
+      // ones stopped working). The panel keeps the time the server last gave;
+      // a reload shows when the links were last sent.
+      toast.error(
+        requestUnconfirmedReloadMessage(
+          e,
+          'the verification links were sent again',
+          'when they were last sent',
+        ),
+      );
     } finally {
       setBusy(null);
     }
@@ -196,6 +211,19 @@ export function EmailSettingsCard(props: EmailSettingsCardProps) {
       setCancelOpen(false);
       toast.success('Email change cancelled.');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the change may be cancelled already. The
+      // panel keeps showing it as the server last said (pending): it is not
+      // taken off the screen on a guess.
+      toast.error(
+        requestUnconfirmedReloadMessage(
+          e,
+          'the email change was cancelled',
+          'whether it is still pending',
+        ),
+      );
     } finally {
       setBusy(null);
     }
@@ -361,7 +389,21 @@ function ChangeEmailDialog(props: {
   };
 
   const onSubmit = handleSubmit(async (values) => {
-    const res = await withStepUp(props.ensureStepUp, () => requestEmailChangeAction(values));
+    let res: Awaited<ReturnType<typeof requestEmailChangeAction>>;
+    try {
+      res = await withStepUp(props.ensureStepUp, () => requestEmailChangeAction(values));
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, so the change may have been started and its
+      // links sent. The card shows no change as pending on a guess; the
+      // dialog stays open as typed, and a reload shows whether one is held.
+      // The form library ends its own submitting state.
+      toast.error(
+        requestUnconfirmedReloadMessage(e, 'the email change was started', 'whether it is pending'),
+      );
+      return;
+    }
     if (!res.ok) {
       // Field-level where it belongs; toast for everything else.
       if (res.error.code === 'validation_error' || res.error.code === 'conflict') {

@@ -55,6 +55,7 @@ import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
 import { PO_DRAFT_REVIEW_COPY, poIsReviewOnly } from '@/lib/po-draft-review';
+import { poBillToLine, readPoBillToCharter, type BillToCharterRead } from '@/lib/po-bill-to';
 import { poStatusLabel } from '@/lib/po-status';
 import {
   OVER_RECEIPT_CONFIRM_LABEL,
@@ -101,6 +102,8 @@ interface PoHeader {
   status: string;
   destination_warehouse_id: string | null;
   supplier_name: string | null;
+  /** The charter the order is billed to (purchase_orders.charter_id), B56. */
+  charter_id: string | null;
 }
 
 interface DraftLine {
@@ -141,6 +144,9 @@ export default function PoReceiveScreen() {
 
   const { orgId } = useOrg();
   const [header, setHeader] = React.useState<PoHeader | null>(null);
+  // The bill-to charter's read (B56): a label read apart from the order, never awaited.
+  const [billTo, setBillTo] = React.useState<BillToCharterRead>({ state: 'none' });
+  const billToRunRef = React.useRef(0);
   const [lines, setLines] = React.useState<PoLine[]>([]);
   const [groups, setGroups] = React.useState<Record<string, PoRunGroup>>({});
   const [receipts, setReceipts] = React.useState<ReceiptHistoryItem[]>([]);
@@ -352,7 +358,7 @@ export default function PoReceiveScreen() {
       supabase
         .from('purchase_orders')
         .select(
-          `id, po_number, status,
+          `id, po_number, status, charter_id,
            supplier:suppliers!supplier_id (name),
            destination:locations!destination_location_id (warehouse_id)`,
         )
@@ -406,12 +412,22 @@ export default function PoReceiveScreen() {
       { warehouse_id: string | null } | { warehouse_id: string | null }[] | null;
     const supplierObj = Array.isArray(supplier) ? supplier[0] : supplier;
     const destObj = Array.isArray(dest) ? dest[0] : dest;
+    const charterId = (r.charter_id as string | null) ?? null;
     setHeader({
       id: r.id as string,
       po_number: r.po_number as string,
       status: r.status as string,
       supplier_name: supplierObj?.name ?? null,
       destination_warehouse_id: destObj?.warehouse_id ?? null,
+      charter_id: charterId,
+    });
+    // The bill-to charter (B56): started here and never awaited, so a failed or
+    // slow read can neither fail nor delay the order. It never rejects and gives
+    // up after 8 seconds; an answer for an earlier load is dropped.
+    const billToRun = ++billToRunRef.current;
+    setBillTo({ state: 'none' });
+    void readPoBillToCharter(supabase, orgId, charterId).then((read) => {
+      if (billToRun === billToRunRef.current) setBillTo(read);
     });
 
     type ItemEmbed = {
@@ -476,6 +492,8 @@ export default function PoReceiveScreen() {
   // A DRAFT is read-only here (po-draft-review.ts): no Scan, no quantities,
   // no Post receipt, and its lines one by one (no receiving runs).
   const reviewOnly = poIsReviewOnly(header?.status);
+  // Null for an order billed to no charter, and for a read of another order's.
+  const billToLine = poBillToLine(header?.charter_id ?? null, billTo);
   // Receiving follows the rule the database applies to a receipt (core
   // canPostReceipt through showReceiveCta: manager or above with
   // stock:adjust), the rule the receipt route asks. Otherwise the
@@ -784,6 +802,7 @@ export default function PoReceiveScreen() {
                 <Text style={styles.subtitle}>
                   {header?.supplier_name ?? 'No supplier'} · {poStatusLabel(header?.status)}
                 </Text>
+                {billToLine ? <Text style={styles.subtitle}>{billToLine}</Text> : null}
               </View>
               {readOnly ? null : (
                 <Pressable
@@ -821,6 +840,7 @@ export default function PoReceiveScreen() {
                 guidance={receivable}
               />
             ) : null}
+            {lg && billToLine ? <Text style={styles.subtitle}>{billToLine}</Text> : null}
             {reviewOnly ? (
               <View style={styles.partNotice}>
                 <Text style={styles.partNoticeText}>{PO_DRAFT_REVIEW_COPY}</Text>

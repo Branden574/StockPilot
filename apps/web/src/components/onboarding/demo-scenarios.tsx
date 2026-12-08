@@ -8,6 +8,10 @@ import { DetailSection } from '@/components/patterns/detail-section';
  * organization (checked by the caller). Each scenario is a real guided path
  * through sample data: safe to try, and several arrive with the page's tour
  * auto-started (?tour=). Server component; pure links.
+ *
+ * A scenario is offered only to a member who can open its page: the caller
+ * passes the shell's answer (lib/navigation/request-page-access), the one the
+ * Help page's tours follow. With no scenario left the card is not drawn.
  */
 
 /** StockPilot Demo Co — the App Store reviewer / prospect playground org. */
@@ -46,7 +50,9 @@ const SCENARIOS: { title: string; body: string; href: string; cta: string }[] = 
   },
 ];
 
-export function DemoScenarios() {
+export function DemoScenarios({ canOpen }: { canOpen: (href: string) => boolean }) {
+  const scenarios = SCENARIOS.filter((s) => canOpen(s.href.split('?')[0]!));
+  if (scenarios.length === 0) return null;
   return (
     <DetailSection
       aria-label="Demo scenarios"
@@ -57,11 +63,11 @@ export function DemoScenarios() {
       }
     >
       <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">
-        This organization is sample data — try anything, break nothing. Five guided scenarios:
+        This organization is sample data — try anything, break nothing. Guided scenarios:
       </p>
       <div className="@container mt-3">
         <div className="@min-[520px]:grid-cols-2 @min-[960px]:grid-cols-5 grid gap-2">
-          {SCENARIOS.map((s) => (
+          {scenarios.map((s) => (
             <Link
               key={s.href}
               href={s.href}

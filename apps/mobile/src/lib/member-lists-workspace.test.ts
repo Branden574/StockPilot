@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { screenCallback } from './__fixtures__/screen-functions';
+import { CUT_SHORT_LISTS, firstRows } from './list-cut-short';
 import { createSequenceGuard } from './debounced-list-load';
 import { joinMemberProfiles } from './org-members';
 
@@ -68,6 +69,8 @@ function memberScreen(file: string, opts: { fail?: (org: string) => boolean } = 
   const gates = new Map<string, Promise<void>>();
   const build = (orgId: string) =>
     screenCallback<() => Promise<void>>(file, 'load', {
+      CUT_SHORT_LISTS,
+      firstRows,
       orgId,
       // One account throughout; another account is gated-lists-keyed.test.ts.
       userId: 'u1',
@@ -146,6 +149,8 @@ describe('Customers', () => {
           : { data: [{ id: `account-of-${orgId}` }], error: null };
       };
       return screenCallback<() => Promise<void>>(CUSTOMERS, 'load', {
+        CUT_SHORT_LISTS,
+        firstRows,
         user: { id: 'u1' },
         userId: 'u1',
         activeOrgId: orgId,

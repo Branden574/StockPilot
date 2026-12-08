@@ -209,6 +209,19 @@ describe('CommandPalette lists only what the person can open', () => {
     expect(pages).not.toContain('Cycle counts');
     expect(group('Quick actions')).toBeNull();
   });
+
+  it.each([
+    ['categories:read', 'Categories'],
+    ['locations:read', 'Locations'],
+    ['suppliers:read', 'Suppliers'],
+  ])('a member without %s is not offered %s, and one who holds it is', (permission, label) => {
+    const held = ['items:read', 'categories:read', 'locations:read', 'suppliers:read'];
+    const first = show(as('staff', { permissions: held.filter((p) => p !== permission) }));
+    expect(group('Jump to')).not.toContain(label);
+    first.unmount();
+    show(as('staff', { permissions: held }));
+    expect(group('Jump to')).toContain(label);
+  });
 });
 
 /**

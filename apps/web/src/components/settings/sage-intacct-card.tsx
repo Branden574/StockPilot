@@ -18,7 +18,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestFailedMessage } from '@/lib/request-failure';
+import {
+  requestFailedMessage,
+  requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
+} from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
   beginConnectAction,
@@ -108,7 +112,24 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
 
   function handleConnect() {
     startConnect(async () => {
-      const res = await beginConnectAction({ provider: 'sage_intacct' });
+      let res: Awaited<ReturnType<typeof beginConnectAction>>;
+      try {
+        res = await beginConnectAction({ provider: 'sage_intacct' });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the connection may have been started (the
+        // server keeps a record of the hand-off before it answers). The card
+        // keeps the status the server last gave.
+        toast.error(
+          requestUnconfirmedReloadMessage(
+            e,
+            'the connection to Sage Intacct was started',
+            'the connection',
+          ),
+        );
+        return;
+      }
       if (res.ok) {
         window.location.assign(res.data.authorizeUrl);
       } else {
@@ -120,13 +141,24 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
   function handleDisconnect() {
     setDisconnectError(null);
     startDisconnect(async () => {
-      const res = await disconnectAction({ provider: 'sage_intacct' });
-      if (res.ok) {
-        setConfirmOpen(false);
-        toast.success('Sage Intacct disconnected.');
-      } else {
-        // Shown inside the open dialog: a toast would sit behind it.
-        setDisconnectError(res.error.message);
+      try {
+        const res = await disconnectAction({ provider: 'sage_intacct' });
+        if (res.ok) {
+          setConfirmOpen(false);
+          toast.success('Sage Intacct disconnected.');
+        } else {
+          // Shown inside the open dialog: a toast would sit behind it.
+          setDisconnectError(res.error.message);
+        }
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the stored sign-in may be gone already. The
+        // card keeps the status the server last gave (Connected): it is not
+        // shown as disconnected on a guess. Said inside the open question.
+        setDisconnectError(
+          requestUnconfirmedReloadMessage(e, 'Sage Intacct was disconnected', 'the connection'),
+        );
       }
     });
   }
@@ -166,9 +198,20 @@ export function SageIntacctCard(props: SageIntacctCardProps) {
   function handleImport() {
     startImport(async () => {
       setImportNote(null);
-      const res = await importFromIntacctAction(
-        importWarehouseId ? { warehouseId: importWarehouseId } : {},
-      );
+      let res: Awaited<ReturnType<typeof importFromIntacctAction>>;
+      try {
+        res = await importFromIntacctAction(
+          importWarehouseId ? { warehouseId: importWarehouseId } : {},
+        );
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the import may have run, in whole or in
+        // part. No result is shown, and the person is told to look at the
+        // items before running it again.
+        toast.error(requestUnconfirmedMessage(e, 'the items were imported', 'the items list'));
+        return;
+      }
       if (res.ok) {
         const s = res.data;
         const parts = [

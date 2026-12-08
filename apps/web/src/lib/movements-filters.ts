@@ -19,14 +19,13 @@ import {
  *
  * DATE BOUNDS TAKE AN OPTIONAL ZONE (SP-079). `parseFromDateParam` /
  * `parseToDateParam` accept the zone the user picked the date IN; omitting it
- * keeps the historical UTC-midnight bounds. Every caller that has an org
- * timezone in hand SHOULD pass it — see the long note on those functions for
- * what the UTC bounds got wrong. Callers still to be threaded through:
- * `(dashboard)/dashboard/movements/page.tsx`,
- * `api/movements/export.csv/route.ts` (both have `ctx.organizationId`, so
- * `getCachedOrgTimezone`), and `components/movements/movements-instant-table
- * .tsx`, which repeats this UTC arithmetic inline instead of calling these
- * helpers at all (recurring pattern #26 — a second copy that will drift).
+ * keeps the historical UTC-midnight bounds. The page
+ * (`(dashboard)/dashboard/movements/page.tsx`), the CSV export
+ * (`api/movements/export.csv/route.ts`) and the instant table
+ * (`components/movements/movements-instant-table.tsx`, which receives the
+ * page's zone as a prop) all pass the organization's zone through these two
+ * helpers, so the screen and the file cut the same days. A caller with no
+ * zone gets UTC.
  */
 
 /** Human labels for the movement_type enum, in the order the Select renders

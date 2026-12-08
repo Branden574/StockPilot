@@ -22,8 +22,9 @@ const STATUS_NOT_SET: Record<'draft' | 'ordered' | 'cancelled', string> = {
 
 /**
  * The status actions of a purchase order's page: Edit and Mark as ordered on a
- * draft, Cancel PO until it is cancelled or received. Every reader sees them;
- * the server refuses those who may not (unchanged).
+ * draft, Cancel PO until it is cancelled or received. The page draws them
+ * only for a member who holds purchase_orders:manage, which the server asks
+ * for each (B11).
  *
  * `part` splits them for the page header's hierarchy (DESIGN-SPEC 6.2: one
  * ink-filled button, the commit, after the secondary ones): `secondary` draws

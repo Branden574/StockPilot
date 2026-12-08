@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestFailedMessage } from '@/lib/request-failure';
+import { requestUnconfirmedReloadMessage } from '@/lib/request-failure';
 import { setUserCategoryAccessAction } from '@/server/actions/user-categories';
 
 interface Props {
@@ -66,10 +66,18 @@ export function CategoryAccessCard({
       } catch (e) {
         // The redirect to sign-in is already under way: say nothing.
         if (isControlFlow(e)) return;
-        // No answer came back. Saving the same ticks again leaves the member
-        // with exactly those (set_user_category_access, migration 0503,
-        // writes only what changes), so it is safe to repeat.
-        toast.error(requestFailedMessage(e, 'save category access'));
+        // No answer came back, and the access may have been saved: the card
+        // keeps the ticks, and the person is told to reload and look. Saving
+        // the same ticks again leaves the member with exactly those
+        // (set_user_category_access, migration 0503, writes only what
+        // changes), so it is safe to repeat.
+        toast.error(
+          requestUnconfirmedReloadMessage(
+            e,
+            'the category access was saved',
+            "the member's access",
+          ),
+        );
         return;
       }
       if (!result.ok) {
@@ -93,9 +101,8 @@ export function CategoryAccessCard({
       <div>
         <h3 className="text-foreground text-[13.5px] font-medium">Category access</h3>
         <p className="text-muted-foreground mt-1 text-[12.5px]">
-          Pick which categories <span className="text-foreground">{targetUserName}</span>{' '}
-          can see. Leave empty for unrestricted access (sees everything
-          in their warehouses).
+          Pick which categories <span className="text-foreground">{targetUserName}</span> can see.
+          Leave empty for unrestricted access (sees everything in their warehouses).
         </p>
       </div>
 

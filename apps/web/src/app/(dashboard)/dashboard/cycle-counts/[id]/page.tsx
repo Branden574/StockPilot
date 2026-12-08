@@ -8,8 +8,11 @@ import { CycleCountDetail } from '@/components/cycle-counts/cycle-count-detail';
 import { BackToCycleCounts } from '@/components/cycle-counts/cycle-count-list-memory';
 import { LinkedExceptionsBlock } from '@/components/exceptions/linked-exceptions-block';
 import { PageHeader } from '@/components/patterns/page-header';
+import { StatePanel } from '@/components/patterns/state-panel';
 import { Button } from '@/components/ui/button';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { createClient } from '@/lib/supabase/server';
 import { fetchCountAssignees, type CountAssignee } from '@/server/lib/count-assignees';
@@ -105,6 +108,31 @@ export default async function CycleCountDetailPage({
     }));
   } catch (e) {
     if (e instanceof ServiceError && e.code === 'not_found') notFound();
+    // The member's own warehouse access could not be read, so whether they
+    // read this count is not known (the count read rule refuses,
+    // services/lib/count-read-scope.ts). Neither "Page not found" nor the
+    // dashboard error card is true of that: the page says the access could
+    // not be checked, with the way back to the list. The sentence is the
+    // page's one heading, since no count was read to name it.
+    if (e instanceof ForbiddenError && e.accessUnreadable) {
+      return (
+        <div className={PAGE} data-glass-page="ops" data-glass-view="cycle-count">
+          <nav
+            aria-label="Cycle count path"
+            className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[13px]"
+          >
+            <BackToCycleCounts className="hover:text-foreground shrink-0 transition-colors" />
+          </nav>
+          <StatePanel
+            kind="failed"
+            title={WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}
+            headingLevel={1}
+            live="polite"
+            data-testid="count-access-unreadable"
+          />
+        </div>
+      );
+    }
     throw e;
   }
 

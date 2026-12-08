@@ -187,7 +187,7 @@ describe('POST /api/v1/items/[id]/serials', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: 'forbidden',
-      message: 'Missing permission: items:update',
+      message: 'You do not have access to do that.',
     });
     expect(stub.fromCalls).toEqual([]);
     expect(audit).not.toHaveBeenCalled();

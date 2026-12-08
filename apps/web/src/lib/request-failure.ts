@@ -77,3 +77,21 @@ export function requestUnconfirmedMessage(e: unknown, what: string, check: strin
   }
   return `We couldn't confirm that ${what}. Check ${check} before trying again.`;
 }
+
+/**
+ * For a change to who can do or see what (a permission, a role, a member's
+ * access) that got no answer: the change may have been saved, and the screen
+ * cannot say which, so the person is told to read the page again before
+ * anything else. "We couldn't confirm that the permission was saved. Reload
+ * the page to see the permissions before trying again."
+ *
+ * `e` is what the call rejected with. `what` is a clause that follows "We
+ * couldn't confirm that"; `see` names what the reloaded page shows.
+ *
+ * A page older than the server gets the same sentence as
+ * requestUnconfirmedMessage: the action never ran, so nothing was changed.
+ */
+export function requestUnconfirmedReloadMessage(e: unknown, what: string, see: string): string {
+  if (isActionOutOfDate(e)) return requestUnconfirmedMessage(e, what, see);
+  return `We couldn't confirm that ${what}. Reload the page to see ${see} before trying again.`;
+}

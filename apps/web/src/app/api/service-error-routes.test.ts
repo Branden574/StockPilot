@@ -88,7 +88,7 @@ function req(path: string, body?: unknown): NextRequest {
   });
 }
 
-const ROUTES: Array<{ name: string; tag: string; call: () => Promise<Response> }> = [
+const ROUTES: Array<{ name: string; tag: string; call: () => Promise<Response>; unreadableMessage?: string }> = [
   {
     name: 'GET /api/v1/zendesk/connection',
     tag: 'api.v1.zendesk.connection',
@@ -129,6 +129,7 @@ const ROUTES: Array<{ name: string; tag: string; call: () => Promise<Response> }
   {
     name: 'GET /api/v1/cycle-counts',
     tag: 'api.v1.cycle_counts.list',
+    unreadableMessage: "We couldn't check your warehouse access. Try again in a moment.",
     call: () => listCycleCounts(req('/api/v1/cycle-counts')),
   },
   {
@@ -259,8 +260,10 @@ beforeEach(() => {
   });
 });
 
-describe.each(ROUTES)('$name answers by serviceErrorResponse', ({ tag, call }) => {
-  it.each(CASES)('$name', async ({ error, status, body, report }) => {
+describe.each(ROUTES)('$name answers by serviceErrorResponse', ({ tag, call, unreadableMessage }) => {
+  it.each(CASES)('$name', async ({ error, status, body: caseBody, report }) => {
+    const body =
+      status === 503 && unreadableMessage ? { ...caseBody, message: unreadableMessage } : caseBody;
     thrown = error();
     const res = await call();
     expect(res.status).toBe(status);

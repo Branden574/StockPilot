@@ -89,14 +89,16 @@ export const admin: AreaSites = {
       action: 'listItemsRecountTargetsAction',
       busy: 'none',
     },
-  ],
-  unconverted: [
+    // Slice 9: the platform staff form that creates an organization and
+    // sends its first invite (a transition, no busy state of its own). A
+    // second press may create a second organization, so it says the owner's
+    // sentence for it (2026-12-07) and stays on the page.
     {
       file: 'components/admin/create-org-for-form.tsx',
       action: 'createOrgForCustomerAction',
-      waitsFor:
-        'a decision on where to look: the form is the platform staff tool for creating an organization and sending its first invite (a transition, no busy state), and a second press may create a second organization, so it needs shape (b) with the name of the list a staff member should check',
+      busy: 'none',
     },
   ],
+  unconverted: [],
   ownShape: [],
 };

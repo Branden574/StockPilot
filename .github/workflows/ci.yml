@@ -11,6 +11,75 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether a pull request changes documentation only. The Build and DB
+  # pgTAP tests jobs skip when it says so; every job keeps its check name, so a
+  # skipped job still reports (as skipped) and the required checks stay
+  # satisfied. Lint + Typecheck and the Security Scan workflow never depend on
+  # this job and always run.
+  #
+  # Fails safe: anything that is not a pull request, any git error, an empty
+  # list and any path outside the narrow docs rule leave docs_only=false, which
+  # runs everything. The jobs below also run when this job itself fails.
+  changes:
+    name: Detect docs-only change
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      # A pull request checks out the merge of its tip into main: HEAD^1 is
+      # main's tip and HEAD^2 the PR tip, so two commits of history are enough.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Compare changed files with the docs-only rule
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -u
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request: run everything."
+            exit 0
+          fi
+          if ! git rev-parse --verify --quiet 'HEAD^2' > /dev/null; then
+            echo "Checkout is not a merge commit: run everything."
+            exit 0
+          fi
+          if ! git diff -z --no-renames --name-only 'HEAD^1' HEAD > changed-files.bin; then
+            echo "git diff failed: run everything."
+            exit 0
+          fi
+
+          # Docs-only means EVERY changed path matches the allow rule AND none
+          # matches the deny rule. --no-renames lists both sides of a rename.
+          # Tests read some documents (DEPLOY.md, SECURITY.md, docs/security/,
+          # docs/runbooks/, docs/design/email-system/, load-tests/): those stay
+          # out of the rule, so a change to them runs every job.
+          count=0
+          while IFS= read -r -d '' path; do
+            count=$((count + 1))
+            case "$path" in
+              apps/* | packages/* | supabase/* | scripts/* | .github/* | patches/* | load-tests/*)
+                echo "Not docs: $path"; exit 0 ;;
+              DEPLOY.md | SECURITY.md | docs/security/* | docs/runbooks/* | docs/design/email-system/*)
+                echo "Read by a test: $path"; exit 0 ;;
+              docs/* | *.md | *.mdx)
+                ;;
+              *)
+                echo "Not docs: $path"; exit 0 ;;
+            esac
+          done < changed-files.bin
+          rm -f changed-files.bin
+
+          if [ "$count" -eq 0 ]; then
+            echo "No changed files listed: run everything."
+            exit 0
+          fi
+          echo "$count changed file(s), all documentation: Build and DB pgTAP tests skip."
+          echo "docs_only=true" >> "$GITHUB_OUTPUT"
+
   lint-and-typecheck:
     name: Lint + Typecheck
     runs-on: ubuntu-latest
@@ -54,6 +123,10 @@ jobs:
 
   build:
     name: Build
+    needs: changes
+    # !cancelled() keeps these jobs running when the detector fails; only a
+    # clean "true" skips them.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -84,6 +157,10 @@ jobs:
   # Needs Docker, which ubuntu-latest GitHub runners provide out of the box.
   db-tests:
     name: DB pgTAP tests
+    needs: changes
+    # !cancelled() keeps these jobs running when the detector fails; only a
+    # clean "true" skips them.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

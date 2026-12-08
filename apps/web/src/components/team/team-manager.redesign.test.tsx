@@ -82,6 +82,7 @@ function renderTeam(currentUserRole: Role, opts: Partial<Parameters<typeof TeamM
   return render(
     <TeamManager
       currentUserRole={currentUserRole}
+      currentUserId="u-viewer"
       members={[
         member({
           id: 'm-owner',

@@ -37,6 +37,35 @@ export const TOUR_ROUTES: Record<string, string | undefined> = {
   'maintenance-requests': '/dashboard/maintenance',
 };
 
+/**
+ * Tours on a record page have no page of their own to start from. Each is
+ * offered to whoever can open such a record, which asks what its list page
+ * asks (inventory/[id]/page.tsx: items:read; orders/[id]/page.tsx: the
+ * orders module).
+ */
+const RECORD_TOUR_LIST_PAGE: Record<string, string | undefined> = {
+  'item-detail': '/dashboard/inventory',
+  'order-detail': '/dashboard/orders',
+};
+
+/**
+ * The page that decides who is offered a tour: the page its Start link
+ * opens, or for a record tour the list its records are opened from. Help &
+ * Learning lists a tour only to a member who can open this page (the shell's
+ * rules, lib/navigation/shell-access). A tour with no page here is not
+ * listed; test/help-tour-page-access.guard.test.ts holds every tour to one.
+ */
+export function tourAccessPage(tourId: string): string | undefined {
+  return TOUR_ROUTES[tourId] ?? RECORD_TOUR_LIST_PAGE[tourId];
+}
+
+/** The tour a link starts on arrival (`?tour=<id>`), if it starts one. */
+export function tourStartedBy(href: string): string | undefined {
+  const query = href.split('?')[1];
+  if (!query) return undefined;
+  return new URLSearchParams(query).get('tour') ?? undefined;
+}
+
 export const WORKFLOW_GUIDES: WorkflowGuide[] = [
   {
     id: 'receive-po',

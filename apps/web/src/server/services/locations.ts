@@ -33,6 +33,7 @@ import {
   ServiceError,
   withContext,
   type ServiceContext,
+  permissionRefusal,
 } from './context';
 
 /**
@@ -773,7 +774,7 @@ export class LocationsService {
       );
     if (censusRes.error) {
       if ((censusRes.error as { code?: string }).code === '42501') {
-        throw new ServiceError('forbidden', 'Missing permission: locations:manage');
+        throw permissionRefusal('locations:manage');
       }
       console.error('[locations.archive] location_stock_census failed', {
         code: (censusRes.error as { code?: string }).code ?? null,
