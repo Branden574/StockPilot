@@ -10,12 +10,13 @@ import {
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { ListChecks, Plus, ShoppingCart } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native';
 
 import { SmallAction } from '@/components/order-storefront/controls';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
+import { MIN_TAP } from '@/components/item-verification-card';
 import { Pill } from '@/components/ui/pill';
 import { IconChip } from '@/components/ui/row';
 import { Body, Mono } from '@/components/ui/text';
@@ -42,6 +43,9 @@ import { useTheme } from '@/lib/use-theme';
 import { MobileTour } from '@/components/onboarding/mobile-tour';
 import { useTourTarget } from '@/lib/tour-targets';
 import { MOBILE_ORDERS_TOUR } from '@/lib/onboarding';
+
+/** Orders read per page; the button under the last row reads the next page. */
+const ORDERS_PAGE = 100;
 
 interface OrderRow {
   id: string;
@@ -123,8 +127,21 @@ export default function OrdersScreen() {
   // orders:approve changes which orders it reads) and on a pull to refresh;
   // the older one finishing last used to win.
   const [loads] = React.useState(() => createSequenceGuard());
+  // Orders in the whole list (exact count of the last read), the page being
+  // read by "Load more", and the scope a page was asked in: a page that
+  // answers after the account, organization or approver filter changed is
+  // dropped (the sequence guard alone does not see a change that starts no
+  // new read, such as a sign-out).
+  const [total, setTotal] = React.useState(0);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const pageOut = React.useRef(false);
+  const scopeKey = `${orgId}|${userId}|${canApprove}`;
+  const scopeRef = React.useRef(scopeKey);
+  React.useEffect(() => {
+    scopeRef.current = scopeKey;
+  }, [scopeKey]);
 
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (from = 0) => {
     // No organization or no signed-in user: read nothing. After a sign-out the
     // list reloaded on focus with no session and the read went out as anon
     // (L107). It also keeps a non-approver, who must be scoped to their own
@@ -146,18 +163,20 @@ export default function OrdersScreen() {
          warehouse:warehouses!warehouse_id (name),
          requester:user_profiles!requester_user_id (full_name, email),
          lines:order_request_lines (id)`,
+        { count: 'exact' },
       )
       .eq('organization_id', orgId)
       // Public submissions not yet confirmed by email are limbo rows the web
       // never lists (OrderRequestsService.list); neither does the phone (L84).
       .neq('status', 'pending_confirmation');
     if (!canApprove) query = query.eq('requester_user_id', userId);
-    const [{ data, error }, unsettled] = await Promise.all([
-      query.order('created_at', { ascending: false }).limit(100),
+    const [{ data, count, error }, unsettled] = await Promise.all([
+      query.order('created_at', { ascending: false }).range(from, from + ORDERS_PAGE - 1),
       userId ? unsettledSendsOnDevice(userId, orgId) : Promise.resolve(0),
     ]);
     // A newer read started meanwhile: it decides what the list shows.
     if (!loads.isCurrent(seq)) return;
+    if (from > 0 && scopeRef.current !== scopeKey) return;
     setUnconfirmed(unsettled);
     if (error) {
       // Keep what was shown before; say the read failed when there is none.
@@ -190,8 +209,8 @@ export default function OrdersScreen() {
       }
     }
     if (!loads.isCurrent(seq)) return;
-    setRows(
-      (data ?? []).map((row) => {
+    if (from > 0 && scopeRef.current !== scopeKey) return;
+    const page: OrderRow[] = (data ?? []).map((row) => {
         const r = row as Record<string, unknown>;
         const replacementFor = (r.replacement_for_return_id as string | null | undefined) ?? null;
         const wh = r.warehouse as { name: string | null } | { name: string | null }[] | null;
@@ -220,10 +239,34 @@ export default function OrdersScreen() {
             r.id as string,
           ),
         };
-      }),
+      });
+    // The first read replaces the list; a later page joins it, without
+    // repeating an order an earlier page already shows.
+    setRows(
+      from > 0
+        ? (prev) => {
+            const have = new Set(prev.map((r) => r.id));
+            return [...prev, ...page.filter((r) => !have.has(r.id))];
+          }
+        : page,
     );
+    setTotal(count ?? from + page.length);
     setLoading(false);
-  }, [orgId, canApprove, userId, permissionsRead, loads]);
+  }, [orgId, canApprove, userId, permissionsRead, loads, scopeKey]);
+
+  // "Load more": the next page, after the rows in hand. A second tap while a
+  // page is out sends nothing.
+  const loadMore = React.useCallback(async () => {
+    if (pageOut.current) return;
+    pageOut.current = true;
+    setLoadingMore(true);
+    try {
+      await load(rows.length);
+    } finally {
+      pageOut.current = false;
+      setLoadingMore(false);
+    }
+  }, [load, rows.length]);
 
   // Read on every focus, not only on mount (D5): an order just placed, or
   // changed on another screen, shows when the person comes back.
@@ -239,6 +282,7 @@ export default function OrdersScreen() {
     setRefreshing(false);
   }
 
+  const remaining = Math.max(0, total - rows.length);
   const pendingCount = rows.filter((r) => r.status === 'pending_approval').length;
   // The empty words are only ever the empty words now: a read that FAILED
   // (D4) is DataListScreen's failed panel (D25), in the list's own words.
@@ -299,15 +343,24 @@ export default function OrdersScreen() {
       refreshing={refreshing}
       onRefresh={refresh}
       keyExtractor={(o) => o.id}
-      renderItem={(o, i) =>
-        i === 0 ? (
-          <View ref={firstRowTargetRef} collapsable={false}>
+      renderItem={(o, i) => {
+        const card =
+          i === 0 ? (
+            <View ref={firstRowTargetRef} collapsable={false}>
+              <OrderCard order={o} />
+            </View>
+          ) : (
             <OrderCard order={o} />
+          );
+        return i === rows.length - 1 && remaining > 0 ? (
+          <View>
+            {card}
+            <LoadMoreButton remaining={remaining} loading={loadingMore} onPress={() => void loadMore()} />
           </View>
         ) : (
-          <OrderCard order={o} />
-        )
-      }
+          card
+        );
+      }}
       trailing={
         // One trailing slot, shared by the tour and "+" (as Rentals does).
         // marginRight -3: the chip's 44 pt frame is 3 pt wider each side.
@@ -331,6 +384,43 @@ export default function OrdersScreen() {
         </View>
       }
     />
+  );
+}
+
+function LoadMoreButton({
+  remaining,
+  loading,
+  onPress,
+}: {
+  remaining: number;
+  loading: boolean;
+  onPress: () => void;
+}) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      accessibilityRole="button"
+      // Its words, also while the spinner stands in for them.
+      accessibilityLabel={`Load more (${remaining} remaining)`}
+      accessibilityState={{ disabled: loading, busy: loading }}
+      style={({ pressed }) => ({
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: MIN_TAP,
+        paddingVertical: 13,
+        opacity: loading ? 0.5 : pressed ? 0.7 : 1,
+      })}
+    >
+      {loading ? (
+        <ActivityIndicator color={c.ink} size="small" />
+      ) : (
+        <Mono size={11} tracking={0.12} upper color={c.ink}>
+          Load more ({remaining} remaining)
+        </Mono>
+      )}
+    </Pressable>
   );
 }
 
