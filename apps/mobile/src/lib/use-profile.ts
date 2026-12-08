@@ -162,8 +162,12 @@ export function useProfile(): Profile {
     }
     let cancelled = false;
     void readProfileBounded(user, cacheKey).then((next) => {
-      // A read that failed or timed out keeps what is shown; the next mount reads again.
-      if (!cancelled && next) setProfile(next);
+      if (cancelled) return;
+      // A read that failed or timed out keeps what is shown and marks it
+      // answered, so a screen stops waiting for a name; the next mount reads
+      // again.
+      if (next) setProfile(next);
+      else setProfile((shownNow) => (shownNow.loaded ? shownNow : { ...shownNow, loaded: true }));
     });
     return () => {
       cancelled = true;
