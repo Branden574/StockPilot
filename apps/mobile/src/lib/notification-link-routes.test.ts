@@ -17,10 +17,19 @@ import { rewriteWebPath } from './web-path-rewrite';
  *
  * Two checks:
  *   1. a table of the link shapes the web produces today and where each opens;
- *   2. a scan of the web code and the database migrations for every link a
- *      notification is written with, each of which must open something other
+ *   2. a scan of the web code and the database migrations for the links
+ *      written there as a LITERAL, each of which must open something other
  *      than Home (the one allowed exception is the dashboard's own front page,
  *      whose native twin is Home).
+ *
+ * WHAT THE SCAN SEES, AND WHAT IT DOES NOT. In the web code: only `link:`
+ * followed directly by a quoted or template /dashboard path, in three folders
+ * (webLinks below). In the migrations: only a quoted /dashboard/ path with no
+ * query string (migrationLinks below). A link that comes from a constant, a
+ * helper or a variable (`link: SOME_PATH`, `link: somePath(id)`, `link`), and
+ * a database path that carries a query, are NOT seen. Each of those is covered
+ * only by a row in the table, added by hand with the link. A passing scan
+ * therefore does not show that every notification link maps.
  *
  * Pure routing: no device is needed to prove the map. That a tap actually
  * opens the screen with the app closed, in the background or in use is a
