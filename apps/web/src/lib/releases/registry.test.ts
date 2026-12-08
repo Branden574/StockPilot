@@ -25666,7 +25666,7 @@ describe('the ai-search-finds-every-item release (#367, 0401)', () => {
     );
     const update = between(
       source('server/services/inventory.ts'),
-      'async update(id: string, patch: UpdateItemInput)',
+      'async update(\n    id: string,\n    patch: UpdateItemInput,',
       'private async assertTrackingTypeChangeAllowed(',
     );
     expect(update).toContain(
@@ -29886,8 +29886,13 @@ describe('the ended-session, Group selected page and other web fixes release (en
     expect(source('app/api/v1/public/order-requests/route.ts')).toContain(
       ".eq('module_id', 'public_requests')",
     );
+    // update() now takes an options bag (B16), so its signature spans lines: the
+    // opening of it, then the permission check right after its close.
     expect(source('server/services/inventory.ts')).toContain(
-      "async update(id: string, patch: UpdateItemInput) {\n    assertPermission(this.ctx, 'items:update');",
+      'async update(\n    id: string,\n    patch: UpdateItemInput,\n    opts: {',
+    );
+    expect(source('server/services/inventory.ts')).toContain(
+      "    } = {},\n  ) {\n    assertPermission(this.ctx, 'items:update');",
     );
     expect(page('procedures/new/page.tsx')).toContain("if (!can(ctx, 'categories:manage')) {");
   });
