@@ -25,7 +25,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { navLabelFromOverrides } from '@/lib/nav-labels';
 import { CycleCountsService } from '@/server/services/cycle-counts';
@@ -108,8 +110,16 @@ export default async function CycleCountsPage({
   const requestedPage = parsePageParam(firstParam(sp.page));
 
   const ccSvc = await CycleCountsService.forCurrentUser();
-  const [result, orgRow] = await Promise.all([
-    ccSvc.listPage({ q, status, page: requestedPage }),
+  // A member whose own warehouse access could not be read has no list to
+  // show (the count read rule refuses, services/lib/count-read-scope.ts).
+  // Thrown while the page renders, that refusal reached the dashboard error
+  // card; it is answered here as a value so the page can say so. Any other
+  // refusal or failure is thrown as before.
+  const [listed, orgRow] = await Promise.all([
+    ccSvc.listPage({ q, status, page: requestedPage }).catch((e: unknown) => {
+      if (e instanceof ForbiddenError && e.accessUnreadable) return null;
+      throw e;
+    }),
     getOrgRowForRequest(ctx.organizationId),
   ]);
   const tz = resolveOrgTimezone(orgRow?.timezone);
@@ -121,6 +131,22 @@ export default async function CycleCountsPage({
     CYCLE_COUNT_LIST_PATH,
     'Cycle counts',
   );
+
+  if (listed === null) {
+    return (
+      <div className={PAGE} data-glass-page="ops" data-glass-view="cycle-counts">
+        <PageHeader title={heading} titleId="cycle-counts-title" />
+        <StatePanel
+          kind="failed"
+          title={WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}
+          headingLevel={null}
+          live="polite"
+          data-testid="count-access-unreadable"
+        />
+      </div>
+    );
+  }
+  const result = listed;
 
   // Keep the URL, the page shown and the footer in agreement: a ?page= past
   // the end (a stale link, or a filter that shrank the list) or one that is

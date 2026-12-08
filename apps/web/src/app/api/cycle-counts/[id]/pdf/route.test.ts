@@ -1,9 +1,14 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
+import {
+  DEFAULT_MODULE_IDS,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+  type ModuleId,
+} from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { ProductGroupsService } from '@/server/services/product-groups';
@@ -436,5 +441,46 @@ describe('GET /api/cycle-counts/[id]/pdf — the header logo', () => {
     const res = await GET(req(), await paramsFor(CC_ID));
     expect(res.status).toBe(200);
     expect(capturedOrg()).toEqual({ name: 'Acme', logoUrl: null });
+  });
+});
+
+/**
+ * The count is read by the one count read rule. When the member's warehouse
+ * access could not be read, the sheet is not built: the route answers the
+ * retryable 503 the other count routes answer, in JSON.
+ */
+describe('GET /api/cycle-counts/[id]/pdf — warehouse access that could not be read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(exportRateLimited).mockResolvedValue(null as never);
+    vi.mocked(WarehousesService).mockImplementation(function () {
+      return { list: async () => [] } as never;
+    });
+  });
+
+  it('answers 503 check_failed with Retry-After, and no sheet', async () => {
+    vi.mocked(withApiContext).mockResolvedValue(
+      ctxWith(new Set<ModuleId>([...DEFAULT_MODULE_IDS])) as never,
+    );
+    vi.mocked(CycleCountsService).mockImplementation(function () {
+      return {
+        get: async () => {
+          throw new ForbiddenError(
+            "We couldn't check your warehouse access. Try again in a moment.",
+            { accessUnreadable: true },
+          );
+        },
+      } as never;
+    });
+
+    const res = await GET(req(), await paramsFor(CC_ID));
+
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('5');
+    expect(await res.json()).toEqual({
+      error: 'check_failed',
+      message: ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+    });
+    expect(renderToStream).not.toHaveBeenCalled();
   });
 });

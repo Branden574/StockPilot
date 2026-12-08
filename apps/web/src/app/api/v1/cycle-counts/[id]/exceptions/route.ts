@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 
 import { exceptionsErrorResponse } from '@/app/api/v1/exceptions/error-response';
+import { ForbiddenError } from '@/lib/auth/warehouse';
+import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { ExceptionOccurrencesService } from '@/server/services/exception-occurrences';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
@@ -26,7 +28,9 @@ export const dynamic = 'force-dynamic';
  * 404 when the count does not exist or is not one the caller reads (the one
  * count read rule, lib/auth/count-read-scope.ts: the same answer for both).
  * A failed read is a 500, never an empty list: the screen must say
- * "unavailable", not "none".
+ * "unavailable", not "none". When the member's own warehouse access could not
+ * be read, the count rule cannot be asked: 503 `check_failed` with
+ * Retry-After, as the other count routes answer it.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const read = await apiReadContext(req);
@@ -49,6 +53,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       { headers: { 'Cache-Control': 'private, no-store' } },
     );
   } catch (e) {
+    // The count read rule could not read the member's own warehouse access:
+    // the retryable 503 the other count routes answer.
+    if (e instanceof ForbiddenError && e.accessUnreadable) {
+      return forbiddenOrInternalResponse(e, 'api.v1.cycle_counts.exceptions', {
+        organizationId: ctx.organizationId,
+      });
+    }
     return exceptionsErrorResponse(e, 'api.v1.cycle_counts.exceptions', ctx);
   }
 }

@@ -112,6 +112,7 @@ vi.mock('@/components/cycle-counts/cycle-count-detail', () => ({
 
 import { notFound } from 'next/navigation';
 
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { ServiceError } from '@/server/services/context';
 
 import CycleCountDetailPage from './page';
@@ -276,5 +277,36 @@ describe('cycle count page header', () => {
     }
     expect(getDetailPage).not.toHaveBeenCalled();
     expect(requireOrgContext).not.toHaveBeenCalled();
+  });
+});
+
+describe('cycle count page: warehouse access that could not be read', () => {
+  const SENTENCE = "We couldn't check your warehouse access. Try again in a moment.";
+
+  beforeEach(() => {
+    ctxHolder.current = { role: 'staff', permissions: undefined };
+  });
+
+  it('says so with the way back to the list, not "Page not found" and not the count', async () => {
+    getDetailPage.mockRejectedValueOnce(new ForbiddenError(SENTENCE, { accessUnreadable: true }));
+    await renderPage();
+
+    expect(notFound).not.toHaveBeenCalled();
+    const state = screen.getByTestId('count-access-unreadable');
+    expect(state).toHaveTextContent(SENTENCE);
+    expect(state).toHaveAttribute('data-state-kind', 'failed');
+    expect(state).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { level: 1, name: SENTENCE })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Back to cycle counts' })).toHaveAttribute(
+      'href',
+      '/dashboard/cycle-counts',
+    );
+    expect(screen.queryByTestId('count-detail-stub')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('linked-exceptions-stub')).not.toBeInTheDocument();
+  });
+
+  it('any other warehouse refusal is still thrown', async () => {
+    getDetailPage.mockRejectedValueOnce(new ForbiddenError('Outside your warehouses.'));
+    await expect(renderPage()).rejects.toThrow('Outside your warehouses.');
   });
 });

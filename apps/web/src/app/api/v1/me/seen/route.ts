@@ -1,5 +1,7 @@
 import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
+import type { ServiceContext } from '@/server/services/context';
+import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -28,9 +30,21 @@ const NO_STORE = { 'Cache-Control': 'no-store' } as const;
  * client has nothing useful to do with a telemetry error. It is REPORTED every
  * time instead. `Database = any`, so a typo in the function name would compile,
  * fail at PostgREST and otherwise vanish into this catch forever.
+ *
+ * That 200 is for a stamp that was TRIED. When the caller could not be worked
+ * out because a read behind withApiContext did not answer (it throws), no
+ * stamp was tried: the route answers it as the other v1 routes do
+ * (internalErrorResponse), a 500 in JSON with the fixed sentence, reported
+ * under the route's own tag. It stays a 5xx, so a client that sends the
+ * beacon again at its next moment still does.
  */
 export async function POST(req: Request): Promise<Response> {
-  const ctx = await withApiContext(req);
+  let ctx: ServiceContext | null;
+  try {
+    ctx = await withApiContext(req);
+  } catch (err) {
+    return internalErrorResponse(err, 'api.v1.me.seen', { headers: NO_STORE });
+  }
   if (!ctx) return signedOutAnswer(req, { error: 'unauthorized' }, NO_STORE);
 
   try {

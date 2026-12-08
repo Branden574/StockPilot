@@ -44,6 +44,7 @@ vi.mock('@/server/services/cycle-counts', () => ({
   CycleCountsService: { forCurrentUser: vi.fn(async () => ({ listPage })) },
 }));
 
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 
 import CycleCountsPage from './page';
@@ -331,5 +332,44 @@ describe('cycle counts history page: the heading follows a Navigation rename', (
     listPage.mockResolvedValue(pageOf(1, 1, [item(1)]));
     await renderPage();
     expect(getOrgRowForRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cycle counts history page: warehouse access that could not be read', () => {
+  const SENTENCE = "We couldn't check your warehouse access. Try again in a moment.";
+
+  beforeEach(() => {
+    ctxHolder.current = { role: 'staff', permissions: undefined };
+    listPage.mockRejectedValue(new ForbiddenError(SENTENCE, { accessUnreadable: true }));
+  });
+
+  it('says so under the page heading, with no list and no "No cycle counts yet"', async () => {
+    await renderPage();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Cycle counts' })).toBeInTheDocument();
+    const state = screen.getByTestId('count-access-unreadable');
+    expect(state).toHaveTextContent(SENTENCE);
+    expect(state).toHaveAttribute('data-state-kind', 'failed');
+    expect(state).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('No cycle counts yet')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Cycle count pages' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the page name the workspace chose', async () => {
+    vi.mocked(getOrgRowForRequest).mockResolvedValueOnce({
+      timezone: 'America/Los_Angeles',
+      nav_overrides: { v: 1, labels: { '/dashboard/cycle-counts': 'Stock checks' } },
+    } as never);
+    await renderPage();
+    expect(screen.getByRole('heading', { level: 1, name: 'Stock checks' })).toBeInTheDocument();
+    expect(screen.getByTestId('count-access-unreadable')).toHaveTextContent(SENTENCE);
+  });
+
+  it('any other refusal or failure is still thrown', async () => {
+    listPage.mockRejectedValue(new ForbiddenError('Outside your warehouses.'));
+    await expect(renderPage()).rejects.toThrow('Outside your warehouses.');
+    listPage.mockRejectedValue(new Error('read failed'));
+    await expect(renderPage()).rejects.toThrow('read failed');
   });
 });

@@ -23,21 +23,27 @@ export const dynamic = 'force-dynamic';
  * does not exist or the reader cannot read it (existence is not leaked); 400
  * for a malformed id. Any other failure is a 500 whose message is "Couldn't
  * load verification", never an empty summary. Read-only; no sync.
+ *
+ * The caller is read inside the try: when a read behind it does not answer
+ * (withApiContext throws), that is one more read that did not complete, and
+ * it gets the same 500 in the route's shape instead of leaving the handler.
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const read = await apiReadContext(req);
-  if ('response' in read) return read.response;
-  const ctx = read.ctx;
-  if (!ctx) return verificationUnauthenticatedResponse(req);
-
-  const { id } = await params;
+  let organizationId: string | null = null;
   try {
+    const read = await apiReadContext(req);
+    if ('response' in read) return read.response;
+    const ctx = read.ctx;
+    if (!ctx) return verificationUnauthenticatedResponse(req);
+    organizationId = ctx.organizationId;
+
+    const { id } = await params;
     const result = await new VerificationService(ctx).item(id);
     return NextResponse.json(
       { organizationId: ctx.organizationId, ...result },
       { headers: { 'Cache-Control': 'private, no-store' } },
     );
   } catch (e) {
-    return verificationErrorResponse(e, 'api.v1.items.verification', ctx);
+    return verificationErrorResponse(e, 'api.v1.items.verification', { organizationId });
   }
 }
