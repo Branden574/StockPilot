@@ -67,7 +67,9 @@ vi.mock('@/components/inventory/display-group-dialogs', () => ({
   RenameGroupDialog: () => <div data-testid="rename-dialog" />,
 }));
 vi.mock('@/components/inventory/bulk-actions', () => ({
-  BulkActions: () => <div data-testid="bulk-actions" />,
+  BulkActions: (p: { selectedIds?: string[] }) => (
+    <div data-testid="bulk-actions" data-selected={p.selectedIds?.length ?? 0} />
+  ),
 }));
 
 import { expandPlacementRows, type PlacementLine } from '@/lib/placements';
@@ -482,5 +484,49 @@ describe('CRATE-SEARCH-RACK: a search hit on Items reads as its row on the page'
       expect(view.container.querySelector('[role="status"]') !== null).toBe(shown);
       view.unmount();
     }
+  });
+  it('counts items, not rack lines: six hits, one on three racks, read 6 and select all picks 6', async () => {
+    const user = userEvent.setup();
+    const threeRacks: (typeof CASES)[number] = {
+      row: listRow('r-three', 'SP-RACK-3', 'Rack Sample Three', {
+        quantity_on_hand: 30,
+        placed_quantity: 30,
+        placed_racks: ['40-A', '40-B', '40-C'],
+        rackHoldingsCount: 3,
+        placed_holdings: [
+          { name: '40-A', quantity: 5, kind: 'rack' },
+          { name: '40-B', quantity: 10, kind: 'rack' },
+          { name: '40-C', quantity: 15, kind: 'rack' },
+        ],
+      }),
+      lines: [
+        line('loc-40a', '40-A', 'rack', 5),
+        line('loc-40b', '40-B', 'rack', 10),
+        line('loc-40c', '40-C', 'rack', 15),
+      ],
+    };
+    const six = [...CASES.slice(0, 5), threeRacks];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ items: six.map(routeHit), total: six.length }),
+      })),
+    );
+    const view = renderList(UNRELATED);
+    await searchFor(user, 'sample', 'Rack Sample Five');
+    await expandAll(user);
+
+    // More lines than items on screen (the three-rack record is three lines).
+    expect(bodyRows(view.container).length).toBeGreaterThan(6);
+    expect(screen.getByText(/Showing 6 matching/)).toBeInTheDocument();
+
+    // The three-rack record's header totals its lines once: 5 + 10 + 15.
+    const header = view.container.querySelector('[data-group-key="sku-group:SP-RACK-3"]');
+    expect(header?.textContent ?? '').toContain('30');
+    expect(header?.textContent ?? '').not.toContain('90');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select all rows on this page' }));
+    expect(screen.getByTestId('bulk-actions').dataset.selected).toBe('6');
   });
 });
