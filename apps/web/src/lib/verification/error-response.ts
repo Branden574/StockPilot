@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { VERIFICATION_SESSION_ENDED_COPY, VERIFICATION_UNAVAILABLE_COPY } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
-import { ServiceError, serviceErrorStatus, type ServiceContext } from '@/server/services/context';
+import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
@@ -19,11 +19,14 @@ const NO_STORE = { 'Cache-Control': 'private, no-store' };
  * not complete, and says exactly that: 500 with "Couldn't load verification".
  * It is never answered as an empty summary, which the phone would render as
  * "No physical count on record." Raw database text never leaves the server.
+ *
+ * `ctx` names the organization for the report. A route whose failure was the
+ * read of the caller itself has none to name and passes an empty object.
  */
 export function verificationErrorResponse(
   e: unknown,
   tag: string,
-  ctx: Pick<ServiceContext, 'organizationId'>,
+  ctx: { organizationId?: string | null },
 ): NextResponse {
   if (e instanceof ServiceError && e.code !== 'internal_error') {
     return NextResponse.json(
