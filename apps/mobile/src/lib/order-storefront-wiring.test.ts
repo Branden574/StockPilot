@@ -136,7 +136,7 @@ describe('the Orders list (D4, D5, D6) and the order screen', () => {
   });
 
   it('a failed read is said, with Load again, never "No orders yet." (mutation: ignore the error)', () => {
-    expect(orders).toMatch(/const \[\{ data, error \}, unsettled\] = await Promise\.all\(/);
+    expect(orders).toMatch(/const \[\{ data, count, error \}, unsettled\] = await Promise\.all\(/);
     expect(orders).toMatch(/if \(error\) \{\s*setFailed\(true\);/);
     // Who is reading it decides the empty words (PO-4 review). Re-pinned by
     // the redesign (P5.7a): the failed read is DataListScreen's failed panel

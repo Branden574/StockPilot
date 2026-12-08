@@ -41,7 +41,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
 import { editedOptionalText } from '@/lib/edited-optional-text';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn, formatNumber } from '@/lib/utils';
 import {
   archiveWarehouseAction,
@@ -253,8 +255,21 @@ function WarehouseTableRow({
   async function confirmArchive() {
     setArchiveBusy(true);
     setConfirmError(null);
-    const res = await archiveWarehouseAction(row.id);
-    setArchiveBusy(false);
+    let res: Awaited<ReturnType<typeof archiveWarehouseAction>>;
+    try {
+      res = await archiveWarehouseAction(row.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving again sets the same status, so the
+      // press is safe to repeat.
+      const message = requestFailedMessage(e, `archive "${row.name}"`);
+      setConfirmError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setArchiveBusy(false);
+    }
     if (!res.ok) {
       setConfirmError(res.error.message);
       toast.error(res.error.message);
@@ -268,8 +283,21 @@ function WarehouseTableRow({
   async function confirmRestore() {
     setRestoreBusy(true);
     setConfirmError(null);
-    const res = await restoreWarehouseAction(row.id);
-    setRestoreBusy(false);
+    let res: Awaited<ReturnType<typeof restoreWarehouseAction>>;
+    try {
+      res = await restoreWarehouseAction(row.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Restoring again sets the same status, so the
+      // press is safe to repeat.
+      const message = requestFailedMessage(e, `restore "${row.name}"`);
+      setConfirmError(message);
+      toast.error(message);
+      return;
+    } finally {
+      setRestoreBusy(false);
+    }
     if (!res.ok) {
       setConfirmError(res.error.message);
       toast.error(res.error.message);
@@ -453,9 +481,25 @@ function WarehouseDialog({
       notes: editedOptionalText(values.notes, editing?.notes),
     };
     // A new warehouse starts active; an edit leaves the status as it is.
-    const res = editing
-      ? await updateWarehouseAction(editing.id, payload)
-      : await createWarehouseAction({ ...payload, status: 'active' });
+    let res: Awaited<ReturnType<typeof updateWarehouseAction | typeof createWarehouseAction>>;
+    try {
+      res = editing
+        ? await updateWarehouseAction(editing.id, payload)
+        : await createWarehouseAction({ ...payload, status: 'active' });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. An edit saved again writes the same values; a
+      // create may have gone through, and a second one would make a second
+      // row, so the person is told to look first.
+      const term = termSingular.toLowerCase();
+      toast.error(
+        editing
+          ? requestFailedMessage(e, `save the ${term}`)
+          : requestUnconfirmedMessage(e, `the ${term} was created`, `the list of ${term}s`),
+      );
+      return;
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

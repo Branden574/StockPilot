@@ -16,6 +16,8 @@ import {
   eventInstantsFromInputs,
   nextHalfHourInput,
 } from '@/lib/schedule/event-wall-clock';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { formatOrgDateTime } from '@/lib/timezone';
 import {
   Select,
@@ -341,6 +343,19 @@ export function ScheduleEventForm({
       else toast.success(saved);
       router.push(`/dashboard/schedule/${res.data.id}`);
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Save changes is safe to send again: the event's
+      // fields are SET to what the form holds, and a kit is handed out once
+      // per event however often it is completed (ScheduleService.update: only
+      // on in progress -> completed, one distribution per event). A create
+      // may have gone through, and a second one would make a second event.
+      toast.error(
+        isEdit && defaults?.id
+          ? requestFailedMessage(e, 'save the event')
+          : requestUnconfirmedMessage(e, 'the event was created', 'the schedule'),
+      );
     } finally {
       setBusy(false);
     }
@@ -364,6 +379,12 @@ export function ScheduleEventForm({
       toast.success('Event deleted.');
       router.push('/dashboard/schedule');
       router.refresh();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: a deleted event answers
+      // "Event not found" (ScheduleService.delete).
+      toast.error(requestFailedMessage(e, 'delete the event'));
     } finally {
       setBusy(false);
     }

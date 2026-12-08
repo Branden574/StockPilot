@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import { Switch } from '@/components/ui/switch';
 import { sendDigestPreviewAction, setDigestPrefsAction } from '@/server/actions/digest';
 
@@ -64,8 +66,20 @@ export function DigestControls({
   async function toggleMaster(next: boolean) {
     setSavingToggle(true);
     setOptIn(next); // optimistic
-    const res = await setDigestPrefsAction({ optIn: next });
-    setSavingToggle(false);
+    let res: Awaited<ReturnType<typeof setDigestPrefsAction>>;
+    try {
+      res = await setDigestPrefsAction({ optIn: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back: the switch goes back, as it does for a refusal.
+      // The setting is on or off, so flipping it again cannot double it.
+      setOptIn(!next);
+      toast.error(requestFailedMessage(e, 'save the weekly digest setting'));
+      return;
+    } finally {
+      setSavingToggle(false);
+    }
     if (!res.ok) {
       setOptIn(!next); // revert
       toast.error(res.error.message);
@@ -80,8 +94,19 @@ export function DigestControls({
   async function toggleSection(key: keyof SectionFlags, next: boolean) {
     setSavingSection(key);
     setSections((prev) => ({ ...prev, [key]: next })); // optimistic
-    const res = await setDigestPrefsAction({ [key]: next });
-    setSavingSection(null);
+    let res: Awaited<ReturnType<typeof setDigestPrefsAction>>;
+    try {
+      res = await setDigestPrefsAction({ [key]: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back: the box goes back, as it does for a refusal.
+      setSections((prev) => ({ ...prev, [key]: !next }));
+      toast.error(requestFailedMessage(e, 'save the weekly digest setting'));
+      return;
+    } finally {
+      setSavingSection(null);
+    }
     if (!res.ok) {
       setSections((prev) => ({ ...prev, [key]: !next })); // revert
       toast.error(res.error.message);
@@ -92,8 +117,19 @@ export function DigestControls({
 
   async function preview() {
     setPreviewing(true);
-    const res = await sendDigestPreviewAction();
-    setPreviewing(false);
+    let res: Awaited<ReturnType<typeof sendDigestPreviewAction>>;
+    try {
+      res = await sendDigestPreviewAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the email may have been sent: pressing again
+      // would send a second one.
+      toast.error(requestUnconfirmedMessage(e, 'the digest preview was sent', 'your inbox'));
+      return;
+    } finally {
+      setPreviewing(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

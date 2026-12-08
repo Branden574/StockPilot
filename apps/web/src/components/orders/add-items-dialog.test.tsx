@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 
 import { addOrderRequestLinesAction } from '@/server/actions/order-requests';
+import { offline } from '@/test/rejected-request';
 
 import { AddItemsDialog, pickerEmptyMessage, summarizeAddLines } from './add-items-dialog';
 
@@ -650,5 +651,36 @@ describe('summarizeAddLines', () => {
     [0, 0, 'Nothing changed.'],
   ])('(%i added, %i merged) reads "%s"', (added, merged, expected) => {
     expect(summarizeAddLines(added, merged)).toBe(expected);
+  });
+});
+
+// B40: Add to order set `pending`, awaited the action with no catch and
+// cleared it only when it answered. A call that got no answer left the dialog
+// spinning for good (it refuses to close while pending) with no message. The
+// lines may have been added, and adding them again would double them.
+describe('AddItemsDialog when the add gets no answer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', fetchSpy);
+    fetchSpy.mockResolvedValue(jsonResponse([row({ id: 'a', name: 'Widget' })]));
+  });
+
+  it("says to check the order's items before trying again, and keeps the dialog and its picks", async () => {
+    addLines.mockRejectedValueOnce(offline());
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Select Widget' }));
+    await user.click(screen.getByRole('button', { name: /add to order/i }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't confirm that the items were added. Check the order's items before trying again.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Quantity for Widget' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /add to order/i })).toBeEnabled(),
+    );
   });
 });

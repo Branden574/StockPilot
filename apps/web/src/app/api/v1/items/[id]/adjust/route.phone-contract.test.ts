@@ -238,7 +238,7 @@ describe('POST /api/v1/items/[id]/adjust — the phone item screen, end to end t
     const { status, body } = await post(QUEUED_MINUS_ONE);
 
     expect(status).toBe(403);
-    expect(body).toEqual({ error: 'forbidden', message: 'Missing permission: stock:adjust' });
+    expect(body).toEqual({ error: 'forbidden', message: 'You do not have access to do that.' });
     expect(stub.rpcCalls).toEqual([]);
     expect(audit).not.toHaveBeenCalled();
     expect(revalidateInventoryList).not.toHaveBeenCalled();
@@ -252,7 +252,7 @@ describe('POST /api/v1/items/[id]/adjust — the phone item screen, end to end t
 
     await expect(
       svc.adjustStock({ itemId: ITEM_ID, quantityChange: -1, movementType: 'remove' }),
-    ).rejects.toMatchObject({ code: 'forbidden', message: 'Missing permission: stock:adjust' });
+    ).rejects.toMatchObject({ code: 'forbidden', message: 'You do not have access to do that.' });
     expect(stub.rpcCalls).toEqual([]);
   });
 

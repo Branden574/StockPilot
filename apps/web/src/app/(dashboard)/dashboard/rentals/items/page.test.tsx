@@ -24,6 +24,9 @@ const h = vi.hoisted(() => ({
   tableProps: vi.fn(),
   list: vi.fn(),
   charterLabels: vi.fn(),
+  purchaseOrdersOn: true,
+  /** The member's whole permission set, when a test names one. */
+  permissions: null as string[] | null,
 }));
 
 vi.mock('next/headers', () => ({
@@ -61,7 +64,13 @@ vi.mock('@/lib/auth/session', () => ({
     organizationId: 'org-1',
     userId: 'u1',
     role: h.canCreate ? 'staff' : 'viewer',
-    permissions: new Set(h.canCreate ? ['items:create'] : []),
+    permissions: new Set(h.permissions ?? (h.canCreate ? ['items:create'] : [])),
+  })),
+}));
+vi.mock('@/lib/modules/module-gate', () => ({
+  checkModuleAccess: vi.fn(async (id: string) => ({
+    enabled: id === 'purchase_orders' ? h.purchaseOrdersOn : true,
+    canManage: false,
   })),
 }));
 vi.mock('@/server/services/inventory', () => ({
@@ -111,6 +120,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.cookies = {};
   h.canCreate = true;
+  h.purchaseOrdersOn = true;
+  h.permissions = null;
   h.list.mockImplementation(async () => ({
     items: h.total > 0 ? [rentalItem('r1')] : [],
     total: h.total,
@@ -203,6 +214,49 @@ describe('Rentals items: the Table / Grid choice comes from its own cookie', () 
     await renderPage();
     const props = h.tableProps.mock.calls[0]![0] as Record<string, unknown>;
     expect(props.canStartCount ?? false).toBe(false);
+  });
+});
+
+/**
+ * B11 part 4, the bulk bar: the edit actions answer only items:update, and
+ * Create draft POs only purchase_orders:manage and purchase_orders:read with
+ * the Purchase orders module on. The page says so to the table.
+ */
+describe('Rentals items: the bulk bar edit actions and Create draft POs follow the member', () => {
+  function member(permissions: string[]) {
+    h.permissions = permissions;
+  }
+  const tableProps = () => h.tableProps.mock.calls[0]![0] as Record<string, unknown>;
+
+  it('a member with items:update and both purchase order permissions gets both', async () => {
+    member(['items:update', 'purchase_orders:manage', 'purchase_orders:read']);
+    await renderPage();
+    expect(tableProps()).toMatchObject({ canEditItems: true, canDraftPos: true });
+  });
+
+  it('a member with items:update alone gets the edit actions only', async () => {
+    member(['items:update']);
+    await renderPage();
+    expect(tableProps()).toMatchObject({ canEditItems: true, canDraftPos: false });
+  });
+
+  it('a member with neither gets neither', async () => {
+    member([]);
+    await renderPage();
+    expect(tableProps()).toMatchObject({ canEditItems: false, canDraftPos: false });
+  });
+
+  it('without purchase_orders:read there is no Create draft POs', async () => {
+    member(['items:update', 'purchase_orders:manage']);
+    await renderPage();
+    expect(tableProps()).toMatchObject({ canDraftPos: false });
+  });
+
+  it('with the Purchase orders module off there is no Create draft POs', async () => {
+    h.purchaseOrdersOn = false;
+    member(['items:update', 'purchase_orders:manage', 'purchase_orders:read']);
+    await renderPage();
+    expect(tableProps()).toMatchObject({ canEditItems: true, canDraftPos: false });
   });
 });
 

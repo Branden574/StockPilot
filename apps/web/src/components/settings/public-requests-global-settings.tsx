@@ -6,6 +6,8 @@ import * as React from 'react';
 
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Textarea } from '@/components/ui/textarea';
 import {
   setPublicRequestBlurbAction,
@@ -56,10 +58,21 @@ export function PublicRequestsGlobalSettings({
     const t = setTimeout(async () => {
       setSavingBlurb(true);
       setBlurbError(null);
-      const res = await setPublicRequestBlurbAction({
-        blurb: blurb.trim() ? blurb : null,
-      });
-      setSavingBlurb(false);
+      let res: Awaited<ReturnType<typeof setPublicRequestBlurbAction>>;
+      try {
+        res = await setPublicRequestBlurbAction({
+          blurb: blurb.trim() ? blurb : null,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The message is set to the text typed, so
+        // saving it again changes nothing more; the next edit saves again.
+        setBlurbError(requestFailedMessage(e, 'save the public blurb'));
+        return;
+      } finally {
+        setSavingBlurb(false);
+      }
       if (!res.ok) {
         setBlurbError(res.error.message);
         if (res.error.code === 'forbidden') setBlurbRefused(true);
@@ -74,11 +87,22 @@ export function PublicRequestsGlobalSettings({
   async function toggleWarehouse(warehouseId: string, on: boolean) {
     setTogglingWarehouseId(warehouseId);
     setWarehouseError(null);
-    const res = await setWarehousePublicOrderableAction({
-      warehouseId,
-      isPublicOrderable: on,
-    });
-    setTogglingWarehouseId(null);
+    let res: Awaited<ReturnType<typeof setWarehousePublicOrderableAction>>;
+    try {
+      res = await setWarehousePublicOrderableAction({
+        warehouseId,
+        isPublicOrderable: on,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. A warehouse is on or off, so flipping it again
+      // cannot double anything.
+      setWarehouseError(requestFailedMessage(e, 'save the warehouse setting'));
+      return;
+    } finally {
+      setTogglingWarehouseId(null);
+    }
     if (!res.ok) {
       setWarehouseError(res.error.message);
       return;

@@ -27,6 +27,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { formatNumber, formatRelative } from '@/lib/utils';
 import { reverseReceiptAction } from '@/server/actions/receiving';
 
@@ -135,8 +137,22 @@ function ReceiptEntry({
       return;
     }
     setBusy(true);
-    const r = await reverseReceiptAction({ receiptId: receipt.id, reason: reason.trim() });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof reverseReceiptAction>>;
+    try {
+      r = await reverseReceiptAction({ receiptId: receipt.id, reason: reason.trim() });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Confirming again is safe: a receipt is reversed
+      // once. The database locks the receipt and refuses one that is no
+      // longer posted (ledger.reverse_receipt, receipt_already_reversed,
+      // migration 0491), which reads "This receipt has already been
+      // reversed." The dialog keeps the reason.
+      toast.error(requestFailedMessage(e, 'reverse the receipt'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

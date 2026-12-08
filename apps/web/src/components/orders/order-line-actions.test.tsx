@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
@@ -8,6 +8,7 @@ import {
   removeOrderRequestLineAction,
   updateOrderRequestLineQuantityAction,
 } from '@/server/actions/order-requests';
+import { offline } from '@/test/rejected-request';
 
 import { SHORT_LINE_FINAL_NOTE, type ShortLineActions } from '@stockpilot/core';
 
@@ -681,5 +682,100 @@ describe('line controls keep their touch areas apart', () => {
       />,
     );
     expectApart(screen.getByRole('button', { name: /Lower to 2/ }).parentElement!);
+  });
+});
+
+// B40: the line controls set a busy flag, awaited the action with no catch and
+// cleared the flag only when it answered. A change that got no answer left
+// the Save or Remove spinner on for good with no message. Both are safe to
+// send again: the quantity is set to the number typed, and a removed line is
+// simply gone.
+describe('line controls when a request gets no answer', () => {
+  it('a quantity change says so, keeps the editor open, and Save works again', async () => {
+    updateLine.mockRejectedValueOnce(offline());
+    const user = renderRow();
+    const field = await openEditor(user);
+    await user.clear(field);
+    await user.type(field, '9');
+    await user.click(screen.getByRole('button', { name: /save quantity for blue widget/i }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't change the quantity. Check your connection and try again.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/requested quantity for blue widget/i)).toHaveValue(9);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /save quantity for blue widget/i })).toBeEnabled(),
+    );
+  });
+
+  it('a removal says so, keeps the question open, and Remove item works again', async () => {
+    removeLine.mockRejectedValueOnce(offline());
+    const user = renderRow();
+    await user.click(screen.getByRole('button', { name: /remove blue widget/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /remove item/i }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't remove the item. Check your connection and try again.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(refreshSpy).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /remove item/i })).toBeEnabled(),
+    );
+  });
+
+  function renderFixes(fixes: ShortLineActions) {
+    const user = userEvent.setup();
+    render(
+      <ShortLineFixes
+        orderId="11111111-1111-4111-8111-111111111111"
+        lineId="22222222-2222-4222-8222-222222222222"
+        itemName="Example pen"
+        quantityRequested={60}
+        fixes={fixes}
+      />,
+    );
+    return user;
+  }
+
+  it('"Lower to N" says so, and the button works again', async () => {
+    updateLine.mockRejectedValueOnce(offline());
+    const user = renderFixes({
+      actions: [{ kind: 'lower', quantity: 30, label: 'Lower to 30' }],
+      note: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Lower to 30/ }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't change the quantity. Check your connection and try again.",
+      ),
+    );
+    expect(refreshSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Lower to 30/ })).toBeEnabled());
+  });
+
+  it('"Remove from order" says so, and Remove item works again', async () => {
+    removeLine.mockRejectedValueOnce(offline());
+    const user = renderFixes({
+      actions: [{ kind: 'remove', label: 'Remove from order' }],
+      note: null,
+    });
+    await user.click(screen.getByRole('button', { name: /Remove from order/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /remove item/i }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "We couldn't remove the item. Check your connection and try again.",
+      ),
+    );
+    expect(refreshSpy).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /remove item/i })).toBeEnabled(),
+    );
   });
 });

@@ -230,6 +230,11 @@ export const RETURNS_COPY = {
 
   // Deny and cancel
   denyReasonLabel: 'Reason for denying',
+  /** The web's Cancel return dialog says this when nothing is waiting on a replacement
+   *  (return-workbench.tsx); the phone's sheet says it too (B21). */
+  cancelReturnNothingMoves: 'Nothing moves. The return closes as cancelled.',
+  /** The web's Deny dialog starts with this (return-workbench.tsx); the phone's too (B21). */
+  denyNothingMoves: 'Nothing moves.',
   denyReasonHelp: 'Required. The requester is told the request was declined, never the reason.',
   denyReasonHelpInternal: 'Required. The reason is kept on the return. Nobody is notified.',
   cancelReasonLabel: 'Reason (optional)',

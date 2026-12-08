@@ -181,6 +181,17 @@ describe('readDisplayGroups (the lists)', () => {
     off2();
     expect(heard).toEqual(['items', 'books', 'books']);
   });
+
+  // B58: the review names the group it saved, so the list that shows it can
+  // turn to it; null when there is none to show.
+  it('passes the group saved to every list, and null when none is named', () => {
+    const heard: (string | null)[] = [];
+    const off = onDisplayGroupsChanged((revealId) => heard.push(revealId));
+    notifyDisplayGroupsChanged(G);
+    notifyDisplayGroupsChanged();
+    off();
+    expect(heard).toEqual([G, null]);
+  });
 });
 
 describe('phoneGroupingCheck (the select bar)', () => {

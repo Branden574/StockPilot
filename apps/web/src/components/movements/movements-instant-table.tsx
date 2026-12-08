@@ -4,7 +4,11 @@ import * as React from 'react';
 
 import { StatePanel } from '@/components/patterns/state-panel';
 import { Pagination } from '@/components/ui/pagination';
-import type { MovementsFilterQuery } from '@/lib/movements-filters';
+import {
+  parseFromDateParam,
+  parseToDateParam,
+  type MovementsFilterQuery,
+} from '@/lib/movements-filters';
 
 import {
   MovementsExportButton,
@@ -38,10 +42,14 @@ const EMPTY_FILTERS: MovementsFilterQuery = { q: '', type: '', from: '', to: '' 
 export function MovementsInstantTable({
   rows,
   canEditNotes = false,
+  timeZone,
 }: {
   rows: MovementDisplayRow[];
   /** Managers+/granted users get the add/edit-note affordance on each row. */
   canEditNotes?: boolean;
+  /** The organization's zone, as the page resolved it (none: UTC). From and To
+   *  are cut in it, by the same helpers the page and the export use. */
+  timeZone?: string | null;
 }) {
   const shared = useInstantMovementsFilters();
   const [ownFilters, setOwnFilters] = React.useState<MovementsFilterQuery>(EMPTY_FILTERS);
@@ -52,12 +60,14 @@ export function MovementsInstantTable({
   const filtered = React.useMemo(() => {
     const needle = filters.q.trim().toLowerCase();
     const type = filters.type || null;
-    // Same inclusive-of-whole-day semantics as the server path
-    // (lib/movements-filters parseFromDateParam/parseToDateParam).
-    const sinceMs = filters.from ? Date.parse(`${filters.from}T00:00:00.000Z`) : null;
-    const untilMs = filters.to
-      ? Date.parse(`${filters.to}T00:00:00.000Z`) + 24 * 60 * 60 * 1000
-      : null;
+    // The SAME bounds the server page and the CSV export compute
+    // (lib/movements-filters), in the organization's zone, so the three
+    // agree. Pure UTC arithmetic over core's day-start helper: nothing here
+    // reads the browser's own zone, so server and client render alike.
+    const since = parseFromDateParam(filters.from, timeZone);
+    const until = parseToDateParam(filters.to, timeZone);
+    const sinceMs = since ? Date.parse(since) : null;
+    const untilMs = until ? Date.parse(until) : null;
     return rows.filter((m) => {
       if (
         needle &&
@@ -74,7 +84,7 @@ export function MovementsInstantTable({
       }
       return true;
     });
-  }, [filters, rows]);
+  }, [filters, rows, timeZone]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);

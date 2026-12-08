@@ -465,7 +465,7 @@ describe('one round trip gives the same answer as seven', () => {
   it('an organization row hidden by RLS: the settings and modules come from the legacy reads, not from a guess', async () => {
     fixture = { profile: profile(), members: [member('A', 'staff', { org: null })] };
     const bundle = await resolve('bundle');
-    expect(bundle.out.organizationName).toBe('Workspace');
+    expect(bundle.out.organizationName).toBe('Organization');
     expect(bundle.tables).toEqual(
       expect.arrayContaining(['organizations', 'organization_modules']),
     );

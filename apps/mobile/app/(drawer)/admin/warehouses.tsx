@@ -12,6 +12,8 @@ import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-vi
 import { createSequenceGuard } from '@/lib/debounced-list-load';
 import { useOrg } from '@/lib/use-org';
 import { useAdminGate } from '@/lib/use-screen-access';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -23,6 +25,15 @@ interface WarehouseRow {
   status: string;
   contact_name: string | null;
   charter: { name: string | null } | null;
+}
+
+/** One warehouse as the read answers it. */
+interface WarehouseReadRow {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  contact_name: string | null;
 }
 
 /** No rows yet (one array, so an empty list keeps one identity). */
@@ -80,15 +91,26 @@ export default function WarehousesAdmin() {
     let reads;
     try {
       reads = await Promise.all([
-        supabase
-          .from('warehouses')
-          .select('id, name, code, status, contact_name')
-          .eq('organization_id', orgId)
-          .order('name', { ascending: true }),
-        supabase
-          .from('warehouse_charters')
-          .select('warehouse_id, charter_id')
-          .eq('organization_id', orgId),
+        readAllLookupPages<WarehouseReadRow>(
+          (from, to) =>
+            supabase
+              .from('warehouses')
+              .select('id, name, code, status, contact_name')
+              .eq('organization_id', orgId)
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<WarehouseReadRow>>,
+        ),
+        readAllLookupPages<{ warehouse_id: string; charter_id: string }>(
+          (from, to) =>
+            supabase
+              .from('warehouse_charters')
+              .select('warehouse_id, charter_id')
+              .eq('organization_id', orgId)
+              .order('warehouse_id', { ascending: true })
+              .order('charter_id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<{ warehouse_id: string; charter_id: string }>>,
+        ),
       ]);
     } catch {
       if (!guard.current.isCurrent(token)) return;
@@ -110,13 +132,7 @@ export default function WarehousesAdmin() {
       console.warn('[admin/warehouses] charter-join fetch failed:', joinResp.error.message);
     }
     let chartersFailed = Boolean(joinResp.error);
-    const whRows = (whResp.data ?? []) as {
-      id: string;
-      name: string;
-      code: string;
-      status: string;
-      contact_name: string | null;
-    }[];
+    const whRows = (whResp.data ?? []) as WarehouseReadRow[];
     const joinRows = (joinResp.data ?? []) as {
       warehouse_id: string;
       charter_id: string;

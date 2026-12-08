@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,10 @@ import type { OrderReadinessResult } from '@stockpilot/core';
 import { completePickingAction, recordPickedLineAction } from '@/server/actions/order-requests';
 import type { OrderRequestLineWithItem } from '@/server/services/order-requests';
 import { orderReadinessFacts, READINESS_FAILED, readinessOk, visibleItemFacts } from '@/test/order-readiness-facts';
+
+import { toast } from 'sonner';
+
+import { offline } from '@/test/rejected-request';
 
 import { DigitalPick } from './digital-pick';
 
@@ -276,5 +280,68 @@ describe('DigitalPick — the redesigned card and lock notice (P4.B1)', () => {
       expect(save.className).toMatch(/(^|\s)min-w-\[72px\](\s|$)/);
       expect(save.className).toMatch(/(^|\s)max-sm:h-11(\s|$)/);
     }
+  });
+});
+
+// B40: Save and Complete picking set a busy flag, awaited their actions with
+// no catch and cleared the flag only when they answered. A call that got no
+// answer left the spinner on for good with no message.
+describe('DigitalPick when a request gets no answer', () => {
+  const ALL_PICKED = [line('notebooks', 'Notebook', 60, 60), line('pens', 'Example pen', 60, 60)];
+
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.success).mockClear();
+  });
+
+  it("a line's Save says so, and Save works again (the number typed is set, so again is safe)", async () => {
+    record.mockRejectedValueOnce(offline());
+    const user = renderPick(READY, ALL_PICKED);
+    const row = screen.getByLabelText('Picked quantity for Notebook').closest('li, tr, div')!
+      .parentElement!;
+    await user.click(within(row).getAllByRole('button', { name: 'Save' })[0]!);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't save the picked quantity. Check your connection and try again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(row).getAllByRole('button', { name: 'Save' })[0]!).toBeEnabled(),
+    );
+  });
+
+  it('Complete picking says to check the order before trying again, and works again', async () => {
+    complete.mockRejectedValueOnce(offline());
+    const user = renderPick(READY, ALL_PICKED);
+    await user.click(screen.getByRole('button', { name: /Complete picking/ }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that picking was completed. Check the order before trying again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Complete picking/ })).toBeEnabled(),
+    );
+  });
+
+  it('a typed quantity that could not be saved first stops the completion, and says so', async () => {
+    record.mockRejectedValueOnce(offline());
+    const user = renderPick(READY, ALL_PICKED);
+    const pens = screen.getByLabelText('Picked quantity for Example pen');
+    await user.clear(pens);
+    await user.type(pens, '59');
+    await user.click(screen.getByRole('button', { name: /Complete picking/ }));
+    const dialog = screen.queryByRole('dialog');
+    if (dialog) await user.click(within(dialog).getByRole('button', { name: 'Complete picking' }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't save the picked quantities. Check your connection and try again.",
+      ),
+    );
+    expect(complete).not.toHaveBeenCalled();
+    expect(routerPush).not.toHaveBeenCalled();
   });
 });

@@ -10,6 +10,12 @@ import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import {
+  requestFailedMessage,
+  requestUnconfirmedMessage,
+  requestUnconfirmedReloadMessage,
+} from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
   beginConnectAction,
@@ -144,7 +150,24 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
 
   function handleConnect() {
     startConnect(async () => {
-      const res = await beginConnectAction({ provider: 'quickbooks' });
+      let res: Awaited<ReturnType<typeof beginConnectAction>>;
+      try {
+        res = await beginConnectAction({ provider: 'quickbooks' });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the connection may have been started (the
+        // server keeps a record of the hand-off before it answers). The card
+        // keeps the status the server last gave.
+        toast.error(
+          requestUnconfirmedReloadMessage(
+            e,
+            'the connection to QuickBooks was started',
+            'the connection',
+          ),
+        );
+        return;
+      }
       if (res.ok) {
         // Hand off to Intuit's consent screen.
         window.location.assign(res.data.authorizeUrl);
@@ -157,13 +180,24 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
   function handleDisconnect() {
     setDisconnectError(null);
     startDisconnect(async () => {
-      const res = await disconnectAction({ provider: 'quickbooks' });
-      if (res.ok) {
-        setConfirmOpen(false);
-        toast.success('QuickBooks disconnected.');
-      } else {
-        // Shown inside the open dialog: a toast would sit behind it.
-        setDisconnectError(res.error.message);
+      try {
+        const res = await disconnectAction({ provider: 'quickbooks' });
+        if (res.ok) {
+          setConfirmOpen(false);
+          toast.success('QuickBooks disconnected.');
+        } else {
+          // Shown inside the open dialog: a toast would sit behind it.
+          setDisconnectError(res.error.message);
+        }
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the stored sign-in may be gone already. The
+        // card keeps the status the server last gave (Connected): it is not
+        // shown as disconnected on a guess. Said inside the open question.
+        setDisconnectError(
+          requestUnconfirmedReloadMessage(e, 'QuickBooks was disconnected', 'the connection'),
+        );
       }
     });
   }
@@ -176,17 +210,25 @@ export function IntegrationsPanel(props: QuickBooksPanelProps) {
   function handleSaveMapping(e: React.FormEvent) {
     e.preventDefault();
     startSaveMapping(async () => {
-      const res = await saveAccountMappingAction({
-        provider: 'quickbooks',
-        billExpense,
-        inventoryAsset,
-        valuationOffset,
-        returnCredit,
-      });
-      if (res.ok) {
-        toast.success('Account mapping saved.');
-      } else {
-        toast.error(res.error.message);
+      try {
+        const res = await saveAccountMappingAction({
+          provider: 'quickbooks',
+          billExpense,
+          inventoryAsset,
+          valuationOffset,
+          returnCredit,
+        });
+        if (res.ok) {
+          toast.success('Account mapping saved.');
+        } else {
+          toast.error(res.error.message);
+        }
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The four account ids are set to what is typed,
+        // so saving them again changes nothing more. The form keeps them.
+        toast.error(requestFailedMessage(e, 'save the account mapping'));
       }
     });
   }
@@ -421,7 +463,19 @@ function DeadLetterRow({ row }: { row: FailedSyncRow }) {
 
   function handleReplay() {
     startReplay(async () => {
-      const res = await replaySyncAction({ id: row.id });
+      let res: Awaited<ReturnType<typeof replaySyncAction>>;
+      try {
+        res = await replaySyncAction({ id: row.id });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, and the export may be queued already. The row
+        // keeps the status the server last gave: it is not marked re-queued
+        // on a guess, and a second Replay of a queued export is refused as
+        // not found, so the person is told to look first.
+        toast.error(requestUnconfirmedMessage(e, 'the export was re-queued', 'the failed exports'));
+        return;
+      }
       if (res.ok) {
         setReplayed(true);
         toast.success('Export re-queued. It will retry on the next sync.');
@@ -483,15 +537,33 @@ function EasyPostCard(props: EasyPostPanelProps) {
   const [apiKey, setApiKey] = React.useState('');
   const hydrated = useHydrated();
   const [webhookSecret, setWebhookSecret] = React.useState('');
+  // A Connect that got no answer (B40): the key may be stored, while this
+  // card (the server's status, as last read) still shows the form of a card
+  // that is not connected. The sentence stays next to the form until a
+  // connect succeeds or the page is read again.
+  const [connectUnconfirmed, setConnectUnconfirmed] = React.useState<string | null>(null);
 
   function handleConnect(e: React.FormEvent) {
     e.preventDefault();
     startConnect(async () => {
-      const res = await connectEasyPostAction({
-        apiKey,
-        webhookSecret: webhookSecret.trim() ? webhookSecret : undefined,
-      });
+      let res: Awaited<ReturnType<typeof connectEasyPostAction>>;
+      try {
+        res = await connectEasyPostAction({
+          apiKey,
+          webhookSecret: webhookSecret.trim() ? webhookSecret : undefined,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the key may have been stored (see
+        // connectUnconfirmed). The form is left as typed.
+        setConnectUnconfirmed(
+          requestUnconfirmedReloadMessage(e, 'EasyPost was connected', 'the connection'),
+        );
+        return;
+      }
       if (res.ok) {
+        setConnectUnconfirmed(null);
         toast.success('EasyPost connected.');
         // Never keep the pasted secrets in client state past a successful save.
         setApiKey('');
@@ -505,13 +577,24 @@ function EasyPostCard(props: EasyPostPanelProps) {
   function handleDisconnect() {
     setDisconnectError(null);
     startDisconnect(async () => {
-      const res = await disconnectEasyPostAction();
-      if (res.ok) {
-        setConfirmOpen(false);
-        toast.success('EasyPost disconnected.');
-      } else {
-        // Shown inside the open dialog: a toast would sit behind it.
-        setDisconnectError(res.error.message);
+      try {
+        const res = await disconnectEasyPostAction();
+        if (res.ok) {
+          setConfirmOpen(false);
+          toast.success('EasyPost disconnected.');
+        } else {
+          // Shown inside the open dialog: a toast would sit behind it.
+          setDisconnectError(res.error.message);
+        }
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, so the stored key may be gone already. The
+        // card keeps the status the server last gave (Connected): it is not
+        // shown as disconnected on a guess. Said inside the open question.
+        setDisconnectError(
+          requestUnconfirmedReloadMessage(e, 'EasyPost was disconnected', 'the connection'),
+        );
       }
     });
   }
@@ -599,6 +682,11 @@ function EasyPostCard(props: EasyPostPanelProps) {
             >
               {connecting ? 'Connecting…' : 'Connect EasyPost'}
             </Button>
+            <div role="alert">
+              {connectUnconfirmed ? (
+                <p className="text-destructive text-[13px]">{connectUnconfirmed}</p>
+              ) : null}
+            </div>
           </form>
         )}
       </div>

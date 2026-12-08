@@ -1,4 +1,7 @@
 -- supabase/tests/0385_order_shortfall_po.test.sql
+-- Re-pinned by 0521: the md5(prosrc) pin of reopen_picking 83afabed->a5db242d moved.
+-- That body gained one block, after the update that rewinds the order, that leaves the order with no
+-- picker when the picker is no longer a member of its organization (0521's test P3 proves it is the only change).
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_order_request 0fb614dd->96e1b3ba, approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, partial_pick_line b52a9877->9e5f2eb1, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
@@ -1081,7 +1084,7 @@ select is(
   -- Re-pinned by 0416 (was 14e49293fa670dc2e05a1c1b6930bce5): slice E refuses an approver
   -- who may not write to the order's warehouse before the body changes anything (0416 R5:
   -- removing that block gives this body exactly); for everyone else the body is unchanged.
-  'reopen_picking(uuid,text)|83afabedd62b92a87569d1fd31dbdeb6|true|{"search_path=public, extensions"}|postgres\n'
+  'reopen_picking(uuid,text)|a5db242dbec47f6e74404fbc9bae3fb6|true|{"search_path=public, extensions"}|postgres\n'
   -- Re-pinned by 0390 (was e0f2ae5d7d3564cdad3b36ba4cf5aa8c): the manager-by-role term removed from the
   -- gate and nothing else (0390 R-section proves it); posture unchanged.
   -- Re-pinned by 0416 (was 2e2d5aab1db5392250879bfa9ff4bccd): slice E refuses an approver
@@ -1236,7 +1239,12 @@ select is(
   -- Re-pinned by 0505 (was de59c8e1a6e3c0835c8623e9854d341b|18): ledger._seal's
   -- warehouse arm gained the act-as expiry term (docket S47); header, owner and
   -- ACL unchanged.
-  'ledger.*|efb6e2af44be53607676d4baed0126a3|18\n'
+  -- Re-pinned by 0525 (was efb6e2af44be53607676d4baed0126a3|18): ledger.distribute_bundle
+  -- gained its lines tagged -- 0525 (header, owner and ACL unchanged) and the
+  -- four ledger.kit_* helpers of the staff hand-out path were added (18 to 22).
+  -- 0525's S6 swaps the body back, leaves the helpers out and gets
+  -- efb6e2af|18 again.
+  'ledger.*|cac9b19f7efd3ba2fbd32b49e5c2cb78|22\n'
   -- Re-pinned by 0390 (was a85d7406f48ad916cb5fcdb2193fa201|8): order_requests_update
   -- (USING and WITH CHECK) and order_requests_insert lost the has_org_role
   -- manager term; every other term and both schedule_events policies are

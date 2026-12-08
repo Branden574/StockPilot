@@ -15,6 +15,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { startCycleCountAction } from '@/server/actions/cycle-counts';
 
 const ALL = '__all';
@@ -38,11 +40,24 @@ export function StartCycleCountForm({
 
   async function start() {
     setBusy(true);
-    const r = await startCycleCountAction({
-      warehouseId: warehouseId === ALL ? null : warehouseId,
-      notes: notes.trim() || null,
-    });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof startCycleCountAction>>;
+    try {
+      r = await startCycleCountAction({
+        warehouseId: warehouseId === ALL ? null : warehouseId,
+        notes: notes.trim() || null,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the count may have been started: a second
+      // start would make a second count.
+      toast.error(
+        requestUnconfirmedMessage(e, 'the count was started', 'the list of cycle counts'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

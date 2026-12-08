@@ -397,7 +397,11 @@ describe('Home: real figures, real sync words, no fake sparklines (D26)', () => 
   // from the sync engine.
   it('the workspace line carries the sync engine’s own words', () => {
     expect(code).toContain('const sync = syncBadgeState(useSyncStatus());');
-    expect(code).toMatch(/\{orgName\} ·\{' '\}\s*<Mono[^>]*color=\{syncColor\}>\s*\{sync\.label\}/);
+    // The workspace name and its separator only once there is a workspace to
+    // name (B71); the sync words always.
+    expect(code).toMatch(
+      /\{orgLabel !== null \? `\$\{orgLabel\} · ` : null\}\s*<Mono[^>]*color=\{syncColor\}>\s*\{sync\.label\}/,
+    );
     expect(wordsOf(HOME).join(' ')).not.toMatch(/synced now/);
     // A problem is said in its tone, everything else in the muted ink.
     expect(code).toContain(
@@ -588,9 +592,9 @@ describe('AI chat: Send has a name, both buttons are 44pt frames', () => {
     expect(attrText(send, 'accessibilityRole', sf)).toBe('button');
     expect(attrText(send, 'accessibilityLabel', sf)).toBe('Send');
     expect(attrText(send, 'accessibilityState', sf)).toBe(
-      '{ disabled: !input.trim() || busy, busy }',
+      '{ disabled: !canSendChat(input, busy, uploading), busy }',
     );
-    expect(attrText(send, 'disabled', sf)).toBe('!input.trim() || busy');
+    expect(attrText(send, 'disabled', sf)).toBe('!canSendChat(input, busy, uploading)');
     expect(attrText(send, 'style', sf)).toContain('styles.tapFrame');
   });
 
@@ -613,7 +617,7 @@ describe('AI chat: Send has a name, both buttons are 44pt frames', () => {
   // While it sends, the circle is the recessed one and the box is empty:
   // the spinner was paper on paper2, invisible in both modes.
   it('the sending spinner shows on the recessed circle', () => {
-    expect(code).toContain('backgroundColor: input.trim() && !busy ? c.ink : c.sunk');
+    expect(code).toContain('backgroundColor: canSendChat(input, busy, uploading) ? c.ink : c.sunk');
     expect(code).toContain('<ActivityIndicator size="small" color={c.ink} />');
   });
 
@@ -799,7 +803,11 @@ describe('drawer lists: a failed read is said in the list’s own words, never a
     expect(failBranch![1]).toContain('setLoadFailed(true);');
     expect(failBranch![1]).not.toContain('setRows(');
     expect(load).toContain('setLoadFailed(false);');
-    expect(load).toMatch(/const \{ data, error \} = await supabase/);
+    expect(load).toMatch(
+      file === SCHEDULE
+        ? /const \[\{ data, error \}, zoneRead\] = await Promise\.all\(\[/
+        : /const \{ data, error \} = await supabase/,
+    );
   });
 
   it('a failed read with nothing on screen quotes no count', () => {
@@ -858,10 +866,12 @@ describe('Schedule (M-WS-04)', () => {
       'Schedule deliveries, pickups, and team work on the web — it shows here so you can check on the floor.',
       'TODAY',
       'TOMORROW',
-      'all day',
     ]) {
       expect(words, w).toContain(w);
     }
+    // 'all day' now comes from the zone helper that schedule.tsx calls.
+    expect(wordsOf('src/lib/org-zone-times.ts')).toContain('all day');
+    expect(codeOnly(sourceOf(SCHEDULE))).toContain('agendaDay(');
   });
 });
 
@@ -912,10 +922,14 @@ describe('New event (M-WS-05): the shared boxes, chips and checkbox', () => {
     expect(code).toContain("import { Chip } from '@/components/ui/chip';");
   });
 
-  it('days and time stack past the stacking scale; the insert and its words are unchanged', () => {
+  it('days and time stack past the stacking scale; the save goes to the server and its words are unchanged', () => {
     expect(code).toContain('const stacked = shouldStackRow(fontScale);');
     expect(code).toContain("flexDirection: stacked ? 'column' : 'row'");
-    expect(code).toContain("await supabase.from('schedule_events').insert({");
+    expect(code).toContain('outcome = await createScheduleEvent(');
+    expect(code).toContain(
+      'const said = scheduleCreateAlert(outcome, unknownFor.current === startedFor);',
+    );
+    expect(code).toContain('Alert.alert(said.title, said.message);');
     const words = wordsOf(NEW_EVENT);
     for (const w of [
       'SCHEDULE · NEW EVENT',
@@ -933,10 +947,11 @@ describe('New event (M-WS-05): the shared boxes, chips and checkbox', () => {
       'Saving…',
       'Add to calendar',
       'Cancel',
-      'Could not schedule',
     ]) {
       expect(words, w).toContain(w);
     }
+    // The alert's title, the words it had, now held beside the request.
+    expect(wordsOf('src/lib/schedule-create.ts')).toContain('Could not schedule');
   });
 });
 

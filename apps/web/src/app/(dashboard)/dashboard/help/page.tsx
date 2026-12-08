@@ -15,6 +15,8 @@ import type * as React from 'react';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
 import { touchTargetClass } from '@/components/patterns/touch-target';
+import { requireOrgContext } from '@/lib/auth/session';
+import { pageAccessForRequest } from '@/lib/navigation/request-page-access';
 import { getTourStateAction } from '@/lib/onboarding/actions';
 import {
   AI_TOUR,
@@ -32,7 +34,12 @@ import {
   SETTINGS_TOUR,
   STAGING_TOUR,
 } from '@/lib/onboarding/tours';
-import { TOUR_ROUTES, WORKFLOW_GUIDES } from '@/lib/onboarding/workflows';
+import {
+  tourAccessPage,
+  tourStartedBy,
+  TOUR_ROUTES,
+  WORKFLOW_GUIDES,
+} from '@/lib/onboarding/workflows';
 import { SUPPORT_EMAIL } from '@/lib/site';
 import { cn } from '@/lib/utils';
 
@@ -71,9 +78,21 @@ export const ALL_TOURS = [
  * ?tour=<id> so the destination page starts its tour on arrival; tours that
  * live on per-record pages (order/item detail) are replayed from the Tour
  * pill on any record instead.
+ *
+ * A tour is listed only to a member who can open its page: the same answer
+ * the sidebar, the command search and the g / n shortcuts give
+ * (lib/navigation/shell-access), from the role, the effective permissions and
+ * the organization's modules. A workflow step that starts a tour keeps its
+ * words and loses only the link.
  */
 export default async function HelpPage() {
-  const state = await getTourStateAction();
+  const [state, ctx] = await Promise.all([getTourStateAction(), requireOrgContext()]);
+  const canOpen = await pageAccessForRequest(ctx);
+  const offered = (tourId: string): boolean => {
+    const page = tourAccessPage(tourId);
+    return page !== undefined && canOpen(page);
+  };
+  const tours = ALL_TOURS.filter((t) => offered(t.id));
 
   return (
     <div
@@ -86,55 +105,59 @@ export default async function HelpPage() {
         subline="Interactive tours, step-by-step guides, and support — learn any part of the app in minutes."
       />
 
-      <DetailSection title={<SectionTitle icon={Sparkles}>Page tours</SectionTitle>} flush>
-        <p className="text-muted-foreground border-border border-b px-[18px] py-3 text-[13px] leading-[19.5px]">
-          Two-minute spotlight walkthroughs of each screen. Completed tours are checked — replay
-          them any time.
-        </p>
-        <ul className="grid sm:grid-cols-2">
-          {ALL_TOURS.map((t) => {
-            const route = TOUR_ROUTES[t.id];
-            const done = state.completed[t.id];
-            return (
-              <li
-                key={t.id}
-                data-tour-id={t.id}
-                className="border-border flex min-h-[60px] items-center justify-between gap-3 border-b px-[18px] py-2.5 last:border-b-0 sm:[&:nth-child(odd)]:border-r sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0"
-              >
-                <div className="min-w-0">
-                  <p className="text-foreground flex items-center gap-1.5 text-[13.5px] font-medium leading-5">
-                    {t.name}
-                    {done && (
-                      <CheckCircle2
-                        className="text-accent size-3.5 shrink-0"
-                        aria-label="Completed"
-                      />
-                    )}
-                  </p>
-                  <p className="text-muted-foreground text-[12px] leading-[18px]">
-                    {t.steps.length} steps
-                  </p>
-                </div>
-                {route ? (
-                  <Link
-                    href={`${route}?tour=${t.id}`}
-                    className={cn(
-                      'text-accent hover:text-foreground shrink-0 text-[12.5px] font-medium transition-colors',
-                      touchTargetClass,
-                    )}
-                  >
-                    Start →
-                  </Link>
-                ) : (
-                  <span className="text-muted-foreground max-w-[45%] shrink-0 text-right text-[12px] leading-[18px]">
-                    Via the Tour pill on any record
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </DetailSection>
+      {/* Overview and Settings are open to every member, so the list is never
+          empty in practice; a card with no tour under it is not drawn. */}
+      {tours.length > 0 && (
+        <DetailSection title={<SectionTitle icon={Sparkles}>Page tours</SectionTitle>} flush>
+          <p className="text-muted-foreground border-border border-b px-[18px] py-3 text-[13px] leading-[19.5px]">
+            Two-minute spotlight walkthroughs of each screen. Completed tours are checked — replay
+            them any time.
+          </p>
+          <ul className="grid sm:grid-cols-2">
+            {tours.map((t) => {
+              const route = TOUR_ROUTES[t.id];
+              const done = state.completed[t.id];
+              return (
+                <li
+                  key={t.id}
+                  data-tour-id={t.id}
+                  className="border-border flex min-h-[60px] items-center justify-between gap-3 border-b px-[18px] py-2.5 last:border-b-0 sm:[&:nth-child(odd)]:border-r sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0"
+                >
+                  <div className="min-w-0">
+                    <p className="text-foreground flex items-center gap-1.5 text-[13.5px] font-medium leading-5">
+                      {t.name}
+                      {done && (
+                        <CheckCircle2
+                          className="text-accent size-3.5 shrink-0"
+                          aria-label="Completed"
+                        />
+                      )}
+                    </p>
+                    <p className="text-muted-foreground text-[12px] leading-[18px]">
+                      {t.steps.length} steps
+                    </p>
+                  </div>
+                  {route ? (
+                    <Link
+                      href={`${route}?tour=${t.id}`}
+                      className={cn(
+                        'text-accent hover:text-foreground shrink-0 text-[12.5px] font-medium transition-colors',
+                        touchTargetClass,
+                      )}
+                    >
+                      Start →
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground max-w-[45%] shrink-0 text-right text-[12px] leading-[18px]">
+                      Via the Tour pill on any record
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </DetailSection>
+      )}
 
       <DetailSection title={<SectionTitle icon={BookOpen}>Workflow guides</SectionTitle>} flush>
         <p className="text-muted-foreground border-border border-b px-[18px] py-3 text-[13px] leading-[19.5px]">
@@ -168,7 +191,7 @@ export default async function HelpPage() {
                     <p className="text-muted-foreground mt-0.5 text-[12.5px] leading-[18.75px]">
                       {s.body}
                     </p>
-                    {s.href && (
+                    {s.href && stepLinkOffered(s.href, offered) && (
                       <Link
                         href={s.href}
                         className={cn(
@@ -228,6 +251,12 @@ export default async function HelpPage() {
       </div>
     </div>
   );
+}
+
+/** A step link that starts a tour is drawn only when that tour is offered. */
+function stepLinkOffered(href: string, offered: (tourId: string) => boolean): boolean {
+  const tourId = tourStartedBy(href);
+  return tourId === undefined || offered(tourId);
 }
 
 /** A card title with its 14 px icon (the icon is decoration; the words name the card). */

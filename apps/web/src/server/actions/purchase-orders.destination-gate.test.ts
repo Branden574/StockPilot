@@ -110,7 +110,7 @@ describe('setPoDestinationWarehouseAction — authorization gate', () => {
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error.code).toBe('forbidden');
-      expect(res.error.message).toBe('Missing permission: purchase_orders:read');
+      expect(res.error.message).toBe('You do not have access to do that.');
     }
     expect(mockList).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();

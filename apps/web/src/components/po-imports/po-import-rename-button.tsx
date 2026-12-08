@@ -17,7 +17,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
 import { prettifyFileNameForDisplay } from '@/lib/po-imports/display-name';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { renamePoImportAction } from '@/server/actions/po-imports';
 
 import { PO_IMPORT_DISPLAY_NAME_MAX } from '@stockpilot/core';
@@ -62,8 +64,20 @@ export function PoImportRenameButton({
       return;
     }
     setBusy(true);
-    const res = await renamePoImportAction({ poImportId, displayName: next });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof renamePoImportAction>>;
+    try {
+      res = await renamePoImportAction({ poImportId, displayName: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again is safe: the name is a label set
+      // to what is typed here, and an import that already has it is left as
+      // it is (PoImportsService.rename, the no-op return).
+      toast.error(requestFailedMessage(e, 'save the import name'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

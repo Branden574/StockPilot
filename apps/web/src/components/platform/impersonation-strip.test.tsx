@@ -22,7 +22,9 @@ describe('ImpersonationStrip', () => {
         'You are acting as another organization — you are viewing and editing their live data.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Exit — back to my workspace' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Exit — back to my organization' }),
+    ).toBeInTheDocument();
     expect(container.textContent).not.toContain('⚠');
     const icon = container.querySelector('svg')!;
     expect(icon).toHaveAttribute('aria-hidden', 'true');

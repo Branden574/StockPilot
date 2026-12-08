@@ -4,9 +4,13 @@ import { z } from 'zod';
 
 import {
   emailSchema,
+  MODULE_REGISTRY,
+  PLAN_IDS,
+  PLANS,
   planAllowsB2bPortal,
   resolvePortalPricingMode,
   type OrgBillingState,
+  type PlanId,
   type PortalPricingMode,
 } from '@stockpilot/core';
 
@@ -14,9 +18,21 @@ import { confirmLinkUrl } from '@/lib/auth/confirm-link';
 import { env } from '@/lib/env';
 import { renderPortalInviteEmail } from '@/lib/email/es/families/invites';
 import { sendEmail } from '@/lib/email/resend';
+import {
+  modulePlanRefusalMessage,
+  planCoversModule,
+  type ModulePlanOrgRow,
+} from '@/lib/modules/module-plan';
 import { createAdminClient } from '@/lib/supabase/admin';
 
-import { assertModuleEnabled, assertPermission, ServiceError, withContext, type ServiceContext } from './context';
+import {
+  assertModuleEnabled,
+  assertPermission,
+  moduleTurnedOffMessage,
+  ServiceError,
+  withContext,
+  type ServiceContext,
+} from './context';
 import { audit } from './audit';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { readInActiveOrg } from './lib/in-active-org';
@@ -637,7 +653,7 @@ export class CustomersService {
     if (memberEmails.has(normalized)) {
       throw new ServiceError(
         'validation_error',
-        'That email belongs to a team member of this workspace — portal customers must use a separate account.',
+        'That email belongs to a team member of this organization — portal customers must use a separate account.',
       );
     }
 
@@ -747,6 +763,46 @@ export class CustomersService {
   // ── Portal pricing mode ───────────────────────────────────────────────────
 
   /**
+   * The plan a b2b_portal module row needs to be on: the registry's minimum
+   * when it names one, else the lowest plan whose limits include the portal
+   * (the plan `assertPlanAllows` above asks for).
+   */
+  private portalMinPlan(): PlanId {
+    return (
+      MODULE_REGISTRY.b2b_portal.minPlan ??
+      PLAN_IDS.find((id) => PLANS[id].limits.b2bPortal) ??
+      'business'
+    );
+  }
+
+  /**
+   * Refuse a write to the b2b_portal module row below its plan, with the
+   * sentence the Modules switch gives, and by the same resolution
+   * (lib/modules/module-plan.ts): the effective plan, or every module
+   * included. The write rules on organization_modules judge the row a write
+   * leaves behind, so a save that leaves the row on is a database refusal
+   * below the plan; asked here first, the person reads which plan it needs
+   * instead of the internal-error sentence. An organization row that cannot be
+   * read allows nothing.
+   */
+  private async assertPlanCoversPortalRow(): Promise<void> {
+    const { data } = await this.ctx.supabase
+      .from('organizations')
+      .select(
+        'plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier, all_modules_comp',
+      )
+      .eq('id', this.ctx.organizationId)
+      .maybeSingle();
+    const minPlan = this.portalMinPlan();
+    if (!planCoversModule(data as ModulePlanOrgRow | null, minPlan)) {
+      throw new ServiceError(
+        'forbidden',
+        modulePlanRefusalMessage(MODULE_REGISTRY.b2b_portal.title, minPlan),
+      );
+    }
+  }
+
+  /**
    * Set how this org's portal treats money ('no_charge' | 'priced'), stored
    * in the b2b_portal module's organization_modules.settings jsonb under
    * `pricingMode` (resolvePortalPricingMode in @stockpilot/core reads it back
@@ -759,6 +815,21 @@ export class CustomersService {
    * passed the customers:manage gate would sail through the app and then hit a
    * raw Postgres RLS error. Gate at the same altitude the database does —
    * mirrors setPoApprovalSettingsAction, the other module-settings writer.
+   *
+   * THE WRITE IS AN UPDATE OF THE ROW THAT IS ON, like every other module
+   * settings save (setPoApprovalSettingsAction and its five siblings). It used
+   * to be an insert-or-update that named only the settings: `tier` on that
+   * table must be filled on every inserted row and has no default (mig 0144),
+   * and the database checks the row proposed for insertion before it looks for
+   * the existing one, so the statement was refused for every organization.
+   *
+   * It never adds a row and never switches the module on. An organization
+   * with every module included passes the module gate without a row that is
+   * on (lib/modules/effective-modules.ts); the customer side of the portal
+   * opens on that row alone (services/portal.ts), so there the pricing mode
+   * would steer nothing: the update matches no row, the save answers with
+   * the module's turned-off sentence, and the Modules switch stays the one way
+   * to turn the portal on.
    */
   async setPricingMode(mode: PortalPricingMode): Promise<void> {
     this.gate();
@@ -768,6 +839,8 @@ export class CustomersService {
         'Only owners and admins can change the portal pricing mode.',
       );
     }
+    await this.assertPlanCoversPortalRow();
+
     const { data: existing, error: readError } = await this.ctx.supabase
       .from('organization_modules')
       .select('settings')
@@ -780,13 +853,24 @@ export class CustomersService {
     const prevSettings = prev && typeof prev === 'object' ? (prev as Record<string, unknown>) : {};
     const nextSettings = { ...prevSettings, pricingMode: mode };
 
-    const { error } = await this.ctx.supabase
+    // Only the row that is ON is written (the last filter). The statement
+    // names the settings alone, so `enabled` and `tier` stay as they are, and
+    // an update cannot add a row.
+    const { data: updated, error } = await this.ctx.supabase
       .from('organization_modules')
-      .upsert(
-        { organization_id: this.ctx.organizationId, module_id: 'b2b_portal', settings: nextSettings },
-        { onConflict: 'organization_id,module_id' },
-      );
+      .update({ settings: nextSettings })
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('module_id', 'b2b_portal')
+      .eq('enabled', true)
+      .select('module_id')
+      .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
+    // No row changed: the organization has no portal row that is on (none at
+    // all, one that is off, or one switched off a moment ago). Nothing was
+    // saved, so nothing is reported as saved or audited.
+    if (!updated) {
+      throw new ServiceError('module_disabled', moduleTurnedOffMessage('b2b_portal'));
+    }
 
     // Whether an org shows its customers prices is a money-facing setting, so
     // it leaves a trail like every other module-settings change

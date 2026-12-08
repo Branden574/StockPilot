@@ -1,4 +1,4 @@
-import { GROUP_COPY, groupingRecordLine, type GroupingRecordLineFacts } from '@stockpilot/core';
+import { GROUP_COPY, groupingRecordLine, type GroupingRecordLineFacts } from './grouping-contract';
 
 /**
  * RADIO NAMES THAT TELL RECORDS APART (redesign Stage 6).
@@ -14,9 +14,13 @@ import { GROUP_COPY, groupingRecordLine, type GroupingRecordLineFacts } from '@s
  * rack or placement, warehouse and on hand) that are not on every line of the
  * records it is told apart from, in the line's own words. Records whose names
  * and lines still read the same end with "record N of M", where they are
- * listed. The phone names its Ungroup radios with the same rule and words
- * (apps/mobile keepsSkuRadioLabel), so the web and the phone say the same.
- * The visible words and the outcome (the radio's description) do not change.
+ * listed. The visible words and the outcome (the radio's description) do not
+ * change.
+ *
+ * Here in core so the web and the phone can name radios with one rule and one
+ * set of tests. The web's two reviews use it; the phone still names its
+ * Ungroup radios with its own copy of the rule (apps/mobile
+ * keepsSkuRadioLabels), which compares letter for letter.
  */
 
 /** A record as its radio names it: its id, its name and its line's facts. */
@@ -26,11 +30,23 @@ export type RadioRecord = GroupingRecordLineFacts & { id: string; name: string }
 const RECORD_LINE_SEPARATOR = ' · ';
 
 /**
+ * A name as a screen reader says it: letter case, runs of spaces and how an
+ * accented letter is stored make no difference, so "Wireless Mouse",
+ * "Wireless mouse" and "Wireless  Mouse" are one name.
+ */
+const spokenName = (name: string) =>
+  name.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+
+/**
  * The name of one record's radio: `lead` gives the words it starts with for
  * the record's name (core's choice and the name), then come the parts of the
  * record's line that are not on every one of the peers' lines, and "record N
  * of M" when another peer would still read the same. `peers` are the records
  * the radio is told apart from, the record included, in the order listed.
+ *
+ * "Read the same" is as a screen reader says the two names (spokenName):
+ * compared letter for letter, "Wireless Mouse" and "Wireless mouse" on lines
+ * that read the same were two radios that sound alike with no position.
  */
 export function recordRadioName(
   lead: (name: string) => string,
@@ -45,15 +61,15 @@ export function recordRadioName(
     [lead(r.name), ...parts(r).filter((p) => !onEvery.has(p))].join(', ');
   const label = named(record);
   const at = peers.findIndex((p) => p.id === record.id);
-  const readsTheSame = peers.some((p) => p.id !== record.id && named(p) === label);
+  const spoken = spokenName(label);
+  const readsTheSame = peers.some((p) => p.id !== record.id && spokenName(named(p)) === spoken);
   return at >= 0 && readsTheSame ? `${label}, record ${at + 1} of ${peers.length}` : label;
 }
 
 /**
  * The Ungroup review's "keeps the SKU" radio (Stage 6, UNGROUP-WEB-RADIO-NAMES):
  * core's choice ("Keeps SKU X") and the record's name, told apart from the
- * SKU's other records with a radio. The phone's keepsSkuRadioLabel, with the
- * same arguments and the same words: `rows` are the review's records in the
+ * SKU's other records with a radio: `rows` are the review's records in the
  * order listed, `skuRecords` the SKU's records that each carry a radio (core's
  * group.selected).
  */
@@ -72,14 +88,6 @@ export function keepsSkuRadioLabel(
     view,
   );
 }
-
-/**
- * A name as a screen reader says it: letter case, runs of spaces and how an
- * accented letter is stored make no difference, so "Wireless Mouse",
- * "Wireless mouse" and "Wireless  Mouse" are one name.
- */
-const spokenName = (name: string) =>
-  name.normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase();
 
 /**
  * The Group review's two radios for a record already in another group (Stage

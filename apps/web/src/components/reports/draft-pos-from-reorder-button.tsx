@@ -6,6 +6,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { createDraftPosFromReorderForecastAction } from '@/server/actions/purchase-orders';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -59,8 +61,21 @@ export function DraftPosFromReorderButton({
 
   async function run() {
     setBusy(true);
-    const r = await createDraftPosFromReorderForecastAction();
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof createDraftPosFromReorderForecastAction>>;
+    try {
+      r = await createDraftPosFromReorderForecastAction();
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the drafts may have been created: look at
+      // the purchase orders before making them again.
+      toast.error(
+        requestUnconfirmedMessage(e, 'the draft POs were created', 'the list of purchase orders'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

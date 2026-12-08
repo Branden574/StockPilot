@@ -1,3 +1,4 @@
+import { resolveOrgTimezone } from '@stockpilot/core';
 import { useRouter } from 'expo-router';
 import {
   Calendar,
@@ -34,7 +35,22 @@ import { GLASS_ITEM } from '@/components/ui/glass/screens/item';
 import { GLASS_LIST, glassListTitle } from '@/components/ui/glass/screens/list';
 import { GLASS_OPS } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { useAuth } from '@/lib/auth-context';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { readOrgTimeZone } from '@/lib/order-readiness';
+import {
+  eventEndAt,
+  eventStartAt,
+  formatEventEnd,
+  formatEventStart,
+} from '@/lib/org-zone-times';
+import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
+import {
+  createScheduleEvent,
+  scheduleCreateAlert,
+  type ScheduleCreateOutcome,
+} from '@/lib/schedule-create';
+import { isOnline } from '@/lib/sync';
 import { useOrg } from '@/lib/use-org';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
@@ -45,8 +61,9 @@ interface WarehouseRow {
 }
 
 /**
- * Mobile MVP for scheduling an event. Inserts into `schedule_events`
- * with the same shape the web's calendar uses. Date picking is
+ * Mobile MVP for scheduling an event. The event is saved by the server
+ * (schedule-create.ts), through the route the web's calendar shares, which
+ * checks who may add it and records it. Date picking is
  * intentionally simple (days from now + time-of-day picker) — a real
  * native calendar UX is its own follow-up; this still gets you on the
  * shared org calendar.
@@ -60,6 +77,8 @@ interface WarehouseRow {
 export default function NewScheduleEvent() {
   const router = useRouter();
   const { orgId } = useOrg();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const { c } = useTheme();
   // Liquid Glass (an inferred extension of the iOS boards' grouped forms):
   // the scene, Back in the glass nav, the title block and the form 16 from
@@ -84,6 +103,22 @@ export default function NewScheduleEvent() {
   const [location, setLocation] = React.useState('');
   const [requesterName, setRequesterName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  // The account and organization on screen. An event is sent under them, and
+  // an answer that arrives after either changed says nothing.
+  const shownFor = `${userId ?? ''}:${orgId ?? ''}`;
+  const shownForRef = React.useRef(shownFor);
+  React.useLayoutEffect(() => {
+    shownForRef.current = shownFor;
+  });
+  // Held in a ref too, so two taps in one frame send one event.
+  const submitting = React.useRef(false);
+  // The account and organization a try was sent under that got no clear
+  // answer: the event may be on the Schedule. Kept until a try under them is
+  // answered as saved, or the screen is left.
+  const unknownFor = React.useRef<string | null>(null);
+  // The organization's time zone, read the way the Receive screen reads it.
+  // Until it is read the times use the phone's own clock, as they did.
+  const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
 
   React.useEffect(() => {
     if (!orgId) return;
@@ -104,55 +139,63 @@ export default function NewScheduleEvent() {
     })();
   }, [orgId]);
 
-  const startsAt = React.useMemo(() => {
-    const days = parseInt(daysFromNow, 10);
-    if (Number.isNaN(days) || days < 0) return null;
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    if (allDay) {
-      d.setHours(0, 0, 0, 0);
-      return d;
-    }
-    const [hh, mm] = timeOfDay.split(':').map((x) => parseInt(x, 10));
-    if (Number.isNaN(hh) || Number.isNaN(mm)) return null;
-    d.setHours(hh, mm, 0, 0);
-    return d;
-  }, [daysFromNow, timeOfDay, allDay]);
+  React.useEffect(() => {
+    if (!orgId) return;
+    void (async () => {
+      const zone = await readOrgTimeZone(supabase, orgId);
+      setKnownZone((prev) => nextKnownOrgZone(prev, orgId, zone));
+    })();
+  }, [orgId]);
 
-  const endsAt = React.useMemo(() => {
-    if (!startsAt) return null;
-    if (allDay) {
-      const d = new Date(startsAt);
-      d.setHours(23, 59, 59, 0);
-      return d;
-    }
-    const hrs = parseFloat(durationHours);
-    if (Number.isNaN(hrs) || hrs <= 0) return null;
-    return new Date(startsAt.getTime() + hrs * 60 * 60 * 1000);
-  }, [startsAt, durationHours, allDay]);
+  // An organization with no zone set reads as core's default zone, as on the
+  // web and on Receive; not read yet is null (the phone's clock).
+  const zone =
+    knownZone !== null && knownZone.orgId === orgId ? resolveOrgTimezone(knownZone.zone) : null;
+
+  const startsAt = React.useMemo(
+    () => eventStartAt(new Date(), daysFromNow, timeOfDay, allDay, zone),
+    [daysFromNow, timeOfDay, allDay, zone],
+  );
+
+  const endsAt = React.useMemo(
+    () => eventEndAt(startsAt, durationHours, allDay, zone),
+    [startsAt, durationHours, allDay, zone],
+  );
 
   const canSubmit =
     Boolean(orgId) &&
+    Boolean(userId) &&
     title.trim().length > 0 &&
     Boolean(startsAt) &&
     !busy;
 
+  // The server saves the event. The screen goes back only once the server
+  // has answered that it is on the Schedule.
   async function submit() {
-    if (!orgId || !startsAt) return;
+    if (!orgId || !userId || !startsAt) return;
+    if (submitting.current) return;
+    submitting.current = true;
+    const startedFor = shownForRef.current;
     setBusy(true);
-    const { error } = await supabase.from('schedule_events').insert({
-      organization_id: orgId,
-      title: title.trim(),
-      starts_at: startsAt.toISOString(),
-      ends_at: endsAt?.toISOString() ?? null,
-      all_day: allDay,
-      location_text: location.trim() || null,
-      warehouse_id: warehouseId,
-      requester_name: requesterName.trim() || null,
-    });
-    setBusy(false);
-    if (error) {
-      Alert.alert('Could not schedule', error.message);
+    let outcome: ScheduleCreateOutcome;
+    try {
+      outcome = await createScheduleEvent(
+        { title, startsAt, endsAt, allDay, location, warehouseId, requesterName },
+        orgId,
+        userId,
+        isOnline,
+      );
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+    if (outcome.kind === 'unconfirmed') unknownFor.current = startedFor;
+    if (outcome.kind === 'saved' && unknownFor.current === startedFor) unknownFor.current = null;
+    if (shownForRef.current !== startedFor) return;
+    if (outcome.kind !== 'saved') {
+      // A refusal, or no clear answer: the form stays as it is.
+      const said = scheduleCreateAlert(outcome, unknownFor.current === startedFor);
+      Alert.alert(said.title, said.message);
       return;
     }
     router.back();
@@ -247,8 +290,8 @@ export default function NewScheduleEvent() {
             />
             {startsAt ? (
               <Mono size={11} tracking={0.04} color={c.ink3}>
-                Starts {startsAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: allDay ? undefined : 'short' })}
-                {endsAt && !allDay ? ` · ends ${endsAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ''}
+                Starts {formatEventStart(startsAt, allDay, zone)}
+                {endsAt && !allDay ? ` · ends ${formatEventEnd(endsAt, zone)}` : ''}
               </Mono>
             ) : null}
           </FormSection>

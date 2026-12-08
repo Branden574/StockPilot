@@ -9,12 +9,22 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { capture } from '@/lib/analytics';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { updatePoStatusAction } from '@/server/actions/purchase-orders';
+
+/** What did not happen, after "We couldn't", when a status gets no answer (B40). */
+const STATUS_NOT_SET: Record<'draft' | 'ordered' | 'cancelled', string> = {
+  draft: 'mark the purchase order as draft',
+  ordered: 'mark the purchase order as ordered',
+  cancelled: 'cancel the purchase order',
+};
 
 /**
  * The status actions of a purchase order's page: Edit and Mark as ordered on a
- * draft, Cancel PO until it is cancelled or received. Every reader sees them;
- * the server refuses those who may not (unchanged).
+ * draft, Cancel PO until it is cancelled or received. The page draws them
+ * only for a member who holds purchase_orders:manage, which the server asks
+ * for each (B11).
  *
  * `part` splits them for the page header's hierarchy (DESIGN-SPEC 6.2: one
  * ink-filled button, the commit, after the secondary ones): `secondary` draws
@@ -42,9 +52,22 @@ export function PoActions({
 
   async function setStatus(next: 'draft' | 'ordered' | 'cancelled') {
     setBusy(next);
-    const res = await updatePoStatusAction(poId, next);
-    setBusy(null);
-    setAsking(null);
+    let res: Awaited<ReturnType<typeof updatePoStatusAction>>;
+    try {
+      res = await updatePoStatusAction(poId, next);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Sending the status again is safe: a purchase
+      // order already in that status is left as it is, with nothing written
+      // (PurchaseOrdersService.updateStatus, "Already there").
+      toast.error(requestFailedMessage(e, STATUS_NOT_SET[next]));
+      return;
+    } finally {
+      // The question closes whatever the answer, as it does on a refusal.
+      setBusy(null);
+      setAsking(null);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

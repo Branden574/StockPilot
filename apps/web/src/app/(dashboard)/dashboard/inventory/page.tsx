@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Boxes } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = { title: 'Inventory' };
@@ -67,8 +68,8 @@ import { loadCountingUnits, loadCountingUnitsForOrg } from '@/server/services/si
 import { SuppliersService } from '@/server/services/suppliers';
 import { TagsService } from '@/server/services/tags';
 import { requireOrgContext } from '@/lib/auth/session';
-import { forcedWarehouseForPage } from '@/lib/auth/page-warehouse';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import {
   getWarehousesForRequest,
   getModulesForRequest,
@@ -216,10 +217,21 @@ export default async function InventoryPage({
   // plain async function called here, the table's reads run alongside the
   // header's, and the page (one reveal: it streams nothing until all of it is
   // ready) waits for the slower of the two instead of their sum.
+  //
+  // THE PAGE ASKS WHAT ITS SIDEBAR ENTRY ASKS (items:read) before any of
+  // those reads start: a member without it is sent to the dashboard and no
+  // rack, saved view or item is read. The service for the racks read starts
+  // beside the question, not after it: it builds the service context (which
+  // every read below waits for anyway) and reads no item, so the answer adds
+  // no round trip in front of the reads. Its rejection is observed here
+  // because a refusal returns before anything awaits it.
+  const inventoryService = InventoryService.forCurrentUser();
+  inventoryService.catch(() => {});
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
   const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/inventory', 'Inventory'),
-    InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: rackScope })),
+    inventoryService.then((svc) => svc.listDistinctRacks({ scope: rackScope })),
     inventoryTableSection({ params, lifecycleStatus, itemType }),
     hasNoWarehouseToAddTo(),
   ]);
@@ -526,6 +538,14 @@ async function inventoryTableSection({
     (await getModulesForRequest(sessionCtx.organizationId)).has('orders');
   // Export (B68): only with items:export, which the export, its sample and export.csv check.
   const canExport = can(sessionCtx, 'items:export');
+  // The bulk bar's Create draft POs (B11 part 4): what drafting asks
+  // (PurchaseOrdersService.createDraftsFromItems), the Purchase orders module
+  // with purchase_orders:manage and purchase_orders:read. The bar's edit
+  // actions take canUngroup below: the same items:update.
+  const canDraftPos =
+    can(sessionCtx, 'purchase_orders:manage') &&
+    can(sessionCtx, 'purchase_orders:read') &&
+    (await getModulesForRequest(sessionCtx.organizationId)).has('purchase_orders');
   // The bulk "Cycle count" shortcut (B42): only for someone who can start a
   // count, by the server's floors (core countStartAllowed: a manager with
   // cycle_counts:assign and stock:adjust, the module on). It had no gate, so
@@ -715,6 +735,8 @@ async function inventoryTableSection({
         canRenameGroups={canRenameGroups}
         canStartOrder={canStartOrder}
         canExport={canExport}
+        canEditItems={canUngroup}
+        canDraftPos={canDraftPos}
         canStartCount={canStartCount}
         categories={lookups.categories.map((c) => ({ id: c.id, name: c.name }))}
         locations={lookups.locations}
@@ -1094,6 +1116,8 @@ async function inventoryTableSection({
       canRenameGroups={canRenameGroups}
       canStartOrder={canStartOrder}
       canExport={canExport}
+      canEditItems={canUngroup}
+      canDraftPos={canDraftPos}
       canStartCount={canStartCount}
       categories={data.categories.map((c) => ({ id: c.id, name: c.name }))}
       locations={data.locations}
@@ -1252,7 +1276,7 @@ function inventoryEmptyState({
         description={withScope(
           canCreate
             ? 'Add your first item to start tracking stock, locations, and movements.'
-            : 'No items have been added to this workspace yet.',
+            : 'No items have been added to this organization yet.',
         )}
         cta={
           canCreate ? { label: 'Add your first item', href: '/dashboard/inventory/new' } : undefined
@@ -1260,24 +1284,4 @@ function inventoryEmptyState({
       />
     </>
   );
-}
-
-/**
- * True only for a staff member forcedWarehouseForPage answers as having no
- * warehouse: New item and Import CSV would only tell them so, so the page
- * does not offer them (B96). A failed access read, or any failure, answers
- * false: the buttons stay, and the pages behind them say what went wrong.
- * Anyone not narrowed to one warehouse resolves without a read.
- */
-async function hasNoWarehouseToAddTo(): Promise<boolean> {
-  // Asks for the member context first (request-cached, so no second read):
-  // nothing is read for a session the context turns away, and its redirect
-  // is the page's own (it is asked beside this in the same Promise.all).
-  const ctx = await requireOrgContext();
-  try {
-    const answer = await forcedWarehouseForPage(ctx);
-    return answer.blocked && answer.reason === 'none';
-  } catch {
-    return false;
-  }
 }

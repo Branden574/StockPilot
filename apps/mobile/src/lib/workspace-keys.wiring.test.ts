@@ -92,7 +92,8 @@ describe('the saved-workspace keys have one definition', () => {
       (m) => m[2],
     );
     expect(writes.length).toBeGreaterThan(0); // vacuity control
-    expect(new Set(writes)).toEqual(new Set(['key']));
+    // The warehouse key, and the name saved beside it (saveWarehouseLabel).
+    expect(new Set(writes)).toEqual(new Set(['key', 'labelKey']));
     expect(src).toMatch(/const key = WAREHOUSE_STORAGE_KEY\(cached\.activeOrgId\);/);
   });
 });

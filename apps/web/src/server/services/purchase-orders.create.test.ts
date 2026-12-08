@@ -547,7 +547,7 @@ describe('PurchaseOrdersService.create — needs purchase_orders:read as well as
 
     expect(err).toBeInstanceOf(ServiceError);
     expect((err as ServiceError).code).toBe('forbidden');
-    expect((err as ServiceError).message).toBe('Missing permission: purchase_orders:read');
+    expect((err as ServiceError).message).toBe('You do not have access to do that.');
     expect(stub.fromCalls).toEqual([]);
     expect(stub.rpcCalls).toEqual([]);
     expect(mockInvCreate).not.toHaveBeenCalled();

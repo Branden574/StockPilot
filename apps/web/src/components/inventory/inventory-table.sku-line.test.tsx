@@ -644,6 +644,33 @@ describe('the Item cell may wrap between pieces, never inside one', () => {
     expect(add.closest('.flex-wrap')).not.toBeNull();
   });
 
+  // R9: the chip was one unbreakable line, so "Same SKU as records in <a long
+  // group name>" set the Item column's narrowest width and the table scrolled
+  // sideways at 1440. In the table its words now wrap inside the column, with
+  // or without Add to group; a Grid card (a fixed width) keeps it on one line,
+  // cut off at its end.
+  it('the group chip wraps inside the Item column in the table, and stays on one line on a Grid card', () => {
+    const words = 'Same SKU as records in Pads';
+    const chipOf = (text: HTMLElement) => text.closest('[data-slot="meta-chip"]')!;
+
+    for (const canUngroup of [true, false]) {
+      const { container, unmount } = renderTable({ canUngroup });
+      const text = within(recordRow(container, 'p3')).getByText(words);
+      expect(chipOf(text)).toHaveClass('whitespace-normal');
+      expect(chipOf(text)).not.toHaveClass('whitespace-nowrap');
+      expect(text).toHaveClass('[overflow-wrap:anywhere]');
+      expect(text).not.toHaveClass('truncate');
+      expect(text.textContent).toBe(words);
+      unmount();
+    }
+
+    const { container } = renderTable({ initialView: 'grid' });
+    const card = container.querySelector('[data-row-key="p3"]') as HTMLElement;
+    const text = within(card).getByText(words);
+    expect(chipOf(text)).toHaveClass('whitespace-nowrap');
+    expect(text).toHaveClass('truncate');
+  });
+
   it('a row whose chip offers Add to group keeps 14 px around it where the touch target is on; other rows do not move', async () => {
     const user = userEvent.setup();
     const { container } = renderTable();

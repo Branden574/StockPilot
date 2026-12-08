@@ -225,3 +225,42 @@ describe('Pagination weight', () => {
     expect(next).not.toHaveClass('font-medium');
   });
 });
+
+describe('Pagination jump-to-page popover keyboard', () => {
+  function setup() {
+    return render(
+      <Pagination
+        page={1}
+        pageSize={50}
+        total={150}
+        buildHref={(p) => `/dashboard/inventory?page=${p}`}
+      />,
+    );
+  }
+
+  it('keeps Tab and Shift+Tab inside the open popover', async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole('button', { name: /jump to page/i }));
+    const dialog = await screen.findByRole('dialog');
+    for (let i = 0; i < 6; i++) {
+      await user.tab({ shift: true });
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    }
+  });
+
+  it('Escape closes the popover and returns focus to the opener', async () => {
+    const user = userEvent.setup();
+    setup();
+    const opener = screen.getByRole('button', { name: /jump to page/i });
+    await user.click(opener);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});

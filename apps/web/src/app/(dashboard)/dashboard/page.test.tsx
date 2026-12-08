@@ -26,6 +26,8 @@ const calls = vi.hoisted(() => ({
   awaitingSignature: vi.fn(async () => 0),
   /** The viewer's organization (the Demo Co check). */
   orgId: 'org-1',
+  pageAccessAsked: [] as string[],
+  canOpen: (_href: string) => true,
   /** Modules the organization has switched off (checkModuleAccess). */
   modulesOff: new Set<string>(),
 }));
@@ -148,6 +150,12 @@ vi.mock('@/components/dashboard/scoped-warehouse-notice', () => ({
 vi.mock('@/components/onboarding/page-tour', () => ({ PageTour: () => null }));
 vi.mock('@/components/perf/perf-useful', () => ({ PerfUseful: () => null }));
 vi.mock('@/lib/onboarding/tours', () => ({ DASHBOARD_TOUR: {} }));
+vi.mock('@/lib/navigation/request-page-access', () => ({
+  pageAccessForRequest: async (ctx: { organizationId: string }) => {
+    calls.pageAccessAsked.push(ctx.organizationId);
+    return calls.canOpen;
+  },
+}));
 vi.mock('@/components/onboarding/demo-scenarios', () => ({
   DEMO_ORG_ID: 'demo-org',
   DemoScenarios: () => null,
@@ -197,6 +205,7 @@ beforeEach(() => {
   calls.approvableApprovals.mockResolvedValue(0);
   calls.awaitingSignature.mockResolvedValue(0);
   calls.orgId = 'org-1';
+  calls.pageAccessAsked = [];
   calls.modulesOff = new Set<string>();
   summaryGate = null;
   lowStockRows = [{ id: 'i1', quantity_on_hand: 2 }];
@@ -622,7 +631,55 @@ describe('/dashboard header: the same actions behind the same gates', () => {
 
   it('offers the demo scenarios in Demo Co only', async () => {
     expect(findByTypeName(await DashboardHome(), 'DemoScenarios')).toBeNull();
+    expect(calls.pageAccessAsked).toEqual([]);
     calls.orgId = 'demo-org';
-    expect(findByTypeName(await DashboardHome(), 'DemoScenarios')).not.toBeNull();
+    const card = findByTypeName(await DashboardHome(), 'DemoScenarios');
+    expect(card).not.toBeNull();
+    // The card is handed this member's own answer to "can I open that page?".
+    expect(calls.pageAccessAsked).toEqual(['demo-org']);
+    expect(card!.props.canOpen).toBe(calls.canOpen);
+  });
+});
+
+// The value card's location filter, basis toggle and Compare menu read
+// /api/dashboard/value-series, which answers manager and above (its
+// isManagerOrAbove check). The page tells the card the same thing, by role,
+// whatever the member's permission set says.
+describe('/dashboard: the value card controls follow the value-series route', () => {
+  it.each([
+    ['owner', true],
+    ['admin', true],
+    ['manager', true],
+    ['staff', false],
+    ['viewer', false],
+  ] as const)('%s: canChangeValueView is %s', async (role, expected) => {
+    calls.viewer = { role, permissions: effectivePermissions(role) };
+    const body = await startBody();
+    await body.done;
+    expect(widgetProps).toHaveBeenCalledTimes(1);
+    expect(widgetProps.mock.calls[0]![0].canChangeValueView).toBe(expected);
+  });
+
+  it('a staff member granted extra permissions is still not offered the controls', async () => {
+    calls.viewer = {
+      role: 'staff',
+      permissions: new Set([...effectivePermissions('staff'), 'reports:read', 'reports:export']),
+    };
+    const body = await startBody();
+    await body.done;
+    expect(widgetProps.mock.calls[0]![0].canChangeValueView).toBe(false);
+  });
+
+  it('every role still gets the same default series for the chart', async () => {
+    const seen: unknown[] = [];
+    for (const role of ['owner', 'staff', 'viewer'] as const) {
+      widgetProps.mockClear();
+      calls.viewer = { role, permissions: effectivePermissions(role) };
+      const body = await startBody();
+      await body.done;
+      seen.push(widgetProps.mock.calls[0]![0].valueSeries);
+    }
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
   });
 });

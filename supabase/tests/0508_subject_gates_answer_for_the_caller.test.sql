@@ -1,5 +1,9 @@
 -- supabase/tests/0508_subject_gates_answer_for_the_caller.test.sql
 -- (nothing in this file reads the migration's number)
+-- Re-pinned by 0527 (B20): R4's md5(prosrc) pin of _notify_order_request_changes 28ebc201->fe44a1d2 moved.
+-- That body's New order request title, on insert, names a member who placed the order for themselves from
+-- their profile; who is told is unchanged (0527's test S3 proves the title expression is the only change).
+-- The helper s53_strip puts that expression back before it strips, so R3 and Q2 still rebuild 0507's body.
 -- pgTAP proof for the S53 migration (docket item S53): the two subject
 -- access gates, public.user_can_access_warehouse and
 -- public.user_can_access_inventory, answer only for the caller, an admin of
@@ -171,9 +175,21 @@ end $$;
 -- p_src (a body or a whole definition) with its S53 text taken out: in a
 -- caller each tagged line asks the public gate again and loses its tag;
 -- then every line still tagged (the gates' three) is cut.
+-- Since 0527 (B20) the order notice also carries one later change, its New
+-- order request title expression; it is put back first, so the 0507 state
+-- this file rebuilds is still 0507's (R3 and Q2 are unchanged).
 create function pg_temp.s53_strip(p_src text) returns text language sql immutable as $$
   select regexp_replace(
-           regexp_replace(p_src,
+           regexp_replace(replace(p_src, $b20new$
+                    then ' from ' || new.requester_name
+                    -- B20: an order a member places for themselves carries no
+                    -- requester_name; name them from their profile. No profile
+                    -- name: the title stays as it was. Never an email address.
+                    else coalesce(' from ' || (select nullif(btrim(up.full_name), '')
+                                                 from public.user_profiles up
+                                                where up.id = new.requester_user_id), '')
+               end;$b20new$, $b20old$
+                    then ' from ' || new.requester_name else '' end;$b20old$),
                           E'public\\._subject_can_access_(warehouse|inventory)\\(([^\n]*?)  -- S53\n',
                           E'public.user_can_access_\\1(\\2\n', 'g'),
            E'\n[^\n]*-- S53[^\n]*', '', 'g')
@@ -363,7 +379,7 @@ select is(
 select is(
   (select string_agg(f.k || '=' || md5(p.prosrc), ', ' order by f.k)
      from s53_fn f join pg_proc p on p.oid = to_regprocedure(f.sig)),
-  'inventory=b265555a641983bf4a708eb7c4c0a75f, order_note=28ebc201defa5d57d8ea10ee34c4521e, picking=5ed9b12743ea8c600d57d7dec692766d, po_reader=3bba33e7684ec641bfd39114094d04e6, warehouse=6b0d95acda0562cdf5d87ab8c1afad44',
+  'inventory=b265555a641983bf4a708eb7c4c0a75f, order_note=fe44a1d2e2fde8372276eed01e4fd606, picking=5ed9b12743ea8c600d57d7dec692766d, po_reader=3bba33e7684ec641bfd39114094d04e6, warehouse=6b0d95acda0562cdf5d87ab8c1afad44',
   'R4: the new bodies (md5)');
 select is(
   (select string_agg(p.proname || '=' || coalesce(md5(obj_description(p.oid, 'pg_proc')), '-'), ', ' order by p.proname)

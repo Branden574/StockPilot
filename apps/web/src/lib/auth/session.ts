@@ -603,7 +603,7 @@ const resolveOrgContext = cache(
             {
               ...session,
               organizationId: orgId,
-              organizationName: held.organization?.name ?? 'Workspace',
+              organizationName: held.organization?.name ?? 'Organization',
               role: held.role,
               permissions: await resolvePermissions(bundle, orgId, session.userId, held.role),
             },
@@ -632,7 +632,7 @@ const resolveOrgContext = cache(
         ctx: {
           ...session,
           organizationId: orgId,
-          organizationName: pickOrgName(orgs) ?? 'Workspace',
+          organizationName: pickOrgName(orgs) ?? 'Organization',
           role,
           permissions: await loadEffectivePermissions(supabase, orgId, session.userId, role),
         },
@@ -649,7 +649,7 @@ const resolveOrgContext = cache(
         {
           ...session,
           organizationId: targetOrgId,
-          organizationName: orgName ?? 'Workspace',
+          organizationName: orgName ?? 'Organization',
           role: orgRole,
           permissions: await resolvePermissions(bundle, targetOrgId, session.userId, orgRole),
         },

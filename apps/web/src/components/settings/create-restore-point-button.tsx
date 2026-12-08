@@ -6,6 +6,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { Input } from '@/components/ui/input';
 import { createRestorePointAction } from '@/server/actions/restore-points';
 
@@ -17,8 +19,22 @@ export function CreateRestorePointButton() {
 
   async function create() {
     setBusy(true);
-    const r = await createRestorePointAction({ label: label.trim() || undefined });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof createRestorePointAction>>;
+    try {
+      r = await createRestorePointAction({ label: label.trim() || undefined });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the point may have been taken: pressing
+      // again would take a second one (and the oldest points are dropped past
+      // the limit). The label stays for after the person has looked.
+      toast.error(
+        requestUnconfirmedMessage(e, 'the restore point was created', 'the list of restore points'),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

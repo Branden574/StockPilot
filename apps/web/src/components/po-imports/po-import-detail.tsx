@@ -52,6 +52,7 @@ import { MappingConfirmation } from '@/components/po-imports/mapping-confirmatio
 
 import { isControlFlow } from '@/lib/control-flow';
 import { dedupeItemsBySku } from '@/lib/po-imports/dedupe-items';
+import { requestFailedMessage } from '@/lib/request-failure';
 
 import { BLOCKING_LINE_RESULTS, LINE_RESULT_LABELS, type LineResult } from '@stockpilot/core';
 
@@ -316,8 +317,21 @@ export function PoImportDetail({
 
   async function reparse() {
     setBusy(true);
-    const r = await parsePoImportAction(header.id);
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof parsePoImportAction>>;
+    try {
+      r = await parsePoImportAction(header.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Re-parsing again is safe: a parse replaces the
+      // import's lines with what the file says, and a line number is held
+      // once per import (po_import_lines, unique (po_import_id, line_number),
+      // migration 0010), so two parses never leave two sets of lines.
+      toast.error(requestFailedMessage(e, 'parse the import again'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) toast.error(r.error.message);
     else {
       toast.success('Import re-parsed.');
@@ -326,8 +340,20 @@ export function PoImportDetail({
   }
   async function confirmCancel() {
     setBusy(true);
-    const r = await cancelPoImportAction(header.id);
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof cancelPoImportAction>>;
+    try {
+      r = await cancelPoImportAction(header.id);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Cancelling again is safe: an import that is
+      // already canceled is refused, and nothing else changes
+      // (PoImportsService.cancel). The question stays, as on a refusal.
+      toast.error(requestFailedMessage(e, 'cancel the import'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

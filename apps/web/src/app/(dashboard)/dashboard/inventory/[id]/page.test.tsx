@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The item page route: the browser tab's title (CONFLICTS D16) and what it
@@ -9,15 +9,34 @@ const itemDetail = vi.hoisted(() => vi.fn((_props: Record<string, unknown>) => n
 vi.mock('@/components/inventory/item-detail', () => ({ ItemDetail: itemDetail }));
 
 class NotFound extends Error {}
+class Redirected extends Error {
+  constructor(readonly to: string) {
+    super(`redirect ${to}`);
+  }
+}
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new NotFound('notFound');
   },
+  redirect: (to: string) => {
+    throw new Redirected(to);
+  },
 }));
+const session = vi.hoisted(() => ({
+  ctx: { organizationId: 'org-1', userId: 'u-1', role: 'staff' } as Record<string, unknown>,
+}));
+vi.mock('@/lib/auth/session', () => ({ requireOrgContext: vi.fn(async () => session.ctx) }));
+
+import { effectivePermissions } from '@stockpilot/core';
 
 import ItemDetailPage, { metadata } from './page';
 
 const ID = '11111111-1111-4111-8111-111111111111';
+
+beforeEach(() => {
+  itemDetail.mockClear();
+  session.ctx = { organizationId: 'org-1', userId: 'u-1', role: 'staff' };
+});
 
 async function render(search: { tab?: string; return?: string }) {
   const tree = (await ItemDetailPage({
@@ -73,5 +92,70 @@ describe('/dashboard/inventory/[id]: an id that is not a uuid', () => {
         id,
       ).rejects.toBeInstanceOf(NotFound);
     }
+  });
+});
+
+// The page asks what the Items list asks (items:read), however it was reached.
+describe('/dashboard/inventory/[id]: only for a member who holds items:read', () => {
+  const open = (search: Record<string, string> = {}) =>
+    ItemDetailPage({ params: Promise.resolve({ id: ID }), searchParams: Promise.resolve(search) });
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s without it is sent to the dashboard, and the item is not read',
+    async (role) => {
+      session.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-2',
+        role,
+        permissions: effectivePermissions(role, [], [{ permission: 'items:read', granted: false }]),
+      };
+      // With a return link and a tab too, as a link from an order line carries.
+      const links: Array<Record<string, string>> = [
+        {},
+        { return: '/dashboard/orders', tab: 'movements' },
+      ];
+      for (const search of links) {
+        const err = await open(search).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(Redirected);
+        expect((err as Redirected).to).toBe('/dashboard');
+      }
+      expect(itemDetail).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of their role opens it',
+    async (role) => {
+      session.ctx = {
+        organizationId: 'org-1',
+        userId: 'u-2',
+        role,
+        permissions: effectivePermissions(role, [], []),
+      };
+      const tree = (await open()) as { type: unknown };
+      expect(tree.type).toBe(itemDetail);
+    },
+  );
+
+  it('an id that is not a uuid is still Page not found, for anyone', async () => {
+    session.ctx = {
+      organizationId: 'org-1',
+      userId: 'u-2',
+      role: 'staff',
+      permissions: effectivePermissions(
+        'staff',
+        [],
+        [{ permission: 'items:read', granted: false }],
+      ),
+    };
+    await expect(
+      ItemDetailPage({
+        params: Promise.resolve({ id: 'not-a-uuid' }),
+        searchParams: Promise.resolve({}),
+      }),
+    ).rejects.toBeInstanceOf(NotFound);
   });
 });

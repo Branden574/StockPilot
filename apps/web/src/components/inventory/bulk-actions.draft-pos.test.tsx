@@ -43,6 +43,7 @@ function resolveWith(
 async function clickCreate() {
   render(
     <BulkActions
+      canDraftPos
       selectedIds={['a', 'b', 'c']}
       categories={[]}
       suppliers={[]}

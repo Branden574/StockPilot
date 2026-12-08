@@ -9,6 +9,8 @@ import {
   type NotificationPrefKey,
   type NotificationPreferences,
 } from '@/lib/notification-prefs';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Switch } from '@/components/ui/switch';
 import { updateNotificationPreferencesAction } from '@/server/actions/notification-preferences';
 
@@ -173,8 +175,20 @@ export function NotificationPreferencesForm({ initial }: NotificationPreferences
   async function toggle(key: NotificationPrefKey, next: boolean) {
     markSaving(key, true);
     setPrefs((p) => ({ ...p, [key]: next })); // optimistic
-    const res = await updateNotificationPreferencesAction({ [key]: next });
-    markSaving(key, false);
+    let res: Awaited<ReturnType<typeof updateNotificationPreferencesAction>>;
+    try {
+      res = await updateNotificationPreferencesAction({ [key]: next });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back: the switch goes back, as it does for a refusal.
+      // The setting is on or off, so flipping it again cannot double it.
+      setPrefs((p) => ({ ...p, [key]: !next }));
+      toast.error(requestFailedMessage(e, 'save the notification setting'));
+      return;
+    } finally {
+      markSaving(key, false);
+    }
     if (!res.ok) {
       setPrefs((p) => ({ ...p, [key]: !next })); // revert
       toast.error(res.error.message);

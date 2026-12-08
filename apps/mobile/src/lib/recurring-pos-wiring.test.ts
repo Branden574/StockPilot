@@ -73,3 +73,16 @@ describe('the audited path is the only write path', () => {
     expect(del.indexOf('await api')).toBeLessThan(del.indexOf('setRows('));
   });
 });
+
+describe('a web link to the recurring purchase orders page survives a cold start', () => {
+  // A static file beats the dynamic [id] shim beside it, which would otherwise
+  // take "recurring" for a purchase-order id.
+  const shim = readFileSync(
+    path.resolve(__dirname, '../../app/dashboard/purchase-orders/recurring.tsx'),
+    'utf8',
+  );
+
+  it('redirects to the native Recurring POs screen', () => {
+    expect(flat(shim)).toContain("<Redirect href={'/recurring-pos' as Href} />");
+  });
+});

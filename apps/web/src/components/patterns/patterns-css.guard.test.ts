@@ -120,6 +120,42 @@ describe('pattern classes that only a layout engine can check', () => {
     expect(only('[overflow-wrap:anywhere]').decls).toEqual({ 'overflow-wrap': 'anywhere' });
   });
 
+  // R9: the stage strip picks its columns per width band from the custom
+  // properties it sets for its tile count (stat-strip.tsx stageVars). Each band
+  // must become a container query from the width where that many 130 px tiles
+  // fit, and the first tile's span must read its band's property.
+  it('turns each stage band into a container query that reads its own columns and first-tile span', () => {
+    const base = only('grid-cols-[repeat(var(--stage-cols-1),minmax(0,1fr))]');
+    expect(base.at.filter((a) => a.startsWith('@container'))).toEqual([]);
+    expect(base.decls['grid-template-columns']).toBe('repeat(var(--stage-cols-1),minmax(0,1fr))');
+    const first = only('[&>:first-child]:[grid-column:var(--stage-first-1)]');
+    expect(first.selector).toMatch(/> :first-child$/);
+    expect(first.decls['grid-column']).toBe('var(--stage-first-1)');
+    for (const [band, width] of [
+      [2, 259],
+      [3, 389],
+      [4, 519],
+      [5, 649],
+      [6, 779],
+    ] as const) {
+      const cols = only(
+        `@min-[${width}px]:grid-cols-[repeat(var(--stage-cols-${band}),minmax(0,1fr))]`,
+      );
+      expect(cols.at, `band ${band}`).toContain(`@container (width >= ${width}px)`);
+      expect(cols.decls['grid-template-columns']).toBe(
+        `repeat(var(--stage-cols-${band}),minmax(0,1fr))`,
+      );
+      const span = only(
+        `@min-[${width}px]:[&>:first-child]:[grid-column:var(--stage-first-${band})]`,
+      );
+      expect(span.at, `band ${band}`).toContain(`@container (width >= ${width}px)`);
+      expect(span.selector).toMatch(/> :first-child$/);
+      expect(span.decls['grid-column']).toBe(`var(--stage-first-${band})`);
+    }
+    // The one-row layout from 880 px still comes after every band.
+    expect(only('@min-[880px]:flex').at).toContain('@container (width >= 880px)');
+  });
+
   it('lets a segment take the track padding above and below it, and no more', () => {
     expect(only('before:-inset-y-[3px]').decls['inset-block']).toBe('calc(3px * -1)');
     expect(only('before:-inset-y-0.5').decls['inset-block']).toBe('calc(var(--spacing) * -0.5)');

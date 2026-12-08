@@ -67,3 +67,44 @@ describe('Zendesk Disconnect asks first', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 });
+
+// B40: Connect and Disconnect run in a transition with no catch. A call that
+// got no answer (offline, a server failure, a deploy) was a rejection nothing
+// caught: the button came back and nothing was said.
+describe('the Zendesk card when the request gets no answer', () => {
+  beforeEach(() => {
+    vi.mocked(disconnectZendeskAction).mockReset();
+    vi.mocked(toast.success).mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+
+  it('Disconnect says to try again inside the question, which stays open', async () => {
+    vi.mocked(disconnectZendeskAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<ZendeskConnectCard status="active" subdomain="acme" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "We couldn't disconnect Zendesk. Check your connection and try again.",
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('Connect says to try again and keeps what was typed', async () => {
+    const { connectZendeskAction } = await import('@/server/actions/zendesk');
+    vi.mocked(connectZendeskAction).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { container } = render(<ZendeskConnectCard status="disconnected" subdomain={null} />);
+    const form = container.querySelector('form')!;
+    const first = form.querySelector('input')!;
+    fireEvent.change(first, { target: { value: 'sampleorg' } });
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "We couldn't connect Zendesk. Check your connection and try again.",
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(first.value).toBe('sampleorg');
+  });
+});

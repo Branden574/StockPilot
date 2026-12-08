@@ -262,3 +262,28 @@ describe('ScheduleStatusActions', () => {
     expect(h.error.mock.calls[0]).toHaveLength(1);
   });
 });
+
+// B40: a status button cleared its spinner when the request got no answer
+// (offline, a dropped connection, a server failure, a deploy) but said
+// nothing. The status may have changed, and completing can hand out a kit.
+describe('ScheduleStatusActions when the request gets no answer', () => {
+  it.each([
+    ['scheduled', 'Start', 'the event was started'],
+    ['scheduled', 'Cancel', 'the event was cancelled'],
+    ['in_progress', 'Mark complete', 'the event was marked complete'],
+    ['completed', 'Reopen', 'the event was reopened'],
+  ] as const)('%s: %s says to check the event before trying again', async (from, button, what) => {
+    h.update.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const user = userEvent.setup();
+    render(<ScheduleStatusActions eventId="ev-1" currentStatus={from} />);
+    await user.click(screen.getByRole('button', { name: button }));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        `We couldn't confirm that ${what}. Check the event before trying again.`,
+      ),
+    );
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.refresh).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: button })).toBeEnabled());
+  });
+});

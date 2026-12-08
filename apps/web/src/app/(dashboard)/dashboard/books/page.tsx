@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { BookOpen } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = { title: 'Books' };
@@ -66,6 +67,7 @@ import { SavedViewsService } from '@/server/services/saved-views';
 import { SuppliersService } from '@/server/services/suppliers';
 import { TagsService } from '@/server/services/tags';
 import { requireOrgContext } from '@/lib/auth/session';
+import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { withContext } from '@/server/services/context';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
@@ -172,17 +174,24 @@ export default async function BooksPage({
     { enabled: priceTrackingEnabled },
     { enabled: sportsEnabled },
     { enabled: cycleCountsEnabled },
+    { enabled: purchaseOrdersEnabled },
     params,
   ] = await Promise.all([
     checkModuleAccess('books'),
     checkModuleAccess('price_tracking'),
     checkModuleAccess('sports'),
     checkModuleAccess('cycle_counts'),
+    checkModuleAccess('purchase_orders'),
     searchParams,
   ]);
   if (!moduleAccess.enabled) {
     return <ModuleUnavailable moduleId="books" access={moduleAccess} />;
   }
+  // The page asks what its sidebar entry asks (items:read) before any rack,
+  // saved view or book is read: a member without it is sent to the dashboard.
+  // The context is request-cached, and the service context started above is
+  // already on its way, so the question adds no round trip.
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
 
   const lifecycleStatus =
     params.status === 'archived' ||
@@ -207,14 +216,24 @@ export default async function BooksPage({
   // row read queued behind one more Supabase round trip. Called here, the
   // page (one reveal, see ONE REVEAL) waits for the slower of header and
   // table instead of their sum.
-  const [sessionCtx, heading, racks, table] = await Promise.all([
+  const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/books', 'Books'),
     InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: 'books' })),
-    booksTableSection({ params, lifecycleStatus, sportsEnabled, cycleCountsEnabled }),
+    booksTableSection({
+      params,
+      lifecycleStatus,
+      sportsEnabled,
+      cycleCountsEnabled,
+      purchaseOrdersEnabled,
+    }),
+    hasNoWarehouseToAddTo(),
   ]);
 
   const canCreate = can(sessionCtx, 'items:create');
+  // A staff member with no warehouse cannot add a book either (B96), as on the
+  // Items page: the pages behind New book and Bulk ISBN import only say so.
+  const canAdd = canCreate && !noWarehouse;
   return (
     // The page box every redesigned dashboard page shares (max 1320, 28 / 32
     // / 64 padding, 16 px gutters on a phone; the route skeleton draws it too).
@@ -248,15 +267,17 @@ export default async function BooksPage({
               <>
                 <BackfillCoversButton />
                 {priceTrackingEnabled && <RefreshBookPricesButton />}
-                <Button asChild variant="outline">
-                  <Link href="/dashboard/books/import">Bulk ISBN import</Link>
-                </Button>
+                {canAdd && (
+                  <Button asChild variant="outline">
+                    <Link href="/dashboard/books/import">Bulk ISBN import</Link>
+                  </Button>
+                )}
               </>
             )}
           </>
         }
         primaryAction={
-          canCreate && lifecycleStatus !== 'archived' ? (
+          canAdd && lifecycleStatus !== 'archived' ? (
             <Button asChild variant="gradient">
               <Link href="/dashboard/books/new">+ New book</Link>
             </Button>
@@ -332,6 +353,7 @@ async function booksTableSection({
   lifecycleStatus,
   sportsEnabled,
   cycleCountsEnabled,
+  purchaseOrdersEnabled,
 }: {
   params: BooksSearchParams;
   lifecycleStatus: 'archived' | 'discontinued' | 'all' | 'active';
@@ -339,6 +361,8 @@ async function booksTableSection({
   sportsEnabled: boolean;
   /** The Cycle Counts module is on (the bulk bar's Cycle count, B42). */
   cycleCountsEnabled: boolean;
+  /** The Purchase orders module is on (the bulk bar's Create draft POs, B11). */
+  purchaseOrdersEnabled: boolean;
 }): Promise<ReactNode> {
   const page = Math.max(1, Number(params.page) || 1);
   // Saved views are strictly per-user — they never enter the shared
@@ -369,6 +393,11 @@ async function booksTableSection({
   const useSharedCaches = canUseSharedInventoryCaches(sessionCtx);
 
   const canCreate = can(sessionCtx, 'items:create');
+  // No warehouse to add to (B96): read beside the data path, asked where the
+  // empty state and the table are built. The context has resolved above, so it
+  // never rejects; observed in case a branch throws before it is awaited.
+  const noWarehousePromise = hasNoWarehouseToAddTo();
+  noWarehousePromise.catch(() => {});
   // Public-catalog visibility (P3): spec requires books get the identical
   // bulk "Set public visibility" action; the server action re-asserts.
   const canSetPublicVisibility = can(sessionCtx, 'public_links:manage');
@@ -384,6 +413,14 @@ async function booksTableSection({
   const canUnlinkFamilies = canUngroup && can(sessionCtx, 'sports:manage') && sportsEnabled;
   // Export (B68): only with items:export, which the export, its sample and export.csv check.
   const canExport = can(sessionCtx, 'items:export');
+  // The bulk bar's Create draft POs (B11 part 4): what drafting asks
+  // (PurchaseOrdersService.createDraftsFromItems), the Purchase orders module
+  // with purchase_orders:manage and purchase_orders:read. The bar's edit
+  // actions take canUngroup below: the same items:update.
+  const canDraftPos =
+    purchaseOrdersEnabled &&
+    can(sessionCtx, 'purchase_orders:manage') &&
+    can(sessionCtx, 'purchase_orders:read');
   // The bulk "Cycle count" shortcut (B42): only for someone who can start a
   // count, by the server's floors (core countStartAllowed: a manager with
   // cycle_counts:assign and stock:adjust, the module on). It had no gate, so
@@ -477,6 +514,7 @@ async function booksTableSection({
 
   if (instantData) {
     const savedViews = await savedViewsPromise;
+    const canAdd = canCreate && !(await noWarehousePromise);
     const { items: instantItems, lookups } = instantData;
     const derived = deriveInstantView(
       instantItems,
@@ -488,7 +526,7 @@ async function booksTableSection({
       total: derived.total,
       params,
       lifecycleStatus,
-      canCreate,
+      canCreate: canAdd,
       otherWarehouses: await otherWarehouseHint(derived.total),
     });
     // A zero-result view is a FINISHED page, so it carries the performance
@@ -508,12 +546,14 @@ async function booksTableSection({
           locations: new Map(lookups.locations.map((l) => [l.id, { name: l.name }])),
           charters: charterCellLookup(lookups.charters, lookups.unlistedCharters),
         }}
-        canCreate={canCreate}
+        canCreate={canAdd}
         canSetPublicVisibility={canSetPublicVisibility}
         canUngroup={canUngroup}
         canUnlinkFamilies={canUnlinkFamilies}
         canRenameGroups={canRenameGroups}
         canExport={canExport}
+        canEditItems={canUngroup}
+        canDraftPos={canDraftPos}
         canStartCount={canStartCount}
         categories={lookups.categories.map((c) => ({ id: c.id, name: c.name }))}
         locations={lookups.locations}
@@ -778,11 +818,12 @@ async function booksTableSection({
     charters: charterCellLookup(data.charters, data.unlistedCharters),
   };
 
+  const canAdd = canCreate && !(await noWarehousePromise);
   const emptyState = booksEmptyState({
     total: data.total,
     params,
     lifecycleStatus,
-    canCreate,
+    canCreate: canAdd,
     otherWarehouses: await otherWarehouseHint(data.total),
   });
   // Same as the instant branch: the zero-result view carries its own marker.
@@ -794,12 +835,14 @@ async function booksTableSection({
       total={data.total}
       valueOnHand={data.valueOnHand}
       lookups={lookups}
-      canCreate={canCreate}
+      canCreate={canAdd}
       canSetPublicVisibility={canSetPublicVisibility}
       canUngroup={canUngroup}
       canUnlinkFamilies={canUnlinkFamilies}
       canRenameGroups={canRenameGroups}
       canExport={canExport}
+      canEditItems={canUngroup}
+      canDraftPos={canDraftPos}
       canStartCount={canStartCount}
       categories={data.categories.map((c) => ({ id: c.id, name: c.name }))}
       locations={data.locations}
@@ -898,7 +941,7 @@ function booksEmptyState({
       description={
         canCreate
           ? 'Add your first book — title, ISBN, author, quantity. Books roll up into the same dashboard totals as regular items.'
-          : 'No books have been added to this workspace yet.'
+          : 'No books have been added to this organization yet.'
       }
       cta={canCreate ? { label: 'Add your first book', href: '/dashboard/books/new' } : undefined}
     />

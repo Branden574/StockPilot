@@ -439,7 +439,7 @@ describe('describeConfirmCountError', () => {
     expect(describeConfirmCountError(apiError(404, 'x', undefined, 'not_found'), ctx)).toBe(
       'This exception is no longer available to you.',
     );
-    expect(describeConfirmCountError(apiError(429, 'x'), ctx)).toBe('Too many requests. Wait a moment and try again.');
+    expect(describeConfirmCountError(apiError(429, 'x'), ctx)).toBe('Too many tries. Wait a moment and try again.');
     expect(describeConfirmCountError(apiError(503, '<html>'), ctx)).toBe('The server had a problem. Try again in a moment.');
     expect(describeConfirmCountError(apiError(400, 'x', { reason: 'note_too_long' }), ctx)).toBe(
       'Notes can be at most 1,000 characters.',
@@ -524,7 +524,7 @@ describe('describeActError', () => {
     );
     expect(describeActError(apiError(403, 'x'))).toBe('You do not have permission to act on this exception.');
     expect(describeActError(apiError(404, 'x'))).toBe('This exception is no longer available to you.');
-    expect(describeActError(apiError(429, 'x'))).toBe('Too many requests. Wait a moment and try again.');
+    expect(describeActError(apiError(429, 'x'))).toBe('Too many tries. Wait a moment and try again.');
     expect(describeActError(apiError(400, 'x', { reason: 'note_required' }))).toBe('Add a note.');
     expect(describeActError(apiError(502, '<html>'))).toBe('The server had a problem. Try again in a moment.');
     // A dropped connection (no status): the client's own sentence.
@@ -675,7 +675,7 @@ describe('describeExceptionsRequestError', () => {
     // when there is no `message` (older servers). Mutation caught: showing
     // e.message as is.
     expect(describeExceptionsRequestError(apiError(429, 'rate_limited'), 'x')).toBe(
-      'Too many requests. Wait a moment and try again.',
+      'Too many tries. Wait a moment and try again.',
     );
     expect(describeExceptionsRequestError(apiError(500, 'internal_error'), 'x')).toBe(
       'The server had a problem. Try again in a moment.',
@@ -829,7 +829,7 @@ describe('recount fields on the list and the detail', () => {
     expect(list.recountUnavailableReason).toBe('module_disabled');
     expect(list.occurrences.map((o) => o.recountUnavailableReason)).toEqual(['module_disabled', null]);
     expect(recountUnavailableCopy(list.occurrences[0]!.recountUnavailableReason)).toBe(
-      'Cycle Counts is turned off for this organization, so a recount cannot be started.',
+      'Cycle counts are turned off for this organization, so a recount cannot be started.',
     );
     apiMock.api.mockResolvedValueOnce(listBody());
     expect((await listExceptions('open')).recountUnavailableReason).toBeNull();

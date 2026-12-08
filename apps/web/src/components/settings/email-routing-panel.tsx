@@ -17,6 +17,8 @@ import { useStepUp } from '@/components/auth/step-up-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { SettingsPanel } from '@/components/settings/settings-nav';
 import { setOrgEmailRoutingAction } from '@/server/actions/email-routing-settings';
 
@@ -225,8 +227,19 @@ function FeatureCard({
     }
     setServerError(null);
     setBusy(true);
-    const res = await callAction(toRecipientsInput(fields));
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof callAction>>;
+    try {
+      res = await callAction(toRecipientsInput(fields));
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The routing is set to the addresses typed, so
+      // saving it again changes nothing more. Said where a refusal is said.
+      setServerError(requestFailedMessage(e, 'save the email routing'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res) return; // step-up dismissed
     if (!res.ok) {
       setServerError(res.error.message);
@@ -239,8 +252,20 @@ function FeatureCard({
   async function clearRouting() {
     setServerError(null);
     setBusy(true);
-    const res = await callAction(null);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof callAction>>;
+    try {
+      res = await callAction(null);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Clearing routing that is already cleared changes
+      // nothing. The confirm closes, as it does after a refusal.
+      setConfirmClear(false);
+      setServerError(requestFailedMessage(e, 'clear the email routing'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     setConfirmClear(false);
     if (!res) return;
     if (!res.ok) {

@@ -69,8 +69,8 @@ export async function POST(
     // A refusal keeps its status (serviceErrorStatus, plan limit included),
     // words and details; a fault is reported and answered with the fixed
     // sentence (S16). release makes no warehouse check of its own (the RPC
-    // decides), so no warehouse refusal reaches here today. The phone's sheet
-    // shows only the message.
+    // decides); its view-only refusal answers 403 forbidden with the
+    // view-only sentence. The phone's sheet shows only the message.
     return serviceErrorResponse(e, 'api.v1.cycle_counts.release', {
       organizationId: ctx.organizationId,
     });

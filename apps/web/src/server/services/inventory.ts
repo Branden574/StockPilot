@@ -35,7 +35,7 @@ import type { RemoveStockFromLocationInput } from '@stockpilot/core';
 import type { CountingUnit } from '@stockpilot/core';
 import type { RackHoldingLike } from '@stockpilot/core';
 import type { PlacementFailure } from '@stockpilot/core';
-import { crateOnRackHolding } from '@stockpilot/core';
+import { crateOnRackHolding, ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
 import type { HoldingsElsewhere, ItemElsewhere } from '@stockpilot/core';
 import type {
   BookCrateAcknowledgedChange,
@@ -7254,6 +7254,15 @@ export class InventoryService {
         await assertWarehouseAccess(wh, 'write', this.ctx);
       } catch (e) {
         if (e instanceof ForbiddenError) {
+          // A failed read of the caller's own access says nothing about what
+          // they may do: tell them to try again (nothing ran yet), as orders
+          // and placement do.
+          if (e.accessUnreadable) {
+            throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+              reason: 'failed',
+              retryable: true,
+            });
+          }
           throw new ServiceError('forbidden', ADJUST_WAREHOUSE_WRITE_REFUSED);
         }
         throw e;
@@ -10332,7 +10341,7 @@ export class InventoryService {
             `
             id, movement_type, quantity_change, previous_quantity, new_quantity,
             moved_quantity, from_location_id, to_location_id, reason, notes,
-            created_at, user_id, deleted_users,
+            reference_type, created_at, user_id, deleted_users,
             actor:user_profiles!user_id (id, full_name, email)
           `,
           )
@@ -10603,6 +10612,7 @@ export class InventoryService {
         poNumber: meta?.poNumber ?? null,
         poStatus: meta?.poStatus ?? null,
         reversalReason,
+        referenceType: (r.reference_type as string | null) ?? null,
         reversal,
       };
     });

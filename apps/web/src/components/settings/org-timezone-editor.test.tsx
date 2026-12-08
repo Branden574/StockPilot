@@ -103,7 +103,7 @@ describe('OrgTimezoneEditor', () => {
     expect(trigger()).toHaveTextContent('Pacific Time — Los Angeles');
     expect(
       screen.getByText(
-        "Your workspace's saved time zone, Mars/Olympus, is not a time zone name, so the app uses Pacific Time. Choose one and save.",
+        "Your organization's saved time zone, Mars/Olympus, is not a time zone name, so the app uses Pacific Time. Choose one and save.",
       ),
     ).toBeInTheDocument();
     expect(save()).toBeEnabled();
@@ -118,7 +118,7 @@ describe('OrgTimezoneEditor', () => {
     expect(trigger()).toHaveTextContent('Pacific Time — Los Angeles');
     expect(
       screen.getByText(
-        "Your workspace's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
+        "Your organization's saved time zone is not a time zone name, so the app uses Pacific Time. Choose one and save.",
       ),
     ).toBeInTheDocument();
     expect(save()).toBeEnabled();
@@ -145,7 +145,7 @@ describe('OrgTimezoneEditor', () => {
     expect(trigger()).toHaveTextContent(/^EST5EDT \(UTC−0[45]:00\)/);
     expect(
       screen.getByText(
-        "Your workspace's saved time zone, EST5EDT, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.",
+        "Your organization's saved time zone, EST5EDT, is not a full time zone name such as America/Chicago, so Book Order Totals uses Pacific Time. Choose one and save.",
       ),
     ).toBeInTheDocument();
     // The shown zone is not one the server takes (Settings saves only listed

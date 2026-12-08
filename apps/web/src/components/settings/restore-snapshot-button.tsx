@@ -10,6 +10,7 @@ import { useStepUp } from '@/components/auth/step-up-modal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
   restoreFromPointAction,
@@ -118,17 +119,27 @@ export function RestoreSnapshotButton({
     if (!checkSettled) return;
     setBusy(true);
     const payload = { id, confirm };
-    let r = await restoreFromPointAction(payload);
-    // Fresh MFA step-up needed → prompt for the authenticator code in-place
-    // (no sign-out) and retry with the identical payload.
-    if (!r.ok && r.error.details?.reason === 'aal2_required') {
-      if (!(await stepUp.ensure())) {
-        setBusy(false);
-        return;
-      }
+    let r: Awaited<ReturnType<typeof restoreFromPointAction>>;
+    try {
       r = await restoreFromPointAction(payload);
+      // Fresh MFA step-up needed → prompt for the authenticator code in-place
+      // (no sign-out) and retry with the identical payload.
+      if (!r.ok && r.error.details?.reason === 'aal2_required') {
+        if (!(await stepUp.ensure())) return;
+        r = await restoreFromPointAction(payload);
+      }
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the restore may have run. Running it again
+      // takes another "Before restore" point first, of the items as they are
+      // by then, so the person is told to look before trying again. The row
+      // stays open with what was typed.
+      toast.error(requestUnconfirmedMessage(e, 'the restore finished', 'your items'));
+      return;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
     if (!r.ok) {
       toast.error(r.error.message);
       return;

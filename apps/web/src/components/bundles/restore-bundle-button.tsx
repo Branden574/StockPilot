@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { restoreBundleAction } from '@/server/actions/bundles';
 
 /**
@@ -28,8 +30,19 @@ export function RestoreBundleButton({
 
   async function confirmRestore() {
     setBusy(true);
-    const res = await restoreBundleAction(bundleId);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof restoreBundleAction>>;
+    try {
+      res = await restoreBundleAction(bundleId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: restoring sets the same
+      // flags whatever they held (BundlesService.restore).
+      toast.error(requestFailedMessage(e, 'restore the bundle'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

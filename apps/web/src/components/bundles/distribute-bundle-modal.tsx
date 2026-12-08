@@ -25,6 +25,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   distributeBundleAction,
   previewBundleDistributionAction,
@@ -99,13 +101,28 @@ export function DistributeBundleModal({
     setPreviewing(true);
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
-      const res = await previewBundleDistributionAction({
-        id: bundleId,
-        quantity: qty,
-        warehouseId,
-      });
+      let res: Awaited<ReturnType<typeof previewBundleDistributionAction>>;
+      try {
+        res = await previewBundleDistributionAction({
+          id: bundleId,
+          quantity: qty,
+          warehouseId,
+        });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // Replaced by a newer preview, or the dialog closed: not this one's
+        // to report.
+        if (ctrl.signal.aborted) return;
+        // No answer came back. A read: nothing was changed.
+        setPreview(null);
+        toast.error(requestFailedMessage(e, 'calculate the preview'));
+        return;
+      } finally {
+        // A replaced preview leaves the flag to the one that replaced it.
+        if (!ctrl.signal.aborted) setPreviewing(false);
+      }
       if (ctrl.signal.aborted) return;
-      setPreviewing(false);
       if (!res.ok) {
         setPreview(null);
         return;
@@ -130,15 +147,28 @@ export function DistributeBundleModal({
     }
     const allowShortage = preview?.hasShortage ?? false;
     setBusy(true);
-    const res = await distributeBundleAction({
-      id: bundleId,
-      quantity: qty,
-      warehouseId,
-      scheduleEventId: scheduleEventId === NO_EVENT ? null : scheduleEventId,
-      notes: notes.trim() || null,
-      allowShortage,
-    });
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof distributeBundleAction>>;
+    try {
+      res = await distributeBundleAction({
+        id: bundleId,
+        quantity: qty,
+        warehouseId,
+        scheduleEventId: scheduleEventId === NO_EVENT ? null : scheduleEventId,
+        notes: notes.trim() || null,
+        allowShortage,
+      });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the kits may have gone out: a second send
+      // would distribute them twice. The dialog stays open as typed.
+      toast.error(
+        requestUnconfirmedMessage(e, 'the kits were distributed', "the bundle's distributions"),
+      );
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

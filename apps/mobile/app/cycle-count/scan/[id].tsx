@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as React from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Alert as NativeAlert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -50,7 +50,7 @@ import {
   SAVED_ACCESS_UNREADABLE,
 } from '@/lib/screen-access';
 import { useOrg } from '@/lib/use-org';
-import { useDrawerEntryAccess } from '@/lib/use-screen-access';
+import { useCreateControlOffer, useDrawerEntryAccess } from '@/lib/use-screen-access';
 import { reportPhoneSaveFailure } from '@/lib/phone-save-report';
 import { FONT, TYPE_CEILING, capTo, palette, radius, space } from '@/lib/theme';
 import { useHoldAppearanceAdoptionWhileFocused } from '@/lib/appearance/use-adoption-hold';
@@ -89,6 +89,51 @@ interface SheetState {
  * requires or validates a serial — nothing below asks for one, and the confirm
  * sheet's only input is a number.
  */
+/**
+ * The phone's alert with one addition: while an alert of the scanner is up the
+ * camera reads nothing. A code scanned behind "No cached lines" or "Not in
+ * this count" used to raise another alert on top of it at every pass of the
+ * camera. `isUp` answers at once (a second code can arrive before a render);
+ * `onChange` turns the camera's reading off. Each alert's own buttons run as
+ * before, after the scanner reads again.
+ */
+function scannerAlerts(onChange: (up: boolean) => void) {
+  let up = false;
+  const set = (v: boolean) => {
+    up = v;
+    onChange(v);
+  };
+  return {
+    isUp: () => up,
+    alert(
+      title: string,
+      message?: string,
+      buttons?: { text?: string; onPress?: () => void }[],
+      options?: { cancelable?: boolean; onDismiss?: () => void },
+    ) {
+      set(true);
+      NativeAlert.alert(
+        title,
+        message,
+        (buttons ?? [{ text: 'OK' }]).map((b) => ({
+          ...b,
+          onPress: () => {
+            set(false);
+            b.onPress?.();
+          },
+        })),
+        {
+          ...options,
+          onDismiss: () => {
+            set(false);
+            options?.onDismiss?.();
+          },
+        },
+      );
+    },
+  };
+}
+
 // This route is presented as a `fullScreenModal` (see app/_layout.tsx), which
 // on iOS renders in a container OUTSIDE the root SafeAreaProvider — so the
 // inner SafeAreaView insets resolve to 0 and the top bar collides with the
@@ -127,6 +172,14 @@ function CycleCountScanScreenInner() {
   const [lastScan, setLastScan] = React.useState<{ code: string; at: number } | null>(null);
   const [scannedMap, setScannedMap] = React.useState<Map<string, number>>(new Map());
   // "Count not saved", once at a time, and nothing once the scanner has closed.
+  // Every alert this scanner raises goes through `Alert` (scannerAlerts,
+  // above): the phone's alert, and the camera reads nothing while one is up.
+  const [alertUp, setAlertUp] = React.useState(false);
+  const [Alert] = React.useState(() => scannerAlerts(setAlertUp));
+  function onScan(scan: { data: string }) {
+    if (Alert.isUp()) return;
+    return onBarcode(scan);
+  }
   const [lineGoneNotice] = React.useState(() =>
     createLineGoneNotice((title, message, buttons, options) =>
       Alert.alert(title, message, buttons, options),
@@ -152,6 +205,35 @@ function CycleCountScanScreenInner() {
   // The count screen's question (screen-access.ts): the lines saved on this
   // phone are read only for a member who may see cycle counts.
   const access = useDrawerEntryAccess('/cycle-counts');
+
+  // A count assigned to another employee is refused up front, as the count
+  // screen reads it (it freezes the inputs and hides Scan for a member who is
+  // not offered Reassign: only managers hold cycle_counts:assign). Read from
+  // the count saved on this phone, for a member who may see it. A convenience
+  // on this screen: the server decides every save.
+  const assignOffer = useCreateControlOffer('cycle_counts:assign');
+  async function refuseAssignedCount(isCurrent: () => boolean) {
+    if (!id || !user || access !== 'allowed' || assignOffer !== 'hidden') return;
+    const snap = await getCycleCount(id).catch(() => null);
+    if (!isCurrent() || !snap) return;
+    const assignee = snap.header.assignedTo;
+    if (!assignee || assignee === user.id) return;
+    openNotice.say(
+      'Could not open this count',
+      "This count is assigned to another employee. You can't enter counts on it.",
+      leave,
+    );
+  }
+  React.useEffect(() => {
+    let current = true;
+    void refuseAssignedCount(() => current);
+    return () => {
+      current = false;
+    };
+    // refuseAssignedCount is a plain function, new on every render: it asks
+    // again when the count, the account, the access or the offer changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, id, orgId, access, assignOffer]);
 
   async function loadLines() {
     if (!id || access === 'unknown') return;
@@ -502,7 +584,7 @@ function CycleCountScanScreenInner() {
               barcodeScannerSettings={{
                 barcodeTypes: ['qr', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'code93', 'codabar', 'pdf417'],
               }}
-              onBarcodeScanned={onBarcode}
+              onBarcodeScanned={alertUp ? undefined : onScan}
             />
           ) : null}
 

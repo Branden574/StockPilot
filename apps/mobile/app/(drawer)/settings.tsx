@@ -62,7 +62,7 @@ import { appearanceLabel } from '@/lib/appearance/labels';
 import { useAppearance } from '@/lib/appearance/provider';
 import { useAuth } from '@/lib/auth-context';
 import { getBiometricCapability, type BiometricCapability } from '@/lib/biometric';
-import { deleteOrgData } from '@/lib/db';
+import { deleteOrgData, getMeta } from '@/lib/db';
 import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { clearOfflineCache } from '@/lib/offline-cache';
@@ -577,6 +577,15 @@ export default function Settings() {
                             Alert.alert(
                               'You are offline',
                               'Connect to the internet first, so the phone can download a fresh copy. Nothing was cleared.',
+                            );
+                            return;
+                          }
+                          // The wipe deleted the pull's mark and a pull writes it only with
+                          // the rows it downloaded, so a missing mark means no fresh copy landed.
+                          if ((await getMeta('last_synced_at')) === null) {
+                            Alert.alert(
+                              'Cleared, not yet refreshed',
+                              'The saved copy was cleared, but a fresh one could not be downloaded. It will download when the phone is back online. Unsynced changes were kept.',
                             );
                             return;
                           }

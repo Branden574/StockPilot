@@ -9,6 +9,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
+import {
+  isActionOutOfDate,
+  requestFailedMessage,
+  requestUnconfirmedMessage,
+} from '@/lib/request-failure';
 import {
   Select,
   SelectContent,
@@ -29,6 +35,14 @@ import {
   type CustomFieldOption,
   type CustomFieldType,
 } from '@stockpilot/core';
+
+/**
+ * What the reorder arrows say when one of their two saves got no answer (the
+ * owner's sentence for this screen, 2026-12-07): the order shown may be wrong
+ * until the page is read again.
+ */
+const REORDER_UNCONFIRMED_COPY =
+  "We couldn't confirm that the fields were reordered. Reload the page to see their order before trying again.";
 
 const TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Text',
@@ -132,6 +146,20 @@ export function CustomFieldsEditor({
         toast.success(draft.id ? 'Field updated.' : 'Field added.');
         setDraft(null);
       }
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back; the draft stays open as typed. An edit sets the
+      // field to what is on screen, so saving it again changes nothing more.
+      // A new field may have been added, and this list is not read again
+      // until the page is, so the person is told to look first (a second add
+      // with the same key is refused: custom_field_definitions is unique on
+      // organization, entity and field key, migration 0159).
+      toast.error(
+        draft.id
+          ? requestFailedMessage(e, 'save the field')
+          : requestUnconfirmedMessage(e, 'the field was added', 'the list of fields'),
+      );
     } finally {
       setPending(false);
     }
@@ -143,6 +171,14 @@ export function CustomFieldsEditor({
       const result = await archiveCustomFieldAction({ id: def.id, archived: archivedNext });
       const updated = applyResult(result);
       if (updated) toast.success(archivedNext ? 'Field archived.' : 'Field restored.');
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Archiving a field that is already archived (or
+      // restoring one already restored) changes nothing.
+      toast.error(
+        requestFailedMessage(e, archivedNext ? 'archive the field' : 'restore the field'),
+      );
     } finally {
       setPending(false);
     }
@@ -164,6 +200,17 @@ export function CustomFieldsEditor({
       ]);
       applyResult(r1);
       applyResult(r2);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back from one of the two saves, so one field, both or
+      // neither may have moved, and the list on screen no longer says which.
+      // A page older than the server sent nothing at all.
+      toast.error(
+        isActionOutOfDate(e)
+          ? requestUnconfirmedMessage(e, 'the fields were reordered', 'the list of fields')
+          : REORDER_UNCONFIRMED_COPY,
+      );
     } finally {
       setPending(false);
     }

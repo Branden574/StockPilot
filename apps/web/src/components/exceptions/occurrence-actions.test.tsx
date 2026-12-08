@@ -197,3 +197,37 @@ describe('OccurrenceActions', () => {
     expect(screen.getByRole('button', { name: 'Add note' })).toBeDisabled();
   });
 });
+
+// B40: the form set `pending`, awaited the action with no catch and cleared
+// it only when it answered. A call that got no answer (offline, a server
+// failure, a deploy) left both buttons disabled for good with no message.
+describe('OccurrenceActions when the request gets no answer', () => {
+  it('Acknowledge says to try again inline, and the retry reuses the same client event id', async () => {
+    actOnExceptionAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<OccurrenceActions occurrenceId={ID} acknowledged={false} />);
+    await click('Acknowledge');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "We couldn't acknowledge the exception. Check your connection and try again.",
+    );
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeEnabled();
+
+    actOnExceptionAction.mockResolvedValueOnce({ ok: true });
+    await click('Acknowledge');
+    const first = actOnExceptionAction.mock.calls[0]![1] as { clientEventId: string };
+    const second = actOnExceptionAction.mock.calls[1]![1] as { clientEventId: string };
+    expect(second.clientEventId).toBe(first.clientEventId);
+  });
+
+  it('Add note says to try again inline and keeps the text', async () => {
+    actOnExceptionAction.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    render(<OccurrenceActions occurrenceId={ID} acknowledged />);
+    fireEvent.change(screen.getByLabelText(/Note/), { target: { value: 'recounted' } });
+    await click('Add note');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "We couldn't add the note. Check your connection and try again.",
+    );
+    expect((screen.getByLabelText(/Note/) as HTMLTextAreaElement).value).toBe('recounted');
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeEnabled();
+  });
+});

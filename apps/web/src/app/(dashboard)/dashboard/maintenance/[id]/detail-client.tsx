@@ -8,6 +8,8 @@ import { MaintenancePhotosPanel, type PanelPhoto } from '@/components/maintenanc
 import { ResolveRequestDialog } from '@/components/maintenance/resolve-request-dialog';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   archiveMaintenanceRequestAction,
   cancelMaintenanceRequestAction,
@@ -92,9 +94,20 @@ export function MaintenanceRequestActions({
 
   async function doArchive() {
     setPending(true);
-    const res = await archiveMaintenanceRequestAction(requestId);
-    setPending(false);
-    setArchiveOpen(false);
+    let res: Awaited<ReturnType<typeof archiveMaintenanceRequestAction>>;
+    try {
+      res = await archiveMaintenanceRequestAction(requestId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Safe to send again: an archived request answers
+      // "This request is already archived." (MaintenanceRequestsService.archive).
+      toast.error(requestFailedMessage(e, 'archive the request'));
+      return;
+    } finally {
+      setPending(false);
+      setArchiveOpen(false);
+    }
     if ('error' in res) {
       toast.error(res.error.message);
       return;
@@ -105,9 +118,19 @@ export function MaintenanceRequestActions({
 
   async function doCancel() {
     setPending(true);
-    const res = await cancelMaintenanceRequestAction(requestId);
-    setPending(false);
-    setCancelOpen(false);
+    let res: Awaited<ReturnType<typeof cancelMaintenanceRequestAction>>;
+    try {
+      res = await cancelMaintenanceRequestAction(requestId);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back, and the request may have been cancelled.
+      toast.error(requestUnconfirmedMessage(e, 'the request was cancelled', 'the request'));
+      return;
+    } finally {
+      setPending(false);
+      setCancelOpen(false);
+    }
     if ('error' in res) {
       toast.error(res.error.message);
       return;

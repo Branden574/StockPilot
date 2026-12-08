@@ -233,8 +233,12 @@ $$;
 -- functions; taking them out gives the 0498 body exactly (0513's suite
 -- 0513_cycle_count_helpers_follow_count_reads tests those lines). The pins
 -- below are about the body without them.
+-- 0524 added lines tagged '-- B93' to assign_cycle_count and
+-- force_reassign_cycle_count (the person assigned must be able to count the
+-- count); taking them out gives the 0513 body exactly (0524's suite, R1).
+-- They are cut here too, for the same reason.
 create function pg_temp.before_0513(p_src text) returns text language sql immutable as $$
-  select regexp_replace(p_src, E'[^\\n]*-- S101\\n', '', 'g')
+  select regexp_replace(p_src, E'[^\\n]*-- (S101|B93)\\n', '', 'g')
 $$;
 create function pg_temp.unpatch(p_sig text, p_cut text) returns void language plpgsql as $$
 declare v_def text := pg_temp.before_0513(pg_get_functiondef(to_regprocedure(p_sig)));

@@ -23,6 +23,7 @@ import { readCharterCellLabels } from '@/server/services/lib/unoffered-choices';
 import { charterCellLookup } from '@/lib/charter-display';
 import { requireOrgContext } from '@/lib/auth/session';
 import { listFilterActive } from '@/lib/inventory/list-filter-active';
+import { checkModuleAccess } from '@/lib/modules/module-gate';
 
 // The Liquid Glass list composition the Items page draws (Items.dc.html): the
 // rental items list is the same InventoryTable, and every rule is scoped to
@@ -201,6 +202,16 @@ export default async function RentalItemsPage({
   };
 
   const canCreate = can(sessionCtx, 'items:create');
+  // The bulk bar (B11 part 4): its edit actions (Set, tags, Archive, Restore)
+  // answer only items:update, and Create draft POs only the Purchase orders
+  // module with purchase_orders:manage and purchase_orders:read
+  // (PurchaseOrdersService.createDraftsFromItems). The module read is
+  // request-cached.
+  const canEditItems = can(sessionCtx, 'items:update');
+  const canDraftPos =
+    can(sessionCtx, 'purchase_orders:manage') &&
+    can(sessionCtx, 'purchase_orders:read') &&
+    (await checkModuleAccess('purchase_orders')).enabled;
   // A filter or a search that leaves nothing is the table's own no-match
   // state, with the filter bar, the active chips and "Clear all filters", as
   // on Items and Books (grouping walk 2026-10-20, W4 no-match): it used to be
@@ -284,6 +295,8 @@ export default async function RentalItemsPage({
               total={rentalTotal}
               lookups={lookups}
               canCreate={canCreate}
+              canEditItems={canEditItems}
+              canDraftPos={canDraftPos}
               categories={categories.map((c) => ({
                 id: c.id as string,
                 name: c.name as string,

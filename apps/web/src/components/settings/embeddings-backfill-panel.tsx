@@ -5,6 +5,8 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { formatNumber } from '@/lib/utils';
 import { backfillItemEmbeddingsAction } from '@/server/actions/embeddings';
 
@@ -44,34 +46,45 @@ export function EmbeddingsBackfillPanel({ initialRemaining, initialTotal }: Pane
     setEmbeddedThisSession(0);
     setFailedThisSession(0);
 
-    let safety = 0;
-    while (!stopRef.current && safety < 500) {
-      safety += 1;
-      const res = await backfillItemEmbeddingsAction({ limit: BATCH_SIZE });
-      if (!res.ok) {
-        toast.error(res.error.message);
-        setState('stopped');
-        return;
-      }
-      setEmbeddedThisSession((s) => s + res.data.embedded);
-      setFailedThisSession((s) => s + res.data.failed);
-      setRemaining(res.data.remaining);
-      // total can drift if items are created/archived during the run —
-      // recompute it so the bar tracks reality.
-      setTotal((t) => Math.max(t, res.data.remaining + done + res.data.embedded));
-      if (res.data.remaining === 0 || res.data.embedded === 0) {
-        setState(res.data.remaining === 0 ? 'done' : 'stopped');
-        if (res.data.remaining === 0) {
-          toast.success('Backfill complete.');
-        } else if (res.data.embedded === 0) {
-          // No new rows embedded this batch — either everything's done
-          // or the embedder failed on all rows. Surface the latter.
-          toast.warning(`Stopped: ${res.data.failed} item(s) failed to embed in the last batch.`);
+    try {
+      let safety = 0;
+      while (!stopRef.current && safety < 500) {
+        safety += 1;
+        const res = await backfillItemEmbeddingsAction({ limit: BATCH_SIZE });
+        if (!res.ok) {
+          toast.error(res.error.message);
+          setState('stopped');
+          return;
         }
-        return;
+        setEmbeddedThisSession((s) => s + res.data.embedded);
+        setFailedThisSession((s) => s + res.data.failed);
+        setRemaining(res.data.remaining);
+        // total can drift if items are created/archived during the run —
+        // recompute it so the bar tracks reality.
+        setTotal((t) => Math.max(t, res.data.remaining + done + res.data.embedded));
+        if (res.data.remaining === 0 || res.data.embedded === 0) {
+          setState(res.data.remaining === 0 ? 'done' : 'stopped');
+          if (res.data.remaining === 0) {
+            toast.success('Backfill complete.');
+          } else if (res.data.embedded === 0) {
+            // No new rows embedded this batch — either everything's done
+            // or the embedder failed on all rows. Surface the latter.
+            toast.warning(`Stopped: ${res.data.failed} item(s) failed to embed in the last batch.`);
+          }
+          return;
+        }
       }
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // A batch got no answer. Each batch embeds only items that have no
+      // embedding yet, so running it again repeats nothing.
+      toast.error(requestFailedMessage(e, 'run the backfill'));
+    } finally {
+      // Every way out that did not finish (Stop, a batch with no answer, the
+      // safety limit) leaves the run stopped, never running for good.
+      setState((current) => (current === 'running' ? 'stopped' : current));
     }
-    if (stopRef.current) setState('stopped');
   }
 
   function stop() {

@@ -764,7 +764,7 @@ describe('drawer content: the registry, as the reference sidebar', () => {
     expect(attrText(button, 'accessibilityRole', sf)).toBe('button');
     expect(code).toContain('<LogOut size={16} color={c.critText} strokeWidth={1.5} />');
     expect(code).toContain(
-      'color={c.critText} style={{ fontFamily: FONT.display, flexShrink: 1 }}> Sign out </Body>',
+      'maxFontSizeMultiplier={capTo(14, TYPE_CEILING.control)} color={c.critText} style={{ fontFamily: FONT.display, flexShrink: 1 }} > Sign out </Body>',
     );
     const signout = styleBlock(DRAWER, 'signout');
     expect(signout).toContain('minHeight: 44,');

@@ -52,7 +52,7 @@ export async function createOrganizationAction(
   const gate = await checkPlatformAdmin({ requireStepUp: true });
   if (!gate.ok) {
     return gate.reason === 'aal2_required'
-      ? err('forbidden', 'Re-authenticate with MFA to create a workspace.', {
+      ? err('forbidden', 'Re-authenticate with MFA to create an organization.', {
           reason: 'aal2_required',
         })
       : err('forbidden', 'Not authorized.');

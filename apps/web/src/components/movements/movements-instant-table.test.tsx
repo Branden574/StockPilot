@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MovementsInstantTable, type MovementDisplayRow } from './movements-instant-table';
@@ -139,5 +139,85 @@ describe('MovementsInstantTable amount column', () => {
     );
 
     expect(deltaCellFor('Silent Item').textContent).toBe('—');
+  });
+});
+
+describe('MovementsInstantTable From and To cut days at the organization midnight', () => {
+  // Each case: zone, picked day, then [instant, shown?]. The instants sit a
+  // couple of minutes either side of the bounds the server page and the CSV
+  // export compute for the same day (lib/movements-filters).
+  const CASES: Array<[string, string | null, string, Array<[string, boolean]>]> = [
+    ['west of UTC', 'America/Los_Angeles', '2026-01-10', [
+      ['2026-01-10T07:58:00.000Z', false], ['2026-01-10T08:02:00.000Z', true],
+      ['2026-01-11T07:58:00.000Z', true], ['2026-01-11T08:02:00.000Z', false],
+    ]],
+    ['east of UTC', 'Australia/Sydney', '2026-01-10', [
+      ['2026-01-09T12:58:00.000Z', false], ['2026-01-09T13:02:00.000Z', true],
+      ['2026-01-10T12:58:00.000Z', true], ['2026-01-10T13:02:00.000Z', false],
+    ]],
+    ['west, 23-hour day', 'America/Los_Angeles', '2026-03-08', [
+      ['2026-03-08T07:58:00.000Z', false], ['2026-03-08T08:02:00.000Z', true],
+      ['2026-03-09T06:58:00.000Z', true], ['2026-03-09T07:02:00.000Z', false],
+    ]],
+    ['west, 25-hour day', 'America/Los_Angeles', '2026-11-01', [
+      ['2026-11-01T06:58:00.000Z', false], ['2026-11-01T07:02:00.000Z', true],
+      ['2026-11-02T07:58:00.000Z', true], ['2026-11-02T08:02:00.000Z', false],
+    ]],
+    ['east, 23-hour day', 'Australia/Sydney', '2026-04-05', [
+      ['2026-04-04T12:58:00.000Z', false], ['2026-04-04T13:02:00.000Z', true],
+      ['2026-04-05T13:58:00.000Z', true], ['2026-04-05T14:02:00.000Z', false],
+    ]],
+    ['east, 25-hour day', 'Australia/Sydney', '2026-10-04', [
+      ['2026-10-03T13:58:00.000Z', false], ['2026-10-03T14:02:00.000Z', true],
+      ['2026-10-04T12:58:00.000Z', true], ['2026-10-04T13:02:00.000Z', false],
+    ]],
+    ['no zone (UTC, as before)', null, '2026-01-10', [
+      ['2026-01-09T23:58:00.000Z', false], ['2026-01-10T00:02:00.000Z', true],
+      ['2026-01-10T23:58:00.000Z', true], ['2026-01-11T00:02:00.000Z', false],
+    ]],
+  ];
+
+  function rowsAt(instants: string[]): MovementDisplayRow[] {
+    return instants.map((at, i) => ({
+      ...makeRows(1)[0]!,
+      id: `m-${i}`,
+      itemName: `At ${at}`,
+      createdAt: at,
+    }));
+  }
+
+  it.each(CASES)('%s', (_label, zone, day, expectations) => {
+    render(
+      <MovementsInstantTable rows={rowsAt(expectations.map(([at]) => at))} timeZone={zone} />,
+    );
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: day } });
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: day } });
+    for (const [at, shown] of expectations) {
+      const hit = screen.queryByText(`At ${at}`);
+      expect(hit !== null, `${at} shown`).toBe(shown);
+    }
+  });
+
+  it('a blank zone is UTC, and the answer does not depend on the browser time zone', () => {
+    const before = process.env.TZ;
+    try {
+      for (const tz of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
+        process.env.TZ = tz;
+        const { unmount } = render(
+          <MovementsInstantTable
+            rows={rowsAt(['2026-03-09T06:58:00.000Z', '2026-03-09T07:02:00.000Z'])}
+            timeZone="America/Los_Angeles"
+          />,
+        );
+        fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2026-03-08' } });
+        fireEvent.change(screen.getByLabelText('To date'), { target: { value: '2026-03-08' } });
+        expect(screen.queryByText('At 2026-03-09T06:58:00.000Z')).not.toBeNull();
+        expect(screen.queryByText('At 2026-03-09T07:02:00.000Z')).toBeNull();
+        unmount();
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
   });
 });

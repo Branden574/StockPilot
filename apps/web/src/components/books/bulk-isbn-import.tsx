@@ -33,6 +33,7 @@ import {
 import { isControlFlow } from '@/lib/control-flow';
 import { resolveListReturnHref } from '@/lib/last-list-url';
 import { requestUnconfirmedMessage } from '@/lib/request-failure';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { useUnsavedWork } from '@/lib/unsaved-work';
 import { cn } from '@/lib/utils';
 import { bulkCreateBooksAction } from '@/server/actions/books-bulk-import';
@@ -153,8 +154,10 @@ export function BulkIsbnImport({
       toast.success(
         `${label} ${found.length} ISBN${found.length === 1 ? '' : 's'} from "${file.name}".`,
       );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't upload the file. Check your network and try again.");
+    } catch {
+      // Whatever was thrown, its own words are never shown (C21 part 2). A
+      // request that got no answer has its own sentence above.
+      toast.error("Couldn't upload the file. Check your network and try again.");
     } finally {
       setBusy(false);
       // Reset the input so the same file can be uploaded again if needed.
@@ -223,9 +226,11 @@ export function BulkIsbnImport({
         error: null,
       };
     } catch (err) {
+      // Never the error's own words (C21 part 2): the browser's "Failed to
+      // fetch" for a lookup that got no answer read as the row's reason.
       return {
         status: 'failed',
-        error: err instanceof Error ? err.message : 'Network error',
+        error: isNoAnswer(err) ? SERVER_UNREACHABLE_COPY : 'Network error',
       };
     }
   }

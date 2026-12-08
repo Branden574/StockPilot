@@ -45,6 +45,8 @@ import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
 import {
   supplierRiskDateIssue,
   supplierRiskDateIssueBlocks,
@@ -245,11 +247,27 @@ export function SupplierRiskReviewForm(props: SupplierRiskReviewFormProps) {
     }
     setBusy('save');
     setOutcome(null);
-    const res = await sendWithStepUp(
-      () => saveSupplierRiskDraftAction({ supplierId, dataLevel: level, answers }),
-      stepUp.ensure,
-    );
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof saveSupplierRiskDraftAction>>;
+    try {
+      res = await sendWithStepUp(
+        () => saveSupplierRiskDraftAction({ supplierId, dataLevel: level, answers }),
+        stepUp.ensure,
+      );
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40). Saving again is safe: the draft is set to
+      // the answers on the form, whatever it held. Said where a refusal is
+      // said, and the answers stay.
+      setOutcome({
+        text: requestFailedMessage(e, 'save the draft'),
+        setUp: false,
+        conflict: false,
+      });
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       setOutcome(supplierRiskOutcomeOf(res.error));
       return;
@@ -357,8 +375,24 @@ export function SupplierRiskReviewForm(props: SupplierRiskReviewFormProps) {
       }),
       draftUpdatedAt: basisDraftAt,
     };
-    const res = await sendWithStepUp(() => finishSupplierRiskReviewAction(payload), stepUp.ensure);
-    setBusy(null);
+    let res: Awaited<ReturnType<typeof finishSupplierRiskReviewAction>>;
+    try {
+      res = await sendWithStepUp(() => finishSupplierRiskReviewAction(payload), stepUp.ensure);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40), and the review may have been finished: a
+      // second finish would add another version, so the person looks first.
+      // The panel stays open with the answers and the items.
+      setOutcome({
+        text: requestUnconfirmedMessage(e, 'the review was finished', 'the vendor review'),
+        setUp: false,
+        conflict: false,
+      });
+      return;
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) {
       setOutcome(supplierRiskOutcomeOf(res.error));
       return;
@@ -372,7 +406,18 @@ export function SupplierRiskReviewForm(props: SupplierRiskReviewFormProps) {
   async function showOther() {
     if (otherState === 'loading') return;
     setOtherState('loading');
-    const res = await loadSupplierRiskLatestAction({ supplierId });
+    let res: Awaited<ReturnType<typeof loadSupplierRiskLatestAction>>;
+    try {
+      res = await loadSupplierRiskLatestAction({ supplierId });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40): the same as a read that was refused. The
+      // page says the other version could not be read, and the button works
+      // again.
+      setOtherState('failed');
+      return;
+    }
     if (!res.ok) {
       setOtherState('failed');
       return;
@@ -408,12 +453,28 @@ export function SupplierRiskReviewForm(props: SupplierRiskReviewFormProps) {
     if (busy) return;
     setBusy('discard');
     setOutcome(null);
-    const res = await sendWithStepUp(
-      () => discardSupplierRiskDraftAction({ supplierId }),
-      stepUp.ensure,
-    );
-    setBusy(null);
-    setConfirmDiscard(false);
+    let res: Awaited<ReturnType<typeof discardSupplierRiskDraftAction>>;
+    try {
+      res = await sendWithStepUp(
+        () => discardSupplierRiskDraftAction({ supplierId }),
+        stepUp.ensure,
+      );
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40). Discarding again is safe: with no draft
+      // left the answer is "There was no draft to discard."
+      setOutcome({
+        text: requestFailedMessage(e, 'discard the draft'),
+        setUp: false,
+        conflict: false,
+      });
+      return;
+    } finally {
+      // The question closes whatever the answer, as it does on a refusal.
+      setBusy(null);
+      setConfirmDiscard(false);
+    }
     if (!res.ok) {
       setOutcome(supplierRiskOutcomeOf(res.error));
       return;

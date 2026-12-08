@@ -26,13 +26,10 @@ import { Avatar } from '@/components/ui/avatar';
 import { Hair } from '@/components/ui/card';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
 import { Body, Eyebrow, Mono } from '@/components/ui/text';
-import {
-  WorkspaceHeaderChip,
-  WorkspaceSwitcherSheet,
-} from '@/components/workspace-switcher';
+import { WorkspaceHeaderChip, WorkspaceSwitcherSheet } from '@/components/workspace-switcher';
 import { useAuth } from '@/lib/auth-context';
 import { drawerSectionsFor, withPoliciesItem, type DrawerNavItem } from '@/lib/drawer-nav';
-import { fontScaleKey } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, scrollsPinnedChrome } from '@/lib/dynamic-type-layout';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useProfile } from '@/lib/use-profile';
@@ -125,6 +122,11 @@ export function DrawerContent(props: DrawerContentComponentProps) {
   // workspace hook starts a workspace load on every mount.
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
+  // At the accessibility sizes the fixed header (brand and workspace chip) and
+  // the fixed account footer took the whole height, and the entries' scroll
+  // between them had none: no entry could be reached (B115). There the whole
+  // menu is one scroll; below them the header and the account stay put.
+  const chromeScrolls = scrollsPinnedChrome(fontScale);
   // Force-logout lives in RootGate now (app/_layout.tsx) so it is mounted on
   // every screen, not only behind the drawer.
 
@@ -168,6 +170,146 @@ export function DrawerContent(props: DrawerContentComponentProps) {
 
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
 
+  const brand = (
+    <>
+      <BrandLockup key={`brand-${scaleKey}`} size={26} />
+      <View style={{ marginTop: 12 }}>
+        <WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />
+      </View>
+    </>
+  );
+
+  const entries = sections.map((section, sIdx) => (
+    <View
+      key={`${section.label ?? `section-${sIdx}`}-${scaleKey}`}
+      style={{ marginTop: sIdx === 0 ? 0 : 20 }}
+    >
+      {section.label ? (
+        <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+          {glass ? (
+            <Text
+              accessibilityRole="header"
+              style={[font.displaySemi, styles.glassSection, { color: c.ink3 }]}
+            >
+              {section.label}
+            </Text>
+          ) : (
+            <Eyebrow accessibilityRole="header">{section.label}</Eyebrow>
+          )}
+        </View>
+      ) : null}
+      {section.items.map((item) => {
+        const Icon = item.icon;
+        const isActive =
+          item.href === activeHref ||
+          (item.href === '/' && (activeHref === '/' || activeHref.startsWith('/index'))) ||
+          (item.href !== '/' && activeHref.startsWith(item.href));
+        return (
+          <Pressable
+            key={item.id}
+            onPress={() => navigate(item)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
+            style={({ pressed }) => [
+              styles.row,
+              {
+                // The reference's selected nav row: the hover fill,
+                // which paper2 is in both modes (a step below the page
+                // in light, a step above it in dark).
+                backgroundColor: isActive ? c.paper2 : 'transparent',
+                opacity: pressed ? 0.7 : 1,
+              },
+              glass
+                ? {
+                    borderRadius: styles.glassRow.borderRadius,
+                    backgroundColor: isActive ? glassSelected! : 'transparent',
+                  }
+                : null,
+            ]}
+          >
+            {glass ? (
+              <Icon size={18} color={isActive ? c.accent : c.ink3} strokeWidth={1.8} />
+            ) : (
+              <Icon size={18} color={isActive ? c.ink : c.ink3} strokeWidth={1.6} />
+            )}
+            <Body
+              size={14}
+              color={isActive ? c.ink : c.ink2}
+              style={[
+                {
+                  flex: 1,
+                  fontFamily: isActive ? FONT.display : FONT.displayRegular,
+                },
+                glass ? (isActive ? font.displaySemi : font.display) : null,
+              ]}
+            >
+              {item.label}
+            </Body>
+            {item.inTabs ? (
+              // Micro-marker, capped: the nav LABEL beside it keeps
+              // scaling freely (plan §3), so this fixed 3-letter string
+              // is the sibling that has to stop taking width from it.
+              <Mono
+                size={9}
+                tracking={0.16}
+                upper
+                color={c.ink3}
+                numberOfLines={1}
+                maxFontSizeMultiplier={capTo(9, TYPE_CEILING.chrome)}
+                style={{ flexShrink: 0 }}
+              >
+                TAB
+              </Mono>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  ));
+
+  // Clear of the home indicator: the root is a plain View, so the footer
+  // takes the bottom inset itself (16pt where there is none). A button
+  // label, Sign out stops at the buttons' ceiling: uncapped it outgrew every
+  // entry at AX5.
+  const account = (
+    <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) }}>
+      <Hair />
+      <View key={`profile-${scaleKey}`} style={styles.profile}>
+        <Avatar size={36} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Body size={14} color={c.ink} style={{ fontFamily: FONT.display }}>
+            {profile.fullName ?? profile.email ?? 'Account'}
+          </Body>
+          <Mono size={10.5} color={c.ink3} tracking={0.04} style={{ marginTop: 2 }}>
+            {profile.email ?? ''}
+          </Mono>
+        </View>
+      </View>
+      <Pressable
+        key={`sign-out-${scaleKey}`}
+        onPress={() => void signOut()}
+        accessibilityRole="button"
+        style={({ pressed }) => [
+          styles.signout,
+          {
+            borderColor: c.hair2,
+            opacity: pressed ? 0.7 : 1,
+          },
+        ]}
+      >
+        <LogOut size={16} color={c.critText} strokeWidth={1.5} />
+        <Body
+          size={14}
+          maxFontSizeMultiplier={capTo(14, TYPE_CEILING.control)}
+          color={c.critText}
+          style={{ fontFamily: FONT.display, flexShrink: 1 }}
+        >
+          Sign out
+        </Body>
+      </Pressable>
+    </View>
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: glass ? 'transparent' : c.paper }]}>
       {glass ? <GlassSurface variant="overlay" radius={0} style={StyleSheet.absoluteFill} /> : null}
@@ -176,143 +318,24 @@ export function DrawerContent(props: DrawerContentComponentProps) {
       {hidesStatusBar(drawerOpen, onTop, mode, activeHref, SENSOR_HOUSING) ? (
         <StatusBar hidden animated hideTransitionAnimation="fade" style="dark" />
       ) : null}
-      <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-        <BrandLockup key={`brand-${scaleKey}`} size={26} />
-        <View style={{ marginTop: 12 }}>
-          <WorkspaceHeaderChip onPress={() => setSwitcherOpen(true)} />
-        </View>
-      </SafeAreaView>
-      <WorkspaceSwitcherSheet
-        visible={switcherOpen}
-        onDismiss={() => setSwitcherOpen(false)}
-      />
-
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 16, paddingBottom: 20 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {sections.map((section, sIdx) => (
-          <View
-            key={`${section.label ?? `section-${sIdx}`}-${scaleKey}`}
-            style={{ marginTop: sIdx === 0 ? 0 : 20 }}
-          >
-            {section.label ? (
-              <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
-                {glass ? (
-                  <Text
-                    accessibilityRole="header"
-                    style={[font.displaySemi, styles.glassSection, { color: c.ink3 }]}
-                  >
-                    {section.label}
-                  </Text>
-                ) : (
-                  <Eyebrow accessibilityRole="header">{section.label}</Eyebrow>
-                )}
-              </View>
-            ) : null}
-            {section.items.map((item) => {
-              const Icon = item.icon;
-              const isActive =
-                item.href === activeHref ||
-                (item.href === '/' && (activeHref === '/' || activeHref.startsWith('/index'))) ||
-                (item.href !== '/' && activeHref.startsWith(item.href));
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => navigate(item)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isActive }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    {
-                      // The reference's selected nav row: the hover fill,
-                      // which paper2 is in both modes (a step below the page
-                      // in light, a step above it in dark).
-                      backgroundColor: isActive ? c.paper2 : 'transparent',
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                    glass
-                      ? {
-                          borderRadius: styles.glassRow.borderRadius,
-                          backgroundColor: isActive ? glassSelected! : 'transparent',
-                        }
-                      : null,
-                  ]}
-                >
-                  {glass ? (
-                    <Icon size={18} color={isActive ? c.accent : c.ink3} strokeWidth={1.8} />
-                  ) : (
-                    <Icon size={18} color={isActive ? c.ink : c.ink3} strokeWidth={1.6} />
-                  )}
-                  <Body
-                    size={14}
-                    color={isActive ? c.ink : c.ink2}
-                    style={[
-                      {
-                        flex: 1,
-                        fontFamily: isActive ? FONT.display : FONT.displayRegular,
-                      },
-                      glass ? (isActive ? font.displaySemi : font.display) : null,
-                    ]}
-                  >
-                    {item.label}
-                  </Body>
-                  {item.inTabs ? (
-                    // Micro-marker, capped: the nav LABEL beside it keeps
-                    // scaling freely (plan §3), so this fixed 3-letter string
-                    // is the sibling that has to stop taking width from it.
-                    <Mono
-                      size={9}
-                      tracking={0.16}
-                      upper
-                      color={c.ink3}
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={capTo(9, TYPE_CEILING.chrome)}
-                      style={{ flexShrink: 0 }}
-                    >
-                      TAB
-                    </Mono>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-      </ScrollView>
-
-      {/* Clear of the home indicator: the root is a plain View, so the
-          footer takes the bottom inset itself (16pt where there is none). */}
-      <View style={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) }}>
-        <Hair />
-        <View key={`profile-${scaleKey}`} style={styles.profile}>
-          <Avatar size={36} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Body size={14} color={c.ink} style={{ fontFamily: FONT.display }}>
-              {profile.fullName ?? profile.email ?? 'Account'}
-            </Body>
-            <Mono size={10.5} color={c.ink3} tracking={0.04} style={{ marginTop: 2 }}>
-              {profile.email ?? ''}
-            </Mono>
-          </View>
-        </View>
-        <Pressable
-          key={`sign-out-${scaleKey}`}
-          onPress={() => void signOut()}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.signout,
-            {
-              borderColor: c.hair2,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <LogOut size={16} color={c.critText} strokeWidth={1.5} />
-          <Body size={14} color={c.critText} style={{ fontFamily: FONT.display, flexShrink: 1 }}>
-            Sign out
-          </Body>
-        </Pressable>
-      </View>
+      {chromeScrolls ? (
+        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 8 }}>
+          <View style={{ paddingHorizontal: 16 }}>{brand}</View>
+          <View style={styles.entries}>{entries}</View>
+          {account}
+        </ScrollView>
+      ) : (
+        <>
+          <SafeAreaView edges={['top']} style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+            {brand}
+          </SafeAreaView>
+          <ScrollView contentContainerStyle={styles.entries} showsVerticalScrollIndicator={false}>
+            {entries}
+          </ScrollView>
+          {account}
+        </>
+      )}
+      <WorkspaceSwitcherSheet visible={switcherOpen} onDismiss={() => setSwitcherOpen(false)} />
     </View>
   );
 }
@@ -320,6 +343,12 @@ export function DrawerContent(props: DrawerContentComponentProps) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  // The entries' padding, in either layout.
+  entries: {
+    paddingHorizontal: 8,
+    paddingTop: 16,
+    paddingBottom: 20,
   },
   // Liquid Glass: .sb-sec-h (12pt 600) and .nav-item's 10pt radius.
   glassSection: { fontSize: 12, lineHeight: 16 },

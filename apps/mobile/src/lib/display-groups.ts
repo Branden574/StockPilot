@@ -144,18 +144,23 @@ export function attachDisplayGroups<T extends { id: string }>(
 // After a Save the lists re-read memberships only (never the records: a
 // display group changes nothing on them), so a group shows on return.
 
-const changeListeners = new Set<() => void>();
+const changeListeners = new Set<(revealGroupId: string | null) => void>();
 
-/** Called after a grouping applied; answers an unsubscribe. */
-export function onDisplayGroupsChanged(listener: () => void): () => void {
+/** Called after a grouping applied, with the group the Save named (null when
+ *  none: an Ungroup, a removal); answers an unsubscribe. */
+export function onDisplayGroupsChanged(
+  listener: (revealGroupId: string | null) => void,
+): () => void {
   changeListeners.add(listener);
   return () => {
     changeListeners.delete(listener);
   };
 }
 
-export function notifyDisplayGroupsChanged(): void {
-  for (const l of [...changeListeners]) l();
+/** `revealGroupId`: the group a Group selected saved. The list that shows it
+ *  turns to it once it is on screen again (docket B58, the web's B5). */
+export function notifyDisplayGroupsChanged(revealGroupId: string | null = null): void {
+  for (const l of [...changeListeners]) l(revealGroupId);
 }
 
 // ── A row's accessibility actions (people review P4) ──────────────────────

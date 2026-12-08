@@ -188,6 +188,15 @@ describe('RequesterReturnSheetForm: the REPLACEMENT side', () => {
     expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toContain('https://signed.test/shirt-l.jpg');
   });
 
+  it('lets the item name under a size wrap onto more lines instead of cutting it short', async () => {
+    const { user } = setup({ lines: [SHIRT] });
+    await user.click(screen.getByRole('radio', { name: RETURNS_COPY.exchangeRequester }));
+    const group = await screen.findByRole('radiogroup', { name: /REPLACEMENT for New Hire Shirt, M/ });
+    const nameLine = within(group).getAllByText('New Hire Shirt')[0]!;
+    expect(nameLine.className).not.toContain('truncate');
+    expect(nameLine.className).toContain('break-words');
+  });
+
   it('sends the chosen size with the replacement quantity, which follows the return quantity and never passes it (brief 4)', async () => {
     const { user, submit, onSubmitted } = setup({ lines: [SHIRT] });
     await user.click(screen.getByRole('radio', { name: RETURNS_COPY.exchangeRequester }));

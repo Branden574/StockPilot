@@ -34,6 +34,7 @@ import {
 } from '@stockpilot/core';
 
 import { CONNECTION_FAILURE_COPY, REQUEST_TIMED_OUT_COPY } from './connection-copy';
+import { TOO_MANY_TRIES_COPY } from './too-many-tries-copy';
 
 const FAILURE_REASONS: ReadonlySet<string> = new Set<HoldFailureReason>([
   'forbidden',
@@ -142,7 +143,7 @@ export function describeHoldError(e: unknown): string {
     if (message === REQUEST_TIMED_OUT_COPY) return REQUEST_TIMED_OUT_COPY;
     return CONNECTION_FAILURE_COPY;
   }
-  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  if (status === 429) return TOO_MANY_TRIES_COPY;
   // 400: the route did not take the request (only its own body check can
   // refuse it, e.g. a server from before F2-2 that does not know hold_stock);
   // its validation text is not for a person.

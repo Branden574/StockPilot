@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { ServiceError, withContext, type ServiceContext } from './context';
+import { permissionRefusal, ServiceError, withContext, type ServiceContext } from './context';
 import { fetchAllRows } from './lib/paginate';
 
 import { can } from '@stockpilot/core';
@@ -57,7 +57,7 @@ export class ReconciliationService {
     // would send an owner or admin who has not enrolled yet (admins_required
     // lets them in with a banner) to the error boundary instead of the totals.
     if (!can(this.ctx, 'purchase_orders:read')) {
-      throw new ServiceError('forbidden', 'Missing permission: purchase_orders:read');
+      throw permissionRefusal('purchase_orders:read');
     }
 
     // PAGINATED — this per-PO view feeds the financial TOTALS below; a 1000-row

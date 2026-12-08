@@ -16,6 +16,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { updatePoNotesAction } from '@/server/actions/purchase-orders';
 
 const NOTES_MAX = 2000;
@@ -46,8 +48,19 @@ export function PoNotesEditor({
 
   async function save() {
     setBusy(true);
-    const res = await updatePoNotesAction(poId, value);
-    setBusy(false);
+    let res: Awaited<ReturnType<typeof updatePoNotesAction>>;
+    try {
+      res = await updatePoNotesAction(poId, value);
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. Saving again is safe: the notes are set to
+      // what is typed here, whatever they were. The dialog keeps the text.
+      toast.error(requestFailedMessage(e, 'save the notes'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!res.ok) {
       toast.error(res.error.message);
       return;

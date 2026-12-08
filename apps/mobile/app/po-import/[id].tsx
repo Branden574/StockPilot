@@ -4,6 +4,7 @@ import {
   isUuid,
   lineNeedsMappingConfirmation,
   poImportUploaderLabel,
+  resolveOrgTimezone,
   type Role,
 } from '@stockpilot/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -71,9 +72,13 @@ import {
   fetchLineMatches,
   parsePoImport,
 } from '@/lib/po-imports-api';
-import { settleIdBatchRead } from '@/lib/id-batches';
+import { settleIdBatchRead, type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { readItemRefs } from '@/lib/id-reads';
+import { readOrgTimeZone } from '@/lib/order-readiness';
+import { formatPoImportDate } from '@/lib/org-zone-times';
 import { readPoImportUploaders } from '@/lib/po-import-uploaders';
+import { nextKnownOrgZone, type KnownOrgZone } from '@/lib/receive-overdue';
 import { supabase } from '@/lib/supabase';
 import { FONT, SHADOW } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -229,6 +234,22 @@ export default function PoImportDetailScreen() {
     (role !== null && can({ role: role as Role, permissions }, 'purchase_orders:manage'));
 
   const [header, setHeader] = React.useState<ImportHeader | null>(null);
+  // The organization's time zone, read the way the Schedule reads it; until it
+  // is read the created date uses the phone's own zone, as it did.
+  const [knownZone, setKnownZone] = React.useState<KnownOrgZone | null>(null);
+  const zone =
+    knownZone !== null && knownZone.orgId === orgId ? resolveOrgTimezone(knownZone.zone) : null;
+  React.useEffect(() => {
+    if (!orgId) return;
+    let cancelled = false;
+    void readOrgTimeZone(supabase, orgId).then((zoneRead) => {
+      if (cancelled) return;
+      setKnownZone((prev) => nextKnownOrgZone(prev, orgId, zoneRead));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId]);
   const [lines, setLines] = React.useState<ImportLine[]>([]);
   const [itemsById, setItemsById] = React.useState<Record<string, ItemRef>>({});
   // Why the linked/suggested item names did not load (null when they did).
@@ -693,11 +714,7 @@ export default function PoImportDetailScreen() {
                   <Mono size={11} tracking={0.04} color={c.ink3} style={{ marginTop: 4 }}>
                     {header.vendor_name ? `${header.vendor_name} · ` : ''}
                     {header.created_at
-                      ? new Date(header.created_at).toLocaleDateString(undefined, {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                        })
+                      ? formatPoImportDate(new Date(header.created_at), zone)
                       : ''}
                   </Mono>
                   {uploadedBy !== null ? (
@@ -1257,17 +1274,27 @@ function ApproveSheetContent({
     void (async () => {
       const [whs, vendorsRes, chartersRes, locationsRes] = await Promise.all([
         listWarehouses(),
-        supabase
-          .from('suppliers')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          .is('deleted_at', null)
-          .order('name', { ascending: true }),
-        supabase
-          .from('charters')
-          .select('id, name')
-          .eq('organization_id', orgId)
-          .order('name', { ascending: true }),
+        readAllLookupPages<PickerOption>(
+          (from, to) =>
+            supabase
+              .from('suppliers')
+              .select('id, name')
+              .eq('organization_id', orgId)
+              .is('deleted_at', null)
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<PickerOption>>,
+        ),
+        readAllLookupPages<PickerOption>(
+          (from, to) =>
+            supabase
+              .from('charters')
+              .select('id, name')
+              .eq('organization_id', orgId)
+              .order('name', { ascending: true })
+              .order('id', { ascending: true })
+              .range(from, to) as PromiseLike<PageResult<PickerOption>>,
+        ),
         supabase
           .from('locations')
           .select('id, name, type, kind, warehouse_id')

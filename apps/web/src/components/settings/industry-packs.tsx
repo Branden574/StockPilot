@@ -15,6 +15,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { applyIndustryPackAction } from '@/server/actions/industry-pack';
 import {
@@ -46,7 +48,19 @@ export function IndustryPacks({ presets, activePack }: IndustryPacksProps) {
 
   function apply(preset: PackPreset) {
     startTransition(async () => {
-      const res = await applyIndustryPackAction({ pack: preset.id });
+      let res: Awaited<ReturnType<typeof applyIndustryPackAction>>;
+      try {
+        res = await applyIndustryPackAction({ pack: preset.id });
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. Applying a setup only turns modules on, sets
+        // the active setup and fills labels nobody customized, so applying it
+        // again changes nothing more. The question stays open for that, and
+        // no card is marked Active that the server has not confirmed.
+        toast.error(requestFailedMessage(e, 'apply this setup'));
+        return;
+      }
       if (res.ok) {
         setActive(res.data.pack);
         setConfirm(null);

@@ -32,13 +32,23 @@
 #       wait before A's wait can complete a cycle: B answers 55P03, A's
 #       approval then completes, and no session sees 40P01.
 #   3c. The reverse start order (A waits on B first): a third session C holds
-#       the requester's membership row so B's cascade pauses AFTER deleting
-#       the profile; A approves (and waits on B's profile); then C lets B go
-#       on to A's order row. Now A waited first, so A's deadlock check fires
-#       before B's lock budget ends: A is the victim (40P01, server-raised),
-#       B's dry run completes and is undone. The script records which
-#       session lost; the checks are the invariants: at most one 40P01, never
-#       from account_deletion_check, never 40001, nothing half-applied.
+#       one of the requester's saved views so B's cascade pauses AFTER
+#       deleting the profile; A approves (and waits on B's profile); then C
+#       lets B go on to A's order row. Now A waited first, so A's deadlock
+#       check fires before B's lock budget ends: A is the victim (40P01,
+#       server-raised), B's dry run completes and is undone. The script
+#       records which session lost; the checks are the invariants: at most
+#       one 40P01, never from account_deletion_check, never 40001, nothing
+#       half-applied.
+#       Why a saved view: C first held the requester's membership row, which
+#       the cascade reached after the profile. Since 0393 the account's
+#       BEFORE DELETE trigger locks the person's membership rows before
+#       anything is deleted, so with C on that row B waited there holding
+#       nothing A needs, A's approval never waited, and the ordering this
+#       case is about was never reached. The saved view is deleted by the
+#       profile's own cascade (saved_views_user_id_fkey), after the profile
+#       and before the order's requester key, and the trigger does not read
+#       it.
 #   4.  Two concurrent create_order_request calls in one organization get
 #       distinct consecutive numbers (unchanged behaviour).
 #   5.  No function raises 40001 or 40P01: the only 40P01 lines are the
@@ -75,6 +85,7 @@ O1B='03881111-0000-0000-0000-0000000000d2'
 O3='03881111-0000-0000-0000-0000000000d4'
 O3B='03881111-0000-0000-0000-0000000000d5'
 O3C='03881111-0000-0000-0000-0000000000d6'
+VIEW3C='03881111-0000-0000-0000-0000000000e6'
 USERS="'$MGR','$REQ1','$REQ1B','$REQ2','$REQ3','$REQ3B','$REQ3C'"
 
 FAILS=0
@@ -173,6 +184,10 @@ select v.id, '$ORG', '$WH', 'pending_approval', 'internal', v.req, 'pickup'
 insert into public.order_request_lines (order_request_id, item_id, quantity_requested)
 select v.id, '$ITEM', 5
   from (values ('$O1'::uuid), ('$O1B'::uuid), ('$O3'::uuid), ('$O3B'::uuid), ('$O3C'::uuid)) v(id);
+-- 3c's pause point: a row of the requester's that the profile's cascade
+-- deletes before it reaches the order (see 3c in the header).
+insert into public.saved_views (id, organization_id, user_id, name, scope) values
+  ('$VIEW3C', '$ORG', '$REQ3C', '2S race view', 'inventory');
 SQL
 then
   echo "fixture setup failed"; exit 1
@@ -372,7 +387,7 @@ declare
   ta timestamptz;
   i int;
 begin
-  -- 1. B has deleted the profile and waits on C's membership row.
+  -- 1. B has deleted the profile and waits on C's saved view.
   for i in 1..2000 loop
     perform pg_stat_clear_snapshot();
     exit when exists (select 1 from pg_stat_activity
@@ -423,7 +438,7 @@ PIDA=$!
 ( "${PSQL[@]}" -v VERBOSITY=verbose > "$TMP/3c.C.out" 2>&1 <<SQL
 set application_name to '0388-race-3c-C';
 begin;
-select 'C=locked' from public.organization_members where user_id = '$REQ3C' for update;
+select 'C=locked' from public.saved_views where id = '$VIEW3C' for update;
 select pg_advisory_lock(38804) is null;
 commit;
 SQL

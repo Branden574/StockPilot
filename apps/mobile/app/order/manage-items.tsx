@@ -127,6 +127,8 @@ import {
 } from '@/lib/order-catalog-visibility/write';
 import { MIN_TAP, STOREFRONT_GUTTER } from '@/lib/order-storefront/layout';
 import { storefrontSession, useOffline } from '@/lib/order-storefront/runtime';
+import { type PageResult } from '@/lib/id-batches';
+import { readAllLookupPages } from '@/lib/lookup-pages';
 import { supabase } from '@/lib/supabase';
 import { FONT, SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
 import { fetchEffectivePermissions, useEffectivePermissions } from '@/lib/use-effective-permissions';
@@ -365,12 +367,17 @@ function ManageItemsBody({ scope, scopeKey }: { scope: ManageScope; scopeKey: st
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const { data, error } = await supabase
-        .from('categories')
-        .select('id, name')
-        .eq('organization_id', scope.orgId)
-        .is('deleted_at', null)
-        .order('name', { ascending: true });
+      const { data, error } = await readAllLookupPages<Option>(
+        (from, to) =>
+          supabase
+            .from('categories')
+            .select('id, name')
+            .eq('organization_id', scope.orgId)
+            .is('deleted_at', null)
+            .order('name', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to) as PromiseLike<PageResult<Option>>,
+      );
       if (cancelled || error) return;
       setCategories(((data ?? []) as Option[]).filter((o) => typeof o.id === 'string' && typeof o.name === 'string'));
     })();

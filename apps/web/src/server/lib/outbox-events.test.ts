@@ -31,6 +31,7 @@ vi.mock('@/lib/error-reporter', () => ({ reportError: reportErrorMock }));
 import {
   publishOutboxEvent,
   publishOutboxEventForResolvedOrganization,
+  queueMissedExportEvent,
   type MemberOutboxTopic,
 } from './outbox-events';
 
@@ -52,7 +53,10 @@ beforeEach(() => {
   holder.throwOnCreate = null;
   holder.creates = 0;
   useAdmin();
-  member = makeSupabaseStub({ 'rpc:publish_outbox': { data: 'evt-member', error: null } });
+  member = makeSupabaseStub({
+    'rpc:publish_outbox': { data: 'evt-member', error: null },
+    'rpc:note_missed_export_event': { data: 'noted', error: null },
+  });
 });
 
 function ctx(overrides: Parameters<typeof makeServiceContext>[1] = {}) {
@@ -260,7 +264,15 @@ describe('a failed write is reported and never thrown', () => {
         extra: expect.objectContaining({ reason: 'threw' }),
       }),
     );
-    expect(member.rpcCalls).toEqual([]);
+    // Docket B85 (migration 0528): the member's own session never records the
+    // event, as before; it is asked one thing, to note which event was missed
+    // (the checked context's organization, the topic and the record's id; no payload).
+    expect(member.rpcCalls).toEqual([
+      {
+        name: 'note_missed_export_event',
+        args: { p_org_id: 'org-checked', p_topic: 'purchase_order.ordered', p_aggregate_id: ID },
+      },
+    ]);
   });
 
   it('a call that rejects (network) is reported', async () => {
@@ -321,5 +333,217 @@ describe('publishOutboxEvent answers whether this call recorded the event', () =
     await expect(
       publishOutboxEvent(ctx({ permissions: new Set() }), event),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('a missed event is noted with the member session (docket B85, migration 0528)', () => {
+  const failing = { 'rpc:publish_outbox': { data: null, error: { message: 'Invalid API key' } } };
+  const noteCall = (topic: string) => ({
+    name: 'note_missed_export_event',
+    args: { p_org_id: 'org-checked', p_topic: topic, p_aggregate_id: ID },
+  });
+
+  it.each<[MemberOutboxTopic]>([
+    ['purchase_order.ordered'],
+    ['receipt.posted'],
+    ['return.created'],
+    ['return.closed'],
+  ])(
+    'a failed write of %s asks the member client to note the organization, the topic and the id, nothing else',
+    async (topic) => {
+      useAdmin(failing);
+      await publishOutboxEvent(ctx(), { topic, aggregateId: ID, payload: { secret: 'never sent' } });
+      expect(member.rpcCalls).toEqual([noteCall(topic)]);
+      // No payload and no key: the database works those out, and holds the
+      // record to the organization named.
+      expect(Object.keys(member.rpcCalls[0]!.args as object).sort()).toEqual([
+        'p_aggregate_id',
+        'p_org_id',
+        'p_topic',
+      ]);
+      // Only the failed write is reported; a noted event adds no report.
+      expect(reportErrorMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('a write that throws (no service key, a cut request) is noted too', async () => {
+    useAdmin({
+      'rpc:publish_outbox': () => {
+        throw new Error('fetch failed');
+      },
+    });
+    await publishOutboxEvent(ctx(), { topic: 'receipt.posted', aggregateId: ID, payload: {} });
+    expect(member.rpcCalls).toEqual([noteCall('receipt.posted')]);
+  });
+
+  it('the organization is the checked context\'s, whatever the payload names', async () => {
+    useAdmin(failing);
+    await publishOutboxEvent(ctx({ organizationId: 'org-active' }), {
+      topic: 'return.closed',
+      aggregateId: ID,
+      payload: { organizationId: 'org-other', p_org_id: 'org-other' },
+    });
+    expect((member.rpcCalls[0]!.args as { p_org_id: string }).p_org_id).toBe('org-active');
+  });
+
+  it.each([
+    ['recorded', 'evt-1'],
+    ['already recorded', null],
+    ['an odd answer', undefined],
+  ])('nothing is noted when the write did not fail: %s', async (_label, data) => {
+    useAdmin({ 'rpc:publish_outbox': { data, error: null } });
+    await publishOutboxEvent(ctx(), {
+      topic: 'purchase_order.ordered',
+      aggregateId: ID,
+      payload: {},
+    });
+    expect(member.rpcCalls).toEqual([]);
+  });
+
+  it('nothing is noted for a context that does not hold the permission (no write was tried)', async () => {
+    useAdmin(failing);
+    await publishOutboxEvent(ctx({ role: 'staff' }), {
+      topic: 'purchase_order.ordered',
+      aggregateId: ID,
+      payload: {},
+    });
+    expect(admin.rpcCalls).toEqual([]);
+    expect(member.rpcCalls).toEqual([]);
+  });
+
+  it('order.problem is not noted: its failed write is reported, as before', async () => {
+    useAdmin(failing);
+    await publishOutboxEvent(ctx(), { topic: 'order.problem', aggregateId: ID, payload: {} });
+    expect(member.rpcCalls).toEqual([]);
+    expect(reportErrorMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a path with no signed-in member notes nothing: its failed write is reported, as before', async () => {
+    useAdmin(failing);
+    for (const [topic, resolvedBy] of [
+      ['return.created', 'requester_return'],
+      ['public_request.created', 'public_request_confirmation'],
+    ] as const) {
+      await publishOutboxEventForResolvedOrganization(
+        { organizationId: 'org-resolved', resolvedBy },
+        { topic, aggregateId: ID, payload: {} },
+      );
+    }
+    expect(member.rpcCalls).toEqual([]);
+    expect(admin.rpcCalls.map((c) => c.name)).toEqual(['publish_outbox', 'publish_outbox']);
+    expect(reportErrorMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a database without the function (the web deployed first) is as today: one report, nothing thrown', async () => {
+    useAdmin(failing);
+    member = makeSupabaseStub({
+      'rpc:note_missed_export_event': {
+        data: null,
+        error: {
+          code: 'PGRST202',
+          message: 'Could not find the function public.note_missed_export_event in the schema cache',
+        },
+      },
+    });
+    await expect(
+      publishOutboxEvent(ctx(), { topic: 'receipt.posted', aggregateId: ID, payload: {} }),
+    ).resolves.toBeUndefined();
+    expect(reportErrorMock).toHaveBeenCalledTimes(1);
+    expect(reportErrorMock.mock.calls[0]![1]).toMatchObject({ extra: { reason: 'write_failed' } });
+  });
+
+  it.each([
+    [
+      'refused by the database',
+      { data: null, error: { code: '42501', message: 'forbidden' } },
+      'note_failed',
+    ],
+    ['not accepted', { data: 'not_accepted', error: null }, 'note_not_accepted'],
+    ['an empty answer', { data: null, error: null }, 'note_not_accepted'],
+    [
+      'a call that throws',
+      () => {
+        throw new Error('fetch failed');
+      },
+      'note_threw',
+    ],
+  ])('a note that is %s is reported under outbox.publish and never thrown', async (_l, answer, reason) => {
+    useAdmin(failing);
+    member = makeSupabaseStub({ 'rpc:note_missed_export_event': answer as never });
+    await expect(
+      publishOutboxEvent(ctx(), { topic: 'return.closed', aggregateId: ID, payload: {} }),
+    ).resolves.toBeUndefined();
+    expect(reportErrorMock).toHaveBeenCalledTimes(2);
+    expect(reportErrorMock.mock.calls[1]![1]).toEqual({
+      tag: 'outbox.publish',
+      organizationId: 'org-checked',
+      extra: { topic: 'return.closed', aggregateId: ID, reason },
+    });
+  });
+
+  it('already noted is not a failure', async () => {
+    useAdmin(failing);
+    member = makeSupabaseStub({
+      'rpc:note_missed_export_event': { data: 'already_noted', error: null },
+    });
+    await publishOutboxEvent(ctx(), { topic: 'return.created', aggregateId: ID, payload: {} });
+    expect(reportErrorMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('queueMissedExportEvent: the cron records a noted event through the service client', () => {
+  const missed = {
+    id: 'note-1',
+    organizationId: 'org-noted',
+    topic: 'receipt.posted',
+    aggregateId: ID,
+  };
+  const payload = { receiptNumber: 'RCV-000001' };
+
+  it.each([
+    'queued',
+    'already_recorded',
+    'not_publishable',
+    'payload_required',
+    'settled',
+    'not_found',
+  ] as const)('answers %s as the database did, and reports nothing', async (outcome) => {
+    useAdmin({ 'rpc:queue_missed_export_event': { data: outcome, error: null } });
+    await expect(queueMissedExportEvent(missed, payload)).resolves.toBe(outcome);
+    expect(admin.rpcCalls).toEqual([
+      { name: 'queue_missed_export_event', args: { p_id: 'note-1', p_payload: payload } },
+    ]);
+    expect(member.rpcCalls).toEqual([]);
+    expect(reportErrorMock).not.toHaveBeenCalled();
+  });
+
+  it('an expired event is reported under outbox.publish, the report a failed write makes', async () => {
+    useAdmin({ 'rpc:queue_missed_export_event': { data: 'expired', error: null } });
+    await expect(queueMissedExportEvent(missed, payload)).resolves.toBe('expired');
+    expect(reportErrorMock).toHaveBeenCalledTimes(1);
+    expect(reportErrorMock.mock.calls[0]![1]).toEqual({
+      tag: 'outbox.publish',
+      organizationId: 'org-noted',
+      extra: { topic: 'receipt.posted', aggregateId: ID, reason: 'missed_expired' },
+    });
+  });
+
+  it('sends no payload when the record was not found', async () => {
+    useAdmin({ 'rpc:queue_missed_export_event': { data: 'not_publishable', error: null } });
+    await queueMissedExportEvent(missed, null);
+    expect((admin.rpcCalls[0]!.args as { p_payload: unknown }).p_payload).toBeNull();
+  });
+
+  it('an error answer, an odd answer or a thrown call is not known (undefined), reported and never thrown', async () => {
+    useAdmin({ 'rpc:queue_missed_export_event': { data: null, error: { message: 'refused' } } });
+    await expect(queueMissedExportEvent(missed, payload)).resolves.toBeUndefined();
+    useAdmin({ 'rpc:queue_missed_export_event': { data: 'something else', error: null } });
+    await expect(queueMissedExportEvent(missed, payload)).resolves.toBeUndefined();
+    holder.throwOnCreate = new Error('SUPABASE_SERVICE_ROLE_KEY is not configured');
+    await expect(queueMissedExportEvent(missed, payload)).resolves.toBeUndefined();
+    expect(reportErrorMock.mock.calls.map((c) => (c[1] as { extra: { reason: string } }).extra.reason)).toEqual([
+      'missed_write_failed',
+      'missed_threw',
+    ]);
   });
 });

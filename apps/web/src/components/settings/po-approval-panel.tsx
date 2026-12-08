@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { DetailSection } from '@/components/patterns/detail-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { Label } from '@/components/ui/label';
 import { setPoApprovalSettingsAction } from '@/server/actions/po-approval-settings';
 
@@ -31,8 +33,19 @@ export function PoApprovalPanel({ initialAmount }: { initialAmount: number }) {
       return;
     }
     setBusy(true);
-    const r = await setPoApprovalSettingsAction({ approvalThresholdAmount: value });
-    setBusy(false);
+    let r: Awaited<ReturnType<typeof setPoApprovalSettingsAction>>;
+    try {
+      r = await setPoApprovalSettingsAction({ approvalThresholdAmount: value });
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back. The threshold is set to the amount typed, so
+      // saving it again changes nothing more.
+      toast.error(requestFailedMessage(e, 'save the approval threshold'));
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r.ok) {
       toast.error(r.error.message);
       return;

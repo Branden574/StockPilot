@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage } from '@/lib/request-failure';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { cn } from '@/lib/utils';
 import { setDashboardLayoutAction } from '@/server/actions/dashboard-settings';
@@ -120,7 +121,18 @@ export function DashboardCustomizer({ widgets, initialLayout }: DashboardCustomi
   function save() {
     const layout = buildLayout();
     startTransition(async () => {
-      const res = await setDashboardLayoutAction(layout);
+      let res: Awaited<ReturnType<typeof setDashboardLayoutAction>>;
+      try {
+        res = await setDashboardLayoutAction(layout);
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back. The layout is set to what is on screen, so
+        // saving it again changes nothing more. The editor keeps the layout
+        // as arranged.
+        toast.error(requestFailedMessage(e, 'save the dashboard'));
+        return;
+      }
       if (res.ok) {
         toast.success('Dashboard saved.');
       } else {

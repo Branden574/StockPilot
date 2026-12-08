@@ -491,7 +491,7 @@ describe('OrderTimeline — work released when a member leaves (B94)', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Released because the person was removed from the workspace.'),
+      screen.getByText('Released because the person was removed from the organization.'),
     ).toBeInTheDocument();
   });
 
@@ -516,9 +516,9 @@ describe('OrderTimeline — work released when a member leaves (B94)', () => {
     ]);
     expect(screen.getAllByText('Picking released')).toHaveLength(3);
     expect(
-      screen.getByText('Released because the person was removed from the workspace.'),
+      screen.getByText('Released because the person was removed from the organization.'),
     ).toBeInTheDocument();
-    expect(screen.getByText('Released because the person left the workspace.')).toBeInTheDocument();
+    expect(screen.getByText('Released because the person left the organization.')).toBeInTheDocument();
     expect(
       screen.getByText('Released when a StockPilot support session ended.'),
     ).toBeInTheDocument();

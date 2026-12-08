@@ -61,6 +61,7 @@ import {
 } from '@stockpilot/core';
 
 import { isControlFlow } from '@/lib/control-flow';
+import { isActionOutOfDate } from '@/lib/request-failure';
 import {
   createOrderRequestAction,
   getOrderSubmissionAction,
@@ -197,11 +198,9 @@ function storedLiveKey(store: Storage, key: string, userId: string): string | nu
  * settled; core words it as "reload the page". Anything else is no answer.
  */
 export function orderCallResultFromThrown(error: unknown): OrderCallResult {
-  if (
-    error instanceof Error &&
-    (error.name === 'UnrecognizedActionError' ||
-      /was not found on the server|Failed to find Server Action/i.test(error.message))
-  ) {
+  // The one test of an out-of-date page (lib/request-failure.ts), so the
+  // storefront and every other screen agree on what one is.
+  if (isActionOutOfDate(error)) {
     return { ok: false, error: { status: 409, code: 'conflict', details: { reason: 'page_out_of_date' } } };
   }
   return { ok: false, error };

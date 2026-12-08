@@ -455,3 +455,135 @@ describe('setModuleEnabledAction: switching Rentals off while rentals are out', 
     expect(stub.fromCalls).not.toContain('rentals');
   });
 });
+
+// The customer portal works on Business and above, so its switch follows the
+// same plan (registry minPlan, and org_can_enable_module in the database
+// since 0529). Mutation caught: minPlan removed from b2b_portal, so a
+// free-plan admin turns it on and gets a page that says it needs Business.
+describe('setModuleEnabledAction: the customer portal needs its plan to be switched on', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionState.role = 'admin';
+    sessionState.mfaRequired = false;
+    sessionState.mfaSatisfied = true;
+    stubHolder.stub = null;
+  });
+
+  function arrange(opts: {
+    org: Record<string, unknown> | null;
+    enabledRows?: Array<{ module_id: string; enabled: boolean }>;
+  }) {
+    const upsertSpy = vi.fn((..._args: unknown[]) => ({
+      then: (resolve: (v: { error: null }) => void) => resolve({ error: null }),
+    }));
+    stubHolder.stub = makeSupabaseStub({
+      'organization_modules.select': {
+        data: opts.enabledRows ?? [{ module_id: 'orders', enabled: true }],
+        error: null,
+      },
+      'organizations.select': { data: opts.org, error: null },
+    });
+    const stub = stubHolder.stub;
+    const originalFrom = stub.client.from.bind(stub.client);
+    stub.client.from = vi.fn((table: string) => {
+      const chain = originalFrom(table);
+      if (table === 'organization_modules') {
+        return new Proxy(chain as object, {
+          get(target, prop: string) {
+            if (prop === 'upsert') return upsertSpy;
+            return (target as Record<string, unknown>)[prop];
+          },
+        });
+      }
+      return chain;
+    });
+    return { upsertSpy };
+  }
+
+  it.each([
+    ['free', { plan: 'free' }],
+    ['pro', { plan: 'pro' }],
+    ['an unreadable organization row', null],
+    ['a business trial that has ended', { plan: 'free', trial_tier: 'business', trial_ends_at: '2020-01-01T00:00:00Z' }],
+  ] as const)('refuses on %s with the plan sentence, and writes nothing', async (_label, org) => {
+    const { upsertSpy } = arrange({ org });
+
+    const result = await setModuleEnabledAction({ moduleId: 'b2b_portal', enabled: true });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe('forbidden');
+      expect(result.error.message).toBe(
+        'B2B customer accounts requires the business plan or higher. Upgrade to enable it.',
+      );
+    }
+    expect(upsertSpy).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['business', { plan: 'business' }],
+    ['enterprise', { plan: 'enterprise' }],
+    ['a business tier set for the organization', { plan: 'free', access_tier: 'business' }],
+    ['a running trial', { plan: 'free', trial_ends_at: '2999-01-01T00:00:00Z' }],
+    ['every module included', { plan: 'free', all_modules_comp: true }],
+  ] as const)('switches on with %s', async (_label, org) => {
+    const { upsertSpy } = arrange({ org });
+
+    const result = await setModuleEnabledAction({ moduleId: 'b2b_portal', enabled: true });
+
+    expect(result.ok).toBe(true);
+    expect(upsertSpy).toHaveBeenCalledTimes(1);
+    const rows = upsertSpy.mock.calls[0]?.[0] as Array<{ module_id: string; enabled: boolean; tier: string }>;
+    expect(rows).toEqual([
+      expect.objectContaining({ module_id: 'b2b_portal', enabled: true, tier: 'optional' }),
+    ]);
+  });
+
+  it('refuses below the plan before the modules it needs are switched on with it', async () => {
+    // Orders is off, so the change set is the portal and Orders together:
+    // neither is written.
+    const { upsertSpy } = arrange({ org: { plan: 'pro' }, enabledRows: [] });
+
+    const result = await setModuleEnabledAction({ moduleId: 'b2b_portal', enabled: true });
+
+    expect(result.ok).toBe(false);
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+
+  it('switches off below the plan without reading the plan', async () => {
+    const { upsertSpy } = arrange({
+      org: { plan: 'free' },
+      enabledRows: [
+        { module_id: 'orders', enabled: true },
+        { module_id: 'b2b_portal', enabled: true },
+      ],
+    });
+
+    const result = await setModuleEnabledAction({ moduleId: 'b2b_portal', enabled: false });
+
+    expect(result.ok).toBe(true);
+    const rows = upsertSpy.mock.calls[0]?.[0] as Array<{ module_id: string; enabled: boolean }>;
+    expect(rows).toEqual([expect.objectContaining({ module_id: 'b2b_portal', enabled: false })]);
+    expect(stubHolder.stub!.client.from).not.toHaveBeenCalledWith('organizations');
+  });
+
+  it('a module already on below the plan is not part of another switch', async () => {
+    // The portal is on from before the plan rule. Turning Receiving on writes
+    // Receiving and Purchase orders only: the portal row is not sent again.
+    const { upsertSpy } = arrange({
+      org: { plan: 'free' },
+      enabledRows: [
+        { module_id: 'orders', enabled: true },
+        { module_id: 'b2b_portal', enabled: true },
+      ],
+    });
+
+    const result = await setModuleEnabledAction({ moduleId: 'receiving', enabled: true });
+
+    expect(result.ok).toBe(true);
+    const rows = upsertSpy.mock.calls[0]?.[0] as Array<{ module_id: string }>;
+    expect(rows.map((r) => r.module_id).sort()).toEqual(['purchase_orders', 'receiving']);
+    if (result.ok) expect(result.data.enabled).toContain('b2b_portal');
+  });
+});

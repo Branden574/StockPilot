@@ -177,6 +177,26 @@ describe('Orders page: the status tabs as the stage strip', () => {
     );
   });
 
+  // R9: nine stages left one alone on a row (4 + 4 + 1 in windows of about
+  // 816 to 940 px beside the sidebar, where four 130 px tiles fit). The strip
+  // now tells each width band its columns: three where four fit (3 + 3 + 3),
+  // five where five or six fit (5 + 4), and on a phone's two columns the first
+  // stage takes the first row (1 + 2 + 2 + 2 + 2).
+  it('tells each width band how the nine stages sit, so none is alone on a row', async () => {
+    const view = await renderPage();
+    const tiles = view.getByRole('navigation', { name: 'Status' }).firstElementChild as HTMLElement;
+    expect(tiles.children).toHaveLength(9);
+    const band = (name: 'cols' | 'first') =>
+      [1, 2, 3, 4, 5, 6].map((m) => tiles.style.getPropertyValue(`--stage-${name}-${m}`));
+    expect(band('cols')).toEqual(['1', '2', '3', '3', '5', '5']);
+    expect(band('first')).toEqual(['auto', '1 / -1', 'auto', 'auto', 'auto', 'auto']);
+    expect(tiles).toHaveClass(
+      '@min-[519px]:grid-cols-[repeat(var(--stage-cols-4),minmax(0,1fr))]',
+      '@min-[880px]:flex',
+    );
+    expect(tiles.className).not.toContain('auto-fit');
+  });
+
   it('opens on Needs approval for an approver, the one stage marked current', async () => {
     const view = await renderPage();
     const strip = view.getByRole('navigation', { name: 'Status' });
