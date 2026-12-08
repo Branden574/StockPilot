@@ -10,16 +10,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { unstable_rethrow } from 'next/navigation';
 import type * as React from 'react';
 
 import { DetailSection } from '@/components/patterns/detail-section';
 import { PageHeader } from '@/components/patterns/page-header';
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { requireOrgContext } from '@/lib/auth/session';
-import { getModulesForRequest } from '@/lib/dashboard/request-cache';
-import { moduleSetUnreadable } from '@/lib/modules/module-state';
-import { shellAccessFilter } from '@/lib/navigation/shell-access';
+import { pageAccessForRequest } from '@/lib/navigation/request-page-access';
 import { getTourStateAction } from '@/lib/onboarding/actions';
 import {
   AI_TOUR,
@@ -51,8 +48,6 @@ import { cn } from '@/lib/utils';
 // [data-glass-page] root and to glass, so Classic never matches it
 // (styles/liquid-glass/glass-scope.guard.test.ts).
 import '@/styles/liquid-glass/pages/insights.css';
-
-import type { ModuleId } from '@stockpilot/core';
 
 export const metadata: Metadata = { title: 'Help & Learning' };
 
@@ -92,11 +87,7 @@ export const ALL_TOURS = [
  */
 export default async function HelpPage() {
   const [state, ctx] = await Promise.all([getTourStateAction(), requireOrgContext()]);
-  const canOpen = shellAccessFilter({
-    role: ctx.role,
-    permissions: ctx.permissions ? [...ctx.permissions] : undefined,
-    enabledModules: await modulesKnownOn(ctx.organizationId),
-  });
+  const canOpen = await pageAccessForRequest(ctx);
   const offered = (tourId: string): boolean => {
     const page = tourAccessPage(tourId);
     return page !== undefined && canOpen(page);
@@ -260,21 +251,6 @@ export default async function HelpPage() {
       </div>
     </div>
   );
-}
-
-/**
- * The organization's modules as the dashboard layout hands them to the shell:
- * a module state that could not be read lists none, so only the tours of
- * pages that ask for no module are offered until it can be read.
- */
-async function modulesKnownOn(organizationId: string): Promise<ModuleId[]> {
-  try {
-    const modules = await getModulesForRequest(organizationId);
-    return moduleSetUnreadable(modules) ? [] : Array.from(modules);
-  } catch (e) {
-    unstable_rethrow(e);
-    return [];
-  }
 }
 
 /** A step link that starts a tour is drawn only when that tour is offered. */
