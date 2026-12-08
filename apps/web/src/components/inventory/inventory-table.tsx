@@ -55,6 +55,7 @@ import { touchTargetClass } from '@/components/patterns/touch-target';
 import { usePerfUseful } from '@/components/perf/perf-useful';
 import { liquidGlassRollout } from '@/components/theme/appearance-flag';
 import { Checkbox, CheckboxGlyph } from '@/components/ui/checkbox';
+import { ElsewhereUnavailableNotice } from './elsewhere-unavailable-notice';
 import { ExportBuilderDialog } from './export-builder/export-builder-dialog';
 import {
   charterCellFor,
@@ -63,7 +64,12 @@ import {
 } from '@/lib/charter-display';
 import { isControlFlow } from '@/lib/control-flow';
 import { useCountSelection } from '@/lib/cycle-counts/use-count-selection';
-import { ELSEWHERE_PLACEMENT_KIND, elsewhereSuffix } from '@/lib/placements';
+import {
+  ELSEWHERE_PLACEMENT_KIND,
+  elsewhereSuffix,
+  expandPlacementRows,
+  type PlacementLine,
+} from '@/lib/placements';
 import {
   countingUnitLabel,
   extractSize,
@@ -226,6 +232,12 @@ interface Item {
    *  what lets that column apply the crate rule. Optional so older callers
    *  render unchanged. */
   placed_holdings?: RackHoldingLike[];
+  /** A server-mode search hit's holding lines, which /api/items/search sends
+   *  the list tables (InventoryService.placementBreakdown, the lines the Items
+   *  page expands its own rows by). The Items table expands each hit by them
+   *  (see `serverRows`). Absent on page rows, which arrive expanded, and on
+   *  Books and Rentals. */
+  placement_lines?: PlacementLine[];
   /** Units this item holds in warehouses the viewer cannot see
    *  (item_holdings_elsewhere, 0371). Staff and viewers read holdings only in
    *  their own warehouses, so the rack cells above describe those; this is
@@ -1055,6 +1067,10 @@ export function InventoryTable({
   // search stamps "other pages may hold more" on groups whose every row
   // is already on screen.
   const [serverHitsTotal, setServerHitsTotal] = React.useState<number | null>(null);
+  // The search's own answer that the stock in other warehouses could not be
+  // read (list()'s elsewhereUnavailable, 0371): the hits' figures then cover
+  // the viewer's own warehouses only, and the table says so.
+  const [serverElsewhereUnavailable, setServerElsewhereUnavailable] = React.useState(false);
   const [serverLoading, setServerLoading] = React.useState(false);
   // A SEARCH SOMETHING ELSE PUT IN THE ADDRESS (review 2026-10-20). The box
   // writes the address itself (the instant-mode sync and the server search
@@ -1513,8 +1529,13 @@ export function InventoryTable({
 
         const res = await fetch(url.toString(), { signal: ctrl.signal });
         if (!res.ok) throw new Error(`search failed: ${res.status}`);
-        const data = (await res.json()) as { items: Item[]; total: number };
+        const data = (await res.json()) as {
+          items: Item[];
+          total: number;
+          elsewhereUnavailable?: boolean;
+        };
         setServerHits(data.items);
+        setServerElsewhereUnavailable(data.elsewhereUnavailable === true);
         setServerHitsTotal(Number(data.total) || 0);
 
         // URL update LAST. history.replaceState updates the address
@@ -1788,12 +1809,31 @@ export function InventoryTable({
       ? planned.pageCount > 1 && !plannedPageStranded
       : !q.trim() && total > pageSize;
 
+  // A SEARCH HIT READS AS ITS RECORD'S ROWS ON THE PAGE (CRATE-SEARCH-RACK).
+  // The Items list draws one line per rack: the page expands each record by its
+  // holding lines (expandPlacementRows over placementBreakdown), so the Rack
+  // cell reads the rack, the crate on its rack, "No rack" for a site, Staging
+  // or Unplaced, and a record on several racks forms its "N locations" header.
+  // Server-mode hits came as one row per record, so their Rack cell fell back
+  // to the stored rack label and a record in a crate on a rack read "-". The
+  // route sends each hit's lines and the hits expand here by the same helper.
+  // Books and the Rentals items list draw one row per record, as their pages
+  // do, and hits that came without lines stay as they came.
+  const serverRows = React.useMemo<Item[] | null>(() => {
+    if (!serverHits || showBookFields || rentalsOnly) return serverHits;
+    const lines = new Map<string, readonly PlacementLine[]>();
+    for (const hit of serverHits) {
+      if (hit.placement_lines) lines.set(hit.id, hit.placement_lines);
+    }
+    return lines.size > 0 ? expandPlacementRows(serverHits, lines) : serverHits;
+  }, [serverHits, showBookFields, rentalsOnly]);
+
   // What the table actually renders. Instant mode: the one complete
   // locally-derived answer. Server mode priority: server-authoritative
   // result if we have one (covers cross-page matches), else the
   // synchronous local filter (covers in-page matches with zero
   // latency). On no search, the server-mode pair reduces to `items`.
-  const displayed = instantRows ?? serverHits ?? localMatches;
+  const displayed = instantRows ?? serverRows ?? localMatches;
 
   // THE VISIBLE PAGE the select-all box acts on (the header box in Table, the
   // box above the cards in Grid): exactly the rows on screen, members under
@@ -3340,6 +3380,11 @@ export function InventoryTable({
           full filtered set up to the limit — pages recompose once `q`
           clears. INSTANT mode keeps it: search results are complete and
           paginate locally like any other filter. */}
+      {/* The hits' figures cover the viewer's own warehouses only when the
+          read of the other warehouses failed: say so, as the list pages do. */}
+      {!instantRows && serverHits && serverElsewhereUnavailable && (
+        <ElsewhereUnavailableNotice unavailable>{null}</ElsewhereUnavailableNotice>
+      )}
       {/* The count and value of the whole result (THE THREE COUNTS), with
           the top pager at the right. The redesign moved the count out of the
           toolbar row, which wrapped it onto a line of its own, to sit under
