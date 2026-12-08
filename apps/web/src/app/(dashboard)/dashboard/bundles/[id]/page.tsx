@@ -285,7 +285,7 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
           </DetailSection>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-4">
+        <aside aria-label="Bundle details" className="flex min-w-0 flex-col gap-4">
           {detail.bundle.preassembly_enabled && (
             <DetailSection title="Pre-assembled stock">
               <div className="text-foreground text-[24px] font-medium tabular-nums leading-8 tracking-[-0.02em] [font-family:var(--font-display)]">

@@ -314,6 +314,14 @@ describe('internal notes gating (brief §5/§23 — manage-only, never a request
   });
 });
 
+describe('the side panel', () => {
+  it('is named "Request details"', async () => {
+    get.mockResolvedValueOnce(detailFixture({ requesterUserId: 'someone-else' }));
+    render(await MaintenanceRequestDetailPage(args()));
+    expect(screen.getByRole('complementary', { name: 'Request details' })).toBeInTheDocument();
+  });
+});
+
 describe('share-link status read degrades gracefully (Task 10 I3 / Task 11 adjudication; mig 0330 — no render-time mint)', () => {
   it('a read_all-only viewer of a foreign request still gets a working page when getActiveLinkStatus refuses', async () => {
     vi.mocked(withContext).mockResolvedValue(
