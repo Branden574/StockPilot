@@ -44,6 +44,21 @@ describe('Liquid Glass first-visit notice layout', () => {
     expect(content.length).toBeGreaterThan(0);
     expect(content.some((r) => /^1 1 100%$/u.test(r.decls['flex'] ?? ''))).toBe(true);
   });
+
+  it('only the cancel button keeps the auto left margin, so the pair sits together at the right', () => {
+    // Sonner gives every toast button margin-left: auto, which would split the
+    // free space between the two. The cancel button keeps it (pushing the pair
+    // to the right); the action button sits right against it.
+    const cancel = find(
+      /\[data-styled='true'\]:has\(\[data-cancel\]\):has\(\[data-button\]:not\(\[data-cancel\]\)\) \[data-cancel\]$/u,
+    );
+    const action = find(
+      /\[data-styled='true'\]:has\(\[data-cancel\]\):has\(\[data-button\]:not\(\[data-cancel\]\)\) \[data-button\]:not\(\[data-cancel\]\)$/u,
+    );
+    expect(cancel.some((r) => r.decls['margin-left'] === 'auto')).toBe(true);
+    expect(action.length).toBeGreaterThan(0);
+    expect(action.some((r) => /^0(px)?$/u.test(r.decls['margin-left'] ?? ''))).toBe(true);
+  });
 });
 
 describe('Liquid Glass photo focus ring', () => {

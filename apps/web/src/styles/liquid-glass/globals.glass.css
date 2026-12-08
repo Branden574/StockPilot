@@ -61,6 +61,16 @@
     margin-left: auto;
     margin-right: 0;
   }
+  /* Sonner gives every toast button margin-left: auto. With both buttons auto
+     the free space is split between them; only the cancel button keeps it. */
+  :root[data-appearance='liquid-glass']
+    ol[data-sonner-toaster]
+    li[data-sonner-toast][data-styled='true']:has([data-cancel]):has(
+      [data-button]:not([data-cancel])
+    )
+    [data-button]:not([data-cancel]) {
+    margin-left: 0;
+  }
 
   /* The keyboard ring on a photo's open button (image-uploader.tsx draws it
      on the overlay inside the button). Classic and the glass accent make it one
