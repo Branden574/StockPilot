@@ -5,7 +5,9 @@
 -- of its own (is_bundle). Handing out the last finished kit took that item
 -- from 1 to 0, and every owner, admin and manager was told "<bundle name> is
 -- out of stock", in the app and by push. Since 0520 the stock notice trigger
--- leaves that item out; every other item is told about exactly as before.
+-- leaves a kit item out; every other item is told about exactly as before.
+-- A kit item is the one a bundle points at (bundles.phantom_item_id); the
+-- is_bundle flag alone is not enough.
 --
 --   P1-P7  Ordinary items, pinned as they were before 0520 (these pass on
 --          0091's function too): no notice above the reorder point; one
@@ -15,29 +17,33 @@
 --          reaching zero; a drop from above the reorder point straight to
 --          zero is told once, as out of stock; an item with no reorder point
 --          is told when it reaches zero.
---   K1-K3  A bundle's own item: reaching zero, crossing below a reorder point
---          someone gave it, and reaching zero from there write no row.
+--   K1-K3  A kit item (is_bundle, and a bundle points at it): reaching zero,
+--          crossing below a reorder point someone gave it, and reaching zero
+--          from there write no row.
 --   K4-K9  The real path: assembling the one kit the components allow tells
 --          the owners, admins and managers that the used-up component is out
 --          of stock (an ordinary item, as before) and nothing about the kit's
 --          own item; handing that kit out takes the kit's item from 1 to 0
 --          and writes no row for it.
+--   F1     An item with is_bundle true that no bundle points at is told about
+--          like any other item when it reaches zero.
 --   Z1     Staff and viewers were told nothing, by any step.
---   Z2     Fifteen notices in all: five for ordinary items (P2, P4, P6, P7,
---          K5), three people each; none for a bundle's own item.
+--   Z2     Eighteen notices in all: six (P2, P4, P6, P7, K5, F1), three
+--          people each; none for a kit item.
 --   S1-S3  The function keeps its shape (returns trigger, SECURITY DEFINER,
 --          search_path public, owner postgres, run by the owner and the
 --          service role only); the trigger is the one it was and is on; the
 --          body is 0091's text with the one added block and nothing else.
 --
 -- On the function as 0091 left it, K1, K2, K3, K9, Z2 and S3 fail and every
--- other line passes (run on a local scratch stack at the head before 0520).
+-- other line passes; with a skip on the flag alone, F1, Z2 and S3 fail (both
+-- run on a local scratch stack).
 --
 -- Made-up data only. Namespace 05200000. begin/rollback: nothing leaks.
 
 begin;
 
-select plan(21);
+select plan(22);
 
 \set org      '\'05200000-0000-0000-0000-00000000000a\''
 \set own      '\'05200000-0000-0000-0000-0000000000a0\''
@@ -52,6 +58,9 @@ select plan(21);
 \set itPlain  '\'05200000-0000-0000-0000-0000000000e3\''
 \set kitZero  '\'05200000-0000-0000-0000-0000000000e4\''
 \set kitLow   '\'05200000-0000-0000-0000-0000000000e5\''
+\set flagged  '\'05200000-0000-0000-0000-0000000000e8\''
+\set bnZero   '\'05200000-0000-0000-0000-0000000000f2\''
+\set bnLow    '\'05200000-0000-0000-0000-0000000000f3\''
 \set compA    '\'05200000-0000-0000-0000-0000000000e6\''
 \set compB    '\'05200000-0000-0000-0000-0000000000e7\''
 \set bundle   '\'05200000-0000-0000-0000-0000000000f1\''
@@ -81,7 +90,8 @@ insert into public.locations (id, organization_id, warehouse_id, name, type, kin
   values (:rack, :org, :wh, 'Rack K-01 0520', 'bin', 'rack')
   on conflict (id) do nothing;
 
--- Ordinary items, two stand-ins for a bundle's own item, and two components.
+-- Ordinary items, two kit items (their bundles follow), two components, and
+-- one item that carries the flag with no bundle pointing at it.
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, reorder_point, status, tracking_type, is_bundle)
   values
@@ -91,7 +101,16 @@ insert into public.inventory_items
     (:kitZero,  :org, :wh, 'KITZ-0520',   'Picnic Kit 0520',     1, 0, 'active', 'none', true),
     (:kitLow,   :org, :wh, 'KITL-0520',   'Camp Kit 0520',      10, 5, 'active', 'none', true),
     (:compA,    :org, :wh, 'COMP-A-0520', 'Water Bottle 0520',   2, 0, 'active', 'none', false),
-    (:compB,    :org, :wh, 'COMP-B-0520', 'Snack Pack 0520',     5, 0, 'active', 'none', false)
+    (:compB,    :org, :wh, 'COMP-B-0520', 'Snack Pack 0520',     5, 0, 'active', 'none', false),
+    (:flagged,  :org, :wh, 'FLAG-0520',   'Lanyards 0520',       1, 0, 'active', 'none', true)
+  on conflict (id) do nothing;
+
+-- The two kit items are their bundles' own: each bundle points at its item,
+-- as it does after its first assembly (written here as the test's owner role;
+-- K4 to K9 go through assemble_bundle itself).
+insert into public.bundles (id, organization_id, name, sku, is_active, preassembly_enabled, phantom_item_id)
+  values (:bnZero, :org, 'Picnic Kit 0520', 'BNDL-PK20', true, true, :kitZero),
+         (:bnLow,  :org, 'Camp Kit 0520',   'BNDL-CK20', true, true, :kitLow)
   on conflict (id) do nothing;
 
 -- The components sit on the rack, where assembly draws them from.
@@ -176,14 +195,14 @@ select is(pg_temp.told(:itPlain, 'inventory.out_of_stock') || ' | ' || pg_temp.r
   || ' | inventory.out_of_stock=3',
   'P7: an item with no reorder point reaching zero: each owner, admin and manager gets one "is out of stock"');
 
--- ── K. A bundle's own item: nobody is told ─────────────────────────────────
+-- ── K. A kit item: nobody is told ──────────────────────────────────────────
 update public.inventory_items set quantity_on_hand = 0 where id = :kitZero;
 select is(pg_temp.rows_about(:kitZero), 'none',
-  'K1: a bundle''s own item going from 1 to 0: no notice');
+  'K1: a kit item going from 1 to 0: no notice');
 
 update public.inventory_items set quantity_on_hand = 4 where id = :kitLow;
 select is(pg_temp.rows_about(:kitLow), 'none',
-  'K2: a bundle''s own item crossing below a reorder point it was given: no notice');
+  'K2: a kit item crossing below a reorder point it was given: no notice');
 
 update public.inventory_items set quantity_on_hand = 0 where id = :kitLow;
 select is(pg_temp.rows_about(:kitLow), 'none',
@@ -231,6 +250,14 @@ select is(
   'none',
   'K9: handing out the last pre-assembled kit sends no "is out of stock" for the bundle''s own item');
 
+-- ── F. The flag alone is not enough ────────────────────────────────────────
+update public.inventory_items set quantity_on_hand = 0 where id = :flagged;
+select is(pg_temp.told(:flagged, 'inventory.out_of_stock') || ' | ' || pg_temp.rows_about(:flagged),
+  '3 to admin,manager,owner: Lanyards 0520 is out of stock / Quantity dropped to 0. Consider restocking. / '
+  || '/dashboard/inventory?stock=out&type=all / {"sku": "FLAG-0520", "reorder_point": 0.0000, "quantity_on_hand": 0.0000}'
+  || ' | inventory.out_of_stock=3',
+  'F1: an item with is_bundle true that no bundle points at, reaching zero: its "is out of stock" is sent like any other item''s');
+
 -- ── Z. Nobody else ─────────────────────────────────────────────────────────
 select is(
   (select count(*)::int from public.notifications n
@@ -240,8 +267,8 @@ select is(
 
 select is(
   (select count(*)::int from public.notifications n where n.organization_id = :org),
-  15,
-  'Z2: fifteen notices in all: three people, five notices about ordinary items, none for a bundle''s own item');
+  18,
+  'Z2: eighteen notices in all: three people, six notices, none for a kit item');
 
 -- ── S. The function and its trigger ────────────────────────────────────────
 select is(
@@ -264,13 +291,17 @@ select is(
 select is(
   (select md5(p.prosrc) || '|'
           || md5(replace(p.prosrc,
-               E'  -- A bundle''s own item (is_bundle: the row its pre-assembled kits are counted\n'
-               || E'  -- on) is not stock anyone reorders: no notice when it runs low or out.\n'
+               E'  -- A kit item is the one a bundle points at (bundles.phantom_item_id: the row\n'
+               || E'  -- its pre-assembled kits are counted on); the is_bundle flag alone is not\n'
+               || E'  -- enough. It is not stock anyone reorders: no notice when it runs low or out.\n'
                || E'  if coalesce(new.is_bundle, false) then\n'
-               || E'    return new;\n'
-               || E'  end if;\n\n', ''))
+               || E'    if exists (select 1 from public.bundles b where b.phantom_item_id = new.id) then\n'
+               || E'      return new;\n'
+               || E'    end if;\n'
+               || E'  end if;\n'
+               || E'\n', ''))
      from pg_proc p where p.oid = to_regprocedure('public._notify_low_stock()')),
-  'd590e8b1e73e1c2630540b0c1a2e8b67|0cbdea25e2210e1202876f038156dba7',
+  '04ec21b785abd151ce61c3985e6418d3|0cbdea25e2210e1202876f038156dba7',
   'S3: the body is the one 0520 states, and without its one added block it is 0091''s body byte for byte');
 
 select * from finish();

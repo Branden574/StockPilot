@@ -16,8 +16,8 @@
 -- ── WHAT THIS DOES ─────────────────────────────────────────────────────────
 -- public._notify_low_stock() (the function behind
 -- trg_inventory_items_low_stock, last written by 0091) returns at once for a
--- row whose is_bundle is true. No notification row is written for it, so no
--- push is sent for it either (pushes follow notification rows). Both of the
+-- kit item. No notification row is written for it, so no push is sent for it
+-- either (pushes follow notification rows). Both of the
 -- function's notices are covered: "is out of stock" and "is below reorder
 -- point" (a bundle's own item is created with reorder point 0, so the second
 -- could only follow someone editing that item's reorder point).
@@ -25,16 +25,20 @@
 -- about exactly as before, to the same people, with the same title, body,
 -- link and metadata. The components a kit is built from are ordinary items
 -- and keep their notices.
--- A bundle's own item is recognised by inventory_items.is_bundle (0040), the
+-- A kit item is the one a bundle points at: its is_bundle is true (0040, the
 -- column the counts, the order catalog, purchase orders and the item search
--- already use for it; never by its SKU text.
+-- use) and a row of bundles names it in phantom_item_id (set only by
+-- assembling kits, 0404). The flag alone is not enough: an item with
+-- is_bundle true that no bundle points at is told about like any other
+-- item. Never recognised by its SKU text.
 --
 -- ── WHAT THIS MIGRATION DOES ───────────────────────────────────────────────
 --   0. Preflight: the function is the one this file was proven against
 --      (0091's body, SECURITY DEFINER, search_path public, owner postgres,
 --      run by the owner and service_role only), the trigger on
---      inventory_items still calls it and is on, and is_bundle is the NOT
---      NULL boolean it has been since 0040.
+--      inventory_items still calls it and is on, is_bundle is the NOT
+--      NULL boolean it has been since 0040, and bundles.phantom_item_id is a
+--      uuid.
 --   1. The function restated with the one added block. Same name, no
 --      arguments, returns trigger, plpgsql, SECURITY DEFINER, search_path
 --      public. CREATE OR REPLACE keeps the owner and the EXECUTE list; the
@@ -52,8 +56,8 @@
 -- the catalogs only, and the two checks read only the catalogs. The file
 -- takes no lock on any table outside the catalogs, so it has no lock
 -- prelude: it never queues behind (or in front of) a reader or writer of
--- items, stock or notifications. A stock write in flight finishes with the
--- body it started with; the next one runs the new body.
+-- items, stock, bundles or notifications. A stock write in flight finishes
+-- with the body it started with; the next one runs the new body.
 -- scripts/db-concurrency/0520_migration_lock_footprint.sh proves both on the
 -- local stack. lock_timeout 900ms bounds anything unforeseen.
 --
@@ -112,7 +116,14 @@ begin
     v_bad := v_bad || ' trg_inventory_items_low_stock is missing, calls another function or is not in its normal (O) state;';
   end if;
 
-  -- The column the added block reads.
+  -- The columns the added block reads.
+  if not exists (
+       select 1 from pg_attribute a
+        where a.attrelid = 'public.bundles'::regclass
+          and a.attname = 'phantom_item_id' and not a.attisdropped
+          and a.atttypid = 'uuid'::regtype) then
+    v_bad := v_bad || ' bundles.phantom_item_id is not a uuid;';
+  end if;
   if not exists (
        select 1 from pg_attribute a
         where a.attrelid = 'public.inventory_items'::regclass
@@ -130,7 +141,7 @@ $pre_b101$;
 -- ═══ 1. The stock notice function ══════════════════════════════════════════
 -- _notify_low_stock: restated from 0091_low_stock_out_of_stock_crossing.sql
 -- with the first block added; md5(prosrc)
--- 0cbdea25e2210e1202876f038156dba7 -> d590e8b1e73e1c2630540b0c1a2e8b67.
+-- 0cbdea25e2210e1202876f038156dba7 -> 04ec21b785abd151ce61c3985e6418d3.
 create or replace function public._notify_low_stock()
 returns trigger
 language plpgsql
@@ -145,10 +156,13 @@ declare
   notif_type text;
   fire boolean := false;
 begin
-  -- A bundle's own item (is_bundle: the row its pre-assembled kits are counted
-  -- on) is not stock anyone reorders: no notice when it runs low or out.
+  -- A kit item is the one a bundle points at (bundles.phantom_item_id: the row
+  -- its pre-assembled kits are counted on); the is_bundle flag alone is not
+  -- enough. It is not stock anyone reorders: no notice when it runs low or out.
   if coalesce(new.is_bundle, false) then
-    return new;
+    if exists (select 1 from public.bundles b where b.phantom_item_id = new.id) then
+      return new;
+    end if;
   end if;
 
   -- Arm 1: low-stock crossing.
@@ -219,9 +233,10 @@ comment on function public._notify_low_stock() is
   'reorder_point). Writes one notification for each of the organization''s owners, admins and managers '
   '(_notify_recipients) when an item crosses below its reorder point (inventory.low_stock, or '
   'inventory.out_of_stock when it lands on zero) or goes from above zero to zero (inventory.out_of_stock); only '
-  'the crossing is told, not later changes below it. Since 0520 (docket B101) a bundle''s own item (is_bundle, '
-  'the row its pre-assembled kits are counted on) is left out: handing out the last kit tells nobody that item '
-  'is out of stock. SECURITY DEFINER, search_path public, EXECUTE to service_role only (0329).';
+  'the crossing is told, not later changes below it. Since 0520 (docket B101) a kit item is left out: an item '
+  'with is_bundle true that a bundle points at (bundles.phantom_item_id, the row its pre-assembled kits are '
+  'counted on), so handing out the last kit tells nobody that item is out of stock. The flag alone is not '
+  'enough. SECURITY DEFINER, search_path public, EXECUTE to service_role only (0329).';
 
 -- ═══ 2. Post-check ═════════════════════════════════════════════════════════
 do $post_b101$
@@ -235,7 +250,7 @@ begin
             from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a) as roles
     into r
     from pg_proc p where p.oid = to_regprocedure('public._notify_low_stock()');
-  if r.got is distinct from 'd590e8b1e73e1c2630540b0c1a2e8b67' then
+  if r.got is distinct from '04ec21b785abd151ce61c3985e6418d3' then
     v_bad := v_bad || format(' the body is not the one this file states (md5 %s);', coalesce(r.got, 'none'));
   end if;
   if r.owner is distinct from 'postgres' or r.prosecdef is not true
