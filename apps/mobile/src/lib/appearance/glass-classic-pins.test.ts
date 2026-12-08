@@ -209,7 +209,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // title and is remembered until it is confirmed; here, a pull whose read fails leaves the card as
   // it was, and a read begun before a status change or delete is not shown over its result). Before
   // this the pin was 50b36bb3...aad0.
-  'app/item/[id].tsx': '574cec2de9ee3949fecec86c0b83acd14fadad53bad6df339aa06b59df048568',
+  // Re-pinned for the serial-delete render fix (Classic is meant to change: reason = "serial delete
+  // passes the new count up outside the state updater (no visible change); owner's yes 2026-12-08").
+  // Before this the pin was 574cec2d...8568.
+  'app/item/[id].tsx': '9a771e2cd4ccd5145f1e2d990bb3da257cd211942261977d8a80f4301c4c1758',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that

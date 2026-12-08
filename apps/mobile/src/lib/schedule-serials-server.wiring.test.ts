@@ -425,6 +425,15 @@ describe('the item screen’s serial numbers', () => {
     const shownForRef = { current: CARD_SHOWN };
     const changing = { current: false };
     const changes = { current: 0 };
+    // The screen keeps the latest total in a ref; here it reads the fake state.
+    const totalRef = {
+      get current() {
+        return state.total;
+      },
+      set current(v: number) {
+        state.total = v;
+      },
+    };
     const isOnline = async () => true;
     const deps: Record<string, unknown> = {
       organizationId: ORG,
@@ -433,6 +442,7 @@ describe('the item screen’s serial numbers', () => {
       shownForRef,
       changing,
       changes,
+      totalRef,
       supabase: noTableWrites,
       isOnline,
       changeSerialStatus: change,
