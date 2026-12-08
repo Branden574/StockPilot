@@ -21,6 +21,7 @@ import {
 import { bearerTokenFrom, refusesCrossSiteCookieWrite } from '@/lib/auth/cross-site-request';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
+import { PAGE_ORGANIZATION_HEADER, pageOrganizationDiffers } from '@/lib/page-organization/header';
 import type { ServiceContext } from '@/server/services/context';
 
 import {
@@ -1068,6 +1069,57 @@ function logStepUpRefused(req: Request | undefined, via: 'bearer' | 'cookie'): v
  * every permission.
  */
 export async function withApiContext(
+  req?: Request,
+  opts?: { allowStepUpPending?: true },
+): Promise<ServiceContext | null> {
+  const ctx = await buildApiContext(req, opts);
+  // ═══ THE PAGE THAT SENT THIS WAS DRAWN FOR THIS ORGANIZATION ═══
+  //
+  // A dashboard page names the organization it was drawn for on its calls to
+  // these routes (lib/page-organization/header.ts). The account's organization
+  // is one value shared by every tab, so when the page names another than the
+  // one resolved above, this call is for a page that is not showing that
+  // organization: no context, on either path, before the route reads or
+  // writes anything. The mark turns the route's signed-out answer into one 409
+  // with the fixed sentence (server/lib/api-signed-out.ts), never its 401.
+  //
+  // Compared and nothing else: the organization above came from the caller's
+  // own membership (the default one, or X-Organization-Id once membership in
+  // it is verified) and is never taken from this header. A call that names no
+  // page organization (the phone, anything that is not a dashboard page) is
+  // answered exactly as before.
+  if (
+    ctx &&
+    req &&
+    pageOrganizationDiffers(req.headers.get(PAGE_ORGANIZATION_HEADER), ctx.organizationId)
+  ) {
+    logPageOrganizationRefused(req);
+    noteApiRefusal(req, 'organization_changed');
+    return null;
+  }
+  return ctx;
+}
+
+/**
+ * One info line per call refused because its page was drawn for another
+ * organization, so the refusal shows in the runtime logs: the method and the
+ * path, never the query string, an id, a token or a cookie.
+ */
+function logPageOrganizationRefused(req: Request): void {
+  let path = '(unreadable)';
+  try {
+    path = new URL(req.url).pathname;
+  } catch {
+    // Keep the placeholder.
+  }
+  console.info('[api-context] refused a call from a page drawn for another organization', {
+    method: req.method,
+    path,
+  });
+}
+
+/** The context itself: withApiContext above, before the page organization is compared. */
+async function buildApiContext(
   req?: Request,
   opts?: { allowStepUpPending?: true },
 ): Promise<ServiceContext | null> {

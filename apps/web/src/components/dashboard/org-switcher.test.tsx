@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { membershipRoleLabel, OrgSwitcher } from './org-switcher';
 
+import {
+  clearPageOrganization,
+  currentPageOrganization,
+  setPageOrganization,
+} from '@/lib/page-organization/client';
+
 import { switchOrganizationAction } from '@/server/actions/org-switcher';
 
 const replaceMock = vi.fn();
@@ -90,6 +96,66 @@ describe('OrgSwitcher', () => {
     await waitFor(() => {
       expect(replaceMock).toHaveBeenCalledWith('/dashboard');
     });
+  });
+});
+
+// The call that switches organization is the one call that is not made FOR
+// the organization on screen (lib/page-organization): it names none, so a tab
+// left on another organization can still switch. Once it has settled the tab
+// names the organization it was drawn for again, until the layout is drawn
+// for the new one.
+describe('OrgSwitcher and the page organization', () => {
+  const pick = async (name: string) => {
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Switch organization/i }));
+    await user.click(await screen.findByText(name));
+  };
+
+  beforeEach(() => {
+    clearPageOrganization(currentPageOrganization() ?? '');
+    setPageOrganization('o1');
+  });
+
+  it('the switch call names no organization; the page on screen then names its own until it is drawn again', async () => {
+    let namedDuringTheCall: string | null | undefined;
+    vi.mocked(switchOrganizationAction).mockImplementationOnce(async () => {
+      namedDuringTheCall = currentPageOrganization();
+      return { ok: true as const, data: undefined };
+    });
+    render(<OrgSwitcher orgs={baseOrgs} activeId="o1" />);
+    await pick('Beta LLC');
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith('/dashboard'));
+    expect(namedDuringTheCall).toBeNull();
+    expect(refreshMock).toHaveBeenCalled();
+    // Still the old page: anything pressed on it before the new layout is
+    // drawn names the organization it shows.
+    await waitFor(() => expect(currentPageOrganization()).toBe('o1'));
+  });
+
+  it('a switch the server refused leaves the tab naming the organization it was drawn for', async () => {
+    vi.mocked(switchOrganizationAction).mockImplementationOnce(async () => ({
+      ok: false as const,
+      error: {
+        code: 'forbidden',
+        message: "You don't have an accepted membership in that organization.",
+      },
+    }));
+    render(<OrgSwitcher orgs={baseOrgs} activeId="o1" />);
+    await pick('Beta LLC');
+    await waitFor(() => expect(switchOrganizationAction).toHaveBeenCalled());
+    await waitFor(() => expect(currentPageOrganization()).toBe('o1'));
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it('a switch call that got no answer leaves the tab naming the organization it was drawn for', async () => {
+    vi.mocked(switchOrganizationAction).mockImplementationOnce(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    render(<OrgSwitcher orgs={baseOrgs} activeId="o1" />);
+    await pick('Beta LLC');
+    await waitFor(() => expect(switchOrganizationAction).toHaveBeenCalled());
+    await waitFor(() => expect(currentPageOrganization()).toBe('o1'));
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 });
 

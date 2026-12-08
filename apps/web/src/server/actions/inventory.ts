@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
+import { reportError } from '@/lib/error-reporter';
 import {
   isPositionedCrate,
   PLACE_DEST_COLUMNS,
@@ -65,6 +66,30 @@ function toResult<T>(error: unknown): ActionResult<T> {
   // internal_errors above.
   console.error(error);
   return err('internal_error', 'Something went wrong. Please try again.');
+}
+
+/**
+ * The chosen rack or crate could not be READ, which is not the same as there
+ * being none. The three placement actions below read the destination before
+ * anything moves; they used to take `data` and ignore `error`, so a read
+ * that failed (a timeout, a dropped connection) answered "Destination
+ * location not found in your organization." for a rack on the person's
+ * screen, and nothing was reported.
+ *
+ * Reported once under the action's tag, with the database's code only (its
+ * message can quote the request), and thrown as an internal_error: the
+ * action's catch answers the fixed try-again sentence every failed read in
+ * the services answers (ServiceError, server/services/context.ts). Nothing
+ * has moved at that point.
+ */
+function destinationReadFailed(
+  error: { code?: string | null },
+  tag: string,
+  organizationId: string,
+): ServiceError {
+  const detail = `destination location read failed: ${error.code || 'unknown'}`;
+  void reportError(new Error(detail), { tag, organizationId });
+  return new ServiceError('internal_error', detail);
 }
 
 // Validate UUIDs before they hit Postgres. Without this, a malformed string
@@ -853,13 +878,21 @@ export async function transferStockAction(
       // placeStockAction does; pinning it to ctx.organizationId at the same
       // time is defense in depth over transfer_stock's own item-org check
       // (mig 0201), and turns a cross-tenant id into a clean 400.
-      const { data: loc } = await ctx.supabase
+      const { data: loc, error: locError } = await ctx.supabase
         .from('locations')
         .select(PLACE_DEST_COLUMNS)
         .eq('id', data.destination.existingLocationId)
         .eq('organization_id', ctx.organizationId)
         .is('deleted_at', null)
         .maybeSingle();
+      // A read that failed is not "no such destination" (destinationReadFailed).
+      if (locError) {
+        throw destinationReadFailed(
+          locError,
+          'actions.inventory.transfer_stock.destination_read',
+          ctx.organizationId,
+        );
+      }
       if (!loc) {
         return err('validation_error', 'Destination location not found in your organization.');
       }
@@ -1142,13 +1175,21 @@ export async function placeStockAction(
       // place an org-A item's stock at an org-B location_id (a cross-tenant
       // integrity write; same class as the Phase 2a 0199 RLS finding). Verify
       // the destination location belongs to the caller's org before transfer.
-      const { data: loc } = await ctx.supabase
+      const { data: loc, error: locError } = await ctx.supabase
         .from('locations')
         .select(PLACE_DEST_COLUMNS)
         .eq('id', data.destination.existingLocationId)
         .eq('organization_id', ctx.organizationId)
         .is('deleted_at', null)
         .maybeSingle();
+      // A read that failed is not "no such destination" (destinationReadFailed).
+      if (locError) {
+        throw destinationReadFailed(
+          locError,
+          'actions.inventory.place_stock.destination_read',
+          ctx.organizationId,
+        );
+      }
       if (!loc) {
         return err('validation_error', 'Destination location not found in your organization.');
       }
@@ -1368,13 +1409,21 @@ export async function bulkPlaceStockAction(
     let dest: PlaceDest;
     let pendingNewRack: (NewLocationFields & { warehouseId: string }) | null = null;
     if ('existingLocationId' in data.destination) {
-      const { data: loc } = await ctx.supabase
+      const { data: loc, error: locError } = await ctx.supabase
         .from('locations')
         .select(PLACE_DEST_COLUMNS)
         .eq('id', data.destination.existingLocationId)
         .eq('organization_id', ctx.organizationId)
         .is('deleted_at', null)
         .maybeSingle();
+      // A read that failed is not "no such destination" (destinationReadFailed).
+      if (locError) {
+        throw destinationReadFailed(
+          locError,
+          'actions.inventory.bulk_place_stock.destination_read',
+          ctx.organizationId,
+        );
+      }
       if (!loc) {
         return err('validation_error', 'Destination location not found in your organization.');
       }
