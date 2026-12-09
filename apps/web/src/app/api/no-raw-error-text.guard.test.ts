@@ -249,8 +249,8 @@ const ALLOWED_SERVICES: Record<string, { lines: number; why: string }> = {
     why: 'the start and post mappers match our RAISE codes and answer app sentences, else internal_error',
   },
   'server/services/inventory.ts': {
-    lines: 4,
-    why: "moveSeededStockToUnplaced's local report() (3): its argument goes only to reportError(new Error(detail)) at warning level; the dialog answers locationName null. assertCustomFieldsValid (1): validateCustomFields' result.error is the validator's own sentence about a field the person filled in (packages/core customization/custom-fields.ts), never an error's text",
+    lines: 5,
+    why: "moveSeededStockToUnplaced's local report() (3): its argument goes only to reportError(new Error(detail)) at warning level; the dialog answers locationName null. assertCustomFieldsValid (1): validateCustomFields' result.error is the validator's own sentence about a field the person filled in (packages/core customization/custom-fields.ts), never an error's text. The bulk Set category refusal (1): first.error.message is the message of a ServiceError this service itself threw for one item (assertVariantChangeAllowed: the app's own sentence about a size, size system or jersey number), never a caught or database error's text",
   },
   'server/services/integration-events.ts': {
     lines: 2,
@@ -2634,6 +2634,10 @@ const TOOL_REACHABLE_WORDS: Record<string, { built: string[]; why: string }> = {
     built: ['next'],
     why: "the tracking type the caller asked for, one of core's TRACKING_TYPE_VALUES words",
   },
+  'server/services/inventory.ts#InventoryService.assertVariantChangeAllowed': {
+    built: ['next.size'],
+    why: "the size the caller typed (or the item already holds), quoted back in the size-not-in-this-category's-scale refusal, the same quoting as create() and update()",
+  },
   'server/services/inventory.ts#InventoryService.assertWarehouseServesCharter': {
     built: ['refusal'],
     why: "the caller's sentence for a charter the chosen warehouse does not service: each of its four callers in the file passes a fixed sentence",
@@ -2662,7 +2666,7 @@ const TOOL_REACHABLE_WORDS: Record<string, { built: string[]; why: string }> = {
     built: ['message', 'message', 'message'],
     why: "save_purchase_order_draft's own sentences (migration 0366), chosen by the function's hint, never by the text: a line that is not valid, a kit's pre-assembled stock or a deleted item, named when the caller can see it. The two tools that draft purchase orders catch a failed save per supplier and return it as a counted failure",
   },
-  'server/services/sports-profiles.ts#assertVariantAttributesValid': {
+  'server/services/sports-profiles.ts#requiredAttributeRefusal': {
     built: ['problem.message'],
     why: "core's sentence for a size, size system or jersey number the caller left out (packages/core sports/required-attributes.ts); it names the category's subcategory by its label",
   },

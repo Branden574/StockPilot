@@ -183,6 +183,23 @@ export class CategoriesService {
         { code: 'SPORTS_SUBCATEGORY_REQUIRED' },
       );
     }
+    // A custom profile names its own key, and it must be the category's key.
+    // The server groups and keys items by the CATEGORY's key while the item
+    // form looks up group candidates and colour slots by the PROFILE's key, so
+    // two different keys would send the form's suggestions to a subcategory
+    // the save never uses (B27). The dialog always sends the two equal; this
+    // closes the direct API call that does not.
+    if (
+      next.sportsSubcategoryKey != null &&
+      !isBuiltInSubcategoryKey(next.sportsSubcategoryKey) &&
+      next.trackingProfile != null &&
+      next.trackingProfile.key.trim() !== next.sportsSubcategoryKey.trim()
+    ) {
+      throw new ServiceError(
+        'validation_error',
+        `The tracking profile's key ("${next.trackingProfile.key.trim()}") must be the subcategory key ("${next.sportsSubcategoryKey.trim()}").`,
+      );
+    }
     // A category may only be pinned to a mode its subcategory permits. The
     // dialog only OFFERS allowedModes, which is presentation, not enforcement —
     // and a mode decides whether a unit needs a serial. Mirrors the same rule

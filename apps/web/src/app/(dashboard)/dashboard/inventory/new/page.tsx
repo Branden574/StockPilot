@@ -11,6 +11,7 @@ import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
 import { createClient } from '@/lib/supabase/server';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
+import { loadItemFormSizeScales, toItemFormCategory } from '@/server/loaders/item-form-sports';
 import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { CustomFieldsService } from '@/server/services/custom-fields';
@@ -21,7 +22,7 @@ import { TagsService } from '@/server/services/tags';
 import { WarehousesService } from '@/server/services/warehouses';
 import { WarehouseChartersService } from '@/server/services/warehouse-charters';
 
-import { can, resolveTerminology, type TrackingMode } from '@stockpilot/core';
+import { can, resolveTerminology } from '@stockpilot/core';
 import { PageTour } from '@/components/onboarding/page-tour';
 import { NEW_ITEM_TOUR } from '@/lib/onboarding/tours';
 
@@ -99,8 +100,7 @@ export default async function NewItemPage() {
     warehouseCharters,
     recent,
     customFieldDefs,
-    sizeScaleValueRows,
-    sizeScaleRows,
+    { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
     categoriesSvc.list(),
     locationsSvc.list({ sitesOnly: true }),
@@ -115,41 +115,19 @@ export default async function NewItemPage() {
     // has its own page + scoped lookup).
     inventorySvc.getRecentDefaults('product'),
     customFieldsSvc.listDefinitions('item'),
-    // Sports Task 11: every size_scale_values row this user can see (system
-    // scales + this org's own, per RLS) — a small, cheap read (a few hundred
-    // rows at most) grouped client-side into the form's `sizeScales` prop.
-    supabase
-      .from('size_scale_values')
-      .select('size_scale_id, value, is_half')
-      .order('size_scale_id', { ascending: true })
-      .order('sort_order', { ascending: true }),
-    // Each scale's size system (US_MENS for a shoe scale, none for apparel).
-    // The server fills an omitted size system from the category's scale, so
-    // the form needs it to know whether "Size system" still has to be picked.
-    // Same RLS scope as the values above; a handful of rows.
-    supabase.from('size_scales').select('id, size_system'),
+    // Sports Task 11: every size scale this user can see (system scales + this
+    // org's own, per RLS), its values and its size system (US_MENS for a shoe
+    // scale, none for apparel). The server fills an omitted size system from
+    // the category's scale, so the form needs it to know whether "Size system"
+    // still has to be picked. One loader for every page that renders the form
+    // (B27): paginated, and a deleted scale reads as no scale, as on the server.
+    loadItemFormSizeScales(supabase),
   ]);
 
   // moduleAnswer: a state that could not be read is this page's error state
   // with Try again, never a form drawn as if the module were off.
   const lotSerialEnabled = moduleAnswer(await checkModuleAccess('lot_serial'));
   const sportsEnabled = moduleAnswer(await checkModuleAccess('sports'));
-
-  // A failed read leaves this EMPTY, which the form reads as "unknown": it
-  // then leaves the size-system check to the server rather than asking more.
-  const sizeScaleSystems: Record<string, string | null> = {};
-  for (const row of sizeScaleRows.data ?? []) {
-    sizeScaleSystems[row.id as string] = (row.size_system as string | null) ?? null;
-  }
-
-  const sizeScales: Record<string, Array<{ value: string; isHalf: boolean }>> = {};
-  for (const row of sizeScaleValueRows.data ?? []) {
-    const key = row.size_scale_id as string;
-    (sizeScales[key] ??= []).push({
-      value: row.value as string,
-      isHalf: Boolean(row.is_half),
-    });
-  }
 
   // Resolve effective defaults. Precedence:
   //   1. forcedWarehouseId — warehouse-scoped users are locked here.
@@ -227,19 +205,7 @@ export default async function NewItemPage() {
               warehouseId: defaultWarehouseId,
               primaryLocationId: defaultPrimaryLocationId,
             }}
-            categories={categories.map((c) => ({
-              id: c.id as string,
-              name: c.name as string,
-              supports_sizes: Boolean(c.supports_sizes),
-              parent_id: (c.parent_id as string | null) ?? null,
-              tracking_mode: (c.tracking_mode as TrackingMode | null) ?? null,
-              sports_subcategory_key: (c.sports_subcategory_key as string | null) ?? null,
-              default_unit_of_measure: (c.default_unit_of_measure as string | null) ?? null,
-              size_scale_id: (c.size_scale_id as string | null) ?? null,
-              // A custom subcategory's own profile; the form reads it through
-              // the server's rule (core resolveSubcategoryProfile).
-              tracking_profile: c.tracking_profile ?? null,
-            }))}
+            categories={categories.map(toItemFormCategory)}
             sizeScales={sizeScales}
             sizeScaleSystems={sizeScaleSystems}
             sportsEnabled={sportsEnabled}

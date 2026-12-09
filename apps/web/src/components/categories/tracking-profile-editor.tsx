@@ -16,36 +16,23 @@ import { cn } from '@/lib/utils';
 
 import {
   COUNTING_UNITS,
+  SPORTS_ATTRIBUTE_LABELS,
   SPORTS_ATTRIBUTES,
   TRACKING_MODES,
   TRACKING_MODE_LABELS,
   trackingProfileConsistencyError,
+  trackingProfileConsistencyProblems,
   trackingProfileSchema,
   type CountingUnit,
   type SportsAttribute,
   type SubcategoryTrackingProfile,
   type TrackingMode,
+  type TrackingProfileProblemField,
 } from '@stockpilot/core';
 
-/** Display copy only — the vocabulary itself comes from SPORTS_ATTRIBUTES, so
- *  this Record is exhaustive by type. */
-const ATTRIBUTE_LABELS: Record<SportsAttribute, string> = {
-  brand: 'Brand',
-  model: 'Model',
-  style_number: 'Style number',
-  colorway: 'Colorway',
-  size: 'Size',
-  size_system: 'Size system',
-  width: 'Width',
-  fit: 'Fit',
-  jersey_number: 'Number',
-  player_name: 'Player name',
-  team: 'Team',
-  league: 'League',
-  season: 'Season',
-  home_away: 'Home / away',
-  color: 'Color',
-};
+/** Display copy only, shared with the refusals below (core), so a sentence and
+ *  the chip it names use the same word. */
+const ATTRIBUTE_LABELS = SPORTS_ATTRIBUTE_LABELS;
 
 /** A brand-new, deliberately EMPTY draft. Every field starts unset (or, for a
  *  boolean, `false`) so `isTrackingProfileComplete` starts out false and the
@@ -70,8 +57,8 @@ export const EMPTY_TRACKING_PROFILE_DRAFT: SubcategoryTrackingProfile = {
  * EXACTLY the rules the server applies, because both sides read the same two
  * shared definitions: `trackingProfileSchema` (the shape: every field present
  * and in-vocabulary, `allowedModes` non-empty, key/label within their bounds)
- * and `trackingProfileConsistencyError` (required ⊆ supported; defaultMode ∈
- * allowedModes). The hand-written field list this replaced silently skipped
+ * and `trackingProfileConsistencyError` (every cross-field rule: see core
+ * `trackingProfileConsistencyProblems`). The hand-written field list this replaced silently skipped
  * `defaultCountingUnit`, the four booleans and both length caps, so a draft the
  * dialog called complete could still be refused by the server action's zod.
  *
@@ -125,11 +112,35 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
 
   function toggleAttribute(listKey: 'supportedAttributes' | 'requiredAttributes', attr: SportsAttribute) {
     const list = value[listKey];
-    const next = list.includes(attr) ? list.filter((a) => a !== attr) : [...list, attr];
+    const removing = list.includes(attr);
+    const next = removing ? list.filter((a) => a !== attr) : [...list, attr];
+    // An attribute that stops being supported stops being required too. Its
+    // Required chip is disabled once it is unsupported, so leaving it ticked
+    // there left a refusal on screen with no control that could clear it.
+    if (listKey === 'supportedAttributes' && removing) {
+      onChange({
+        ...value,
+        supportedAttributes: next,
+        requiredAttributes: value.requiredAttributes.filter((a) => a !== attr),
+      });
+      return;
+    }
     onChange({ ...value, [listKey]: next });
   }
 
   const defaultModeOptions = value.allowedModes.length > 0 ? value.allowedModes : TRACKING_MODES;
+
+  // Every cross-field rule the server refuses a save for (core), each said
+  // beside the control it is about. Only the two rules the editor had words for
+  // used to show, so a profile requiring a number with Numbers off kept Save
+  // disabled (or, before that, saved) with nothing on screen saying why.
+  const problems = trackingProfileConsistencyProblems({
+    ...value,
+    key: value.key.trim(),
+    label: value.label.trim(),
+  });
+  const problemsAt = (field: TrackingProfileProblemField) =>
+    problems.filter((p) => p.field === field);
 
   return (
     <div
@@ -148,7 +159,9 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
             placeholder="e.g. warmup_gear"
             value={value.key}
             onChange={(e) => set('key', e.target.value.trim().toLowerCase().replace(/\s+/g, '_'))}
+            aria-invalid={problemsAt('key').length > 0 || undefined}
           />
+          <ProblemLines problems={problemsAt('key')} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="profile-label">Label</Label>
@@ -178,6 +191,7 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
         {value.allowedModes.length === 0 && (
           <p className="text-xs text-destructive">Pick at least one allowed mode.</p>
         )}
+        <ProblemLines problems={problemsAt('allowedModes')} />
       </div>
 
       <div className="space-y-1.5">
@@ -194,11 +208,8 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
             ))}
           </SelectContent>
         </Select>
-        {value.allowedModes.length > 0 && !value.allowedModes.includes(value.defaultMode) && (
-          <p className="text-xs text-destructive">
-            The default mode must be one of the allowed modes above.
-          </p>
-        )}
+        {/* An empty list is said once, under the modes above. */}
+        {value.allowedModes.length > 0 && <ProblemLines problems={problemsAt('defaultMode')} />}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -241,6 +252,7 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
           </p>
         </div>
       </div>
+      <ProblemLines problems={problemsAt('attributes')} />
 
       <div className="space-y-1.5">
         <Label htmlFor="profile-counting-unit">Default counting unit</Label>
@@ -280,6 +292,23 @@ export function TrackingProfileEditor({ value, onChange }: TrackingProfileEditor
           </Checkbox>
         ))}
       </div>
+      <ProblemLines problems={problemsAt('flags')} />
     </div>
+  );
+}
+
+/** The editor's own refusals, in the destructive text the other inline
+ *  messages here use. Nothing at all when there are none, so a consistent
+ *  profile's layout is unchanged. */
+function ProblemLines({ problems }: { problems: Array<{ message: string }> }) {
+  if (problems.length === 0) return null;
+  return (
+    <>
+      {problems.map((p) => (
+        <p key={p.message} className="text-destructive text-xs">
+          {p.message}
+        </p>
+      ))}
+    </>
   );
 }
