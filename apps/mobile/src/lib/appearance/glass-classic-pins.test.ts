@@ -87,8 +87,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // the same page of rows as photo cards; the Table is what it was and stays the default, and the
   // size run's count words now come from one helper the list header and the Grid card share).
   // Before this the pin was b1302442...9b15.
+  // Re-pinned for F6-7 (Classic is meant to change: a member who may place orders is offered Select and a Start an order action on the select bar even when nothing else is on it; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was 583433ae...b6b3.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '583433ae261c564ab6cc45bba89a3609b483592e5566dea5d982e9efdf73b6b3',
+    '76598bf87d213225f71568cd717905874a98b15c7837259f3c1742f275f6dd6e',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -424,8 +426,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // default, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
   // Re-pinned for F6-5 (Classic is meant to change: the storefront home shows Scan to add beside Manage items when online;
   // reason = F6-5 scan to add, owner's yes to the features decisions 2026-12-09). Before this the pin was 69660829...aba0.
+  // Re-pinned for F6-7 (Classic is meant to change: the storefront opened with picked items adds those orderable here and says how many were added and left out; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
+  // Re-pinned again for F6-7 (the left-out line now has its own true sentence, "N items you picked cannot be ordered here ..."; reason = F6-7 review fix, owner's yes to the features decisions 2026-12-09). Before this the pin was 9e0874dd...2de7. Re-recorded fresh after merging main (F6-3 and F6-5 are on main), 2026-12-09.
   'src/components/order-storefront/catalog-screen.tsx':
-    '7ea5b0af278b3e1b3f625d2393542dd0b92012dd6ce83b93a7878a8590955d11',
+    '7dc586eec48d8a8869b45b64e0bdbe1490696bac4f74a41d14d32a7509b72bfc',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).
@@ -527,8 +532,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
   // inside the bar are laid out again at a new text size; the bar, its hooks and its height report
   // stay mounted; the owner said yes on 2026-12-02). Before this the pin was 87b37fbb...7feb.
+  // Re-pinned for F6-7 (Classic is meant to change: the select bar shows Start an order to a member who may place orders; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was c14acc5f...192a.
   'src/components/count-select-bar.tsx':
-    'c14acc5f2b33060243971092c80153259be44b707fceed3e7e15385c7b61192a',
+    'f25c8a0fa0c77ab91164df4d42383e52091ca561e16bf75ab446d4b57561d9c1',
   // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
   // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
   // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.

@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import { ClipboardCheck } from 'lucide-react-native';
 import * as React from 'react';
 import { Alert, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -11,6 +11,7 @@ import { Mono } from '@/components/ui/text';
 import { countSelectOffers } from '@/lib/count-select-offers';
 import { groupSelectedHref, phoneGroupingCheck } from '@/lib/display-groups';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
+import { START_ORDER_COPY, startOrderHref, startOrderOffered } from '@/lib/order-storefront/start-order-items';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { isOnline } from '@/lib/sync';
 import { SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -82,6 +83,8 @@ export function CountSelectBar({
   // re-measured words.
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
+  // "Start an order" (F6-7): the Orders module on and orders:request.
+  const canStartOrder = startOrderOffered({ role, permissions, enabledModules });
   const canGroup = offers.group;
   const canUngroup = phoneUngroupOffer(picks, {
     editItems: offers.group,
@@ -199,6 +202,28 @@ export function CountSelectBar({
               maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
             >
               {UNGROUP_COPY.bulkAction}
+            </Mono>
+          </Pressable>
+        ) : null}
+        {canStartOrder ? (
+          <Pressable
+            onPress={() => {
+              if (count === 0) return;
+              router.push(startOrderHref(picks.map((p) => p.id)) as Href);
+              countSelection.clear();
+            }}
+            disabled={count === 0}
+            hitSlop={GROUP_HIT_SLOP}
+            accessibilityRole="button"
+            accessibilityLabel={START_ORDER_COPY}
+            style={styles.textAction}
+          >
+            <Mono
+              size={12.5}
+              color={count === 0 ? c.ink4 : c.ink}
+              maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+            >
+              {START_ORDER_COPY}
             </Mono>
           </Pressable>
         ) : null}

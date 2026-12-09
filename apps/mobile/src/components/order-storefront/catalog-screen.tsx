@@ -1,5 +1,6 @@
-import { type Href, useFocusEffect, useIsFocused, useRouter } from 'expo-router';
+import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { SCAN_ADD_COPY } from '@/lib/order-storefront/scan-add';
+import { parseAddItemsParam, startOrderAddedCopy, startOrderLeftOutCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -350,6 +351,36 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
     [recent, recentKey, session, say],
   );
 
+  // "Start an order" from the Items select bar (F6-7) opens /order/new?addItems=<ids>:
+  // once the catalog is read, each picked item that is orderable here goes into
+  // the cart, and the screen says how many were added and how many were left
+  // out. Handled once per arrival; a refusal (the order is being sent) is shown
+  // by the storefront itself.
+  const params = useLocalSearchParams<{ addItems?: string }>();
+  const addItemIdsKey = parseAddItemsParam(params.addItems).join(',');
+  const addItemIds = React.useMemo(() => (addItemIdsKey ? addItemIdsKey.split(',') : []), [addItemIdsKey]);
+  const [startOrderNote, setStartOrderNote] = React.useState<string | null>(null);
+  const startOrderDone = React.useRef<string | null>(null);
+  const catalogReadyForStart = snap?.setup.status === 'ready' && snap.catalog.answer !== null;
+  React.useEffect(() => {
+    if (addItemIds.length === 0 || !catalogReadyForStart || startOrderDone.current === addItemIdsKey) return;
+    startOrderDone.current = addItemIdsKey;
+    const s = session.getSnapshot();
+    const plan = startOrderPlan(addItemIds, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
+    for (const id of plan.add) {
+      if (session.dispatch({ type: 'add', itemId: id, quantity: 1 })) return;
+    }
+    const said = [
+      plan.add.length > 0 ? startOrderAddedCopy(plan.add.length) : null,
+      plan.leftOut > 0 ? startOrderLeftOutCopy(plan.leftOut) : null,
+    ]
+      .filter((v): v is string => v !== null)
+      .join(' ');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- says the result of the one-time add on arrival
+    setStartOrderNote(said);
+    say(said);
+  }, [addItemIds, addItemIdsKey, catalogReadyForStart, session, say]);
+
   const qtyMap = React.useMemo(() => buildQtyMap(snap?.cart?.lines ?? []), [snap?.cart?.lines]);
   const answer = snap?.catalog.answer ?? null;
   const prepared = snap?.prepared;
@@ -643,6 +674,11 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       {orderAgainNote ? (
         <Body size={13.5} color={c.ink} accessibilityRole="alert">
           {orderAgainNote}
+        </Body>
+      ) : null}
+      {startOrderNote ? (
+        <Body size={13.5} color={c.ink} accessibilityRole="alert">
+          {startOrderNote}
         </Body>
       ) : null}
       {offline ? (
