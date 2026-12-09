@@ -25,21 +25,21 @@ const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
 const web = (path: string) => source(`../../${path}`);
 
 describe('the items, sites, returns and plain messages release', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone 1.5.0 release', () => {
+  it('is published once, at revision 1, directly below the sports size fields and stale-tab downloads release (published later) and above the phone 1.5.0 release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
   });
 
-  it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+  it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder has since moved on to the newer release minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T12:00:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
   });
 
   it('carries twelve entries in order, and leaves out what is phone only or not merged', () => {
