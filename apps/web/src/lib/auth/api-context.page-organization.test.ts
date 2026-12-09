@@ -343,11 +343,38 @@ describe('a link the page opens to an /api file', () => {
     ['another organization of the caller', ORG_A],
     ['an organization the caller does not belong to', ORG_ELSEWHERE],
     ['a value that is not an id', 'not-an-id'],
-  ])('mismatch (%s): no context, before the route reads anything', async (_label, page) => {
+  ])('mismatch (%s): no context, and no table is read', async (_label, page) => {
     const req = linkFromPage(page);
     world.tables = [];
     expect(await withApiContext(req)).toBeNull();
     expect(apiRefusalOf(req)).toBe('organization_changed');
+    // The one context round trip reads no table.
+    expect(world.tables).toEqual([]);
+  });
+
+  it.each([
+    ['the active one first, another second', [ORG_B, ORG_A]],
+    ['another first, the active one second', [ORG_A, ORG_B]],
+  ])(
+    'repeated (%s): any value naming another organization refuses, as two header values would',
+    async (_label, named) => {
+      const url = new URL(FILE_URL);
+      for (const value of named) url.searchParams.append(PAGE_ORGANIZATION_PARAM, value);
+      const req = new Request(url, {
+        headers: { cookie: 'sb-example-auth-token=abc', 'sec-fetch-mode': 'navigate' },
+      });
+      expect(await withApiContext(req)).toBeNull();
+      expect(apiRefusalOf(req)).toBe('organization_changed');
+    },
+  );
+
+  it('repeated, every value naming the active organization: served', async () => {
+    const url = new URL(FILE_URL);
+    for (const value of [ORG_B, ` ${ORG_B.toUpperCase()} `]) {
+      url.searchParams.append(PAGE_ORGANIZATION_PARAM, value);
+    }
+    const req = new Request(url, { headers: { cookie: 'sb-example-auth-token=abc' } });
+    expect((await withApiContext(req))?.organizationId).toBe(ORG_B);
   });
 
   it('opened in the browser, the refusal is the sentence itself, as plain text, never stored', async () => {

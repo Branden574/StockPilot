@@ -101,7 +101,6 @@ export function BookReportExportMenu({
           <Button asChild variant="outline">
             <a
               href={csvHref}
-              download
               aria-disabled={busy !== null || undefined}
               onClick={(e) => {
                 if (

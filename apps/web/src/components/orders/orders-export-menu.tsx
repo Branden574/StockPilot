@@ -48,11 +48,7 @@ export function OrdersExportMenu({ tab }: { tab: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-glass-role="orders-export-menu">
         <DropdownMenuItem asChild>
-          <a
-            href={`/api/orders/export.csv?status=${tab}`}
-            download
-            aria-label="Export orders to CSV"
-          >
+          <a href={`/api/orders/export.csv?status=${tab}`} aria-label="Export orders to CSV">
             {glass ? <List aria-hidden data-glass-only="" /> : null}
             CSV
             {glass && tabLabel ? <span data-glass-only=""> · {tabLabel}</span> : null}
@@ -64,11 +60,7 @@ export function OrdersExportMenu({ tab }: { tab: string }) {
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <a
-            href={`/api/orders/export.pdf?status=${tab}`}
-            download
-            aria-label="Export orders to PDF"
-          >
+          <a href={`/api/orders/export.pdf?status=${tab}`} aria-label="Export orders to PDF">
             {glass ? <Printer aria-hidden data-glass-only="" /> : null}
             PDF (print)
             {glass && tabLabel ? <span data-glass-only=""> · {tabLabel}</span> : null}

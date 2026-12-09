@@ -108,9 +108,23 @@ describe('exportInventory answers only members who hold items:export (B68)', () 
     };
     expect(res.count).toBe(7);
     expect(res.url).toBe(
-      'https://app.stockpilot.test/api/inventory/export.csv?scope=filtered&type=all&status=active&q=chromebook',
+      'https://app.stockpilot.test/api/inventory/export.csv?scope=filtered&type=all&status=active&q=chromebook&page_organization=org-x',
     );
     expect(inventoryListMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('the address names the organization the count was made for (page_organization)', async () => {
+    const res = (await exportInventory().execute({ query: 'chromebook' }, ctxFor('manager'))) as {
+      url: string;
+    };
+    const url = new URL(res.url);
+    expect(url.searchParams.getAll('page_organization')).toEqual(['org-x']);
+    // Another organization's context names that organization instead.
+    const other = (await exportInventory().execute(
+      { query: 'chromebook' },
+      { ...ctxFor('manager'), organizationId: 'org-y' },
+    )) as { url: string };
+    expect(new URL(other.url).searchParams.getAll('page_organization')).toEqual(['org-y']);
   });
 
   it('tells the model which permission it needs and to pass the message on', () => {

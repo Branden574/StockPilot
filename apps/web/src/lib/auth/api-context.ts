@@ -1112,13 +1112,15 @@ function pageNamesAnotherOrganization(req: Request, organizationId: string): boo
   if (pageOrganizationDiffers(req.headers.get(PAGE_ORGANIZATION_HEADER), organizationId)) {
     return true;
   }
-  let named: string | null = null;
+  let named: string[] = [];
   try {
-    named = new URL(req.url).searchParams.get(PAGE_ORGANIZATION_PARAM);
+    // Every value, as two header values would be: a repeated parameter is
+    // refused when any one of them names another organization.
+    named = new URL(req.url).searchParams.getAll(PAGE_ORGANIZATION_PARAM);
   } catch {
     // An address that cannot be read names nothing.
   }
-  return pageOrganizationDiffers(named, organizationId);
+  return named.some((value) => pageOrganizationDiffers(value, organizationId));
 }
 
 /**
