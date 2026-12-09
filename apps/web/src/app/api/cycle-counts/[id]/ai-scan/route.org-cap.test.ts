@@ -91,7 +91,7 @@ describe('POST /api/cycle-counts/[id]/ai-scan organization daily cap', () => {
     const { req, params } = scanRequest();
     const res = await POST(req, params);
     expect(res.status).toBe(200);
-    expect(checkRateLimit).toHaveBeenCalledWith('ai-shelf-scan-org:org-1', 200, 24 * 60 * 60 * 1000);
+    expect(checkRateLimit).toHaveBeenCalledWith('ai-shelf-scan-org:org-1', 200, 24 * 60 * 60 * 1000, 'closed');
   });
 
   it('past the cap: 429 in plain words, and no photo is stored and no model is called', async () => {
@@ -108,6 +108,21 @@ describe('POST /api/cycle-counts/[id]/ai-scan organization daily cap', () => {
       message: SENTENCE,
       retryAt: 1_800_000_000_000,
     });
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(claudeGenerateJsonString).not.toHaveBeenCalled();
+    expect(h.insertAiScan).not.toHaveBeenCalled();
+  });
+
+  it('a limiter that cannot count: 503 feature_unavailable, no limit sentence, nothing stored or sent', async () => {
+    vi.mocked(checkRateLimit).mockImplementation(async (key: string) =>
+      key.startsWith('ai-shelf-scan-org:')
+        ? { allowed: false, count: 200, resetAt: 1_800_000_000_000, failed: true }
+        : { allowed: true, count: 1, resetAt: 0 },
+    );
+    const { req, params } = scanRequest();
+    const res = await POST(req, params);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'feature_unavailable' });
     expect(h.upload).not.toHaveBeenCalled();
     expect(claudeGenerateJsonString).not.toHaveBeenCalled();
     expect(h.insertAiScan).not.toHaveBeenCalled();

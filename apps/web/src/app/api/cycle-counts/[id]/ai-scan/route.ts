@@ -177,14 +177,21 @@ export async function POST(
   // per-minute limit above, but a team of counters can still pile on, and each
   // scan is a paid vision call. Counted here, after the count's own gate and
   // the photo check, so a refused or unreadable request never uses it, and
-  // before anything is stored or sent to a model. A limiter that cannot count
-  // lets the scan through (the per-person limit still applies): counting on a
-  // shelf is not stopped by a counter that is down.
+  // before anything is stored or sent to a model. Like the chat route's
+  // organization cap it fails CLOSED: when the limiter cannot count, nothing
+  // else bounds a day of paid scans (the per-person limit above is the same
+  // limiter and passes with it), so the scan is answered as unavailable and
+  // the limit sentence is never shown for a limit that was not reached.
+  // Counting by hand is always possible.
   const orgRl = await checkRateLimit(
     `ai-shelf-scan-org:${ctx.organizationId}`,
     AI_SCANS_PER_ORG_PER_DAY,
     24 * 60 * 60 * 1000,
+    'closed',
   );
+  if (orgRl.failed) {
+    return NextResponse.json({ error: 'feature_unavailable' }, { status: 503 });
+  }
   if (!orgRl.allowed) {
     return NextResponse.json(
       { error: 'rate_limited_org', message: AI_SCAN_ORG_LIMIT_MESSAGE, retryAt: orgRl.resetAt },

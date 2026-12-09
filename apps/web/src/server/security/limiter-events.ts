@@ -205,6 +205,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'api-key:': API_KEY,
   // Organization-wide caps.
   'ai-chat-org:': ORGANIZATION_CAP,
+  'ai-shelf-scan-org:': ORGANIZATION_CAP,
   'size-count-scan-org:': ORGANIZATION_CAP,
   'exceptions-check-now:org:': ORGANIZATION_CAP,
   // Signed-in members' own work.
