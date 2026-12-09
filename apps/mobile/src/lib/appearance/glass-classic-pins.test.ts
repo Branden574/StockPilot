@@ -102,11 +102,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // reason = N54, owner's report 2026-12-09). Before this the pin was 76598bf8...6dd6e.
   // Re-pinned for N57 (Classic is meant to change: the Grid cards name where the stock sits, one
   // line "Rack A3 · North Warehouse" or "Unplaced · North Warehouse" under the SKU, and a grouped
-  // card lists its racks, "Racks A3, B1 +2"; an expanded placement names its rack; the page's
-  // holdings are read in batches of up to 100 ids; owner's delegation 2026-12-08). Before this the
-  // pin was 448826e0...2723.
+  // card lists its racks, "Racks A3, B1 +2"; an expanded placement names its rack and site on
+  // lines that wrap; the page's holdings are read in batches of up to 100 ids; owner's delegation
+  // 2026-12-08). Before this the pin was 448826e0...2723.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '5ce1af54fcb00163c1ca6e8efb3875c40a5b063e3c35f48d7f611220af8f9c59',
+    '23eb22e3512cdd1fad58edcb06da86c2543a6ba5545726d9699d9eff80597f4f',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and

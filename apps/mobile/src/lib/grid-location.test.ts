@@ -62,6 +62,19 @@ describe('gridPlaceText (one record card)', () => {
     expect(gridPlaceText(undefined)).toBeNull();
   });
 
+  it('never says "Rack Rack": a rack named with its own word keeps its name (any case)', () => {
+    expect(gridPlaceText([rack('Rack 5')])).toBe('Rack 5');
+    expect(gridPlaceText([rack('rack 5')])).toBe('rack 5');
+    expect(gridPlaceText([rack('RACKS NORTH')])).toBe('RACKS NORTH');
+    expect(gridPlaceText([rack('Z1'), rack('Rack 5')])).toBe('Rack Z1, Rack 5');
+    expect(gridGroupPlaces([[rack('Rack 5')], [rack('A3')]])).toBe('Rack A3, Rack 5');
+    expect(gridGroupPlaces([[rack('Rack 5')], [rack('Rack 6')]])).toBe('Rack 5, Rack 6');
+  });
+
+  it('a rack whose name only begins with the letters keeps its prefix', () => {
+    expect(gridPlaceText([rack('Racket-1')])).toBe('Rack Racket-1');
+  });
+
   it('names a rack once when two holdings share it', () => {
     expect(gridPlaceText([rack('A3', 1), rack('A3', 2)])).toBe('Rack A3');
   });

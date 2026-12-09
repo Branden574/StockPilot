@@ -16,7 +16,6 @@ import {
   readPrimaryPhotos,
   readProfilesByIds,
   readPlaceHoldings,
-  readRackHoldings,
   readReceiptTotals,
   sumReservedByItem,
 } from './id-reads';
@@ -128,39 +127,6 @@ describe('readPrimaryPhotos', () => {
   it('rethrows a failed batch rather than answering "no photos"', async () => {
     const client = fakePostgrest(failingOn('item_id', uuid(120)));
     await expect(readPrimaryPhotos(client, ORG, ids(200))).rejects.toBeInstanceOf(IdBatchReadError);
-  });
-});
-
-describe('readRackHoldings', () => {
-  it('keeps the rack/crate kind filter, the quantity filter, and the org scope', async () => {
-    const client = fakePostgrest(
-      rowsServer((call) =>
-        (inValues(call, 'item_id') ?? []).flatMap((id) => [
-          { item_id: id, quantity: '5', locations: { name: '38-A', kind: 'rack' } },
-          { item_id: id, quantity: 2, locations: [{ name: 'Blue Shelf', kind: 'crate' }] },
-          { item_id: id, quantity: 1, locations: null },
-        ]),
-      ),
-    );
-    const holdings = await readRackHoldings(client, ORG, ids(150));
-    expect(client.calls).toHaveLength(2);
-    expectBatched(client.calls, 'item_id');
-    for (const c of client.calls) {
-      expect(c.table).toBe('item_stock_levels');
-      expect(c.select).toBe('item_id, quantity, locations!inner(name, kind)');
-      expect(filterValue(c, 'eq', 'organization_id')).toBe(ORG);
-      expect(inValues(c, 'locations.kind')).toEqual(['rack', 'crate']);
-      expect(filterValue(c, 'gt', 'quantity')).toBe(0);
-    }
-    expect(holdings.get(uuid(0))).toEqual([
-      { name: '38-A', quantity: 5, kind: 'rack' },
-      { name: 'Blue Shelf', quantity: 2, kind: 'crate' },
-    ]);
-  });
-
-  it('rethrows a failed batch rather than answering "no holdings" (which would show the stale rack label)', async () => {
-    const client = fakePostgrest(failingOn('item_id', uuid(210)));
-    await expect(readRackHoldings(client, ORG, ids(300))).rejects.toBeInstanceOf(IdBatchReadError);
   });
 });
 

@@ -44,9 +44,20 @@ const SHOWN = 2;
 
 interface Entry {
   label: string;
+  /** A rack position that takes the "Rack" / "Racks" word in front of it. */
   rack: boolean;
-  /** Racks, then other places, then the Site, Staging, Unplaced. */
+  /** Racks, then racks named with their own word, then other places, the Site, Staging, Unplaced. */
   rank: number;
+}
+
+/** A rack named with its own word ("Rack 5", "racks north"): it takes no second "Rack". */
+const OWN_RACK_WORD = /^racks?\b/i;
+
+/** A rack position as an entry: prefixed, unless its name already says "Rack". */
+function rackEntry(label: string): Entry {
+  return OWN_RACK_WORD.test(label)
+    ? { label, rack: false, rank: 0.5 }
+    : { label, rack: true, rank: 0 };
 }
 
 function entryOf(h: PlaceHolding, mode: 'record' | 'group'): Entry | null {
@@ -54,13 +65,13 @@ function entryOf(h: PlaceHolding, mode: 'record' | 'group'): Entry | null {
   switch (h.kind) {
     case 'rack': {
       const at = rackPositionOfLocationName(name, 'rack');
-      return at ? { label: at, rack: true, rank: 0 } : null;
+      return at ? rackEntry(at) : null;
     }
     case 'crate': {
       if (!name) return null;
       if (mode === 'group') {
         const at = rackPositionOfLocationName(name, 'crate');
-        if (at && at !== name) return { label: at, rack: true, rank: 0 };
+        if (at && at !== name) return rackEntry(at);
       }
       return { label: name, rack: false, rank: 1 };
     }
@@ -93,12 +104,15 @@ function entriesOf(
     }
   }
   return [...byLabel.values()].sort(
-    (a, b) =>
-      a.rank - b.rank || a.label.localeCompare(b.label, undefined, { numeric: true }),
+    (a, b) => a.rank - b.rank || a.label.localeCompare(b.label, undefined, { numeric: true }),
   );
 }
 
-/** "Rack A3", "Racks A3, B1", "Racks A3, B1 +2", "Rack A3, Unplaced", "Unplaced". */
+/**
+ * "Rack A3", "Racks A3, B1", "Racks A3, B1 +2", "Rack A3, Unplaced", "Unplaced",
+ * "Rack 5". The prefixed racks sort first, so the one "Rack"/"Racks" word in
+ * front always reads onto them.
+ */
 function formatEntries(entries: readonly Entry[]): string | null {
   if (entries.length === 0) return null;
   const shown = entries.slice(0, SHOWN);

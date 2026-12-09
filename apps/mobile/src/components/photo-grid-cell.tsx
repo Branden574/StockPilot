@@ -116,7 +116,13 @@ function PhotoGridCellView<T>({
         {name}
       </Body>
       {sub ? (
-        <Mono size={11} color={c.ink3} tracking={0.04} numberOfLines={1} style={{ marginTop: 2 }}>
+        <Mono
+          size={11}
+          color={c.ink3}
+          tracking={0.04}
+          numberOfLines={stacked ? undefined : 1}
+          style={{ marginTop: 2 }}
+        >
           {sub}
         </Mono>
       ) : null}

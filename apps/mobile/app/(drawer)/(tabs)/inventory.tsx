@@ -872,13 +872,23 @@ export default function Inventory() {
   // (the rack, from the holdings: N57) and a charter or location label, so
   // same-SKU placements read distinctly (the SKU itself is shared and would be
   // redundant). Null falls back to the SKU.
+  const placementSiteFor = React.useCallback(
+    (it: Item): string | null =>
+      (it.charter_id ? charterMap.get(it.charter_id) : null) ??
+      (it.primary_location_id ? locationMap.get(it.primary_location_id) : null) ??
+      null,
+    [charterMap, locationMap],
+  );
+  // Where a record's stock sits ("Rack A3", "Unplaced"), once the page's
+  // holdings are read; null until then.
+  const placeFor = React.useCallback(
+    (it: Item): string | null => (places.has(it.id) ? gridPlaceText(places.get(it.id)) : null),
+    [places],
+  );
   const placementLabelFor = React.useCallback(
-    (it: Item): string | null => {
-      const charter = it.charter_id ? charterMap.get(it.charter_id) : null;
-      const loc = it.primary_location_id ? locationMap.get(it.primary_location_id) : null;
-      return gridLocationLabel({ place: gridPlaceText(places.get(it.id)), site: charter ?? loc });
-    },
-    [charterMap, locationMap, places],
+    (it: Item): string | null =>
+      gridLocationLabel({ place: placeFor(it), site: placementSiteFor(it) }),
+    [placeFor, placementSiteFor],
   );
   // N57: a grouped card lists the racks its records sit on.
   const groupPlacesFor = React.useCallback(
@@ -1239,20 +1249,19 @@ export default function Inventory() {
           />
         );
       }
+      // N57: an expanded SKU-group placement (it has a placement label) shows
+      // no SKU (its header has it): its rack goes in the place line and its
+      // charter or site in the site line, which stack and wrap at the largest
+      // text sizes. Every other card: its SKU, then the rack and its warehouse.
+      const placement = row.placementLabel !== null;
       return (
         <PhotoGridCell
           item={row.item}
           id={row.item.id}
           name={row.item.name}
-          sub={row.placementLabel ?? row.item.sku}
-          // N57: an expanded SKU-group placement's label already names its
-          // rack; every other card gets the rack and site line, once known.
-          place={
-            row.placementLabel || !places.has(row.item.id)
-              ? null
-              : gridPlaceText(places.get(row.item.id))
-          }
-          site={row.placementLabel || !places.has(row.item.id) ? null : siteFor(row.item)}
+          sub={placement ? null : row.item.sku}
+          place={placeFor(row.item)}
+          site={placement ? placementSiteFor(row.item) : siteFor(row.item)}
           stacked={stackRows}
           imageUrl={row.item.imageUrl ?? null}
           icon={LIST_GLYPH_ICON[itemListGlyph(row.item)]}
@@ -1277,7 +1286,8 @@ export default function Inventory() {
       selectMode,
       onItemPress,
       onToggleSelect,
-      places,
+      placeFor,
+      placementSiteFor,
       siteFor,
       stackRows,
     ],
