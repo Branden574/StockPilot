@@ -1191,3 +1191,24 @@ describe('Recent items and Order again (F6-1)', () => {
     expect(plan).toBeLessThan(src.indexOf('for (const l of plan.add)'));
   });
 });
+
+describe('Order this item and the Home card (F6-2)', () => {
+  it('the storefront adds the named item through the cart session, once, only when it is orderable now', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('parseAddItemParam(params.addItem)');
+    expect(src).toContain('orderThisItemPlan(addItemId');
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: addItemId, quantity: 1 \}\)/);
+    expect(src).toContain('s.itemMap.has(id) && !s.notOrderable.has(id)');
+  });
+
+  it('the item screen and Home offer it only to a member showPlaceOrder allows (orders on, orders:request)', () => {
+    const item = codeOnly(read('app/item/[id].tsx'));
+    expect(item).toContain('showPlaceOrder({');
+    expect(item).toContain('ORDER_THIS_ITEM_COPY');
+    expect(item).toContain('orderThisItemHref(item.id)');
+    const home = codeOnly(read('app/(drawer)/(tabs)/index.tsx'));
+    expect(home).toContain('showPlaceOrder({');
+    expect(home).toContain('ORDER_SUPPLIES_COPY');
+    expect(home).toContain("router.push('/order/new')");
+  });
+});

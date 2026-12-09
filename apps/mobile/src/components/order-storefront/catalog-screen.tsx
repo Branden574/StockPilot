@@ -1,4 +1,5 @@
-import { type Href, useFocusEffect, useIsFocused, useRouter } from 'expo-router';
+import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { orderThisItemPlan, parseAddItemParam } from '@/lib/order-storefront/order-this-item';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -338,6 +339,25 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
     [recent, recentKey, session, say],
   );
 
+  // "Order this item" and Home's "Order supplies" (F6-2) open /order/new?addItem=<id>:
+  // once the catalog is read, one of that item goes into the cart if it is
+  // orderable now, else the screen says it was not added. Handled once per
+  // arrival; a refusal (the order is being sent) is shown by the storefront.
+  const params = useLocalSearchParams<{ addItem?: string }>();
+  const addItemId = parseAddItemParam(params.addItem);
+  const [addItemNote, setAddItemNote] = React.useState<string | null>(null);
+  const addItemDone = React.useRef<string | null>(null);
+  const catalogReady = snap?.setup.status === 'ready' && snap.catalog.answer !== null;
+  React.useEffect(() => {
+    if (!addItemId || !catalogReady || addItemDone.current === addItemId) return;
+    addItemDone.current = addItemId;
+    const s = session.getSnapshot();
+    const plan = orderThisItemPlan(addItemId, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
+    if (plan.add) session.dispatch({ type: 'add', itemId: addItemId, quantity: 1 });
+    setAddItemNote(plan.note);
+    if (plan.note) say(plan.note);
+  }, [addItemId, catalogReady, session, say]);
+
   const qtyMap = React.useMemo(() => buildQtyMap(snap?.cart?.lines ?? []), [snap?.cart?.lines]);
   const answer = snap?.catalog.answer ?? null;
   const prepared = snap?.prepared;
@@ -622,6 +642,11 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       {orderAgainNote ? (
         <Body size={13.5} color={c.ink} accessibilityRole="alert">
           {orderAgainNote}
+        </Body>
+      ) : null}
+      {addItemNote ? (
+        <Body size={13.5} color={c.ink} accessibilityRole="alert">
+          {addItemNote}
         </Body>
       ) : null}
       {offline ? (

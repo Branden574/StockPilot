@@ -110,6 +110,8 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { PHOTO_BACKGROUND, pillTone, type PillStatus } from '@/components/ui/tones';
 import { api } from '@/lib/api';
+import { ORDER_THIS_ITEM_COPY, orderThisItemHref } from '@/lib/order-storefront/order-this-item';
+import { showPlaceOrder } from '@/lib/orders-list';
 import { useAuth } from '@/lib/auth-context';
 import { showWriteCta, showWriteCtaForRole } from '@/lib/cta-gating';
 import { canMintPlacementDestination } from '@/lib/move-stock-form';
@@ -704,6 +706,14 @@ export default function ItemDetail() {
   // viewer who cannot submit never sees a button that only dead-ends on the
   // destination screen's own re-gate.
   const enabledModules = useEnabledModules();
+  // "Order this item" (F6-2): the Orders module on and orders:request, the rule
+  // of the Orders list's "+" (orders-list.ts showPlaceOrder). Cosmetic; the
+  // order routes refuse on their own.
+  const canOrderThisItem = showPlaceOrder({
+    role: (role as Role | null) ?? null,
+    permissions,
+    ordersModuleEnabled: enabledModules.has('orders'),
+  });
   const canReportProblem =
     enabledModules.has('maintenance_requests') &&
     showWriteCta(permissions, 'maintenance_requests:submit');
@@ -2033,6 +2043,16 @@ export default function ItemDetail() {
               style={{ marginTop: 12, alignSelf: 'flex-start', minHeight: MIN_TAP }}
             >
               {restoring ? 'Restoring…' : 'Restore'}
+            </Button>
+          ) : null}
+          {item.status === 'active' && canOrderThisItem ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={() => router.push(orderThisItemHref(item.id) as Href)}
+              style={{ marginTop: 12, alignSelf: 'flex-start', minHeight: MIN_TAP }}
+            >
+              {ORDER_THIS_ITEM_COPY}
             </Button>
           ) : null}
         </View>
