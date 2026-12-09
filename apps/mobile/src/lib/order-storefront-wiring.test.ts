@@ -1172,3 +1172,22 @@ describe('Add all in the item details sheet and the quantity sheet', () => {
     }
   });
 });
+
+describe('Recent items and Order again (F6-1)', () => {
+  it('the catalog screen reads only the person\'s recent orders, with a failure shown as no section, and adds lines through the session', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('readRecentOrders(supabase, recentScope)');
+    expect(src).toContain('orderAgainPlan(order');
+    // Lines go in through the cart's own action, so a locked order refuses them.
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: l\.itemId, quantity: l\.quantity \}\)/);
+  });
+
+  it('Order again leaves out a line the server refused, as the web does, and counts it as left out', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('orderAgainPlan(order, (id) => s.itemMap.has(id) && !s.notOrderable.has(id))');
+    // The plan is made before any add, so a refused line never stops the loop partway.
+    const plan = src.indexOf('orderAgainPlan(order');
+    expect(plan).toBeGreaterThan(-1);
+    expect(plan).toBeLessThan(src.indexOf('for (const l of plan.add)'));
+  });
+});

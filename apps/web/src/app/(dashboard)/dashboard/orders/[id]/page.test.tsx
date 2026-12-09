@@ -260,18 +260,26 @@ vi.mock('@/lib/modules/module-gate', () => ({
       : checkModuleAccessMock(...args),
 }));
 
+// Rows the accepted-members read answers (empty unless a test sets them).
+const memberRowsHolder = vi.hoisted(() => ({ rows: [] as unknown[] }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => {
-    const chain: Record<string, unknown> = {};
-    const self = new Proxy(chain, {
-      get(_t, prop) {
-        if (prop === 'then') {
-          return (resolve: (v: unknown) => void) => resolve({ data: [], error: null, count: 0 });
-        }
-        return () => self;
-      },
-    });
-    return { from: () => self };
+    const make = (rows: unknown[]) => {
+      const chain: Record<string, unknown> = {};
+      const self: unknown = new Proxy(chain, {
+        get(_t, prop) {
+          if (prop === 'then') {
+            return (resolve: (v: unknown) => void) =>
+              resolve({ data: rows, error: null, count: 0 });
+          }
+          return () => self;
+        },
+      });
+      return self;
+    };
+    return {
+      from: (table: string) => make(table === 'organization_members' ? memberRowsHolder.rows : []),
+    };
   }),
 }));
 
@@ -433,6 +441,7 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  memberRowsHolder.rows = [];
   adminHolder.client = null;
   withContextMock.mockImplementation(async () => ({ organizationId: 'org-1' }));
   orderGet.mockResolvedValue(detailFixture());
@@ -786,6 +795,33 @@ describe("orders/[id]: an approver outside the order's warehouse (security slice
     expect(lastPanel()?.canApprove).toBe(false);
     expect(lastPanel()?.pickers).toEqual([]);
   });
+
+  // Reopen picking releases a picker who has left the organization (0521); the
+  // dialog says so, so the page tells the panel when the picker is not a member.
+  it.each(['picking_complete', 'packing_slip_generated'])(
+    'at %s the panel is told when the assigned picker is no longer a member, and when they still are',
+    async (status) => {
+      asStaffApprover();
+      worksIn(['wh-1']);
+      memberRowsHolder.rows = [
+        {
+          user_id: 'present',
+          role: 'manager',
+          user: { id: 'present', full_name: 'Member A', email: 'a@example.test' },
+        },
+      ];
+      orderAt(status, { assigned_picker_id: 'gone' });
+      const gone = await renderPage();
+      expect(lastPanel()?.assignedPickerLeft).toBe(true);
+      gone.unmount();
+
+      vi.clearAllMocks();
+      orderAt(status, { assigned_picker_id: 'present' });
+      worksIn(['wh-1']);
+      await renderPage();
+      expect(lastPanel()?.assignedPickerLeft).toBe(false);
+    },
+  );
 
   // Slice E review: the panel's READS ask no warehouse (Print pick slip and
   // Print customer slip are any member's who can open the order; the

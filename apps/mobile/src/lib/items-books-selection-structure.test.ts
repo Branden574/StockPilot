@@ -271,7 +271,10 @@ describe.each(TABS)('$name tab: in select mode a row is the checkbox (D29)', (t)
     const takers = nodesIn(sf)
       .filter((n) => attrText(n.el, 'onToggleSelect', sf) !== undefined)
       .map((n) => tagOf(n.el, sf));
-    expect(takers).toEqual([t.row]);
+    // The Grid's record card (F13) is the same row drawn as a card, so it may
+    // take a pick too (once, or not yet on this tab). Group cards take none.
+    expect(takers.filter((n) => n !== 'PhotoGridCell')).toEqual([t.row]);
+    expect(takers.filter((n) => n === 'PhotoGridCell').length).toBeLessThanOrEqual(1);
   });
 });
 

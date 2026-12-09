@@ -82,6 +82,7 @@ import {
 import { cycleCountHeaderView, cycleCountIsOpen } from '@/lib/cycle-count-header';
 import { canAddCountNote, isFinishedCount } from '@/lib/cycle-count-notes';
 import { fetchAllCycleCountLines } from '@/lib/cycle-count-lines-fetch';
+import { readLandingPlaces, postConfirmMessage, postLandingLines } from '@/lib/count-post-landing';
 import { postCycleCountErrorMessage } from '@/lib/cycle-count-post-errors';
 import { cycleCountSync, useSyncStatus } from '@/lib/cycle-count-sync';
 import { postCycleCount } from '@/lib/cycle-counts-api';
@@ -1074,12 +1075,20 @@ export default function CycleCountDetail() {
     // Every box's count, and every emptied box's clear, is saved and synced
     // by now, so a line with no saved count is one the post skips.
     const uncounted = lines.filter((l) => l.counted === null);
+    // Where each difference lands, read again now (the screen's copy can trail a sync). A read that
+    // does not answer leaves the confirm as it always was.
+    const places = await readLandingPlaces(supabase, header.id);
+    if (!stillHere()) return;
+    const landing = places ? postLandingLines(lines, places) : [];
     const proceed = await new Promise<boolean>((resolve) => {
       Alert.alert(
         'Post cycle count?',
-        uncounted.length > 0
-          ? `${uncounted.length} line${uncounted.length === 1 ? '' : 's'} not counted will be skipped (no variance applied).`
-          : 'All lines will be applied as adjustments to inventory.',
+        postConfirmMessage(
+          uncounted.length > 0
+            ? `${uncounted.length} line${uncounted.length === 1 ? '' : 's'} not counted will be skipped (no variance applied).`
+            : 'All lines will be applied as adjustments to inventory.',
+          landing,
+        ),
         [
           { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
           { text: 'Post', style: 'destructive', onPress: () => resolve(true) },

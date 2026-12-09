@@ -21,7 +21,11 @@ const ctx: { role: Role; permissions: ReadonlySet<string> } = {
 type Detail = {
   bundle: Record<string, unknown>;
   components: Array<Record<string, unknown>>;
-  phantom: { quantityOnHand: number; warehouseId: string | null } | null;
+  phantom: {
+    quantityOnHand: number;
+    warehouseId: string | null;
+    deletedAt?: string | null;
+  } | null;
 };
 
 /** `fail`: what the bundle read throws, or null when it answers. */
@@ -78,7 +82,11 @@ vi.mock('@/server/services/warehouses', () => ({
   },
 }));
 vi.mock('@/components/bundles/distribute-bundle-modal', () => ({
-  DistributeBundleModal: () => <button type="button">Distribute</button>,
+  DistributeBundleModal: ({ preferredWarehouseId }: { preferredWarehouseId: string | null }) => (
+    <button type="button" data-preferred={preferredWarehouseId ?? ''}>
+      Distribute
+    </button>
+  ),
 }));
 vi.mock('@/components/bundles/assemble-bundle-modal', () => ({
   AssembleBundleModal: ({ lockedWarehouseId }: { lockedWarehouseId: string | null }) => (
@@ -296,6 +304,25 @@ describe('bundle page cards', () => {
     expect(within(card).getByRole('button', { name: 'Assemble more' })).toHaveAttribute(
       'data-locked',
       'wh-1',
+    );
+  });
+
+  it('Distribute starts on the finished kits warehouse, and not when the finished-stock item is deleted', async () => {
+    const first = await renderAs();
+    expect(screen.getByRole('button', { name: 'Distribute' })).toHaveAttribute(
+      'data-preferred',
+      'wh-1',
+    );
+    first.unmount();
+    data.detail.phantom = {
+      quantityOnHand: 5,
+      warehouseId: 'wh-1',
+      deletedAt: '2026-12-01T12:00:00Z',
+    };
+    await renderAs();
+    expect(screen.getByRole('button', { name: 'Distribute' })).toHaveAttribute(
+      'data-preferred',
+      '',
     );
   });
 

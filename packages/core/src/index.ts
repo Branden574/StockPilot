@@ -82,6 +82,7 @@ export * from './orders/storefront/copy';
 export * from './orders/storefront/phone-api';
 export * from './orders/storefront/phone-copy';
 export * from './orders/storefront/stale-cart';
+export * from './orders/storefront/recent';
 export * from './orders/delivery-request-recipients';
 export * from './orders/delivery-request';
 export * from './orders/delivery-request-input';

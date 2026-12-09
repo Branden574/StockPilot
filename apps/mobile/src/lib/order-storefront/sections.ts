@@ -1,6 +1,13 @@
 import {
   DEFAULT_SORT,
+  ORDER_AGAIN_SHOWN,
+  ORDER_AGAIN_SUBTITLE_COPY,
+  ORDER_AGAIN_TITLE_COPY,
+  RECENT_ITEMS_SUBTITLE_COPY,
+  RECENT_ITEMS_TITLE_COPY,
   SORT_OPTIONS,
+  formatOrderNumber,
+  recentItemsFrom,
   filterKits,
   filterPreparedCatalog,
   sortCatalog,
@@ -9,6 +16,7 @@ import {
   type CategoryFilter,
   type KitOffer,
   type PreparedCatalog,
+  type RecentOrder,
   type SortKey,
   type StorefrontItem,
   type StorefrontItemStatus,
@@ -43,6 +51,7 @@ export function phoneSortOptions(frequentLoaded: boolean): readonly { id: SortKe
 export type BrowseTarget =
   | { kind: 'category'; category: string }
   | { kind: 'frequent' }
+  | { kind: 'recent' }
   | { kind: 'kits' }
   | { kind: 'all' };
 
@@ -52,6 +61,7 @@ export function browseTargetFromParams(params: { category?: unknown; section?: u
   const category = typeof params.category === 'string' ? params.category : '';
   if (category !== '') return { kind: 'category', category };
   if (params.section === 'frequent') return { kind: 'frequent' };
+  if (params.section === 'recent') return { kind: 'recent' };
   if (params.section === 'kits') return { kind: 'kits' };
   return { kind: 'all' };
 }
@@ -62,6 +72,8 @@ export function browseHref(target: BrowseTarget): string {
       return `/order/new/browse?category=${encodeURIComponent(target.category)}`;
     case 'frequent':
       return '/order/new/browse?section=frequent';
+    case 'recent':
+      return '/order/new/browse?section=recent';
     case 'kits':
       return '/order/new/browse?section=kits';
     case 'all':
@@ -98,6 +110,8 @@ export type StorefrontRow =
   | { kind: 'header'; key: string; title: string; subtitle?: string }
   | { kind: 'item'; key: string; item: StorefrontItem; rank?: { place: number; orders: number } }
   | { kind: 'kit'; key: string; kit: KitOffer }
+  /** An earlier order of mine, with a press to put its lines in the cart (F6-1). */
+  | { kind: 'reorder'; key: string; order: RecentOrder; label: string; orderable: number; total: number }
   | { kind: 'category'; key: string; aisle: AisleSummary }
   | { kind: 'all-items'; key: string; count: number }
   | { kind: 'see-all'; key: string; target: BrowseTarget; count: number }
@@ -114,6 +128,9 @@ export interface CatalogView {
    *  module is off (`kitsEnabled` decides whether the section shows). */
   kits: readonly KitOffer[] | null;
   kitsEnabled: boolean;
+  /** My recent orders in this warehouse (F6-1). null or absent: not loaded or
+   *  failed, so both sections stay out; [] is the same to the eye. */
+  recent?: readonly RecentOrder[] | null;
 }
 
 export interface SectionWords {
@@ -138,6 +155,33 @@ export function frequentRows(view: CatalogView): { item: StorefrontItem; place: 
   return out;
 }
 
+/** My recent items as catalog rows, newest first, only items in the caller's
+ *  catalog (the catalog is what can be ordered now). */
+export function recentRows(view: CatalogView): { item: StorefrontItem }[] {
+  if (!view.recent) return [];
+  const out: { item: StorefrontItem }[] = [];
+  for (const r of recentItemsFrom(view.recent)) {
+    const item = view.itemMap.get(r.itemId);
+    if (item) out.push({ item });
+  }
+  return out;
+}
+
+/** My latest orders with at least one line that can be ordered now. */
+export function reorderRows(view: CatalogView): Extract<StorefrontRow, { kind: 'reorder' }>[] {
+  if (!view.recent) return [];
+  const newestFirst = [...view.recent].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  const out: Extract<StorefrontRow, { kind: 'reorder' }>[] = [];
+  for (const order of newestFirst) {
+    const total = order.lines.length;
+    const orderable = order.lines.filter((l) => view.itemMap.has(l.itemId)).length;
+    if (orderable === 0) continue;
+    out.push({ kind: 'reorder', key: `ro-${order.id}`, order, label: formatOrderNumber(order.orderNumber) ?? 'Order', orderable, total });
+    if (out.length === ORDER_AGAIN_SHOWN) break;
+  }
+  return out;
+}
+
 function freqMap(view: CatalogView): Map<string, number> {
   return new Map((view.frequent ?? []).map((f) => [f.itemId, f.orders]));
 }
@@ -158,6 +202,19 @@ export function homeRows(view: CatalogView, words: SectionWords): StorefrontRow[
     if (frequent.length > HOME_SECTION_ROWS) {
       rows.push({ kind: 'see-all', key: 'all-frequent', target: { kind: 'frequent' }, count: frequent.length });
     }
+  }
+  const recent = recentRows(view);
+  if (recent.length > 0) {
+    rows.push({ kind: 'header', key: 'h-recent', title: RECENT_ITEMS_TITLE_COPY, subtitle: RECENT_ITEMS_SUBTITLE_COPY });
+    for (const r of recent.slice(0, HOME_SECTION_ROWS)) rows.push({ kind: 'item', key: `r-${r.item.id}`, item: r.item });
+    if (recent.length > HOME_SECTION_ROWS) {
+      rows.push({ kind: 'see-all', key: 'all-recent', target: { kind: 'recent' }, count: recent.length });
+    }
+  }
+  const again = reorderRows(view);
+  if (again.length > 0) {
+    rows.push({ kind: 'header', key: 'h-order-again', title: ORDER_AGAIN_TITLE_COPY, subtitle: ORDER_AGAIN_SUBTITLE_COPY });
+    rows.push(...again);
   }
   if (view.kitsEnabled) {
     if (view.kits === null) {
@@ -201,8 +258,8 @@ export function matchingRows(view: CatalogView, target: BrowseTarget, filter: St
   }
   if (target.kind !== 'kits') {
     let items: StorefrontItem[];
-    if (target.kind === 'frequent') {
-      const ranked = frequentRows(view).map((f) => f.item);
+    if (target.kind === 'frequent' || target.kind === 'recent') {
+      const ranked = (target.kind === 'frequent' ? frequentRows(view) : recentRows(view)).map((f) => f.item);
       const matching = new Set(filterPreparedCatalog(view.prepared, coreFilter).map((i) => i.id));
       items = ranked.filter((i) => matching.has(i.id));
       if (filter.sort !== DEFAULT_SORT) items = sortCatalog(items, filter.sort, freqMap(view));
@@ -234,7 +291,12 @@ export function availabilityCounts(
   const category: CategoryFilter = target.kind === 'category' ? target.category : 'all';
   const counts: Record<StorefrontItemStatus, number> = { ok: 0, low: 0, out: 0 };
   const matching = filterPreparedCatalog(view.prepared, { category, search, availability: new Set() });
-  const ids = target.kind === 'frequent' ? new Set(frequentRows(view).map((f) => f.item.id)) : null;
+  const ids =
+    target.kind === 'frequent'
+      ? new Set(frequentRows(view).map((f) => f.item.id))
+      : target.kind === 'recent'
+        ? new Set(recentRows(view).map((r) => r.item.id))
+        : null;
   const statusById = new Map(view.prepared.items.map((it, i) => [it.id, view.prepared.statuses[i]]));
   for (const it of matching) {
     if (ids && !ids.has(it.id)) continue;
@@ -257,6 +319,8 @@ export function browseTitle(
     }
     case 'frequent':
       return words.frequent;
+    case 'recent':
+      return RECENT_ITEMS_TITLE_COPY;
     case 'kits':
       return words.kits;
     case 'all':
