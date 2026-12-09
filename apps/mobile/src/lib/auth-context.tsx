@@ -724,7 +724,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (challengeErr || !challenge) {
       reconcileIfFactorGone(challengeErr);
-      return { error: challengeErr?.message ?? 'Could not start the challenge. Try again.' };
+      // The same wording as the password step (sign-in-error-copy.ts): a gateway
+      // answer or a request that got none says the connection sentence; every
+      // refusal keeps its own. Words only, nothing here decides who is signed in.
+      return {
+        error: challengeErr
+          ? signInErrorMessage(challengeErr)
+          : 'Could not start the challenge. Try again.',
+      };
     }
     const { error: verifyErr } = await supabase.auth.mfa.verify({
       factorId,
@@ -733,7 +740,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (verifyErr) {
       reconcileIfFactorGone(verifyErr);
-      return { error: verifyErr.message };
+      return { error: signInErrorMessage(verifyErr) };
     }
     // verify() stored the aal2 session and emitted MFA_CHALLENGE_VERIFIED
     // before it returned (handled in onAuthStateChange): the gate reads that

@@ -9,6 +9,9 @@ import { CONNECTION_FAILURE_COPY } from './connection-copy';
  * connection sentence is (connection-copy.ts). Every other error keeps the
  * server's own sentence, exactly as before.
  *
+ * Used by the password step and by the authenticator-code step (verifyMfa,
+ * N43): the same sentence on both screens.
+ *
  * Words only: the caller still returns an error and signs nobody in.
  * Dependency-free, so tests import it under every mock.
  */
