@@ -4,6 +4,7 @@ import { screenFunction } from './__fixtures__/screen-functions';
 import {
   distributeKeyFor,
   distributeNotSavedAlert,
+  distributeQueuedAlert,
   distributeSignature,
   type DistributeKey,
 } from './bundle-distribute-attempt';
@@ -56,13 +57,13 @@ describe('one distribution, one key', () => {
     const offline = new Error('Network request failed');
     expect(distributeNotSavedAlert(offline, new OutboxWorkspaceLoadingError())).toEqual({
       title: 'Could not save offline',
-      message: `Couldn't reach the server (Network request failed), and the distribution could not be saved on this phone: ${LOADING}`,
+      message: `Couldn't reach the server, and the distribution could not be saved on this phone: ${LOADING}`,
     });
     expect(distributeNotSavedAlert(offline, new OutboxOwnerUnknownError()).message).toMatch(
       /No signed-in account to queue this change for\. Sign in and try again\.$/,
     );
     expect(distributeNotSavedAlert(null, new Error('SQLITE_FULL')).message).toBe(
-      "Couldn't reach the server (network error), and the distribution could not be saved on this phone: This phone could not save it. Try again.",
+      "Couldn't reach the server, and the distribution could not be saved on this phone: This phone could not save it. Try again.",
     );
   });
 });
@@ -115,6 +116,7 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
       distributeSignature,
       distributeKeyFor,
       distributeNotSavedAlert,
+      distributeQueuedAlert,
       keptKey,
       newIdempotencyKey: () => `key-${++minted}`,
       setBusy,
@@ -145,7 +147,7 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
     expect(alert.mock.calls).toEqual([
       [
         'Could not save offline',
-        `Couldn't reach the server (Network request failed), and the distribution could not be saved on this phone: ${LOADING}`,
+        `Couldn't reach the server, and the distribution could not be saved on this phone: ${LOADING}`,
       ],
     ]);
     expect(setBusy.mock.calls.at(-1)).toEqual([false]);
@@ -167,6 +169,16 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
     expect(alert.mock.calls.at(-1)?.[0]).toBe('Queued');
     // Queued: the next tap is a new distribution.
     expect(keptKey.current).toBeNull();
+  });
+
+  it('queued: a plain sentence, with none of the library\'s own words in it (B170 row 3)', async () => {
+    api.mockRejectedValueOnce(new Error('Network request failed'));
+    enqueue.mockResolvedValueOnce({ id: 1, idempotencyKey: 'key-1' });
+    await distribute();
+    expect(alert.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+      'Queued',
+      "Couldn't reach the server. The distribution is saved locally and will sync when you're back online.",
+    ]);
   });
 
   it('a different quantity is a different distribution: a new key', async () => {

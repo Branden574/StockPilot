@@ -1,5 +1,6 @@
 import * as React from 'react';
 
+import { StatePanel } from '@/components/patterns/state-panel';
 import { cn } from '@/lib/utils';
 
 import { AnalyticsWidget } from './analytics';
@@ -10,6 +11,11 @@ import { RecentActivityWidget } from './recent-activity';
 import { ShiftCommandWidget } from './shift-command';
 import { StatRowWidget } from './stat-row';
 import { TrendsHeaderWidget } from './trends-header';
+import {
+  failedWidgetIds,
+  OVERVIEW_PART_FAILED_COPY,
+  type OverviewPart,
+} from './parts';
 import type { DashboardWidgetProps } from './types';
 import { ValueChartWidget } from './value-chart';
 
@@ -70,8 +76,25 @@ const PAIRED_SPAN: Readonly<Record<string, string>> = {
 export function renderDashboardWidgets(
   widgetIds: string[],
   props: DashboardWidgetProps,
+  failedParts?: ReadonlySet<OverviewPart>,
 ): React.ReactNode[] {
   const out: React.ReactNode[] = [];
+  const failedIds = failedWidgetIds(failedParts ?? new Set());
+  // A card whose data did not load says so in its own place; the rest of the
+  // page shows what loaded.
+  const draw = (wid: string, Widget: React.ComponentType<DashboardWidgetProps>) =>
+    failedIds.has(wid) ? (
+      <StatePanel
+        key={wid}
+        kind="failed"
+        size="sm"
+        headingLevel={3}
+        data-widget-unavailable={wid}
+        title={OVERVIEW_PART_FAILED_COPY}
+      />
+    ) : (
+      <Widget key={wid} {...props} />
+    );
 
   for (let i = 0; i < widgetIds.length; i++) {
     const id = widgetIds[i]!;
@@ -106,7 +129,7 @@ export function renderDashboardWidgets(
                   data-widget={mid}
                   className={cn('flex min-w-0 flex-col', paired && PAIRED_SPAN[mid])}
                 >
-                  <M {...props} />
+                  {draw(mid, M)}
                 </div>
               );
             })}
@@ -116,7 +139,7 @@ export function renderDashboardWidgets(
       continue;
     }
 
-    out.push(<Comp key={id} {...props} />);
+    out.push(draw(id, Comp));
   }
 
   return out;

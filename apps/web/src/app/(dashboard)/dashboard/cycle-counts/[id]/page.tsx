@@ -18,13 +18,14 @@ import { createClient } from '@/lib/supabase/server';
 import { fetchCountAssignees, type CountAssignee } from '@/server/lib/count-assignees';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
 import { ServiceError } from '@/server/services/context';
-import { CycleCountsService } from '@/server/services/cycle-counts';
+import { CycleCountsService, type CycleCountPostPreview } from '@/server/services/cycle-counts';
 import { WarehousesService } from '@/server/services/warehouses';
 import { formatRelative } from '@/lib/utils';
 
 import {
   can,
   CYCLE_COUNT_REFERENCE_UNAVAILABLE,
+  cycleCountCloseGate,
   cycleCountScopeLabel,
   formatCycleCountNumber,
   formatOrgDateTime,
@@ -193,6 +194,22 @@ export default async function CycleCountDetailPage({
     }
   }
 
+  // The Post confirm lists where the adjustments land (F8-1). Read only for
+  // someone who may post an open count that has a difference, and best-effort:
+  // a failed read leaves the confirm as it always was.
+  let postPreview: CycleCountPostPreview | null = null;
+  if (
+    header.status === 'in_progress' &&
+    summary.varianceCount > 0 &&
+    cycleCountCloseGate({ role: ctx.role, canAdjust, canAssign }).canPost
+  ) {
+    try {
+      postPreview = await ccSvc.postPreview(id);
+    } catch {
+      postPreview = null;
+    }
+  }
+
   return (
     <div className={PAGE} data-glass-page="ops" data-glass-view="cycle-count">
       {/* The count's record header (DESIGN-SPEC 6.1, 7.7): the way back to the
@@ -279,6 +296,7 @@ export default async function CycleCountDetailPage({
         timeZone={tz}
         role={ctx.role}
         titleId={TITLE_ID}
+        postPreview={postPreview}
         linkedExceptions={
           // The exceptions a recount linked to this count (F1-2): streamed, so
           // the count never waits for it; a failed read says unavailable.

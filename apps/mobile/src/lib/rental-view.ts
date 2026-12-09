@@ -235,11 +235,13 @@ export interface RentalCheckoutsView<Row> {
   failed: boolean;
   /** A reload failed and the rows from before it are still shown: why, for the banner. */
   staleReason: string | null;
+  /** The read held more rentals than are shown (the older ones are left out). */
+  cut?: boolean;
 }
 
 /** One read of the list: the rows, or why there are none. */
 export type RentalCheckoutsRead<Row> =
-  | { ok: true; rows: Row[]; context: RentalReminderContext; readAt: number }
+  | { ok: true; rows: Row[]; context: RentalReminderContext; readAt: number; cut?: boolean }
   | { ok: false; reason: string; context: RentalReminderContext; readAt: number };
 
 /**
@@ -255,7 +257,15 @@ export function settleRentalCheckouts<Row>(
   read: RentalCheckoutsRead<Row>,
 ): RentalCheckoutsView<Row> {
   if (read.ok) {
-    return { orgId, rows: read.rows, context: read.context, readAt: read.readAt, failed: false, staleReason: null };
+    return {
+      orgId,
+      rows: read.rows,
+      context: read.context,
+      readAt: read.readAt,
+      failed: false,
+      staleReason: null,
+      ...(read.cut ? { cut: true } : {}),
+    };
   }
   if (prev && prev.orgId === orgId && !prev.failed) return { ...prev, staleReason: read.reason };
   return { orgId, rows: [], context: read.context, readAt: read.readAt, failed: true, staleReason: null };

@@ -31,3 +31,19 @@ describe('add-order-items-sheet.tsx — item query wiring', () => {
     expect(sheet).toContain(".eq('order_catalog_visible', true)");
   });
 });
+
+// F6-4 D2: pre-assembled kit stock (is_bundle) is refused by addLines, so the
+// picker must not offer it. D3: the row says what is available (on hand minus
+// open holds), read through the shared reservations reader, and a failed read
+// is a failed list, never "nothing held".
+describe('add-order-items-sheet.tsx — kit stock and availability (F6-4)', () => {
+  it('does not offer pre-assembled kit stock', () => {
+    expect(sheet).toContain(".or('is_bundle.is.null,is_bundle.eq.false')");
+  });
+  it('shows available, from the open reservations', () => {
+    expect(sheet).toContain('readOpenReservations');
+    expect(sheet).toContain('addItemsRowDetail(');
+    expect(sheet).not.toContain('} on hand`');
+  });
+});
+

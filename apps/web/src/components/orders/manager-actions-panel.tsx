@@ -216,6 +216,9 @@ interface Props {
   /** Resolved display name for `assignedPickerId`, or null. Drives the
    *  "Being picked by {name}" chip. */
   assignedPickerName: string | null;
+  /** True when the assigned picker is no longer a member of the organization.
+   *  Reopen picking releases that picker (migration 0521), so its dialog says so. */
+  assignedPickerLeft?: boolean;
   /** Candidate pickers for the AssignPickerDialog (manager+ only; empty
    *  otherwise). Same active-members shape as `drivers`. */
   pickers: DriverOption[];
@@ -319,6 +322,7 @@ export function ManagerActionsPanel({
   viewerUserId,
   assignedPickerId,
   assignedPickerName,
+  assignedPickerLeft = false,
   pickers,
   viewerCanPick,
   replacement = null,
@@ -1675,8 +1679,11 @@ export function ManagerActionsPanel({
           <DialogHeader data-glass="dialog-header">
             <DialogTitle>Reopen picking?</DialogTitle>
             <DialogDescription>
-              Sends this order back to picking so the count can be corrected. The picked quantities
-              and the assigned picker are kept, but the stock that was picked returns to Unplaced —
+              Sends this order back to picking so the count can be corrected.{' '}
+              {assignedPickerLeft
+                ? 'The picked quantities are kept. The assigned picker is released, because that person is no longer in this organization.'
+                : 'The picked quantities and the assigned picker are kept,'}
+              {assignedPickerLeft ? ' The' : ' but the'} stock that was picked returns to Unplaced —
               not necessarily its original rack — and will need to be put away again before it can
               ship.
               {status === 'packing_slip_generated'

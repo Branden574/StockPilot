@@ -601,7 +601,7 @@ describe('AI chat: Send has a name, both buttons are 44pt frames', () => {
   it('Attach keeps its name and gains its state; both frames are 44 x 44', () => {
     const { sf, els } = elements(CHAT, (el, s) => attrText(el, 'onPress', s) === 'attachPhoto');
     expect(els).toHaveLength(1);
-    expect(attrText(els[0]!.el, 'accessibilityLabel', sf)).toBe('Attach a book-list photo');
+    expect(attrText(els[0]!.el, 'accessibilityLabel', sf)).toBe('Attach a book-list photo or PDF');
     expect(attrText(els[0]!.el, 'accessibilityState', sf)).toBe(
       '{ disabled: uploading || busy, busy: uploading }',
     );

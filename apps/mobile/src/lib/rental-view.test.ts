@@ -679,3 +679,18 @@ describe('rentalWebActionLabel: the detail button to the web actions', () => {
     expect(rentalWebActionLabel('out', undefined)).toBe('Mark returned or cancel on the web');
   });
 });
+
+describe('settleRentalCheckouts: a list cut at its limit says so (B24)', () => {
+  const context = { remindersOn: true, timeZone: null };
+  it('carries the cut flag of a read that held more rows than are shown', () => {
+    const v = settleRentalCheckouts(null, 'org-a', { ok: true, rows: [], context, readAt: 1, cut: true });
+    expect(v.cut).toBe(true);
+  });
+  it('a list that is not cut carries no flag, and a failed reload keeps the flag of the rows it keeps', () => {
+    const whole = settleRentalCheckouts(null, 'org-a', { ok: true, rows: [], context, readAt: 1 });
+    expect(whole.cut).toBeUndefined();
+    const cut = settleRentalCheckouts(null, 'org-a', { ok: true, rows: [], context, readAt: 1, cut: true });
+    const kept = settleRentalCheckouts(cut, 'org-a', { ok: false, reason: 'x', context, readAt: 2 });
+    expect(kept.cut).toBe(true);
+  });
+});

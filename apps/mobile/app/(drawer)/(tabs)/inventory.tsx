@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useIsFocused, useNavigation, useRouter } from 'expo-router';
 import {
   ArrowLeft,
@@ -40,6 +41,8 @@ import {
   type FilterState,
 } from '@/components/filter-sheet';
 import { CountSelectBar } from '@/components/count-select-bar';
+import { ListViewToggle } from '@/components/list-view-toggle';
+import { GroupGridCell, PhotoGridCell } from '@/components/photo-grid-cell';
 import { Hair } from '@/components/ui/card';
 import { CheckboxMark } from '@/components/ui/checkbox';
 import { Paginator } from '@/components/ui/paginator';
@@ -48,6 +51,13 @@ import { IconChip } from '@/components/ui/row';
 import { ItemListSkeleton } from '@/components/ui/skeleton';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { Thumb } from '@/components/ui/thumb';
+import {
+  gridCellWidth,
+  gridColumnsFor,
+  loadListView,
+  saveListView,
+  type ListViewMode,
+} from '@/lib/list-view-mode';
 import { onRecordsUngrouped } from '@/lib/ungroup-selected';
 import { countSelection, useIsPicked } from '@/lib/use-count-selection';
 import { showWriteCtaForRole } from '@/lib/cta-gating';
@@ -195,6 +205,30 @@ type GroupedRow = InventoryGroupedRow<Item>;
 // causes of full-list re-renders during scroll.
 const keyExtractor = (r: GroupedRow): string => r.key;
 const listHeader = <View style={{ height: 6 }} />;
+/** Space between the Grid's cards (F13). */
+const GRID_GAP = 10;
+const gridColumnWrapperStyle = { gap: GRID_GAP, marginBottom: GRID_GAP } as const;
+
+/** A size run's count words ("3 sizes", "3 variants", or the stored group's roll-up). */
+function sizeRunSubtitle(
+  groupId: string | null,
+  countingUnit: string | null,
+  sizeCount: number,
+  total: number,
+): string {
+  // A STORED group knows what it is and what it counts in: "3 variants · 18
+  // pairs total". A name-derived run knows neither, so it keeps the weaker
+  // "3 sizes" claim — every ungrouped org reads exactly as before.
+  return groupId && countingUnit
+    ? groupRollupLabel(sizeCount, total, countingUnitLabel(countingUnit as CountingUnit, total))
+    : groupId
+      ? `${sizeCount} variant${sizeCount === 1 ? '' : 's'}`
+      : `${sizeCount} size${sizeCount === 1 ? '' : 's'}`;
+}
+/** A same-SKU or explicit group's count words, when the screen gave none. */
+function placementSubtitle(countLabel: string | undefined, placementCount: number): string {
+  return countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`;
+}
 
 /** Columns the list read selects — deliberately lean: exactly what a row
  *  renders (plus the fields a collapsed header rolls up), because this read now
@@ -359,6 +393,33 @@ export default function Inventory() {
   // Cycle-count select mode: tapping a row toggles it into the shared
   // count-selection store instead of opening the item.
   const [selectMode, setSelectMode] = React.useState(false);
+  // Table / Grid (F13): the same page of rows drawn as photo cards. Kept on
+  // this device for this tab; a new device shows the list. Read once on mount,
+  // so the list draws first and the grid replaces it only if it was chosen.
+  const [listView, setListView] = React.useState<ListViewMode>('list');
+  React.useEffect(() => {
+    let live = true;
+    void loadListView(AsyncStorage, 'items').then((m) => {
+      if (live) setListView(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const onListViewChange = React.useCallback((next: ListViewMode) => {
+    setListView(next);
+    void saveListView(AsyncStorage, 'items', next);
+  }, []);
+  // The window's size picks the Grid's column count (F13).
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const gridMode = listView === 'grid';
+  const gridColumns = gridColumnsFor(windowWidth, windowHeight);
+  const gridCellW = gridCellWidth({
+    windowWidth,
+    columns: gridColumns,
+    sidePadding: lg ? 16 : 20,
+    gap: GRID_GAP,
+  });
   // Select mode ends when the bar stops having anything to offer (the role or
   // the permissions arrived, or changed), so no bar is left with no action.
   React.useEffect(() => {
@@ -1050,6 +1111,88 @@ export default function Inventory() {
     ],
   );
 
+  // The Grid draws the SAME grouped rows as photo cards (F13): the same
+  // stored thumbnails, selection store and group toggles; stable callbacks
+  // only, as the rows use. Group cards expand in place; members follow them.
+  const renderGridItem = React.useCallback(
+    ({ item: row }: { item: GroupedRow }) => {
+      if (row.kind === 'header') {
+        return (
+          <GroupGridCell
+            groupKey={row.styleKey}
+            name={row.baseName}
+            subtitle={sizeRunSubtitle(row.groupId, row.countingUnit, row.sizeCount, row.total)}
+            imageUrl={null}
+            icon={Layers}
+            total={row.total}
+            pill={null}
+            expanded={expandedGroups.has(row.styleKey)}
+            width={gridCellW}
+            onToggleGroup={toggleGroup}
+          />
+        );
+      }
+      if (row.kind === 'explicit-header' || row.kind === 'sku-header') {
+        const explicit = row.kind === 'explicit-header';
+        const count = explicit ? row.recordCount : row.placementCount;
+        return (
+          <GroupGridCell
+            groupKey={explicit ? row.groupId : row.sku}
+            name={row.name}
+            subtitle={placementSubtitle(
+              explicit ? GROUP_COPY.headerCount(row.recordCount, narrowed) : undefined,
+              count,
+            )}
+            imageUrl={explicit ? row.coverUrl : null}
+            icon={Layers}
+            total={row.total}
+            partialTotal={row.partial ? row.total : undefined}
+            pill={stockPill({
+              expected: row.expected,
+              lifecycle: row.status,
+              quantity: row.total,
+              reorderPoint: row.reorderPoint,
+            })}
+            expanded={
+              explicit ? expandedExplicitGroups.has(row.groupId) : expandedSkuGroups.has(row.sku)
+            }
+            width={gridCellW}
+            onToggleGroup={explicit ? toggleExplicitGroup : toggleSkuGroup}
+          />
+        );
+      }
+      return (
+        <PhotoGridCell
+          item={row.item}
+          id={row.item.id}
+          name={row.item.name}
+          sub={row.placementLabel ?? row.item.sku}
+          imageUrl={row.item.imageUrl ?? null}
+          icon={LIST_GLYPH_ICON[itemListGlyph(row.item)]}
+          quantity={row.item.quantity_on_hand}
+          pill={stockPillFor(row.item)}
+          width={gridCellW}
+          selectMode={selectMode}
+          onItemPress={onItemPress}
+          onToggleSelect={onToggleSelect}
+        />
+      );
+    },
+    [
+      expandedGroups,
+      toggleGroup,
+      expandedSkuGroups,
+      toggleSkuGroup,
+      expandedExplicitGroups,
+      toggleExplicitGroup,
+      gridCellW,
+      narrowed,
+      selectMode,
+      onItemPress,
+      onToggleSelect,
+    ],
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -1196,6 +1339,9 @@ export default function Inventory() {
             </Pressable>
           </View>
 
+          {/* Table / Grid (F13): the web's words; the list is the default. */}
+          <ListViewToggle mode={listView} onChange={onListViewChange} />
+
           {/* The board's count line (.ios-sub num): the rows the list holds. */}
           {lg ? (
             <GlassSubline style={GLASS_LOOKUP.count}>
@@ -1254,9 +1400,14 @@ export default function Inventory() {
         <ItemListSkeleton count={8} />
       ) : (
         <FlatList
+          // numColumns cannot change on a mounted list: a new mode or column
+          // count mounts a fresh one.
+          key={`list-${gridMode ? `grid-${gridColumns}` : 'list'}`}
           ref={listRef}
           data={groupedRows}
           keyExtractor={keyExtractor}
+          numColumns={gridMode ? gridColumns : 1}
+          columnWrapperStyle={gridMode ? gridColumnWrapperStyle : undefined}
           contentContainerStyle={{
             paddingHorizontal: lg ? 16 : 20,
             // In select mode the bar floats 12pt above the tab bar: the list
@@ -1311,7 +1462,7 @@ export default function Inventory() {
               onPageChange={onPageChange}
             />
           }
-          renderItem={renderItem}
+          renderItem={gridMode ? renderGridItem : renderItem}
           onScrollToIndexFailed={onRevealScrollFailed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -1376,15 +1527,7 @@ const GroupHeaderRow = React.memo(function GroupHeaderRow({
 }) {
   const { c } = useTheme();
   const lg = useGlass();
-  // A STORED group knows what it is and what it counts in: "3 variants · 18
-  // pairs total". A name-derived run knows neither, so it keeps the weaker
-  // "3 sizes" claim — every ungrouped org reads exactly as before.
-  const subtitle =
-    groupId && countingUnit
-      ? groupRollupLabel(sizeCount, total, countingUnitLabel(countingUnit as CountingUnit, total))
-      : groupId
-        ? `${sizeCount} variant${sizeCount === 1 ? '' : 's'}`
-        : `${sizeCount} size${sizeCount === 1 ? '' : 's'}`;
+  const subtitle = sizeRunSubtitle(groupId, countingUnit, sizeCount, total);
   return (
     <Pressable
       onPress={onToggle}
@@ -1522,7 +1665,7 @@ const SkuGroupHeaderRow = React.memo(function SkuGroupHeaderRow({
       onPress={onToggle}
       accessibilityRole="button"
       accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${name}, ${
-        countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`
+        placementSubtitle(countLabel, placementCount)
       }${partial ? ` shown, at least ${total} on hand` : ''}`}
       style={({ pressed }) =>
         lg

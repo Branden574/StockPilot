@@ -160,7 +160,8 @@ describe('staging screen wiring', () => {
     // A full-screen spinner in place of the list would unmount the Items/Books
     // toolbar on every tap, so the user could not see which filter is active or
     // correct a mistap. The list stays mounted; only its BODY empties.
-    expect(screen).toContain('data={loading ? [] : rows}');
+    // F5-5: the rows drawn are the loaded rows narrowed by the search (all of them when nothing is typed).
+    expect(screen).toContain('data={loading ? [] : shownRows}');
     expect(screenCode).not.toMatch(/\{loading \? \(\s*<ActivityIndicator/);
   });
 

@@ -39,6 +39,8 @@ describe('the approved lines, character for character, and each screen real limi
     events: [100, 'Showing the first 100 events.'],
     movements: [100, 'Showing the first 100 movements.'],
     procedures: [100, 'Showing the first 100 procedures.'],
+    // B24 (owner's delegation 2026-12-08, DECISIONS-MADE): the list is newest first.
+    rentals: [100, 'Showing the 100 most recent rentals.'],
   };
 
   for (const [key, [limit, line]] of Object.entries(expected)) {
@@ -58,6 +60,7 @@ describe('the approved lines, character for character, and each screen real limi
     events: 'app/(drawer)/schedule.tsx',
     movements: 'src/screens/movements.tsx',
     procedures: 'src/screens/procedures.tsx',
+    rentals: 'src/screens/rentals.tsx',
   };
   for (const [key, file] of Object.entries(screens)) {
     it(`${file} reads limit + 1, shows the first rows, and says so only when cut`, () => {

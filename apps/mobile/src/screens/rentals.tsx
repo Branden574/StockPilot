@@ -4,6 +4,7 @@ import { Boxes, PackageOpen, Plus, TriangleAlert } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { CutShortNote } from '@/components/cut-short-note';
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
 import { Pill } from '@/components/ui/pill';
@@ -14,6 +15,7 @@ import { glassSegLabel, glassSegment, glassSegTrack } from '@/components/ui/glas
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { showWriteCta } from '@/lib/cta-gating';
 import { signListThumbnails } from '@/lib/image-cache';
+import { CUT_SHORT_LISTS, firstRows } from '@/lib/list-cut-short';
 import {
   RENTAL_ITEMS_LIMIT,
   loadRentalItemsView,
@@ -120,7 +122,7 @@ export default function RentalsScreen() {
         )
         .eq('organization_id', orgId)
         .order('checked_out_at', { ascending: false })
-        .limit(100),
+        .limit(CUT_SHORT_LISTS.rentals.limit + 1),
       loadRentalReminderContext(supabase, orgId),
     ]);
     if (seq !== loadSeqRef.current) return;
@@ -135,7 +137,8 @@ export default function RentalsScreen() {
       setCheckouts((prev) => settleRentalCheckouts(prev, orgId, { ok: false, reason, context, readAt }));
       return;
     }
-    const rows: RentalRow[] = (data ?? []).map((row) => {
+    const shownRows = firstRows(data, CUT_SHORT_LISTS.rentals);
+    const rows: RentalRow[] = shownRows.rows.map((row) => {
       const r = row as Record<string, unknown>;
       const wh = r.warehouse as { name: string | null } | { name: string | null }[] | null;
       return {
@@ -152,7 +155,7 @@ export default function RentalsScreen() {
         warehouse: Array.isArray(wh) ? wh[0] ?? null : wh,
       };
     });
-    setCheckouts((prev) => settleRentalCheckouts(prev, orgId, { ok: true, rows, context, readAt }));
+    setCheckouts((prev) => settleRentalCheckouts(prev, orgId, { ok: true, rows, context, readAt, cut: shownRows.cut }));
   }, [orgId]);
 
   // The rental inventory. Same rule as web's Rentals -> Items: the shared
@@ -311,6 +314,7 @@ export default function RentalsScreen() {
         shown?.staleReason ? (
           <View style={{ gap: 12 }}>
             {viewSwitch}
+            {shown.cut ? <CutShortNote line={CUT_SHORT_LISTS.rentals.line} /> : null}
             {/* The rows below are from before a reload that failed: said on
                 the warning wash, with the warning glyph beside the words. */}
             <View style={[styles.stale, { backgroundColor: c.warnWash }]}>
@@ -324,6 +328,11 @@ export default function RentalsScreen() {
                 {rentalListStaleCopy(shown.staleReason)}
               </Body>
             </View>
+          </View>
+        ) : shown?.cut ? (
+          <View style={{ gap: 12 }}>
+            {viewSwitch}
+            <CutShortNote line={CUT_SHORT_LISTS.rentals.line} />
           </View>
         ) : (
           viewSwitch

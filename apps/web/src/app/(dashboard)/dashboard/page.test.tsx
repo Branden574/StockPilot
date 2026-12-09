@@ -133,9 +133,11 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 const widgetProps = vi.fn();
+const widgetFailed = vi.fn();
 vi.mock('@/components/dashboard/widgets', () => ({
-  renderDashboardWidgets: (_ids: unknown, props: unknown) => {
+  renderDashboardWidgets: (_ids: unknown, props: unknown, failed?: unknown) => {
     widgetProps(props);
+    widgetFailed(failed);
     return null;
   },
 }));
@@ -162,6 +164,7 @@ vi.mock('@/components/onboarding/demo-scenarios', () => ({
 }));
 
 import { effectivePermissions } from '@stockpilot/core';
+import { ForbiddenError } from '@/lib/auth/warehouse';
 import { getThirtyDayMetrics } from '@/server/services/movements';
 
 import DashboardHome from './page';
@@ -681,5 +684,28 @@ describe('/dashboard: the value card controls follow the value-series route', ()
     }
     expect(seen[1]).toEqual(seen[0]);
     expect(seen[2]).toEqual(seen[0]);
+  });
+});
+
+// F12.1: one failed read no longer fails the page. What loaded is shown, and
+// the cards that needed the part that did not say so (widgets/index.tsx).
+describe('/dashboard data body: one failed read', () => {
+  it('draws the page with what loaded and names the part that did not', async () => {
+    vi.mocked(getThirtyDayMetrics).mockRejectedValueOnce(new Error('fetch failed'));
+    await (await startBody()).done;
+    expect(widgetProps).toHaveBeenCalledTimes(1);
+    expect(widgetProps.mock.calls[0]![0]).toMatchObject({ itemCount: 3, lowStockCount: 1 });
+    expect([...(widgetFailed.mock.calls[0]![0] as Set<string>)]).toEqual(['metrics']);
+  });
+
+  it('names no part when every read answers', async () => {
+    await (await startBody()).done;
+    expect([...(widgetFailed.mock.calls[0]![0] as Set<string>)]).toEqual([]);
+  });
+
+  it('a refusal is still the page\'s to answer, not a gap in the page', async () => {
+    getDashboardSummary.mockRejectedValueOnce(new ForbiddenError('No.'));
+    await expect((await startBody()).done).rejects.toBeInstanceOf(ForbiddenError);
+    expect(widgetProps).not.toHaveBeenCalled();
   });
 });
