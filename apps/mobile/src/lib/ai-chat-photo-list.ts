@@ -51,3 +51,61 @@ export function photoRefusalSentence(status: number, serverMessage?: string | nu
 export function canSendChat(input: string, busy: boolean, uploading: boolean): boolean {
   return input.trim().length > 0 && !busy && !uploading;
 }
+
+// ── A PDF of a book list (F5-4) ─────────────────────────────────────────────
+// The Paperclip also takes a PDF, through the same extract-isbns-ai route as a
+// photo and under the web's size limit. A PDF is named in its sentences, as the
+// web names its files (apps/web/src/lib/books/isbn-file-read-errors.ts).
+
+/** The most a file may be: the route's own limit (extract-isbns-ai MAX_BYTES), and the web's. */
+export const ATTACH_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Whether a picked file is over the limit. An unknown size is left to the route. */
+export function attachTooLarge(size: number | null | undefined): boolean {
+  return typeof size === 'number' && size > ATTACH_MAX_BYTES;
+}
+
+/** The route's own sentence for a file over the limit, said before anything is uploaded. */
+export function attachTooLargeSentence(size: number): string {
+  return `File is too large (${(size / 1024 / 1024).toFixed(1)} MB). Max is 10 MB.`;
+}
+
+/** A dropped connection while sending the PDF: the web's sentence. */
+export function pdfNotRead(fileName: string): string {
+  return `Couldn't read "${fileName}". Check your connection and try again.`;
+}
+
+/** A gateway gave up on the PDF with no message of the server's: the web's sentence. */
+export function pdfReadTookTooLong(fileName: string): string {
+  return `Reading "${fileName}" took too long. Try again in a moment.`;
+}
+
+/** The sentence for a PDF the server answered with a refusal. */
+export function pdfRefusalSentence(
+  status: number,
+  serverMessage: string | null | undefined,
+  fileName: string,
+): string {
+  const message = typeof serverMessage === 'string' ? serverMessage.trim() : '';
+  if (message) return message;
+  if (isGatewayTimeoutStatus(status)) return pdfReadTookTooLong(fileName);
+  return `Couldn't read "${fileName}" (${status}). Try a different file.`;
+}
+
+/** No ISBN in the PDF: the web's sentence. */
+export function pdfNoIsbns(fileName: string): string {
+  return `No ISBNs found in "${fileName}".`;
+}
+
+/** The message sent for a PDF's ISBNs, in the shape of the photo's. */
+export function pdfListMessage(isbns: readonly string[]): string {
+  return `I uploaded a PDF of a book list. Please add these ${isbns.length} book${
+    isbns.length === 1 ? '' : 's'
+  } by ISBN:\n${isbns.join(', ')}`;
+}
+
+/** A file name safe to send: the picked name when it ends in .pdf, otherwise a plain one. */
+export function pdfUploadName(picked: string | null | undefined): string {
+  const name = (picked ?? '').trim();
+  return /\.pdf$/i.test(name) ? name : 'booklist.pdf';
+}

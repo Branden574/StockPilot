@@ -938,7 +938,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before this the pin was 112e04c2...e1be.
   // Re-pinned with the owner's yes of 2026-12-08 (decision B4; Classic is meant to change: an unknown result and a list that is too long have their own titles). Before this the pin was
   // da65159a...2db0.
-  'app/ai/chat.tsx': '74db2c8678ec5bce213d8db5fb9df75f4812321f09366295505ddd45b59c8772',
+  // Re-pinned for F5-4 (Classic is meant to change: the Paperclip also offers Choose a PDF, a PDF of a book list goes
+  // to the same ISBN reader under the 10 MB limit, and its failures name the file; owner's yes to the features
+  // decisions 2026-12-09). Before this the pin was 74db2c86...8772.
+  'app/ai/chat.tsx': '9ef3e28c871346ecec2a69eb2ac687d21427a063a036b0d73a55ed1a2e59b60f',
   'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
 };
 
