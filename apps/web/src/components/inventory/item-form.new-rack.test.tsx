@@ -416,16 +416,76 @@ describe('ItemForm, New item: a typed rack that does not exist is asked about fi
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it('an edit never asks it (the question belongs to a create)', async () => {
-    vi.mocked(updateItemAction).mockResolvedValueOnce(askedAbout('1-B', 130) as never);
+  // B16: Edit item asks too (it used to refuse with the plain message, and the
+  // server created the rack without asking). The server's half is
+  // inventory.edit-new-rack-question.test.ts.
+  it('Edit item asks in the same words and sends the yes as the answer to this one save', async () => {
+    vi.mocked(updateItemAction)
+      .mockResolvedValueOnce(askedAbout('1-B', 130) as never)
+      .mockResolvedValueOnce({ ok: true, data: { id: 'item-1' } } as never);
     renderForm({ defaults: { id: 'item-1', name: 'Spiral notebook', quantityOnHand: 130 } });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
 
     await typeRack(user, '1', 'B');
     await user.click(screen.getByRole('button', { name: /save changes/i }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(INCIDENT_MESSAGE));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Create new rack 1-B?')).toBeInTheDocument();
+    expect(within(dialog).getByText(INCIDENT_MESSAGE)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Use 17-B instead' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Go back' })).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(vi.mocked(updateItemAction).mock.calls[0]?.[2]).toBeUndefined();
+
+    await pressWhenEnabled(
+      user,
+      within(dialog).getByRole('button', { name: 'Create rack and save' }),
+    );
+
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(updateItemAction).mock.calls[1]?.[2]).toEqual({ confirmNewRack: true });
+    expect(toast.success).toHaveBeenCalledWith('Item updated.');
+  });
+
+  it('Edit item: "Use 17-B instead" saves onto the existing rack and sends no yes; Go back saves nothing', async () => {
+    vi.mocked(updateItemAction)
+      .mockResolvedValueOnce(askedAbout('1-B', 130) as never)
+      .mockResolvedValueOnce({ ok: true, data: { id: 'item-1' } } as never);
+    renderForm({ defaults: { id: 'item-1', name: 'Spiral notebook', quantityOnHand: 130 } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+    await typeRack(user, '1', 'B');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await pressWhenEnabled(
+      user,
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Use 17-B instead' }),
+    );
+
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(updateItemAction).mock.calls[1]?.[2]).toBeUndefined();
+    expect(vi.mocked(updateItemAction).mock.calls[1]?.[1]).toMatchObject({
+      customFields: expect.objectContaining({ rack_number: '17', rack_row: 'B' }),
+    });
+    expect(rackNumberBox()).toHaveValue('17');
+
+  });
+
+  it('Edit item: Go back saves nothing and keeps what was typed', async () => {
+    vi.mocked(updateItemAction).mockResolvedValueOnce(askedAbout('1-B', 130) as never);
+    renderForm({ defaults: { id: 'item-1', name: 'Spiral notebook', quantityOnHand: 130 } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+    await typeRack(user, '1', 'B');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await pressWhenEnabled(
+      user,
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Go back' }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(updateItemAction).toHaveBeenCalledTimes(1);
+    expect(rackNumberBox()).toHaveValue('1');
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

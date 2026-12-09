@@ -5560,7 +5560,23 @@ export class InventoryService {
     }
   }
 
-  async update(id: string, patch: UpdateItemInput) {
+  async update(
+    id: string,
+    patch: UpdateItemInput,
+    opts: {
+      /**
+       * Ask before the edit creates a rack that does not exist (B16): when the
+       * patch sets a rack the item's warehouse does not have and the item has
+       * stock to place onto it, refuse BEFORE anything is written with the
+       * new-rack question, unless `confirmNewRack`. Only the web edit form asks
+       * (updateItemAction); the phone and every other caller keep their
+       * behaviour. Server-only, like the rest of this bag.
+       */
+      askBeforeNewRack?: boolean;
+      /** The person's yes to the new-rack question, for this one save. */
+      confirmNewRack?: boolean;
+    } = {},
+  ) {
     assertPermission(this.ctx, 'items:update');
 
     // Load current row to enforce warehouse-write access and to lock down
@@ -5576,6 +5592,41 @@ export class InventoryService {
     const current = await this.get(id);
     const currentWarehouseId = (current as { warehouse_id?: string | null }).warehouse_id ?? null;
     if (currentWarehouseId) await assertWarehouseAccess(currentWarehouseId, 'write', this.ctx);
+
+    // ═══ A NEW RACK ONLY WHEN THE PERSON SAID SO (B16) ═══
+    // Setting a rack on an edit places the item's stock onto it and creates
+    // the rack when it does not exist (see the placement below). New item,
+    // Add more sizes and Duplicate ask first; this asks the same question, with
+    // the same words, before the first write. Books place through their own
+    // path, and an item with nothing on hand has nothing to place, so neither
+    // is asked about.
+    if (
+      opts.askBeforeNewRack === true &&
+      opts.confirmNewRack !== true &&
+      patch.customFields !== undefined &&
+      ((current as { item_type?: string | null }).item_type ?? null) !== 'book'
+    ) {
+      const rackOfFields = (cf: unknown) => {
+        const fields = (cf ?? {}) as Record<string, unknown>;
+        const parsed = normalizeRackFields({
+          number: typeof fields.rack_number === 'string' ? fields.rack_number : null,
+          row: typeof fields.rack_row === 'string' ? fields.rack_row : null,
+        });
+        const num = parsed.number || null;
+        return { num, row: num ? (parsed.row?.toUpperCase() ?? null) : null };
+      };
+      const was = rackOfFields((current as { custom_fields?: unknown }).custom_fields);
+      const next = rackOfFields(patch.customFields);
+      const units = Number((current as { quantity_on_hand?: number | string | null }).quantity_on_hand ?? 0) || 0;
+      const nextWarehouseId = patch.warehouseId !== undefined ? patch.warehouseId : currentWarehouseId;
+      if (next.num !== null && (next.num !== was.num || next.row !== was.row) && units > 0 && nextWarehouseId) {
+        await this.refuseUnconfirmedNewRack(
+          nextWarehouseId,
+          formatRackLabel({ number: next.num, row: next.row }),
+          units,
+        );
+      }
+    }
 
     // ── Sports profile for the row's FINAL category ─────────────────────────
     // The category the row will HAVE after this patch, so moving an item into
@@ -6537,6 +6588,16 @@ export class InventoryService {
      * acknowledgeStock. Ignored for every other op.
      */
     acknowledgeStock?: boolean;
+    /**
+     * Set rack only (B16): ask before the op creates a rack that does not
+     * exist, as New item and Duplicate do. Refuses BEFORE the label or the
+     * stock is touched, with the new-rack question, unless `confirmNewRack`.
+     * Only the web toolbar asks (bulkUpdateInventoryAction); other callers keep
+     * their behaviour. Server-only, like the rest of this bag.
+     */
+    askBeforeNewRack?: boolean;
+    /** Set rack only: the person's yes to the new-rack question. */
+    confirmNewRack?: boolean;
   }): Promise<{
     ok: number;
     skipped: number;
@@ -6690,6 +6751,26 @@ export class InventoryService {
       const num = parsedRack.number || null;
       const row = num ? parsedRack.row?.toUpperCase() ?? null : null;
       const composedBin = num ? formatRackLabel({ number: num, row }) : null;
+
+      // ═══ A NEW RACK ONLY WHEN THE PERSON SAID SO (B16) ═══
+      // The placement below creates the rack in every warehouse that lacks it.
+      // Ask first, before the label RPC writes anything, for the first
+      // warehouse (in id order) whose selected items hold stock and lack the
+      // rack; the yes covers the others the same way.
+      if (composedBin && input.askBeforeNewRack === true && input.confirmNewRack !== true) {
+        const unitsByWarehouse = new Map<string, number>();
+        const allowed = new Set(allowedIds);
+        for (const r of rows ?? []) {
+          const wh = (r.warehouse_id as string | null) ?? null;
+          const units = Number(r.quantity_on_hand ?? 0) || 0;
+          if (wh && units > 0 && allowed.has(r.id as string)) {
+            unitsByWarehouse.set(wh, (unitsByWarehouse.get(wh) ?? 0) + units);
+          }
+        }
+        for (const [wh, units] of [...unitsByWarehouse].sort(([a], [b]) => (a < b ? -1 : 1))) {
+          await this.refuseUnconfirmedNewRack(wh, composedBin, units);
+        }
+      }
 
       // Batch-read the OLD rack label before the RPC overwrites it, so the
       // per-item audit rows below can carry a real before→after diff

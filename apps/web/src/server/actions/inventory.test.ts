@@ -189,13 +189,34 @@ describe('bulkUpdateInventoryAction', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.data).toEqual({ ok: 3, skipped: 1 });
+    // The web toolbar always asks before a Set rack would create a rack (B16);
+    // the caller cannot switch the question off.
     expect(bulkUpdate).toHaveBeenCalledWith({
       ids: ['a', 'b', 'c', 'd'],
       op: { kind: 'archive' },
+      askBeforeNewRack: true,
+      confirmNewRack: false,
     });
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard/inventory');
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard/books');
     expect(revalidatePath).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('passes the yes to the new-rack question, and cannot be told not to ask (B16)', async () => {
+    const bulkUpdate = vi.fn(async () => ({ ok: 1, skipped: 0 }));
+    vi.mocked(InventoryService.forCurrentUser).mockResolvedValue({ bulkUpdate } as any);
+
+    await bulkUpdateInventoryAction({
+      ids: ['a'],
+      op: { kind: 'set_rack', rackNumber: '99', rackRow: null },
+      confirmNewRack: true,
+      // A request cannot carry the server's own switch.
+      ...({ askBeforeNewRack: false } as object),
+    });
+
+    expect(bulkUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ askBeforeNewRack: true, confirmNewRack: true }),
+    );
   });
 
   // A bulk tag list rides in the URL of every batch of item ids, so it is
