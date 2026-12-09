@@ -96,43 +96,10 @@ export const inventory: AreaSites = {
       action: 'ungroupSelectedAction',
       busy: 'none',
     },
+    // Add more sizes (B40, after the opening stock change).
+    { file: 'components/inventory/add-sized-variants-button.tsx', action: 'bulkCreateSizedVariantsAction' },
   ],
   unconverted: [
-    {
-      file: 'components/inventory/add-sized-variants-button.tsx',
-      action: 'bulkCreateSizedVariantsAction',
-      waitsFor: 'the opening stock change to this file (S8a, web)',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'bulkCreateSizedVariantsAction',
-      waitsFor: 'the opening stock change to this file (S8a, web)',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'createImageUploadAction',
-      waitsFor: 'the opening stock change to this file (S8a, web)',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'recordImageAction',
-      waitsFor: 'the opening stock change to this file (S8a, web)',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'setItemTagsAction',
-      waitsFor: 'a sentence for an item that was saved while this step got no answer',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'setItemPublicVisibilityAction',
-      waitsFor: 'a sentence for an item that was saved while this step got no answer',
-    },
-    {
-      file: 'components/inventory/item-form.tsx',
-      action: 'setItemPublicDisplayAction',
-      waitsFor: 'a sentence for an item that was saved while this step got no answer',
-    },
     {
       file: 'components/inventory/group-linking-review.tsx',
       action: 'linkFamilyAction',
@@ -140,6 +107,31 @@ export const inventory: AreaSites = {
     },
   ],
   ownShape: [
+    {
+      file: 'components/inventory/item-form.tsx',
+      action: 'createImageUploadAction',
+      how: 'Inside the photo loop: a photo whose request gets no answer is counted as not added, with the sentence the item page shows under its uploader (B40).',
+    },
+    {
+      file: 'components/inventory/item-form.tsx',
+      action: 'recordImageAction',
+      how: 'Inside the photo loop: a photo whose request gets no answer is counted as not added, with the sentence the item page shows under its uploader (B40).',
+    },
+    {
+      file: 'components/inventory/item-form.tsx',
+      action: 'setItemTagsAction',
+      how: 'After the save: a step that gets no answer gives the approved "Item saved, but we couldn\'t update its tags" warning; the form has no busy flag of its own (B40).',
+    },
+    {
+      file: 'components/inventory/item-form.tsx',
+      action: 'setItemPublicVisibilityAction',
+      how: 'After the save: a step that gets no answer gives the approved "Item saved, but we couldn\'t update its public visibility" warning (B40).',
+    },
+    {
+      file: 'components/inventory/item-form.tsx',
+      action: 'setItemPublicDisplayAction',
+      how: 'After the save: a step that gets no answer gives the approved "Item saved, but we couldn\'t update its public details" warning (B40).',
+    },
     {
       file: 'components/inventory/image-uploader.tsx',
       action: 'createImageUploadAction',
