@@ -8,6 +8,7 @@ import { StatStrip, StatStripItem } from '@/components/patterns/stat-strip';
 import { ReportBodySkeleton } from '@/components/reports/report-body-skeleton';
 import { PdfDownloadDropdown } from '@/components/reports/pdf-download-dropdown';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
 import { IntentLink } from '@/components/ui/intent-link';
 import {
   Table,
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/table';
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber } from '@/lib/utils';
+import { clampReportPage, pageOfRows } from '@/lib/reports/row-pages';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
 
@@ -40,7 +42,7 @@ const DAY_OPTIONS = [30, 60, 90, 180, 365] as const;
 export default async function DeadStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ days?: string }>;
+  searchParams: Promise<{ days?: string; page?: string }>;
 }) {
   const blocked = await reportPageGate('dead-stock');
   if (blocked) return blocked;
@@ -49,18 +51,22 @@ export default async function DeadStockPage({
   // this is the context the page gate just read.
   const canExport = can(await withContext(), 'reports:export');
   const daysPromise = searchParams.then((params) => clampDays(params.days));
+  const pagePromise = searchParams.then((params) => clampReportPage(params.page));
 
-  return <DaysShell daysPromise={daysPromise} canExport={canExport} />;
+  return <DaysShell daysPromise={daysPromise} pagePromise={pagePromise} canExport={canExport} />;
 }
 
 async function DaysShell({
   daysPromise,
+  pagePromise,
   canExport,
 }: {
   daysPromise: Promise<number>;
+  pagePromise: Promise<number>;
   canExport: boolean;
 }) {
   const days = await daysPromise;
+  const page = await pagePromise;
 
   return (
     <div
@@ -97,15 +103,17 @@ async function DaysShell({
       />
 
       <Suspense fallback={<ReportBodySkeleton />}>
-        <DeadStockBody days={days} />
+        <DeadStockBody days={days} page={page} />
       </Suspense>
     </div>
   );
 }
 
-async function DeadStockBody({ days }: { days: number }) {
+async function DeadStockBody({ days, page }: { days: number; page: number }) {
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.deadStock(days);
+  // The figures above are over every row; the table draws one page.
+  const paged = pageOfRows(data.rows, page);
 
   return (
     <>
@@ -142,7 +150,7 @@ async function DeadStockBody({ days }: { days: number }) {
                 </TableCell>
               </TableRow>
             )}
-            {data.rows.map((r) => (
+            {paged.rows.map((r) => (
               <TableRow key={r.itemId}>
                 <TableCell>
                   {/* The one real drill-down: the item's own page. */}
@@ -176,6 +184,16 @@ async function DeadStockBody({ days }: { days: number }) {
             ))}
           </TableBody>
         </Table>
+        {paged.total > paged.pageSize && (
+          <Pagination
+            className="border-border border-t px-4 py-3"
+            page={paged.page}
+            pageSize={paged.pageSize}
+            total={paged.total}
+            basePath="/dashboard/reports/dead-stock"
+            baseParams={{ days: String(days) }}
+          />
+        )}
       </DetailSection>
     </>
   );
