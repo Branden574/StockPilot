@@ -15,7 +15,7 @@ import {
   readPoRunGroups,
   readPrimaryPhotos,
   readProfilesByIds,
-  readRackHoldings,
+  readPlaceHoldings,
   readReceiptTotals,
   sumReservedByItem,
 } from './id-reads';
@@ -130,36 +130,39 @@ describe('readPrimaryPhotos', () => {
   });
 });
 
-describe('readRackHoldings', () => {
-  it('keeps the rack/crate kind filter, the quantity filter, and the org scope', async () => {
+describe('readPlaceHoldings (N57)', () => {
+  it('reads every location kind with quantity > 0, org-scoped, batched, with name, kind and type', async () => {
     const client = fakePostgrest(
       rowsServer((call) =>
         (inValues(call, 'item_id') ?? []).flatMap((id) => [
-          { item_id: id, quantity: '5', locations: { name: '38-A', kind: 'rack' } },
-          { item_id: id, quantity: 2, locations: [{ name: 'Blue Shelf', kind: 'crate' }] },
+          { item_id: id, quantity: '5', locations: { name: '38-A', kind: 'rack', type: null } },
+          { item_id: id, quantity: 2, locations: [{ name: 'Unplaced', kind: 'unplaced', type: null }] },
+          { item_id: id, quantity: 1, locations: { name: 'DC4', kind: null, type: 'warehouse' } },
           { item_id: id, quantity: 1, locations: null },
         ]),
       ),
     );
-    const holdings = await readRackHoldings(client, ORG, ids(150));
+    const holdings = await readPlaceHoldings(client, ORG, ids(150));
     expect(client.calls).toHaveLength(2);
     expectBatched(client.calls, 'item_id');
     for (const c of client.calls) {
       expect(c.table).toBe('item_stock_levels');
-      expect(c.select).toBe('item_id, quantity, locations!inner(name, kind)');
+      expect(c.select).toBe('item_id, quantity, locations!inner(name, kind, type)');
       expect(filterValue(c, 'eq', 'organization_id')).toBe(ORG);
-      expect(inValues(c, 'locations.kind')).toEqual(['rack', 'crate']);
+      // Every kind: the Unplaced bucket and NULL-kind Sites are what the card names.
+      expect(inValues(c, 'locations.kind')).toBeUndefined();
       expect(filterValue(c, 'gt', 'quantity')).toBe(0);
     }
     expect(holdings.get(uuid(0))).toEqual([
-      { name: '38-A', quantity: 5, kind: 'rack' },
-      { name: 'Blue Shelf', quantity: 2, kind: 'crate' },
+      { name: '38-A', kind: 'rack', type: null, quantity: 5 },
+      { name: 'Unplaced', kind: 'unplaced', type: null, quantity: 2 },
+      { name: 'DC4', kind: null, type: 'warehouse', quantity: 1 },
     ]);
   });
 
-  it('rethrows a failed batch rather than answering "no holdings" (which would show the stale rack label)', async () => {
+  it('rethrows a failed batch rather than answering "no holdings"', async () => {
     const client = fakePostgrest(failingOn('item_id', uuid(210)));
-    await expect(readRackHoldings(client, ORG, ids(300))).rejects.toBeInstanceOf(IdBatchReadError);
+    await expect(readPlaceHoldings(client, ORG, ids(300))).rejects.toBeInstanceOf(IdBatchReadError);
   });
 });
 

@@ -7,7 +7,11 @@ import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
 import { Thumb } from '@/components/ui/thumb';
 import type { StockPill } from '@/lib/expected-items';
-import { groupCellAccessibilityLabel } from '@/lib/list-view-mode';
+import { gridLocationLabel } from '@/lib/grid-location';
+import {
+  groupCellAccessibilityLabel,
+  recordCellAccessibilityLabel,
+} from '@/lib/list-view-mode';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 import { useIsPicked } from '@/lib/use-count-selection';
@@ -33,6 +37,18 @@ interface RecordCellProps<T> {
   name: string;
   /** SKU, or the placement label of an expanded group member. */
   sub: string | null;
+  /**
+   * N57: where the stock sits ("Rack A3", "Unplaced") and the site or
+   * warehouse ("North Warehouse"). One line, "Rack A3 · North Warehouse",
+   * that truncates; null halves are left out, and both null draws nothing.
+   */
+  place?: string | null;
+  site?: string | null;
+  /**
+   * At the largest text sizes (shouldStackRow) the place and the site stack
+   * on two lines that wrap, instead of one truncated line.
+   */
+  stacked?: boolean;
   imageUrl: string | null;
   icon: LucideIcon;
   quantity: number;
@@ -48,6 +64,9 @@ function PhotoGridCellView<T>({
   id,
   name,
   sub,
+  place = null,
+  site = null,
+  stacked = false,
   imageUrl,
   icon,
   quantity,
@@ -59,11 +78,20 @@ function PhotoGridCellView<T>({
 }: RecordCellProps<T>) {
   const { c } = useTheme();
   const picked = useIsPicked(id);
+  const location = gridLocationLabel({ place, site });
   return (
     <Pressable
       onPress={() => (selectMode ? onToggleSelect(item) : onItemPress(id))}
       // In select mode the whole card is the checkbox (D29), as a row is.
       accessibilityRole={selectMode ? 'checkbox' : 'button'}
+      accessibilityLabel={recordCellAccessibilityLabel({
+        name,
+        sub,
+        place,
+        site,
+        quantity,
+        status: pill.label,
+      })}
       accessibilityState={selectMode ? { checked: picked } : undefined}
       style={({ pressed }) => [
         styles.cell,
@@ -88,9 +116,37 @@ function PhotoGridCellView<T>({
         {name}
       </Body>
       {sub ? (
-        <Mono size={11} color={c.ink3} tracking={0.04} numberOfLines={1} style={{ marginTop: 2 }}>
+        <Mono
+          size={11}
+          color={c.ink3}
+          tracking={0.04}
+          numberOfLines={stacked ? undefined : 1}
+          style={{ marginTop: 2 }}
+        >
           {sub}
         </Mono>
+      ) : null}
+      {location ? (
+        stacked ? (
+          // Largest text sizes: the place and the site each on their own
+          // line, wrapping, so nothing is cut and nothing overlaps.
+          <View style={{ marginTop: 2 }}>
+            {place ? (
+              <Mono size={11} color={c.ink2} tracking={0.04}>
+                {place}
+              </Mono>
+            ) : null}
+            {site ? (
+              <Mono size={11} color={c.ink2} tracking={0.04}>
+                {site}
+              </Mono>
+            ) : null}
+          </View>
+        ) : (
+          <Mono size={11} color={c.ink2} tracking={0.04} numberOfLines={1} style={{ marginTop: 2 }}>
+            {location}
+          </Mono>
+        )
       ) : null}
       <View style={styles.foot}>
         <Mono size={15} color={c.ink}>
@@ -111,6 +167,10 @@ interface GroupCellProps {
   name: string;
   /** "3 sizes", "2 placements": the list header's own count words. */
   subtitle: string;
+  /** N57: the racks the group's records sit on ("Racks A3, B1 +2"), or null. */
+  places?: string | null;
+  /** Largest text sizes: the racks line wraps instead of truncating. */
+  stacked?: boolean;
   imageUrl: string | null;
   icon: LucideIcon;
   total: number;
@@ -127,6 +187,8 @@ export const GroupGridCell = React.memo(function GroupGridCell({
   groupKey,
   name,
   subtitle,
+  places = null,
+  stacked = false,
   imageUrl,
   icon,
   total,
@@ -141,7 +203,13 @@ export const GroupGridCell = React.memo(function GroupGridCell({
     <Pressable
       onPress={() => onToggleGroup(groupKey)}
       accessibilityRole="button"
-      accessibilityLabel={groupCellAccessibilityLabel({ expanded, name, subtitle, partialTotal })}
+      accessibilityLabel={groupCellAccessibilityLabel({
+        expanded,
+        name,
+        subtitle,
+        partialTotal,
+        places,
+      })}
       style={({ pressed }) => [
         styles.cell,
         {
@@ -169,6 +237,17 @@ export const GroupGridCell = React.memo(function GroupGridCell({
       <Mono size={11} color={c.ink3} tracking={0.04} style={{ marginTop: 2 }}>
         {subtitle}
       </Mono>
+      {places ? (
+        <Mono
+          size={11}
+          color={c.ink2}
+          tracking={0.04}
+          numberOfLines={stacked ? undefined : 1}
+          style={{ marginTop: 2 }}
+        >
+          {places}
+        </Mono>
+      ) : null}
       <View style={styles.foot}>
         <Mono size={15} color={c.ink}>
           {total}

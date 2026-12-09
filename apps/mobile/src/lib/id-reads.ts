@@ -15,7 +15,7 @@
  * or ./image-cache here (supabase.ts pulls in expo-secure-store).
  */
 
-import type { CountingUnit, RackHoldingLike, SizeScaleValueOrder } from '@stockpilot/core';
+import type { CountingUnit, SizeScaleValueOrder } from '@stockpilot/core';
 
 import {
   fetchAllRowsByIds,
@@ -23,6 +23,7 @@ import {
   type IdReadClient,
   type PageResult,
 } from './id-batches';
+import type { PlaceHolding } from './grid-location';
 import type { PoRunGroup } from './po-size-run';
 
 /** The page promise typed as the rows the caller expects. */
@@ -119,42 +120,50 @@ export async function readPrimaryPhotos(
   return out;
 }
 
-// ── Rack / crate holdings ───────────────────────────────────────────────────
+// ── Every holding (N57) ─────────────────────────────────────────────────────
 
-type LocationEmbed = { name: string | null; kind: string | null };
+type PlaceEmbed = { name: string | null; kind: string | null; type: string | null };
 
 /**
- * Where each item's stock physically is: its item_stock_levels rows with
- * quantity > 0 at a rack or crate. Moved verbatim from the Books list.
+ * Every place each item's stock sits: its item_stock_levels rows with
+ * quantity > 0 at ANY location kind (rack, crate, area, Staging, Unplaced,
+ * and NULL-kind Sites), with the location's name, kind and type. The Grid
+ * cards name the rack and say "Unplaced" from these (src/lib/grid-location.ts).
+ * Read under the member's RLS: since 0371 a member below manager sees the
+ * holdings in their own warehouses only.
  */
-export async function readRackHoldings(
+export async function readPlaceHoldings(
   client: IdReadClient,
   orgId: string,
   itemIds: readonly (string | null | undefined)[],
-): Promise<Map<string, RackHoldingLike[]>> {
+): Promise<Map<string, PlaceHolding[]>> {
   const rows = await fetchAllRowsByIds<{
     item_id: string;
     quantity: number | string | null;
-    locations: LocationEmbed | LocationEmbed[] | null;
+    locations: PlaceEmbed | PlaceEmbed[] | null;
   }>(
     itemIds,
     (batch) => (from, to) =>
       typed(
-        idReadSelect(client, 'item_stock_levels', 'item_id, quantity, locations!inner(name, kind)')
+        idReadSelect(client, 'item_stock_levels', 'item_id, quantity, locations!inner(name, kind, type)')
           .eq('organization_id', orgId)
           .in('item_id', batch)
-          .in('locations.kind', ['rack', 'crate'])
           .gt('quantity', 0)
           .order('id', { ascending: true })
           .range(from, to),
       ),
   );
-  const byItem = new Map<string, RackHoldingLike[]>();
+  const byItem = new Map<string, PlaceHolding[]>();
   for (const lvl of rows) {
     const l = Array.isArray(lvl.locations) ? lvl.locations[0] : lvl.locations;
-    if (!l?.name) continue;
+    if (!l) continue;
     const arr = byItem.get(lvl.item_id) ?? [];
-    arr.push({ name: l.name, quantity: Number(lvl.quantity) || 0, kind: l.kind ?? null });
+    arr.push({
+      name: l.name ?? '',
+      kind: l.kind ?? null,
+      type: l.type ?? null,
+      quantity: Number(lvl.quantity) || 0,
+    });
     byItem.set(lvl.item_id, arr);
   }
   return byItem;

@@ -92,8 +92,30 @@ export function groupCellAccessibilityLabel(args: {
   subtitle: string;
   /** Set when the figures cover the loaded rows only. */
   partialTotal?: number;
+  /** N57: the racks its records sit on ("Racks A3, B1 +2"), when known. */
+  places?: string | null;
 }): string {
   const tail =
     args.partialTotal === undefined ? '' : ` shown, at least ${args.partialTotal} on hand`;
-  return `${args.expanded ? 'Collapse' : 'Expand'} ${args.name}, ${args.subtitle}${tail}`;
+  const places = args.places ? `, ${args.places}` : '';
+  return `${args.expanded ? 'Collapse' : 'Expand'} ${args.name}, ${args.subtitle}${tail}${places}`;
+}
+
+/**
+ * A record card's spoken name (N57): the name, its secondary line, where the
+ * stock sits and the site, then the count and the status. The place and the
+ * site are separate phrases here; the card joins them with a dot.
+ */
+export function recordCellAccessibilityLabel(args: {
+  name: string;
+  sub: string | null;
+  place: string | null;
+  site: string | null;
+  quantity: number;
+  status: string;
+}): string {
+  return [args.name, args.sub, args.place, args.site, `${args.quantity} on hand`, args.status]
+    .map((p) => (p ?? '').trim())
+    .filter(Boolean)
+    .join(', ');
 }

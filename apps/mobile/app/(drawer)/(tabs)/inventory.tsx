@@ -77,9 +77,15 @@ import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/d
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
-import { readErrorMessage, type PageResult } from '@/lib/id-batches';
+import { readErrorMessage, settleIdBatchRead, type PageResult } from '@/lib/id-batches';
 import { readAllLookupPages } from '@/lib/lookup-pages';
-import { readPrimaryPhotos } from '@/lib/id-reads';
+import { readPlaceHoldings, readPrimaryPhotos } from '@/lib/id-reads';
+import {
+  gridGroupPlaces,
+  gridLocationLabel,
+  gridPlaceText,
+  type PlaceHolding,
+} from '@/lib/grid-location';
 import { resolveListThumbnails } from '@/lib/list-thumbnails';
 import { itemListGlyph, type ItemListGlyph } from '@/lib/item-list-glyph';
 import {
@@ -156,6 +162,8 @@ interface Item {
   category_name: string | null;
   primary_location_id: string | null;
   charter_id: string | null;
+  /** The warehouse the record belongs to: the Grid card's site (N57). */
+  warehouse_id: string | null;
   imageUrl: string | null;
   updated_at: string | null;
   /** True only when the SYSTEM auto-archived this item on zero stock
@@ -286,7 +294,12 @@ export default function Inventory() {
   // memo-stable.
   const scaleKey = fontScaleKey(fontScale);
   const openDrawer = () => (navigation as { openDrawer?: () => void }).openDrawer?.();
-  const { activeOrgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
+  const {
+    activeOrgId,
+    activeWarehouseId,
+    loading: workspaceLoading,
+    warehouses,
+  } = useWorkspace();
   const accountInNoWorkspace = useNotInWorkspace();
   // Derived, not stored: orgId IS the workspace switcher's active org. It used
   // to be useState mirrored from activeOrgId by an effect, which is the same
@@ -382,6 +395,12 @@ export default function Inventory() {
   // that session, a regression against the old per-load fetch. Page flips do
   // NOT clear it: that is the cross-page saving it exists for.
   const [images, setImages] = React.useState<ReadonlyMap<string, string | null>>(new Map());
+  // N57: where each record's stock sits (item_stock_levels at every location
+  // kind), resolved for the CURRENT PAGE's rows in one batched read, kept
+  // across page flips and dropped by `load()`, exactly as `images` is. An
+  // empty list records "resolved, no stock anywhere". The Grid card names the
+  // rack and the site from it; a record not resolved yet shows no line.
+  const [places, setPlaces] = React.useState<ReadonlyMap<string, PlaceHolding[]>>(new Map());
   const listRef = React.useRef<FlatList<GroupedRow> | null>(null);
   const [filter, setFilter] = React.useState<FilterState>(EMPTY_FILTER_STATE);
   const [sheetOpen, setSheetOpen] = React.useState(false);
@@ -457,6 +476,10 @@ export default function Inventory() {
   const charterMap = React.useMemo(
     () => new Map(charters.map((x) => [x.id, x.name] as const)),
     [charters],
+  );
+  const warehouseMap = React.useMemo(
+    () => new Map(warehouses.map((w) => [w.id, w.name] as const)),
+    [warehouses],
   );
 
   const loadLookups = React.useCallback(async (orgIdParam: string) => {
@@ -664,6 +687,7 @@ export default function Inventory() {
           category_name: catName,
           primary_location_id: (r.primary_location_id as string | null) ?? null,
           charter_id: (r.charter_id as string | null) ?? null,
+          warehouse_id: (r.warehouse_id as string | null) ?? null,
           updated_at: (r.updated_at as string | null) ?? null,
           auto_archived: Boolean(r.auto_archived),
           awaiting_first_receipt: Boolean(r.awaiting_first_receipt),
@@ -700,6 +724,7 @@ export default function Inventory() {
       // page flip does not. Without this a cover uploaded in the app never
       // reappeared, because a "resolved, no image" entry was never re-asked.
       setImages(new Map());
+      setPlaces(new Map());
       setLoading(false);
     },
     [],
@@ -832,17 +857,43 @@ export default function Inventory() {
     [router],
   );
 
-  // Secondary line for an expanded SKU-group placement — a charter or location
-  // label so same-SKU placements read distinctly (the SKU itself is shared and
-  // would be redundant). Placement bins aren't in this list's select, so this
-  // uses the best available differentiator; null falls back to the SKU.
-  const placementLabelFor = React.useCallback(
-    (it: Item): string | null => {
-      const charter = it.charter_id ? charterMap.get(it.charter_id) : null;
-      const loc = it.primary_location_id ? locationMap.get(it.primary_location_id) : null;
-      return charter ?? loc ?? null;
-    },
+  // N57: the site a Grid card names beside the rack — the record's warehouse,
+  // else its primary location (a Site). Racks have no parent site, so the
+  // warehouse is the building a worker walks into.
+  const siteFor = React.useCallback(
+    (it: Item): string | null =>
+      (it.warehouse_id ? warehouseMap.get(it.warehouse_id) : null) ??
+      (it.primary_location_id ? locationMap.get(it.primary_location_id) : null) ??
+      null,
+    [warehouseMap, locationMap],
+  );
+
+  // Secondary line for an expanded SKU-group placement — where its stock sits
+  // (the rack, from the holdings: N57) and a charter or location label, so
+  // same-SKU placements read distinctly (the SKU itself is shared and would be
+  // redundant). Null falls back to the SKU.
+  const placementSiteFor = React.useCallback(
+    (it: Item): string | null =>
+      (it.charter_id ? charterMap.get(it.charter_id) : null) ??
+      (it.primary_location_id ? locationMap.get(it.primary_location_id) : null) ??
+      null,
     [charterMap, locationMap],
+  );
+  // Where a record's stock sits ("Rack A3", "Unplaced"), once the page's
+  // holdings are read; null until then.
+  const placeFor = React.useCallback(
+    (it: Item): string | null => (places.has(it.id) ? gridPlaceText(places.get(it.id)) : null),
+    [places],
+  );
+  const placementLabelFor = React.useCallback(
+    (it: Item): string | null =>
+      gridLocationLabel({ place: placeFor(it), site: placementSiteFor(it) }),
+    [placeFor, placementSiteFor],
+  );
+  // N57: a grouped card lists the racks its records sit on.
+  const groupPlacesFor = React.useCallback(
+    (rows: readonly Item[]): string | null => gridGroupPlaces(rows.map((r) => places.get(r.id))),
+    [places],
   );
 
   // ── GROUP FIRST, THEN PAGE ────────────────────────────────────────────────
@@ -935,6 +986,34 @@ export default function Inventory() {
     };
   }, [orgId, unresolvedIds]);
 
+  // N57: where the page's stock sits, in ONE batched read per page (never one
+  // per card). A failed read records nothing: the cards show no rack line for
+  // now and the next page view or pull-to-refresh asks again.
+  const unreadPlaceIds = React.useMemo(
+    () => pageItems.filter((it) => !places.has(it.id)).map((it) => it.id),
+    [pageItems, places],
+  );
+  React.useEffect(() => {
+    if (!orgId || unreadPlaceIds.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      const read = await settleIdBatchRead(readPlaceHoldings(supabase, orgId, unreadPlaceIds));
+      if (cancelled) return;
+      if (!read.ok) {
+        console.warn('item places', read.message);
+        return;
+      }
+      setPlaces((prev) => {
+        const next = new Map(prev);
+        for (const id of unreadPlaceIds) next.set(id, read.value.get(id) ?? []);
+        return next;
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, unreadPlaceIds]);
+
   const pageRows = React.useMemo<Item[]>(
     () =>
       pageItems.map((it) => {
@@ -957,6 +1036,7 @@ export default function Inventory() {
         expandedSkuGroups,
         expandedExplicitGroups,
         placementLabelFor,
+        groupPlacesFor,
         datasetIsTruncated: truncated,
       }),
     [
@@ -965,6 +1045,7 @@ export default function Inventory() {
       expandedSkuGroups,
       expandedExplicitGroups,
       placementLabelFor,
+      groupPlacesFor,
       truncated,
     ],
   );
@@ -1148,6 +1229,8 @@ export default function Inventory() {
               explicit ? GROUP_COPY.headerCount(row.recordCount, narrowed) : undefined,
               count,
             )}
+            places={row.places}
+            stacked={stackRows}
             imageUrl={row.coverUrl}
             icon={Layers}
             total={row.total}
@@ -1166,12 +1249,20 @@ export default function Inventory() {
           />
         );
       }
+      // N57: an expanded SKU-group placement (it has a placement label) shows
+      // no SKU (its header has it): its rack goes in the place line and its
+      // charter or site in the site line, which stack and wrap at the largest
+      // text sizes. Every other card: its SKU, then the rack and its warehouse.
+      const placement = row.placementLabel !== null;
       return (
         <PhotoGridCell
           item={row.item}
           id={row.item.id}
           name={row.item.name}
-          sub={row.placementLabel ?? row.item.sku}
+          sub={placement ? null : row.item.sku}
+          place={placeFor(row.item)}
+          site={placement ? placementSiteFor(row.item) : siteFor(row.item)}
+          stacked={stackRows}
           imageUrl={row.item.imageUrl ?? null}
           icon={LIST_GLYPH_ICON[itemListGlyph(row.item)]}
           quantity={row.item.quantity_on_hand}
@@ -1195,6 +1286,10 @@ export default function Inventory() {
       selectMode,
       onItemPress,
       onToggleSelect,
+      placeFor,
+      placementSiteFor,
+      siteFor,
+      stackRows,
     ],
   );
 

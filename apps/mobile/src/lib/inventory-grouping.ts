@@ -166,6 +166,8 @@ export type GroupedRow<T extends GroupableItem> =
       partial: boolean;
       /** First placement with a picture (N54); null: none. */
       coverUrl: string | null;
+      /** Where the placements sit ("Racks A3, B1 +2"), from `groupPlacesFor`; null when unknown. */
+      places: string | null;
     }
   // Group selected (0400): an explicit display group with two or more of its
   // records here. Every figure is derived from those records (each counted
@@ -189,6 +191,8 @@ export type GroupedRow<T extends GroupableItem> =
       status: LifecycleStatus;
       expected: boolean;
       partial: boolean;
+      /** Where its records sit, from `groupPlacesFor`; null when unknown. */
+      places: string | null;
     }
   // A plain item row — standalone, an expanded size-run member, an expanded
   // SKU-group placement (in which case `placementLabel` differentiates it), or
@@ -277,6 +281,12 @@ export interface BuildGroupedRowsOptions<T extends GroupableItem> {
   datasetIsTruncated?: boolean;
   /** Group selected (0400): expanded explicit display groups, by group id. */
   expandedExplicitGroups?: ReadonlySet<string>;
+  /**
+   * N57: where a grouped card's records sit ("Racks A3, B1 +2"), so the Grid
+   * names the racks without expanding the group. Handed the exact rows the
+   * header rolls up. Absent: every header's `places` is null.
+   */
+  groupPlacesFor?: (rows: readonly T[]) => string | null;
 }
 
 const EMPTY: ReadonlySet<string> = new Set();
@@ -356,6 +366,7 @@ export function buildGroupedRows<T extends GroupableItem>(
     enableSizeRuns = true,
     datasetIsTruncated = false,
     expandedExplicitGroups = EMPTY,
+    groupPlacesFor,
   } = opts;
 
   const list = compose(items, enableSizeRuns, {
@@ -399,6 +410,7 @@ export function buildGroupedRows<T extends GroupableItem>(
         status: rollupStatus(e.rows.map((r) => toLifecycle(r.status))),
         expected: e.rows.every((r) => r.awaiting_first_receipt),
         partial: datasetIsTruncated,
+        places: groupPlacesFor?.(e.rows) ?? null,
       });
       continue;
     }
@@ -427,6 +439,7 @@ export function buildGroupedRows<T extends GroupableItem>(
         // guarantees these placements ARE the SKU's placements.
         partial: datasetIsTruncated,
         coverUrl: groupCoverRow(e.rows, (r) => r.imageUrl)?.imageUrl ?? null,
+        places: groupPlacesFor?.(e.rows) ?? null,
       });
       continue;
     }
