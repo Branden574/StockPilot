@@ -33,8 +33,9 @@ import {
 import {
   enableBiometricForUser,
   isBiometricEnabledForUser,
-  promptBiometric,
+  promptBiometricOutcome,
   setBiometricEnabledForUser,
+  type BiometricOutcome,
 } from './biometric';
 import { totalPendingCount } from './cycle-count-cache';
 import { cycleCountSync } from './cycle-count-sync';
@@ -156,10 +157,11 @@ interface AuthState {
   signOut: (opts?: { afterAccountDeleted?: boolean }) => Promise<void>;
   /**
    * Trigger the biometric prompt to unlock the app. Sets `locked=false`
-   * on success. On failure, the lock screen exposes a "use password"
-   * button which calls signOutToFallback() instead.
+   * only on 'unlocked'. On failure, the lock screen exposes a "use password"
+   * button which calls signOutToFallback() instead; 'use_password' (the
+   * sheet's own "Use password instead", N68) takes that same way.
    */
-  unlock: () => Promise<boolean>;
+  unlock: () => Promise<BiometricOutcome>;
   /**
    * Clears the Supabase session locally so the sign-in screen appears.
    * Used when the user can't pass biometric and wants to fall back to
@@ -917,9 +919,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const unlock: AuthState['unlock'] = async () => {
-    const ok = await promptBiometric('Unlock StockPilot');
-    if (ok) setLocked(false);
-    return ok;
+    // Only a passed check lifts the lock. The sheet's own "Use password
+    // instead" comes back as 'use_password' (N68): the lock screen then takes
+    // its button of that name, signOutToFallback, and nothing is unlocked.
+    const outcome = await promptBiometricOutcome('Unlock StockPilot');
+    if (outcome === 'unlocked') setLocked(false);
+    return outcome;
   };
 
   const enableBiometric: AuthState['enableBiometric'] = async () => {

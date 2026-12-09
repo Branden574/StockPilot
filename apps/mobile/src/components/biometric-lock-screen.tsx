@@ -120,10 +120,16 @@ export function BiometricLockScreen() {
     if (busy) return;
     setBusy(true);
     setAttempted(true);
-    const ok = await unlock();
+    const outcome = await unlock();
     setBusy(false);
-    if (!ok) setFailedOnce(true);
-  }, [busy, unlock]);
+    // N68: the system sheet's own "Use password instead" takes this screen's
+    // button of that name. Before, it read as a failed check.
+    if (outcome === 'use_password') {
+      await signOutToFallback();
+      return;
+    }
+    if (outcome !== 'unlocked') setFailedOnce(true);
+  }, [busy, unlock, signOutToFallback]);
 
   React.useEffect(() => {
     if (splashActive) return; // wait for the cold-launch splash to hand off

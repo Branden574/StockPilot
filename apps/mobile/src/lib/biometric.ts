@@ -78,13 +78,51 @@ export async function getBiometricCapability(): Promise<BiometricCapability> {
  * fallback, not the app-level email/password fallback.
  */
 export async function promptBiometric(reason: string): Promise<boolean> {
+  return (await promptBiometricOutcome(reason)) === 'unlocked';
+}
+
+/**
+ * What the person did at the biometric sheet (N68):
+ *   - 'unlocked': the check passed. The ONLY outcome that may unlock.
+ *   - 'use_password': they tapped the sheet's cancel button, which this app
+ *     labels "Use password instead" (`cancelLabel` above), or its fallback
+ *     button. The same choice as the lock screen's button of that name.
+ *   - 'interrupted': the system or the app closed the sheet (the app went to
+ *     the background, another prompt took over). Nobody chose anything.
+ *   - 'failed': anything else (no match, locked out, not enrolled, unknown).
+ *
+ * Error codes as expo-local-authentication 57 reports them: iOS
+ * `convertErrorCode` (LAError.userCancel -> 'user_cancel', .userFallback ->
+ * 'user_fallback', .systemCancel -> 'system_cancel', .appCancel ->
+ * 'app_cancel'); Android maps its negative (cancel) button and a user cancel
+ * to 'user_cancel'. Before, the sheet's "Use password instead" read as a
+ * failed check and the lock screen said "That didn't verify. Try again."
+ */
+export type BiometricOutcome = 'unlocked' | 'use_password' | 'interrupted' | 'failed';
+
+export function biometricOutcome(result: { success: boolean; error?: string }): BiometricOutcome {
+  if (result.success === true) return 'unlocked';
+  switch (result.error) {
+    case 'user_cancel':
+    case 'user_fallback':
+      return 'use_password';
+    case 'system_cancel':
+    case 'app_cancel':
+      return 'interrupted';
+    default:
+      return 'failed';
+  }
+}
+
+/** The biometric sheet, read as an outcome (biometricOutcome). */
+export async function promptBiometricOutcome(reason: string): Promise<BiometricOutcome> {
   const result = await LocalAuthentication.authenticateAsync({
     promptMessage: reason,
     cancelLabel: 'Use password instead',
     disableDeviceFallback: false,
     fallbackLabel: 'Use device passcode',
   });
-  return result.success;
+  return biometricOutcome(result);
 }
 
 export async function isBiometricEnabledForUser(userId: string): Promise<boolean> {
