@@ -334,6 +334,62 @@ describe('InventoryService.bulkUpdate set_rack asks before it creates a rack', (
     );
   });
 
+  const createdIn = (stub: SupabaseStub) =>
+    (stub.chainArgsAll.get('locations.insert') ?? [])
+      .map((c) => (c[0]?.[0] as { warehouse_id: string }).warehouse_id)
+      .sort();
+  const splitHolding = (item_id: string, location_id: string, warehouse_id: string): Holding => ({
+    item_id,
+    location_id,
+    quantity: 3,
+    locations: { kind: 'rack', type: 'shelf', warehouse_id },
+  });
+
+  it('creates the rack only in the warehouses the question named, not where the stock is split', async () => {
+    const stub = stubFor({
+      bulk: true,
+      bulkRows: [
+        { id: 'item-1', warehouse_id: 'wh-1', quantity_on_hand: 10 },
+        { id: 'item-2', warehouse_id: 'wh-2', quantity_on_hand: 5 },
+        { id: 'item-3', warehouse_id: 'wh-3', quantity_on_hand: 6 },
+      ],
+      holdings: [
+        unplaced('item-1', 'wh-1', 10),
+        unplaced('item-2', 'wh-2', 5),
+        splitHolding('item-3', 'rack-a', 'wh-3'),
+        splitHolding('item-3', 'rack-b', 'wh-3'),
+      ],
+    });
+    await svcOf(stub).bulkUpdate({
+      ids: ['item-1', 'item-2', 'item-3'],
+      op,
+      askBeforeNewRack: true,
+      confirmNewRack: true,
+    });
+    expect(createdIn(stub)).toEqual(['wh-1', 'wh-2']);
+  });
+
+  it('asks nothing and creates nothing in a warehouse whose only selected item is split', async () => {
+    const stub = stubFor({
+      bulk: true,
+      bulkRows: [
+        { id: 'item-1', warehouse_id: 'wh-1', quantity_on_hand: 10 },
+        { id: 'item-2', warehouse_id: 'wh-2', quantity_on_hand: 6 },
+      ],
+      holdings: [
+        { item_id: 'item-1', location_id: 'rack-17b', quantity: 10, locations: { kind: 'rack', type: 'shelf', warehouse_id: 'wh-1' } },
+        splitHolding('item-2', 'rack-a', 'wh-2'),
+        splitHolding('item-2', 'rack-b', 'wh-2'),
+      ],
+    });
+    await svcOf(stub).bulkUpdate({
+      ids: ['item-1', 'item-2'],
+      op: { kind: 'set_rack', rackNumber: '17', rackRow: 'B' },
+      askBeforeNewRack: true,
+    });
+    expect(createdIn(stub)).toEqual([]);
+  });
+
   it('keeps its old behaviour for a caller that does not ask', async () => {
     const stub = stubFor({ bulk: true });
     await svcOf(stub).bulkUpdate({ ids: [ITEM], op });

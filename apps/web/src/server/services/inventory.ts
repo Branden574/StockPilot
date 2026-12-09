@@ -9446,8 +9446,15 @@ export class InventoryService {
     // shared by both the not-yet-placed auto-place and the single-holding
     // move below.
     const warehouseIds = new Set<string>();
-    for (const wh of rows.map((r) => r.warehouse_id)) if (wh) warehouseIds.add(wh);
-    for (const mv of singleRackMoves) if (mv.warehouseId) warehouseIds.add(mv.warehouseId);
+    // Only where a holding will actually go: the rack is created in exactly the
+    // warehouses the new-rack question names (rackPlacementUnitsByWarehouse counts
+    // the same not-yet-placed holdings with stock, and the same single-rack moves),
+    // never in the warehouse of a selected item that has nothing to move there.
+    for (const h of levels) {
+      const wh = whByItem.get(h.item_id);
+      if (wh && Number(h.quantity) > 0) warehouseIds.add(wh);
+    }
+    for (const mv of singleRackMoves) if (mv.warehouseId && mv.quantity > 0) warehouseIds.add(mv.warehouseId);
     const rackByWh = new Map<string, string>();
     for (const wh of warehouseIds) {
       const rackId = await this.findOrCreateRackLocation(wh, num, row, name);
@@ -9476,6 +9483,9 @@ export class InventoryService {
       for (let i = 0; i < levels.length; i += CONCURRENCY) {
         await Promise.all(
           levels.slice(i, i + CONCURRENCY).map(async (h) => {
+            // An empty holding has nothing to move, and its warehouse may not
+            // have been resolved above: not a failure to place.
+            if (!(Number(h.quantity) > 0)) return;
             const wh = whByItem.get(h.item_id) ?? null;
             const toLoc = wh ? rackByWh.get(wh) : undefined;
             // No destination: the item has no warehouse, or findOrCreateRackLocation
@@ -9519,6 +9529,7 @@ export class InventoryService {
       for (let i = 0; i < singleRackMoves.length; i += CONCURRENCY) {
         await Promise.all(
           singleRackMoves.slice(i, i + CONCURRENCY).map(async (mv) => {
+            if (!(mv.quantity > 0)) return; // nothing to move
             const toLoc = mv.warehouseId ? rackByWh.get(mv.warehouseId) : undefined;
             if (!toLoc) {
               failedItemIds.add(mv.item_id);
