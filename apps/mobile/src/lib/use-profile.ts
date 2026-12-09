@@ -14,8 +14,9 @@ export interface Profile {
   initials: string;
   /**
    * The profile read for this account has answered (or a cached profile is
-   * shown). False while the first read is in flight, so a screen can tell "no
-   * full name yet" from "no full name" (Home's greeting, B71).
+   * shown). False while the first read is in flight, and after one that failed
+   * or timed out, so a screen can tell "no full name yet" from "no full name"
+   * (Home's greeting, B71, N16).
    */
   loaded: boolean;
 }
@@ -61,11 +62,14 @@ async function readProfile(user: User, cacheKey: string): Promise<Profile> {
   // user_profiles.id IS the auth.users.id (one-to-one mirror table).
   // The web app's profile loader uses the same .eq('id', userId) shape
   // — keep them in sync so avatars uploaded on web show up here.
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('user_profiles')
     .select('full_name, avatar_url, email')
     .eq('id', user.id)
     .maybeSingle();
+  // An answer with an error found nothing: it is not a profile with no name
+  // (Home would greet "there" and the profile would be cached that way).
+  if (error) throw new Error('the profile could not be read');
   const fullName =
     (data?.full_name as string | undefined) ??
     (user.user_metadata?.full_name as string | undefined) ??
@@ -163,11 +167,10 @@ export function useProfile(): Profile {
     let cancelled = false;
     void readProfileBounded(user, cacheKey).then((next) => {
       if (cancelled) return;
-      // A read that failed or timed out keeps what is shown and marks it
-      // answered, so a screen stops waiting for a name; the next mount reads
-      // again.
+      // A read that failed or timed out keeps what is shown, and it stays
+      // "not loaded": it found nothing, which is not a profile with no name
+      // (Home greets "there" only for that, N16). The next mount reads again.
       if (next) setProfile(next);
-      else setProfile((shownNow) => (shownNow.loaded ? shownNow : { ...shownNow, loaded: true }));
     });
     return () => {
       cancelled = true;

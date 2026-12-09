@@ -88,6 +88,14 @@ describe('overdueCountLine', () => {
     expect(overdueCountLine(1)).toBe('1 overdue');
     expect(overdueCountLine(12)).toBe('12 overdue');
   });
+
+  // Added by wave4/phone-small-fixes (N17): the Overdue read is cut at the list's
+  // page size, so its count is a floor, never the whole.
+  it('reads "At least N overdue" when the read was cut, so 105 overdue never reads "100 overdue"', () => {
+    expect(overdueCountLine(100, true)).toBe('At least 100 overdue');
+    expect(overdueCountLine(100, false)).toBe('100 overdue');
+    expect(overdueCountLine(7, true)).toBe('At least 7 overdue');
+  });
 });
 
 describe('poCreatedLabel', () => {

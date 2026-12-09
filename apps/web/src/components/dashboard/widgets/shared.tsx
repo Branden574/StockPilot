@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowUp, CheckCircle2, ChevronRight, type LucideIcon } from 'lucide-react';
-import Link from 'next/link';
 import * as React from 'react';
 
 import { DetailSection, DetailSectionMeta } from '@/components/patterns/detail-section';
 import { cn } from '@/lib/utils';
 
 import type { DeltaToken } from './types';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Shared presentational bits used by more than one dashboard widget, drawn in
@@ -82,7 +82,7 @@ export function NeedsAttentionHero({ items }: { items: AttentionItem[] }) {
         <ul>
           {items.map((item) => (
             <li key={item.id} className="border-border border-b last:border-b-0">
-              <Link
+              <IntentLink
                 href={item.href}
                 data-tone={item.tone}
                 className="hover:bg-muted group grid grid-cols-[8px_minmax(0,1fr)] items-start gap-x-3.5 gap-y-1.5 px-[18px] py-[13px] transition-colors focus-visible:ring-inset focus-visible:ring-offset-0 sm:grid-cols-[8px_minmax(0,1fr)_auto] sm:items-center"
@@ -108,7 +108,7 @@ export function NeedsAttentionHero({ items }: { items: AttentionItem[] }) {
                     strokeWidth={1.8}
                   />
                 </span>
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ul>
@@ -184,7 +184,7 @@ export function QuickAction({
   badge?: string;
 }) {
   return (
-    <Link
+    <IntentLink
       href={href}
       className="border-border hover:border-line-strong hover:bg-muted flex min-h-9 items-center justify-between gap-3 rounded-md border px-3 text-[13px] transition-colors max-sm:min-h-11"
     >
@@ -203,6 +203,6 @@ export function QuickAction({
         )}
         <ChevronRight aria-hidden className="text-ink-4 size-3.5" />
       </span>
-    </Link>
+    </IntentLink>
   );
 }

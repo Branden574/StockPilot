@@ -498,7 +498,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // quantities not recorded, or an item saved with its quantity not confirmed, says "Items saved,
   // quantity not recorded" or "Saved, quantity not confirmed" instead of "Could not add", and OK
   // goes to the list; owner's delegation 2026-12-08). Before this the pin was 684e1382...4d9c.
-  'app/item/new.tsx': '26d5d63406d03f9a6542cf1d715c8b98e0cb60e577a10e49d90f52e1c4faba97',
+  // Re-pinned for N38a (Classic is meant to change: after "Items saved, quantity not recorded" or "Saved, quantity not confirmed" the photos picked on the form are attached to the one saved item, or an alert says none of a run's photos were saved, with the existing sizes sentence; owner's delegation 2026-12-08). Before this the pin was 26d5d634...ba97.
+  // Re-pinned again for N38a after review (Classic is meant to change: the photo alert after a saved single item has the normal path's Later and Add photo buttons instead of a lone OK; owner's delegation 2026-12-08). Before this the pin was a239688a...5090.
+  'app/item/new.tsx': 'bc500d0e672f8aabccfd4705494f45821dd3cfc9fe460ac268a6c75b12719f03',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
@@ -710,8 +712,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // follow the organization's time zone). Before this the pin was 4430bcc0...05c6.
   // Re-pinned with the owner's yes for B55 and B35 (Classic is meant to change: the list says when it shows only the first rows, and the Overdue view says when it is
   // empty). Before this the pin was cb35e02f...87b7.
+  // Re-pinned for N17 (Classic is meant to change: a cut Overdue view reads "At least 100 overdue", not "100 overdue", beside "Showing the first 100 purchase orders."; owner's delegation 2026-12-08). Before this the pin was 0dd9c577...a656.
   'src/screens/purchase-orders.tsx':
-    '0dd9c5779e6b8b933d532f52e4c3dfeed82baf0812c481870cc821894e52a656',
+    'bf087e86ce71d04a7add92334a0c8290c32bbeee30885597e71aa2483e1ff856',
   // Re-pinned for B24 (Classic is meant to change: a Rentals list cut at its 100 rows says "Showing the 100 most recent rentals."; owner's delegation 2026-12-08). Before this the pin was a9b4f8ac...0559.
   'src/screens/rentals.tsx': 'db5b350c0c8e7573997286c36b7c8572870a006de96ae04cdb6c1e246a2d8ae3',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the

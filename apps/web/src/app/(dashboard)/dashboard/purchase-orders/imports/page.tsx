@@ -45,6 +45,7 @@ import {
   type PoImportUploaderProfile,
 } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -267,12 +268,12 @@ export default async function PoImportsPage({
                       answer from this list. An unnamed import (every
                       historical row) renders exactly as it always did: the
                       filename as the link, nothing below it. */}
-                  <Link
+                  <IntentLink
                     href={`/dashboard/purchase-orders/imports/${i.id}`}
                     className="text-foreground font-medium hover:underline"
                   >
                     {i.display_name ?? i.file_name}
-                  </Link>
+                  </IntentLink>
                   {i.display_name && (
                     <p className="text-muted-foreground mt-0.5 truncate font-mono text-[11.5px]">
                       {i.file_name}

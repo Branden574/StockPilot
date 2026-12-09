@@ -10,6 +10,7 @@ import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
 import { createClient } from '@/lib/supabase/server';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
+import { loadItemFormSizeScales, toItemFormCategory } from '@/server/loaders/item-form-sports';
 import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { CustomFieldsService } from '@/server/services/custom-fields';
@@ -118,6 +119,7 @@ export default async function NewBookPage({
     warehouseCharters,
     recent,
     customFieldDefs,
+    { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
     categoriesSvc.list(),
     locationsSvc.list({ sitesOnly: true }),
@@ -131,11 +133,16 @@ export default async function NewBookPage({
     // so this doesn't bleed defaults from the products tab.
     inventorySvc.getRecentDefaults('book'),
     customFieldsSvc.listDefinitions('item'),
+    // B27: a book saved under a Sports category is refused without the size
+    // (or number) the category requires, so the form shows those boxes. The
+    // picker still offers every category (owner question O17).
+    loadItemFormSizeScales(supabase),
   ]);
 
   // moduleAnswer: a state that could not be read is this page's error state
   // with Try again, never a form drawn as if the module were off.
   const lotSerialEnabled = moduleAnswer(await checkModuleAccess('lot_serial'));
+  const sportsEnabled = moduleAnswer(await checkModuleAccess('sports'));
 
   // Same defaults resolution as /dashboard/inventory/new — see that
   // file for the precedence rationale.
@@ -190,7 +197,10 @@ export default async function NewBookPage({
               // The scanned ISBN, when a link brought one (CONFLICTS D3).
               ...(isbn ? { barcode: isbn } : {}),
             }}
-            categories={categories.map((c) => ({ id: c.id as string, name: c.name as string }))}
+            categories={categories.map(toItemFormCategory)}
+            sizeScales={sizeScales}
+            sizeScaleSystems={sizeScaleSystems}
+            sportsEnabled={sportsEnabled}
             locations={locations.map((l) => ({ id: l.id as string, name: l.name as string }))}
             suppliers={suppliers.map((s) => ({ id: s.id as string, name: s.name as string }))}
             tags={tags.map((t) => ({ id: t.id, name: t.name, color: t.color }))}

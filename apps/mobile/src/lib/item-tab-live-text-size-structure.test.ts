@@ -86,6 +86,73 @@ describe('the open item tab after a live text-size change (B61 part 3)', () => {
     expect(serials.match(/key=\{`serials-/g)).toHaveLength(1);
   });
 
+  // Added by wave4/phone-small-fixes (N38b, REVIEW-DRAFTS-945-949.md note 3 of #947): the structure walk in
+  // item-screens-structure.test.ts covers only the four header keys, so nothing else stopped a later stateful
+  // component being added inside the four tab blocks that are keyed whole. A remount on a text-size change would then
+  // drop what that component holds. This walks the four blocks against the tags they hold today and checks the
+  // components they draw hold no state of their own.
+  it('the four keyed tab blocks hold only the tags they hold today, and the parts they draw keep no state', () => {
+    const overview = between("{tab === 'overview' ? (", "{tab === 'movements' ? (");
+    const top = overview.indexOf('<React.Fragment key={`overview-top-${scaleKey}`}>');
+    const serials = overview.indexOf('<SerialsCard');
+    const bottom = overview.indexOf('<React.Fragment key={`overview-bottom-${scaleKey}`}>');
+    const blocks: Record<string, string> = {
+      'overview-top': overview.slice(top, serials),
+      'overview-bottom': overview.slice(bottom),
+      movements: between("{tab === 'movements' ? (", "{tab === 'activity' ? ("),
+      activity: between("{tab === 'activity' ? (", '</ScrollView>'),
+    };
+    // ItemVerificationCard keeps one flag (its Try again button); a change of size mid read leaves that button live
+    // for a second read at most, and sends no write (REVIEW-DRAFTS-945-949.md, #947 note 1).
+    const allowed = new Set([
+      'ActivityIndicator',
+      'ArrowLeftRight',
+      'ArrowUpRight',
+      'AuditCard',
+      'Body',
+      'Boxes',
+      'Button',
+      'Card',
+      'ClipboardCheck',
+      'Display',
+      'Em',
+      'Eyebrow',
+      'GlassItemFigures',
+      'Hair',
+      'History',
+      'ItemVerificationCard',
+      'LoadMoreFooter',
+      'MetaRow',
+      'Mono',
+      'MovementCard',
+      'PackageMinus',
+      'Pill',
+      'Pressable',
+      'QuickBtn',
+      'React.Fragment',
+      'View',
+      'Wrench',
+    ]);
+    for (const [name, block] of Object.entries(blocks)) {
+      expect(block.length, name).toBeGreaterThan(0);
+      expect(block, name).not.toContain('<SerialsCard');
+      for (const tag of new Set([...block.matchAll(/<([A-Z][A-Za-z0-9.]*)/g)].map((m) => m[1]!))) {
+        expect(allowed.has(tag), `${name} holds <${tag}>: add it here only if it keeps no state`).toBe(true);
+      }
+    }
+    const hooks = /\b(useState|useReducer|useRef|useEffect|useLayoutEffect)\b/;
+    const bodyOf = (fn: string) => {
+      const a = SRC.indexOf(`function ${fn}(`);
+      expect(a, fn).toBeGreaterThan(-1);
+      const rest = SRC.slice(a + 1);
+      const end = rest.search(/\n(function |const [A-Z_]+ = |export )/);
+      return end === -1 ? rest : rest.slice(0, end);
+    };
+    for (const fn of ['MovementCard', 'AuditCard', 'LoadMoreFooter', 'QuickBtn', 'MetaRow']) {
+      expect(bodyOf(fn), `${fn} holds state a remount would lose`).not.toMatch(hooks);
+    }
+  });
+
   it('the tab scroller itself is never keyed (it would go back to the top)', () => {
     expect(SRC).not.toMatch(/<ScrollView[^>]*key=/);
   });

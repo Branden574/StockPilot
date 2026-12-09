@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Per-page rack filter. The page passes the distinct rack list it
@@ -55,12 +56,12 @@ export function RackFilterDropdown({ racks }: { racks: string[] }) {
         ) : (
           racks.map((r) => (
             <DropdownMenuItem key={r} asChild>
-              <Link
+              <IntentLink
                 href={buildHref(r)}
                 className={cn(current === r && 'font-semibold')}
               >
                 {r}
-              </Link>
+              </IntentLink>
             </DropdownMenuItem>
           ))
         )}

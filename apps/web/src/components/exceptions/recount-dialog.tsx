@@ -24,6 +24,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { isControlFlow } from '@/lib/control-flow';
 import { listCountAssigneesAction, startRecountAction } from '@/server/actions/exceptions';
+import { IntentLink } from '@/components/ui/intent-link';
 
 const UNASSIGNED = '__unassigned';
 
@@ -345,9 +346,9 @@ export function RecountResultPanel({ summary }: { summary: RecountResultSummary 
         <ul className="space-y-1" data-testid="recount-already-counting">
           {summary.alreadyCounting.map((a) => (
             <li key={a.cycleCountId}>
-              <Link href={`/dashboard/cycle-counts/${a.cycleCountId}`} className="hover:underline">
+              <IntentLink href={`/dashboard/cycle-counts/${a.cycleCountId}`} className="hover:underline">
                 {a.text}
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ul>

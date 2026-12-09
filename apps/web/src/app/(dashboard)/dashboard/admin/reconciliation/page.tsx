@@ -1,4 +1,3 @@
-import Link from 'next/link';
 
 import { FilterChipLink } from '@/components/patterns/chip';
 import { DetailSection } from '@/components/patterns/detail-section';
@@ -21,6 +20,7 @@ import { formatCurrency, formatRelative } from '@/lib/utils';
 
 import { can } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
 // and to glass, so Classic never matches it (glass-scope.guard.test.ts).
@@ -170,12 +170,12 @@ export default async function ReconciliationPage({
               data.rows.map((r) => (
                 <TableRow key={r.purchase_order_id}>
                   <TableCell>
-                    <Link
+                    <IntentLink
                       href={`/dashboard/purchase-orders/${r.purchase_order_id}`}
                       className="text-foreground font-mono text-[12.5px] underline-offset-2 hover:underline"
                     >
                       {r.po_number}
-                    </Link>
+                    </IntentLink>
                   </TableCell>
                   <TableCell>
                     <Badge variant={STATUS_VARIANT[r.status] ?? 'outline'}>

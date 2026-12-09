@@ -42,8 +42,25 @@ vi.mock('@/lib/auth/page-warehouse', () => ({
 }));
 
 vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilter: vi.fn(async () => null) }));
+// B27: the page's Sports facts, per test (the switch, the categories and the
+// row's own variant values).
+const sports = vi.hoisted(() => ({
+  on: false,
+  categories: [] as Array<Record<string, unknown>>,
+  row: {} as Record<string, unknown>,
+}));
 vi.mock('@/lib/modules/module-gate', () => ({
-  checkModuleAccess: vi.fn(async () => ({ enabled: false, canManage: false })),
+  checkModuleAccess: vi.fn(async (module: string) => ({
+    enabled: module === 'sports' && sports.on,
+    canManage: false,
+  })),
+}));
+vi.mock('@/server/loaders/item-form-sports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/loaders/item-form-sports')>()),
+  loadItemFormSizeScales: vi.fn(async () => ({
+    sizeScales: { 'scale-1': [{ value: 'M', isHalf: false }] },
+    sizeScaleSystems: { 'scale-1': null },
+  })),
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
@@ -56,7 +73,7 @@ const { svc } = vi.hoisted(() => ({
   svc: (methods: Record<string, unknown>) => ({ forCurrentUser: async () => methods }),
 }));
 vi.mock('@/server/services/categories', () => ({
-  CategoriesService: svc({ list: async () => [] }),
+  CategoriesService: svc({ list: async () => sports.categories }),
 }));
 vi.mock('@/server/services/locations', () => ({
   LocationsService: svc({ list: async () => [] }),
@@ -95,6 +112,9 @@ beforeEach(() => {
   pageWarehouse.current = { blocked: false, forced: null };
   vi.clearAllMocks();
   ctxHolder.current = { role: 'manager' };
+  sports.on = false;
+  sports.categories = [];
+  sports.row = {};
 });
 
 describe('New book page', () => {
@@ -134,6 +154,38 @@ describe('New book page', () => {
         .defaults;
       expect(defaults).not.toHaveProperty('barcode');
     }
+  });
+
+  // B27: a book saved under a Sports category is refused without the size the
+  // category requires, and this page passed only each category's name, so the
+  // form showed no Size box to give it in.
+  it("hands the form the categories' sports columns, the size scales and the Sports switch", async () => {
+    sports.on = true;
+    sports.categories = [
+      {
+        id: 'cat-j',
+        name: 'Jerseys',
+        supports_sizes: true,
+        parent_id: null,
+        tracking_mode: 'NUMBERED_VARIANT',
+        sports_subcategory_key: 'jerseys',
+        size_scale_id: 'scale-1',
+        tracking_profile: null,
+      },
+    ];
+    render(await page());
+    const props = formProps.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props.sportsEnabled).toBe(true);
+    expect(props.categories).toEqual([
+      expect.objectContaining({
+        id: 'cat-j',
+        sports_subcategory_key: 'jerseys',
+        tracking_mode: 'NUMBERED_VARIANT',
+        size_scale_id: 'scale-1',
+      }),
+    ]);
+    expect(props.sizeScales).toEqual({ 'scale-1': [{ value: 'M', isHalf: false }] });
+    expect(props.sizeScaleSystems).toEqual({ 'scale-1': null });
   });
 
   it('still sends a viewer back to the books list', async () => {

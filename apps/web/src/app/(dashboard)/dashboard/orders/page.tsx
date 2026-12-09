@@ -47,6 +47,7 @@ import {
   isOrderStatusTab,
   type OrderStatusTab as StatusTab,
 } from '@/lib/orders/export';
+import { IntentLink } from '@/components/ui/intent-link';
 
 const PAGE_SIZE = 50;
 
@@ -316,21 +317,21 @@ export default async function OrdersPage({
                 {visible.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="whitespace-nowrap">
-                      <Link
+                      <IntentLink
                         href={`/dashboard/orders/${r.id}`}
                         className="text-foreground font-mono text-[13.5px] font-medium tabular-nums underline-offset-2 hover:underline"
                       >
                         {formatOrderNumber(r.orderNumber) ?? '—'}
-                      </Link>
+                      </IntentLink>
                     </TableCell>
                     <TableCell>
                       <div className="flex min-w-32 items-start gap-2">
-                        <Link
+                        <IntentLink
                           href={`/dashboard/orders/${r.id}`}
                           className="text-foreground min-w-0 underline-offset-2 hover:underline"
                         >
                           <RequesterLabel row={r} />
-                        </Link>
+                        </IntentLink>
                         {r.source === 'public_link' && (
                           <Badge variant="outline" className="shrink-0">
                             Public
