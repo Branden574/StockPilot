@@ -293,6 +293,35 @@ export function stagingListEmptyState(input: {
   return 'nothing_to_place';
 }
 
+// ── Search (F5-5) ───────────────────────────────────────────────────────────
+
+/** What the list says when a search hides every row: the web staging table's sentence. */
+export const STAGING_SEARCH_NO_MATCH_COPY = 'No staging items match these filters.';
+
+/**
+ * Whether a row matches the typed words: a case-insensitive, trimmed substring
+ * of the item's name or SKU (never a pattern). Blank matches every row. The
+ * web's search also reads the PO and receipt numbers; the phone's is name and
+ * SKU over the rows already loaded.
+ */
+export function matchesStagingSearch(
+  row: Pick<StagingWorklistRow, 'name' | 'sku'>,
+  query: string,
+): boolean {
+  const q = query.trim().toLowerCase();
+  if (q === '') return true;
+  return [row.name, row.sku].some((t) => (t ?? '').toLowerCase().includes(q));
+}
+
+/** The rows that match, in their order; the same array when nothing is typed. */
+export function filterStagingRowsBySearch<T extends Pick<StagingWorklistRow, 'name' | 'sku'>>(
+  rows: readonly T[],
+  query: string,
+): readonly T[] {
+  if (query.trim() === '') return rows;
+  return rows.filter((r) => matchesStagingSearch(r, query));
+}
+
 // ── Age / staleness ────────────────────────────────────────────────────────
 
 /** Same threshold the web staging table uses. Keep the two in lockstep. */

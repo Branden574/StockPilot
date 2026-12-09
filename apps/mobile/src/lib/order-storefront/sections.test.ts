@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { prepareCatalog, type KitOffer, type StorefrontItem } from '@stockpilot/core';
+import { prepareCatalog, type KitOffer, type RecentOrder, type StorefrontItem } from '@stockpilot/core';
 
 import {
   EMPTY_FILTER,
@@ -13,6 +13,7 @@ import {
   filterActive,
   homeRows,
   matchingRows,
+  recentRows,
   phoneSortOptions,
   storefrontRowKey,
   toggleAvailability,
@@ -192,5 +193,56 @@ describe('the Sort & filter counts and the browse titles', () => {
     expect(browseTitle({ kind: 'category', category: 'gone' }, view().aisles, words)).toBe('All items');
     expect(browseTitle({ kind: 'kits' }, [], words)).toBe('Kits');
     expect(browseTitle({ kind: 'frequent' }, [], words)).toBe('Frequently ordered');
+  });
+});
+
+describe('Recent items and Order again (F6-1)', () => {
+  const ORDERS: RecentOrder[] = [
+    { id: 'o2', orderNumber: 12, createdAt: '2026-03-02T00:00:00Z', lines: [{ itemId: 'c', quantity: 1 }, { itemId: 'gone', quantity: 2 }] },
+    { id: 'o1', orderNumber: 11, createdAt: '2026-03-01T00:00:00Z', lines: [{ itemId: 'd', quantity: 3 }, { itemId: 'a', quantity: 1 }] },
+    { id: 'o0', orderNumber: 10, createdAt: '2026-02-01T00:00:00Z', lines: [{ itemId: 'gone', quantity: 1 }] },
+  ];
+
+  it('lists my recent items, newest first, only what is in my catalog', () => {
+    expect(recentRows(view({ recent: ORDERS })).map((r) => r.item.id)).toEqual(['c', 'd', 'a']);
+  });
+
+  it('shows Recent items and Order again on the home, after Frequently ordered', () => {
+    const rows = homeRows(view({ recent: ORDERS }), WORDS);
+    const titles = rows.filter((r) => r.kind === 'header').map((r) => (r as { title: string }).title);
+    expect(titles.slice(0, 4)).toEqual(['Frequently ordered', 'Recent items', 'Order again', 'Kits']);
+    const reorders = rows.filter((r) => r.kind === 'reorder');
+    // Newest first; an order none of whose lines can be ordered now is not offered.
+    expect(reorders.map((r) => (r as { order: { id: string } }).order.id)).toEqual(['o2', 'o1']);
+    expect(reorders[0]).toMatchObject({ label: 'SO-000012', orderable: 1, total: 2 });
+  });
+
+  it('leaves both sections out when the orders did not load or there are none', () => {
+    for (const recent of [null, undefined, []] as const) {
+      const rows = homeRows(view({ recent }), WORDS);
+      expect(rows.some((r) => r.kind === 'reorder')).toBe(false);
+      expect(rows.some((r) => r.kind === 'header' && r.title === 'Recent items')).toBe(false);
+    }
+  });
+
+  it('offers See all past five recent items, and a browse view in recency order', () => {
+    const many: RecentOrder[] = [
+      { id: 'm', orderNumber: 1, createdAt: '2026-03-02T00:00:00Z', lines: ['a', 'b', 'c', 'd', 'x0', 'x1', 'x2'].map((itemId) => ({ itemId, quantity: 1 })) },
+    ];
+    const v = view({ recent: many });
+    expect(homeRows(v, WORDS).find((r) => r.kind === 'see-all' && r.target.kind === 'recent')).toMatchObject({ count: 7 });
+    const browse = matchingRows(v, { kind: 'recent' }, EMPTY_FILTER);
+    expect(browse.filter((r) => r.kind === 'item').map((r) => (r as { item: { id: string } }).item.id)).toEqual(['a', 'b', 'c', 'd', 'x0', 'x1', 'x2']);
+  });
+
+  it('the recent target round-trips through the route and is titled', () => {
+    expect(browseHref({ kind: 'recent' })).toBe('/order/new/browse?section=recent');
+    expect(browseTargetFromParams({ section: 'recent' })).toEqual({ kind: 'recent' });
+    expect(browseTitle({ kind: 'recent' }, [], { frequent: 'F', kits: 'K', all: 'A' })).toBe('Recent items');
+  });
+
+  it('every row key stays unique with the new sections', () => {
+    const keys = homeRows(view({ recent: ORDERS }), WORDS).map(storefrontRowKey);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

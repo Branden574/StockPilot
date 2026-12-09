@@ -1,3 +1,4 @@
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { ChevronLeft, Paperclip, Plus, Send, Sparkles } from 'lucide-react-native';
@@ -35,9 +36,16 @@ import {
 import { API_BASE, orgHeader } from '@/lib/api';
 import {
   ASSISTANT_ISBN_LIST_TOO_LONG,
+  attachTooLarge,
+  attachTooLargeSentence,
   canSendChat,
   isbnListTooLong,
   PHOTO_NOT_READ,
+  pdfListMessage,
+  pdfNoIsbns,
+  pdfNotRead,
+  pdfRefusalSentence,
+  pdfUploadName,
   photoRefusalSentence,
 } from '@/lib/ai-chat-photo-list';
 import { CONNECTION_FAILURE_COPY } from '@/lib/connection-copy';
@@ -202,26 +210,43 @@ export default function AIChat() {
   }
 
   /**
-   * Attach a photo of a book list / shelf, send it to the
+   * Attach a photo of a book list / shelf, or a PDF of one, send it to the
    * extract-isbns-ai endpoint, then auto-send the extracted ISBNs as a
-   * chat message. Mirrors the web chat-panel's Paperclip upload — but
-   * uses the camera/library (expo-image-picker) since that's the mobile
-   * way to capture a printed list. (PDF attach would need
-   * expo-document-picker + a native rebuild; photo covers the common case.)
+   * chat message. Mirrors the web chat-panel's Paperclip upload: the
+   * camera/library (expo-image-picker) for a printed list, and a PDF through
+   * expo-document-picker (in every binary since 1.0.2), under the route's
+   * 10 MB limit; a PDF is sent as it is, a photo is resized first.
    */
   async function attachPhoto() {
     if (uploading || busy) return;
-    const choice = await new Promise<'camera' | 'library' | null>((resolve) => {
-      Alert.alert('Attach a book list', 'Snap or pick a photo of a list of books to extract ISBNs.', [
+    const choice = await new Promise<'camera' | 'library' | 'pdf' | null>((resolve) => {
+      Alert.alert('Attach a book list', 'Snap or pick a photo, or choose a PDF, of a list of books to extract ISBNs.', [
         { text: 'Take photo', onPress: () => resolve('camera') },
         { text: 'Choose from library', onPress: () => resolve('library') },
+        { text: 'Choose a PDF', onPress: () => resolve('pdf') },
         { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
       ]);
     });
     if (!choice) return;
 
-    let result: ImagePicker.ImagePickerResult;
-    if (choice === 'camera') {
+    // A PDF goes up as it is: its name for the sentences, its place on the phone.
+    let pdf: { uri: string; name: string } | null = null;
+    let result: ImagePicker.ImagePickerResult | null = null;
+    if (choice === 'pdf') {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const file = picked.assets[0];
+      // Over the limit: said here with the route's sentence, before the upload.
+      if (attachTooLarge(file.size)) {
+        Alert.alert('Upload failed', attachTooLargeSentence(file.size as number));
+        return;
+      }
+      pdf = { uri: file.uri, name: pdfUploadName(file.name) };
+    } else if (choice === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
         Alert.alert('Camera access needed', 'Allow camera to photograph a book list.');
@@ -236,18 +261,19 @@ export default function AIChat() {
       }
       result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, mediaTypes: ImagePicker.MediaTypeOptions.Images });
     }
-    if (result.canceled || !result.assets[0]) return;
+    if (!pdf && (!result || result.canceled || !result.assets[0])) return;
 
-    const asset = result.assets[0];
     setUploading(true);
     try {
       // Resize before upload — full-res library/camera picks are multi-MB; the
       // booklist/ISBN Vision extract is just as accurate at <=1600px and the
       // upload is far faster on cellular.
-      const { uri: resizedUri, ext } = await resizeForUpload(asset.uri, {
-        maxEdge: 1600,
-        quality: 0.8,
-      });
+      const { uri: resizedUri, ext } = pdf
+        ? { uri: pdf.uri, ext: 'pdf' }
+        : await resizeForUpload(result!.assets![0]!.uri, {
+            maxEdge: 1600,
+            quality: 0.8,
+          });
       const {
         data: { session },
       } = await supabase.auth.getSession();
@@ -260,8 +286,8 @@ export default function AIChat() {
               uri: resizedUri,
               // The route sniffs the kind from BOTH name and type, so the
               // extension and the MIME have to agree.
-              fileName: `booklist.${ext}`,
-              contentType: ext === 'png' ? 'image/png' : 'image/jpeg',
+              fileName: pdf ? pdf.name : `booklist.${ext}`,
+              contentType: pdf ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg',
             },
           ],
           headers: {
@@ -272,19 +298,29 @@ export default function AIChat() {
       } catch {
         // No answer at all (a dropped connection): the plain sentence, never
         // the network layer's own words.
-        Alert.alert('Upload failed', PHOTO_NOT_READ);
+        Alert.alert('Upload failed', pdf ? pdfNotRead(pdf.name) : PHOTO_NOT_READ);
         return;
       }
       const json = (await res.json().catch(() => null)) as
         | { isbns?: string[]; totalFound?: number; message?: string }
         | null;
       if (!res.ok) {
-        Alert.alert('Upload failed', photoRefusalSentence(res.status, json?.message));
+        Alert.alert(
+          'Upload failed',
+          pdf
+            ? pdfRefusalSentence(res.status, json?.message, pdf.name)
+            : photoRefusalSentence(res.status, json?.message),
+        );
         return;
       }
       const isbns = json?.isbns ?? [];
       if (isbns.length === 0) {
-        Alert.alert('No ISBNs found', 'Couldn\'t spot any ISBNs in that photo. Try a clearer, closer shot of the list.');
+        Alert.alert(
+          'No ISBNs found',
+          pdf
+            ? pdfNoIsbns(pdf.name)
+            : 'Couldn\'t spot any ISBNs in that photo. Try a clearer, closer shot of the list.',
+        );
         return;
       }
       // The assistant reads up to 50 ISBNs in one message: a longer list is
@@ -295,12 +331,14 @@ export default function AIChat() {
       }
       // Auto-send the extracted ISBNs so the agent can add the books.
       void send(
-        `I uploaded a photo of a book list. Please add these ${isbns.length} book${
-          isbns.length === 1 ? '' : 's'
-        } by ISBN:\n${isbns.join(', ')}`,
+        pdf
+          ? pdfListMessage(isbns)
+          : `I uploaded a photo of a book list. Please add these ${isbns.length} book${
+              isbns.length === 1 ? '' : 's'
+            } by ISBN:\n${isbns.join(', ')}`,
       );
     } catch {
-      Alert.alert('Upload failed', 'Could not process the image.');
+      Alert.alert('Upload failed', pdf ? pdfNotRead(pdf.name) : 'Could not process the image.');
     } finally {
       setUploading(false);
     }
@@ -459,7 +497,7 @@ export default function AIChat() {
                 { opacity: uploading || busy ? 0.4 : pressed ? 0.6 : 1 },
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Attach a book-list photo"
+              accessibilityLabel="Attach a book-list photo or PDF"
               accessibilityState={{ disabled: uploading || busy, busy: uploading }}
             >
               {uploading ? (
