@@ -80,6 +80,18 @@
         0 0 0 var(--lg-ring-w) var(--lg-glass-ring),
         var(--lg-sh-3);
     }
+    /* The page tour's card (components/onboarding/page-tour.tsx: the step card
+       and the first-visit offer) floats over the page it points at. Its classic
+       fill is bg-card, which glass draws as the 46% content fill with no blur,
+       so the page's words ran through the card's own (measured on 2026-12-08:
+       rgba(255,255,255,0.46) by day, rgba(30,35,33,0.46) by night, backdrop
+       filter none). The card is a plain solid surface here, named by the
+       attributes it already carries; Classic keeps bg-card. */
+    :root[data-appearance='liquid-glass']
+      :is([data-tour-open][role='dialog'], [data-tour-open] [role='dialog']) {
+      background-color: var(--lg-surface);
+      color: var(--lg-ink);
+    }
     /* Reduce Transparency, High Contrast and no backdrop-filter support: the
        overlay and floating materials are opaque (tokens.generated.css) and
        nothing is blurred. */
