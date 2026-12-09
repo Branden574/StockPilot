@@ -1,4 +1,5 @@
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { orderThisItemPlan, parseAddItemParam } from '@/lib/order-storefront/order-this-item';
 import { SCAN_ADD_COPY } from '@/lib/order-storefront/scan-add';
 import { parseAddItemsParam, startOrderAddedCopy, startOrderLeftOutCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
@@ -356,7 +357,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   // the cart, and the screen says how many were added and how many were left
   // out. Handled once per arrival; a refusal (the order is being sent) is shown
   // by the storefront itself.
-  const params = useLocalSearchParams<{ addItems?: string }>();
+  const params = useLocalSearchParams<{ addItem?: string; addItems?: string }>();
   const addItemIdsKey = parseAddItemsParam(params.addItems).join(',');
   const addItemIds = React.useMemo(() => (addItemIdsKey ? addItemIdsKey.split(',') : []), [addItemIdsKey]);
   const [startOrderNote, setStartOrderNote] = React.useState<string | null>(null);
@@ -380,6 +381,23 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
     setStartOrderNote(said);
     say(said);
   }, [addItemIds, addItemIdsKey, catalogReadyForStart, session, say]);
+
+  // "Order this item" and Home's "Order supplies" (F6-2) open /order/new?addItem=<id>:
+  // once the catalog is read, one of that item goes into the cart if it is
+  // orderable now, else the screen says it was not added. Handled once per
+  // arrival; a refusal (the order is being sent) is shown by the storefront.
+  const addItemId = parseAddItemParam(params.addItem);
+  const [addItemNote, setAddItemNote] = React.useState<string | null>(null);
+  const addItemDone = React.useRef<string | null>(null);
+    React.useEffect(() => {
+    if (!addItemId || !catalogReadyForStart || addItemDone.current === addItemId) return;
+    addItemDone.current = addItemId;
+    const s = session.getSnapshot();
+    const plan = orderThisItemPlan(addItemId, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
+    if (plan.add) session.dispatch({ type: 'add', itemId: addItemId, quantity: 1 });
+    setAddItemNote(plan.note);
+    if (plan.note) say(plan.note);
+  }, [addItemId, catalogReadyForStart, session, say]);
 
   const qtyMap = React.useMemo(() => buildQtyMap(snap?.cart?.lines ?? []), [snap?.cart?.lines]);
   const answer = snap?.catalog.answer ?? null;
@@ -674,6 +692,11 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       {orderAgainNote ? (
         <Body size={13.5} color={c.ink} accessibilityRole="alert">
           {orderAgainNote}
+        </Body>
+      ) : null}
+      {addItemNote ? (
+        <Body size={13.5} color={c.ink} accessibilityRole="alert">
+          {addItemNote}
         </Body>
       ) : null}
       {startOrderNote ? (

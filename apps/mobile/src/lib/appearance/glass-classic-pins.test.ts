@@ -53,8 +53,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B71 (Classic is meant to change: Home shows no stand-in
   // words at launch: no name until the account's own name loads, no workspace name until the
   // workspace loads, and never the email address). Before this the pin was 49a69d65...9770.
+  // Re-pinned for F6-2 (Classic is meant to change: Home shows an Orders card with Order supplies to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was ae281264...1015.
   'app/(drawer)/(tabs)/index.tsx':
-    'ae28126428037ce34b050e34ca9cb956866c92dda0ca01472e1381802f2c1015',
+    'b871abd44566fc936c40ca4a9d1cc433acbb1398e5f418ae025f2361ab9c6a33',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -225,7 +226,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B61 part 3 (Classic is meant to change: the open item tab is laid out again after a live
   // text-size change, with the movement note sheet moved up to the screen; the words, order and
   // look are the same; owner's delegation 2026-12-08). Before this the pin was 9a771e2c...1758.
-  'app/item/[id].tsx': '5403802d0f501c69c974ee088345448cbf54a54b98d62283877acda146704bf6',
+  // Re-pinned for F6-2 (Classic is meant to change: an active item shows Order this item to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was 5403802d...4bf6.
+  'app/item/[id].tsx': 'e55f3dce5c7cdea8f4b5a2dc49421bf47a596b56859380217b88fdafd59333c4',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
@@ -429,8 +431,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for F6-7 (Classic is meant to change: the storefront opened with picked items adds those orderable here and says how many were added and left out; reason = F6-7 Start an order from the Items
   // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
   // Re-pinned again for F6-7 (the left-out line now has its own true sentence, "N items you picked cannot be ordered here ..."; reason = F6-7 review fix, owner's yes to the features decisions 2026-12-09). Before this the pin was 9e0874dd...2de7. Re-recorded fresh after merging main (F6-3 and F6-5 are on main), 2026-12-09.
+  // Re-pinned for F6-2 (Classic is meant to change: the storefront opened with a named item adds one when it is orderable now, else says it was not added; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
   'src/components/order-storefront/catalog-screen.tsx':
-    '7dc586eec48d8a8869b45b64e0bdbe1490696bac4f74a41d14d32a7509b72bfc',
+    'e52924443b6b427927c0bec30d9920b6a12602a4c440b0f3dfb53ea25e3d333f',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).
