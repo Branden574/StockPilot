@@ -5620,10 +5620,16 @@ export class InventoryService {
       const units = Number((current as { quantity_on_hand?: number | string | null }).quantity_on_hand ?? 0) || 0;
       const nextWarehouseId = patch.warehouseId !== undefined ? patch.warehouseId : currentWarehouseId;
       if (next.num !== null && (next.num !== was.num || next.row !== was.row) && units > 0 && nextWarehouseId) {
-        await this.refuseUnconfirmedNewRack(
-          nextWarehouseId,
+        // Ask only where the placement would put stock on the new rack: an
+        // item whose stock is split across racks is relabelled and never
+        // moved, so nothing would create the rack the question names. A
+        // failed read asks as before.
+        const plan =
+          (await this.rackPlacementUnitsByWarehouse([id], () => nextWarehouseId)) ??
+          new Map([[nextWarehouseId, units]]);
+        await this.refuseUnconfirmedNewRackIn(
+          plan,
           formatRackLabel({ number: next.num, row: next.row }),
-          units,
         );
       }
     }
@@ -6753,23 +6759,29 @@ export class InventoryService {
       const composedBin = num ? formatRackLabel({ number: num, row }) : null;
 
       // ═══ A NEW RACK ONLY WHEN THE PERSON SAID SO (B16) ═══
-      // The placement below creates the rack in every warehouse that lacks it.
-      // Ask first, before the label RPC writes anything, for the first
-      // warehouse (in id order) whose selected items hold stock and lack the
-      // rack; the yes covers the others the same way.
+      // The placement below creates the rack in every warehouse that lacks it
+      // and where it moves stock. Ask first, before the label RPC writes
+      // anything, naming every such warehouse: the yes covers all of them.
       if (composedBin && input.askBeforeNewRack === true && input.confirmNewRack !== true) {
+        const warehouseByItem = new Map<string, string | null>();
         const unitsByWarehouse = new Map<string, number>();
         const allowed = new Set(allowedIds);
         for (const r of rows ?? []) {
           const wh = (r.warehouse_id as string | null) ?? null;
           const units = Number(r.quantity_on_hand ?? 0) || 0;
           if (wh && units > 0 && allowed.has(r.id as string)) {
+            warehouseByItem.set(r.id as string, wh);
             unitsByWarehouse.set(wh, (unitsByWarehouse.get(wh) ?? 0) + units);
           }
         }
-        for (const [wh, units] of [...unitsByWarehouse].sort(([a], [b]) => (a < b ? -1 : 1))) {
-          await this.refuseUnconfirmedNewRack(wh, composedBin, units);
-        }
+        // Only the warehouses the placement would create the rack in, and the
+        // units it would move there; every one of them is named. A failed read
+        // asks from the stock counts, as before.
+        const plan =
+          (await this.rackPlacementUnitsByWarehouse([...warehouseByItem.keys()], (itemId) =>
+            warehouseByItem.get(itemId) ?? null,
+          )) ?? unitsByWarehouse;
+        await this.refuseUnconfirmedNewRackIn(plan, composedBin);
       }
 
       // Batch-read the OLD rack label before the RPC overwrites it, so the
@@ -9434,8 +9446,15 @@ export class InventoryService {
     // shared by both the not-yet-placed auto-place and the single-holding
     // move below.
     const warehouseIds = new Set<string>();
-    for (const wh of rows.map((r) => r.warehouse_id)) if (wh) warehouseIds.add(wh);
-    for (const mv of singleRackMoves) if (mv.warehouseId) warehouseIds.add(mv.warehouseId);
+    // Only where a holding will actually go: the rack is created in exactly the
+    // warehouses the new-rack question names (rackPlacementUnitsByWarehouse counts
+    // the same not-yet-placed holdings with stock, and the same single-rack moves),
+    // never in the warehouse of a selected item that has nothing to move there.
+    for (const h of levels) {
+      const wh = whByItem.get(h.item_id);
+      if (wh && Number(h.quantity) > 0) warehouseIds.add(wh);
+    }
+    for (const mv of singleRackMoves) if (mv.warehouseId && mv.quantity > 0) warehouseIds.add(mv.warehouseId);
     const rackByWh = new Map<string, string>();
     for (const wh of warehouseIds) {
       const rackId = await this.findOrCreateRackLocation(wh, num, row, name);
@@ -9464,6 +9483,9 @@ export class InventoryService {
       for (let i = 0; i < levels.length; i += CONCURRENCY) {
         await Promise.all(
           levels.slice(i, i + CONCURRENCY).map(async (h) => {
+            // An empty holding has nothing to move, and its warehouse may not
+            // have been resolved above: not a failure to place.
+            if (!(Number(h.quantity) > 0)) return;
             const wh = whByItem.get(h.item_id) ?? null;
             const toLoc = wh ? rackByWh.get(wh) : undefined;
             // No destination: the item has no warehouse, or findOrCreateRackLocation
@@ -9507,6 +9529,7 @@ export class InventoryService {
       for (let i = 0; i < singleRackMoves.length; i += CONCURRENCY) {
         await Promise.all(
           singleRackMoves.slice(i, i + CONCURRENCY).map(async (mv) => {
+            if (!(mv.quantity > 0)) return; // nothing to move
             const toLoc = mv.warehouseId ? rackByWh.get(mv.warehouseId) : undefined;
             if (!toLoc) {
               failedItemIds.add(mv.item_id);
@@ -9683,23 +9706,51 @@ export class InventoryService {
     rawLabel: string,
     units: number,
   ): Promise<void> {
-    const rack = this.manualCreateRack(rawLabel);
-    const existing = await new LocationsService(this.ctx).findRackOrCrate(
-      this.rackLookup(warehouseId, rack.number, rack.row, rack.name),
-    );
-    if (existing) return;
+    await this.refuseUnconfirmedNewRackIn(new Map([[warehouseId, units]]), rawLabel);
+  }
 
-    // Only now, for the words: the warehouse's racks (for "Did you mean
-    // 17-B?") and its name. Both fail soft. A question without near-matches,
-    // or without the warehouse's name, is still the right question.
-    const [labels, warehouseName] = await Promise.all([
-      this.rackLabelsIn(warehouseId),
-      this.warehouseNameOf(warehouseId),
+  /**
+   * The same question for a request whose yes would create the rack in SEVERAL
+   * warehouses (bulk Set rack across warehouses): every warehouse that lacks
+   * the rack is named, in the sentence's own "in ..." place, and the units are
+   * the total that will move into the new racks. One warehouse reads exactly as
+   * before. The near-matches come from the first warehouse that lacks it (in id
+   * order). If any of those names cannot be read the sentence names none (the
+   * fail-soft form the single warehouse already had) rather than a partial list.
+   */
+  private async refuseUnconfirmedNewRackIn(
+    unitsByWarehouse: ReadonlyMap<string, number>,
+    rawLabel: string,
+  ): Promise<void> {
+    const rack = this.manualCreateRack(rawLabel);
+    const missing: Array<{ warehouseId: string; units: number }> = [];
+    for (const [warehouseId, units] of [...unitsByWarehouse].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const existing = await new LocationsService(this.ctx).findRackOrCrate(
+        this.rackLookup(warehouseId, rack.number, rack.row, rack.name),
+      );
+      if (!existing) missing.push({ warehouseId, units });
+    }
+    if (missing.length === 0) return;
+
+    // Only now, for the words: the first such warehouse's racks (for "Did you
+    // mean 17-B?") and every such warehouse's name. Both fail soft. A question
+    // without near-matches, or without the warehouses' names, is still the
+    // right question.
+    const [labels, names] = await Promise.all([
+      this.rackLabelsIn(missing[0]!.warehouseId),
+      Promise.all(missing.map((m) => this.warehouseNameOf(m.warehouseId))),
     ]);
+    const known = names.filter((n): n is string => n !== null);
+    const warehouseName =
+      known.length === missing.length
+        ? known.length > 1
+          ? `${known.slice(0, -1).join(', ')} and ${known[known.length - 1]}`
+          : known[0]!
+        : null;
     const detail = newRackConfirmationDetail({
       label: rack.name,
       warehouseName,
-      quantity: units,
+      quantity: missing.reduce((sum, m) => sum + m.units, 0),
       existingLabels: labels,
       // Worded for what THIS member's yes can do (2026-10-25). The placement
       // creates the rack under locations:manage and moves the stock under
@@ -9710,6 +9761,61 @@ export class InventoryService {
     // Someone created the rack between the two reads: nothing new to create.
     if (!detail) return;
     throw new ServiceError('conflict', detail.message, { ...detail });
+  }
+
+  /**
+   * Where a Set rack placement would put stock onto the typed rack, and how
+   * much: units per warehouse, read the way placeItemsOntoRackByName reads
+   * (stock not yet placed moves; a single rack holding moves; a SPLIT item,
+   * counting fine-grained placements in warehouses the caller cannot see,
+   * moves nothing and so creates nothing). The new-rack question asks only
+   * about these, so its "Continuing creates it and moves N units into it" is
+   * true. `warehouseOf` is the warehouse a not-yet-placed holding is placed in
+   * (the item's own). Returns null when a read failed: the caller then asks the
+   * way it did before, from the stock counts.
+   */
+  private async rackPlacementUnitsByWarehouse(
+    itemIds: readonly string[],
+    warehouseOf: (itemId: string) => string | null,
+  ): Promise<Map<string, number> | null> {
+    if (itemIds.length === 0) return new Map();
+    let holdings: Array<{
+      item_id: string;
+      location_id: string;
+      quantity: number;
+      locations: { kind: string | null; type: string | null; warehouse_id: string | null } | null;
+    }>;
+    try {
+      holdings = (await this.holdingsForItemIds<unknown>(
+        [...itemIds],
+        'item_id, location_id, quantity, locations!inner(kind, type, warehouse_id)',
+      )) as unknown as typeof holdings;
+    } catch {
+      return null;
+    }
+    const elsewhere = await this.hiddenHoldingsFor([...itemIds]);
+    if (!elsewhere.ok) return null;
+    const out = new Map<string, number>();
+    const add = (warehouseId: string | null, qty: number) => {
+      if (warehouseId && qty > 0) out.set(warehouseId, (out.get(warehouseId) ?? 0) + qty);
+    };
+    const placedByItem = new Map<string, typeof holdings>();
+    for (const h of holdings) {
+      if (h.locations != null && isRackShelfLocation(h.locations)) {
+        const arr = placedByItem.get(h.item_id) ?? [];
+        arr.push(h);
+        placedByItem.set(h.item_id, arr);
+      } else {
+        add(warehouseOf(h.item_id), Number(h.quantity));
+      }
+    }
+    for (const [itemId, hs] of placedByItem) {
+      const hidden = elsewhere.byItem.get(itemId)?.rackLocationCount ?? 0;
+      if (hs.length + hidden !== 1) continue;
+      const h = hs[0]!;
+      add(h.locations?.warehouse_id ?? warehouseOf(itemId), Number(h.quantity));
+    }
+    return out;
   }
 
   /**
