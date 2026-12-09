@@ -202,14 +202,31 @@ describe('ItemForm edit: the boxes a Sports category asks for', () => {
     expect(sentPatch()).toMatchObject({ categoryId: JERSEYS_ID, variantSize: 'M' });
   });
 
-  it('keeps the stored size when the Size box is emptied, so emptying it is never refused', async () => {
+  it('clears the stored size when the Size box is emptied and the category does not require one (N42)', async () => {
+    renderForm({ defaults: { categoryId: PLAIN_ID, variantSize: 'M' } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.clear(screen.getByLabelText(/^Size\s*(\(optional\))?$/));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
+    // Sent as null, so "Item updated." is true: the size is gone.
+    expect(sentPatch().variantSize).toBeNull();
+  });
+
+  it('does not let an emptied Size box pass as saved when the category requires a size (N42)', async () => {
     renderForm({ defaults: { categoryId: JERSEYS_ID, variantSize: 'M' } });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.clear(screen.getByLabelText('Size'));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter a size.')).toBeInTheDocument();
+    expect(updateItemAction).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing for the size when the box was empty and stays empty', async () => {
+    renderForm({ defaults: { categoryId: PLAIN_ID, variantSize: 'M' } });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateItemAction).toHaveBeenCalledTimes(1));
-    // Nothing sent: the server keeps the row's size (emptyToUndefined).
-    expect(sentPatch().variantSize).toBeUndefined();
+    expect(sentPatch().variantSize).toBe('M');
   });
 
   it('asks for a size system when a sized item moves into Shoes on a scale that sets none', async () => {

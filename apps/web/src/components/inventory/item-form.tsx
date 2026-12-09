@@ -914,7 +914,9 @@ export function ItemForm({
         // when it CHANGED or the row MOVES to another category. What the save
         // leaves on the row: an emptied Size box sends nothing (the stored
         // size stays), an emptied number box clears the number, and a size
-        // system is never cleared.
+        // system is never cleared. (N42: an emptied Size box that held a size
+        // CLEARS it, as the number box does; a category that requires a size
+        // then asks for one.)
         const typed = (v: string | null | undefined) =>
           typeof v === 'string' && v.trim().replace(/^#+/, '').trim().length > 0 ? v : null;
         const jerseyAfter = clearsStoredJerseyNumber(
@@ -932,7 +934,9 @@ export function ItemForm({
           requiredAttributeProblems(
             editSportsProfile,
             {
-              variantSize: typed(values.variantSize) ?? storedVariant.variantSize,
+              variantSize: clearsStoredSize(storedVariant.variantSize, values.variantSize)
+                ? null
+                : (typed(values.variantSize) ?? storedVariant.variantSize),
               variantSizeSystem: values.variantSizeSystem ?? storedVariant.variantSizeSystem,
               jerseyNumber: jerseyAfter,
             },
@@ -1817,10 +1821,18 @@ export function ItemForm({
     const editFields = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
     // An emptied number box that held the row's number clears it (the schema
     // reads an empty box as "no change"; clearsStoredJerseyNumber).
-    const editValues =
-      isEdit && clearsStoredJerseyNumber(defaults?.jerseyNumber, getValues('jerseyNumber'))
-        ? { ...editFields, jerseyNumber: null }
-        : editFields;
+    // The same for an emptied Size box that held a size (N42).
+    const editValues = isEdit
+      ? {
+          ...editFields,
+          ...(clearsStoredJerseyNumber(defaults?.jerseyNumber, getValues('jerseyNumber'))
+            ? { jerseyNumber: null }
+            : {}),
+          ...(clearsStoredSize(defaults?.variantSize, getValues('variantSize'))
+            ? { variantSize: null }
+            : {}),
+        }
+      : editFields;
     const action =
       isEdit && defaults?.id
         ? // The third argument only after the person said yes to creating the
@@ -2384,8 +2396,9 @@ export function ItemForm({
             // reach either. Shown for a row that ALREADY carries a size, and
             // (B27) for one whose Sports category asks for a size, so no plain
             // widget's or book's edit form gains a field, and the create form
-            // is byte-unchanged. Clearing it is still a no-op rather than a
-            // clear (emptyToUndefined; repo-wide zod convention).
+            // is byte-unchanged. Emptying it clears the size (N42): the form
+            // sends null, as for the number box, because the schema reads an
+            // empty box as "no change" and "Item updated." would be untrue.
             if (isEdit) {
               if (!editFieldShown('variantSize')) return <div />;
               return (
@@ -3507,6 +3520,19 @@ function Field({
       {error && <p className="text-destructive text-[12px] leading-[17px]">{error}</p>}
     </div>
   );
+}
+
+/**
+ * Whether an edit's Size box, holding `raw`, CLEARS the row's stored size
+ * (N42). The schema reads an empty box as "no change", so an emptied box that
+ * held a size sends null; the server refuses it where the category requires a
+ * size ("Size is required for ...: enter a size."), and the form says so first.
+ */
+function clearsStoredSize(
+  stored: string | null | undefined,
+  raw: string | null | undefined,
+): boolean {
+  return (stored ?? '').trim().length > 0 && (raw ?? '').trim().length === 0;
 }
 
 /**

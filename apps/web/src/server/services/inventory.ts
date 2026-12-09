@@ -6415,6 +6415,7 @@ export class InventoryService {
             after.num,
             after.row,
             rackName,
+            'Edit item',
           );
           // Stock in another warehouse (0371) did not move either, so the
           // label is ahead of it just the same.
@@ -9660,6 +9661,10 @@ export class InventoryService {
     num: string | null,
     row: string | null,
     name: string,
+    // What the movement note says started the move. Bulk Set rack is the
+    // default; Edit item passes its own, so a one-item edit is not recorded as
+    // a bulk action (N41).
+    source: 'bulk Set rack' | 'Edit item' = 'bulk Set rack',
   ): Promise<{ placed: number; failedItemIds: string[]; elsewhereItemIds: string[] }> {
     if (itemIds.length === 0 || !num) return { placed: 0, failedItemIds: [], elsewhereItemIds: [] };
 
@@ -9855,7 +9860,7 @@ export class InventoryService {
                   fromLocationId: h.location_id,
                   toLocationId: toLoc,
                   quantity: Number(h.quantity),
-                  notes: `Placed on rack ${name} (bulk Set rack)`,
+                  notes: `Placed on rack ${name} (${source})`,
                 },
                 { auditInto: transferAudits },
               );
@@ -9893,7 +9898,7 @@ export class InventoryService {
                   fromLocationId: mv.location_id,
                   toLocationId: toLoc,
                   quantity: mv.quantity,
-                  notes: `Moved to rack ${name} (bulk Set rack)`,
+                  notes: `Moved to rack ${name} (${source})`,
                 },
                 { auditInto: transferAudits },
               );
