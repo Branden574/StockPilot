@@ -73,7 +73,12 @@ import {
   readDisplayGroups,
   runGroupRowAccessibilityAction,
 } from '@/lib/display-groups';
-import { TRAILING_COLUMN_MAX_WIDTH, fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
+import {
+  TRAILING_COLUMN_MAX_WIDTH,
+  fontScaleKey,
+  gridCellKey,
+  shouldStackRow,
+} from '@/lib/dynamic-type-layout';
 import { listStatusPredicate, stockPill, stockPillFor } from '@/lib/expected-items';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { signListThumbnails } from '@/lib/image-cache';
@@ -444,6 +449,13 @@ export default function Inventory() {
     sidePadding: lg ? 16 : 20,
     gap: GRID_GAP,
   });
+  // N58: a live text-size change mounts fresh Grid cards (keyed on the size
+  // through the keyExtractor), as the Table's rows are; they kept the old
+  // measured size and drew every line clipped. The list keeps its place.
+  const gridKeyExtractor = React.useCallback(
+    (r: GroupedRow): string => gridCellKey(r.key, scaleKey),
+    [scaleKey],
+  );
   // Select mode ends when the bar stops having anything to offer (the role or
   // the permissions arrived, or changed), so no bar is left with no action.
   React.useEffect(() => {
@@ -1505,7 +1517,7 @@ export default function Inventory() {
           key={`list-${gridMode ? `grid-${gridColumns}` : 'list'}`}
           ref={listRef}
           data={groupedRows}
-          keyExtractor={keyExtractor}
+          keyExtractor={gridMode ? gridKeyExtractor : keyExtractor}
           numColumns={gridMode ? gridColumns : 1}
           columnWrapperStyle={gridMode ? gridColumnWrapperStyle : undefined}
           contentContainerStyle={{

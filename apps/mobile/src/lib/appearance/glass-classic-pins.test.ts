@@ -105,8 +105,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // card lists its racks, "Racks A3, B1 +2"; an expanded placement names its rack and site on
   // lines that wrap; the page's holdings are read in batches of up to 100 ids; owner's delegation
   // 2026-12-08). Before this the pin was 448826e0...2723.
+  // Re-pinned again for N58 (Classic is meant to change: after a live text-size change the Grid's
+  // cards are mounted afresh and measure at the new size, as the Table's rows already were; they
+  // kept the old size and clipped every line; owner's delegation 2026-12-08). Before this the pin
+  // was 23eb22e3...7f4f.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '23eb22e3512cdd1fad58edcb06da86c2543a6ba5545726d9699d9eff80597f4f',
+    '2fcf89c13ab9c00c0b64991786d06c16f1130127d694a73656fe54643105826e',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -410,8 +414,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // card lists its racks, "Racks A3, B1 +2"; the one holdings read per load now carries every
   // location kind, and the rack rule still reads only its rack and crate rows; owner's delegation
   // 2026-12-08). Before this the pin was bb89145b...fd7d.
+  // Re-pinned again for N58 (Classic is meant to change: after a live text-size change the Grid's
+  // cards are mounted afresh and measure at the new size, as the Table's rows already were; they
+  // kept the old size and clipped every line; owner's delegation 2026-12-08). Before this the pin
+  // was 1a316d3a...6a2d.
   'app/(drawer)/(tabs)/books.tsx':
-    '1a316d3afe6c704f3d5457e6c43977269a6ae3adb31a245291bda71d79e16a2d',
+    '54009ee41714abf65a0da544c02fdbb8d9ca235a506f8b8f74f50222f28fe224',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
