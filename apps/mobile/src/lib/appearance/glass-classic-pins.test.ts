@@ -54,8 +54,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // words at launch: no name until the account's own name loads, no workspace name until the
   // workspace loads, and never the email address). Before this the pin was 49a69d65...9770.
   // Re-pinned for F6-2 (Classic is meant to change: Home shows an Orders card with Order supplies to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was ae281264...1015.
-  'app/(drawer)/(tabs)/index.tsx':
-    'b871abd44566fc936c40ca4a9d1cc433acbb1398e5f418ae025f2361ab9c6a33',
+  // Re-pinned for N48 (Classic is meant to change: Home asks again for a profile whose read failed
+  // when it comes into focus and when the app returns, so the name comes back without a restart;
+  // nothing is drawn differently and no new words; owner's delegation 2026-12-08). Before this the pin
+  // was b871abd4...6a33.
+  'app/(drawer)/(tabs)/index.tsx': '7b303e9ae9f537bbe2d308a02c25b9b51fdd7c9f0229f136cddeb0b84a567be9',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.

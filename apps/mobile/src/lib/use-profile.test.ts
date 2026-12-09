@@ -195,3 +195,37 @@ describe('the profile read is bounded, and an answer after a sign-out is not kep
     expect(lab.sent).toBe(2);
   });
 });
+
+describe('a profile that failed to load is read again when asked (N48)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('after a failed read, retryProfileReads reads again and shows the name; Home asks on focus and when the app returns', async () => {
+    lab.error = { message: 'canceling statement due to statement timeout' };
+    profileHook.useProfile();
+    await flush();
+    expect(shown.length).toBe(0); // nothing shown over the failure: still not loaded
+    // The connection is back; Home comes into focus (or the app returns to the foreground).
+    lab.error = null;
+    profileHook.retryProfileReads();
+    await flush();
+    const applied = shown.at(-1) as Profile;
+    expect(applied.fullName).toBe('Pat Example');
+    expect(applied.loaded).toBe(true);
+  });
+
+  it('a profile that loaded is not read again by a retry', async () => {
+    profileHook.useProfile();
+    await flush();
+    const before = shown.length;
+    lab.sent = 0;
+    profileHook.retryProfileReads();
+    await flush();
+    expect(lab.sent).toBe(0);
+    expect(shown.length).toBe(before);
+  });
+});

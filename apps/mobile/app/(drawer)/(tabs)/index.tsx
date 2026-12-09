@@ -71,7 +71,7 @@ import { refreshHome } from '@/lib/home-refresh';
 import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
 import { readSetUpInputsForHold } from '@/lib/set-up-inputs';
 import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
-import { useProfile } from '@/lib/use-profile';
+import { retryProfileReads, useProfile } from '@/lib/use-profile';
 import { supabase } from '@/lib/supabase';
 import { syncBadgeState } from '@/lib/sync-badge';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -269,10 +269,22 @@ export default function Home() {
   );
   React.useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setNow(new Date());
+      if (state === 'active') {
+        setNow(new Date());
+        // A profile whose read failed is read again when the app returns (N48).
+        retryProfileReads();
+      }
     });
     return () => sub.remove();
   }, []);
+
+  // A profile whose read failed (no name in the greeting) is read again when Home comes into
+  // focus: Home stays mounted behind the other tabs, so nothing else asks until a restart (N48).
+  useFocusEffect(
+    React.useCallback(() => {
+      retryProfileReads();
+    }, []),
+  );
 
   // Unread-notification count for the header bell badge. A cheap head-count
   // query (partial index notifications_user_unread_idx). Kept separate from the
