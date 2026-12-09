@@ -1,7 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { renderToStream } from '@react-pdf/renderer';
 
-import { can, formatCycleCountNumber, resolveOrgTimezone, variantLabel } from '@stockpilot/core';
+import {
+  can,
+  countFilterLabel,
+  formatCycleCountNumber,
+  parseCountFilterCriteria,
+  parseCountSheetPart,
+  resolveOrgTimezone,
+  variantLabel,
+} from '@stockpilot/core';
 
 import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { ForbiddenError } from '@/lib/auth/warehouse';
@@ -10,6 +18,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
 import { countSheetLocationLabel } from '@/lib/pdf/count-sheet-location';
+import { countSheetPart, orderCountSheetLines } from '@/lib/pdf/count-sheet-parts';
 import { CycleCountSheetPdf, type CycleCountPdfLine } from '@/lib/pdf/cycle-count';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { invalidPathIdResponse } from '@/server/lib/path-id';
@@ -23,6 +32,9 @@ import { WarehousesService } from '@/server/services/warehouses';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
+
+/** A ?part= that is malformed, or past the count's last part. */
+const PART_MISSING_MESSAGE = 'That part of the count sheet does not exist.';
 export const dynamic = 'force-dynamic';
 
 export async function GET(
@@ -55,6 +67,20 @@ export async function GET(
       ctx,
       can(ctx, 'cycle_counts:read') ? 'cycle_counts:read' : 'stock:adjust',
     );
+    // F14: a count over 1,000 lines prints in numbered parts (?part=N). Only
+    // the FORM of part is a request check, made here before the budget: a
+    // malformed part spends nothing. Whether that part exists depends on the
+    // lines this reader can read, so it is checked after the one get() below.
+    const partValues = req.nextUrl.searchParams.getAll('part');
+    const partForm =
+      partValues.length > 1 ? ({ ok: false } as const) : parseCountSheetPart(partValues[0] ?? null);
+    if (!partForm.ok) {
+      return NextResponse.json(
+        { error: 'validation_error', message: PART_MISSING_MESSAGE },
+        { status: 400 },
+      );
+    }
+
     // The export budget is spent only once the caller may have this export
     // (a refused caller must not spend it or trip the abuse alert).
     const limited = await exportRateLimited(req, ctx.userId, ctx.organizationId);
@@ -63,12 +89,110 @@ export async function GET(
     const ccSvc = new CycleCountsService(ctx);
     const warehousesSvc = new WarehousesService(ctx);
 
+    // The one read of the count: the header and every line this reader may
+    // see under the line rule. Every total on the sheet (Lines, the number of
+    // parts) is this array's length, never a figure stored on the header.
     const { header, lines } = await ccSvc.get(id);
+    const isVarianceReport = header.status !== 'in_progress';
 
+    // Product-group NAMES for whatever groups this count touches, so the sheet
+    // can print "Nike Pegasus 41" over its size run instead of a uuid. Only
+    // resolved when the sports module is on AND at least one line is actually
+    // grouped — a non-sports count does no extra work and prints unchanged.
+    const groupIds = Array.from(
+      new Set(
+        lines
+          .map((l) => l.item?.group_id ?? null)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    );
+    const groupNameById = new Map<string, string>();
+    if (groupIds.length > 0 && ctx.enabledModules.has('sports')) {
+      const display = await new ProductGroupsService(ctx).displayByIds(groupIds);
+      for (const [gid, d] of display) groupNameById.set(gid, d.name);
+    }
+
+    const lineRows: Array<CycleCountPdfLine & { itemId: string | null }> = lines.map((l) => ({
+      lineId: l.id,
+      itemId: l.item_id,
+      sku: l.item?.sku ?? '',
+      name: l.item?.name ?? 'Unknown item',
+      unitOfMeasure: l.item?.unit_of_measure ?? '',
+      location: null,
+      expectedQuantity: Number(l.expected_quantity) || 0,
+      // Pass counted qty so the PDF can render a variance report when
+      // the count is closed. The PDF component decides what to render
+      // based on cycle.status.
+      countedQuantity:
+        l.counted_quantity == null ? null : Number(l.counted_quantity),
+      // Both gated on the sports module (Task 17 review fix): groupId used to
+      // be set unconditionally, so a module-off org's non-null group_id (an
+      // item can carry one even after sports is disabled — the column isn't
+      // cleared) still reached the PDF. groupCountSheetLines() only checks
+      // `groupId` to decide whether to print group blocks at all, so it
+      // printed a "Product group" header (groupName was already null) over
+      // what should have been the flat, pre-sports sheet.
+      groupId: ctx.enabledModules.has('sports') ? (l.item?.group_id ?? null) : null,
+      groupName:
+        ctx.enabledModules.has('sports') && l.item?.group_id
+          ? (groupNameById.get(l.item.group_id) ?? null)
+          : null,
+      variantLabel: variantLabel({
+        jerseyNumber: l.item?.jersey_number ?? null,
+        size: l.item?.variant_size ?? null,
+      }),
+    }));
+
+    // ONE total order, then the asked-for part of it (part 1 when none was
+    // asked for). The range check runs against this same array, after the
+    // budget and the one read: an out-of-range part has spent one unit.
+    const ordered = orderCountSheetLines(
+      lineRows,
+      isVarianceReport ? 'variance_report' : 'count_sheet',
+    );
+    const part = countSheetPart(ordered, partForm.part ?? 1);
+    if (!part) {
+      const parts = countSheetPart(ordered, 1)!.parts;
+      return NextResponse.json(
+        {
+          error: 'validation_error',
+          message: `${PART_MISSING_MESSAGE} This count prints in ${parts} ${parts === 1 ? 'part' : 'parts'}.`,
+        },
+        { status: 400 },
+      );
+    }
+    const partLines = part.lines;
+
+    const criteria = parseCountFilterCriteria(
+      (header as { filter_criteria?: unknown }).filter_criteria ?? null,
+    );
     let warehouseName: string | null = null;
-    if (header.warehouse_id) {
+    let warehouseNameById: Map<string, string> | null = null;
+    if (header.warehouse_id || criteria) {
       const warehouses = await warehousesSvc.list();
-      warehouseName = warehouses.find((w) => w.id === header.warehouse_id)?.name ?? null;
+      warehouseNameById = new Map(warehouses.map((w) => [w.id, w.name]));
+      warehouseName = header.warehouse_id
+        ? (warehouseNameById.get(header.warehouse_id) ?? null)
+        : null;
+    }
+    // The filter's warehouse is named by the filter's own warehouse id (the
+    // name stored at start when the reader cannot see it), never by the
+    // header's warehouse.
+    const filterLabel = criteria
+      ? countFilterLabel(criteria, (wid) => warehouseNameById?.get(wid) ?? null)
+      : null;
+
+    // The assignee's name, as the detail page reads it.
+    let assigneeName: string | null = null;
+    const assignedTo = (header as { assigned_to?: string | null }).assigned_to ?? null;
+    if (assignedTo) {
+      const { data: assignee } = await ctx.supabase
+        .from('user_profiles')
+        .select('full_name, email')
+        .eq('id', assignedTo)
+        .maybeSingle();
+      const a = assignee as { full_name: string | null; email: string | null } | null;
+      assigneeName = a?.full_name?.trim() || a?.email || null;
     }
 
     // Pull the walk-to label for each item in one shot so the counter knows
@@ -77,8 +201,9 @@ export async function GET(
     // free-text bin_location, then the site name. The site name alone (old
     // behavior) printed "DC4" on every row — useless for finding the stock.
     // inventory_items already belongs to the same org via RLS.
-    const itemIds = lines
-      .map((l) => l.item_id)
+    // This part's items only: a part never looks up another part's lines.
+    const itemIds = partLines
+      .map((l) => l.itemId)
       .filter((v): v is string => Boolean(v));
     const binByItem = new Map<string, string | null>();
     // BATCHED: get() now returns EVERY line (no 1000-row cap), so a
@@ -149,52 +274,12 @@ export async function GET(
       binByItem.set(row.id, label);
     }
 
-    // Product-group NAMES for whatever groups this count touches, so the sheet
-    // can print "Nike Pegasus 41" over its size run instead of a uuid. Only
-    // resolved when the sports module is on AND at least one line is actually
-    // grouped — a non-sports count does no extra work and prints unchanged.
-    const groupIds = Array.from(
-      new Set(
-        lines
-          .map((l) => l.item?.group_id ?? null)
-          .filter((v): v is string => Boolean(v)),
-      ),
-    );
-    const groupNameById = new Map<string, string>();
-    if (groupIds.length > 0 && ctx.enabledModules.has('sports')) {
-      const display = await new ProductGroupsService(ctx).displayByIds(groupIds);
-      for (const [gid, d] of display) groupNameById.set(gid, d.name);
-    }
-
-    const lineRows: CycleCountPdfLine[] = lines.map((l) => ({
-      sku: l.item?.sku ?? '',
-      name: l.item?.name ?? 'Unknown item',
-      unitOfMeasure: l.item?.unit_of_measure ?? '',
-      location: binByItem.get(l.item_id) ?? null,
-      expectedQuantity: Number(l.expected_quantity) || 0,
-      // Pass counted qty so the PDF can render a variance report when
-      // the count is closed. The PDF component decides what to render
-      // based on cycle.status.
-      countedQuantity:
-        l.counted_quantity == null ? null : Number(l.counted_quantity),
-      // Both gated on the sports module (Task 17 review fix): groupId used to
-      // be set unconditionally, so a module-off org's non-null group_id (an
-      // item can carry one even after sports is disabled — the column isn't
-      // cleared) still reached the PDF. groupCountSheetLines() only checks
-      // `groupId` to decide whether to print group blocks at all, so it
-      // printed a "Product group" header (groupName was already null) over
-      // what should have been the flat, pre-sports sheet.
-      groupId: ctx.enabledModules.has('sports') ? (l.item?.group_id ?? null) : null,
-      groupName:
-        ctx.enabledModules.has('sports') && l.item?.group_id
-          ? (groupNameById.get(l.item.group_id) ?? null)
-          : null,
-      variantLabel: variantLabel({
-        jerseyNumber: l.item?.jersey_number ?? null,
-        size: l.item?.variant_size ?? null,
-      }),
+    const printLines: CycleCountPdfLine[] = partLines.map(({ itemId, ...l }) => ({
+      ...l,
+      location: (itemId && binByItem.get(itemId)) || null,
     }));
 
+    const generatedAt = new Date();
     const { data: org } = await ctx.supabase
       .from('organizations')
       .select('name, logo_url, timezone')
@@ -218,8 +303,21 @@ export async function GET(
           startedAt: header.started_at ?? null,
           status: header.status,
           timeZone: resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone),
+          filterLabel,
+          assigned: assignedTo !== null,
+          assigneeName,
+          generatedAt: generatedAt.toISOString(),
         }}
-        lines={lineRows}
+        lines={printLines}
+        part={{
+          part: part.part,
+          parts: part.parts,
+          firstLine: part.firstLine,
+          lastLine: part.lastLine,
+          lineTotal: part.lineTotal,
+          grouped: part.grouped,
+          continuingGroupKeys: part.continuingGroupKeys,
+        }}
         org={{ name: orgName, logoUrl: orgLogoUrl }}
       />,
     );
@@ -239,14 +337,18 @@ export async function GET(
           // report in the audit trail. Different artifact, same route.
           variant:
             header.status === 'in_progress' ? 'count_sheet' : 'variance_report',
-          line_count: lineRows.length,
+          line_count: printLines.length,
+          part: part.part,
+          parts: part.parts,
         },
       },
       ctx,
     );
 
     const reference = formatCycleCountNumber(header.count_number);
-    const filename = reference ? `cycle-count-${reference}.pdf` : `cycle-count-${id.slice(0, 8)}.pdf`;
+    const base = reference ? `cycle-count-${reference}` : `cycle-count-${id.slice(0, 8)}`;
+    const filename =
+      part.parts > 1 ? `${base}-part-${part.part}-of-${part.parts}.pdf` : `${base}.pdf`;
     return new NextResponse(stream as unknown as ReadableStream<Uint8Array>, {
       status: 200,
       headers: {

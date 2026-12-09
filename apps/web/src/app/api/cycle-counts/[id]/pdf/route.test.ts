@@ -267,7 +267,7 @@ describe('GET /api/cycle-counts/[id]/pdf — the location lookup batches', () =>
     expect(sent.map((l) => l.length)).toEqual([100, 100, 50]);
     const printed = capturedLines();
     expect(printed).toHaveLength(250);
-    expect(printed[249]!.location).toContain('BIN-249');
+    expect(printed.find((l) => l.lineId === 'line-249')!.location).toContain('BIN-249');
   });
 
   it('a big count never has more than 6 lookups in flight', async () => {
@@ -481,5 +481,250 @@ describe('GET /api/cycle-counts/[id]/pdf — warehouse access that could not be 
       message: "We couldn't check your warehouse access. Try again in a moment.",
     });
     expect(renderToStream).not.toHaveBeenCalled();
+  });
+});
+
+
+/**
+ * F14-4: a count prints in numbered parts of 1,000 lines over one total
+ * order. The FORM of ?part= is checked before the export budget (a malformed
+ * part spends nothing); whether the part exists is checked after the one
+ * get() read, against the same ordered lines the sheet renders, so the part
+ * count and the Lines figure are always the reader's own lines.
+ */
+describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the line total', () => {
+  const W1 = 'f1400000-0000-4000-8000-0000000000d4';
+  const W2 = 'f1400000-0000-4000-8000-0000000000d9';
+  const itemId = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  const lineIdOf = (i: number) => `11111111-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  function plainLine(i: number) {
+    const l = groupedLine();
+    return {
+      ...l,
+      id: lineIdOf(i),
+      item_id: itemId(i),
+      item: { ...l.item, id: itemId(i), sku: `LW-${String(i).padStart(5, '0')}`, name: `Lab Widget ${i}`, group_id: null },
+    };
+  }
+  let get: ReturnType<typeof vi.fn>;
+
+  function serve(lines: unknown[], headerOver: Record<string, unknown> = {}) {
+    get = vi.fn(async () => ({ header: { ...header(), count_number: 123, ...headerOver }, lines }));
+    vi.mocked(CycleCountsService).mockImplementation(function () {
+      return { get } as never;
+    });
+  }
+  function reqWith(query: string) {
+    return new NextRequest(`https://test.local/api/cycle-counts/${CC_ID}/pdf${query}`);
+  }
+  function captured(): {
+    lines: CycleCountPdfLine[];
+    cycle: Record<string, unknown>;
+    part: Record<string, unknown> | null;
+  } {
+    const call = vi.mocked(renderToStream).mock.calls.at(-1);
+    return (call?.[0] as unknown as { props: never }).props;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(exportRateLimited).mockResolvedValue(null as never);
+    vi.mocked(WarehousesService).mockImplementation(function () {
+      return {
+        list: async () => [
+          { id: W1, name: 'F14 DC-4' },
+          { id: W2, name: 'F14 DC-9' },
+        ],
+      } as never;
+    });
+    vi.mocked(withApiContext).mockResolvedValue(
+      ctxWith(new Set<ModuleId>([...DEFAULT_MODULE_IDS])) as never,
+    );
+  });
+
+  for (const bad of ['abc', '0', '10000', '', '1.5', '-1', '01', ' 1']) {
+    it(`?part=${JSON.stringify(bad)} is a 400 that spends nothing and reads nothing`, async () => {
+      serve([plainLine(1)]);
+      const res = await GET(reqWith(`?part=${encodeURIComponent(bad)}`), await paramsFor(CC_ID));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'validation_error',
+        message: 'That part of the count sheet does not exist.',
+      });
+      expect(exportRateLimited).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expect(renderToStream).not.toHaveBeenCalled();
+    });
+  }
+
+  it('two part values are a 400 that spends nothing', async () => {
+    serve([plainLine(1)]);
+    const res = await GET(reqWith('?part=1&part=2'), await paramsFor(CC_ID));
+    expect(res.status).toBe(400);
+    expect(exportRateLimited).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('a part past the end is a 400 after one unit and one read, naming the parts', async () => {
+    serve(Array.from({ length: 1_001 }, (_, i) => plainLine(i + 1)));
+    const res = await GET(reqWith('?part=3'), await paramsFor(CC_ID));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'validation_error',
+      message: 'That part of the count sheet does not exist. This count prints in 2 parts.',
+    });
+    expect(exportRateLimited).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(renderToStream).not.toHaveBeenCalled();
+  });
+
+  it('?part=2 of a one-part count says it prints in 1 part', async () => {
+    serve([plainLine(1)]);
+    const res = await GET(reqWith('?part=2'), await paramsFor(CC_ID));
+    expect(res.status).toBe(400);
+    expect((await res.json()).message).toBe(
+      'That part of the count sheet does not exist. This count prints in 1 part.',
+    );
+  });
+
+  it('1,001 lines: parts 1 and 2 together print every line once, in one order, and name their files', async () => {
+    // Shuffled SKUs, so the route's own order decides which line is last.
+    const lines = Array.from({ length: 1_001 }, (_, i) => plainLine(((i * 7919) % 1_001) + 1));
+    serve(lines);
+    const one = await GET(reqWith('?part=1'), await paramsFor(CC_ID));
+    expect(one.status).toBe(200);
+    expect(one.headers.get('content-disposition')).toBe(
+      'inline; filename="cycle-count-CC-000123-part-1-of-2.pdf"',
+    );
+    const p1 = captured();
+    expect(p1.lines).toHaveLength(1_000);
+    expect(p1.part).toMatchObject({ part: 1, parts: 2, firstLine: 1, lastLine: 1_000, lineTotal: 1_001 });
+
+    const two = await GET(reqWith('?part=2'), await paramsFor(CC_ID));
+    expect(two.headers.get('content-disposition')).toBe(
+      'inline; filename="cycle-count-CC-000123-part-2-of-2.pdf"',
+    );
+    const p2 = captured();
+    expect(p2.lines.map((l) => l.sku)).toEqual(['LW-01001']);
+    expect(p2.part).toMatchObject({ part: 2, parts: 2, firstLine: 1_001, lastLine: 1_001 });
+
+    const union = [...p1.lines, ...p2.lines].map((l) => l.lineId);
+    expect(new Set(union).size).toBe(1_001);
+    expect([...union].sort()).toEqual(lines.map((l) => l.id).sort());
+    expect(union).toEqual(
+      Array.from({ length: 1_001 }, (_, i) => lineIdOf(i + 1)),
+    );
+
+    // Each part's location lookup asks only for its own items.
+    const { audit } = await import('@/server/services/audit');
+    expect(vi.mocked(audit).mock.calls.map((c) => (c[0] as { extra: Record<string, unknown> }).extra))
+      .toEqual([
+        expect.objectContaining({ part: 1, parts: 2, line_count: 1_000 }),
+        expect.objectContaining({ part: 2, parts: 2, line_count: 1 }),
+      ]);
+  });
+
+  it('no part on a 1,001-line count prints part 1 with the parts information', async () => {
+    serve(Array.from({ length: 1_001 }, (_, i) => plainLine(i + 1)));
+    const res = await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toBe(
+      'inline; filename="cycle-count-CC-000123-part-1-of-2.pdf"',
+    );
+    expect(captured().lines).toHaveLength(1_000);
+    expect(captured().part).toMatchObject({ part: 1, parts: 2 });
+  });
+
+  it('exactly 1,000 lines prints in one part, file name unchanged', async () => {
+    serve(Array.from({ length: 1_000 }, (_, i) => plainLine(i + 1)));
+    const res = await GET(reqWith('?part=1'), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toBe('inline; filename="cycle-count-CC-000123.pdf"');
+    expect(captured().lines).toHaveLength(1_000);
+    expect(captured().part).toMatchObject({ part: 1, parts: 1, lineTotal: 1_000 });
+  });
+
+  it('the Lines total and the parts come from the lines this reader read, never the header', async () => {
+    // A header that (wrongly) carried a bigger total must not reach the sheet.
+    serve([plainLine(1), plainLine(2), plainLine(3)], {
+      warehouse_id: W1,
+      scope: 'selection',
+      filter_criteria: {
+        v: 1,
+        kind: 'filter',
+        warehouseId: W1,
+        warehouseName: 'F14 DC-4',
+        types: 'both',
+        below: 10,
+        matched: 18,
+        lineCount: 18,
+      },
+    });
+    const res = await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    const props = captured();
+    expect(props.lines).toHaveLength(3);
+    expect(props.part).toMatchObject({ part: 1, parts: 1, lineTotal: 3 });
+    expect(JSON.stringify({ ...props.cycle, generatedAt: null, startedAt: null })).not.toMatch(/\b18\b/);
+  });
+
+  it('the filter line names the warehouse by the criteria, not the header', async () => {
+    serve([plainLine(1)], {
+      warehouse_id: W2,
+      scope: 'selection',
+      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'Old DC-4 name', types: 'books', below: 10 },
+    });
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(captured().cycle.filterLabel).toBe('F14 DC-4 · Books only · Under 10 units at start');
+    expect(captured().cycle.warehouseName).toBe('F14 DC-9');
+  });
+
+  it('falls back to the stored warehouse name when the reader cannot see the warehouse', async () => {
+    vi.mocked(WarehousesService).mockImplementation(function () {
+      return { list: async () => [] } as never;
+    });
+    serve([plainLine(1)], {
+      warehouse_id: W1,
+      scope: 'selection',
+      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'F14 DC-4', types: 'items', below: null },
+    });
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(captured().cycle.filterLabel).toBe('F14 DC-4 · Items only · Any quantity');
+  });
+
+  it('a count without a filter prints no filter line', async () => {
+    serve([plainLine(1)]);
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(captured().cycle.filterLabel).toBeNull();
+  });
+
+  it('names the assignee, or says Unassigned', async () => {
+    const assignee = 'a5510000-0000-4000-8000-000000000001';
+    const stub = makeSupabaseStub({
+      'inventory_items.select': { data: [], error: null },
+      'organizations.select': { data: { name: 'Acme', logo_url: null }, error: null },
+      'user_profiles.select': { data: { full_name: 'Dana Reyes', email: 'dana@example.test' }, error: null },
+    });
+    vi.mocked(withApiContext).mockResolvedValue({
+      ...ctxWith(new Set<ModuleId>([...DEFAULT_MODULE_IDS])),
+      supabase: stub.client,
+    } as never);
+    serve([plainLine(1)], { assigned_to: assignee });
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(captured().cycle).toMatchObject({ assigned: true, assigneeName: 'Dana Reyes' });
+
+    vi.mocked(renderToStream).mockClear();
+    serve([plainLine(1)], { assigned_to: null });
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(captured().cycle).toMatchObject({ assigned: false, assigneeName: null });
+  });
+
+  it('every part carries the one time it was made', async () => {
+    serve([plainLine(1)]);
+    const before = Date.now();
+    await GET(reqWith(''), await paramsFor(CC_ID));
+    const made = Date.parse(String(captured().cycle.generatedAt));
+    expect(made).toBeGreaterThanOrEqual(before - 1000);
+    expect(made).toBeLessThanOrEqual(Date.now() + 1000);
   });
 });
