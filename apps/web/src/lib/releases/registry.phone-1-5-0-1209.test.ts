@@ -40,7 +40,7 @@ const PINS: Array<[string, string, string, string]> = [
   ['phone-new-count-counter-and-large-text', '"It was started unassigned and nobody was notified. Assign it from the count."', core('cycle-counts/start-summary.ts'), "'It was started unassigned and nobody was notified. Assign it from the count.'"],
   ['phone-count-post-confirm-lists-differences', '"Staging"', mobile('src/lib/count-post-landing.ts'), "'Staging'"],
   ['phone-count-post-confirm-lists-differences', '"Staging first, then racks"', mobile('src/lib/count-post-landing.ts'), "'Staging first, then racks'"],
-  ['phone-count-post-confirm-lists-differences', '"and 2 more with a difference."', mobile('src/lib/count-post-landing.ts'), '`and ${diff.length - max} more with a difference.`'],
+  ['phone-count-post-confirm-lists-differences', '"and N more with a difference."', mobile('src/lib/count-post-landing.ts'), '`and ${diff.length - max} more with a difference.`'],
   ['phone-put-away-search', '"Search item or SKU..."', mobile('app/(drawer)/staging.tsx'), 'placeholder="Search item or SKU..."'],
   ['phone-put-away-search', '"No staging items match these filters."', mobile('src/lib/staging-worklist.ts'), "STAGING_SEARCH_NO_MATCH_COPY = 'No staging items match these filters.'"],
   ['phone-ai-assistant-takes-a-pdf-book-list', '"Choose a PDF"', mobile('app/ai/chat.tsx'), "text: 'Choose a PDF'"],
@@ -57,16 +57,17 @@ const PINS: Array<[string, string, string, string]> = [
   ['phone-new-item-says-what-was-saved', '"Saved, quantity not confirmed"', mobile('src/lib/item-create.ts'), "UNCONFIRMED_TITLE = 'Saved, quantity not confirmed'"],
   ['phone-new-item-says-what-was-saved', '"Open each size to add its photos again."', mobile('src/lib/item-photo-upload.ts'), 'Open each size to add its photos again.'],
   ['phone-new-item-says-what-was-saved', '"You have no assigned warehouses. An admin can adjust warehouse access from the Team page."', mobile('src/lib/item-create.ts'), "'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.'"],
+  ['phone-new-item-says-what-was-saved', '"No warehouses cached. Refresh and try again."', mobile('src/lib/item-create.ts'), "NO_WAREHOUSE_COPY = 'No warehouses cached. Refresh and try again.'"],
   ['phone-new-item-says-what-was-saved', '"Pick a warehouse first."', mobile('src/lib/item-create.ts'), "PICK_WAREHOUSE_FIRST_COPY = 'Pick a warehouse first.'"],
   ['phone-new-item-says-what-was-saved', '"Could not add"', mobile('src/lib/item-create.ts'), 'Could not add'],
   ['phone-sign-in-says-the-connection-sentence', '"Could not reach the server. Check your connection and try again."', mobile('src/lib/connection-copy.ts'), 'Could not reach the server. Check your connection and try again.'],
-  ['phone-home-lists-and-returns-say-more', '"At least 100 overdue"', mobile('src/lib/po-overdue.ts'), "${cut ? 'At least ' : ''}${count} overdue"],
-  ['phone-home-lists-and-returns-say-more', '"Showing the 100 most recent rentals."', mobile('src/lib/list-cut-short.ts'), "line: 'Showing the 100 most recent rentals.'"],
-  ['phone-home-lists-and-returns-say-more', '"The full list of warehouses has not loaded yet. It tries again on its own."', mobile('src/components/workspace-switcher.tsx'), 'The full list of warehouses has not loaded yet. It tries again on its own.'],
-  ['phone-open-item-and-order-text-size-history-and-add-items', '"Cycle count posted"', core('inventory/movement-history.ts'), "cycle_count: 'Cycle count posted'"],
-  ['phone-open-item-and-order-text-size-history-and-add-items', '"Stock adjusted"', core('inventory/movement-history.ts'), 'Stock adjusted'],
-  ['phone-open-item-and-order-text-size-history-and-add-items', '"N available"', mobile('src/components/add-order-items.ts'), '${available} available'],
-  ['phone-open-item-and-order-text-size-history-and-add-items', '"Already-delivered items are NOT restocked."', mobile('src/lib/order-cancel-action.ts'), 'Already-delivered items are NOT restocked.'],
+  ['phone-overdue-and-rentals-say-when-cut', '"At least 100 overdue"', mobile('src/lib/po-overdue.ts'), "${cut ? 'At least ' : ''}${count} overdue"],
+  ['phone-overdue-and-rentals-say-when-cut', '"Showing the 100 most recent rentals."', mobile('src/lib/list-cut-short.ts'), "line: 'Showing the 100 most recent rentals.'"],
+  ['phone-sign-in-says-the-connection-sentence', '"The full list of warehouses has not loaded yet. It tries again on its own."', mobile('src/components/workspace-switcher.tsx'), 'The full list of warehouses has not loaded yet. It tries again on its own.'],
+  ['phone-put-away-search', '"Cycle count posted"', core('inventory/movement-history.ts'), "cycle_count: 'Cycle count posted'"],
+  ['phone-put-away-search', '"Stock adjusted"', core('inventory/movement-history.ts'), 'Stock adjusted'],
+  ['phone-open-order-add-items-and-cancel-say-more', '"N available"', mobile('src/components/add-order-items.ts'), '${available} available'],
+  ['phone-open-order-add-items-and-cancel-say-more', '"Already-delivered items are NOT restocked."', mobile('src/lib/order-cancel-action.ts'), 'Already-delivered items are NOT restocked.'],
 ];
 
 describe('the phone release of 2026-12-09', () => {
@@ -106,8 +107,8 @@ describe('the phone release of 2026-12-09', () => {
       ['phone-kit-hand-out-asks-which-event', 'improved'],
       ['phone-new-item-says-what-was-saved', 'improved'],
       ['phone-sign-in-says-the-connection-sentence', 'improved'],
-      ['phone-home-lists-and-returns-say-more', 'fixed'],
-      ['phone-open-item-and-order-text-size-history-and-add-items', 'fixed'],
+      ['phone-overdue-and-rentals-say-when-cut', 'fixed'],
+      ['phone-open-order-add-items-and-cancel-say-more', 'fixed'],
     ]);
     expect(release().entries).toHaveLength(12);
     expect(release().entries.some((e) => e.link)).toBe(false);
@@ -118,15 +119,16 @@ describe('the phone release of 2026-12-09', () => {
     expect(aud('phone-items-and-books-table-or-grid')).toEqual({ anyPermission: ['items:read'] });
     expect(aud('phone-order-from-recent-items-a-barcode-or-an-item')).toEqual({ anyPermission: ['orders:request'], modules: ['orders'] });
     expect(aud('phone-same-order-question-and-last-method')).toEqual({ anyPermission: ['orders:request'], modules: ['orders'] });
-    expect(aud('phone-new-count-counter-and-large-text')).toEqual({ anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
-    expect(aud('phone-count-post-confirm-lists-differences')).toEqual({ anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
+    const managers = ['owner', 'admin', 'manager'];
+    expect(aud('phone-new-count-counter-and-large-text')).toEqual({ roles: managers, anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    expect(aud('phone-count-post-confirm-lists-differences')).toEqual({ roles: managers, anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
     expect(aud('phone-put-away-search')).toEqual({ anyPermission: ['items:read'] });
     expect(aud('phone-ai-assistant-takes-a-pdf-book-list')).toEqual({ anyPermission: ['items:update'], modules: ['ai'] });
-    expect(aud('phone-kit-hand-out-asks-which-event')).toEqual({ anyPermission: ['bundles:distribute'], modules: ['bundles'] });
+    expect(aud('phone-kit-hand-out-asks-which-event')).toEqual({ roles: managers, anyPermission: ['bundles:distribute'], modules: ['bundles'] });
     expect(aud('phone-new-item-says-what-was-saved')).toEqual({ anyPermission: ['items:create'] });
     expect(aud('phone-sign-in-says-the-connection-sentence')).toBeUndefined();
-    expect(aud('phone-home-lists-and-returns-say-more')).toBeUndefined();
-    expect(aud('phone-open-item-and-order-text-size-history-and-add-items')).toBeUndefined();
+    expect(aud('phone-overdue-and-rentals-say-when-cut')).toEqual({ anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'] });
+    expect(aud('phone-open-order-add-items-and-cancel-say-more')).toEqual({ modules: ['orders'] });
   });
 
   it('says nothing about how access could be got round, and sign-in is told in outcome words only', () => {
