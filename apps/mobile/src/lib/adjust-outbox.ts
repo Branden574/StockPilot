@@ -299,6 +299,11 @@ export function isRateLimitedAnswer(err: unknown): boolean {
   return (err as { status?: unknown } | null | undefined)?.status === 429;
 }
 
+/** The row was answered something other than a 429: its backoff ends. */
+export function dropAdjustRateLimited(rowKey: string): void {
+  rateLimited.delete(rowKey);
+}
+
 /** Any other outcome (sent, parked, a different answer): the row's marks go. */
 export function forgetAdjustRetryMarks(rowKey: string): void {
   refusedBeforeWrite.delete(rowKey);

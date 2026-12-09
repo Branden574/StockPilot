@@ -8,6 +8,7 @@ import {
   adjustRateLimitedNoted,
   adjustRetriesExhausted,
   adjustSendGate,
+  dropAdjustRateLimited,
   forgetAdjustRetryMarks,
   gaveUpQueuedAdjustMessage,
   isRateLimitedAnswer,
@@ -1040,17 +1041,20 @@ export async function drainQueue(): Promise<{
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
         // The retry cap (adjust-outbox.ts, N28, N56): refusals before any
-        // write, counted in a row for this row only. A 429 is never counted: it
-        // waits out a backoff above. Nothing else counts.
-        const gaveUp =
-          verdict === 'refused-before-write' &&
-          adjustRetriesExhausted(noteRefusedBeforeWrite(action.idempotencyKey));
-        // The marks stay only while the row stays queued for one of the two
-        // retried answers; any other end of the row clears them.
-        if (verdict === 'failed' && isRateLimitedAnswer(e)) {
-          noteAdjustRateLimited(action.idempotencyKey);
-        } else if (gaveUp || (verdict !== 'failed' && verdict !== 'refused-before-write')) {
+        // write, counted IN A ROW for this row only. A 429 is never counted: it
+        // waits out a backoff above, and holds its scope's later adjustments in
+        // this pass too. Any other answer ends the run of either kind.
+        let gaveUp = false;
+        if (verdict === 'refused-before-write') {
+          dropAdjustRateLimited(action.idempotencyKey);
+          gaveUp = adjustRetriesExhausted(noteRefusedBeforeWrite(action.idempotencyKey));
+          if (gaveUp) forgetAdjustRetryMarks(action.idempotencyKey);
+        } else {
           forgetAdjustRetryMarks(action.idempotencyKey);
+          if (verdict === 'failed' && isRateLimitedAnswer(e)) {
+            noteAdjustRateLimited(action.idempotencyKey);
+            heldScopes.add(scopeOf(decision));
+          }
         }
         if (gaveUp) {
           // Settle this send's record first, as a retried one is, then park.
