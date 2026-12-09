@@ -393,8 +393,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // to change: the storefront home lists Recent items and Order again, from the person's own
   // recent orders in the warehouse, and a press on Order again puts that order's lines in the
   // cart; nothing else on the screen moves). Before this the pin was cdc151c4...0e23.
+  // Re-pinned for the F6-1 review fix (Classic is meant to change: Order again leaves out a line the
+  // server refused, as the web does, and counts it as left out, instead of stopping partway; owner's
+  // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
   'src/components/order-storefront/catalog-screen.tsx':
-    '4f40e8ff7097f1daa5bef41af05f04e8570704ad8dc56090b5b14b1d196f7401',
+    'ad4b59a1e2d6519d36b790979ebf6d6e30f427cae8164d66be4733e5da2073f4',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).

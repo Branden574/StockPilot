@@ -60,6 +60,17 @@ describe('orderAgainPlan', () => {
     });
   });
 
+  it('counts a line the server refused (in the catalog, marked not orderable) as left out', () => {
+    const inCatalog = new Set(['x', 'refused', 'y']);
+    const refused = new Set(['refused']);
+    const plan = orderAgainPlan(
+      order('a', '2026-01-01T10:00:00Z', [['x', 1], ['refused', 2], ['y', 3]]),
+      (id) => inCatalog.has(id) && !refused.has(id),
+    );
+    expect(plan.add.map((l) => l.itemId)).toEqual(['x', 'y']);
+    expect(plan.leftOut).toBe(1);
+  });
+
   it('adds a repeated item once, summing its quantity', () => {
     const dup = order('a', '2026-01-01T10:00:00Z', [['x', 1], ['x', 2]]);
     expect(orderAgainPlan(dup, () => true).add).toEqual([{ itemId: 'x', quantity: 3 }]);

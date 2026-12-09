@@ -320,7 +320,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       const order = recent?.find((o) => o.id === orderId);
       if (!order) return;
       const s = session.getSnapshot();
-      const plan = orderAgainPlan(order, (id) => s.itemMap.has(id));
+      const plan = orderAgainPlan(order, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
       for (const l of plan.add) {
         // A refusal (the order is being sent) is shown by the storefront itself.
         if (session.dispatch({ type: 'add', itemId: l.itemId, quantity: l.quantity })) return;
