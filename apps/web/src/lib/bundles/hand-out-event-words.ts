@@ -24,3 +24,7 @@ export const HAND_OUT_NOT_FOR_AN_EVENT = 'Not for an event';
  *  page that sent neither. */
 export const HAND_OUT_EVENT_CHOICE_REQUIRED =
   'An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed.';
+
+/** The event picked already has its own hand-out (one per event): said as a
+ *  conflict, by the website and, through the API, by the phone. */
+export const HAND_OUT_EVENT_TAKEN = 'That event already has its hand-out. Nothing was distributed.';
