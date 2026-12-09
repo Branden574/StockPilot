@@ -743,7 +743,7 @@ export function deriveInstantView<T extends InstantModeRow>(
 
 /* ---- the footer's set-wide counts (table AND cached first page) ------------ */
 //
-// The Items footer reads "N SKUs · M rows". Both numbers describe the WHOLE
+// The Items footer reads "N items · M SKUs · K rows" (the last two only when they differ). Both numbers describe the WHOLE
 // filtered set, not the page, and they are computed in two places that must
 // agree to the digit: the table (instant mode, over the full dataset) and the
 // cached default-view loader (planInstantFirstPage, at cache-fill time), whose
@@ -807,7 +807,7 @@ export interface InstantFirstPage {
   pageCount: number;
   /** Item rows on page 1, the rows shipped with this summary ("Showing 1–N"). */
   pageItemCount: number;
-  /** COUNT 3 over the whole view (the footer's "N SKUs"). */
+  /** COUNT 3 over the whole view (the footer's "M SKUs" term). */
   distinctSkus: number;
   /** COUNT 2 over the whole view (the footer's "M rows"). */
   placementRows: number;
@@ -890,7 +890,7 @@ export interface PlannedServerPage {
   pageItemCount: number;
   /** The page's records, in display order: the rows to read in full. */
   pageIds: string[];
-  /** COUNT 3 over the whole view (the footer's "N SKUs"). */
+  /** COUNT 3 over the whole view (the footer's "M SKUs" term). */
   distinctSkus: number;
   /** Whole-view records per raw SKU, for the SKUs on the page. */
   skuItemRowCounts: Array<[string, number]>;

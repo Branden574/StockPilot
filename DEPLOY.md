@@ -118,7 +118,7 @@ A change people can see needs a release note in `apps/web/src/lib/releases/regis
 ## 7. Notes for live testing with your manager
 
 - Public sign-up is **disabled**. Your manager must accept an invite from `/dashboard/team`.
-- The role pill at the bottom-left of the sidebar shows the user's UI label (Super Admin / Manager / Warehouse User / Read-Only Auditor).
+- The role pill at the bottom-left of the sidebar shows the user's UI label (Super Admin / Manager / Warehouse User / Viewer).
 - Managers see the warehouse filter dropdown in the topbar; warehouse-scoped users do not (it's a UX dead-end for them since their queries are forced).
 - Stock transfer is on the item detail page; it appears once the org has 2+ locations.
 - Audit log is at `/dashboard/admin/audit` (admin-only).

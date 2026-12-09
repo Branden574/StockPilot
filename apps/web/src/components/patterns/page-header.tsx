@@ -41,7 +41,7 @@ export interface PageHeaderProps {
   /** Small uppercase line above the title ("WEDNESDAY, OCTOBER 14 · ALL WAREHOUSES"). */
   eyebrow?: React.ReactNode;
   /**
-   * The line under the title. It can carry live stats (the Items "N SKUs · N
+   * The line under the title. It can carry live stats (the Items "N items · N
    * rows · $ on hand" line with its pending state); wrap a figure in
    * `SublineValue` to print it in ink.
    */

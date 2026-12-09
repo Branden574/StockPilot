@@ -246,7 +246,7 @@ describe('the table draws the same view from the rows the pages send', () => {
       await act(async () => {});
       // Adopted: the footer counts the low-stock view over the whole dataset
       // (12 of the 120 rows), not the 120 the first page was handed.
-      expect(container.textContent).toMatch(/12 SKUs · \$504\.10 on hand/);
+      expect(container.textContent).toMatch(/12 items · \$504\.10 on hand/);
       results.push(container.innerHTML);
       cleanup();
     }
