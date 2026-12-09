@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { contextUnavailableBody } from '@stockpilot/core';
 
 import {
+  ADJUST_RETRY_CAP,
   adjustDrainVerdict,
+  adjustRetriesExhausted,
+  gaveUpQueuedAdjustMessage,
   createAdjustSendGate,
   describeQueuedAdjust,
   describeQueuedChanges,
@@ -427,5 +430,37 @@ describe('the send gate', () => {
     expect(wasAnswered(new TypeError('Network request failed'))).toBe(false);
     expect(wasAnswered(new Error('Request timed out.'))).toBe(false);
     expect(wasAnswered(null)).toBe(false);
+  });
+});
+
+describe('the retry cap (N28)', () => {
+  const payload = { itemId: 'i1', quantityChange: 1, itemLabel: 'Polo S (POLO-S)' };
+
+  it('gives up from the cap-th send on, and not before', () => {
+    expect(ADJUST_RETRY_CAP).toBe(50);
+    expect(adjustRetriesExhausted(ADJUST_RETRY_CAP - 1)).toBe(false);
+    expect(adjustRetriesExhausted(ADJUST_RETRY_CAP)).toBe(true);
+    expect(adjustRetriesExhausted(ADJUST_RETRY_CAP + 30)).toBe(true);
+  });
+
+  it('a row with no count of sends is never judged exhausted', () => {
+    expect(adjustRetriesExhausted(0)).toBe(false);
+    expect(adjustRetriesExhausted(Number.NaN)).toBe(false);
+  });
+
+  it('says what happened and what to do, and that nothing changed', () => {
+    expect(gaveUpQueuedAdjustMessage(payload)).toBe(
+      '+1 to Polo S (POLO-S): It could not be sent after 50 tries. Nothing was changed. ' +
+        'Adjust again if the change is still needed.',
+    );
+  });
+
+  it('is not an unconfirmed row: nothing may have been saved', () => {
+    expect(
+      isUnconfirmedAdjustRow({
+        kind: 'adjust_stock',
+        lastError: gaveUpQueuedAdjustMessage(payload),
+      }),
+    ).toBe(false);
   });
 });
