@@ -27,6 +27,8 @@ export const CUT_SHORT_LISTS = {
   events: { limit: 100, line: 'Showing the first 100 events.' },
   movements: { limit: 100, line: 'Showing the first 100 movements.' },
   procedures: { limit: 100, line: 'Showing the first 100 procedures.' },
+  // Newest first, so the rentals left out are the older ones.
+  rentals: { limit: 100, line: 'Showing the 100 most recent rentals.' },
 } as const satisfies Record<string, CutShortList>;
 
 export type CutShortKey = keyof typeof CUT_SHORT_LISTS;

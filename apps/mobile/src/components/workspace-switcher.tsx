@@ -89,7 +89,7 @@ export function WorkspaceSwitcherSheet({
 }) {
   const { c, mode } = useTheme();
   const lg = useGlass();
-  const { orgs, activeOrgId, warehouses, activeWarehouseId } = useWorkspace();
+  const { orgs, activeOrgId, warehouses, warehousesUnread, activeWarehouseId } = useWorkspace();
   // A switch of organization clears this phone's offline copy of the old one
   // (items, purchase orders, counts) and pulls the new one in full. Offline
   // the pull cannot start, so a tap, even by mistake, left no offline copy of
@@ -231,7 +231,13 @@ export function WorkspaceSwitcherSheet({
                       </Pressable>
                     );
                   })}
-                  {warehouses.length === 0 ? (
+                  {warehousesUnread ? (
+                    // The list was not read (slow or failed): said, never "No
+                    // warehouses". The workspace reads it again by itself.
+                    <Body size={12.5} muted>
+                      The full list of warehouses has not loaded yet. It tries again on its own.
+                    </Body>
+                  ) : warehouses.length === 0 ? (
                     <Body size={12.5} muted>
                       No warehouses in this org yet.
                     </Body>

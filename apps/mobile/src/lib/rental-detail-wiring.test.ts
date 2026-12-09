@@ -161,7 +161,7 @@ describe('src/screens/rentals.tsx: the list', () => {
       /setCheckouts\(\(prev\) => settleRentalCheckouts\(prev, orgId, \{ ok: false, reason, context, readAt \}\)\);/,
     );
     expect(src).toMatch(
-      /setCheckouts\(\(prev\) => settleRentalCheckouts\(prev, orgId, \{ ok: true, rows, context, readAt \}\)\);/,
+      /setCheckouts\(\(prev\) => settleRentalCheckouts\(prev, orgId, \{ ok: true, rows, context, readAt, cut: shownRows\.cut \}\)\);/,
     );
     expect(src).toContain('const reason = rentalReadErrorMessage(error, status);');
     expect(src).toContain('{rentalListStaleCopy(shown.staleReason)}');
