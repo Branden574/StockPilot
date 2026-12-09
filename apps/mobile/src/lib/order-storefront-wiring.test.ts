@@ -1206,7 +1206,7 @@ describe('The identical-order check and the method default (F6-3)', () => {
     expect(src).toContain('readRecentOrders(supabase, {');
     expect(src).toContain('const send = () => void session.submit(offline);');
     expect(src).toContain('sameOrderCheck({');
-    expect(src).toContain('sameOrderCopy(clockLabel(same.placedAt))');
+    expect(src).toContain('sameOrderCopy(orderClockLabel(same.placedAt, zone.ok ? zone.zone : null))');
     expect(src).toContain('SAME_ORDER_PLACE_AGAIN_COPY');
     expect(src).toContain('SAME_ORDER_GO_BACK_COPY');
     // The check never blocks a send: the read is skipped offline and a failure submits as before.

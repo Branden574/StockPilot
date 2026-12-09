@@ -415,7 +415,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for F6-3 (Classic is meant to change: Submit first asks, once, when the cart repeats an order the person placed in the last 24 hours: "You placed the same order at <time>. Place it again?" with Place again and Go back; reason = F6-3 identical-order check and method
   // default, owner's yes to the features decisions 2026-12-09). Before this the pin was 46e51a57...7118.
   // Re-pinned again for the F6-3 review fix (Submit ignores a second press while the check runs and sends anyway after about 3 seconds; owner's yes to the features decisions 2026-12-09).
-  'app/order/new/checkout.tsx': 'a95af5c2fd4d9b57e817796d8ee7fd427d1bf4a72c439d490fa1b9a6ab2c90e8',
+  // Re-pinned for N46 (Classic is meant to change: the time in the same-order question is read on the
+  // organization's clock, the zone the order review says its times are in, instead of the phone's
+  // clock; same words, same form; owner's delegation 2026-12-08). Before this the pin was
+  // a95af5c2...90e8.
+  'app/order/new/checkout.tsx': '856187090ad1552515e61e28cffbd8238678da43005aea881c92678bc926ea46',
   'app/order/new/placed.tsx': '38c0ca856081d4cd2035d7ed5c45a0eb1cc8783fb18cfdba8dd84e672130a959',
   // Re-pinned for F6-1 with the owner's yes to the features decisions 2026-12-09 (Classic is meant
   // to change: the storefront home lists Recent items and Order again, from the person's own
