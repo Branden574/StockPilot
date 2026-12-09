@@ -888,6 +888,14 @@ const FIELD_LABELS: Record<string, string> = {
   playerName: 'Player name',
 };
 
+/** The phone's sentence for having no warehouse to add to (AddItemCard, AddBookCard). */
+export const NO_WAREHOUSE_COPY = 'No warehouses cached. Refresh and try again.';
+/** A member with no warehouse: the web's sentence (apps/web/src/lib/auth/page-warehouse.ts). */
+export const NO_ASSIGNED_WAREHOUSE_COPY =
+  'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.';
+/** Warehouses listed, none chosen (as po-import/[id].tsx). */
+export const PICK_WAREHOUSE_FIRST_COPY = 'Pick a warehouse first.';
+
 /**
  * "Retail price: Enter 0 or more." — the label says WHICH box, the shared
  * schema's message says what to do.
@@ -897,9 +905,19 @@ const FIELD_LABELS: Record<string, string> = {
  * and prefixing produced "Name: Name is required.". Presentation only; the
  * failure itself is unchanged.
  */
-export function describeFailure(failure: BuildFailure): string {
+export function describeFailure(
+  failure: BuildFailure,
+  warehouses?: { listed: number; seesEvery: boolean },
+): string {
   if (!failure.field) return failure.message;
   const head = failure.field.split('.')[0] ?? failure.field;
+  // The shared schema's own words for a null warehouse id are validation text, so one of the
+  // sentences the apps already have is said, each only where it is true (N47).
+  if (head === 'warehouseId') {
+    if (warehouses && warehouses.listed > 0) return PICK_WAREHOUSE_FIRST_COPY;
+    if (warehouses && !warehouses.seesEvery) return NO_ASSIGNED_WAREHOUSE_COPY;
+    return NO_WAREHOUSE_COPY;
+  }
   const label = FIELD_LABELS[head];
   if (!label) return failure.message;
   if (failure.message.toLowerCase().startsWith(label.toLowerCase())) return failure.message;

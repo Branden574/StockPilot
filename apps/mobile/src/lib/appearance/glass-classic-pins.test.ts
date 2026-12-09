@@ -524,7 +524,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // goes to the list; owner's delegation 2026-12-08). Before this the pin was 684e1382...4d9c.
   // Re-pinned for N38a (Classic is meant to change: after "Items saved, quantity not recorded" or "Saved, quantity not confirmed" the photos picked on the form are attached to the one saved item, or an alert says none of a run's photos were saved, with the existing sizes sentence; owner's delegation 2026-12-08). Before this the pin was 26d5d634...ba97.
   // Re-pinned again for N38a after review (Classic is meant to change: the photo alert after a saved single item has the normal path's Later and Add photo buttons instead of a lone OK; owner's delegation 2026-12-08). Before this the pin was a239688a...5090.
-  'app/item/new.tsx': 'bc500d0e672f8aabccfd4705494f45821dd3cfc9fe460ac268a6c75b12719f03',
+  // Re-pinned for N47 (Classic is meant to change: a save refused for want of a warehouse says the
+  // sentence that is true for the member, the web's no-assigned-warehouses sentence, Pick a warehouse
+  // first. or No warehouses cached. Refresh and try again., not the schema's validation text; owner's
+  // delegation 2026-12-08). Before this the pin was bc500d0e...9f03.
+  'app/item/new.tsx': '6169b9c8cfe13d0c2d6a269c558887d3ef4fef2ca109be791bfda249e509b751',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
