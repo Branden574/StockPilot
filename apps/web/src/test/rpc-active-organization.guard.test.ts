@@ -582,6 +582,18 @@ const REGISTRY: Record<string, Entry> = {
   'server/services/book-order-totals.ts::book_order_totals_orders': RO(),
   'server/services/bundles.ts::assemble_bundle': S39('9 (kit assemble)'),
   'server/services/bundles.ts::distribute_bundle': S39('10 (kit distribute)'),
+  'server/services/cycle-counts.ts::cycle_count_assignee_block': [
+    'takes_org',
+    "Passes the active organization (p_organization_id); reads only (0524), after the warehouse write check (F14).",
+  ],
+  'server/services/cycle-counts.ts::cycle_count_filter_preview': [
+    'takes_org',
+    'Passes the active organization (p_org); reads only (0536, STABLE, SECURITY INVOKER).',
+  ],
+  'server/services/cycle-counts.ts::start_filtered_cycle_count': [
+    'takes_org',
+    'Passes the active organization (p_org); writes the count in it (0536, SECURITY INVOKER).',
+  ],
   'server/services/cycle-counts.ts::assign_cycle_count': [
     'read_first:inline',
     "The count header is read in the organization; 'Cycle count not found.' on a miss.",

@@ -150,6 +150,10 @@
     "src/app/api/cycle-counts/**/route.ts": {
       "memory": 1769,
       "maxDuration": 60
+    },
+    "src/app/api/v1/cycle-counts/**/route.tsx": {
+      "memory": 1769,
+      "maxDuration": 60
     }
   }
 }

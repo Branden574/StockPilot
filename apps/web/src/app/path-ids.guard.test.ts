@@ -742,13 +742,15 @@ describe('a record id in a link is checked before anything is read with it (B63)
       }
     }
     expect(missing).toEqual([]);
-    // The one re-export today (the phone's signature alias).
+    // The re-exports today: the phone's signature alias and the phone's
+    // count sheet alias (F14).
     expect(
       dynamicFiles
         .filter((abs) =>
           sourceOf(abs).statements.some((st) => ts.isExportDeclaration(st) && !!st.moduleSpecifier),
         )
-        .map(relApp),
-    ).toEqual(['api/v1/orders/[id]/signature/route.ts']);
+        .map(relApp)
+        .sort(),
+    ).toEqual(['api/v1/cycle-counts/[id]/pdf/route.tsx', 'api/v1/orders/[id]/signature/route.ts']);
   });
 });
