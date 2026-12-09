@@ -70,23 +70,28 @@ describe('the select bar', () => {
   });
 });
 
+// The Items tab also offers Select for Start an order (F6-7): its flag is
+// selectAny = selectOffers.any || startOrderAvailable. Books keeps selectOffers.any.
 describe.each([
-  ['Items', items, 'Select items'],
-  ['Books', books, 'Select books'],
-])('the %s tab', (_name, code, label) => {
+  ['Items', items, 'Select items', 'selectAny'],
+  ['Books', books, 'Select books', 'selectOffers.any'],
+])('the %s tab', (_name, code, label, anyFlag) => {
+  const flag = anyFlag.replace(/\./g, '\\.');
   it('offers Select only when the bar has something to offer', () => {
     expect(code).toMatch(
       /const selectOffers = countSelectOffers\(\{\s*role,\s*permissions,\s*enabledModules,?\s*\}\);/,
     );
     const chip = new RegExp(
-      `\\{selectOffers\\.any \\? \\(\\s*<IconChip\\s+icon=\\{selectMode \\? Check : ListChecks\\}\\s+onPress=\\{\\(\\) => setSelectMode\\(\\(v\\) => !v\\)\\}\\s+accessibilityLabel=\\{selectMode \\? 'Done selecting' : '${label}'\\}`,
+      `\\{${flag} \\? \\(\\s*<IconChip\\s+icon=\\{selectMode \\? Check : ListChecks\\}\\s+onPress=\\{\\(\\) => setSelectMode\\(\\(v\\) => !v\\)\\}\\s+accessibilityLabel=\\{selectMode \\? 'Done selecting' : '${label}'\\}`,
     );
     expect(code).toMatch(chip);
   });
 
   it('leaves select mode when the bar stops having anything to offer', () => {
     expect(code).toMatch(
-      /React\.useEffect\(\(\) => \{\s*if \(!selectOffers\.any\) setSelectMode\(false\);\s*\}, \[selectOffers\.any\]\);/,
+      new RegExp(
+        `React\\.useEffect\\(\\(\\) => \\{\\s*if \\(!${flag}\\) setSelectMode\\(false\\);\\s*\\}, \\[${flag}\\]\\);`,
+      ),
     );
   });
 });

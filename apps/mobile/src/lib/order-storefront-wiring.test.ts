@@ -1191,3 +1191,23 @@ describe('Recent items and Order again (F6-1)', () => {
     expect(plan).toBeLessThan(src.indexOf('for (const l of plan.add)'));
   });
 });
+
+describe('Start an order from the Items select bar (F6-7)', () => {
+  it('the storefront adds the picked items through the cart session and says how many were left out with the existing sentence', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('parseAddItemsParam(params.addItems)');
+    expect(src).toContain('startOrderPlan(addItemIds');
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: id, quantity: 1 \}\)/);
+    expect(src).toContain('orderAgainLeftOutCopy(plan.leftOut)');
+  });
+
+  it('the select bar offers it by showPlaceOrder and the Items screen offers Select for it', () => {
+    const bar = codeOnly(read('src/components/count-select-bar.tsx'));
+    expect(bar).toContain('startOrderOffered({');
+    expect(bar).toContain('START_ORDER_COPY');
+    expect(bar).toContain('startOrderHref(picks.map((p) => p.id))');
+    const items = codeOnly(read('app/(drawer)/(tabs)/inventory.tsx'));
+    expect(items).toContain('startOrderOffered({');
+    expect(items).toContain('selectOffers.any || startOrderAvailable');
+  });
+});

@@ -343,7 +343,8 @@ describe('the look: the reference select bar, in both modes', () => {
     }
     // ink4 appears only behind `count === 0 ?`, the disabled look.
     const faint = [...code.matchAll(/c\.ink4/g)].map((m) => code.slice(m.index! - 20, m.index));
-    expect(faint.length).toBe(3);
+    // Four since F6-7: Clear, Group, Ungroup and Start an order dim on an empty pick.
+    expect(faint.length).toBe(4);
     for (const before of faint) expect(before).toContain('count === 0 ?');
   });
 });
