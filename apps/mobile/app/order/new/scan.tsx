@@ -13,6 +13,7 @@ import {
   SCAN_ADD_COPY,
   lookupMatches,
   scanAddPlan,
+  scanFailureMessage,
   scanLookupPath,
   SCAN_NO_MATCH_COPY,
   shouldIgnoreRepeat,
@@ -59,7 +60,7 @@ export default function ScanToAdd() {
         } catch (e) {
           // 404 is "no item has that code"; any other failure keeps the server's words.
           if ((e as { status?: number }).status !== 404) {
-            say(e instanceof Error ? e.message : 'Please try again.');
+            say(scanFailureMessage(e));
             return;
           }
         }

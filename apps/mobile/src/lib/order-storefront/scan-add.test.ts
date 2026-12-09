@@ -6,6 +6,7 @@ import {
   SCAN_NOT_ORDERABLE_COPY,
   SCAN_REPEAT_MS,
   scanAddPlan,
+  scanFailureMessage,
   scanLookupPath,
   shouldIgnoreRepeat,
 } from './scan-add';
@@ -42,5 +43,16 @@ describe('scan to add (F6-5)', () => {
     expect(shouldIgnoreRepeat(last, 'x', 1000 + SCAN_REPEAT_MS)).toBe(false);
     expect(shouldIgnoreRepeat(last, 'y', 1001)).toBe(false);
     expect(shouldIgnoreRepeat(null, 'x', 1)).toBe(false);
+  });
+});
+
+describe('a failed lookup (F6-5 review)', () => {
+  it('shows the server\'s own plain sentence for a client error, and "Please try again." for a server error or no message', () => {
+    expect(scanFailureMessage({ status: 403, message: 'Not allowed.' })).toBe('Not allowed.');
+    expect(scanFailureMessage({ status: 500, message: 'internal_error' })).toBe('Please try again.');
+    expect(scanFailureMessage({ status: 503, message: 'Service unavailable' })).toBe('Please try again.');
+    expect(scanFailureMessage(new Error('Network request failed'))).toBe('Please try again.');
+    expect(scanFailureMessage({ status: 400, message: '' })).toBe('Please try again.');
+    expect(scanFailureMessage(null)).toBe('Please try again.');
   });
 });

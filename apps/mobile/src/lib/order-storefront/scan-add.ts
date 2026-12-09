@@ -49,3 +49,16 @@ export function lookupMatches(answer: unknown): ScanLookupMatch[] {
       : [];
   });
 }
+
+/**
+ * What a failed lookup says: the server's own sentence for a request it refused
+ * (a 4xx with words), and the app's existing "Please try again." for a server
+ * error, a missing message or a network failure, never a raw code such as
+ * "internal_error".
+ */
+export function scanFailureMessage(e: unknown): string {
+  const r = e as { status?: unknown; message?: unknown } | null;
+  const status = typeof r?.status === 'number' ? r.status : null;
+  const message = typeof r?.message === 'string' ? r.message.trim() : '';
+  return status !== null && status >= 400 && status < 500 && message ? message : 'Please try again.';
+}
