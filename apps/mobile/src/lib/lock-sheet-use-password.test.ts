@@ -89,4 +89,15 @@ describe('the lock screen wiring', () => {
     expect(lock).toContain('await signOutToFallback();');
     expect(lock).toContain("if (outcome !== 'unlocked') setFailedOnce(true);");
   });
+
+  it('Unlock stays disabled until the sign-out has answered, and comes back after a throw', () => {
+    const body = lock.slice(
+      lock.indexOf('const tryUnlock'),
+      lock.indexOf('}, [busy, unlock, signOutToFallback]);'),
+    );
+    expect(body).toMatch(
+      /try \{[\s\S]*await signOutToFallback\(\);[\s\S]*\} finally \{\s*setBusy\(false\);\s*\}/,
+    );
+    expect(body.match(/setBusy\(false\)/g)).toHaveLength(1);
+  });
 });
