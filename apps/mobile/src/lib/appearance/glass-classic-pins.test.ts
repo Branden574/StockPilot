@@ -217,7 +217,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
   // section and its read, nothing else.
-  'app/order/[id].tsx': 'f7b165096c9d4fc39093b1d99f19c9c7a53926906bb95ebeaba1a8802bd9cb90',
+  // Re-pinned for the phone half of the approver cancel words (web #930) and for B30 6.4 / B170 row 2
+  // (Classic is meant to change: the cancel confirm says delivered items are not restocked whenever
+  // anything was delivered, and the open order is laid out again after a live text-size change;
+  // owner's delegation 2026-12-08). Before this the pin was f7b16509...cb90.
+  'app/order/[id].tsx': '28d1c200cb475e19653a81ad4ce6990ee2fb4302e95ca910a7a92c501e566e10',
   // Re-pinned when receiving began to follow the database's receipt rule (Classic is meant to
   // change: Scan, the quantities and Post receipt follow showReceiveCta, manager or above with
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.

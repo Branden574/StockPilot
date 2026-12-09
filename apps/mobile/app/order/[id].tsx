@@ -298,7 +298,7 @@ import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/use-workspace';
 import { capTo, FONT, TYPE_CEILING } from '@/lib/theme';
 import { MIN_TAP } from '@/components/item-verification-card';
-import { shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, shouldStackRow } from '@/lib/dynamic-type-layout';
 import { exceptionSheetLayout } from '@/lib/exception-sheet-layout';
 import { useSheetKeyboard } from '@/lib/use-sheet-keyboard';
 import { useTheme } from '@/lib/use-theme';
@@ -596,6 +596,8 @@ export default function OrderDetail() {
   // the screen with its header and Submit pinned and the rest scrolling, the
   // line rows stacked at large text (the exception sheets' layout).
   const { height: windowHeight, fontScale } = useWindowDimensions();
+  // Keys what must be measured afresh when the text size changes while open.
+  const scaleKey = fontScaleKey(fontScale);
   const sheetInsets = useSafeAreaInsets();
   // The space the keyboard-avoiding wrapper leaves, measured (null before
   // the first layout pass), so the sheet never runs under the keyboard.
@@ -2571,6 +2573,9 @@ export default function OrderDetail() {
     writesOrderWarehouse: writesHere,
     isOwnRequest: !!order?.requesterUserId && order.requesterUserId === userId,
     canRequestOrders: role !== null && can({ role: role as Role, permissions }, 'orders:request'),
+    // What was delivered words an approver's confirm (not the status): a
+    // cancel never restocks delivered items.
+    anythingDelivered: (order?.totalFulfilled ?? 0) > 0,
   });
   // Returns RX-2 review (counter taps): the RMA's Hand over opens this
   // screen with ?focus=sign. The paper signature opens once, through the same
@@ -3002,6 +3007,8 @@ export default function OrderDetail() {
           }
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink} />}
         >
+          {/* A live text-size change lays the order out again (B30 6.4, B170 row 2): the parts below are remounted on a new size so they are measured afresh. The picking block and the returns section keep their own typed state and are left out; the scroller is never keyed, so the list keeps its place. */}
+          <React.Fragment key={`order-top-${scaleKey}`}>
           <View style={lg ? glassOrderStyles(lg).headBlock : { paddingTop: 1 }}>
             {lg ? null : (
               <Eyebrow>
@@ -3442,6 +3449,7 @@ export default function OrderDetail() {
               {canEditItems || canAddItems ? connectionNotice : null}
             </View>
           ) : null}
+          </React.Fragment>
 
           {isPickingPhase && order ? (
             <View style={{ gap: 10 }}>
@@ -3531,6 +3539,7 @@ export default function OrderDetail() {
             </View>
           ) : null}
 
+          <React.Fragment key={`order-actions-${scaleKey}`}>
           {hasPipelineActions ? (
             <View style={{ gap: 8 }} onLayout={onActionsLayout}>
               {/* A granted staff member or an assigned driver sees this too
@@ -3808,6 +3817,7 @@ export default function OrderDetail() {
               )}
             </View>
           ) : null}
+          </React.Fragment>
 
           {/* The order's returns — number, status, what came back and how it
               was dispositioned, and the NOTES. The notes are where an
@@ -3957,6 +3967,7 @@ export default function OrderDetail() {
             </View>
           ) : null}
 
+          <React.Fragment key={`order-tail-${scaleKey}`}>
           {order.hasSignature ? (
             // It opens the signature, so VoiceOver hears it as a button (it
             // read the card's words with no role).
@@ -4191,6 +4202,7 @@ export default function OrderDetail() {
               </View>
             )}
           </View>
+          </React.Fragment>
         </ScrollView>
         </KeyboardAvoidingView>
       )}
