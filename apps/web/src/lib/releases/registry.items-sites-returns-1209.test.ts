@@ -1,0 +1,244 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  describeNewRackPlacement,
+  MANUAL_STOCK_REASONS,
+  ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
+} from '@stockpilot/core';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
+import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-1209 (2026-12-09): the release for the web pull requests merged after #953 that had no
+ * entry (#944, #950, #951, #952, #954, #940, #941, #942, #943). Every sentence an entry quotes is pinned to the line of code
+ * that shows it. Not merged when it was written, so not here: #955, #956, #957, #959, #963, #964, #970, #972, #973.
+ */
+const ID = 'items-sites-returns-and-plain-messages-2026-12';
+const AT = '2026-12-09T02:05:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const web = (path: string) => source(`../../${path}`);
+
+describe('the items, sites, returns and plain messages release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone 1.5.0 release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('carries eight entries in order, and leaves out what is phone only or not merged', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['staged-stock-can-be-placed-onto-a-site', 'improved', 'Items'],
+      ['item-form-says-what-did-not-happen', 'fixed', 'Items'],
+      ['edit-item-and-set-rack-ask-before-a-new-rack', 'improved', 'Items'],
+      ['item-page-says-warehouse-access-could-not-be-checked', 'fixed', 'Items'],
+      ['a-page-left-on-another-organization-refuses-a-save', 'fixed', 'Organizations'],
+      ['adjust-stock-return-has-its-own-reasons', 'improved', 'Items'],
+      ['portal-your-orders-says-when-it-could-not-load', 'fixed', 'Customers'],
+      ['side-panels-named-and-distribute-follows-the-kits', 'improved', 'Kits'],
+    ]);
+    for (const e of release().entries) {
+      expect(`${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou}`).not.toMatch(/workspace|\bbook(ed)?\b on hand/i);
+    }
+  });
+
+  it('says nothing about how a page left on another organization could be misused', () => {
+    const e = entry('a-page-left-on-another-organization-refuses-a-save');
+    const all = `${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou} ${e.whatToDo}`;
+    expect(all).not.toMatch(/exploit|attack|bypass|leak|forge|spoof|header/i);
+  });
+});
+
+describe('the items, sites, returns and plain messages release: the words are pinned to the code', () => {
+  it('staging: the Site is listed after racks and crates, and the help line and label change with it', () => {
+    const t = entry('staged-stock-can-be-placed-onto-a-site').whatChanged;
+    expect(web('lib/locations/placement-destination.ts')).toContain('`${option.name} (site)`');
+    for (const f of ['components/inventory/bulk-place-dialog.tsx', 'components/inventory/place-from-staging-dialog.tsx']) {
+      const src = web(f);
+      expect(src).toContain("', or onto a site'");
+      expect(src).toContain("'Pick an existing rack, crate or site (optional)'");
+    }
+    expect(t).toContain('"DC4 (site)"');
+    expect(t).toContain('", or onto a site"');
+    expect(t).toContain('"Pick an existing rack, crate or site (optional)"');
+  });
+
+  it('item form: the lost-answer sentences are the ones the helpers build', () => {
+    const e = entry('item-form-says-what-did-not-happen');
+    const created = requestUnconfirmedMessage(new Error('x'), 'the item was created', 'the Items list');
+    expect(created).toBe(
+      "We couldn't confirm that the item was created. Check the Items list before trying again.",
+    );
+    expect(requestUnconfirmedMessage(new Error('x'), 'the sizes were created', 'the Items list')).toContain(
+      'the sizes were created',
+    );
+    const save = requestFailedMessage(new Error('x'), 'save the item');
+    expect(save).toBe("We couldn't save the item. Check your connection and try again.");
+    const form = web('components/inventory/item-form.tsx');
+    expect(form).toContain("isBook ? 'this book was created' : 'the item was created'");
+    expect(form).toContain("isBook ? 'the Books list' : 'the Items list'");
+    expect(form).toContain("requestFailedMessage(e, isBook ? 'save this book' : 'save the item')");
+    expect(form).toContain(
+      "return `Item saved, but we couldn't update ${what}. Check your connection and try again from the item's page.`;",
+    );
+    for (const what of ["'its tags'", "'its public visibility'", "'its public details'"]) {
+      expect(form).toContain(`itemSavedButCopy(${what})`);
+    }
+    expect(SERVER_UNREACHABLE_COPY).toBe(
+      "We couldn't reach the server. Check your connection and try again.",
+    );
+    expect(web('lib/request-failure-copy.ts')).toContain(
+      '"We couldn\'t reach the server. Check your connection and try again."',
+    );
+    for (const quoted of [
+      `"${created}"`,
+      `"${save}"`,
+      `"Item saved, but we couldn't update its tags. Check your connection and try again from the item's page."`,
+      '"this book was created"',
+      '"the sizes were created"',
+      '"its public visibility"',
+      '"its public details"',
+    ]) {
+      expect(e.whatChanged).toContain(quoted);
+    }
+    expect(e.howItAffectsYou).toContain(`"${SERVER_UNREACHABLE_COPY}"`);
+    expect(web('components/inventory/add-sized-variants-button.tsx')).toContain(
+      "'the sizes were created'",
+    );
+  });
+
+  it('racks: the question and its buttons are the existing new-rack dialog', () => {
+    const e = entry('edit-item-and-set-rack-ask-before-a-new-rack');
+    const d = describeNewRackPlacement({ label: '99', quantity: 17, existingLabels: ['17-B'] });
+    expect(d.title).toBe('Create new rack 99?');
+    expect(web('components/inventory/new-rack-question.ts')).toContain(
+      "NEW_RACK_CONFIRM_LABEL = 'Create rack and save'",
+    );
+    expect(web('components/inventory/placement-confirm-dialog.tsx')).toContain('Use {s} instead');
+    expect(web('components/inventory/placement-confirm-dialog.tsx')).toContain('Go back');
+    for (const quoted of ['"Create new rack 99?"', '"Use 17-B instead"', '"Go back"', '"Create rack and save"']) {
+      expect(e.whatChanged).toContain(quoted);
+    }
+    expect(web('server/actions/inventory.ts')).toContain('askBeforeNewRack');
+  });
+
+  it('access check: both sentences are the ones the pages and the service show', () => {
+    const e = entry('item-page-says-warehouse-access-could-not-be-checked');
+    expect(WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE).toBe(
+      "We couldn't check your warehouse access. Try again in a moment.",
+    );
+    expect(ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY).toBe(
+      "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.",
+    );
+    expect(web('lib/auth/page-warehouse.ts')).toContain(
+      '"We couldn\'t check your warehouse access. Try again in a moment."',
+    );
+    expect(source('../../../../../packages/core/src/guards/db-guard-copy.ts')).toContain(
+      '"Your warehouse access couldn\'t be checked just now, so nothing was changed. Try again."',
+    );
+    expect(e.whatChanged).toContain(`"${WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}"`);
+    expect(e.whatChanged).toContain(`"${ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY}"`);
+  });
+
+  it('another organization: the refusal is the sentence the server answers', () => {
+    expect(PAGE_ORGANIZATION_CHANGED_COPY).toBe(
+      'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.',
+    );
+    expect(web('lib/page-organization/header.ts')).toContain(
+      "'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.'",
+    );
+    expect(entry('a-page-left-on-another-organization-refuses-a-save').whatChanged).toContain(
+      `"${PAGE_ORGANIZATION_CHANGED_COPY}"`,
+    );
+  });
+
+  it('adjust stock: the five Return reasons and the Direction name', () => {
+    const labels = MANUAL_STOCK_REASONS.filter(
+      (r) => r.returnOnly || r.code === 'correction' || r.code === 'other',
+    ).map((r) => r.label);
+    for (const l of [
+      'Returned by a customer',
+      'Returned from an event',
+      'Returned from a rental',
+      'Correction of an earlier entry',
+      'Other',
+    ]) {
+      expect(labels).toContain(l);
+      expect(entry('adjust-stock-return-has-its-own-reasons').whatChanged).toContain(`"${l}"`);
+    }
+    const core = source('../../../../../packages/core/src/inventory/manual-stock-reason.ts');
+    expect(core).toContain("label: 'Returned by a customer'");
+    expect(core).toContain("label: 'Returned from an event'");
+    expect(core).toContain("label: 'Returned from a rental'");
+    expect(web('components/inventory/stock-adjust-dialog.tsx')).toContain('aria-label="Direction"');
+    expect(entry('adjust-stock-return-has-its-own-reasons').whatChanged).toContain('"Direction"');
+  });
+
+  it('portal: the failed-read sentence, and the empty one stays for an empty list', () => {
+    const shop = web('components/portal/portal-shop.tsx');
+    const failed = "We couldn't load your orders just now. Reload the page to try again.";
+    expect(shop).toContain(`title="${failed}"`);
+    expect(shop).toContain('title="No orders yet — your history will appear here."');
+    const e = entry('portal-your-orders-says-when-it-could-not-load');
+    expect(e.whatChanged).toContain(`"${failed}"`);
+    expect(e.whatChanged).toContain('"No orders yet"');
+  });
+
+  it('side panels and Distribute: the two names and the start that follows the page', () => {
+    expect(web('app/(dashboard)/dashboard/bundles/[id]/page.tsx')).toContain(
+      '<aside aria-label="Bundle details"',
+    );
+    expect(web('app/(dashboard)/dashboard/maintenance/[id]/page.tsx')).toContain(
+      '<aside aria-label="Request details"',
+    );
+    const t = entry('side-panels-named-and-distribute-follows-the-kits').whatChanged;
+    expect(t).toContain('"Bundle details"');
+    expect(t).toContain('"Request details"');
+    expect(web('components/bundles/distribute-bundle-modal.tsx')).toContain('preferredWarehouseId');
+  });
+
+  it('addresses each linked entry to the page it opens, as the page gates it', () => {
+    expect(
+      release()
+        .entries.filter((e) => e.link)
+        .map((e) => [e.id, e.link, e.audience]),
+    ).toEqual([
+      [
+        'item-form-says-what-did-not-happen',
+        { href: '/dashboard/inventory', label: 'Open Items' },
+        { anyPermission: ['items:create', 'items:update'] },
+      ],
+      [
+        'edit-item-and-set-rack-ask-before-a-new-rack',
+        { href: '/dashboard/inventory', label: 'Open Items' },
+        { anyPermission: ['items:update'] },
+      ],
+      [
+        'adjust-stock-return-has-its-own-reasons',
+        { href: '/dashboard/inventory', label: 'Open Items' },
+        { anyPermission: ['stock:adjust'] },
+      ],
+      [
+        'portal-your-orders-says-when-it-could-not-load',
+        { href: '/dashboard/customers', label: 'Open Customers' },
+        { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      ],
+    ]);
+  });
+});
