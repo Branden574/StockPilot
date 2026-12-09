@@ -7,6 +7,10 @@
  * without a request context.
  */
 
+/** What a member with no assigned warehouse is told, on every surface (web pages, the API, the phone). */
+export const NO_WAREHOUSE_ASSIGNED_MESSAGE =
+  'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.';
+
 export interface WarehouseScope {
   /** True for owner/admin/manager — every warehouse. */
   hasAllAccess: boolean;
@@ -89,7 +93,7 @@ export function scopedWarehouseMessage(scope: WarehouseScope): string | null {
     return "You're viewing only the warehouses assigned to you. An admin can adjust warehouse access from the Team page.";
   }
   if (scope.warehouseNames.length === 0) {
-    return 'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.';
+    return NO_WAREHOUSE_ASSIGNED_MESSAGE;
   }
   return `You're viewing ${scope.warehouseNames.join(', ')} only. An admin can adjust warehouse access from the Team page.`;
 }

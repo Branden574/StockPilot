@@ -1,13 +1,14 @@
 import 'server-only';
 
+import { NO_WAREHOUSE_ASSIGNED_MESSAGE } from '@/lib/warehouse-scope';
+
 import { ForbiddenError, forcedWarehouseId } from './warehouse';
 
 /**
  * Shown on an add or edit page to a staff member who has no warehouse: the
  * same sentence the Items page already shows them (lib/warehouse-scope.ts).
  */
-export const NO_WAREHOUSE_PAGE_MESSAGE =
-  'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.';
+export const NO_WAREHOUSE_PAGE_MESSAGE = NO_WAREHOUSE_ASSIGNED_MESSAGE;
 
 /** Shown on the same pages when their own warehouse access could not be read. */
 export const WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE =
