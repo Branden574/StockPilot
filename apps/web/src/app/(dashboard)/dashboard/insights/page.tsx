@@ -1,6 +1,5 @@
 import { CheckCircle2, ChevronRight, Sparkles } from 'lucide-react';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
@@ -19,6 +18,7 @@ import {
 
 import { can } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
 // [data-glass-page] root and to glass, so Classic never matches it
@@ -97,7 +97,7 @@ export default async function InsightsPage() {
         <ul className="border-border bg-card overflow-hidden rounded-lg border">
           {insights.signals.map((s) => (
             <li key={s.key} className="border-border border-b last:border-b-0">
-              <Link
+              <IntentLink
                 href={s.href}
                 data-severity={s.severity}
                 className="hover:bg-muted flex items-center gap-3.5 px-[18px] py-3 transition-colors focus-visible:ring-inset focus-visible:ring-offset-0"
@@ -120,7 +120,7 @@ export default async function InsightsPage() {
                   className="text-muted-foreground hidden size-3.5 shrink-0 sm:block"
                   strokeWidth={1.8}
                 />
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ul>

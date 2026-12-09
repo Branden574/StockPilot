@@ -262,7 +262,7 @@ function JumpGrid({
             size="sm"
             className={JUMP_TARGET}
           >
-            <Link href={hrefForPage(n)} aria-current={n === current ? 'page' : undefined}>
+            <Link prefetch={false} href={hrefForPage(n)} aria-current={n === current ? 'page' : undefined}>
               {n}
             </Link>
           </Button>

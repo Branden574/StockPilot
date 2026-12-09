@@ -107,7 +107,7 @@ export default async function PoliciesSettingsPage() {
             {POLICY_STARTERS.map((s) => (
               <div key={s.kind} className="space-y-1">
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`${POLICY_ADMIN_NEW_PATH}?starter=${s.kind}`}>
+                  <Link prefetch={false} href={`${POLICY_ADMIN_NEW_PATH}?starter=${s.kind}`}>
                     {POLICY_PAGE_COPY.starterPick}: {s.title}
                   </Link>
                 </Button>

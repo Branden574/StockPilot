@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { Gift } from 'lucide-react';
-import Link from 'next/link';
 
 import { PageHeader } from '@/components/patterns/page-header';
 import { StatePanel } from '@/components/patterns/state-panel';
@@ -11,6 +10,7 @@ import { utcDateLabel } from '@/lib/utc-date-label';
 import { withContext } from '@/server/services/context';
 import { listReleasesFor } from '@/server/services/releases';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
 // [data-glass-page] root and to glass, so Classic never matches it
@@ -71,7 +71,7 @@ export default async function WhatsNewHistoryPage() {
         <ol className="border-border bg-card overflow-hidden rounded-lg border">
           {list.releases.map((r) => (
             <li key={r.id} className="border-border border-b last:border-b-0">
-              <Link
+              <IntentLink
                 href={`/dashboard/whats-new/${r.id}`}
                 className="hover:bg-muted focus-visible:ring-ring block px-[18px] py-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset"
               >
@@ -98,7 +98,7 @@ export default async function WhatsNewHistoryPage() {
                     ? 'See why →'
                     : `Read ${r.entryCount} ${r.entryCount === 1 ? 'change' : 'changes'} →`}
                 </p>
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ol>

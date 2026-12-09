@@ -55,7 +55,7 @@ export function RackFilterDropdown({ racks }: { racks: string[] }) {
         ) : (
           racks.map((r) => (
             <DropdownMenuItem key={r} asChild>
-              <Link
+              <Link prefetch={false}
                 href={buildHref(r)}
                 className={cn(current === r && 'font-semibold')}
               >

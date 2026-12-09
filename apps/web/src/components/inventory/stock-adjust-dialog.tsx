@@ -413,7 +413,7 @@ export function StockAdjustDialog({
                       {describeOpenPurchaseOrder(po)}
                     </span>
                     <Button asChild size="sm" variant="outline">
-                      <Link href={`/dashboard/purchase-orders/${po.id}`}>
+                      <Link prefetch={false} href={`/dashboard/purchase-orders/${po.id}`}>
                         {warning.canReceive ? `Receive on ${po.poNumber}` : `Open ${po.poNumber}`}
                       </Link>
                     </Button>

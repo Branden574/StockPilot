@@ -18,6 +18,7 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { effectiveNavLabel } from '@/lib/nav-labels';
 import { createClient } from '@/lib/supabase/server';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
 // and to glass, so Classic never matches it (glass-scope.guard.test.ts).
@@ -156,7 +157,7 @@ export default async function AdminOverviewPage() {
         <ul className="divide-border divide-y">
           {cards.map((c) => (
             <li key={c.href}>
-              <Link
+              <IntentLink
                 href={c.href}
                 className="hover:bg-muted group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 px-[18px] py-[13px] transition-colors focus-visible:ring-inset focus-visible:ring-offset-0"
               >
@@ -186,7 +187,7 @@ export default async function AdminOverviewPage() {
                     strokeWidth={1.8}
                   />
                 </span>
-              </Link>
+              </IntentLink>
             </li>
           ))}
         </ul>
@@ -211,7 +212,7 @@ function PlatformRow({
         <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">{description}</p>
       </div>
       <Button asChild variant="outline" size="sm">
-        <Link href={href}>Open</Link>
+        <Link prefetch={false} href={href}>Open</Link>
       </Button>
     </li>
   );

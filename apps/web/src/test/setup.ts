@@ -23,9 +23,9 @@ vi.mock('@/server/services/audit', () => ({
   insertAuditRowReported: vi.fn(async (row: unknown) => {
     try {
       const { createAdminClient } = await import('@/lib/supabase/admin');
-      const res = (await createAdminClient().from('audit_logs').insert(row as never)) as
-        | { error?: unknown }
-        | undefined;
+      const res = (await createAdminClient()
+        .from('audit_logs')
+        .insert(row as never)) as { error?: unknown } | undefined;
       return !res?.error;
     } catch {
       return false;
@@ -45,6 +45,27 @@ vi.mock('@/server/services/lib/inventory-list-cache', async (importOriginal) => 
   ...(await importOriginal<typeof import('@/server/services/lib/inventory-list-cache')>()),
   invalidateInventoryListAfterWrite: vi.fn(),
 }));
+
+// Same reason, same shape: IntentLink (every link in a list, grid or table row)
+// warms routes through useWarmRoute, which calls useRouter() and usePathname().
+// Component and page tests render without a mounted App Router, or mock
+// next/navigation with only the exports their own subject uses; both would
+// throw here. Under test the hook falls back to a no-op warm-up when the real
+// one cannot run. A test that asserts on warming (intent-link.test.tsx,
+// inventory-table.intent.test.tsx) mounts the router mock the real hook needs.
+vi.mock('@/lib/hooks/use-warm-route', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/use-warm-route')>();
+  return {
+    ...actual,
+    useWarmRoute: () => {
+      try {
+        return actual.useWarmRoute();
+      } catch {
+        return () => undefined;
+      }
+    },
+  };
+});
 
 // Same reason, same shape: posting or cancelling a count schedules an
 // Exception Center sync after the response (scheduleExceptionSync → defer).

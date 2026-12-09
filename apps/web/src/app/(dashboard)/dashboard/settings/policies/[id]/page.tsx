@@ -48,6 +48,7 @@ import {
   type PolicyTextView,
 } from '@/server/services/policies';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
 // and to glass, so Classic never matches it (glass-scope.guard.test.ts).
@@ -274,9 +275,9 @@ export default async function PolicyAdminPage({
                 <span className="text-muted-foreground">
                   {policyWhen(v.publishedAt, timeZone)} · <bdi>{policyPersonLabel({ name: v.publishedByName, accountDeleted: v.publishedByDeleted })}</bdi>
                 </span>
-                <Link href={`${here}?version=${v.versionNumber}`} className="underline underline-offset-2">
+                <IntentLink href={`${here}?version=${v.versionNumber}`} className="underline underline-offset-2">
                   <bdi>{v.title}</bdi>
-                </Link>
+                </IntentLink>
               </li>
             ))}
           </ul>

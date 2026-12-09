@@ -25,6 +25,7 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { BundlesService } from '@/server/services/bundles';
 import { formatNumber, formatRelative } from '@/lib/utils';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -174,12 +175,12 @@ export default async function BundlesListPage({
               {bundles.map((b) => (
                 <TableRow key={b.id}>
                   <TableCell>
-                    <Link
+                    <IntentLink
                       href={`/dashboard/bundles/${b.id}`}
                       className="text-foreground font-medium [overflow-wrap:anywhere] hover:underline"
                     >
                       {b.name}
-                    </Link>
+                    </IntentLink>
                   </TableCell>
                   <TableCell className="text-muted-foreground whitespace-nowrap font-mono text-[12.5px]">
                     {b.sku ?? '—'}

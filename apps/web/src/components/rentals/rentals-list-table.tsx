@@ -431,7 +431,7 @@ export function RentalsListTable({
                   <TableCell className={cn(ACTIONS_PINNED, 'max-sm:group-hover:bg-muted')}>
                     <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-end">
                       <Button asChild variant="ghost" size="sm">
-                        <Link href={`/dashboard/rentals/${rental.id}`}>View</Link>
+                        <Link prefetch={false} href={`/dashboard/rentals/${rental.id}`}>View</Link>
                       </Button>
 
                       {canCreate && rental.status === 'out' && (

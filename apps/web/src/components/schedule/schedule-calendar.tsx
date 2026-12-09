@@ -13,6 +13,7 @@ import { formatOrgDate, formatOrgTime } from '@/lib/timezone';
 import { cn } from '@/lib/utils';
 
 import { formatCalendarDate, orgDayOf, plainSpaces } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface CalendarEvent {
   id: string;
@@ -440,18 +441,18 @@ export function ScheduleCalendar({
                         // Tailwind's group-focus-within variant, which Safari
                         // pays for on every focus change of every page
                         // (lib/group-focus-variants.guard.test.ts).
-                        <Link
+                        <IntentLink
                           href={`/dashboard/schedule/new?date=${d.ymd}`}
                           className="text-muted-foreground hover:text-foreground focus-visible:ring-ring pointer-coarse:opacity-100 rounded px-1 text-[11px] leading-6 opacity-0 transition-opacity focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 group-hover:opacity-100 [.group:focus-within_&]:opacity-100"
                           aria-label={`Add event on ${d.ymd}`}
                         >
                           + Add
-                        </Link>
+                        </IntentLink>
                       )}
                     </div>
                     <div className="mt-1 space-y-1">
                       {visible.map((ev) => (
-                        <Link
+                        <IntentLink
                           key={ev.id}
                           href={`/dashboard/schedule/${ev.id}`}
                           data-status={ev.status}
@@ -467,7 +468,7 @@ export function ScheduleCalendar({
                           title={ev.title}
                         >
                           <ChipWords ev={ev} timeZone={timeZone} />
-                        </Link>
+                        </IntentLink>
                       ))}
                       {overflow > 0 ? (
                         // Keyed by the day, so a month change closes the list.

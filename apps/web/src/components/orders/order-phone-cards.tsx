@@ -1,5 +1,4 @@
 import { Package, Truck } from 'lucide-react';
-import Link from 'next/link';
 import { deliveryDriverLabel, formatOrderNumber, RETURNS_COPY } from '@stockpilot/core';
 
 import { OrderStatusBadge } from '@/components/orders/status-badge';
@@ -8,6 +7,7 @@ import { liquidGlassRollout } from '@/components/theme/appearance-flag';
 import { Badge } from '@/components/ui/badge';
 import { formatNumber, formatRelative } from '@/lib/utils';
 import type { OrderRequestSummary } from '@/server/services/order-requests';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * The Orders list as cards, the way Liquid Glass draws it on a phone
@@ -32,7 +32,7 @@ export function OrderPhoneCards({ rows }: { rows: OrderRequestSummary[] }) {
     <ul data-glass-only="" data-glass="orders-phone-cards" aria-labelledby="orders-title">
       {rows.map((r) => (
         <li key={r.id}>
-          <Link href={`/dashboard/orders/${r.id}`} data-glass="orders-phone-card">
+          <IntentLink href={`/dashboard/orders/${r.id}`} data-glass="orders-phone-card">
             <span data-glass="orders-phone-card-top">
               <span data-glass="orders-phone-card-ref">
                 {formatOrderNumber(r.orderNumber) ?? '—'}
@@ -74,7 +74,7 @@ export function OrderPhoneCards({ rows }: { rows: OrderRequestSummary[] }) {
             {r.replacementForReturnId && r.exchange?.state ? (
               <span data-glass="orders-phone-card-note">{r.exchange.state}</span>
             ) : null}
-          </Link>
+          </IntentLink>
         </li>
       ))}
     </ul>

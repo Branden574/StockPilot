@@ -293,7 +293,7 @@ export function SuppliersManager({
                       <div className="flex items-center justify-end gap-2">
                         {reviewLink ? (
                           <Button asChild variant="outline" size="sm">
-                            <Link
+                            <Link prefetch={false}
                               href={`/dashboard/suppliers/${row.id}/risk`}
                               aria-label={`Vendor review of ${supplierNameAsText(row.name) || 'a supplier'}`}
                             >

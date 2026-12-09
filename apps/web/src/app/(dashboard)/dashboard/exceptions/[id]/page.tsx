@@ -71,6 +71,7 @@ import {
   type ExceptionActionKind,
 } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -360,7 +361,7 @@ function Detail({
             <>
               {meta.actions.map((kind) => (
                 <Button key={kind} asChild variant="outline">
-                  <Link href={actionHref(kind, o.itemId)}>{EXCEPTION_ACTION_LABELS[kind]}</Link>
+                  <Link prefetch={false} href={actionHref(kind, o.itemId)}>{EXCEPTION_ACTION_LABELS[kind]}</Link>
                 </Button>
               ))}
               {recountOffered ? (
@@ -508,12 +509,12 @@ function Detail({
                             {e.cycleCount ? (
                               <>
                                 {' · '}
-                                <Link
+                                <IntentLink
                                   href={`/dashboard/cycle-counts/${e.cycleCount.id}`}
                                   className="hover:underline"
                                 >
                                   {cc ?? 'Open the count'}
-                                </Link>
+                                </IntentLink>
                               </>
                             ) : null}
                           </>
@@ -644,12 +645,12 @@ function Detail({
                           </span>
                         </span>
                       ) : (
-                        <Link
+                        <IntentLink
                           href={`/dashboard/exceptions/${h.id}`}
                           className="font-mono hover:underline"
                         >
                           {h.reference ?? 'Exception'}
-                        </Link>
+                        </IntentLink>
                       )}
                       <span className="text-muted-foreground text-[12px]">
                         First seen {exceptionTime(h.firstSeenAt, timeZone)}

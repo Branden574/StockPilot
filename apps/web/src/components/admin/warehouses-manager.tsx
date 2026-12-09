@@ -1,7 +1,6 @@
 'use client';
 
 import { Check, History, Loader2, Plus, RotateCcw, Trash2, Warehouse } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
@@ -51,6 +50,7 @@ import {
   restoreWarehouseAction,
   updateWarehouseAction,
 } from '@/server/actions/warehouses';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface WarehouseRow {
   id: string;
@@ -311,12 +311,12 @@ function WarehouseTableRow({
   return (
     <TableRow>
       <TableCell className="font-medium">
-        <Link
+        <IntentLink
           href={`/dashboard/warehouses/${row.id}`}
           className="text-foreground underline-offset-2 hover:underline"
         >
           {row.name}
-        </Link>
+        </IntentLink>
       </TableCell>
       <TableCell className="text-muted-foreground font-mono text-[12.5px]">{row.code}</TableCell>
       <TableCell className="text-muted-foreground max-w-[260px]">

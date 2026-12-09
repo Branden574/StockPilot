@@ -36,6 +36,7 @@ import {
   setPublicLinkActiveAction,
 } from '@/server/actions/public-links';
 import type { PublicLinkRow } from '@/server/services/public-links';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Links table for /dashboard/settings/public-requests: one row per shareable
@@ -229,12 +230,12 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
               return (
                 <TableRow key={link.id}>
                   <TableCell className="font-medium">
-                    <Link
+                    <IntentLink
                       href={`/dashboard/settings/public-requests/${link.id}`}
                       className="hover:underline"
                     >
                       {link.name}
-                    </Link>
+                    </IntentLink>
                     {link.purpose ? (
                       <p className="text-muted-foreground mt-0.5 max-w-[28ch] truncate text-[12px] font-normal">
                         {link.purpose}
@@ -308,7 +309,7 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
                         Duplicate
                       </Button>
                       <Button asChild type="button" variant="outline" size="sm">
-                        <Link href={`/dashboard/settings/public-requests/${link.id}`}>
+                        <Link prefetch={false} href={`/dashboard/settings/public-requests/${link.id}`}>
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
                         </Link>
