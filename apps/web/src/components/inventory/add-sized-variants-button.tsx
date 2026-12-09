@@ -30,7 +30,9 @@ import {
 import { BlankZeroNumberInput } from '@/components/ui/blank-zero-number-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isControlFlow } from '@/lib/control-flow';
 import { resolveListReturnHref } from '@/lib/last-list-url';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { cn } from '@/lib/utils';
 import { bulkCreateSizedVariantsAction } from '@/server/actions/inventory';
 
@@ -169,6 +171,18 @@ export function AddSizedVariantsButton({ source }: AddSizedVariantsButtonProps) 
       // the page / search / filter state the user was on (read from
       // sessionStorage, written by the list table on every render).
       router.push(resolveListReturnHref(listBasePath, null));
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40), and the sizes may have been created: look
+      // before trying again. The dialog stays open as typed.
+      toast.error(
+        requestUnconfirmedMessage(
+          e,
+          'the sizes were created',
+          listBasePath === '/dashboard/books' ? 'the Books list' : 'the Items list',
+        ),
+      );
     } finally {
       setBusy(false);
     }

@@ -10,7 +10,9 @@ import { clientIpFromHeaders } from '@/lib/client-ip';
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
 import { isValidStoragePath, supportAttachmentPathShape } from '@/lib/storage-path';
+import { contextOrPageRefusal } from '@/server/lib/page-organization-refusal';
 import { ServiceError } from '@/server/services/context';
 import {
   SUPPORT_SCREENSHOT_UNREADABLE_MESSAGE,
@@ -130,7 +132,11 @@ export type DashboardTicketResult = { ok: true } | { ok: false; error: string };
 export async function submitDashboardTicketAction(
   input: z.input<typeof dashboardSchema>,
 ): Promise<DashboardTicketResult> {
-  const ctx = await requireOrgContext();
+  // A page drawn for another organization: answered in this action's own
+  // shape, with the refusal's sentence.
+  const held = await contextOrPageRefusal(requireOrgContext);
+  if (held.refused !== null) return { ok: false, error: PAGE_ORGANIZATION_CHANGED_COPY };
+  const ctx = held.ctx;
 
   const parsed = dashboardSchema.safeParse(input);
   if (!parsed.success) {

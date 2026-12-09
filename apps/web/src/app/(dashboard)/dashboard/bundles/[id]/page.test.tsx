@@ -173,6 +173,11 @@ describe('bundle page header', () => {
     expect(within(header).getByText('One per new science classroom.')).toBeTruthy();
   });
 
+  it('names the side panel "Bundle details"', async () => {
+    await renderAs();
+    expect(screen.getByRole('complementary', { name: 'Bundle details' })).toBeInTheDocument();
+  });
+
   it('a manager gets Edit, Archive and Distribute; Edit links to the form', async () => {
     await renderAs('manager');
     expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute(

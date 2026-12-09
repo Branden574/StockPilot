@@ -34,6 +34,7 @@ import {
   AUTHENTICATOR_SET_UP_URL,
   openBeforeAuthenticatorSetUp,
 } from '@/lib/auth/authenticator-set-up';
+import { assertPageOrganization } from '@/lib/auth/page-organization';
 
 import { effectivePermissions, type Permission, type Role } from '@stockpilot/core';
 
@@ -586,6 +587,19 @@ const resolveOrgContext = cache(
     // the person is told it did not load and offered Try again, never the
     // card for an account with no workspace.
     if (!targetOrgId) redirect(membershipsUnreadable ? WORKSPACE_UNREADABLE_PATH : '/onboarding');
+
+    // ═══ THE PAGE THAT SENT THIS WAS DRAWN FOR THIS ORGANIZATION ═══
+    //
+    // The active organization is one value per account, shared by every tab,
+    // window and device; a dashboard page names the one it was drawn for on
+    // each Server Action call (lib/page-organization). When it names another
+    // than the one resolved above, the request is refused HERE, the one place
+    // every page and action gets its context from, before a role or a
+    // permission is resolved and before any service exists. Never while a
+    // page is being drawn, and never for a request that names none
+    // (lib/auth/page-organization.ts has both rules). The header is compared
+    // and nothing else: `targetOrgId` above is never taken from it.
+    assertPageOrganization(await headers(), targetOrgId);
 
     if (orgId && orgId !== defaultOrgId) {
       // The bundle already holds EVERY accepted membership of this user, so an

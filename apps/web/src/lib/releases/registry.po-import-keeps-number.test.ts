@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
+// Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
  * Added by docs/whats-new-po-import-number (2026-12-01): the PO import number
@@ -13,7 +16,7 @@ const AT = '2026-12-01T00:17:00Z';
 // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: the Liquid Glass placeholder taking AT): the maintenance photos link release is published above this one, so the placeholder is its minute, 2026-12-01T11:08:00Z.
 // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-08T05:19:00Z';
+const PLACEHOLDER_AT = '2026-12-08T22:57:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 describe('the PO import number release', () => {
@@ -21,9 +24,9 @@ describe('the PO import number release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[35]?.id).toBe(ID);
+    expect(RELEASES[39]?.id).toBe(ID);
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[36]?.id).toBe(BUNDLE_ID);
+    expect(RELEASES[40]?.id).toBe(BUNDLE_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

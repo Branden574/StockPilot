@@ -109,6 +109,12 @@ const ENTRY = 'lib/auth/api-context.ts';
  *     sha-256 of a string, in memory only. It imports only node:crypto. Moved
  *     out of lib/auth/passkey-bridge.ts, which re-exports it, so this closure
  *     can use it without that module's writes.
+ *   lib/page-organization/header.ts  the organization a dashboard page says
+ *     it was drawn for, compared with the one withApiContext resolved: the
+ *     header's name, the refusal's reason and sentence as string constants,
+ *     and two functions that trim, lower-case and compare strings. In memory
+ *     only; it imports nothing. The comparison's one `noteApiRefusal` mark is
+ *     on the WeakMap already listed (lib/auth/api-refusal.ts).
  */
 const REVIEWED_CLOSURE = [
   'lib/auth/account-id-hash.ts',
@@ -129,6 +135,7 @@ const REVIEWED_CLOSURE = [
   'lib/known-error-states.ts',
   'lib/modules/effective-modules.ts',
   'lib/modules/module-state.ts',
+  'lib/page-organization/header.ts',
   'lib/redact-urls.ts',
   'lib/security/csp.ts',
   'lib/share-paths.ts',

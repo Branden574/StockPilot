@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
+// Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
+// Re-pinned by release-notes/web-drafts-1208 (2026-12-08; was: every pinned position two places higher, the lists of newer releases without the two new ones, and the Liquid Glass placeholder minute 2026-12-08T05:19:00Z): the sign-in, search and reports release and the buttons, tiles, time zones and keyboard release are published at the top, below the Liquid Glass draft, so every position below them moves down by two, every list of newer releases takes both, and the placeholder takes 2026-12-08T19:39:00Z.
 
 /**
  * Added by docs/whats-new-email-change-1206 (2026-12-06): the email changes started in StockPilot release
@@ -15,9 +18,9 @@ describe('the email changes started in StockPilot release', () => {
   it('is published once, at revision 1, directly below the phone delete account release and above the AI Assistant release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[9]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
-    expect(RELEASES[10]?.id).toBe(ID);
-    expect(RELEASES[11]?.id).toBe(BELOW_ID);
+    expect(RELEASES[13]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
+    expect(RELEASES[14]?.id).toBe(ID);
+    expect(RELEASES[15]?.id).toBe(BELOW_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -25,7 +28,7 @@ describe('the email changes started in StockPilot release', () => {
   it('is dated a whole minute in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T05:19:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-08T22:57:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === BELOW_ID)!.publishedAt),

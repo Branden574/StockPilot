@@ -14,6 +14,7 @@ import { sendEmail } from '@/lib/email/resend';
 import { reportError } from '@/lib/error-reporter';
 import { createClient } from '@/lib/supabase/server';
 import { EMAIL_NOT_SENT_MESSAGE } from '@/server/lib/action-error-result';
+import { contextOrPageRefusal } from '@/server/lib/page-organization-refusal';
 import { applySectionOptIns, getDigestData } from '@/server/services/digest';
 import {
   digestPrefsUpdate,
@@ -32,7 +33,10 @@ import {
  * this same switch.
  */
 export async function setDigestPrefsAction(prefs: DigestPrefs) {
-  const ctx = await requireOrgContext();
+  // A page drawn for another organization: answered with its own sentence.
+  const held = await contextOrPageRefusal(requireOrgContext);
+  if (held.refused !== null) return held.refused;
+  const ctx = held.ctx;
   const supabase = await createClient();
   const update = digestPrefsUpdate(prefs);
   if (Object.keys(update).length === 0) {
@@ -72,7 +76,10 @@ export async function setDigestOptinAction(optIn: boolean) {
  * even when nothing's flagged — template renders an "all clear" panel).
  */
 export async function sendDigestPreviewAction() {
-  const ctx = await requireOrgContext();
+  // A page drawn for another organization: answered with its own sentence.
+  const held = await contextOrPageRefusal(requireOrgContext);
+  if (held.refused !== null) return held.refused;
+  const ctx = held.ctx;
   if (!ctx.email) {
     return {
       ok: false as const,

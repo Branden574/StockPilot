@@ -119,6 +119,47 @@ describe('StockAdjustDialog', () => {
     ]);
   });
 
+  it('a Return offers its own five reasons and sends the one chosen', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByLabelText('Type of change'));
+    await user.click(await screen.findByRole('option', { name: 'Return' }));
+    await user.click(screen.getByLabelText('Reason'));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'Returned by a customer',
+      'Returned from an event',
+      'Returned from a rental',
+      'Correction of an earlier entry',
+      'Other',
+    ]);
+    await user.click(screen.getByRole('option', { name: 'Returned from an event' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(adjustStockAction).toHaveBeenCalledTimes(1));
+    expect(adjustStockAction).toHaveBeenCalledWith(
+      expect.objectContaining({ movementType: 'return', reasonCode: 'returned_from_event' }),
+    );
+  });
+
+  it('a return reason is dropped when the type changes to one that does not offer it', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByLabelText('Type of change'));
+    await user.click(await screen.findByRole('option', { name: 'Return' }));
+    await chooseReason(user, 'Returned by a customer');
+    await user.click(screen.getByLabelText('Type of change'));
+    await user.click(await screen.findByRole('option', { name: 'Stock added' }));
+    expect(screen.getByLabelText('Reason')).toHaveTextContent('Choose a reason');
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
+  it('names the two-choice direction control "Direction"', async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(screen.getByLabelText('Type of change'));
+    await user.click(await screen.findByRole('option', { name: 'Manual adjustment' }));
+    expect(screen.getByRole('radiogroup', { name: 'Direction' })).toBeInTheDocument();
+  });
+
   it('Apply is refused at 0 and when the change would go below zero', async () => {
     const user = userEvent.setup();
     open();

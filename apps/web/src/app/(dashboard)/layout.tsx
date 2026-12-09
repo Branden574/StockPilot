@@ -8,6 +8,7 @@ import { AccessUncheckedPanel } from '@/components/dashboard/access-unchecked-pa
 import { AuthenticatorSetUpPanel } from '@/components/dashboard/authenticator-set-up-panel';
 import { DashboardShell } from '@/components/dashboard/dashboard-shell';
 import { MfaRequiredBanner } from '@/components/dashboard/mfa-required-banner';
+import { PageOrganization } from '@/components/dashboard/page-organization';
 import { ModulesUnreadBanner } from '@/components/dashboard/modules-unread-banner';
 import {
   DENSITY_COOKIE,
@@ -303,6 +304,11 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   return (
     <>
+      {/* First: from here on this tab's Server Action calls and its calls to
+          the app's own /api name the organization this layout was drawn for,
+          and the server refuses one that arrives after the account switched
+          organization somewhere else (lib/page-organization/header.ts). */}
+      <PageOrganization organizationId={ctx.organizationId} />
       <InventoryRealtime organizationId={ctx.organizationId} />
       <DashboardShell
         email={ctx.email}

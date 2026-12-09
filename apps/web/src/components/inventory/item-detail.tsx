@@ -98,6 +98,9 @@ import {
   type Role,
 } from '@stockpilot/core';
 import { getWarehouseAccess } from '@/lib/auth/warehouse';
+import { isAccessCheckFailed } from '@/lib/auth/access-check-failed';
+import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
+import { WarehouseBlockedPage } from '@/components/inventory/warehouse-blocked-page';
 import { getOrgRowForRequest } from '@/lib/dashboard/request-cache';
 import { placementSummary, transferableHoldings } from '@/lib/placements';
 import { PageTour } from '@/components/onboarding/page-tour';
@@ -351,6 +354,20 @@ export async function ItemDetail({
     item = await itemRead;
   } catch (e) {
     if (e instanceof ServiceError && e.code === 'not_found') notFound();
+    // The member's own warehouse access could not be read (B96 site 1): whether
+    // the item exists for them is not known, so the page says the access could
+    // not be checked, with the way back, instead of "Page not found".
+    if (isAccessCheckFailed(e)) {
+      return (
+        <WarehouseBlockedPage
+          className="mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7"
+          title="Item"
+          back={<PageHeaderBackLink href={backHref}>← {backLabel}</PageHeaderBackLink>}
+          reason="unreadable"
+          message={WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE}
+        />
+      );
+    }
     throw e;
   }
 

@@ -1,6 +1,6 @@
 /**
- * WHY withApiContext ANSWERED null, for the two answers a route's own 401 must
- * not hide (server/lib/api-signed-out.ts reads them).
+ * WHY withApiContext ANSWERED null, for the three answers a route's own 401
+ * must not hide (server/lib/api-signed-out.ts reads them).
  *
  *   - `account_disabled`: the auth server verified the token (or the cookie
  *     session) and the account it names is disabled. The route answers its own
@@ -16,6 +16,12 @@
  *     of its 401: a 401 tells a phone its session is no longer accepted, which
  *     is not what happened, and a short outage of the auth server would make
  *     every active phone act on it at once.
+ *   - `organization_changed`: the call came from a dashboard page drawn for
+ *     another organization than the one it resolved to
+ *     (lib/page-organization/header.ts). The route answers one 409 with the
+ *     fixed sentence instead of its 401: the caller is signed in, and a 401
+ *     would say otherwise. Only a call that names a page organization can get
+ *     it, so the phone never does.
  *
  * Everything else that returns null (no token, a token the auth server
  * refused, a session that owes its authenticator code, a cross-site cookie
@@ -27,7 +33,7 @@
  * starts. In memory only; it imports nothing.
  */
 
-export type ApiRefusalCause = 'account_disabled' | 'auth_unavailable';
+export type ApiRefusalCause = 'account_disabled' | 'auth_unavailable' | 'organization_changed';
 
 const causes = new WeakMap<Request, ApiRefusalCause>();
 

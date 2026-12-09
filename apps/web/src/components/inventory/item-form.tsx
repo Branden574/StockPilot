@@ -71,6 +71,8 @@ import { CRATE_COLORS, GRADES } from '@/lib/book-storage';
 import { compressImageVariants } from '@/lib/image-variants';
 import { VARIANT_MIME } from '@/lib/image-variants.config';
 import { isControlFlow } from '@/lib/control-flow';
+import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { resolveListReturnHref } from '@/lib/last-list-url';
 import { useUnsavedWork } from '@/lib/unsaved-work';
 import { generateSku, cn } from '@/lib/utils';
@@ -136,6 +138,17 @@ const ALL_SIZES: ReadonlyArray<SizeCode> = APPAREL_ALPHA_SIZES;
  * tree use.
  */
 const MODE_OVERRIDE_NONE = '__category_default';
+
+/**
+ * A step after the save (tags, public visibility, public details) that got no
+ * answer (B40). The item itself is saved, so the sentence says so, what did
+ * not happen, and where to try again. Approved by the owner 2026-12-07
+ * (WORDING-APPROVALS-2026-12-07.md, item 3): "its tags", "its public
+ * visibility", "its public details".
+ */
+function itemSavedButCopy(what: 'its tags' | 'its public visibility' | 'its public details'): string {
+  return `Item saved, but we couldn't update ${what}. Check your connection and try again from the item's page.`;
+}
 
 /**
  * The person's answer to the server's "Create new rack 1-B?" for ONE save
@@ -1060,9 +1073,12 @@ export function ItemForm({
       if (data.grade && !grade) setGrade(data.grade);
       toast.success('Book details filled in from ISBN lookup.');
     } catch (e) {
+      // Never the browser's own words ("Failed to fetch", "Load failed"): a
+      // request that got no answer says the server could not be reached (B107,
+      // C21); any other failure keeps this sentence.
       toast.error(
-        e instanceof Error
-          ? e.message
+        isNoAnswer(e)
+          ? SERVER_UNREACHABLE_COPY
           : "Couldn't look up this ISBN. Check your network and try again.",
       );
     } finally {
@@ -1126,7 +1142,8 @@ export function ItemForm({
           : 'Product details filled in.',
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't look up that UPC.");
+      // Same rule as the ISBN lookup: never the browser's own words.
+      toast.error(isNoAnswer(e) ? SERVER_UNREACHABLE_COPY : "Couldn't look up that UPC.");
     } finally {
       setLookingUp(false);
     }
@@ -1276,47 +1293,82 @@ export function ItemForm({
         const item = staged[i];
         if (!item) continue;
         const progressKey = `${i}`;
-        // Generate master + thumb + LQIP from a single decode. Same
-        // helper the item-detail uploader uses so create-flow uploads
-        // populate the same thumb_path + lqip columns and get the
-        // same instant-thumb / blur-placeholder treatment in lists.
-        const { master, thumbBlob, lqip } = await compressImageVariants(item.file);
-        const ext = (master.name.split('.').pop() ?? 'jpg').toLowerCase();
-        const presign = await createImageUploadAction({ itemId, fileExt: ext });
-        if (!presign.ok) {
-          failed++;
-          results.push({ name: item.file.name, outcome: 'refused', sentence: presign.error.message });
-          continue;
-        }
-        // XHR, not fetch(): fetch() reports no upload progress whatsoever, so
-        // any percentage over it would be fabricated. Progress comes from the
-        // master only - the thumb is a rounding error beside it.
-        const [masterRes, thumbRes] = await Promise.all([
-          uploadWithProgress({
-            url: presign.data.signedUrl,
-            body: master,
-            contentType: master.type,
-            headers: { 'x-upsert': 'true' },
-            onProgress: ({ loaded, total }) => {
-              batch.set(progressKey, total > 0 ? loaded / total : 0);
-              publishProgress();
-            },
-          }),
-          thumbBlob
-            ? uploadWithProgress({
-                url: presign.data.thumbSignedUrl,
-                body: thumbBlob,
-                // The blob's OWN type: the canvas decides what these bytes are
-                // (WebP; JPEG or PNG on Safari). Labelling them by hand is how
-                // PNG thumbnails were stored as image/webp.
-                contentType: thumbBlob.type || VARIANT_MIME,
-                headers: { 'x-upsert': 'true' },
-              })
-            : Promise.resolve(null),
-        ]);
-        if (!masterRes.ok) {
-          // Settled as failed, so this file keeps the fraction it reached and
-          // the batch can never read 100% with a failure in it.
+        try {
+          // Generate master + thumb + LQIP from a single decode. Same
+          // helper the item-detail uploader uses so create-flow uploads
+          // populate the same thumb_path + lqip columns and get the
+          // same instant-thumb / blur-placeholder treatment in lists.
+          const { master, thumbBlob, lqip } = await compressImageVariants(item.file);
+          const ext = (master.name.split('.').pop() ?? 'jpg').toLowerCase();
+          const presign = await createImageUploadAction({ itemId, fileExt: ext });
+          if (!presign.ok) {
+            failed++;
+            results.push({ name: item.file.name, outcome: 'refused', sentence: presign.error.message });
+            continue;
+          }
+          // XHR, not fetch(): fetch() reports no upload progress whatsoever, so
+          // any percentage over it would be fabricated. Progress comes from the
+          // master only - the thumb is a rounding error beside it.
+          const [masterRes, thumbRes] = await Promise.all([
+            uploadWithProgress({
+              url: presign.data.signedUrl,
+              body: master,
+              contentType: master.type,
+              headers: { 'x-upsert': 'true' },
+              onProgress: ({ loaded, total }) => {
+                batch.set(progressKey, total > 0 ? loaded / total : 0);
+                publishProgress();
+              },
+            }),
+            thumbBlob
+              ? uploadWithProgress({
+                  url: presign.data.thumbSignedUrl,
+                  body: thumbBlob,
+                  // The blob's OWN type: the canvas decides what these bytes are
+                  // (WebP; JPEG or PNG on Safari). Labelling them by hand is how
+                  // PNG thumbnails were stored as image/webp.
+                  contentType: thumbBlob.type || VARIANT_MIME,
+                  headers: { 'x-upsert': 'true' },
+                })
+              : Promise.resolve(null),
+          ]);
+          if (!masterRes.ok) {
+            // Settled as failed, so this file keeps the fraction it reached and
+            // the batch can never read 100% with a failure in it.
+            batch.settle(progressKey, false);
+            publishProgress();
+            failed++;
+            results.push({
+              name: item.file.name,
+              outcome: 'unsent',
+              sentence: `Couldn't upload "${item.file.name}". Check your network and try again.`,
+            });
+            continue;
+          }
+          batch.settle(progressKey, true);
+          publishProgress();
+          const thumbOk = thumbRes ? thumbRes.ok : false;
+          const record = await recordImageAction({
+            itemId,
+            storagePath: presign.data.path,
+            thumbPath: thumbOk ? presign.data.thumbPath : null,
+            lqip,
+            isFirst: i === 0,
+          });
+          if (record.ok) {
+            uploaded++;
+            results.push({ name: item.file.name, outcome: 'added' });
+          } else {
+            // The server's own sentence for this photo (a refusal, a limit), so
+            // the person is told why it was not added, not only that it failed.
+            failed++;
+            results.push({ name: item.file.name, outcome: 'refused', sentence: record.error.message });
+          }
+        } catch (e) {
+          // The redirect to sign-in is already under way: stop and say nothing.
+          if (isControlFlow(e)) throw e;
+          // No answer came back for this photo (B40). The item is saved, so the
+          // form goes on to its page, which shows this sentence under its uploader.
           batch.settle(progressKey, false);
           publishProgress();
           failed++;
@@ -1325,26 +1377,6 @@ export function ItemForm({
             outcome: 'unsent',
             sentence: `Couldn't upload "${item.file.name}". Check your network and try again.`,
           });
-          continue;
-        }
-        batch.settle(progressKey, true);
-        publishProgress();
-        const thumbOk = thumbRes ? thumbRes.ok : false;
-        const record = await recordImageAction({
-          itemId,
-          storagePath: presign.data.path,
-          thumbPath: thumbOk ? presign.data.thumbPath : null,
-          lqip,
-          isFirst: i === 0,
-        });
-        if (record.ok) {
-          uploaded++;
-          results.push({ name: item.file.name, outcome: 'added' });
-        } else {
-          // The server's own sentence for this photo (a refusal, a limit), so
-          // the person is told why it was not added, not only that it failed.
-          failed++;
-          results.push({ name: item.file.name, outcome: 'refused', sentence: record.error.message });
         }
       }
     } finally {
@@ -1442,7 +1474,7 @@ export function ItemForm({
       const num = sizedRack.number;
       const row = num ? (sizedRack.row ?? '').toUpperCase() : '';
       const composedBin = formatRackLabel({ number: num, row }) || null;
-      const res = await bulkCreateSizedVariantsAction({
+      const sizedRun = bulkCreateSizedVariantsAction({
         baseName: values.name,
         baseSku: values.sku?.trim() || null,
         baseBarcode: values.barcode?.trim() || null,
@@ -1486,6 +1518,22 @@ export function ItemForm({
         // Only after the person said yes to creating the run's new rack.
         ...(answer.confirmNewRack ? { confirmNewRack: true } : {}),
       });
+      let res: Awaited<typeof sizedRun>;
+      try {
+        res = await sizedRun;
+      } catch (e) {
+        // The redirect to sign-in is already under way: say nothing.
+        if (isControlFlow(e)) return;
+        // No answer came back, and the sizes may have been created (B40).
+        toast.error(
+          requestUnconfirmedMessage(
+            e,
+            'the sizes were created',
+            isBook ? 'the Books list' : 'the Items list',
+          ),
+        );
+        return;
+      }
       if (!res.ok) {
         if (askNewRack(res.error, 'rack')) return;
         if (isOpeningStockSaved(res.error)) {
@@ -1679,7 +1727,25 @@ export function ItemForm({
             // Only after the person said yes to creating the item's new rack.
             ...(answer.confirmNewRack ? { confirmNewRack: true } : {}),
           });
-    const res = await action;
+    let res: Awaited<typeof action>;
+    try {
+      res = await action;
+    } catch (e) {
+      // The redirect to sign-in is already under way: say nothing.
+      if (isControlFlow(e)) return;
+      // No answer came back (B40). An edit sets values, so trying again is
+      // safe; a create may have been made, so the person looks first.
+      toast.error(
+        isEdit
+          ? requestFailedMessage(e, isBook ? 'save this book' : 'save the item')
+          : requestUnconfirmedMessage(
+              e,
+              isBook ? 'this book was created' : 'the item was created',
+              isBook ? 'the Books list' : 'the Items list',
+            ),
+      );
+      return;
+    }
     // A create that SAVED the item but did not record its opening quantity
     // (the server's 'opening_stock_not_recorded' conflict names the one id).
     // The item exists, so every step after a save below runs for it; what
@@ -1715,9 +1781,14 @@ export function ItemForm({
     const initialKey = [...initialTagIds].sort().join(',');
     const selectedKey = [...selectedTagIds].sort().join(',');
     if (tags.length > 0 && (!isEdit || initialKey !== selectedKey)) {
-      const tagRes = await setItemTagsAction(itemId, [...selectedTagIds]);
-      if (!tagRes.ok) {
-        toast.warning(`Item saved, but tags couldn't be updated: ${tagRes.error.message}`);
+      try {
+        const tagRes = await setItemTagsAction(itemId, [...selectedTagIds]);
+        if (!tagRes.ok) {
+          toast.warning(`Item saved, but tags couldn't be updated: ${tagRes.error.message}`);
+        }
+      } catch (e) {
+        if (isControlFlow(e)) return;
+        toast.warning(itemSavedButCopy('its tags'));
       }
     }
 
@@ -1725,14 +1796,19 @@ export function ItemForm({
     // the item row is already saved, so a failure here surfaces as a
     // warning + retry instead of rolling the whole submit back.
     if (showPublicVisibility && publicVisibility !== initialPublicVisibility) {
-      const visRes = await setItemPublicVisibilityAction({
-        itemId,
-        visibility: publicVisibility,
-      });
-      if (!visRes.ok) {
-        toast.warning(
-          `Item saved, but public visibility couldn't be updated: ${visRes.error.message}`,
-        );
+      try {
+        const visRes = await setItemPublicVisibilityAction({
+          itemId,
+          visibility: publicVisibility,
+        });
+        if (!visRes.ok) {
+          toast.warning(
+            `Item saved, but public visibility couldn't be updated: ${visRes.error.message}`,
+          );
+        }
+      } catch (e) {
+        if (isControlFlow(e)) return;
+        toast.warning(itemSavedButCopy('its public visibility'));
       }
     }
 
@@ -1745,15 +1821,20 @@ export function ItemForm({
       const prevDisplayName = (initialPublicDisplayName ?? '').trim() || null;
       const prevDescription = (initialPublicDescription ?? '').trim() || null;
       if (nextDisplayName !== prevDisplayName || nextDescription !== prevDescription) {
-        const displayRes = await setItemPublicDisplayAction({
-          itemId,
-          publicDisplayName: nextDisplayName,
-          publicDescription: nextDescription,
-        });
-        if (!displayRes.ok) {
-          toast.warning(
-            `Item saved, but the public display fields couldn't be updated: ${displayRes.error.message}`,
-          );
+        try {
+          const displayRes = await setItemPublicDisplayAction({
+            itemId,
+            publicDisplayName: nextDisplayName,
+            publicDescription: nextDescription,
+          });
+          if (!displayRes.ok) {
+            toast.warning(
+              `Item saved, but the public display fields couldn't be updated: ${displayRes.error.message}`,
+            );
+          }
+        } catch (e) {
+          if (isControlFlow(e)) return;
+          toast.warning(itemSavedButCopy('its public details'));
         }
       }
     }

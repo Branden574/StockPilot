@@ -619,17 +619,49 @@ export async function portalOrderCount(ctx: PortalContext): Promise<number | nul
   }
 }
 
-export async function portalOrders(ctx: PortalContext): Promise<PortalOrder[]> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from('order_requests')
-    .select(
-      'id, status, created_at, lines:order_request_lines(id, item_id, quantity_requested, quantity_fulfilled, returned_quantity, unit_price_at_request, item:inventory_items(name))',
-    )
-    .eq('organization_id', ctx.organizationId)
-    .eq('customer_id', ctx.customerId)
-    .order('created_at', { ascending: false })
-    .limit(50);
+/**
+ * What the "Your orders" read found. `failed` is true only when the read
+ * itself did not work, so the page can say it could not load the list rather
+ * than "No orders yet"; a customer with no orders is an empty list that did
+ * not fail.
+ */
+export interface PortalOrdersRead {
+  orders: PortalOrder[];
+  failed: boolean;
+}
+
+export async function portalOrders(ctx: PortalContext): Promise<PortalOrdersRead> {
+  try {
+    return { orders: await readPortalOrders(ctx), failed: false };
+  } catch (err) {
+    if (!(err instanceof PortalOrdersReadError)) throw err;
+    // One fixed message: nothing from the database or the customer's data.
+    void reportError(new Error('portal orders could not be read'), { tag: 'portal.orders.read' });
+    return { orders: [], failed: true };
+  }
+}
+
+class PortalOrdersReadError extends Error {}
+
+async function readPortalOrders(ctx: PortalContext): Promise<PortalOrder[]> {
+  let admin: ReturnType<typeof createAdminClient>;
+  let data: unknown;
+  try {
+    admin = createAdminClient();
+    const res = await admin
+      .from('order_requests')
+      .select(
+        'id, status, created_at, lines:order_request_lines(id, item_id, quantity_requested, quantity_fulfilled, returned_quantity, unit_price_at_request, item:inventory_items(name))',
+      )
+      .eq('organization_id', ctx.organizationId)
+      .eq('customer_id', ctx.customerId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (res.error) throw new PortalOrdersReadError();
+    data = res.data;
+  } catch {
+    throw new PortalOrdersReadError();
+  }
 
   const rows = (data ?? []) as Array<Record<string, unknown>>;
 

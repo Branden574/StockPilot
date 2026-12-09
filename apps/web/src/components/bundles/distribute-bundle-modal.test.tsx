@@ -240,4 +240,35 @@ describe('DistributeBundleModal: the warehouse it starts on', () => {
     await openOn('w-not-listed');
     expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('East Annex');
   });
+
+  function modal(preferredWarehouseId: string | null) {
+    return (
+      <DistributeBundleModal
+        bundleId="b-1"
+        bundleName="Field Kit"
+        warehouses={WAREHOUSES}
+        preferredWarehouseId={preferredWarehouseId}
+      />
+    );
+  }
+
+  it('follows the page when kits are assembled after it loaded (same visit, no reload)', async () => {
+    const { rerender } = render(modal(null));
+    rerender(modal('w1'));
+    await openAndSettle();
+    expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('Main');
+    expect(mockPreviewAction).toHaveBeenLastCalledWith(expect.objectContaining({ warehouseId: 'w1' }));
+  });
+
+  it('keeps a warehouse the person picked when the page then refreshes', async () => {
+    const { rerender } = render(modal(null));
+    await openAndSettle();
+    const select = screen.getByRole('combobox', { name: /warehouse/i });
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    await settle();
+    fireEvent.click(screen.getByRole('option', { name: 'Main' }));
+    await settle();
+    rerender(modal('w0'));
+    expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveTextContent('Main');
+  });
 });

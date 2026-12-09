@@ -380,7 +380,7 @@ export default async function MaintenanceRequestDetailPage({
             ) : null}
           </div>
 
-          <aside className="flex min-w-0 flex-col gap-4">
+          <aside aria-label="Request details" className="flex min-w-0 flex-col gap-4">
             <DetailSection title="Details" flush>
               <KeyValueList>
                 <DetailRow label="Requester" value={detail.requesterName} />

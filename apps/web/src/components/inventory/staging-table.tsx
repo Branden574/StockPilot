@@ -101,7 +101,8 @@ interface StagedRow {
 
 export interface StagingTableProps {
   rows: StagedRow[];
-  /** Plain-object map: warehouseId → rack/crate destinations. '__none__' key
+  /** Plain-object map: warehouseId → Place destinations (its racks and
+   *  crates, then its Sites; L121, F3). '__none__' key
    *  holds destinations not tied to any warehouse. */
   destinationsMap: Record<string, DestinationOption[]>;
   /**
