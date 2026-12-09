@@ -33,6 +33,7 @@ import {
   getLowStockItems,
   getThirtyDayMetrics,
   MovementsService,
+  type DashboardHistory,
 } from '@/server/services/movements';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { OrderRequestsService } from '@/server/services/order-requests';
@@ -46,6 +47,8 @@ import { movementTypeLabel } from '@/lib/movements/movement-type';
 import { ORDERS_AWAITING_SIGNATURE_HREF } from '@/lib/orders/export';
 import { OVERDUE_PO_ATTENTION_DETAIL } from '@/lib/purchase-orders/tabs';
 import { orSessionEnded } from '@/lib/auth/session-ended';
+import { settlePart } from '@/lib/dashboard/settle-part';
+import type { OverviewPart } from '@/components/dashboard/widgets/parts';
 import {
   getMfaFactorsForRequest,
   getOrgRowForRequest,
@@ -95,6 +98,15 @@ function buildGreeting(timezone: string | null): { word: string; dateLabel: stri
 //
 // AttentionItem now lives in components/dashboard/widgets/shared.tsx (moved
 // with the NeedsAttentionHero it feeds) and is imported above.
+
+/** What a part that did not load stands in as; the card that needs it says so instead of drawing it. */
+function emptyHistory(rangeDays: number): DashboardHistory {
+  const zeros = () => Array<number>(rangeDays).fill(0);
+  return { rangeDays, itemCountSeries: zeros(), inventoryValueSeries: zeros(), lowOutSeries: zeros() };
+}
+const EMPTY_VALUATION = { byCategory: [], byWarehouse: [] } as unknown as Awaited<
+  ReturnType<ReportsService['inventoryValuationSummary']>
+>;
 
 export default async function DashboardHome() {
   // SECURITY-CRITICAL: org/auth context stays BLOCKING in the shell (never
@@ -264,6 +276,13 @@ async function DashboardBody({
   // short chain. Each level was one more chance to wait: 3-5% of our server's
   // Supabase calls stall 1-8 s on weekday daytimes (logs, 2026-09-22).
   const supabase = await createClient();
+  // The reads that can fail one at a time without failing the page. A failed
+  // one gives its stand-in and is named here, and the cards that need it say
+  // so (widgets/parts.ts); a refusal, an ended session or an access check
+  // that could not be read is still thrown (lib/dashboard/settle-part.ts).
+  const failedParts = new Set<OverviewPart>();
+  const settle = <T,>(part: OverviewPart, read: Promise<T>, standIn: T) =>
+    settlePart(failedParts, part, read, standIn);
   const lowStockRows = getLowStockItems(5, { warehouseId: warehouseFilter ?? undefined });
   const [
     summary,
@@ -298,24 +317,56 @@ async function DashboardBody({
     // Cross-device dismissal of the Getting-started panel (mig 0257).
     profileRes,
   ] = await Promise.all([
-    getDashboardSummary({ warehouseId: warehouseFilter ?? undefined }),
-    lowStockRows,
-    lowStockRows.then((rows) =>
-      rows.length > 0
-        ? getItemTrends(rows.map((r) => ({ id: r.id, quantityOnHand: r.quantity_on_hand })))
-        : new Map<string, { qtySeries: number[]; moveSeries: number[] }>(),
+    settle('summary', getDashboardSummary({ warehouseId: warehouseFilter ?? undefined }), {
+      itemCount: 0,
+      lowStockCount: 0,
+      outOfStockCount: 0,
+      inventoryValue: 0,
+    }),
+    settle('low-stock', lowStockRows, []),
+    settle(
+      'low-stock',
+      lowStockRows.then((rows) =>
+        rows.length > 0
+          ? getItemTrends(rows.map((r) => ({ id: r.id, quantityOnHand: r.quantity_on_hand })))
+          : new Map<string, { qtySeries: number[]; moveSeries: number[] }>(),
+      ),
+      new Map<string, { qtySeries: number[]; moveSeries: number[] }>(),
     ),
-    MovementsService.forCurrentUser().then((svc) =>
-      svc.list({ limit: 6, warehouseId: warehouseFilter ?? undefined }),
+    settle(
+      'recent-movements',
+      MovementsService.forCurrentUser().then((svc) =>
+        svc.list({ limit: 6, warehouseId: warehouseFilter ?? undefined }),
+      ),
+      [],
     ),
-    getThirtyDayMetrics({ warehouseId: warehouseFilter ?? undefined }),
-    getDashboardActions({ warehouseId: warehouseFilter ?? undefined }),
-    getDashboardHistory({ warehouseId: warehouseFilter ?? undefined }),
-    PurchaseOrdersService.forCurrentUser().then((svc) =>
-      svc.overdueCount({ warehouseId: warehouseFilter ?? undefined }),
+    settle('metrics', getThirtyDayMetrics({ warehouseId: warehouseFilter ?? undefined }), {
+      dailyCounts: Array<number>(30).fill(0),
+      byType: [],
+    }),
+    settle('actions', getDashboardActions({ warehouseId: warehouseFilter ?? undefined }), {
+      openPoCount: 0,
+      openCycleCount: 0,
+      pendingReceipts: 0,
+    }),
+    settle(
+      'history',
+      getDashboardHistory({ warehouseId: warehouseFilter ?? undefined }),
+      emptyHistory(30),
     ),
-    CycleCountsService.forCurrentUser().then((svc) =>
-      svc.inProgressCount({ warehouseId: warehouseFilter ?? undefined }),
+    settle(
+      'overdue-pos',
+      PurchaseOrdersService.forCurrentUser().then((svc) =>
+        svc.overdueCount({ warehouseId: warehouseFilter ?? undefined }),
+      ),
+      0,
+    ),
+    settle(
+      'cycle-counts',
+      CycleCountsService.forCurrentUser().then((svc) =>
+        svc.inProgressCount({ warehouseId: warehouseFilter ?? undefined }),
+      ),
+      0,
     ),
     // Only someone who can approve orders moves a pending request forward
     // (approvesOrders above); for everyone else this hero row would point
@@ -324,25 +375,37 @@ async function DashboardBody({
     // counted: a staff approver assigned to some warehouses is refused in the
     // others (approve() and deny() ask write access to the request's
     // warehouse), so theirs are counted, not the organization's (B11 review).
-    ordersModuleOn.then((on) =>
-      on && approvesOrders
-        ? OrderRequestsService.forCurrentUser().then((svc) => svc.approvablePendingCount())
-        : 0,
+    settle(
+      'approvals',
+      ordersModuleOn.then((on) =>
+        on && approvesOrders
+          ? OrderRequestsService.forCurrentUser().then((svc) => svc.approvablePendingCount())
+          : 0,
+      ),
+      0,
     ),
     // The signature card keeps orders:approve, the gate of the list it opens
     // (a viewer granted it who drives an order still hands that order over);
     // the count is the waiting orders this reader could hand over (B72).
-    ordersModuleOn.then((on) =>
-      on && canApproveOrders
-        ? OrderRequestsService.forCurrentUser().then((svc) => svc.awaitingSignatureCount())
-        : 0,
+    settle(
+      'signatures',
+      ordersModuleOn.then((on) =>
+        on && canApproveOrders
+          ? OrderRequestsService.forCurrentUser().then((svc) => svc.awaitingSignatureCount())
+          : 0,
+      ),
+      0,
     ),
     supabase
       .from('organization_members')
       .select('id', { count: 'exact', head: true })
       .eq('organization_id', ctx.organizationId)
       .not('accepted_at', 'is', null),
-    getDashboardHistory({ warehouseId: warehouseFilter ?? undefined, rangeDays: 90 }),
+    settle(
+      'history-90',
+      getDashboardHistory({ warehouseId: warehouseFilter ?? undefined, rangeDays: 90 }),
+      emptyHistory(90),
+    ),
     // Valuation is org-wide (not warehouse-scoped) by design — the breakdown
     // donut shows the whole org's value split by category/warehouse, which is
     // most useful unfiltered. The byWarehouse rollup already answers the
@@ -350,7 +413,11 @@ async function DashboardBody({
     // Summary-only (rollups, not per-item rows) so the dashboard's DB cost
     // stays flat regardless of item count — the donut only needs byCategory/
     // byWarehouse. The full inventoryValuation() still backs the report page.
-    ReportsService.forCurrentUser().then((svc) => svc.inventoryValuationSummary()),
+    settle(
+      'valuation',
+      ReportsService.forCurrentUser().then((svc) => svc.inventoryValuationSummary()),
+      EMPTY_VALUATION,
+    ),
     getWarehousesForRequest(ctx.organizationId),
     orSessionEnded(getMfaFactorsForRequest()),
     getOrgRowForRequest(ctx.organizationId),
@@ -608,7 +675,7 @@ async function DashboardBody({
 
   return (
     <>
-      {renderDashboardWidgets(widgetIds, widgetProps)}
+      {renderDashboardWidgets(widgetIds, widgetProps, failedParts)}
       {/* Performance marker: mounts WITH the widgets, inside the Suspense
           boundary, once the data fan-out above has resolved. The greeting
           shell and OverviewBodySkeleton never render it. */}
