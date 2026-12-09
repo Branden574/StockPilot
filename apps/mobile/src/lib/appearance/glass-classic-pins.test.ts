@@ -374,8 +374,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
   // category and charter, and Books lays out again at a new text size). Before this the pin was
   // 3e2a6d11...de23a.
+  // Re-pinned for F13-2 with the owner's yes to the features decisions 2026-12-09 (Classic is
+  // meant to change: Books offers a Table / Grid choice under the search field, and the Grid shows
+  // the same page of books as photo cards; the Table is what it was and stays the default, and the
+  // group header's count words now come from one helper the header and the Grid card share).
+  // Before this the pin was e38c8919...1412.
   'app/(drawer)/(tabs)/books.tsx':
-    'e38c8919c933500df070e55478321850e96d7e691db715b699ce16f1bb341412',
+    'bb89145b26e9174ca3a7a482a71c9f46200cc7f10baa82709ade77985b19fd7d',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
