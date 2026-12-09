@@ -20,15 +20,17 @@ const L = (id: string, itemName: string, expected: number, counted: number | nul
 
 describe('postLandingLines', () => {
   it('names each line with a difference, signed, and where it lands', () => {
-    const lines = [L('a', 'Example Notebook', 10, 13), L('b', 'Sample Marker Set', 5, 3), L('c', 'Demo Folder', 4, 4)];
+    const lines = [L('a', 'Example Notebook', 10, 13), L('b', 'Sample Marker Set', 5, 3), L('c', 'Demo Folder', 4, 4), L('d', 'Sample Lamp', 1, 2)];
     const places = new Map<string, string | null>([
       ['a', 'Rack A-1'],
       ['b', null],
       ['c', 'Rack B-2'],
+      ['d', null],
     ]);
     expect(postLandingLines(lines, places)).toEqual([
       'Example Notebook: +3, Rack A-1',
-      'Sample Marker Set: -2, Unplaced',
+      'Sample Marker Set: -2, Staging first, then racks',
+      'Sample Lamp: +1, Staging',
     ]);
   });
 
@@ -57,8 +59,8 @@ describe('postConfirmMessage', () => {
     );
   });
   it('adds the lines under it', () => {
-    expect(postConfirmMessage('Base.', ['A: +1, Unplaced', 'B: -2, Rack 1'])).toBe(
-      'Base.\n\nA: +1, Unplaced\nB: -2, Rack 1',
+    expect(postConfirmMessage('Base.', ['A: +1, Staging', 'B: -2, Rack 1'])).toBe(
+      'Base.\n\nA: +1, Staging\nB: -2, Rack 1',
     );
   });
 });
@@ -92,7 +94,18 @@ function fakeClient(opts: { lines: unknown[]; locations?: unknown[]; linesError?
 }
 
 describe('readLandingPlaces', () => {
-  it('reads the place of each line, naming the systems buckets the way the item page does', async () => {
+  it('does not name an archived rack', async () => {
+    const places = await readLandingPlaces(
+      fakeClient({
+        lines: [{ id: 'a', counted_location_id: 'r1' }],
+        locations: [{ id: 'r1', name: 'Rack A-1', kind: 'rack', deleted_at: '2026-01-01T00:00:00Z' }],
+      }),
+      'cc1',
+    );
+    expect(places?.get('a')).toBeNull();
+  });
+
+  it('reads the place of each line, naming only a live rack; Staging and archived places are not named', async () => {
     const client = fakeClient({
       lines: [
         { id: 'a', counted_location_id: 'r1' },
@@ -100,14 +113,14 @@ describe('readLandingPlaces', () => {
         { id: 'c', counted_location_id: 'u1' },
       ],
       locations: [
-        { id: 'r1', name: 'Rack A-1', kind: 'rack' },
-        { id: 'u1', name: 'x', kind: 'unplaced' },
+        { id: 'r1', name: 'Rack A-1', kind: 'rack', deleted_at: null },
+        { id: 'u1', name: 'Staging', kind: 'staging', deleted_at: null },
       ],
     });
     const places = await readLandingPlaces(client, 'cc1');
     expect(places?.get('a')).toBe('Rack A-1');
     expect(places?.get('b')).toBeNull();
-    expect(places?.get('c')).toBe('Unplaced');
+    expect(places?.get('c')).toBeNull();
   });
 
   it('answers null, never a guess, when a read fails', async () => {

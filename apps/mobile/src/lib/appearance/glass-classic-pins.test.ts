@@ -175,7 +175,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
   // screen"). Before this the pin was 344200ee...df5b.
   // Re-pinned for F8-2 (Classic is meant to change: the Post confirm lists each counted line with a
-  // difference and the place it lands, Unplaced when the count has no single place, read again when Post is
+  // difference and the place it lands, Staging, or Staging first then racks for a shortfall, when the count has no single rack, read again when Post is
   // pressed; owner's yes to the features decisions 2026-12-09). Before this the pin was c9b7b8dc...59d6.
   'app/cycle-count/[id].tsx': '83aa1b5a00926e5997ca785a9878ed59e78d255b518606917333cfd51a940c4a',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the

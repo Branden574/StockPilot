@@ -1,13 +1,11 @@
 /**
  * Where a count's differences land, for the Post confirm (F8-2). The server
  * stamps each counted line with the one rack or crate that held the item
- * (cycle_count_lines.counted_location_id, 0342); a line with none lands as
- * Unplaced stock. The phone reads those two facts again when Post is pressed
+ * (cycle_count_lines.counted_location_id, 0342); a line with none (or an archived or Staging one) lands in Staging, as the
+ * posting function sends it (0342): a gain to Staging, a shortfall from Staging first, then racks. The phone reads those two facts again when Post is pressed
  * (the screen's own copy can trail a sync), so the sentence is never stale.
  * No React Native import, so it runs under vitest.
  */
-
-import { formatHoldingLabel } from '@stockpilot/core';
 
 import { fetchAllCycleCountLines, type CycleCountLinesClient } from './cycle-count-lines-fetch';
 import { fetchAllRowsByIds, idReadSelect, type IdReadClient } from './id-batches';
@@ -22,7 +20,7 @@ export interface LandingLine {
   counted: number | null;
 }
 
-/** The place per line id, as the server holds it: null is "no single place" (Unplaced). */
+/** The live rack's name per line id; null is "no single rack" (Staging, as posting does). */
 export type LandingPlaces = ReadonlyMap<string, string | null>;
 
 /**
@@ -46,22 +44,23 @@ export async function readLandingPlaces(
     ];
     const names = new Map<string, string>();
     if (locationIds.length > 0) {
-      const rows = await fetchAllRowsByIds<{ id: string; name: string; kind: string | null }>(
+      const rows = await fetchAllRowsByIds<{ id: string; name: string; kind: string | null; deleted_at: string | null }>(
         locationIds,
         (batch) => (from, to) =>
-          idReadSelect(client, 'locations', 'id, name, kind')
+          idReadSelect(client, 'locations', 'id, name, kind, deleted_at')
             .in('id', batch)
             .order('id', { ascending: true })
             .range(from, to) as never,
       );
-      for (const r of rows) names.set(r.id, formatHoldingLabel(r.kind ?? null, r.name));
+      // Only a live rack or crate is named; an archived or Staging place routes the old way.
+      for (const r of rows) names.set(r.id, r.deleted_at == null && r.kind !== 'staging' ? r.name : '');
     }
     const places = new Map<string, string | null>();
     for (const r of data) {
       const loc = (r.counted_location_id as string | null | undefined) ?? null;
       // A place the read could not name is not claimed: that line is named without one.
       if (loc === null) places.set(r.id as string, null);
-      else if (names.has(loc)) places.set(r.id as string, names.get(loc) ?? null);
+      else if (names.has(loc)) places.set(r.id as string, names.get(loc) || null);
     }
     return places;
   } catch {
@@ -77,7 +76,7 @@ function signed(n: number): string {
 /**
  * One line of the confirm per counted line with a difference, in screen order:
  * "Item name: +3, Rack A-1". A line the server has no single place for lands as
- * Unplaced. Lines whose place could not be read are named without one.
+ * Staging (shortfall: Staging first, then racks). Lines whose place could not be read are named without one.
  */
 export function postLandingLines(
   lines: readonly LandingLine[],
@@ -91,7 +90,11 @@ export function postLandingLines(
     if (!places.has(l.id)) {
       out.push(`${l.itemName}: ${delta}`);
     } else {
-      out.push(`${l.itemName}: ${delta}, ${places.get(l.id) ?? 'Unplaced'}`);
+      // The web dialog's words (#963): a rack by name; otherwise a gain goes to Staging and a
+      // shortfall drains Staging first, then racks.
+      const rack = places.get(l.id);
+      const where = rack ?? ((l.counted as number) > l.expected ? 'Staging' : 'Staging first, then racks');
+      out.push(`${l.itemName}: ${delta}, ${where}`);
     }
   }
   if (diff.length > max) out.push(`and ${diff.length - max} more with a difference.`);
