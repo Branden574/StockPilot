@@ -611,6 +611,42 @@ describe('Items page: the table starts with the header, not after it', () => {
       expect(emptyState().description).toContain('You have no assigned warehouses.');
     });
 
+    // N18: a viewer (or staffer) set to "all warehouses" whose assignment rows
+    // are missing reads no items, because item reads go by the rows (0280). The
+    // empty list used to say only that nothing had been added; it now also says
+    // the person has no assigned warehouses. Who reads what is unchanged.
+    it.each(['viewer', 'staff'])(
+      'a %s on all warehouses with no assignment rows is told about their warehouse access',
+      async (role) => {
+        h.role = role;
+        h.listTotal = 0;
+        h.access = {
+          readableIds: [],
+          writableIds: [],
+          hasAllAccess: true,
+          primaryWarehouseId: null,
+        };
+        render(await callPage());
+        expect(emptyState().title).toBe('No items yet');
+        expect(emptyState().description).toContain(
+          'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+        );
+      },
+    );
+
+    it('a viewer on all warehouses WITH assignment rows gets no warehouse sentence', async () => {
+      h.role = 'viewer';
+      h.listTotal = 0;
+      h.access = {
+        readableIds: ['wh-1'],
+        writableIds: [],
+        hasAllAccess: true,
+        primaryWarehouseId: 'wh-1',
+      };
+      render(await callPage());
+      expect(emptyState().description).not.toContain('no assigned warehouses');
+    });
+
     it('a failed NAME read, for a staffer who has a warehouse, names none and claims none', async () => {
       h.role = 'staff';
       h.listTotal = 0;

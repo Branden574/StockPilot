@@ -469,7 +469,15 @@ async function inventoryTableSection({
   const scopePromise: Promise<WarehouseScope | null> = isManagerOrAbove(sessionCtx.role as Role)
     ? Promise.resolve(null)
     : getWarehouseAccess().then(async (warehouseAccess) => {
-        if (warehouseAccess.hasAllAccess) return null;
+        // "All warehouses" is a flag; item reads go by the assignment rows
+        // (0280). A member with the flag and no rows reads nothing, so the
+        // empty list must not say the organization has no items (N18). The
+        // rule is unchanged: only the sentence under the empty list.
+        if (warehouseAccess.hasAllAccess) {
+          return warehouseAccess.readableIds.length === 0
+            ? { hasAllAccess: false, warehouseNames: [] }
+            : null;
+        }
         const names = await readWarehousesForRequest(sessionCtx.organizationId);
         return buildWarehouseScope(warehouseAccess, names.failed ? null : names.rows);
       });
