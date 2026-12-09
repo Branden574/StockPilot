@@ -466,7 +466,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the F5-3 review fix (Classic is meant to change: the Counter list gains an Unassigned
   // row, the web's word, that starts the count with no counter as the phone did before; Me stays the
   // default; owner's delegation 2026-12-08). Before this the pin was 98f1c5f8...51a4.
-  'app/cycle-count/new.tsx': '0fe0c047b41fd9cb155a7eb5dece43a3c3177d2ea898a212739ed500b89c4b26',
+  // Re-pinned for N44 (Classic is meant to change only at the accessibility text sizes: the on hand
+  // figure sits under the item name in the New count list instead of beside it; no new words, nothing
+  // changes at other sizes; owner's delegation 2026-12-08). Before this the pin was 0fe0c047...4b26.
+  'app/cycle-count/new.tsx': '5d76ef4dd0a4520e08acab644736e64d7a319af9df079355a4db515566b46af5',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the

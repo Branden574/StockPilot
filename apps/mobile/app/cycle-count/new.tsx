@@ -575,6 +575,18 @@ const PickerRow = React.memo(function PickerRow({
 }) {
   const { c } = useTheme();
   const picked = useIsPicked(row.id);
+  // At the accessibility text sizes the figure goes under the name: beside it, it took the row and
+  // the name was squeezed to one letter on a small phone (the 2026-12-09 simulator walk).
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const onHand = (
+    <Mono
+      size={11.5}
+      color={c.ink3}
+      style={stacked ? { marginTop: 2, fontVariant: ['tabular-nums'] } : { fontVariant: ['tabular-nums'] }}
+    >
+      {row.quantity_on_hand} on hand
+    </Mono>
+  );
   return (
     <>
       {!isFirst ? <Hair inset={16} /> : null}
@@ -603,10 +615,9 @@ const PickerRow = React.memo(function PickerRow({
               {row.sku}
             </Mono>
           ) : null}
+          {stacked ? onHand : null}
         </View>
-        <Mono size={11.5} color={c.ink3} style={{ fontVariant: ['tabular-nums'] }}>
-          {row.quantity_on_hand} on hand
-        </Mono>
+        {stacked ? null : onHand}
         <CheckboxMark checked={picked} />
       </Pressable>
     </>
