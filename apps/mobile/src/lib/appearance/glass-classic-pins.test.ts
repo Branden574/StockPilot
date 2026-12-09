@@ -100,8 +100,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N54 (Classic is meant to change: in the Grid a size-run card and a same-SKU card
   // show the first picture among their records instead of the placeholder glyph; no new words;
   // reason = N54, owner's report 2026-12-09). Before this the pin was 76598bf8...6dd6e.
+  // Re-pinned for N57 (Classic is meant to change: the Grid cards name where the stock sits, one
+  // line "Rack A3 · North Warehouse" or "Unplaced · North Warehouse" under the SKU, and a grouped
+  // card lists its racks, "Racks A3, B1 +2"; an expanded placement names its rack; the page's
+  // holdings are read in batches of up to 100 ids; owner's delegation 2026-12-08). Before this the
+  // pin was 448826e0...2723.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '448826e0ecd70fc2cc77ad3520600e5f11bc9401f59d9bff71ad75ffdcfa2723',
+    '5ce1af54fcb00163c1ca6e8efb3875c40a5b063e3c35f48d7f611220af8f9c59',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -396,8 +401,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // the same page of books as photo cards; the Table is what it was and stays the default, and the
   // group header's count words now come from one helper the header and the Grid card share).
   // Before this the pin was e38c8919...1412.
+  // Re-pinned for N57 (Classic is meant to change: the Grid cards name where the stock sits, one
+  // line "Rack A3 · North Warehouse" or "Unplaced · North Warehouse" under the author, and a grouped
+  // card lists its racks, "Racks A3, B1 +2"; the one holdings read per load now carries every
+  // location kind, and the rack rule still reads only its rack and crate rows; owner's delegation
+  // 2026-12-08). Before this the pin was bb89145b...fd7d.
   'app/(drawer)/(tabs)/books.tsx':
-    'bb89145b26e9174ca3a7a482a71c9f46200cc7f10baa82709ade77985b19fd7d',
+    '1a316d3afe6c704f3d5457e6c43977269a6ae3adb31a245291bda71d79e16a2d',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.

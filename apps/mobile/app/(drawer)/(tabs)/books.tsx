@@ -98,7 +98,13 @@ import {
 import { signListThumbnails } from '@/lib/image-cache';
 import { readErrorMessage, settleIdBatchRead, type PageResult } from '@/lib/id-batches';
 import { readAllLookupPages } from '@/lib/lookup-pages';
-import { readPrimaryPhotos, readRackHoldings } from '@/lib/id-reads';
+import { readPlaceHoldings, readPrimaryPhotos } from '@/lib/id-reads';
+import {
+  gridGroupPlaces,
+  gridPlaceText,
+  rackHoldingsByItem,
+  type PlaceHolding,
+} from '@/lib/grid-location';
 import { resolveListThumbnails } from '@/lib/list-thumbnails';
 import { onlySiteLocations } from '@/lib/location-filter';
 import { goBackFromReturn } from '@/lib/return-path';
@@ -143,6 +149,8 @@ interface BookRow {
   category_id: string | null;
   primary_location_id: string | null;
   charter_id: string | null;
+  /** The warehouse the record belongs to: the Grid card's site (N57). */
+  warehouse_id: string | null;
   updated_at: string | null;
   imageUrl: string | null;
   grade: string | null;
@@ -203,6 +211,7 @@ function toBookRow(row: unknown): BookRow {
     category_id: (r.category_id as string | null) ?? null,
     primary_location_id: (r.primary_location_id as string | null) ?? null,
     charter_id: (r.charter_id as string | null) ?? null,
+    warehouse_id: (r.warehouse_id as string | null) ?? null,
     updated_at: (r.updated_at as string | null) ?? null,
     imageUrl: null,
     grade: (cf?.book_grade as string | undefined) ?? null,
@@ -226,7 +235,12 @@ export default function BooksScreen() {
   // Org + warehouse both come from the workspace switcher so they stay in
   // sync. (Sourcing orgId from useOrg's .limit(1) while taking the warehouse
   // from the active workspace mismatched on org switch → empty list.)
-  const { activeOrgId: orgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();
+  const {
+    activeOrgId: orgId,
+    activeWarehouseId,
+    loading: workspaceLoading,
+    warehouses,
+  } = useWorkspace();
   const accountInNoWorkspace = useNotInWorkspace();
   const navigation = useNavigation();
   const { c } = useTheme();
@@ -317,6 +331,11 @@ export default function BooksScreen() {
   // cannot tell a book that has moved into a crate from one still on its rack,
   // and prints the departed rack. See placement-resolution.ts.
   const [holdings, setHoldings] = React.useState<ReadonlyMap<string, RackHoldingLike[]>>(new Map());
+  // N57: EVERY place the loaded books' stock sits (racks and crates as above,
+  // plus Staging, Unplaced and Sites), from the same one read per load; the
+  // rack holdings above are its rack and crate rows. The Grid card names the
+  // rack and site from it, and says "Unplaced" for stock nobody put away.
+  const [places, setPlaces] = React.useState<ReadonlyMap<string, PlaceHolding[]>>(new Map());
   // Why the holdings above are empty when they did not load. The cards then
   // fall back to the stored custom_fields rack label, which can be out of date,
   // so the screen says so instead of passing the stale label off as current.
@@ -403,6 +422,10 @@ export default function BooksScreen() {
   const charterMap = React.useMemo(
     () => new Map(charters.map((x) => [x.id, x.name] as const)),
     [charters],
+  );
+  const warehouseMap = React.useMemo(
+    () => new Map(warehouses.map((w) => [w.id, w.name] as const)),
+    [warehouses],
   );
 
   const loadLookups = React.useCallback(async () => {
@@ -615,17 +638,20 @@ export default function BooksScreen() {
       // date. Nothing is cached, so the next load reads again.
       const ids = bookRows.map((b) => b.id);
       if (ids.length > 0) {
-        const holdingsRead = await settleIdBatchRead(readRackHoldings(supabase, orgId, ids));
+        const holdingsRead = await settleIdBatchRead(readPlaceHoldings(supabase, orgId, ids));
         if (!isCurrent()) return;
         if (holdingsRead.ok) {
-          setHoldings(holdingsRead.value);
+          setHoldings(rackHoldingsByItem(holdingsRead.value));
+          setPlaces(holdingsRead.value);
         } else {
           console.warn('books holdings', holdingsRead.message);
           setHoldings(new Map());
+          setPlaces(new Map());
           setHoldingsError(holdingsRead.message);
         }
       } else {
         setHoldings(new Map());
+        setPlaces(new Map());
       }
       // A load is the one moment the underlying data may have changed, so the
       // thumbnail cache is invalidated HERE and only here — pull-to-refresh and
@@ -773,6 +799,35 @@ export default function BooksScreen() {
     [charterMap, locationMap, holdings],
   );
 
+  // N57: where a book's stock sits, for the Grid. The holdings when any are
+  // known; else the rack the book remembers (its custom_fields pair, the same
+  // fallback the list uses when the holdings did not load, with the notice
+  // above the list saying it may be out of date). Never bin_location.
+  const bookPlaces = React.useCallback(
+    (b: BookRow): readonly PlaceHolding[] | undefined => {
+      const held = places.get(b.id);
+      if (held && held.length > 0) return held;
+      const res = resolvePlacement({ itemType: 'book', customFields: b.custom_fields });
+      return res.source === 'structured' && res.rackLabel
+        ? [{ name: res.rackLabel, kind: 'rack', quantity: 1 }]
+        : held;
+    },
+    [places],
+  );
+  // The site beside the rack: the book's warehouse, else its primary location.
+  const siteFor = React.useCallback(
+    (b: BookRow): string | null =>
+      (b.warehouse_id ? warehouseMap.get(b.warehouse_id) : null) ??
+      (b.primary_location_id ? locationMap.get(b.primary_location_id) : null) ??
+      null,
+    [warehouseMap, locationMap],
+  );
+  // A grouped card lists the racks its placements sit on.
+  const groupPlacesFor = React.useCallback(
+    (group: readonly BookRow[]): string | null => gridGroupPlaces(group.map(bookPlaces)),
+    [bookPlaces],
+  );
+
   // ── GROUP FIRST, THEN PAGE ────────────────────────────────────────────────
   // The whole filtered set is grouped into display UNITS (one collapsed SKU
   // family, or one standalone title = one card), and the PAGE is a slice of
@@ -883,10 +938,18 @@ export default function BooksScreen() {
         expandedSkuGroups,
         expandedExplicitGroups,
         placementLabelFor,
+        groupPlacesFor,
         enableSizeRuns: false,
         datasetIsTruncated: truncated,
       }),
-    [pageRows, expandedSkuGroups, expandedExplicitGroups, placementLabelFor, truncated],
+    [
+      pageRows,
+      expandedSkuGroups,
+      expandedExplicitGroups,
+      placementLabelFor,
+      groupPlacesFor,
+      truncated,
+    ],
   );
 
   // A collapsed header shows the group's cover. A SKU is one product identity
@@ -1032,6 +1095,8 @@ export default function BooksScreen() {
               explicit ? GROUP_COPY.headerCount(row.recordCount, narrowed) : undefined,
               explicit ? row.recordCount : row.placementCount,
             )}
+            places={row.places}
+            stacked={stackRows}
             imageUrl={explicit ? row.coverUrl : (firstImageBySku.get(row.sku) ?? null)}
             icon={Layers}
             total={row.total}
@@ -1062,6 +1127,11 @@ export default function BooksScreen() {
           id={book.id}
           name={book.name}
           sub={row.placementLabel ?? author ?? book.barcode ?? null}
+          // N57: an expanded SKU-group placement's label already names its
+          // rack; every other card gets the rack and site line.
+          place={row.placementLabel ? null : gridPlaceText(bookPlaces(book))}
+          site={row.placementLabel ? null : siteFor(book)}
+          stacked={stackRows}
           imageUrl={book.imageUrl ?? null}
           icon={BookMarked}
           quantity={book.quantity_on_hand}
@@ -1084,6 +1154,9 @@ export default function BooksScreen() {
       selectMode,
       onBookPress,
       onToggleSelect,
+      bookPlaces,
+      siteFor,
+      stackRows,
     ],
   );
 

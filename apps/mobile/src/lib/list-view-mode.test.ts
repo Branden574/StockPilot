@@ -5,6 +5,7 @@ import {
   gridCellWidth,
   gridColumnsFor,
   groupCellAccessibilityLabel,
+  recordCellAccessibilityLabel,
   listViewKey,
   loadListView,
   parseListView,
@@ -120,5 +121,42 @@ describe('a group card\'s spoken name (the list header\'s own wording)', () => {
         partialTotal: 12,
       }),
     ).toBe('Expand Tee, 3 placements shown, at least 12 on hand');
+  });
+});
+
+describe('N57: the Grid cards say where the stock sits', () => {
+  it('a grouped card reads its racks after its count words', () => {
+    expect(
+      groupCellAccessibilityLabel({
+        expanded: false,
+        name: 'Tee',
+        subtitle: '2 placements',
+        places: 'Racks A3, B1 +2',
+      }),
+    ).toBe('Expand Tee, 2 placements, Racks A3, B1 +2');
+  });
+  it('a record card reads its name, its line, its place and site, then the count and status', () => {
+    expect(
+      recordCellAccessibilityLabel({
+        name: 'Field Guide',
+        sub: 'A. Writer',
+        place: 'Rack A3',
+        site: 'North Warehouse',
+        quantity: 12,
+        status: 'OK',
+      }),
+    ).toBe('Field Guide, A. Writer, Rack A3, North Warehouse, 12 on hand, OK');
+  });
+  it('leaves out what a card does not show', () => {
+    expect(
+      recordCellAccessibilityLabel({
+        name: 'Field Guide',
+        sub: null,
+        place: null,
+        site: null,
+        quantity: 0,
+        status: 'OUT',
+      }),
+    ).toBe('Field Guide, 0 on hand, OUT');
   });
 });

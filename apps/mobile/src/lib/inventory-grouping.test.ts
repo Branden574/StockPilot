@@ -608,3 +608,43 @@ describe('buildGroupedRows — stored product groups are the primary signal (Tas
     expect(units.map((u) => u.map((r) => r.id))).toEqual([['a', 'b'], ['other']]);
   });
 });
+
+describe('buildGroupedRows — a grouped card names where its placements sit (N57)', () => {
+  const racks: Record<string, string> = { a: 'A3', b: 'B1' };
+  const placesFor = (rows: readonly GroupableItem[]) =>
+    rows.length === 0 ? null : `Racks ${rows.map((r) => racks[r.id] ?? '?').join(', ')}`;
+
+  it('hands a SKU header its placements, collapsed or not', () => {
+    const rows = buildGroupedRows(
+      [
+        item({ id: 'a', sku: 'SKU-1', quantity_on_hand: 3 }),
+        item({ id: 'b', sku: 'SKU-1', quantity_on_hand: 4 }),
+      ],
+      { ...NONE, groupPlacesFor: placesFor },
+    );
+    expect(skuHeader(rows).places).toBe('Racks A3, B1');
+  });
+
+  it('hands an explicit display group header its records', () => {
+    const rows = buildGroupedRows(
+      [
+        item({ id: 'a', sku: 'X-1', display_group_id: 'g1', display_group_name: 'Kits' }),
+        item({ id: 'b', sku: 'X-2', display_group_id: 'g1', display_group_name: 'Kits' }),
+      ],
+      { ...NONE, groupPlacesFor: placesFor },
+    );
+    const header = rows.find((r) => r.kind === 'explicit-header') as Extract<
+      GroupedRow<GroupableItem>,
+      { kind: 'explicit-header' }
+    >;
+    expect(header.places).toBe('Racks A3, B1');
+  });
+
+  it('is null on every header when the screen gives no reader', () => {
+    const rows = buildGroupedRows(
+      [item({ id: 'a', sku: 'SKU-1' }), item({ id: 'b', sku: 'SKU-1' })],
+      NONE,
+    );
+    expect(skuHeader(rows).places).toBeNull();
+  });
+});

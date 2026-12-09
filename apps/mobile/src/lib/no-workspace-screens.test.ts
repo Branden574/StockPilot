@@ -375,13 +375,13 @@ describe.each([
   [
     'Items',
     ITEMS,
-    'const { activeOrgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();',
+    'const { activeOrgId, activeWarehouseId, loading: workspaceLoading, warehouses, } = useWorkspace();',
     'ItemListSkeleton',
   ],
   [
     'Books',
     BOOKS,
-    'const { activeOrgId: orgId, activeWarehouseId, loading: workspaceLoading } = useWorkspace();',
+    'const { activeOrgId: orgId, activeWarehouseId, loading: workspaceLoading, warehouses, } = useWorkspace();',
     'BookListSkeleton',
   ],
 ] as const)('%s with no workspace known', (_label, file, hook, skeleton) => {
