@@ -288,7 +288,17 @@ export async function GET(
       subtitle = `Last ${days} days · A=${data.summary.A} B=${data.summary.B} C=${data.summary.C} D=${data.summary.D}`;
       suffix = `${days}d`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
-      const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
+      // N4: this report lists every item, and a long list with photos took 60
+      // to 239 seconds. It prints photos for the first rows only, and says so.
+      const thumbs = await primaryThumbsByItemId(
+        imagesSvc,
+        itemIds,
+        request.signal,
+        VELOCITY_PDF_IMAGE_ROW_CAP,
+      );
+      if (!photosDisabled && data.rows.length > VELOCITY_PDF_IMAGE_ROW_CAP) {
+        footerNote = `Photos are shown for the first ${formatNumberForPdf(VELOCITY_PDF_IMAGE_ROW_CAP)} of ${formatNumberForPdf(data.rows.length)} items.`;
+      }
       sections = [
         {
           ...REPORT_PDF_SECTIONS['velocity-class']![0]!,
@@ -524,6 +534,9 @@ export async function GET(
 // revisit with a footer disclosure / pagination if it ever bites).
 const PDF_IMAGE_ROW_CAP = 1000;
 
+/** The Velocity class report's own, lower cap (N4): see its branch above. */
+const VELOCITY_PDF_IMAGE_ROW_CAP = 200;
+
 /**
  * Resolves item ids → small (200px) image bytes encoded as data:URIs,
  * ready to embed in react-pdf <Image src>. Two phases:
@@ -545,12 +558,13 @@ async function primaryThumbsByItemId(
   imagesSvc: ItemImagesService,
   itemIds: string[],
   signal: AbortSignal,
+  rowCap: number = PDF_IMAGE_ROW_CAP,
 ): Promise<Map<string, string>> {
   const unique = Array.from(new Set(itemIds.filter((v): v is string => Boolean(v))));
   if (unique.length === 0) return new Map();
 
   // Respect the row cap — first N items in report order get photos.
-  const capped = unique.slice(0, PDF_IMAGE_ROW_CAP);
+  const capped = unique.slice(0, rowCap);
 
   // Phase 1: sign per-item URLs (thumb path OR transformed master).
   const urlByItem = await imagesSvc.primaryImagesForServerDecoding(capped, 200);
