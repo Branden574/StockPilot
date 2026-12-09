@@ -18,6 +18,10 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { sharingFactorsRead } from '@/lib/auth/step-up-gate';
 import { PLACEMENT_KINDS, PLACEMENT_TYPES, SYSTEM_KINDS } from '@/lib/locations/groups';
 import {
+  PAGE_ORGANIZATION_CHANGED_COPY,
+  PAGE_ORGANIZATION_CHANGED_REASON,
+} from '@/lib/page-organization/header';
+import {
   getMfaFactorsForRequest,
   getModulesForRequest,
   getOrgRowForRequest,
@@ -382,6 +386,37 @@ export class ServiceError extends Error {
       this.internalDetail = message;
     }
   }
+}
+
+/**
+ * The refusal of a request from a page drawn for one organization that was
+ * answered for another (lib/page-organization/header.ts has the whole of it).
+ *
+ * The active organization is one value per account, shared by every tab,
+ * window and device. A dashboard page names the organization it was drawn
+ * for on each Server Action call it makes; when that is not the organization
+ * the request resolves to, the context is refused with this error where it is
+ * resolved (lib/auth/session.ts, through lib/auth/page-organization.ts),
+ * before a service is built, a permission is asked or a row is read or
+ * written. So no action has to compare anything itself.
+ *
+ * A ServiceError, so every catch that answers a refusal the app wrote answers
+ * this one as it stands: `conflict` (409 from a route), the fixed sentence,
+ * and `details.reason: 'organization_changed'`, the reason the order screens
+ * already read and word themselves (core orderRefusalCopy; the order
+ * service's own check throws the same code and reason). It takes no argument
+ * and names no organization: neither the one the page sent nor the one the
+ * request resolved to.
+ *
+ * A function and not a subclass: ServiceError is not extended anywhere
+ * (app/api/no-raw-error-text.guard.test.ts reads every construction by that
+ * name). Code tells it apart by the code and the reason, as the order
+ * screens do.
+ */
+export function pageOrganizationChangedError(): ServiceError {
+  return new ServiceError('conflict', PAGE_ORGANIZATION_CHANGED_COPY, {
+    reason: PAGE_ORGANIZATION_CHANGED_REASON,
+  });
 }
 
 /**

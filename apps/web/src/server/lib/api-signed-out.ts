@@ -5,6 +5,10 @@ import { NextResponse } from 'next/server';
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
 import { apiRefusalOf } from '@/lib/auth/api-refusal';
+import {
+  PAGE_ORGANIZATION_CHANGED_COPY,
+  PAGE_ORGANIZATION_CHANGED_REASON,
+} from '@/lib/page-organization/header';
 import { policyUnreadBody } from '@/server/lib/api-read-context';
 
 /**
@@ -30,7 +34,14 @@ export const ACCOUNT_DISABLED_REFUSAL_REASON = SESSION_REVOKED_REASON_DISABLED;
  *     stored. The read gate's could-not-check answer (policyUnreadBody). It
  *     carries no "nothing was written" flag: only the API context gate sends
  *     that (server/lib/api-context-gate.ts), for the routes guarded to call it
- *     first, and it answers this case itself.
+ *     first, and it answers this case itself;
+ *   - `organization_changed` (the call came from a dashboard page drawn for
+ *     another organization than the one it resolved to,
+ *     lib/page-organization/header.ts): 409 `conflict` with the fixed
+ *     sentence and `details: { reason: 'organization_changed' }`, the body a
+ *     route gives a ServiceError of that code, not stored. Whatever the route
+ *     would have sent (a text body included): the caller is signed in, so the
+ *     401 would be untrue. Nothing was read or written for it.
  *
  * Every route that answers a null context with a 401 does it through here
  * (src/test/api-signed-out.guard.test.ts), so a new route cannot hide either
@@ -47,6 +58,16 @@ export function signedOutAnswer(
       status: 503,
       headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' },
     });
+  }
+  if (cause === 'organization_changed') {
+    return NextResponse.json(
+      {
+        error: 'conflict',
+        message: PAGE_ORGANIZATION_CHANGED_COPY,
+        details: { reason: PAGE_ORGANIZATION_CHANGED_REASON },
+      },
+      { status: 409, headers: { 'Cache-Control': 'private, no-store' } },
+    );
   }
   if (body === null || typeof body === 'string') {
     return new NextResponse(body, { status: 401, headers });

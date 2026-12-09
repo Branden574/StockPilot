@@ -28,8 +28,12 @@ import { describe, expect, it } from 'vitest';
  *      object it is handed, so every call hands it the enclosing function's own
  *      request parameter, by name.
  *   3. NO OTHER 401 GAINS THE FIELD. Only withApiContext marks a request (one
- *      `account_disabled`, two `auth_unavailable`), only signedOutAnswer's
- *      module names the field's constant, and no route spells the word.
+ *      `account_disabled`, two `auth_unavailable`, and one
+ *      `organization_changed`: a call from a dashboard page drawn for another
+ *      organization, lib/page-organization/header.ts, which signedOutAnswer
+ *      answers as a 409 and never as a 401 with a field), only
+ *      signedOutAnswer's module names the field's constant, and no route
+ *      spells the word.
  */
 
 const WEB_SRC = path.resolve(__dirname, '..');
@@ -240,7 +244,12 @@ function fieldFindings(web: Map<string, string>): string[] {
   }
   if (web.has('lib/auth/api-context.ts')) {
     const sorted = [...marks].sort();
-    const expected = ['account_disabled', 'auth_unavailable', 'auth_unavailable'];
+    const expected = [
+      'account_disabled',
+      'auth_unavailable',
+      'auth_unavailable',
+      'organization_changed',
+    ];
     if (JSON.stringify(sorted) !== JSON.stringify(expected)) {
       found.push(
         `lib/auth/api-context.ts marks [${sorted.join(', ')}], reviewed [${expected.join(', ')}]`,
@@ -338,16 +347,17 @@ describe('the null-context answer', () => {
     ]);
   });
 
-  it('plant: a fourth mark in withApiContext, or a mark that is not a literal, fails guard 3', () => {
+  it('plant: a fifth mark in withApiContext, or a mark that is not a literal, fails guard 3', () => {
     const web = new Map([
       [
         'lib/auth/api-context.ts',
         `noteApiRefusal(req, 'account_disabled'); noteApiRefusal(req, 'auth_unavailable');
-         noteApiRefusal(req, 'auth_unavailable'); noteApiRefusal(req, cause);`,
+         noteApiRefusal(req, 'auth_unavailable'); noteApiRefusal(req, 'organization_changed');
+         noteApiRefusal(req, cause);`,
       ],
     ]);
     expect(fieldFindings(web)).toEqual([
-      'lib/auth/api-context.ts marks [(not a literal), account_disabled, auth_unavailable, auth_unavailable], reviewed [account_disabled, auth_unavailable, auth_unavailable]',
+      'lib/auth/api-context.ts marks [(not a literal), account_disabled, auth_unavailable, auth_unavailable, organization_changed], reviewed [account_disabled, auth_unavailable, auth_unavailable, organization_changed]',
     ]);
   });
 });

@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { actionErrorResult } from '@/server/lib/action-error-result';
+import { contextOrPageRefusal } from '@/server/lib/page-organization-refusal';
 import { withContext } from '@/server/services/context';
 import { CustomersService, customerSchema, type CustomerInput } from '@/server/services/customers';
 
@@ -19,7 +20,11 @@ import { err, ok, type ActionResult, type PortalPricingMode } from '@stockpilot/
 const REVALIDATE_PATH = '/dashboard/customers';
 
 async function gated(): Promise<{ svc: CustomersService | null; error: ReturnType<typeof err> | null }> {
-  const ctx = await withContext();
+  // A page drawn for another organization: answered as a result, with its own
+  // sentence, since every action below calls this outside its try.
+  const held = await contextOrPageRefusal(withContext);
+  if (held.refused !== null) return { svc: null, error: held.refused };
+  const ctx = held.ctx;
   if (ctx.mfaRequired && !ctx.mfaSatisfied) {
     return {
       svc: null,

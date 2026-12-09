@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { userMenuRoleLabel } from '@/lib/auth/user-menu-role';
+import { pausePageOrganization } from '@/lib/page-organization/client';
 import { switchOrganizationAction } from '@/server/actions/org-switcher';
 
 import { ROLE_LABELS, type Role } from '@stockpilot/core';
@@ -59,13 +60,23 @@ export function OrgSwitcher({ orgs, activeId }: OrgSwitcherProps) {
   function pick(id: string) {
     if (id === activeId) return;
     startTransition(async () => {
-      const res = await switchOrganizationAction({ organizationId: id });
-      if (!res.ok) {
-        toast.error(res.error.message);
-        return;
+      // The one call that is not made for the organization on screen: it
+      // names none, so a tab left on another organization can still switch.
+      // Once it has settled, this page names the organization it was drawn
+      // for again, until the layout is drawn for the new one (see
+      // pausePageOrganization).
+      const resume = pausePageOrganization();
+      try {
+        const res = await switchOrganizationAction({ organizationId: id });
+        if (!res.ok) {
+          toast.error(res.error.message);
+          return;
+        }
+        router.replace('/dashboard');
+        router.refresh();
+      } finally {
+        resume();
       }
-      router.replace('/dashboard');
-      router.refresh();
     });
   }
 

@@ -6,6 +6,7 @@ import { err, ok, type ActionResult } from '@stockpilot/core';
 import { embedItemsBatch } from '@/lib/ai/embeddings';
 import { withContext } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
+import { contextOrPageRefusal } from '@/server/lib/page-organization-refusal';
 
 /**
  * Embeds the oldest un-embedded items in the org. Admin-only. Returns
@@ -15,7 +16,10 @@ import { actionErrorResult } from '@/server/lib/action-error-result';
 export async function backfillItemEmbeddingsAction(
   input: { limit?: number } = {},
 ): Promise<ActionResult<{ embedded: number; failed: number; remaining: number }>> {
-  const ctx = await withContext();
+  // A page drawn for another organization: answered with its own sentence.
+  const held = await contextOrPageRefusal(withContext);
+  if (held.refused !== null) return held.refused;
+  const ctx = held.ctx;
   if (ctx.mfaRequired && !ctx.mfaSatisfied) {
     return err(
       'forbidden',
@@ -42,7 +46,10 @@ export async function backfillItemEmbeddingsAction(
 export async function getMissingEmbeddingsCountAction(): Promise<
   ActionResult<{ remaining: number; total: number }>
 > {
-  const ctx = await withContext();
+  // A page drawn for another organization: answered with its own sentence.
+  const held = await contextOrPageRefusal(withContext);
+  if (held.refused !== null) return held.refused;
+  const ctx = held.ctx;
   if (!isAdminRole(ctx.role)) {
     return err('forbidden', 'Admin role required.');
   }

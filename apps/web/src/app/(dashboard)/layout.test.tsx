@@ -141,3 +141,15 @@ describe('(dashboard) layout blocking wave', () => {
     });
   });
 });
+
+// A page tells the server which organization it was drawn for
+// (lib/page-organization). The layout is the one place that knows it.
+describe('(dashboard) layout names the organization it was drawn for', () => {
+  it('mounts PageOrganization first, with the organization of its own context', async () => {
+    const tree = (await DashboardLayout({ children: null })) as AnyElement;
+    const first = (tree.props?.children as AnyElement[])[0]!;
+    expect((first.type as { name?: string }).name).toBe('PageOrganization');
+    expect(first.props).toEqual({ organizationId: 'org-1' });
+    expect(findByTypeName(tree, 'PageOrganization')).toBe(first);
+  });
+});

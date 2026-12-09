@@ -51,6 +51,8 @@ const READS_DEFAULT: Record<string, string> = {
   'server/actions/organization.ts': 'Writes the default to the organization the caller just created.',
   'server/actions/platform-admin.ts': 'Writes the default for a platform admin entering a workspace.',
   'server/services/maintenance-requests.ts': 'A comment naming the user_profiles columns.',
+  'lib/page-organization/header.ts':
+    'A comment naming the column. The file only carries the organization a page was drawn for as a value to compare with the one the request resolved from membership; it never reads the default and never takes an organization from it.',
   'test/step-up-session-fixture.ts': 'A test fixture.',
   'test/legacy-api-context.ts':
     'A test fixture: the profile row its client double answers, with a made-up default that matches the made-up membership.',
