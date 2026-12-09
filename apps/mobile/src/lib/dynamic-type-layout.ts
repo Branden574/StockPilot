@@ -235,6 +235,17 @@ export function fontScaleKey(fontScale: number | null | undefined): string {
 }
 
 /**
+ * A Grid card's list key at one text size (docket N58). The Table keys each
+ * row's element on `fontScaleKey`; the Grid keys its cells through the list's
+ * keyExtractor instead, so a live text-size change mounts fresh cards that
+ * measure at the new size (they kept the old size and clipped every line),
+ * while the list keeps its place.
+ */
+export function gridCellKey(rowKey: string, scaleKey: string): string {
+  return `${rowKey}@${scaleKey}`;
+}
+
+/**
  * fontScaleKey for a remount that must not happen until the text size really
  * changes: undefined while the size is the one the app started at, the new
  * size's key after a live change.
