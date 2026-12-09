@@ -1,18 +1,22 @@
 /**
  * Count sheets in numbered parts (F14).
  *
- * One PDF renders at most 10,000 lines. A bigger count prints as parts of the
- * SAME count: part 1 is lines 1 to 10,000, part 2 is 10,001 to 20,000, and so
- * on, over one total order of the lines, so every line the reader may see is
- * in exactly one part. Line numbers run across parts.
+ * One part is 1,000 lines. The count sheet's render time grows much faster
+ * than its line count (measured 2026-12-09: 800 lines 4.4 s, 1,600 lines
+ * 20 s), so a part must stay small enough to render well inside the request
+ * budget. The count-sheet render limit is the same number, so any count over
+ * 1,000 lines prints as parts of the SAME count: part 1 is lines 1 to 1,000,
+ * part 2 is 1,001 to 2,000, and so on, over one total order of the lines, so
+ * every line the reader may see is in exactly one part. Line numbers run
+ * across parts.
  *
  * Pure math only. The number of lines is always the length of the line array
  * the reader read (never a stored total), so a reader who sees fewer lines
  * gets fewer parts.
  */
 
-/** Lines in one part: the one-render limit of the count-sheet PDF. */
-export const COUNT_SHEET_PART_SIZE = 10_000;
+/** Lines in one part, and the one-render limit of the count-sheet PDF. */
+export const COUNT_SHEET_PART_SIZE = 1_000;
 
 /** The largest `?part=` the form check accepts (before any data is read). */
 export const COUNT_SHEET_PART_MAX = 9_999;
@@ -68,7 +72,7 @@ export function countSheetPartLabel(part: number, parts: number): string {
   return `Part ${fmt.format(part)} of ${fmt.format(parts)}`;
 }
 
-/** "Lines 10,001 to 20,000". */
+/** "Lines 1,001 to 2,000". */
 export function countSheetPartLinesLabel(r: CountSheetPartRange): string {
   return `Lines ${fmt.format(r.firstLine)} to ${fmt.format(r.lastLine)}`;
 }

@@ -12,8 +12,8 @@ import {
 } from './count-sheet-parts';
 
 describe('constants', () => {
-  it('prints 10,000 lines a part (the PDF render limit) and accepts parts 1 to 9,999', () => {
-    expect(COUNT_SHEET_PART_SIZE).toBe(10_000);
+  it('prints 1,000 lines a part (the PDF render limit) and accepts parts 1 to 9,999', () => {
+    expect(COUNT_SHEET_PART_SIZE).toBe(1_000);
     expect(COUNT_SHEET_PART_MAX).toBe(9_999);
     expect(COUNT_SHEET_PRINT_TOGETHER_COPY).toBe('Print all parts together. Each part shows when it was made.');
   });
@@ -23,12 +23,13 @@ describe('countSheetPartCount', () => {
   it.each([
     [0, 1],
     [1, 1],
-    [9_999, 1],
-    [10_000, 1],
-    [10_001, 2],
-    [20_000, 2],
-    [20_001, 3],
-    [50_000, 5],
+    [999, 1],
+    [1_000, 1],
+    [1_001, 2],
+    [2_000, 2],
+    [2_001, 3],
+    [10_000, 10],
+    [50_000, 50],
   ])('%i lines -> %i part(s)', (lines, parts) => {
     expect(countSheetPartCount(lines)).toBe(parts);
   });
@@ -41,45 +42,48 @@ describe('countSheetPartCount', () => {
 
 describe('countSheetPartRange', () => {
   it('gives the 1-based line numbers and the slice bounds of a part', () => {
-    expect(countSheetPartRange(1, 24_512)).toEqual({
+    expect(countSheetPartRange(1, 2_451)).toEqual({
       part: 1,
       parts: 3,
       firstLine: 1,
-      lastLine: 10_000,
+      lastLine: 1_000,
       start: 0,
-      end: 10_000,
+      end: 1_000,
     });
-    expect(countSheetPartRange(2, 24_512)).toEqual({
+    expect(countSheetPartRange(2, 2_451)).toEqual({
       part: 2,
       parts: 3,
-      firstLine: 10_001,
-      lastLine: 20_000,
-      start: 10_000,
-      end: 20_000,
+      firstLine: 1_001,
+      lastLine: 2_000,
+      start: 1_000,
+      end: 2_000,
     });
-    expect(countSheetPartRange(3, 24_512)).toEqual({
+    expect(countSheetPartRange(3, 2_451)).toEqual({
       part: 3,
       parts: 3,
-      firstLine: 20_001,
-      lastLine: 24_512,
-      start: 20_000,
-      end: 24_512,
+      firstLine: 2_001,
+      lastLine: 2_451,
+      start: 2_000,
+      end: 2_451,
     });
+    // 50,000 lines: 50 parts, the last one lines 49,001 to 50,000.
+    expect(countSheetPartRange(50, 50_000)).toMatchObject({ parts: 50, firstLine: 49_001, lastLine: 50_000 });
   });
 
   it('gives null for a part that does not exist', () => {
     expect(countSheetPartRange(0, 100)).toBeNull();
-    expect(countSheetPartRange(2, 10_000)).toBeNull();
-    expect(countSheetPartRange(3, 10_001)).toBeNull();
-    expect(countSheetPartRange(1.5, 20_000)).toBeNull();
-    expect(countSheetPartRange(-1, 20_000)).toBeNull();
+    expect(countSheetPartRange(2, 1_000)).toBeNull();
+    expect(countSheetPartRange(3, 1_001)).toBeNull();
+    expect(countSheetPartRange(51, 50_000)).toBeNull();
+    expect(countSheetPartRange(1.5, 2_000)).toBeNull();
+    expect(countSheetPartRange(-1, 2_000)).toBeNull();
   });
 
   it('gives part 1 of an empty count as an empty range', () => {
     expect(countSheetPartRange(1, 0)).toEqual({ part: 1, parts: 1, firstLine: 0, lastLine: 0, start: 0, end: 0 });
   });
 
-  it.each([9_999, 10_000, 10_001, 20_000, 20_001, 50_000])(
+  it.each([999, 1_000, 1_001, 2_000, 2_001, 9_999, 10_000, 10_001, 50_000])(
     'the parts of %i lines cover every line exactly once, in order',
     (lineCount) => {
       const parts = countSheetPartCount(lineCount);
@@ -121,7 +125,8 @@ describe('parseCountSheetPart (the form check, before any data is read)', () => 
 describe('labels', () => {
   it('names a part and its lines', () => {
     expect(countSheetPartLabel(1, 3)).toBe('Part 1 of 3');
-    expect(countSheetPartLinesLabel(countSheetPartRange(2, 24_512)!)).toBe('Lines 10,001 to 20,000');
-    expect(countSheetPartLinesLabel(countSheetPartRange(3, 24_512)!)).toBe('Lines 20,001 to 24,512');
+    expect(countSheetPartLinesLabel(countSheetPartRange(2, 2_451)!)).toBe('Lines 1,001 to 2,000');
+    expect(countSheetPartLinesLabel(countSheetPartRange(3, 2_451)!)).toBe('Lines 2,001 to 2,451');
+    expect(countSheetPartLabel(12, 50)).toBe('Part 12 of 50');
   });
 });
