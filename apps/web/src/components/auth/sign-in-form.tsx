@@ -63,6 +63,12 @@ export function SignInForm() {
   // authentication decision, and the flow is identical if it is ignored.
   const [succeeded, setSucceeded] = React.useState(false);
 
+  // Cosmetic only: the panel beside the form lives in the layout and keeps its
+  // last state across pages, so it is put to idle when the form opens.
+  React.useEffect(() => {
+    publishAuthState('idle');
+  }, []);
+
   const {
     register,
     handleSubmit,

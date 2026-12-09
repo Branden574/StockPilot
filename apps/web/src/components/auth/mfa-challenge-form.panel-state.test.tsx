@@ -18,7 +18,8 @@ vi.mock('@/server/actions/mfa', () => ({
   challengeFactorAction: (...a: unknown[]) => challengeFactorAction(...a),
 }));
 vi.mock('@/server/actions/mfa-recovery', () => ({ consumeMfaRecoveryCodeAction: vi.fn() }));
-vi.mock('@/server/actions/auth', () => ({ signOutAction: vi.fn() }));
+const signOutAction = vi.fn();
+vi.mock('@/server/actions/auth', () => ({ signOutAction: (...a: unknown[]) => signOutAction(...a) }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useRouter: () => ({ replace, refresh }),
@@ -33,7 +34,11 @@ import { MfaChallengeForm } from './mfa-challenge-form';
 
 const FACTORS = [{ id: 'factor-1', friendlyName: 'Phone' }];
 const phases: string[] = [];
-const listen = (e: Event) => phases.push((e as CustomEvent).detail);
+const order: string[] = [];
+const listen = (e: Event) => {
+  phases.push((e as CustomEvent).detail);
+  order.push(`panel:${(e as CustomEvent).detail}`);
+};
 
 function press() {
   fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '123456' } });
@@ -43,6 +48,8 @@ function press() {
 beforeEach(() => {
   vi.clearAllMocks();
   phases.length = 0;
+  order.length = 0;
+  replace.mockImplementation((to: string) => order.push(`replace:${to}`));
   window.addEventListener(AUTH_STATE_EVENT, listen);
 });
 afterEach(() => window.removeEventListener(AUTH_STATE_EVENT, listen));
@@ -61,15 +68,21 @@ describe('MfaChallengeForm side panel', () => {
     await waitFor(() => expect(phases.at(-1)).toBe('submitting'));
     finish({ ok: true, data: {} });
     await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(phases.at(-1)).toBe('success');
+    expect(phases).toEqual(['idle', 'submitting', 'success']);
+    // The panel is told before the page moves on, and nothing follows the move.
+    expect(order).toEqual([
+      'panel:idle',
+      'panel:submitting',
+      'panel:success',
+      'replace:/dashboard',
+    ]);
   });
 
   it('goes back to idle when the code is refused', async () => {
     challengeFactorAction.mockResolvedValue({ ok: false, error: { message: 'Wrong code.' } });
     render(<MfaChallengeForm factors={FACTORS} />);
     press();
-    await waitFor(() => expect(phases).toContain('submitting'));
-    await waitFor(() => expect(phases.at(-1)).toBe('idle'));
+    await waitFor(() => expect(phases).toEqual(['idle', 'submitting', 'idle']));
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -77,8 +90,7 @@ describe('MfaChallengeForm side panel', () => {
     challengeFactorAction.mockRejectedValue(new TypeError('Failed to fetch'));
     render(<MfaChallengeForm factors={FACTORS} />);
     press();
-    await waitFor(() => expect(phases).toContain('submitting'));
-    await waitFor(() => expect(phases.at(-1)).toBe('idle'));
+    await waitFor(() => expect(phases).toEqual(['idle', 'submitting', 'idle']));
   });
 
   it('keeps its state when the answer is a redirect', async () => {
@@ -95,6 +107,29 @@ describe('MfaChallengeForm side panel', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Verify & continue' })).toBeEnabled(),
     );
-    expect(phases.at(-1)).toBe('submitting');
+    expect(phases).toEqual(['idle', 'submitting']);
+  });
+
+  // The panel is display only: the paths that never show it a state say so.
+  it('publishes nothing when the code is not six digits', () => {
+    render(<MfaChallengeForm factors={FACTORS} />);
+    fireEvent.change(screen.getByLabelText('Authentication code'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & continue' }));
+    expect(challengeFactorAction).not.toHaveBeenCalled();
+    expect(phases).toEqual(['idle']);
+  });
+
+  it('publishes nothing when the recovery code dialog is used', async () => {
+    render(<MfaChallengeForm factors={FACTORS} />);
+    fireEvent.click(screen.getByRole('button', { name: /use a recovery code/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use recovery code' }));
+    expect(phases).toEqual(['idle']);
+  });
+
+  it('publishes nothing on "Cancel and sign out"', async () => {
+    render(<MfaChallengeForm factors={FACTORS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel and sign out' }));
+    await waitFor(() => expect(signOutAction).toHaveBeenCalled());
+    expect(phases).toEqual(['idle']);
   });
 });
