@@ -632,7 +632,9 @@ export class PublicLinksService {
     if (write.error !== null && write.written.length === 0) {
       throw new ServiceError('internal_error', write.error);
     }
-    const removedIds = write.written;
+    // The audit entry, the error report and the message all name what the
+    // link lost: the deleted rows, never the ids sent.
+    const removedIds = write.rows.map((r) => r.item_id);
     await audit(
       {
         event:
@@ -656,7 +658,7 @@ export class PublicLinksService {
         extra: { removed: removedIds.length, failed: write.notWritten.length, detail: write.error },
       });
     }
-    return { removed: write.rows.length, failed: write.notWritten.length };
+    return { removed: removedIds.length, failed: write.notWritten.length };
   }
 
   /**

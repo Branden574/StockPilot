@@ -222,6 +222,42 @@ describe('PublicLinksService entries with 250 items', () => {
     const out = await svcFor(stub.client).removeEntries('link-1', ITEMS);
     expect(selects).toEqual(['item_id', 'item_id']);
     expect(out).toEqual({ removed: 50, failed: 150 });
+    // The audit names only the entries the link lost, and the error report
+    // counts the same 50 as the message.
+    const removedOnLink = ITEMS.slice(0, 100).filter((_, i) => i % 2 === 0);
+    const auditArg = vi.mocked(audit).mock.calls[0]?.[0] as unknown as {
+      event: string;
+      extra: { item_id: string | null; item_ids: string[] };
+    };
+    expect(auditArg.event).toBe('public_catalog.bulk_change');
+    expect(auditArg.extra.item_ids).toEqual(removedOnLink);
+    expect(auditArg.extra.item_id).toBeNull();
+    const report = reportError.mock.calls[0] as unknown as [
+      Error,
+      { extra: { removed: number; failed: number } },
+    ];
+    expect(report[1].extra).toMatchObject({ removed: 50, failed: 150 });
+  });
+
+  it('removeEntries audits one removal by its item when only one selected item was on the link', async () => {
+    const stub = makeSupabaseStub({
+      'public_request_links.select': { data: { id: 'link-1' }, error: null },
+      'public_link_catalog_entries.delete': (call) => ({
+        data: inList(call, 'item_id')
+          .filter((id) => id === ITEMS[3])
+          .map((id) => ({ item_id: id })),
+        error: null,
+      }),
+    });
+    const out = await svcFor(stub.client).removeEntries('link-1', ITEMS.slice(0, 10));
+    expect(out).toEqual({ removed: 1, failed: 0 });
+    const auditArg = vi.mocked(audit).mock.calls[0]?.[0] as unknown as {
+      event: string;
+      extra: { item_id: string | null; item_ids: string[] };
+    };
+    expect(auditArg.event).toBe('public_catalog.entry_removed');
+    expect(auditArg.extra.item_id).toBe(ITEMS[3]);
+    expect(auditArg.extra.item_ids).toEqual([ITEMS[3]]);
   });
 
   it('removeEntries throws when the first batch fails and nothing was removed', async () => {
