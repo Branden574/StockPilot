@@ -263,7 +263,7 @@ export default function PurchaseOrdersScreen() {
         <View style={{ gap: 10 }}>
           <OverdueChip on={overdueOnly} onPress={() => setOverdueOnly((on) => !on)} />
           {overdueOnly && list !== null && !failedEmpty ? (
-            <Body size={13.5}>{overdueCountLine(rows.length)}</Body>
+            <Body size={13.5}>{overdueCountLine(rows.length, cut)}</Body>
           ) : null}
           {cut ? (
             <Body size={12.5} muted>

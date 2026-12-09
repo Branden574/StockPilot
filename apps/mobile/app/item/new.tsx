@@ -49,6 +49,7 @@ import {
   type SportsGroupFieldValues,
   sizeOptionsFromScale,
   placementAlertFor,
+  photosAfterSavedRefusal,
   saveErrorAlert,
   sportsProfileFor,
   sportsRequiredInputs,
@@ -1057,6 +1058,27 @@ export default function NewItem() {
     } catch (e) {
       // A required-attribute refusal names its field in the title.
       const failed = saveErrorAlert(e);
+      // The server answered "saved" before any photo picked on the form was
+      // sent (N38a): attach them to the one saved item, or say that none of a
+      // run's were saved (the existing sizes sentence).
+      let photoAlert: { title: string; body: string } | null = null;
+      const photoPlan = photosAfterSavedRefusal(failed, photos.length);
+      if (photoPlan && 'attachTo' in photoPlan) {
+        const tally = emptyPhotoTally();
+        await uploadPhotosFor(photoPlan.attachTo, tally);
+        photoAlert = newItemPhotoFailureAlert(tally, { sizeRun: false });
+      } else if (photoPlan) {
+        photoAlert = newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true });
+      }
+      // OK goes on to the photos' alert when there is one, then leaves the screen.
+      const leave = (go: () => void) => () => {
+        if (photoAlert) {
+          const tellPhotos = photoAlert;
+          Alert.alert(tellPhotos.title, tellPhotos.body, [{ text: 'OK', onPress: go }]);
+        } else {
+          go();
+        }
+      };
       if (failed.openItemId) {
         // The item IS saved: the alert says so, and OK opens it. Navigation
         // waits for the button so the alert is not torn down with the screen.
@@ -1065,7 +1087,9 @@ export default function NewItem() {
         Alert.alert(failed.title, failed.body, [
           {
             text: 'OK',
-            onPress: () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+            onPress: leave(() =>
+              router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+            ),
           },
         ]);
       } else if (failed.openList) {
@@ -1073,7 +1097,7 @@ export default function NewItem() {
         // alert says so, and OK goes to the list as a finished run does, so
         // nothing is added twice.
         Alert.alert(failed.title, failed.body, [
-          { text: 'OK', onPress: () => router.replace('/') },
+          { text: 'OK', onPress: leave(() => router.replace('/')) },
         ]);
       } else {
         Alert.alert(failed.title, failed.body);

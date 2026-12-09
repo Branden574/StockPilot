@@ -15,6 +15,7 @@ import {
   deriveRackFields,
   describeFailure,
   placementAlertFor,
+  photosAfterSavedRefusal,
   saveErrorAlert,
   savedAtZeroItemId,
   sizeOptionsFromScale,
@@ -1265,6 +1266,41 @@ describe('saveErrorAlert — a server refusal names its field', () => {
       body: 'Network down',
     });
     expect(saveErrorAlert('nope')).toEqual({ title: 'Could not add', body: 'Unknown error' });
+  });
+});
+
+// Added by wave4/phone-small-fixes (N38a, REVIEW-DRAFTS-945-949.md #945 note 2; same for #854): the server saved the
+// item (or the sizes) with the quantities not recorded or not confirmed, and answered 409 BEFORE the photos picked on
+// the form were sent. A single saved item gets them; a run cannot be attached (the 409 names only the sizes that did
+// not get their quantity), so the screen says so with the existing sizes sentence.
+describe('photosAfterSavedRefusal — photos picked on the form when the 409 says the item was saved', () => {
+  const single = { title: 't', body: 'b', openItemId: 'item-1' };
+  const several = { title: 't', body: 'b', openList: true as const };
+
+  it('attaches the picked photos to the one saved item', () => {
+    expect(photosAfterSavedRefusal(single, 2)).toEqual({ attachTo: 'item-1' });
+  });
+
+  it('says so for a run of sizes, as a tally the existing sizes sentence reads', () => {
+    const r = photosAfterSavedRefusal(several, 3);
+    expect(r).toEqual({ notAttached: { attempted: 3, failed: 3, firstError: null } });
+  });
+
+  it('does nothing when no photo was picked, or when the refusal saved nothing', () => {
+    expect(photosAfterSavedRefusal(single, 0)).toBeNull();
+    expect(photosAfterSavedRefusal(several, 0)).toBeNull();
+    expect(photosAfterSavedRefusal({ title: 'Could not add', body: 'x' }, 2)).toBeNull();
+  });
+
+  it('is wired into the screen after the refusal, before its alert', () => {
+    const screen = readFileSync(path.resolve(__dirname, '../../app/item/new.tsx'), 'utf8');
+    const catchAt = screen.indexOf('const failed = saveErrorAlert(e);');
+    expect(catchAt).toBeGreaterThan(-1);
+    const after = screen.slice(catchAt);
+    expect(after).toContain('photosAfterSavedRefusal(failed, photos.length)');
+    expect(after).toContain('await uploadPhotosFor(photoPlan.attachTo, tally)');
+    expect(after).toContain('newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true })');
+    expect(after.indexOf('photosAfterSavedRefusal(')).toBeLessThan(after.indexOf('Alert.alert(failed.title'));
   });
 });
 

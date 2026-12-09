@@ -737,9 +737,9 @@ describe('B55: a list cut at its limit says so, and only then', () => {
       'const cut = list !== null && !failedEmpty && cutFor === `${orgId}|${overdueOnly}`;',
     );
     expect(code).toContain(
-      '{overdueOnly && list !== null && !failedEmpty ? ( <Body size={13.5}>{overdueCountLine(rows.length)}</Body> ) : null}',
+      '{overdueOnly && list !== null && !failedEmpty ? ( <Body size={13.5}>{overdueCountLine(rows.length, cut)}</Body> ) : null}',
     );
-    const countAt = code.indexOf('overdueCountLine(rows.length)');
+    const countAt = code.indexOf('overdueCountLine(rows.length, cut)');
     const cutAt = code.indexOf('{cut ? (');
     expect(cutAt).toBeGreaterThan(countAt);
   });
