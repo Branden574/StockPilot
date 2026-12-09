@@ -419,7 +419,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // organization's clock, the zone the order review says its times are in, instead of the phone's
   // clock; same words, same form; owner's delegation 2026-12-08). Before this the pin was
   // a95af5c2...90e8.
-  'app/order/new/checkout.tsx': '856187090ad1552515e61e28cffbd8238678da43005aea881c92678bc926ea46',
+  // Re-pinned again for N46 (the zone is read inside the same-order handler, not from the render's
+  // value, so the lint rule on impure calls stays quiet; same words, same zone; owner's delegation
+  // 2026-12-08). Before this the pin was 85618709...ea46.
+  'app/order/new/checkout.tsx': '329e3f8a03c6e7038a4e26c13258f27cd537712eb350f8ba8391954082d8b3a9',
   'app/order/new/placed.tsx': '38c0ca856081d4cd2035d7ed5c45a0eb1cc8783fb18cfdba8dd84e672130a959',
   // Re-pinned for F6-1 with the owner's yes to the features decisions 2026-12-09 (Classic is meant
   // to change: the storefront home lists Recent items and Order again, from the person's own

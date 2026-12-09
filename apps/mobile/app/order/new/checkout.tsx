@@ -298,7 +298,9 @@ export default function Checkout() {
     );
     const same = orders ? sameOrderCheck({ cartLines: lines, orders, now: Date.now() }) : null;
     if (same) {
-      Alert.alert(sameOrderCopy(orderClockLabel(same.placedAt, zone.ok ? zone.zone : null)), undefined, [
+      // The order review's zone ("Times are in ..."), read here, not from the render's `zone`.
+      const asked = storefrontNeededByZone(ready.orgTimezone);
+      Alert.alert(sameOrderCopy(orderClockLabel(same.placedAt, asked.ok ? asked.zone : null)), undefined, [
         { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel', onPress: finish },
         {
           text: SAME_ORDER_PLACE_AGAIN_COPY,
