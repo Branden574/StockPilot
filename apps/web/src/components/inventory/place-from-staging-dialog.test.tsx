@@ -1361,6 +1361,11 @@ describe('PlaceFromStagingDialog — the warehouse Site (L121)', () => {
     );
     await openDialog(user);
     expect(screen.getByRole('dialog')).toHaveTextContent(/into a rack or crate, or onto a site\. Available/i);
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
     await chooseDestination(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /place stock/i }));
 
@@ -1382,6 +1387,11 @@ describe('PlaceFromStagingDialog — the warehouse Site (L121)', () => {
     renderBookDialog({ bookStorage: null, destinations: WITH_SITE, availableQuantity: 1 });
     await openDialog(user);
     expect(screen.getByRole('grid', { name: /existing rack, crate or site/i })).toBeInTheDocument();
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
     await pickLocation(user, 'Main Distribution Center');
     expect(screen.getByLabelText(/^rack number$/i)).toHaveValue('');
     await user.click(screen.getByRole('button', { name: /place stock/i }));

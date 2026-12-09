@@ -25,7 +25,10 @@ import {
   CurrentStorageSummary,
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
-import { LocationGridPicker } from '@/components/inventory/location-grid-picker';
+import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
 import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
@@ -80,6 +83,8 @@ import { isWritableDestination, transferableHoldings } from '@/lib/placements';
 /** NON-BOOKS only: sentinel Select value for the inline "create a new location"
  *  branch — mirrors PlaceFromStagingDialog's NEW_RACK_SENTINEL. */
 const NEW_LOCATION_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_LOCATION_ACTION = { value: NEW_LOCATION_SENTINEL, label: '+ New location…' };
 
 type ActionDestination = Parameters<typeof transferStockAction>[0]['destination'];
 
@@ -332,6 +337,11 @@ export function StockTransferDialog({
   const gridOptions = React.useMemo(
     () => (sourceInGrid ? [...destinationLocations, sourceInGrid] : destinationLocations),
     [destinationLocations, sourceInGrid],
+  );
+  const sourceGridId = sourceInGrid?.id ?? null;
+  const gridDisabledIds = React.useMemo(
+    () => (sourceGridId ? [sourceGridId] : undefined),
+    [sourceGridId],
   );
   // This item's quantity at each place: the holdings this dialog already has.
   const quantitiesHere = React.useMemo(() => quantitiesByLocation(holdings), [holdings]);
@@ -744,7 +754,7 @@ export function StockTransferDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>Transfer stock</DialogTitle>
           <DialogDescription>
@@ -825,13 +835,9 @@ export function StockTransferDialog({
                 options={gridOptions}
                 value={toLocation}
                 onChange={pickDestination}
-                disabledIds={sourceInGrid ? [sourceInGrid.id] : undefined}
+                disabledIds={gridDisabledIds}
                 quantities={quantitiesHere}
-                newAction={
-                  !isBook && canCreateHere
-                    ? { value: NEW_LOCATION_SENTINEL, label: '+ New location…' }
-                    : undefined
-                }
+                newAction={!isBook && canCreateHere ? NEW_LOCATION_ACTION : undefined}
               />
               {isBook && selectedOption && (
                 <DestinationCrateNote

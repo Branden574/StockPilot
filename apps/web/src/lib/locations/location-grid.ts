@@ -196,6 +196,22 @@ function withKindWord(word: string, name: string): string {
 }
 
 /**
+ * A placement read aloud by its own kind (review of #1022, finding 6): a rack
+ * "Rack 28-A", an area "Area Dock", a legacy NULL-kind shelf or bin "Shelf 3"
+ * or "Bin 7", never "Rack Shelf 3". A kind the app does not name is read by
+ * its name alone.
+ */
+function placementKindWord(option: LocationGridOption, name: string): string {
+  const kind = option.kind || null;
+  if (kind === 'rack') return withKindWord('Rack', name);
+  if (kind === 'area') return withKindWord('Area', name);
+  const type = (option.type ?? '').toLowerCase();
+  if (!kind && type === 'shelf') return withKindWord('Shelf', name);
+  if (!kind && type === 'bin') return withKindWord('Bin', name);
+  return name;
+}
+
+/**
  * The tile's accessible name: "Rack 28-A", "Crate Gray #4, on rack 28-A",
  * "Site North Building", "Unplaced, off the rack, stock kept", with ", 12 here"
  * when the item already has stock there.
@@ -215,7 +231,7 @@ export function locationTileName(option: LocationGridOption, quantityHere?: numb
       label = withKindWord('Site', option.name);
       break;
     default:
-      label = withKindWord('Rack', option.name);
+      label = placementKindWord(option, option.name);
   }
   return quantityHere && quantityHere > 0 ? `${label}, ${quantityHere} here` : label;
 }

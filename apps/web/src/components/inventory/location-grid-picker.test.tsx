@@ -1,12 +1,26 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { LocationGridOption } from '@/lib/locations/location-grid';
 
-import { LocationGridPicker } from './location-grid-picker';
+import { keepTouchKeyboardClosed, LocationGridPicker } from './location-grid-picker';
+
+// A spy on the tile naming, to count how many tiles draw (finding 1 of the
+// #1022 review): every tile names itself once per draw.
+const { tileNameCalls } = vi.hoisted(() => ({ tileNameCalls: { count: 0 } }));
+vi.mock('@/lib/locations/location-grid', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/locations/location-grid')>();
+  return {
+    ...actual,
+    locationTileName: (...args: Parameters<typeof actual.locationTileName>) => {
+      tileNameCalls.count += 1;
+      return actual.locationTileName(...args);
+    },
+  };
+});
 
 const rack = (name: string): LocationGridOption => ({ id: `r-${name}`, name, kind: 'rack' });
 
@@ -155,7 +169,7 @@ describe('LocationGridPicker (N64)', () => {
 
   it('says so when the search matches nothing', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    render(<Harness options={OPTIONS.filter((o) => o.kind !== '')} />);
     await user.type(screen.getByRole('searchbox', { name: 'Search racks' }), 'zzz');
     expect(screen.getByText('No racks match "zzz".')).toBeInTheDocument();
   });
@@ -199,5 +213,80 @@ describe('LocationGridPicker (N64)', () => {
   it('says plainly when there is nothing to pick', () => {
     render(<Harness options={[]} />);
     expect(screen.getByText('No racks to choose from.')).toBeInTheDocument();
+  });
+
+  it('typing elsewhere in the dialog redraws no tile (#1022 review, 1)', async () => {
+    const user = userEvent.setup();
+    function WithNotes() {
+      const [notes, setNotes] = React.useState('');
+      return (
+        <>
+          <label htmlFor="notes">Notes</label>
+          <input id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <Harness />
+        </>
+      );
+    }
+    render(<WithNotes />);
+    const before = tileNameCalls.count;
+    await user.type(screen.getByLabelText('Notes'), 'four');
+    expect(tileNameCalls.count).toBe(before);
+    // Choosing still redraws, so the highlight moves.
+    await user.click(screen.getByRole('gridcell', { name: 'Rack 28-B' }));
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-B' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('says "places", not "racks", when a site can be picked (#1022 review, 8)', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search racks' }), 'zzz');
+    expect(screen.getByText('No places match "zzz".')).toBeInTheDocument();
+  });
+});
+
+describe('keepTouchKeyboardClosed (#1022 review, 2)', () => {
+  const realMatchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  function pointer(coarse: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
+
+  function InDialog() {
+    return (
+      <Dialog open>
+        <DialogContent aria-describedby={undefined} onOpenAutoFocus={keepTouchKeyboardClosed}>
+          <DialogTitle>Place</DialogTitle>
+          <Harness />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  it('on a touch screen the dialog opens with its frame focused, not the search box', () => {
+    pointer(true);
+    render(<InDialog />);
+    expect(screen.getByRole('searchbox', { name: 'Search racks' })).not.toHaveFocus();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('with a mouse the first field still takes focus as before', () => {
+    pointer(false);
+    render(<InDialog />);
+    expect(screen.getByRole('searchbox', { name: 'Search racks' })).toHaveFocus();
   });
 });

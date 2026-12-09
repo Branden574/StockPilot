@@ -55,6 +55,19 @@ export interface LocationGridPickerProps {
 /** The search box's name and placeholder. */
 export const SEARCH_RACKS = 'Search racks';
 
+/**
+ * For a dialog holding the grid: `<DialogContent onOpenAutoFocus={...}>`.
+ * Radix focuses the first focusable field on open, and in these dialogs that
+ * is often the search box. On a touch device (coarse pointer) that opens the
+ * on-screen keyboard over half the dialog every time, so there the dialog
+ * focuses its own frame instead; a mouse or keyboard keeps the default.
+ */
+export function keepTouchKeyboardClosed(event: Event) {
+  if (typeof window === 'undefined' || !window.matchMedia?.('(pointer: coarse)').matches) return;
+  event.preventDefault();
+  (event.currentTarget as HTMLElement | null)?.focus?.();
+}
+
 interface Position {
   row: number;
   col: number;
@@ -176,7 +189,23 @@ export function LocationGridPicker({
     focusTile(next);
   }
 
+  // The tiles are drawn by memoized sections (below), so a keystroke in the
+  // dialog's Quantity or Notes redraws none of them. They get these two
+  // handlers through stable wrappers that call the latest render's versions.
+  const latest = React.useRef({ choose, onTileKeyDown });
+  React.useLayoutEffect(() => {
+    latest.current = { choose, onTileKeyDown };
+  });
+  const chooseTile = React.useCallback((id: string) => latest.current.choose(id), []);
+  const tileKeyDown = React.useCallback(
+    (event: React.KeyboardEvent, id: string) => latest.current.onTileKeyDown(event, id),
+    [],
+  );
+
   const hasOptions = all.length > 0;
+  // "racks" is wrong where a site can be picked (the books' "rack, crate or
+  // site" shortcut, any list carrying the warehouse's Site).
+  const noun = all.some((s) => s.key === 'sites') ? 'places' : 'racks';
   const trimmed = query.trim();
 
   return (
@@ -213,7 +242,7 @@ export function LocationGridPicker({
             // A grid needs a row; this one only carries the sentence.
             <div role="row">
               <p role="gridcell" className="text-muted-foreground px-1 py-2 text-[12px]">
-                No racks match &quot;{trimmed}&quot;.
+                No {noun} match &quot;{trimmed}&quot;.
               </p>
             </div>
           ) : (
@@ -226,9 +255,9 @@ export function LocationGridPicker({
                 disabled={disabled}
                 quantities={quantities}
                 registerTile={registerTile}
-                onChoose={choose}
+                onChoose={chooseTile}
                 onFocusTile={setFocusId}
-                onTileKeyDown={onTileKeyDown}
+                onTileKeyDown={tileKeyDown}
               />
             ))
           )}
@@ -254,7 +283,9 @@ export function LocationGridPicker({
   );
 }
 
-function GridSection({
+/** One section's rows of tiles. Memoized: it redraws only when its own rows,
+ *  the choice, the tab stop, the disabled set or the quantities change. */
+const GridSection = React.memo(function GridSection({
   section,
   value,
   tabStop,
@@ -362,4 +393,4 @@ function GridSection({
       ))}
     </div>
   );
-}
+});

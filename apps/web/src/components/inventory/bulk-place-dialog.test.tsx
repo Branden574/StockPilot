@@ -883,6 +883,11 @@ describe('BulkPlaceDialog — the warehouse Site (L121)', () => {
     renderWithSite(MIXED);
     await open(user);
     expect(screen.getByRole('dialog')).toHaveTextContent(/into one rack or crate, or onto a site\./i);
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
     await chooseDestination(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
@@ -895,6 +900,11 @@ describe('BulkPlaceDialog — the warehouse Site (L121)', () => {
     renderWithSite(ROWS);
     await open(user);
     expect(screen.getByRole('grid', { name: /existing rack, crate or site/i })).toBeInTheDocument();
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
     await pickLocation(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 

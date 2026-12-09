@@ -25,7 +25,10 @@ import {
   CurrentStorageSummary,
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
-import { LocationGridPicker } from '@/components/inventory/location-grid-picker';
+import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
 import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
@@ -87,6 +90,8 @@ import { bulkPlaceStockAction } from '@/server/actions/inventory';
 
 /** Mixed / non-book selections only: the dropdown entry that opens the inline rack form. */
 const NEW_RACK_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_RACK_ACTION = { value: NEW_RACK_SENTINEL, label: '+ New rack' };
 
 type ActionDestination = Parameters<typeof bulkPlaceStockAction>[0]['destination'];
 
@@ -645,7 +650,7 @@ export function BulkPlaceDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>
             Place {rows.length} {rows.length === 1 ? 'item' : 'items'}
@@ -738,7 +743,7 @@ export function BulkPlaceDialog({
                     options={destinations}
                     value={destId}
                     onChange={pickExisting}
-                    newAction={{ value: NEW_RACK_SENTINEL, label: '+ New rack' }}
+                    newAction={NEW_RACK_ACTION}
                   />
                   {selectedDestination && (
                     <DestinationCrateNote

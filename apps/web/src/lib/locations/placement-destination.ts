@@ -193,16 +193,6 @@ export function rackOrCrateRows<T extends { kind: string | null }>(rows: readonl
   return rows.filter((row) => row.kind === 'rack' || row.kind === 'crate');
 }
 
-/**
- * How a destination list names a row. A Site says it is one, so "Main
- * Distribution Center" or "DC4" never reads as a rack in a list of racks (the
- * 2026-09-24 "items went under rack DC4" confusion). Every other row keeps its
- * own name.
- */
-export function destinationOptionLabel(option: DestinationOption): string {
-  return isSiteOption(option) ? `${option.name} (site)` : option.name;
-}
-
 /** True when the destination is a crate rather than a rack. */
 export function isCrateChoice(dest: ChosenDestination): boolean {
   if (dest.mode === 'existing') return dest.option.kind === 'crate';

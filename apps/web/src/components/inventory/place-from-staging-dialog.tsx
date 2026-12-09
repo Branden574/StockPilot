@@ -26,7 +26,10 @@ import {
   CurrentStorageSummary,
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
-import { LocationGridPicker } from '@/components/inventory/location-grid-picker';
+import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
 import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
@@ -84,6 +87,8 @@ import { placeStockAction } from '@/server/actions/inventory';
 
 /** Non-books only: the dropdown entry that opens the inline rack form. */
 const NEW_RACK_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_RACK_ACTION = { value: NEW_RACK_SENTINEL, label: '+ New rack / crate' };
 
 type ActionDestination = Parameters<typeof placeStockAction>[0]['destination'];
 
@@ -879,7 +884,7 @@ export function PlaceFromStagingDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>Place from {sourceLabel.toLowerCase()}</DialogTitle>
           <DialogDescription>
@@ -975,7 +980,7 @@ export function PlaceFromStagingDialog({
                   value={destId}
                   onChange={pickExisting}
                   quantities={quantitiesHere}
-                  newAction={{ value: NEW_RACK_SENTINEL, label: '+ New rack / crate' }}
+                  newAction={NEW_RACK_ACTION}
                 />
                 {crateSwitch && destId === crateSwitch.crateId && (
                   <p role="status" className="text-warning text-[12px]">

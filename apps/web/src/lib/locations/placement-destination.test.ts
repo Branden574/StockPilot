@@ -9,7 +9,6 @@ import {
   destinationIsRecordedStorage,
   destinationLabel,
   destinationMatchesOption,
-  destinationOptionLabel,
   destinationPhrase,
   destinationPosition,
   destinationRackLabel,
@@ -348,14 +347,6 @@ describe('a Site among the Place destinations (L121)', () => {
     expect(isSiteOption(legacyShelf)).toBe(false);
     expect(isSiteOption(option())).toBe(false);
     expect(isSiteOption(crateOption())).toBe(false);
-  });
-
-  it('the list says a Site is one, so it never reads as a rack; every other row keeps its name', () => {
-    expect(destinationOptionLabel(site)).toBe('Main Distribution Center (site)');
-    expect(destinationOptionLabel(room)).toBe('Back Room (site)');
-    expect(destinationOptionLabel(option())).toBe('22-B');
-    expect(destinationOptionLabel(crateOption())).toBe('Blue #4');
-    expect(destinationOptionLabel(legacyShelf)).toBe('Shelf 3');
   });
 
   it('the success sentence puts the stock AT the Site, never "onto rack <site>"', () => {

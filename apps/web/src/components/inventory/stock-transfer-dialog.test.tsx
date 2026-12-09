@@ -121,6 +121,28 @@ describe('StockTransferDialog field names (redesign P3.3)', () => {
   });
 });
 
+describe('StockTransferDialog: "+ New location…" beside the rack grid (N64; #1022 review, 5)', () => {
+  it('opens the new-rack fields, and picking a tile closes them again', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    const button = screen.getByRole('button', { name: '+ New location…' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText(/rack number/i)).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/rack number/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Row (optional)')).toBeInTheDocument();
+    expect(selectedLocation()).toBeNull();
+
+    await pickLocation(user, 'Aisle A');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText(/rack number/i)).not.toBeInTheDocument();
+    expect(selectedLocation()).toBe('Aisle A');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The BOOK destination — the four fields, always visible, seeded from the record.
 //

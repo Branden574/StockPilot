@@ -176,6 +176,14 @@ describe('locationTileName (N64)', () => {
     expect(locationTileName(rack('Rack 5'))).toBe('Rack 5');
   });
 
+  it('names a shelf, bin or area by its own kind, never "Rack Shelf 3" (#1022 review, 6)', () => {
+    expect(locationTileName({ id: 'a', name: 'Shelf 3', kind: '', type: 'shelf' })).toBe('Shelf 3');
+    expect(locationTileName({ id: 'b', name: '4-B', kind: null, type: 'shelf' })).toBe('Shelf 4-B');
+    expect(locationTileName({ id: 'c', name: '7', kind: '', type: 'bin' })).toBe('Bin 7');
+    expect(locationTileName({ id: 'd', name: 'Dock', kind: 'area' })).toBe('Area Dock');
+    expect(locationTileName({ id: 'e', name: 'Area 1', kind: 'area' })).toBe('Area 1');
+  });
+
   it('names a crate with the rack it sits on', () => {
     expect(
       locationTileName({ id: 'c', name: 'Gray #4', kind: 'crate', rackNumber: '28', rackRow: 'A' }),
