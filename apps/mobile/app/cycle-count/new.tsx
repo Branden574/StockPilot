@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Search, X } from 'lucide-react-native';
+import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
 import * as React from 'react';
 import {
   ActivityIndicator,
@@ -29,6 +29,13 @@ import { CheckboxMark } from '@/components/ui/checkbox';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import {
+  COUNTER_LABEL,
+  counterAssignedTo,
+  counterOptions,
+  counterStartNotice,
+} from '@/lib/count-counter';
 import { countStartFailureMessage } from '@/lib/count-select-offers';
 import { footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
@@ -38,6 +45,7 @@ import {
   type CountPickerRow,
   type CountPickerTab,
 } from '@/lib/count-picker';
+import { buildReassignCandidates, loadOrgMembers, type ReassignCandidate } from '@/lib/org-members';
 import { supabase } from '@/lib/supabase';
 import {
   countSelection,
@@ -55,6 +63,8 @@ interface StartResult {
   id: string;
   lineCount: number;
   skipped: number;
+  /** Who the count ended up assigned to; null when nobody (the server's answer, not our ask). */
+  assignedTo?: string | null;
 }
 
 /** The iOS minimum tap target, in points. */
@@ -77,6 +87,9 @@ export default function NewCycleCount() {
   const lg = useGlass();
   const picks = useCountPicks();
   const [notes, setNotes] = React.useState('');
+  // The Counter: null is the default, Me.
+  const [counter, setCounter] = React.useState<string | null>(null);
+  const meId = useAuth().user?.id ?? null;
   const [busy, setBusy] = React.useState(false);
   // Only a manager with cycle_counts:assign and stock:adjust can start a count
   // (B42; the server's assertCountStartFloors). Anyone else who reaches this
@@ -90,6 +103,9 @@ export default function NewCycleCount() {
   // footer is only the button and the list keeps its room (B116).
   const { fontScale } = useWindowDimensions();
   const noteScrolls = managerOnly && shouldStackRow(fontScale);
+  // At those sizes the introduction scrolls with the list too: above it, it took the screen and
+  // the list could not be reached on a 375 pt phone (the 2026-12-08 release walk).
+  const introScrolls = shouldStackRow(fontScale);
   // The footer's measured height: the notice makes it taller, so the list
   // keeps its last rows and the Notes box clear of it.
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
@@ -101,6 +117,7 @@ export default function NewCycleCount() {
     if (picks.length === 0 || busy || managerOnly) return;
     Keyboard.dismiss();
     setBusy(true);
+    const asked = counterAssignedTo(counter, meId);
     try {
       const res = await api<StartResult>('/api/v1/cycle-counts', {
         method: 'POST',
@@ -108,15 +125,25 @@ export default function NewCycleCount() {
           scope: 'selection',
           itemIds: picks.map((p) => p.id),
           notes: notes.trim() || null,
+          assignedTo: asked,
         },
       });
       countSelection.clear();
       router.replace({ pathname: '/cycle-count/[id]', params: { id: res.id } });
       // Picks the start left out (archived or removed since they were ticked,
       // or rental equipment and kits, which are never counted): said, not
-      // silently dropped. Same sentence as the web.
+      // silently dropped. Same sentence as the web. A counter the server did
+      // not keep is said too, after the picks, as the web does.
+      const unassigned = counterStartNotice(asked, res.assignedTo);
       if (res.skipped > 0) {
-        Alert.alert('Count started', cycleCountStartedMessage(res.lineCount, res.skipped));
+        Alert.alert(
+          'Count started',
+          [cycleCountStartedMessage(res.lineCount, res.skipped), unassigned]
+            .filter(Boolean)
+            .join(' '),
+        );
+      } else if (unassigned) {
+        Alert.alert('Count started', unassigned);
       }
     } catch (e) {
       setBusy(false);
@@ -125,6 +152,19 @@ export default function NewCycleCount() {
       Alert.alert('Could not start count', countStartFailureMessage(e));
     }
   }
+
+  const intro = (
+    <View style={[styles.head, introScrolls && styles.headInScroll]}>
+      <Eyebrow>{`${picks.length} ITEM${picks.length === 1 ? '' : 'S'} SELECTED`}</Eyebrow>
+      <Display size={32} style={{ marginTop: 12 }}>
+        New <Em>count.</Em>
+      </Display>
+      <Body muted size={13} style={{ marginTop: 8 }}>
+        Search and check the items to count — picks made from the Items or Books tabs show up here
+        too.
+      </Body>
+    </View>
+  );
 
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
@@ -141,16 +181,7 @@ export default function NewCycleCount() {
             minTap
           />
         </View>
-        <View style={styles.head}>
-          <Eyebrow>{`${picks.length} ITEM${picks.length === 1 ? '' : 'S'} SELECTED`}</Eyebrow>
-          <Display size={32} style={{ marginTop: 12 }}>
-            New <Em>count.</Em>
-          </Display>
-          <Body muted size={13} style={{ marginTop: 8 }}>
-            Search and check the items to count — picks made from the Items or Books tabs show up
-            here too.
-          </Body>
-        </View>
+        {introScrolls ? null : intro}
       </SafeAreaView>
 
       {/* The keyboard: the Notes box sits at the foot of the form, and the
@@ -166,12 +197,17 @@ export default function NewCycleCount() {
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
+        {introScrolls ? intro : null}
         <ItemPicker selectedCount={picks.length} />
 
         {products.length > 0 ? (
           <PickGroup title={`PRODUCTS · ${products.length}`} picks={products} />
         ) : null}
         {books.length > 0 ? <PickGroup title={`BOOKS · ${books.length}`} picks={books} /> : null}
+
+        {managerOnly ? null : (
+          <CounterPicker meId={meId} value={counter} onChange={setCounter} />
+        )}
 
         <View style={{ gap: 8 }}>
           <Mono size={11} tracking={0.14} upper color={c.ink3}>
@@ -576,6 +612,146 @@ const PickerRow = React.memo(function PickerRow({
   );
 });
 
+/**
+ * Who counts (F5-3): the web's "Assign to", worded "Counter", defaulting to Me.
+ * The list is the reassign sheet's (accepted members); who may be assigned is
+ * the server's rule, which refuses anyone else with its own sentence at Start
+ * count. A list that could not be read leaves Me, with the reassign sheet's
+ * own sentence and Try again.
+ */
+function CounterPicker({
+  meId,
+  value,
+  onChange,
+}: {
+  meId: string | null;
+  value: string | null;
+  onChange: (userId: string | null) => void;
+}) {
+  const { c } = useTheme();
+  const { activeOrgId } = useWorkspace();
+  const [open, setOpen] = React.useState(false);
+  const [members, setMembers] = React.useState<
+    { kind: 'loading' } | { kind: 'ready'; list: ReassignCandidate[] } | { kind: 'failed' }
+  >({ kind: 'loading' });
+  const [nonce, setNonce] = React.useState(0);
+
+  React.useEffect(() => {
+    if (!activeOrgId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { members: rows, profiles } = await loadOrgMembers<{
+          id: string;
+          full_name: string | null;
+          email: string | null;
+        }>(supabase, activeOrgId, { acceptedOnly: true, profileColumns: 'id, full_name, email' });
+        if (!cancelled) setMembers({ kind: 'ready', list: buildReassignCandidates(rows, profiles) });
+      } catch {
+        console.warn('[count] members load failed');
+        if (!cancelled) setMembers({ kind: 'failed' });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOrgId, nonce]);
+
+  const options = counterOptions(meId, members.kind === 'ready' ? members.list : []);
+  const chosen = options.find((o) => (value === null ? o.isMe : o.userId === value));
+  // A chosen counter who is not in the list (the list was read again): back to Me.
+  const chosenName = chosen?.name ?? 'Me';
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Mono size={11} tracking={0.14} upper color={c.ink3}>
+        {COUNTER_LABEL}
+      </Mono>
+      <Card padding={0} style={styles.pickerCard}>
+        <Pressable
+          onPress={() => setOpen((o) => !o)}
+          accessibilityRole="button"
+          accessibilityLabel={`${COUNTER_LABEL}: ${chosenName}`}
+          accessibilityState={{ expanded: open }}
+          style={({ pressed }) => [styles.counterRow, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Body size={14.5} color={c.ink} style={{ flex: 1, minWidth: 0 }} numberOfLines={2}>
+            {chosenName}
+          </Body>
+          <Mono size={12.5} color={c.ink3} style={{ textDecorationLine: 'underline' }}>
+            {open ? 'Done' : 'Change'}
+          </Mono>
+        </Pressable>
+        {open ? (
+          <>
+            {members.kind === 'loading' ? (
+              <ActivityIndicator color={c.ink} style={{ paddingVertical: 16 }} />
+            ) : null}
+            {members.kind === 'failed' ? (
+              <View style={styles.failed}>
+                <Body muted size={13} style={styles.failedText}>
+                  Could not load team members.
+                </Body>
+                <Pressable
+                  onPress={() => {
+                    setMembers({ kind: 'loading' });
+                    setNonce((n) => n + 1);
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.counterRetry, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Mono size={12.5} color={c.ink3} style={{ textDecorationLine: 'underline' }}>
+                    Try again
+                  </Mono>
+                </Pressable>
+              </View>
+            ) : null}
+            {options.map((o) => {
+              const selected = value === null ? o.isMe : o.userId === value;
+              return (
+                <React.Fragment key={o.userId}>
+                  <Hair inset={16} />
+                  <Pressable
+                    onPress={() => {
+                      onChange(o.isMe ? null : o.userId);
+                      setOpen(false);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={o.detail ? `${o.name}, ${o.detail}` : o.name}
+                    style={({ pressed }) => [
+                      styles.counterRow,
+                      { backgroundColor: selected ? c.accentWash : 'transparent', opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Body size={14.5} color={c.ink} numberOfLines={2}>
+                        {o.name}
+                      </Body>
+                      {o.detail ? (
+                        <Mono size={11} tracking={0.04} color={c.ink3} style={{ marginTop: 2 }}>
+                          {o.detail}
+                        </Mono>
+                      ) : null}
+                    </View>
+                    {selected ? <Check size={18} color={c.ink} strokeWidth={2} /> : null}
+                  </Pressable>
+                </React.Fragment>
+              );
+            })}
+          </>
+        ) : null}
+      </Card>
+      {value !== null ? (
+        // The web's sentence under its "Assign to": only said for someone else.
+        <Body muted size={13}>
+          The assignee gets a notification to start the count.
+        </Body>
+      ) : null}
+    </View>
+  );
+}
+
 function PickGroup({ title, picks }: { title: string; picks: CountPick[] }) {
   const { c } = useTheme();
   return (
@@ -637,6 +813,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   head: { paddingHorizontal: 20, paddingTop: 9, paddingBottom: 12 },
+  // Inside the scroll, whose own 20pt side padding already applies.
+  headInScroll: { paddingHorizontal: 0 },
   // The segmented track: padding 3, radius 10 (DESIGN-SPEC 6.5, the phone's
   // segments), the tabs sized to their words.
   tabs: {
@@ -739,6 +917,15 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     textAlignVertical: 'top',
   },
+  counterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: MIN_TAP,
+  },
+  counterRetry: { minHeight: MIN_TAP, minWidth: MIN_TAP, justifyContent: 'center' },
   pickRow: {
     flexDirection: 'row',
     alignItems: 'center',
