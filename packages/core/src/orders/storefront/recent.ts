@@ -15,6 +15,10 @@ export interface RecentOrder {
   /** ISO timestamp the order was created. */
   createdAt: string;
   lines: ReadonlyArray<{ itemId: string; quantity: number }>;
+  /** This person placed it (a submission of theirs), not just received it. Read by the identical-order check. */
+  placedByMe?: boolean;
+  /** How it was to be fulfilled. Read by the method default. */
+  fulfillmentType?: 'pickup' | 'delivery' | null;
 }
 
 export interface RecentItem {
@@ -95,3 +99,55 @@ export function orderAgainLeftOutCopy(n: number): string {
 export function orderAgainAddedCopy(orderLabel: string, n: number): string {
   return `Added ${items(n)} from ${orderLabel} to your cart.`;
 }
+
+/** The window the identical-order check looks back over. */
+export const SAME_ORDER_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function quantitiesByItem(lines: ReadonlyArray<{ itemId: string; quantity: number }>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const l of lines) if (usable(l.quantity)) m.set(l.itemId, (m.get(l.itemId) ?? 0) + l.quantity);
+  return m;
+}
+
+/**
+ * The soft identical-order check (F6-3): an order this person PLACED in this
+ * warehouse (the caller reads only this warehouse's) in the last 24 hours with
+ * exactly the cart's lines and quantities. The newest such order, or null.
+ * Soft on purpose: it only asks; the submission key already stops true
+ * duplicates.
+ */
+export function sameOrderCheck(input: {
+  cartLines: ReadonlyArray<{ itemId: string; quantity: number }>;
+  orders: readonly RecentOrder[];
+  now: number;
+}): { orderId: string; placedAt: number } | null {
+  const want = quantitiesByItem(input.cartLines);
+  if (want.size === 0) return null;
+  const newestFirst = [...input.orders].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  for (const o of newestFirst) {
+    if (o.placedByMe !== true) continue;
+    const placedAt = Date.parse(o.createdAt);
+    if (!Number.isFinite(placedAt) || placedAt > input.now || input.now - placedAt > SAME_ORDER_WINDOW_MS) continue;
+    const have = quantitiesByItem(o.lines);
+    if (have.size !== want.size) continue;
+    let same = true;
+    for (const [id, q] of want) if (have.get(id) !== q) same = false;
+    if (same) return { orderId: o.id, placedAt };
+  }
+  return null;
+}
+
+/** The method of the person's newest order in the warehouse; Pickup when there is none. */
+export function lastOrderMethod(orders: readonly RecentOrder[]): 'pickup' | 'delivery' {
+  const newest = [...orders]
+    .filter((o) => o.fulfillmentType === 'pickup' || o.fulfillmentType === 'delivery')
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))[0];
+  return newest?.fulfillmentType === 'delivery' ? 'delivery' : 'pickup';
+}
+
+// Words. Each is recorded in DECISIONS-MADE-2026-12-08.md (F6-3); the plan (FEATURES-PLAN F6.4) writes them.
+export function sameOrderCopy(timeLabel: string): string {
+  return `You placed the same order at ${timeLabel}. Place it again?`;
+}
+export const SAME_ORDER_PLACE_AGAIN_COPY = 'Place again';
+export const SAME_ORDER_GO_BACK_COPY = 'Go back';

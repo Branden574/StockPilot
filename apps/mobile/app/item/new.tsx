@@ -49,6 +49,7 @@ import {
   type SportsGroupFieldValues,
   sizeOptionsFromScale,
   placementAlertFor,
+  photosAfterSavedRefusal,
   saveErrorAlert,
   sportsProfileFor,
   sportsRequiredInputs,
@@ -1057,6 +1058,39 @@ export default function NewItem() {
     } catch (e) {
       // A required-attribute refusal names its field in the title.
       const failed = saveErrorAlert(e);
+      // The server answered "saved" before any photo picked on the form was
+      // sent (N38a): attach them to the one saved item, or say that none of a
+      // run's were saved (the existing sizes sentence).
+      let photoAlert: { title: string; body: string } | null = null;
+      const photoPlan = photosAfterSavedRefusal(failed, photos.length);
+      if (photoPlan && 'attachTo' in photoPlan) {
+        const tally = emptyPhotoTally();
+        await uploadPhotosFor(photoPlan.attachTo, tally);
+        photoAlert = newItemPhotoFailureAlert(tally, { sizeRun: false });
+      } else if (photoPlan) {
+        photoAlert = newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true });
+      }
+      // OK goes on to the photos' alert when there is one, then leaves the screen.
+      // For the one saved item that alert says "Tap Add photo", so it has the
+      // normal path's buttons: Later opens the item, Add photo opens it with
+      // its add-photo sheet. A run of sizes has no one item: a single OK.
+      const leave = (go: () => void, addPhoto?: () => void) => () => {
+        if (photoAlert) {
+          const tellPhotos = photoAlert;
+          Alert.alert(
+            tellPhotos.title,
+            tellPhotos.body,
+            addPhoto
+              ? [
+                  { text: 'Later', style: 'cancel', onPress: go },
+                  { text: 'Add photo', onPress: addPhoto },
+                ]
+              : [{ text: 'OK', onPress: go }],
+          );
+        } else {
+          go();
+        }
+      };
       if (failed.openItemId) {
         // The item IS saved: the alert says so, and OK opens it. Navigation
         // waits for the button so the alert is not torn down with the screen.
@@ -1065,7 +1099,14 @@ export default function NewItem() {
         Alert.alert(failed.title, failed.body, [
           {
             text: 'OK',
-            onPress: () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+            onPress: leave(
+              () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+              () =>
+                router.replace({
+                  pathname: '/item/[id]',
+                  params: { id: savedId, addPhoto: '1' },
+                }),
+            ),
           },
         ]);
       } else if (failed.openList) {
@@ -1073,7 +1114,7 @@ export default function NewItem() {
         // alert says so, and OK goes to the list as a finished run does, so
         // nothing is added twice.
         Alert.alert(failed.title, failed.body, [
-          { text: 'OK', onPress: () => router.replace('/') },
+          { text: 'OK', onPress: leave(() => router.replace('/')) },
         ]);
       } else {
         Alert.alert(failed.title, failed.body);

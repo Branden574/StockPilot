@@ -30,10 +30,22 @@ import { describe, expect, it } from 'vitest';
  *      organization (pausePageOrganization), once, and it resumes in a
  *      `finally`. A second caller, or one that does not resume, would turn the
  *      check off for the tab without anything showing it.
+ *   5. NO KEPT REFERENCE: the global `fetch` is not kept as a value when a
+ *      module loads (`const kept = fetch`, `fetch.bind(...)`, a class field),
+ *      which can run before the wrapper is installed and would then go around
+ *      it for good; inside a function (a default parameter included) it is
+ *      read when the function runs, after the wrapper. `window.open` is only
+ *      ever called, never kept, for the same reason (links and windows to
+ *      /api name the organization through it).
+ *   6. NO WORKER THAT CAN SEND: a Web Worker has its own `fetch`, which the
+ *      wrapper never sees. A Worker is started only where reviewed, and its
+ *      module sends nothing; no service worker, no shared worker, no
+ *      importScripts.
  *
- * Not something this can see: a link or a form the browser loads itself (a
- * download, a print page). Those are listed in the module's own comment.
- * Plants prove each rule can fail.
+ * Links and windows to the app's own /api (a download, a print page) are
+ * loaded by the browser itself: installPageOrganizationLinks names the
+ * organization on them (links.test.ts). Not something this can see: a form
+ * the browser posts itself. Plants prove each rule can fail.
  */
 
 const WEB_SRC = path.resolve(__dirname, '../..');
@@ -47,7 +59,23 @@ const REVIEWED_TRANSPORTS: Readonly<Record<string, { names: string[]; reason: st
   },
 };
 
+/**
+ * Reviewed Web Workers: the file that starts one -> its module (which must
+ * send nothing) and why.
+ */
+const REVIEWED_WORKERS: Readonly<Record<string, { module: string; reason: string }>> = {
+  'lib/image-variants.ts': {
+    module: 'lib/image-variants.worker.ts',
+    reason:
+      'Resizes and encodes a chosen photo off the main thread and posts the result back; the upload itself is sent by the page.',
+  },
+};
+
 const OTHER_TRANSPORTS = new Set(['XMLHttpRequest', 'sendBeacon', 'EventSource']);
+const WORKER_CONSTRUCTORS = new Set(['Worker', 'SharedWorker']);
+const NEVER_IN_BROWSER = new Set(['serviceWorker', 'importScripts']);
+/** What a reviewed worker's module may never name: every way it could send a request. */
+const SENDS = new Set(['fetch', ...OTHER_TRANSPORTS, 'importScripts', 'WebSocket']);
 const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
 
 const WRAPPER = 'lib/page-organization/client.ts';
@@ -59,6 +87,7 @@ const WRAPPER_API = new Set([
   'setPageOrganization',
   'clearPageOrganization',
   'installPageOrganizationFetch',
+  'installPageOrganizationLinks',
 ]);
 
 const SOURCE_FILE = /\.(ts|tsx)$/;
@@ -140,6 +169,105 @@ function transportFindings(web: Map<string, string>): string[] {
     });
   }
   return found.sort();
+}
+
+/** The identifier is a name of something (a property, a method, a type, an import), not a value. */
+function namesSomething(n: ts.Identifier): boolean {
+  const p = n.parent;
+  return (
+    (ts.isPropertyAccessExpression(p) && p.name === n) ||
+    ((ts.isPropertyAssignment(p) ||
+      ts.isPropertyDeclaration(p) ||
+      ts.isPropertySignature(p) ||
+      ts.isMethodDeclaration(p) ||
+      ts.isMethodSignature(p) ||
+      ts.isVariableDeclaration(p) ||
+      ts.isParameter(p) ||
+      ts.isFunctionDeclaration(p) ||
+      ts.isBindingElement(p)) &&
+      p.name === n) ||
+    ts.isTypeQueryNode(p) ||
+    ts.isTypeReferenceNode(p) ||
+    ts.isImportSpecifier(p) ||
+    ts.isExportSpecifier(p)
+  );
+}
+
+/**
+ * Read when the module loads: not inside a function's body or a parameter
+ * (both run when the function is called), or inside a class field (which runs
+ * when an object is made, possibly as the module loads).
+ */
+function readOnLoad(n: ts.Node): boolean {
+  for (let p = n.parent; p; p = p.parent) {
+    if (ts.isPropertyDeclaration(p)) return true;
+    if (ts.isFunctionLike(p)) return false;
+  }
+  return true;
+}
+
+/** Rule 5. */
+function keptReferenceFindings(web: Map<string, string>): string[] {
+  const found: string[] = [];
+  for (const [file, source] of web) {
+    if (!/\bfetch\b|\bopen\b/.test(source) || file === WRAPPER) continue;
+    const sf = parse(file, source);
+    visitAll(sf, (n) => {
+      if (ts.isIdentifier(n) && n.text === 'fetch' && !namesSomething(n)) {
+        const called = ts.isCallExpression(n.parent) && n.parent.expression === n;
+        if (!called && readOnLoad(n)) {
+          found.push(`${file}:${lineOf(sf, n)}: keeps fetch when the module loads`);
+        }
+      }
+      if (
+        ts.isPropertyAccessExpression(n) &&
+        n.name.text === 'open' &&
+        ts.isIdentifier(n.expression) &&
+        GLOBAL_OBJECTS.has(n.expression.text) &&
+        !(ts.isCallExpression(n.parent) && n.parent.expression === n)
+      ) {
+        found.push(`${file}:${lineOf(sf, n)}: keeps ${n.expression.text}.open`);
+      }
+    });
+  }
+  return found.sort();
+}
+
+/** Rule 6. */
+function workerFindings(web: Map<string, string>): string[] {
+  const found: string[] = [];
+  const reviewedModules = new Set(Object.values(REVIEWED_WORKERS).map((w) => w.module));
+  for (const [file, source] of web) {
+    const isWorkerModule = reviewedModules.has(file);
+    if (!isWorkerModule && !/Worker|serviceWorker|importScripts/.test(source)) continue;
+    const sf = parse(file, source);
+    visitAll(sf, (n) => {
+      if (
+        ts.isNewExpression(n) &&
+        ts.isIdentifier(n.expression) &&
+        WORKER_CONSTRUCTORS.has(n.expression.text) &&
+        !(n.expression.text === 'Worker' && REVIEWED_WORKERS[file])
+      ) {
+        found.push(`${file}:${lineOf(sf, n)}: starts a ${n.expression.text}`);
+      }
+      if (ts.isIdentifier(n) && NEVER_IN_BROWSER.has(n.text) && !namesSomething(n)) {
+        found.push(`${file}:${lineOf(sf, n)}: uses ${n.text}`);
+      }
+      if (ts.isPropertyAccessExpression(n) && NEVER_IN_BROWSER.has(n.name.text)) {
+        found.push(`${file}:${lineOf(sf, n)}: uses ${n.name.text}`);
+      }
+      if (
+        isWorkerModule &&
+        ts.isIdentifier(n) &&
+        SENDS.has(n.text) &&
+        !ts.isTypeReferenceNode(n.parent) &&
+        !ts.isTypeQueryNode(n.parent)
+      ) {
+        found.push(`${file}:${lineOf(sf, n)}: a worker's module names ${n.text}`);
+      }
+    });
+  }
+  return [...new Set(found)].sort();
 }
 
 /** Rule 3. */
@@ -267,6 +395,83 @@ describe('every request a dashboard page sends to the app goes through fetch', (
         expect(used, `${file} ${name}`).toBe(true);
       }
     }
+  });
+
+  it('rule 5: no fetch kept when a module loads, and window.open is only ever called', () => {
+    expect(keptReferenceFindings(WEB)).toEqual([]);
+  });
+
+  it('rule 6: a Web Worker only where reviewed, and its module sends nothing', () => {
+    expect(workerFindings(WEB)).toEqual([]);
+    for (const [file, { module, reason }] of Object.entries(REVIEWED_WORKERS)) {
+      expect(reason.length, file).toBeGreaterThan(40);
+      expect(WEB.has(file), file).toBe(true);
+      expect(WEB.has(module), module).toBe(true);
+      // The reviewed file still starts that module, and only that one.
+      expect(WEB.get(file)!).toContain(`new URL('./${path.basename(module)}'`);
+    }
+  });
+
+  it('plants: a kept fetch, a kept window.open, and fetch read inside a function', () => {
+    const web = new Map<string, string>([
+      [
+        'lib/plant/kept.ts',
+        `const kept = fetch;
+         export const bound = fetch.bind(globalThis);
+         export const options = { fetcher: fetch };
+         export class Client { private send = fetch; }
+         const opener = window.open;
+         export function later(f: typeof fetch = fetch) {
+           const now = fetch;
+           window.open('/api/made-up');
+           return [f, now, kept, opener];
+         }
+         export const arrow = (opts: { fetcher?: typeof fetch }) => opts.fetcher ?? fetch;
+         export const named = { fetch: 1 }.fetch;`,
+      ],
+    ]);
+    expect(keptReferenceFindings(web)).toEqual([
+      'lib/plant/kept.ts:1: keeps fetch when the module loads',
+      'lib/plant/kept.ts:2: keeps fetch when the module loads',
+      'lib/plant/kept.ts:3: keeps fetch when the module loads',
+      'lib/plant/kept.ts:4: keeps fetch when the module loads',
+      'lib/plant/kept.ts:5: keeps window.open',
+    ]);
+  });
+
+  it('plants: an unreviewed worker, a shared or service worker, and a reviewed worker that sends', () => {
+    const web = new Map<string, string>([
+      [
+        'components/plant/worker.tsx',
+        `export function start() {
+           const w = new Worker(new URL('./made-up.worker.ts', import.meta.url));
+           const s = new SharedWorker('/made-up.js');
+           void navigator.serviceWorker.register('/sw.js');
+           return [w, s];
+         }`,
+      ],
+      [
+        'lib/image-variants.ts',
+        `export const w = () => new Worker(new URL('./image-variants.worker.ts', import.meta.url));`,
+      ],
+      [
+        'lib/image-variants.worker.ts',
+        `self.onmessage = async () => {
+           const answer = await fetch('/api/v1/items');
+           importScripts('/made-up.js');
+           const ok: typeof fetch | null = null;
+           return [answer, ok];
+         };`,
+      ],
+    ]);
+    expect(workerFindings(web)).toEqual([
+      'components/plant/worker.tsx:2: starts a Worker',
+      'components/plant/worker.tsx:3: starts a SharedWorker',
+      'components/plant/worker.tsx:4: uses serviceWorker',
+      "lib/image-variants.worker.ts:2: a worker's module names fetch",
+      "lib/image-variants.worker.ts:3: a worker's module names importScripts",
+      'lib/image-variants.worker.ts:3: uses importScripts',
+    ]);
   });
 
   it('rule 3: the dashboard layout is the one mount, and it comes first', () => {

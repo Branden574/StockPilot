@@ -418,6 +418,7 @@ function RootGate() {
         <Stack.Screen name="order/new/index" options={{ presentation: 'card' }} />
         <Stack.Screen name="order/new/browse" options={{ presentation: 'card' }} />
         <Stack.Screen name="order/new/checkout" options={{ presentation: 'card' }} />
+        <Stack.Screen name="order/new/scan" options={{ presentation: 'card' }} />
         <Stack.Screen name="order/new/placed" options={{ presentation: 'card', gestureEnabled: false }} />
         {/* Manage order items (ordering visibility, 0413): a native screen,
             static beside order/[id] so /order/manage-items never reaches it

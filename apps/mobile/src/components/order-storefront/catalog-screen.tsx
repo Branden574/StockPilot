@@ -1,5 +1,7 @@
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { orderThisItemPlan, parseAddItemParam } from '@/lib/order-storefront/order-this-item';
+import { SCAN_ADD_COPY } from '@/lib/order-storefront/scan-add';
+import { parseAddItemsParam, startOrderAddedCopy, startOrderLeftOutCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -59,6 +61,7 @@ import {
   maxKits,
   orderAgainAddedCopy,
   orderAgainLeftOutCopy,
+  lastOrderMethod,
   orderAgainPlan,
   orderItemRefusalCopy,
   storefrontItemCountCopy,
@@ -290,6 +293,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   const orderAgainNote = recentState && recentState.key === recentKey ? recentState.note : null;
   const recentRead = React.useRef<{ key: string; at: number } | null>(null);
   const recentSeq = React.useRef(0);
+  const methodDefaultFor = React.useRef<string | null>(null);
   useFocusEffect(
     React.useCallback(() => {
       if (!recentScope || !recentKey) return undefined;
@@ -301,6 +305,15 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
           if (seq !== recentSeq.current) return;
           recentRead.current = { key: recentKey, at: Date.now() };
           setRecentState((prev) => ({ key: recentKey, orders, note: prev?.key === recentKey ? prev.note : null }));
+          // The method default (F6-3): a fresh cart (no lines, still on Pickup) starts on
+          // the method of the last order in this warehouse. Once per warehouse and
+          // arrival, and never over a cart that has anything in it.
+          const cart = session.getSnapshot().cart;
+          if (methodDefaultFor.current !== recentKey && cart && cart.lines.length === 0 && cart.fulfillmentType === 'pickup') {
+            methodDefaultFor.current = recentKey;
+            const method = lastOrderMethod(orders);
+            if (method !== 'pickup') void session.dispatch({ type: 'set-setup', patch: { fulfillmentType: method } });
+          }
         },
         () => {
           if (seq !== recentSeq.current) return;
@@ -339,24 +352,52 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
     [recent, recentKey, session, say],
   );
 
+  // "Start an order" from the Items select bar (F6-7) opens /order/new?addItems=<ids>:
+  // once the catalog is read, each picked item that is orderable here goes into
+  // the cart, and the screen says how many were added and how many were left
+  // out. Handled once per arrival; a refusal (the order is being sent) is shown
+  // by the storefront itself.
+  const params = useLocalSearchParams<{ addItem?: string; addItems?: string }>();
+  const addItemIdsKey = parseAddItemsParam(params.addItems).join(',');
+  const addItemIds = React.useMemo(() => (addItemIdsKey ? addItemIdsKey.split(',') : []), [addItemIdsKey]);
+  const [startOrderNote, setStartOrderNote] = React.useState<string | null>(null);
+  const startOrderDone = React.useRef<string | null>(null);
+  const catalogReadyForStart = snap?.setup.status === 'ready' && snap.catalog.answer !== null;
+  React.useEffect(() => {
+    if (addItemIds.length === 0 || !catalogReadyForStart || startOrderDone.current === addItemIdsKey) return;
+    startOrderDone.current = addItemIdsKey;
+    const s = session.getSnapshot();
+    const plan = startOrderPlan(addItemIds, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
+    for (const id of plan.add) {
+      if (session.dispatch({ type: 'add', itemId: id, quantity: 1 })) return;
+    }
+    const said = [
+      plan.add.length > 0 ? startOrderAddedCopy(plan.add.length) : null,
+      plan.leftOut > 0 ? startOrderLeftOutCopy(plan.leftOut) : null,
+    ]
+      .filter((v): v is string => v !== null)
+      .join(' ');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- says the result of the one-time add on arrival
+    setStartOrderNote(said);
+    say(said);
+  }, [addItemIds, addItemIdsKey, catalogReadyForStart, session, say]);
+
   // "Order this item" and Home's "Order supplies" (F6-2) open /order/new?addItem=<id>:
   // once the catalog is read, one of that item goes into the cart if it is
   // orderable now, else the screen says it was not added. Handled once per
   // arrival; a refusal (the order is being sent) is shown by the storefront.
-  const params = useLocalSearchParams<{ addItem?: string }>();
   const addItemId = parseAddItemParam(params.addItem);
   const [addItemNote, setAddItemNote] = React.useState<string | null>(null);
   const addItemDone = React.useRef<string | null>(null);
-  const catalogReady = snap?.setup.status === 'ready' && snap.catalog.answer !== null;
-  React.useEffect(() => {
-    if (!addItemId || !catalogReady || addItemDone.current === addItemId) return;
+    React.useEffect(() => {
+    if (!addItemId || !catalogReadyForStart || addItemDone.current === addItemId) return;
     addItemDone.current = addItemId;
     const s = session.getSnapshot();
     const plan = orderThisItemPlan(addItemId, (id) => s.itemMap.has(id) && !s.notOrderable.has(id));
     if (plan.add) session.dispatch({ type: 'add', itemId: addItemId, quantity: 1 });
     setAddItemNote(plan.note);
     if (plan.note) say(plan.note);
-  }, [addItemId, catalogReady, session, say]);
+  }, [addItemId, catalogReadyForStart, session, say]);
 
   const qtyMap = React.useMemo(() => buildQtyMap(snap?.cart?.lines ?? []), [snap?.cart?.lines]);
   const answer = snap?.catalog.answer ?? null;
@@ -548,16 +589,25 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   // by the server); hidden while that answer loads.
   const canManageItems =
     target === null && snap?.setup.status === 'ready' && snap.setup.answer.viewer.canManageOrderItems === true;
+  // Scan to add (F6-5): the storefront home, once the answer is ready and the
+  // phone is online (the lookup is a request).
+  const canScanToAdd =
+    target === null && snap?.setup.status === 'ready' && !offline;
   const topBar = (
     <View style={lg ? GLASS_LIST.nav : styles.topbar}>
       <IconChip icon={ArrowLeft} onPress={leave} accessibilityLabel={STOREFRONT_BACK_COPY} minTap />
-      {canManageItems ? (
-        <View style={styles.topbarEnd}>
-          <SmallAction
-            label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
-            variant="ghost"
-            onPress={() => router.push('/order/manage-items' as Href)}
-          />
+      {canManageItems || canScanToAdd ? (
+        <View style={[styles.topbarEnd, styles.topbarActions]}>
+          {canScanToAdd ? (
+            <SmallAction label={SCAN_ADD_COPY} variant="ghost" onPress={() => router.push('/order/new/scan' as Href)} />
+          ) : null}
+          {canManageItems ? (
+            <SmallAction
+              label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
+              variant="ghost"
+              onPress={() => router.push('/order/manage-items' as Href)}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -647,6 +697,11 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       {addItemNote ? (
         <Body size={13.5} color={c.ink} accessibilityRole="alert">
           {addItemNote}
+        </Body>
+      ) : null}
+      {startOrderNote ? (
+        <Body size={13.5} color={c.ink} accessibilityRole="alert">
+          {startOrderNote}
         </Body>
       ) : null}
       {offline ? (
@@ -1025,6 +1080,8 @@ const INPUT_CAP = capTo(15, TYPE_CEILING.input);
 const styles = StyleSheet.create({
   topbar: { paddingHorizontal: 9, paddingTop: 5, flexDirection: 'row', alignItems: 'center' },
   topbarEnd: { flex: 1, alignItems: 'flex-end', paddingRight: 11 },
+  // Two actions side by side (Scan to add, Manage items).
+  topbarActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   search: {
     flex: 1,
     minHeight: MIN_TAP,

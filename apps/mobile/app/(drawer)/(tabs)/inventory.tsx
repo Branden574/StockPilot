@@ -62,6 +62,7 @@ import { onRecordsUngrouped } from '@/lib/ungroup-selected';
 import { countSelection, useIsPicked } from '@/lib/use-count-selection';
 import { showWriteCtaForRole } from '@/lib/cta-gating';
 import { countSelectOffers } from '@/lib/count-select-offers';
+import { startOrderOffered } from '@/lib/order-storefront/start-order-items';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import {
   attachDisplayGroups,
@@ -343,6 +344,10 @@ export default function Inventory() {
   // server always refused.
   const enabledModules = useEnabledModules();
   const selectOffers = countSelectOffers({ role, permissions, enabledModules });
+  // Start an order (F6-7) is a select-bar action too: Select is offered to a
+  // member who may place orders even when nothing else is on the bar.
+  const startOrderAvailable = startOrderOffered({ role, permissions, enabledModules });
+  const selectAny = selectOffers.any || startOrderAvailable;
   // True ONLY when the read hit PostgREST's cap, i.e. the rows in hand are a
   // prefix of the filtered set. At current volumes (257 items on the largest
   // org, cap 1000) this never fires; when it does it is disclosed above the
@@ -424,8 +429,8 @@ export default function Inventory() {
   // the permissions arrived, or changed), so no bar is left with no action.
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- leaves select mode when the offers change; a no-op when it is already off
-    if (!selectOffers.any) setSelectMode(false);
-  }, [selectOffers.any]);
+    if (!selectAny) setSelectMode(false);
+  }, [selectAny]);
   // The select bar's measured height (it grows when its actions wrap at large
   // text sizes). While it shows, the list's end clears it too, so the last
   // rows and the pager are never left under the bar.
@@ -1234,7 +1239,7 @@ export default function Inventory() {
               lg ? GLASS_LOOKUP.navGroup : { flexDirection: 'row', alignItems: 'center', gap: 2 }
             }
           >
-            {selectOffers.any ? (
+            {selectAny ? (
               <IconChip
                 icon={selectMode ? Check : ListChecks}
                 onPress={() => setSelectMode((v) => !v)}

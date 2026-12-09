@@ -5,6 +5,10 @@ import {
   ExportRefusedError,
 } from '@/lib/exports/export-refusal';
 import type { InventoryExportSourceRow } from '@/lib/exports/source-row';
+import {
+  PAGE_ORGANIZATION_CHANGED_COPY,
+  PAGE_ORGANIZATION_CHANGED_REASON,
+} from '@/lib/page-organization/header';
 
 /**
  * Client-side trigger for the unified inventory export
@@ -56,9 +60,10 @@ export interface DownloadExportOptions {
 /**
  * The error a failed answer throws, by what the server answered (B68).
  *
- * A 403 `forbidden` (no items:export) and a 401 (the session ended) are
- * ExportRefusedError: trying again cannot fix them, so the dialog says why and
- * offers no Try again. The 403 is keyed on its code too, because the export
+ * A 403 `forbidden` (no items:export), a 401 (the session ended) and a 409
+ * from a page drawn for another organization (lib/page-organization/header.ts)
+ * are ExportRefusedError: trying again from the page cannot fix them, so the
+ * dialog says why and offers no Try again. The 403 is keyed on its code too, because the export
  * limiter's cross_site_request is also a 403 and is not about permission. The
  * server's own sentence is used when it sent one; its code (`error`) is never
  * the text, so no one reads "forbidden" or "unauthenticated" again.
@@ -70,11 +75,25 @@ async function errorFromResponse(res: Response): Promise<Error> {
   } catch {
     /* non-JSON error body: no words from the server */
   }
-  const { error: code, message } =
-    body !== null && typeof body === 'object'
-      ? (body as { error?: unknown; message?: unknown })
-      : {};
+  const {
+    error: code,
+    message,
+    details,
+  } = body !== null && typeof body === 'object'
+    ? (body as { error?: unknown; message?: unknown; details?: unknown })
+    : {};
   const words = typeof message === 'string' && message.trim() !== '' ? message : null;
+  // The page was drawn for another organization than the one active now
+  // (switched in another tab): nothing was read. Trying again from this page
+  // gets the same answer until the person switches back or reloads, which the
+  // sentence says, so it is a refusal like the two below.
+  const reason =
+    details !== null && typeof details === 'object'
+      ? (details as { reason?: unknown }).reason
+      : undefined;
+  if (res.status === 409 && reason === PAGE_ORGANIZATION_CHANGED_REASON) {
+    return new ExportRefusedError(words ?? PAGE_ORGANIZATION_CHANGED_COPY);
+  }
   if (res.status === 403 && code === 'forbidden') {
     return new ExportRefusedError(words ?? EXPORT_FORBIDDEN_COPY);
   }

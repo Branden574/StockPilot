@@ -474,7 +474,7 @@ describe('root layout: RootGate keeps its order, its hooks and its timing', () =
 
   it('registers no other screen', () => {
     const { els } = elements(ROOT_LAYOUT, (el, s) => tagOf(el, s) === 'Stack.Screen');
-    expect(els).toHaveLength(25);
+    expect(els).toHaveLength(26);
   });
 });
 

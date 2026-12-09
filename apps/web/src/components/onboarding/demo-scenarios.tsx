@@ -1,7 +1,7 @@
 import { Compass } from 'lucide-react';
-import Link from 'next/link';
 
 import { DetailSection } from '@/components/patterns/detail-section';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Demo-account scenario menu (owner PRD §8) — rendered ONLY inside the demo
@@ -68,7 +68,7 @@ export function DemoScenarios({ canOpen }: { canOpen: (href: string) => boolean 
       <div className="@container mt-3">
         <div className="@min-[520px]:grid-cols-2 @min-[960px]:grid-cols-5 grid gap-2">
           {scenarios.map((s) => (
-            <Link
+            <IntentLink
               key={s.href}
               href={s.href}
               className="border-border hover:border-line-strong hover:bg-muted group flex flex-col rounded-md border p-3 transition-colors"
@@ -78,7 +78,7 @@ export function DemoScenarios({ canOpen }: { canOpen: (href: string) => boolean 
               <p className="text-accent mt-auto pt-2 text-[12.5px] font-medium group-hover:underline">
                 {s.cta} →
               </p>
-            </Link>
+            </IntentLink>
           ))}
         </div>
       </div>

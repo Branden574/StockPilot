@@ -13,7 +13,8 @@
  *
  * So the page names the organization it was drawn for
  * (lib/page-organization/client.ts adds this header to its Server Action
- * calls and to its calls to the app's own /api routes), and the server
+ * calls and to its calls to the app's own /api routes, and the parameter
+ * below to its links and windows to them), and the server
  * compares it with the organization the request resolves to, before anything
  * else runs (lib/auth/page-organization.ts for pages' actions,
  * lib/auth/api-context.ts for the API).
@@ -31,6 +32,27 @@
 
 /** The request header. Lower case, as Headers reports names. */
 export const PAGE_ORGANIZATION_HEADER = 'x-stockpilot-page-organization';
+
+/**
+ * The same value, as a query parameter, on a link or a window the page opens
+ * to the app's own /api routes (a report file, an export, a print page). The
+ * browser loads those itself, so they carry no header; the page writes the
+ * parameter on them instead (lib/page-organization/client.ts), and
+ * withApiContext compares it exactly as it compares the header. Like the
+ * header, it is only ever compared: it never chooses an organization, and a
+ * link without it is answered as before.
+ */
+export const PAGE_ORGANIZATION_PARAM = 'page_organization';
+
+/**
+ * The one line the server logs when it refuses a request from a page drawn
+ * for another organization: an action or a page's call
+ * (lib/auth/page-organization.ts) and an /api call, a download included
+ * (lib/auth/api-context.ts, which adds the method and the path). Counting
+ * this line counts every refusal.
+ */
+export const PAGE_ORGANIZATION_REFUSED_LOG =
+  '[page-organization] refused a request from a page drawn for another organization';
 
 /** `details.reason` of the refusal: the word the order screens already read. */
 export const PAGE_ORGANIZATION_CHANGED_REASON = 'organization_changed';

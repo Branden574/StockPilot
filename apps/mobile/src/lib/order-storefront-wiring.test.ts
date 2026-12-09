@@ -115,7 +115,7 @@ describe('the routes and the way in', () => {
       }
     }
     expect(count(checkout, 'session.submit(')).toBe(1);
-    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}/);
+    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}/);
   });
 
   it('the deep link: a rewrite rule above the other orders rules, and the static cold-start shim', () => {
@@ -343,13 +343,13 @@ describe('the cart, the lock and the send', () => {
     for (const src of [catalog, checkout]) {
       expect(src).not.toMatch(/cartReducer\(/);
     }
-    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}\s+disabled=\{blockedBy !== null \|\| sending\}/);
+    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}\s+disabled=\{blockedBy !== null \|\| sending\}/);
     expect(checkout).toContain('const blockedBy = session.submitBlockedBy(offline);');
     expect(checkout).toContain('accessibilityHint={blockedBy ?? undefined}');
   });
 
   it('Submit is gone while the cart is locked; the panel takes its place', () => {
-    expect(checkout).toMatch(/\{locked \? null : \(\s*<Pressable\s+onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}/);
+    expect(checkout).toMatch(/\{locked \? null : \(\s*<Pressable\s+onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}/);
     expect(checkout).toMatch(/<UnconfirmedPanel\s+state=\{snap\.submission\.state\}/);
     expect(catalog).toMatch(/<UnconfirmedPanel\s+state=\{snap\.submission\.state\}/);
   });
@@ -1065,7 +1065,7 @@ describe('at the accessibility sizes the catalog’s title scrolls with the list
 describe('Submit waits for the answer being read when the cart is for someone else (PO-4 review)', () => {
   it('disabled and busy while it waits', () => {
     expect(checkout).toContain('const waitingForAnswer = snap.checkingAnswer && cart.onBehalfOf !== null;');
-    expect(checkout).toContain('const sending = firstSendOut || waitingForAnswer;');
+    expect(checkout).toContain('const sending = firstSendOut || waitingForAnswer || checking;');
     expect(checkout).toMatch(/disabled=\{blockedBy !== null \|\| sending\}/);
     expect(checkout).toContain('accessibilityState={{ disabled: blockedBy !== null || sending, busy: sending }}');
   });
@@ -1189,6 +1189,81 @@ describe('Recent items and Order again (F6-1)', () => {
     const plan = src.indexOf('orderAgainPlan(order');
     expect(plan).toBeGreaterThan(-1);
     expect(plan).toBeLessThan(src.indexOf('for (const l of plan.add)'));
+  });
+});
+
+describe('The identical-order check and the method default (F6-3)', () => {
+  it('the storefront starts a fresh empty cart on the method of the last order in the warehouse, through the cart\'s own setup action', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('lastOrderMethod(orders)');
+    expect(src).toMatch(/type: 'set-setup',\s*patch: \{ fulfillmentType: method \}/);
+    // Only a cart with no lines and no choice yet (Pickup): never a person's own pick.
+    expect(src).toContain("cart.lines.length === 0 && cart.fulfillmentType === 'pickup'");
+  });
+
+  it('Submit reads the person\'s recent orders first, asks once when the cart repeats one of the last 24 hours, and lets a failed read through', () => {
+    const src = codeOnly(read(SCREENS.checkout));
+    expect(src).toContain('readRecentOrders(supabase, {');
+    expect(src).toContain('const send = () => void session.submit(offline);');
+    expect(src).toContain('sameOrderCheck({');
+    expect(src).toContain('sameOrderCopy(clockLabel(same.placedAt))');
+    expect(src).toContain('SAME_ORDER_PLACE_AGAIN_COPY');
+    expect(src).toContain('SAME_ORDER_GO_BACK_COPY');
+    // The check never blocks a send: the read is skipped offline and a failure submits as before.
+    expect(src).toMatch(/if \(same\) \{[\s\S]*?return;\s*\}\s*finish\(\);\s*send\(\);/);
+  });
+});
+
+describe('Submit during the identical-order check (F6-3 review)', () => {
+  it('ignores a second press while the read runs, shows the busy look, and gives the read about three seconds', () => {
+    const src = codeOnly(read(SCREENS.checkout));
+    expect(src).toContain('const checkingRef = React.useRef(false);');
+    expect(src).toContain('if (checkingRef.current) return;');
+    expect(src).toContain('readWithin(');
+    expect(src).toContain('SAME_ORDER_READ_TIMEOUT_MS');
+    expect(src).toMatch(/const sending = firstSendOut \|\| waitingForAnswer \|\| checking;/);
+    expect(src).toContain('checkingRef.current = false;');
+    expect(src).toContain('onPress: finish');
+  });
+});
+
+describe('Scan to add (F6-5)', () => {
+  it('the storefront home offers it when the answer is ready and online, and the route is registered', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('SCAN_ADD_COPY');
+    expect(src).toContain("router.push('/order/new/scan' as Href)");
+    expect(src).toMatch(/canScanToAdd =\s*target === null && snap\?\.setup\.status === 'ready' && !offline/);
+    expect(codeOnly(read('app/_layout.tsx'))).toContain('name="order/new/scan"');
+  });
+
+  it('the scan screen asks the existing lookup route, checks the storefront catalog, and adds through the cart\'s own action', () => {
+    const src = codeOnly(read('app/order/new/scan.tsx'));
+    expect(src).toContain('scanLookupPath(code)');
+    expect(src).toContain('s.itemMap.has(id) && !s.notOrderable.has(id)');
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: plan\.itemId, quantity: 1 \}\)/);
+    // The same barcode families the other scanners read.
+    expect(src).toContain("'ean13', 'ean8', 'upc_a', 'upc_e', 'code128'");
+  });
+});
+
+describe('Start an order from the Items select bar (F6-7)', () => {
+  it('the storefront adds the picked items through the cart session and says how many were left out with its own true sentence', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('parseAddItemsParam(params.addItems)');
+    expect(src).toContain('startOrderPlan(addItemIds');
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: id, quantity: 1 \}\)/);
+    expect(src).toMatch(/startOrderPlan\([\s\S]*?startOrderLeftOutCopy\(plan\.leftOut\)/);
+    expect(src).toMatch(/orderAgainPlan\([\s\S]*?orderAgainLeftOutCopy\(plan\.leftOut\)/);
+  });
+
+  it('the select bar offers it by showPlaceOrder and the Items screen offers Select for it', () => {
+    const bar = codeOnly(read('src/components/count-select-bar.tsx'));
+    expect(bar).toContain('startOrderOffered({');
+    expect(bar).toContain('START_ORDER_COPY');
+    expect(bar).toContain('startOrderHref(picks.map((p) => p.id))');
+    const items = codeOnly(read('app/(drawer)/(tabs)/inventory.tsx'));
+    expect(items).toContain('startOrderOffered({');
+    expect(items).toContain('selectOffers.any || startOrderAvailable');
   });
 });
 

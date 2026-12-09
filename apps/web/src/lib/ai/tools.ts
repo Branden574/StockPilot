@@ -15,6 +15,7 @@ import {
 import { env } from '@/lib/env';
 import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { movementActorLabel } from '@/lib/movements/actor-label';
+import { PAGE_ORGANIZATION_PARAM } from '@/lib/page-organization/header';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { safeFetch, SsrfBlockedError, SsrfLookupFailedError } from '@/lib/ssrf-guard';
 import { checkUploadBytes } from '@/server/security/upload-checks';
@@ -1536,6 +1537,9 @@ const exportInventoryTool: ToolExecutor = {
     }
     if (args.lowStock) params.set('stock', 'low');
     else if (args.outOfStock) params.set('stock', 'out');
+    // The organization this count was made for, so a pasted address is
+    // answered for it or refused after a switch (compared only, never chosen).
+    params.set(PAGE_ORGANIZATION_PARAM, ctx.organizationId);
 
     const base = (env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '');
     const url = `${base}/api/inventory/export.csv?${params.toString()}`;

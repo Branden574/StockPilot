@@ -3,10 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   ORDER_AGAIN_TITLE_COPY,
   RECENT_ITEMS_LIMIT,
+  SAME_ORDER_GO_BACK_COPY,
+  SAME_ORDER_PLACE_AGAIN_COPY,
   orderAgainAddedCopy,
   orderAgainLeftOutCopy,
   orderAgainPlan,
+  lastOrderMethod,
   recentItemsFrom,
+  sameOrderCheck,
+  sameOrderCopy,
   type RecentOrder,
 } from './recent';
 
@@ -88,5 +93,65 @@ describe('order again words', () => {
   });
   it('has the title', () => {
     expect(ORDER_AGAIN_TITLE_COPY).toBe('Order again');
+  });
+});
+
+describe('the identical-order check and the method default (F6-3)', () => {
+  const NOW = Date.parse('2026-03-10T18:00:00Z');
+  const order = (over: Partial<RecentOrder>): RecentOrder => ({
+    id: 'o1',
+    orderNumber: 1,
+    createdAt: '2026-03-10T16:00:00Z',
+    placedByMe: true,
+    lines: [
+      { itemId: 'a', quantity: 2 },
+      { itemId: 'b', quantity: 1 },
+    ],
+    ...over,
+  });
+  const cart = [
+    { itemId: 'b', quantity: 1 },
+    { itemId: 'a', quantity: 2 },
+  ];
+
+  it('finds the same lines and quantities placed by the person in the last 24 hours', () => {
+    expect(sameOrderCheck({ cartLines: cart, orders: [order({})], now: NOW })).toEqual({
+      orderId: 'o1',
+      placedAt: Date.parse('2026-03-10T16:00:00Z'),
+    });
+  });
+
+  it('is not an identical order when a quantity, a line, the age or the person differs', () => {
+    const check = (o: RecentOrder, lines = cart) => sameOrderCheck({ cartLines: lines, orders: [o], now: NOW });
+    expect(check(order({ lines: [{ itemId: 'a', quantity: 3 }, { itemId: 'b', quantity: 1 }] }))).toBeNull();
+    expect(check(order({ lines: [{ itemId: 'a', quantity: 2 }] }))).toBeNull();
+    expect(check(order({ createdAt: '2026-03-09T17:59:00Z' }))).toBeNull();
+    expect(check(order({ placedByMe: false }))).toBeNull();
+    expect(check(order({ placedByMe: undefined }))).toBeNull();
+    expect(check(order({}), [])).toBeNull();
+    expect(check(order({ createdAt: '2026-03-10T19:00:00Z' }))).toBeNull();
+  });
+
+  it('answers with the newest identical order', () => {
+    const older = order({ id: 'old', createdAt: '2026-03-10T10:00:00Z' });
+    expect(sameOrderCheck({ cartLines: cart, orders: [older, order({})], now: NOW })?.orderId).toBe('o1');
+  });
+
+  it('defaults the method to the last order in the warehouse, else Pickup', () => {
+    expect(lastOrderMethod([])).toBe('pickup');
+    expect(lastOrderMethod([order({ fulfillmentType: 'delivery' })])).toBe('delivery');
+    expect(
+      lastOrderMethod([
+        order({ id: 'old', createdAt: '2026-03-01T00:00:00Z', fulfillmentType: 'delivery' }),
+        order({ fulfillmentType: 'pickup' }),
+      ]),
+    ).toBe('pickup');
+    expect(lastOrderMethod([order({ fulfillmentType: null })])).toBe('pickup');
+  });
+
+  it('words the question as the plan sets it', () => {
+    expect(sameOrderCopy('3:42 PM')).toBe('You placed the same order at 3:42 PM. Place it again?');
+    expect(SAME_ORDER_PLACE_AGAIN_COPY).toBe('Place again');
+    expect(SAME_ORDER_GO_BACK_COPY).toBe('Go back');
   });
 });

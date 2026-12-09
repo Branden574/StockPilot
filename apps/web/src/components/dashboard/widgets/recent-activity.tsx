@@ -27,6 +27,7 @@ import { cn, formatNumber, formatRelative } from '@/lib/utils';
 
 import { WidgetHeading } from './shared';
 import type { DashboardWidgetProps } from './types';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /** The low-stock table's columns, as before ('' is the status column). */
 const LOW_STOCK_COLUMNS = ['Item', 'On hand', 'Reorder', 'Coverage', '14-day', 'Status'] as const;
@@ -123,12 +124,12 @@ export function RecentActivityWidget({
                           <div className="flex min-w-0 items-center gap-3">
                             <Thumb size={32} />
                             <div className="min-w-0">
-                              <Link
+                              <IntentLink
                                 href={`/dashboard/inventory/${row.id}`}
                                 className="text-foreground font-medium hover:underline"
                               >
                                 {row.name}
-                              </Link>
+                              </IntentLink>
                               <div className="text-muted-foreground whitespace-nowrap font-mono text-[11.5px]">
                                 {row.sku}
                               </div>

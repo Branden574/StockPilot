@@ -56,11 +56,11 @@ describe('movementsExportHref', () => {
 });
 
 describe('MovementsExportButton', () => {
-  it('is a download link named "Export movements to CSV" that reads "Export CSV"', () => {
+  it('is a link to the export named "Export movements to CSV" that reads "Export CSV"', () => {
     render(<MovementsExportButton href="/api/movements/export.csv?type=add" />);
     const link = exportLinks()[0]!;
     expect(link).toHaveAttribute('href', '/api/movements/export.csv?type=add');
-    expect(link).toHaveAttribute('download');
+    expect(link).not.toHaveAttribute('download');
     expect(link).toHaveTextContent('Export CSV');
   });
 

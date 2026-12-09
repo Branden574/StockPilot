@@ -37,6 +37,7 @@ interface OrderRow {
   order_number: number | null;
   created_at: string;
   warehouse_id: string | null;
+  fulfillment_type?: string | null;
 }
 
 /** The newest rows of one read, never the whole table. */
@@ -63,7 +64,7 @@ export async function readRecentOrders(client: IdReadClient, scope: RecentOrders
         .range(0, RECENT_ORDERS_READ - 1) as PromiseLike<PageResult<{ order_request_id: string | null }>>,
     ),
     newest(
-      idReadSelect(client, 'order_requests', 'id, order_number, created_at, warehouse_id')
+      idReadSelect(client, 'order_requests', 'id, order_number, created_at, warehouse_id, fulfillment_type')
         .eq('organization_id', orgId)
         .eq('requester_user_id', userId)
         .eq('warehouse_id', warehouseId)
@@ -74,13 +75,14 @@ export async function readRecentOrders(client: IdReadClient, scope: RecentOrders
 
   const placedIds = submissions.map((s) => s.order_request_id).filter((v): v is string => typeof v === 'string');
   const placed = await fetchAllRowsByIds<OrderRow>(placedIds, (batch) => (from, to) =>
-    idReadSelect(client, 'order_requests', 'id, order_number, created_at, warehouse_id')
+    idReadSelect(client, 'order_requests', 'id, order_number, created_at, warehouse_id, fulfillment_type')
       .eq('organization_id', orgId)
       .in('id', batch)
       .order('id', { ascending: true })
       .range(from, to) as PromiseLike<PageResult<OrderRow>>,
   );
 
+  const placedSet = new Set(placedIds);
   const byId = new Map<string, OrderRow>();
   for (const o of [...mine, ...placed]) if (o.warehouse_id === warehouseId) byId.set(o.id, o);
   const orders = [...byId.values()]
@@ -110,6 +112,8 @@ export async function readRecentOrders(client: IdReadClient, scope: RecentOrders
     id: o.id,
     orderNumber: o.order_number ?? null,
     createdAt: o.created_at,
+    placedByMe: placedSet.has(o.id),
+    fulfillmentType: o.fulfillment_type === 'delivery' || o.fulfillment_type === 'pickup' ? o.fulfillment_type : null,
     lines: linesByOrder.get(o.id) ?? [],
   }));
 }

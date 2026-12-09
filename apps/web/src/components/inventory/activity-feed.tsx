@@ -14,7 +14,6 @@ import {
   Ungroup,
   type LucideIcon,
 } from 'lucide-react';
-import Link from 'next/link';
 
 import {
   formatMovementWhen,
@@ -33,6 +32,7 @@ import { formatAuditEvent } from '@/lib/audit/format';
 import { cn, formatNumber, formatRelative } from '@/lib/utils';
 
 import type { ActivityEvent } from '@/server/services/activity';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface ActivityFeedProps {
   events: ActivityEvent[];
@@ -309,12 +309,12 @@ export function ActivityFeed({
                       ·
                     </span>
                     {referenceLink ? (
-                      <Link
+                      <IntentLink
                         href={referenceLink}
                         className="hover:text-foreground underline underline-offset-2"
                       >
                         {referenceDisplayLabel}
-                      </Link>
+                      </IntentLink>
                     ) : (
                       <span>{referenceDisplayLabel}</span>
                     )}

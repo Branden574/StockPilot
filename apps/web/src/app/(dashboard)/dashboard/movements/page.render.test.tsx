@@ -185,7 +185,7 @@ describe('Movements page: server-paged ledger (over the instant cap)', () => {
       'href',
       '/api/movements/export.csv?q=pick&type=transfer&from=2026-09-01&to=2026-09-30',
     );
-    expect(links[0]).toHaveAttribute('download');
+    expect(links[0]).not.toHaveAttribute('download');
   });
 
   it('draws a pager above and below the table, both keeping the filters', async () => {

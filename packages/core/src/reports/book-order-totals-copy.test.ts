@@ -370,6 +370,19 @@ describe('Book Order Totals wording', () => {
       }),
     ).toBe('Re-authenticate with MFA before performing this action.');
     expect(t({ status: 503, reason: 'timeout' })).toBe(copy.BOOK_REPORT_TIMEOUT);
+    // A page drawn for another organization than the one active now (the web
+    // app's page organization check): the server's own sentence.
+    const switched =
+      'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.';
+    expect(
+      t({ status: 409, code: 'conflict', reason: 'organization_changed', message: switched }),
+    ).toBe(switched);
+    expect(t({ status: 409, code: 'conflict', reason: 'organization_changed' })).toBe(
+      copy.BOOK_REPORT_SERVER_PROBLEM,
+    );
+    expect(t({ status: 409, code: 'conflict', message: 'Made-up other conflict.' })).toBe(
+      copy.BOOK_REPORT_SERVER_PROBLEM,
+    );
     expect(t({ status: 500, message: 'relation "x" does not exist' })).toBe(
       copy.BOOK_REPORT_SERVER_PROBLEM,
     );

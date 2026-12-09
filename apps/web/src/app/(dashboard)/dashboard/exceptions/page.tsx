@@ -1,5 +1,4 @@
 import { CheckCircle2, ChevronRight } from 'lucide-react';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { CheckNowButton } from '@/components/exceptions/check-now-button';
@@ -51,6 +50,7 @@ import {
   resolveOrgTimezone,
 } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -431,7 +431,7 @@ function OccurrenceRow({
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
-        <Link
+        <IntentLink
           href={`/dashboard/exceptions/${o.id}`}
           className={cn(
             'focus-visible:ring-ring flex min-w-0 items-center justify-between gap-3 py-3 pr-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset',
@@ -466,7 +466,7 @@ function OccurrenceRow({
             </div>
           </div>
           <ChevronRight className="text-ink-4 size-4 shrink-0" aria-hidden />
-        </Link>
+        </IntentLink>
         {/* A holding rule's location opens its own page (F1-3): what is held
             there and when each item was last counted. A sibling of the row's
             link, never inside it (no nested links). */}
@@ -475,12 +475,12 @@ function OccurrenceRow({
             className={cn('-mt-1.5 pb-3 pr-[18px] text-xs', inset)}
             data-testid="occurrence-location-link"
           >
-            <Link
+            <IntentLink
               href={`/dashboard/locations/${o.locationId}`}
               className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
             >
               Location: {o.location.name}
-            </Link>
+            </IntentLink>
           </p>
         ) : null}
       </div>

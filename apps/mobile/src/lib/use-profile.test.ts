@@ -30,6 +30,7 @@ const lab = vi.hoisted(() => ({
   sent: 0,
   hold: undefined as Promise<void> | undefined,
   name: 'Pat Example',
+  error: null as { message: string } | null,
 }));
 vi.mock('./supabase', () => {
   const profiles = {
@@ -39,6 +40,7 @@ vi.mock('./supabase', () => {
       lab.sent += 1;
       const name = lab.name;
       await lab.hold;
+      if (lab.error) return { data: null, error: lab.error };
       return {
         data: { full_name: name, avatar_url: null, email: 'pat@example.test' },
         error: null,
@@ -68,6 +70,7 @@ beforeEach(() => {
   lab.sent = 0;
   lab.hold = undefined;
   lab.name = 'Pat Example';
+  lab.error = null;
   shown.length = 0;
 });
 
@@ -137,7 +140,11 @@ describe('the profile read is bounded, and an answer after a sign-out is not kep
     expect(shown.at(-1)?.fullName).toBe('Pat Example');
   });
 
-  it('a read that never answers is marked as answered at 15 s, keeping what is shown, so Home stops waiting for a name', async () => {
+  // Changed by wave4/phone-small-fixes (N16; was: "is marked as answered at 15 s, keeping what is shown, so Home stops
+  // waiting for a name", which expected `{ ...first, loaded: true }`): a read that timed out did not find "no name", it
+  // found nothing, so it must not look like a profile that loaded with none (Home then greeted "Good afternoon, there."
+  // and kept it while it stayed open). The profile stays not loaded: Home shows no name, as while loading.
+  it('a read that never answers leaves the profile not loaded at 15 s, so Home does not greet "there"', async () => {
     lab.hold = new Promise<void>(() => {}); // never answers
     const first = profileHook.useProfile();
     expect(first.loaded).toBe(false);
@@ -145,10 +152,33 @@ describe('the profile read is bounded, and an answer after a sign-out is not kep
     expect(shown).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(15_000);
     await flush();
-    // The hook asks for an update of what is shown, not a replacement.
-    const update = shown.at(-1) as unknown as (shownNow: Profile) => Profile;
-    expect(typeof update).toBe('function');
-    expect(update(first)).toEqual({ ...first, loaded: true });
+    // Nothing is applied: what is shown stays "not loaded" (the next mount reads again).
+    const applied = shown.at(-1);
+    if (typeof applied === 'function') {
+      expect((applied as unknown as (shownNow: Profile) => Profile)(first).loaded).toBe(false);
+    } else {
+      expect(applied).toBeUndefined();
+    }
+  });
+
+  it('a read answered with an error is not a profile with no name: it is not cached and not marked loaded', async () => {
+    lab.error = { message: 'canceling statement due to statement timeout' };
+    const first = profileHook.useProfile();
+    await flush();
+    expect(lab.sent).toBe(1);
+    const applied = shown.at(-1);
+    if (typeof applied === 'function') {
+      expect((applied as unknown as (shownNow: Profile) => Profile)(first).loaded).toBe(false);
+    } else {
+      expect(applied).toBeUndefined();
+    }
+    // Not cached over the failure: the next mount reads again and shows the name.
+    lab.error = null;
+    shown.length = 0;
+    profileHook.useProfile();
+    await flush();
+    expect(lab.sent).toBe(2);
+    expect((shown.at(-1) as Profile).fullName).toBe('Pat Example');
   });
 
   it('an answer that lands after a sign-out is not cached: the next sign-in reads again', async () => {
