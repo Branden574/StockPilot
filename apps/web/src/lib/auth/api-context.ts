@@ -21,7 +21,12 @@ import {
 import { bearerTokenFrom, refusesCrossSiteCookieWrite } from '@/lib/auth/cross-site-request';
 import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
 import { readVerifiedSessionClaimsOf } from '@/lib/auth/verified-claims';
-import { PAGE_ORGANIZATION_HEADER, pageOrganizationDiffers } from '@/lib/page-organization/header';
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_ORGANIZATION_PARAM,
+  PAGE_ORGANIZATION_REFUSED_LOG,
+  pageOrganizationDiffers,
+} from '@/lib/page-organization/header';
 import type { ServiceContext } from '@/server/services/context';
 
 import {
@@ -1083,16 +1088,18 @@ export async function withApiContext(
   // writes anything. The mark turns the route's signed-out answer into one 409
   // with the fixed sentence (server/lib/api-signed-out.ts), never its 401.
   //
+  // A link or a window the page opens to these routes (a report file, an
+  // export, a print page) is loaded by the browser itself and carries no
+  // header; the page names its organization in the address instead
+  // (PAGE_ORGANIZATION_PARAM), and it is held to the same comparison. Either
+  // one naming another organization is a difference.
+  //
   // Compared and nothing else: the organization above came from the caller's
   // own membership (the default one, or X-Organization-Id once membership in
-  // it is verified) and is never taken from this header. A call that names no
-  // page organization (the phone, anything that is not a dashboard page) is
-  // answered exactly as before.
-  if (
-    ctx &&
-    req &&
-    pageOrganizationDiffers(req.headers.get(PAGE_ORGANIZATION_HEADER), ctx.organizationId)
-  ) {
+  // it is verified) and is never taken from the header or the parameter. A
+  // call that names no page organization (the phone, anything that is not a
+  // dashboard page, a link from before this) is answered exactly as before.
+  if (ctx && req && pageNamesAnotherOrganization(req, ctx.organizationId)) {
     logPageOrganizationRefused(req);
     noteApiRefusal(req, 'organization_changed');
     return null;
@@ -1100,9 +1107,26 @@ export async function withApiContext(
   return ctx;
 }
 
+/** The header, or the address's parameter, names another organization than the resolved one. */
+function pageNamesAnotherOrganization(req: Request, organizationId: string): boolean {
+  if (pageOrganizationDiffers(req.headers.get(PAGE_ORGANIZATION_HEADER), organizationId)) {
+    return true;
+  }
+  let named: string[] = [];
+  try {
+    // Every value, as two header values would be: a repeated parameter is
+    // refused when any one of them names another organization.
+    named = new URL(req.url).searchParams.getAll(PAGE_ORGANIZATION_PARAM);
+  } catch {
+    // An address that cannot be read names nothing.
+  }
+  return named.some((value) => pageOrganizationDiffers(value, organizationId));
+}
+
 /**
  * One info line per call refused because its page was drawn for another
- * organization, so the refusal shows in the runtime logs: the method and the
+ * organization, so the refusal shows in the runtime logs: the line an action's
+ * refusal writes (lib/auth/page-organization.ts), with the method and the
  * path, never the query string, an id, a token or a cookie.
  */
 function logPageOrganizationRefused(req: Request): void {
@@ -1112,7 +1136,7 @@ function logPageOrganizationRefused(req: Request): void {
   } catch {
     // Keep the placeholder.
   }
-  console.info('[api-context] refused a call from a page drawn for another organization', {
+  console.info(PAGE_ORGANIZATION_REFUSED_LOG, {
     method: req.method,
     path,
   });

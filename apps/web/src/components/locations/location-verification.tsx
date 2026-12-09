@@ -24,6 +24,7 @@ import { StatePanel } from '@/components/patterns/state-panel';
 import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
 import type { LocationVerification, LocationVerificationRow } from '@/server/services/verification';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * ONE LOCATION'S PAGE (F1-3): what is held here and when each item was last
@@ -321,12 +322,12 @@ function LocationRow({
     <li className="px-[18px] py-3" data-testid="location-row">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link
+          <IntentLink
             href={itemHref}
             className="text-foreground text-[13.5px] font-medium [overflow-wrap:anywhere] hover:underline"
           >
             {row.name}
-          </Link>
+          </IntentLink>
           {row.sku ? (
             <p className="text-muted-foreground break-all font-mono text-[11.5px]">{row.sku}</p>
           ) : null}
@@ -351,12 +352,12 @@ function LocationRow({
         {copy.movementsSince ? (
           <p className="text-muted-foreground">
             {row.summary?.movementsSince != null ? (
-              <Link
+              <IntentLink
                 href={`${itemHref}?tab=movements`}
                 className="hover:text-foreground hover:underline"
               >
                 {copy.movementsSince}
-              </Link>
+              </IntentLink>
             ) : (
               copy.movementsSince
             )}
@@ -365,12 +366,12 @@ function LocationRow({
         {copy.beingCounted ? (
           <p>
             {canOpenCounts ? (
-              <Link
+              <IntentLink
                 href={`/dashboard/cycle-counts/${copy.beingCounted.cycleCountId}`}
                 className="text-accent hover:text-foreground hover:underline"
               >
                 {copy.beingCounted.text}
-              </Link>
+              </IntentLink>
             ) : (
               copy.beingCounted.text
             )}

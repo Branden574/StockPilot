@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 
 import { ModuleUnavailable } from '@/components/dashboard/module-unavailable';
@@ -27,6 +26,7 @@ import { WarehousesService } from '@/server/services/warehouses';
 import { can, resolveOrgTimezone } from '@stockpilot/core';
 import { formatNumber } from '@/lib/utils';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -185,12 +185,12 @@ export default async function RentalDetailPage({ params }: { params: Promise<{ i
                     <TableRow key={line.id}>
                       <TableCell className="min-w-0">
                         {item ? (
-                          <Link
+                          <IntentLink
                             href={`/dashboard/rentals/items/${line.item_id}`}
                             className="text-foreground font-medium [overflow-wrap:anywhere] hover:underline"
                           >
                             {item.name}
-                          </Link>
+                          </IntentLink>
                         ) : (
                           <span className="text-muted-foreground [overflow-wrap:anywhere]">
                             {line.item_id}

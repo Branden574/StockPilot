@@ -1,9 +1,12 @@
 import 'server-only';
 
 import {
+  INVALID_ATTRIBUTE_VALUE_REASON,
+  REQUIRED_ATTRIBUTE_REFUSAL_REASON,
   requiredAttributeProblems,
   resolveSubcategoryProfile,
   type RequiredAttributeOptions,
+  type RequiredAttributeProblem,
   type SubcategoryTrackingProfile,
   type TrackingMode,
   type TrackingTypeValue,
@@ -259,16 +262,39 @@ export function assertVariantAttributesValid(
 ): void {
   if (!profile) return;
   const [problem] = requiredAttributeProblems(profile, input, opts);
-  if (problem) {
-    throw new ServiceError('validation_error', problem.message, {
-      code: problem.code,
-      field: problem.field,
-    });
-  }
-  if (input.jerseyNumber && !profile.supportsNumbers) {
+  if (problem) throw requiredAttributeRefusal(problem);
+  assertJerseyNumberAllowed(profile, input.jerseyNumber);
+}
+
+/**
+ * The refusal for one missing required attribute. ONE shape for create(), the
+ * size run and update(): the sentence, and `details` naming the code and the
+ * form field, so web and phone put it under the box to fill.
+ *
+ * `reason` (B27) says the attribute is MISSING. The same code and field also
+ * mark a refusal of a value that was given (a size the scale does not hold),
+ * and the phone rebuilds only this kind in its own words: the server cannot
+ * know the surface, and its sentence for a size run with no size system says
+ * to add the sizes one at a time, which the phone cannot do.
+ */
+export function requiredAttributeRefusal(problem: RequiredAttributeProblem): ServiceError {
+  return new ServiceError('validation_error', problem.message, {
+    code: problem.code,
+    field: problem.field,
+    reason: REQUIRED_ATTRIBUTE_REFUSAL_REASON,
+  });
+}
+
+/** A jersey number on a product type that does not use numbers is refused. */
+export function assertJerseyNumberAllowed(
+  profile: SubcategoryTrackingProfile | null,
+  jerseyNumber: string | null | undefined,
+): void {
+  if (profile && jerseyNumber && !profile.supportsNumbers) {
     throw new ServiceError('validation_error', 'This product type does not use numbers.', {
       code: 'JERSEY_NUMBER_INVALID',
       field: 'jerseyNumber',
+      reason: INVALID_ATTRIBUTE_VALUE_REASON,
     });
   }
 }

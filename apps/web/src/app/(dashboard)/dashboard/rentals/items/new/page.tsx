@@ -10,6 +10,7 @@ import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
 import { createClient } from '@/lib/supabase/server';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
+import { loadItemFormSizeScales, toItemFormCategory } from '@/server/loaders/item-form-sports';
 import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { CustomFieldsService } from '@/server/services/custom-fields';
@@ -19,7 +20,7 @@ import { SuppliersService } from '@/server/services/suppliers';
 import { TagsService } from '@/server/services/tags';
 import { WarehousesService } from '@/server/services/warehouses';
 import { WarehouseChartersService } from '@/server/services/warehouse-charters';
-import { can, resolveTerminology, type TrackingMode } from '@stockpilot/core';
+import { can, resolveTerminology } from '@stockpilot/core';
 
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
@@ -96,8 +97,7 @@ export default async function NewRentalItemPage() {
     warehouseCharters,
     recent,
     customFieldDefs,
-    sizeScaleValueRows,
-    sizeScaleRows,
+    { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
     categoriesSvc.list(),
     locationsSvc.list({ sitesOnly: true }),
@@ -108,34 +108,17 @@ export default async function NewRentalItemPage() {
     whChartersSvc.listPairs(),
     inventorySvc.getRecentDefaults('product'),
     customFieldsSvc.listDefinitions('item'),
-    // The same size-scale reads the inventory New Item page makes. This page
+    // The same size-scale read the inventory New Item page makes. This page
     // renders the same form and creates through the same InventoryService
     // .create(), which enforces a Sports category's required attributes — so
     // the form needs the same facts to show and check them.
-    supabase
-      .from('size_scale_values')
-      .select('size_scale_id, value, is_half')
-      .order('size_scale_id', { ascending: true })
-      .order('sort_order', { ascending: true }),
-    supabase.from('size_scales').select('id, size_system'),
+    loadItemFormSizeScales(supabase),
   ]);
 
   // moduleAnswer: a state that could not be read is this page's error state
   // with Try again, never a form drawn as if the module were off.
   const lotSerialEnabled = moduleAnswer(await checkModuleAccess('lot_serial'));
   const sportsEnabled = moduleAnswer(await checkModuleAccess('sports'));
-
-  const sizeScales: Record<string, Array<{ value: string; isHalf: boolean }>> = {};
-  for (const row of sizeScaleValueRows.data ?? []) {
-    (sizeScales[row.size_scale_id as string] ??= []).push({
-      value: row.value as string,
-      isHalf: Boolean(row.is_half),
-    });
-  }
-  const sizeScaleSystems: Record<string, string | null> = {};
-  for (const row of sizeScaleRows.data ?? []) {
-    sizeScaleSystems[row.id as string] = (row.size_system as string | null) ?? null;
-  }
 
   const warehouseIds = new Set(warehouses.map((w) => w.id));
   const locationIds = new Set(locations.map((l) => l.id));
@@ -191,17 +174,7 @@ export default async function NewRentalItemPage() {
             // fields (size, size system, number...): no product group, no size
             // chips and no mode override, so a rental create stays the single
             // create that carries isRental (see ItemForm's `sportsGrouping`).
-            categories={categories.map((c) => ({
-              id: c.id as string,
-              name: c.name as string,
-              supports_sizes: Boolean(c.supports_sizes),
-              parent_id: (c.parent_id as string | null) ?? null,
-              tracking_mode: (c.tracking_mode as TrackingMode | null) ?? null,
-              sports_subcategory_key: (c.sports_subcategory_key as string | null) ?? null,
-              default_unit_of_measure: (c.default_unit_of_measure as string | null) ?? null,
-              size_scale_id: (c.size_scale_id as string | null) ?? null,
-              tracking_profile: c.tracking_profile ?? null,
-            }))}
+            categories={categories.map(toItemFormCategory)}
             sizeScales={sizeScales}
             sizeScaleSystems={sizeScaleSystems}
             sportsEnabled={sportsEnabled}

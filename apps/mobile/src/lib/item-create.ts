@@ -24,6 +24,8 @@
  */
 import type { ZodError } from 'zod';
 
+import type { PhotoTally } from './item-photo-upload';
+
 import {
   bulkCreateSizedVariantsSchema,
   createItemSchema,
@@ -422,8 +424,8 @@ export function saveErrorAlert(e: unknown): {
   const savedId = savedAtZeroItemId(e);
   if (savedId) {
     // The title says "zero" only when the server did. For an opening it could not
-    // confirm (outcome 'unchecked') the server's own sentence says so, and the
-    // title stays the existing one; the item still opens, and a second tap
+    // confirm (outcome 'unchecked') the title is "Saved, quantity not confirmed" and
+    // the server's own sentence says why; the item still opens, and a second tap
     // still cannot add another.
     const outcome = (details as { outcome?: unknown }).outcome;
     return {
@@ -451,6 +453,25 @@ export function saveErrorAlert(e: unknown): {
 }
 
 const UNCONFIRMED_TITLE = 'Saved, quantity not confirmed';
+
+/**
+ * What to do with the photos picked on the form after a 409 that says the item
+ * (or the sizes) were saved (N38a). The server answers before the screen sends
+ * any photo, so without this they were dropped without a word. One saved item:
+ * the photos are attached to it. A run: the 409 names only the sizes that did
+ * not get their quantity, so the photos cannot be attached to the right items,
+ * and the screen says none were saved (`newItemPhotoFailureAlert`, sizes
+ * wording). Null when no photo was picked or nothing was saved.
+ */
+export function photosAfterSavedRefusal(
+  failed: { openItemId?: string; openList?: true },
+  picked: number,
+): { attachTo: string } | { notAttached: PhotoTally } | null {
+  if (picked <= 0) return null;
+  if (failed.openItemId) return { attachTo: failed.openItemId };
+  if (failed.openList) return { notAttached: { attempted: picked, failed: picked, firstError: null } };
+  return null;
+}
 
 /** A create of several items answered 409 `opening_stock_not_recorded`: the
  *  items ARE saved, with the quantities not recorded or not confirmed. */

@@ -1,7 +1,6 @@
 'use client';
 
 import { Clock, History, PackageCheck, Search, X } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 
@@ -56,6 +55,7 @@ import {
   stagingRowPlaceable,
 } from '@/lib/locations/place-warehouse';
 import { HelpTip } from '@/components/onboarding/help-tip';
+import { IntentLink } from '@/components/ui/intent-link';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -192,13 +192,13 @@ function SourceCell({
 }) {
   if (returnId) {
     return (
-      <Link
+      <IntentLink
         href={`/dashboard/returns/${returnId}`}
         onClick={(e) => e.stopPropagation()}
         className="text-foreground underline-offset-2 hover:underline"
       >
         {stagingReturnedSourceLabel(returnNumber ?? null)}
-      </Link>
+      </IntentLink>
     );
   }
   if (!poNumber && !receiptNumber) {

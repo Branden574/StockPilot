@@ -6,7 +6,6 @@ import {
   ClipboardList,
   type LucideIcon,
 } from 'lucide-react';
-import Link from 'next/link';
 
 import { NotificationsList } from '@/components/notifications/notifications-list';
 import { DetailSection } from '@/components/patterns/detail-section';
@@ -15,6 +14,7 @@ import { getDashboardActions, getDashboardSummary } from '@/server/services/move
 import { NotificationsService } from '@/server/services/notifications';
 import { cn, formatNumber } from '@/lib/utils';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
 // [data-glass-page] root and to glass, so Classic never matches it
@@ -104,7 +104,7 @@ export default async function NotificationsPage() {
           <ul>
             {liveAlerts.map((a) => (
               <li key={a.key} className="border-border border-b last:border-b-0">
-                <Link
+                <IntentLink
                   href={a.href}
                   data-tone={a.tone}
                   className="hover:bg-muted group flex items-start gap-3.5 px-[18px] py-3 transition-colors focus-visible:ring-inset focus-visible:ring-offset-0"
@@ -133,7 +133,7 @@ export default async function NotificationsPage() {
                     className="text-muted-foreground mt-2 h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5"
                     strokeWidth={1.8}
                   />
-                </Link>
+                </IntentLink>
               </li>
             ))}
           </ul>

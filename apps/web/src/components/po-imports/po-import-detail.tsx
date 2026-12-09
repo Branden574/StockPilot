@@ -521,7 +521,6 @@ export function PoImportDetail({
           <Button asChild variant="outline" size="sm">
             <a
               href={`/api/po-imports/${header.id}/export.csv`}
-              download
               aria-label="Download this PO import as CSV"
             >
               <Download className="h-3.5 w-3.5" /> Export CSV

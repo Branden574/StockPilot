@@ -7,6 +7,8 @@ import {
   ExportRefusedError,
 } from '@/lib/exports/export-refusal';
 
+import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
+
 import { downloadInventoryExport, fetchExportPreview } from './download-export';
 
 /**
@@ -99,6 +101,36 @@ describe.each(requests)('%s: a refused or failed answer (B68)', (_label, send) =
     const e = await rejectionFor(new Response('<html>Forbidden</html>', { status: 403 }));
     expect(e).not.toBeInstanceOf(ExportRefusedError);
     expect((e as Error).message).toBe('Export failed. Please try again.');
+  });
+
+  // A page drawn for another organization than the one now active (switched
+  // in another tab): the sample said "Could not load a sample of this export.
+  // You can still export the file." first, which invites a press that cannot
+  // work. It is a refusal, with the server's sentence.
+  it('a 409 from a page drawn for another organization is a refusal with its sentence', async () => {
+    const body = {
+      error: 'conflict',
+      message: PAGE_ORGANIZATION_CHANGED_COPY,
+      details: { reason: 'organization_changed' },
+    };
+    const e = await rejectionFor(jsonResponse(body, 409));
+    expect(e).toBeInstanceOf(ExportRefusedError);
+    expect((e as Error).message).toBe(PAGE_ORGANIZATION_CHANGED_COPY);
+  });
+
+  it('that 409 with no words still says the sentence', async () => {
+    const e = await rejectionFor(
+      jsonResponse({ error: 'conflict', details: { reason: 'organization_changed' } }, 409),
+    );
+    expect(e).toBeInstanceOf(ExportRefusedError);
+    expect((e as Error).message).toBe(PAGE_ORGANIZATION_CHANGED_COPY);
+  });
+
+  it('a 409 for another reason keeps its words as a plain failure, as before', async () => {
+    const words = 'Made-up conflict sentence.';
+    const e = await rejectionFor(jsonResponse({ error: 'conflict', message: words }, 409));
+    expect(e).not.toBeInstanceOf(ExportRefusedError);
+    expect((e as Error).message).toBe(words);
   });
 
   it('a 401 is a refusal that says the session ended, never "unauthenticated"', async () => {

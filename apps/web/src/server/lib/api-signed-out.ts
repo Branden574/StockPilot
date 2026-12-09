@@ -41,7 +41,10 @@ export const ACCOUNT_DISABLED_REFUSAL_REASON = SESSION_REVOKED_REASON_DISABLED;
  *     sentence and `details: { reason: 'organization_changed' }`, the body a
  *     route gives a ServiceError of that code, not stored. Whatever the route
  *     would have sent (a text body included): the caller is signed in, so the
- *     401 would be untrue. Nothing was read or written for it.
+ *     401 would be untrue. Nothing was read or written for it. When the
+ *     browser itself loaded the address (a download link or a print page the
+ *     page opened, Sec-Fetch-Mode: navigate), the same 409 carries the
+ *     sentence alone as plain text, since the browser shows it as it is.
  *
  * Every route that answers a null context with a 401 does it through here
  * (src/test/api-signed-out.guard.test.ts), so a new route cannot hide either
@@ -60,6 +63,18 @@ export function signedOutAnswer(
     });
   }
   if (cause === 'organization_changed') {
+    // A link or a window the page opened (a report file, a print page): the
+    // browser shows this answer itself, in place of the file. The sentence
+    // alone, as text, so the person reads it and not a body of fields.
+    if (req?.headers.get('sec-fetch-mode') === 'navigate') {
+      return new NextResponse(PAGE_ORGANIZATION_CHANGED_COPY, {
+        status: 409,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
     return NextResponse.json(
       {
         error: 'conflict',

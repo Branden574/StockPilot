@@ -1,4 +1,5 @@
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { SCAN_ADD_COPY } from '@/lib/order-storefront/scan-add';
 import { parseAddItemsParam, startOrderAddedCopy, startOrderLeftOutCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
@@ -59,6 +60,7 @@ import {
   maxKits,
   orderAgainAddedCopy,
   orderAgainLeftOutCopy,
+  lastOrderMethod,
   orderAgainPlan,
   orderItemRefusalCopy,
   storefrontItemCountCopy,
@@ -290,6 +292,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   const orderAgainNote = recentState && recentState.key === recentKey ? recentState.note : null;
   const recentRead = React.useRef<{ key: string; at: number } | null>(null);
   const recentSeq = React.useRef(0);
+  const methodDefaultFor = React.useRef<string | null>(null);
   useFocusEffect(
     React.useCallback(() => {
       if (!recentScope || !recentKey) return undefined;
@@ -301,6 +304,15 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
           if (seq !== recentSeq.current) return;
           recentRead.current = { key: recentKey, at: Date.now() };
           setRecentState((prev) => ({ key: recentKey, orders, note: prev?.key === recentKey ? prev.note : null }));
+          // The method default (F6-3): a fresh cart (no lines, still on Pickup) starts on
+          // the method of the last order in this warehouse. Once per warehouse and
+          // arrival, and never over a cart that has anything in it.
+          const cart = session.getSnapshot().cart;
+          if (methodDefaultFor.current !== recentKey && cart && cart.lines.length === 0 && cart.fulfillmentType === 'pickup') {
+            methodDefaultFor.current = recentKey;
+            const method = lastOrderMethod(orders);
+            if (method !== 'pickup') void session.dispatch({ type: 'set-setup', patch: { fulfillmentType: method } });
+          }
         },
         () => {
           if (seq !== recentSeq.current) return;
@@ -329,7 +341,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       const label = formatOrderNumber(order.orderNumber) ?? 'Order';
       const said = [
         plan.add.length > 0 ? orderAgainAddedCopy(label, plan.add.length) : null,
-        plan.leftOut > 0 ? startOrderLeftOutCopy(plan.leftOut) : null,
+        plan.leftOut > 0 ? orderAgainLeftOutCopy(plan.leftOut) : null,
       ]
         .filter((v): v is string => v !== null)
         .join(' ');
@@ -360,7 +372,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
     }
     const said = [
       plan.add.length > 0 ? startOrderAddedCopy(plan.add.length) : null,
-      plan.leftOut > 0 ? orderAgainLeftOutCopy(plan.leftOut) : null,
+      plan.leftOut > 0 ? startOrderLeftOutCopy(plan.leftOut) : null,
     ]
       .filter((v): v is string => v !== null)
       .join(' ');
@@ -559,16 +571,25 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   // by the server); hidden while that answer loads.
   const canManageItems =
     target === null && snap?.setup.status === 'ready' && snap.setup.answer.viewer.canManageOrderItems === true;
+  // Scan to add (F6-5): the storefront home, once the answer is ready and the
+  // phone is online (the lookup is a request).
+  const canScanToAdd =
+    target === null && snap?.setup.status === 'ready' && !offline;
   const topBar = (
     <View style={lg ? GLASS_LIST.nav : styles.topbar}>
       <IconChip icon={ArrowLeft} onPress={leave} accessibilityLabel={STOREFRONT_BACK_COPY} minTap />
-      {canManageItems ? (
-        <View style={styles.topbarEnd}>
-          <SmallAction
-            label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
-            variant="ghost"
-            onPress={() => router.push('/order/manage-items' as Href)}
-          />
+      {canManageItems || canScanToAdd ? (
+        <View style={[styles.topbarEnd, styles.topbarActions]}>
+          {canScanToAdd ? (
+            <SmallAction label={SCAN_ADD_COPY} variant="ghost" onPress={() => router.push('/order/new/scan' as Href)} />
+          ) : null}
+          {canManageItems ? (
+            <SmallAction
+              label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
+              variant="ghost"
+              onPress={() => router.push('/order/manage-items' as Href)}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -1036,6 +1057,8 @@ const INPUT_CAP = capTo(15, TYPE_CEILING.input);
 const styles = StyleSheet.create({
   topbar: { paddingHorizontal: 9, paddingTop: 5, flexDirection: 'row', alignItems: 'center' },
   topbarEnd: { flex: 1, alignItems: 'flex-end', paddingRight: 11 },
+  // Two actions side by side (Scan to add, Manage items).
+  topbarActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   search: {
     flex: 1,
     minHeight: MIN_TAP,

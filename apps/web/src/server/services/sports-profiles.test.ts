@@ -445,6 +445,11 @@ describe('assertVariantAttributesValid', () => {
       throw new Error('expected a throw');
     } catch (e) {
       expect((e as { details?: { code?: string } }).details?.code).toBe('JERSEY_NUMBER_INVALID');
+      // A number that WAS given and is refused, not a missing one (B27): the
+      // phone titles it "Check the jersey number" and keeps this sentence.
+      expect((e as { details?: { reason?: string } }).details?.reason).toBe(
+        'invalid_attribute_value',
+      );
     }
   });
 
@@ -483,9 +488,11 @@ describe('assertVariantAttributesValid', () => {
       expect((e as Error).message).toBe(
         'Size is required for Jerseys: enter a size, or pick sizes to add one item per size.',
       );
+      // `reason` (B27): the attribute is MISSING, which the phone words itself.
       expect((e as { details?: unknown }).details).toEqual({
         code: 'SHOE_SIZE_REQUIRED',
         field: 'variantSize',
+        reason: 'required_attribute',
       });
     }
   });
@@ -498,6 +505,7 @@ describe('assertVariantAttributesValid', () => {
       expect((e as { details?: unknown }).details).toEqual({
         code: 'SHOE_SIZE_SYSTEM_REQUIRED',
         field: 'variantSizeSystem',
+        reason: 'required_attribute',
       });
     }
   });
@@ -539,6 +547,7 @@ describe('assertVariantAttributesValid', () => {
       expect((e as { details?: unknown }).details).toEqual({
         code: 'JERSEY_NUMBER_INVALID',
         field: 'jerseyNumber',
+        reason: 'required_attribute',
       });
     }
   });

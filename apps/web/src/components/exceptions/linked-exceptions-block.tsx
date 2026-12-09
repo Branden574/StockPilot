@@ -1,5 +1,4 @@
 import { Link2, TriangleAlert } from 'lucide-react';
-import Link from 'next/link';
 
 import { StateChip, stateOf } from '@/components/exceptions/occurrence-display';
 import { reportError } from '@/lib/error-reporter';
@@ -16,6 +15,7 @@ import {
   exceptionUnrecognizedCopy,
   recountOutcomeCopy,
 } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * A COUNT'S LINKED EXCEPTIONS (F1-2), on the web cycle-count page.
@@ -123,7 +123,7 @@ function LinkedRow({ x, linked }: { x: CountLinkedException; linked: CountLinked
       : recountOutcomeCopy(x.outcome);
   return (
     <li className="flex min-w-0 flex-col items-start gap-1.5 px-[18px] py-3">
-      <Link
+      <IntentLink
         href={`/dashboard/exceptions/${o.id}`}
         className="text-[13.5px] font-medium leading-5 [overflow-wrap:anywhere] hover:underline"
       >
@@ -133,7 +133,7 @@ function LinkedRow({ x, linked }: { x: CountLinkedException; linked: CountLinked
           </span>
         ) : null}
         {d.title}
-      </Link>
+      </IntentLink>
       <p
         className="text-ink-2 text-[12.5px] leading-[18px] [overflow-wrap:anywhere]"
         data-testid="linked-exception-result"

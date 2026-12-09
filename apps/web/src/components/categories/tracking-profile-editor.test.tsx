@@ -69,6 +69,30 @@ describe('isTrackingProfileComplete', () => {
     ).toBe(false);
     expect(isTrackingProfileComplete({ ...COMPLETE, defaultMode: 'LOT_TRACKED' })).toBe(false);
   });
+
+  // B27: the rules the check did not hold. Each draft below saved, and each
+  // left an item form that could not work (a required number with Numbers off
+  // was refused on every create).
+  it('rejects every other inconsistent profile the server refuses', () => {
+    const drafts: SubcategoryTrackingProfile[] = [
+      {
+        ...COMPLETE,
+        supportedAttributes: ['brand', 'size', 'jersey_number'],
+        requiredAttributes: ['size', 'jersey_number'],
+        supportsNumbers: false,
+      },
+      { ...COMPLETE, allowedModes: ['QUANTITY', 'INDIVIDUALLY_TAGGED'] },
+      {
+        ...COMPLETE,
+        supportedAttributes: ['brand', 'size', 'size_system'],
+        requiredAttributes: ['size_system'],
+      },
+      { ...COMPLETE, supportsSizes: false },
+      { ...COMPLETE, supportedAttributes: ['brand', 'size', 'color'], supportsColors: false },
+      { ...COMPLETE, key: 'jerseys' },
+    ];
+    for (const d of drafts) expect(isTrackingProfileComplete(d)).toBe(false);
+  });
 });
 
 /**
@@ -97,5 +121,57 @@ describe('TrackingProfileEditor checkboxes', () => {
     const disabled = boxes.filter((b) => (b as HTMLButtonElement).disabled);
     expect(disabled.length).toBeGreaterThan(0);
     for (const b of disabled) expect(b).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+/**
+ * B27: every refusal is said beside its control, in the editor's own words. The
+ * editor had words for two rules, so Save stayed disabled with nothing on
+ * screen saying why.
+ */
+describe('TrackingProfileEditor refusals', () => {
+  it('says why a profile with Numbers off cannot support Number', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    const { TrackingProfileEditor } = await import('./tracking-profile-editor');
+    render(
+      <TrackingProfileEditor
+        value={{
+          ...COMPLETE,
+          supportedAttributes: ['brand', 'size', 'jersey_number'],
+          requiredAttributes: ['size', 'jersey_number'],
+        }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Numbers is off/)).toBeInTheDocument();
+  });
+
+  it('says a built-in key cannot hold a custom profile, under the Key box', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    const { TrackingProfileEditor } = await import('./tracking-profile-editor');
+    render(<TrackingProfileEditor value={{ ...COMPLETE, key: 'shoes' }} onChange={vi.fn()} />);
+    expect(screen.getByRole('textbox', { name: 'Key' })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(/built-in subcategory/)).toBeInTheDocument();
+  });
+
+  it('shows nothing extra for a consistent profile', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    const { TrackingProfileEditor } = await import('./tracking-profile-editor');
+    render(<TrackingProfileEditor value={COMPLETE} onChange={vi.fn()} />);
+    expect(screen.queryByText(/is off|built-in subcategory|must be/)).not.toBeInTheDocument();
+  });
+
+  it('stops requiring an attribute when it stops being supported', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const { TrackingProfileEditor } = await import('./tracking-profile-editor');
+    const onChange = vi.fn();
+    render(<TrackingProfileEditor value={COMPLETE} onChange={onChange} />);
+    // The first "Size" chip is under Supported attributes.
+    const [supportedSize] = screen.getAllByRole('checkbox', { name: 'Size' });
+    await userEvent.setup().click(supportedSize!);
+    const next = onChange.mock.calls.at(-1)?.[0] as SubcategoryTrackingProfile;
+    expect(next.supportedAttributes).not.toContain('size');
+    expect(next.requiredAttributes).not.toContain('size');
   });
 });

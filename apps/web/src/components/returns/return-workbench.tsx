@@ -111,6 +111,7 @@ import {
   type RestockChoice,
   type ReturnAction,
 } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * F14, "Send return request" in the page header. The page (a server
@@ -1307,12 +1308,12 @@ export function ReturnWorkbench({
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">
-                      <Link
+                      <IntentLink
                         href={`/dashboard/inventory/${l.itemId}`}
                         className="text-foreground block truncate text-[14px] font-medium leading-5 underline-offset-2 hover:underline"
                       >
                         {name}
-                      </Link>
+                      </IntentLink>
                       <p className="text-muted-foreground text-[12.5px]">
                         {[l.item.variant, l.item.sku].filter(Boolean).join(' · ')}
                       </p>

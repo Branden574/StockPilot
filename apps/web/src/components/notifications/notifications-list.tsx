@@ -1,7 +1,6 @@
 'use client';
 
 import { Bell, Check } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
@@ -13,6 +12,7 @@ import {
   markAllNotificationsReadAction,
   markNotificationReadAction,
 } from '@/server/actions/notifications';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface Notification {
   id: string;
@@ -107,14 +107,14 @@ export function NotificationsList({ notifications }: NotificationsListProps) {
                       `javascript:alert(...)` to render as a clickable
                       link. Restrict to internal relative paths. */}
                   {isInternalPath(n.link) ? (
-                    <Link
+                    <IntentLink
                       href={n.link}
                       className="hover:text-foreground block rounded-sm underline-offset-2 hover:underline"
                     >
                       <p className="text-foreground text-[13.5px] font-medium leading-5 [overflow-wrap:anywhere]">
                         {n.title}
                       </p>
-                    </Link>
+                    </IntentLink>
                   ) : (
                     <p className="text-foreground text-[13.5px] font-medium leading-5 [overflow-wrap:anywhere]">
                       {n.title}

@@ -43,6 +43,7 @@ import {
 import { SUPPORT_EMAIL } from '@/lib/site';
 import { cn } from '@/lib/utils';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass insights composition (stage 4: pages/insights.css, the
 // lane's shared frame): every rule is scoped to this page's
 // [data-glass-page] root and to glass, so Classic never matches it
@@ -138,7 +139,7 @@ export default async function HelpPage() {
                     </p>
                   </div>
                   {route ? (
-                    <Link
+                    <IntentLink
                       href={`${route}?tour=${t.id}`}
                       className={cn(
                         'text-accent hover:text-foreground shrink-0 text-[12.5px] font-medium transition-colors',
@@ -146,7 +147,7 @@ export default async function HelpPage() {
                       )}
                     >
                       Start →
-                    </Link>
+                    </IntentLink>
                   ) : (
                     <span className="text-muted-foreground max-w-[45%] shrink-0 text-right text-[12px] leading-[18px]">
                       Via the Tour pill on any record
@@ -192,7 +193,7 @@ export default async function HelpPage() {
                       {s.body}
                     </p>
                     {s.href && stepLinkOffered(s.href, offered) && (
-                      <Link
+                      <IntentLink
                         href={s.href}
                         className={cn(
                           'text-accent hover:text-foreground mt-1 inline-block text-[12.5px] font-medium transition-colors',
@@ -200,7 +201,7 @@ export default async function HelpPage() {
                         )}
                       >
                         {s.linkText ?? 'Open'} →
-                      </Link>
+                      </IntentLink>
                     )}
                   </li>
                 ))}

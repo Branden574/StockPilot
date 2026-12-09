@@ -62,6 +62,7 @@ import {
   type ReplacementDeliverySite,
   type ReplacementFulfilment,
 } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * The exchange half of the RMA workbench (returns RX-2): the outbound rail,
@@ -566,12 +567,12 @@ export function ReplacementOrderSection({
               {earlierReplacementEntries(exchange.history).map((h, i) => (
                 <React.Fragment key={h.orderId}>
                   {i > 0 ? ', ' : null}
-                  <Link
+                  <IntentLink
                     href={`/dashboard/orders/${h.orderId}`}
                     className="underline-offset-2 hover:underline"
                   >
                     {h.orderLabel}
-                  </Link>
+                  </IntentLink>
                   {h.statusWords ? ` (${h.statusWords})` : null}
                 </React.Fragment>
               ))}

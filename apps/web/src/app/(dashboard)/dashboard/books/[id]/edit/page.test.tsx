@@ -45,8 +45,25 @@ vi.mock('@/lib/auth/page-warehouse', async (importOriginal) => ({
 }));
 
 vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilter: vi.fn(async () => null) }));
+// B27: the page's Sports facts, per test (the switch, the categories and the
+// row's own variant values).
+const sports = vi.hoisted(() => ({
+  on: false,
+  categories: [] as Array<Record<string, unknown>>,
+  row: {} as Record<string, unknown>,
+}));
 vi.mock('@/lib/modules/module-gate', () => ({
-  checkModuleAccess: vi.fn(async () => ({ enabled: false, canManage: false })),
+  checkModuleAccess: vi.fn(async (module: string) => ({
+    enabled: module === 'sports' && sports.on,
+    canManage: false,
+  })),
+}));
+vi.mock('@/server/loaders/item-form-sports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/server/loaders/item-form-sports')>()),
+  loadItemFormSizeScales: vi.fn(async () => ({
+    sizeScales: { 'scale-1': [{ value: 'M', isHalf: false }] },
+    sizeScaleSystems: { 'scale-1': null },
+  })),
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
@@ -59,7 +76,7 @@ const { svc } = vi.hoisted(() => ({
   svc: (methods: Record<string, unknown>) => ({ forCurrentUser: async () => methods }),
 }));
 vi.mock('@/server/services/categories', () => ({
-  CategoriesService: svc({ list: async () => [] }),
+  CategoriesService: svc({ list: async () => sports.categories }),
 }));
 vi.mock('@/server/services/locations', () => ({
   LocationsService: svc({ list: async () => [] }),
@@ -133,6 +150,7 @@ vi.mock('@/server/services/inventory', () => ({
         custom_fields: {},
         warehouse_id: 'wh-1',
         charter_id: charterState.recordCharterId,
+        ...sports.row,
       };
     },
   }),
@@ -172,6 +190,9 @@ beforeEach(() => {
   charterState.list = [];
   charterState.recordCharterId = null;
   charterState.namesByIds = async () => [];
+  sports.on = false;
+  sports.categories = [];
+  sports.row = {};
 });
 
 describe('Edit book page', () => {
@@ -199,6 +220,52 @@ describe('Edit book page', () => {
       'href',
       '/dashboard/books?page=2',
     );
+  });
+
+  // B27: as on Edit item. The server refuses an edit that leaves a Sports
+  // record without the size or number its category requires.
+  it("hands the form the categories' sports columns, the size scales and the row's own variant values", async () => {
+    sports.on = true;
+    sports.categories = [
+      {
+        id: 'cat-j',
+        name: 'Jerseys',
+        supports_sizes: true,
+        parent_id: null,
+        tracking_mode: 'NUMBERED_VARIANT',
+        sports_subcategory_key: 'jerseys',
+        size_scale_id: 'scale-1',
+        tracking_profile: null,
+      },
+    ];
+    sports.row = {
+      category_id: 'cat-j',
+      variant_size: 'M',
+      variant_size_system: 'us mens',
+      jersey_number: '07',
+    };
+    render(await page());
+    const props = formProps.mock.calls[0]![0] as Record<string, unknown>;
+    expect(props.sportsEnabled).toBe(true);
+    expect(props.categories).toEqual([
+      expect.objectContaining({
+        id: 'cat-j',
+        sports_subcategory_key: 'jerseys',
+        tracking_mode: 'NUMBERED_VARIANT',
+        size_scale_id: 'scale-1',
+      }),
+    ]);
+    expect(props.sizeScales).toEqual({ 'scale-1': [{ value: 'M', isHalf: false }] });
+    expect(props.sizeScaleSystems).toEqual({ 'scale-1': null });
+    expect(props.defaults).toMatchObject({
+      categoryId: 'cat-j',
+      variantSize: 'M',
+      // Free text the form could not send back unchanged: nothing is sent,
+      // and the server keeps it.
+      variantSizeSystem: null,
+      jerseyNumber: '07',
+      itemType: 'book',
+    });
   });
 
   it('still sends someone without items:update to the record, and a missing one to not found', async () => {
