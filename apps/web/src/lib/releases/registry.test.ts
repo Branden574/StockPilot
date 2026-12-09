@@ -24547,17 +24547,16 @@ describe('the pages-keep-groups-whole release (Phase 2, #364)', () => {
     );
     const rackControl = source('components/inventory/rack-filter-dropdown.tsx');
     expect(rackControl).toContain("Rack: {current || 'Any'}");
-    // The footer: the lines first as "items" (N24: it said "SKUs" until 2026-12-09),
-    // then the records as "records" on Items and as rows on Books when the two
-    // differ, then the value on hand. A fixed page
-    // still says N items, as every staff page, and every page of Items showing
-    // every item type, did before. It sits in the toolbar, above the table.
-    expect(table).toContain(
-      "const rowsLabel = placementRowCount === null && !showBookFields ? 'records' : 'rows';",
-    );
-    expect(table).toContain('{formatNumber(skus)} items ·');
+    // The footer (N24): the records as "items", the same count the pager prints,
+    // then the SKUs and the rack rows only when they differ, then the value on
+    // hand. A fixed page still says N items. It sits in the toolbar, above the table.
+    expect(table).toContain("{formatNumber(items)} {items === 1 ? 'item' : 'items'} ·");
+    expect(table).toContain("{formatNumber(skus)} {skus === 1 ? 'SKU' : 'SKUs'} ·");
+    expect(table).toContain("{formatNumber(rows)} {rows === 1 ? 'row' : 'rows'} ·");
     expect(table).toContain('{formatCurrency(valueOnHand)} on hand');
-    expect(table).toContain('{formatNumber(total)} items · {formatCurrency(valueOnHand)} on hand');
+    expect(table).toContain(
+      "{formatNumber(total)} {total === 1 ? 'item' : 'items'} · {formatCurrency(valueOnHand)} on hand",
+    );
     expect(table.indexOf('{formatCurrency(valueOnHand)} on hand')).toBeLessThan(
       table.indexOf('{/* Table */}'),
     );

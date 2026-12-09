@@ -24,7 +24,7 @@ function everySlot() {
       eyebrow="Wednesday, October 14 · All warehouses"
       subline={
         <>
-          472 SKUs · 487 rows · <SublineValue>$228,261.23</SublineValue> on hand
+          472 items · 487 rows · <SublineValue>$228,261.23</SublineValue> on hand
         </>
       }
       meta={<span>SP-WB20-KX9</span>}

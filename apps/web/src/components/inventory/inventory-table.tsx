@@ -1682,20 +1682,18 @@ export function InventoryTable({
   //                       group-by-sku.ts). Always ≤ item rows.
   //
   // WHO USES WHICH:
-  //   • footer "N SKUs"        → 3 (instant mode, and a planned page — the
-  //                              streamed first page or a staff member's
-  //                              planned server page — whose counts the
-  //                              server took over the whole view; fixed-slice
-  //                              server mode holds one page and cannot count
-  //                              SKUs set-wide, so it labels its number
-  //                              "items" — 1).
+  //   • footer "N items"       → 1, the same count the pager prints, in every
+  //                              mode (N24).
+  //   • footer "N SKUs"        → 3 (instant mode, and a planned page whose
+  //                              counts the server took over the whole view),
+  //                              shown only when it differs from the item
+  //                              count. Fixed-slice server mode holds one
+  //                              page and cannot count SKUs set-wide, so it
+  //                              prints no SKU term.
   //   • footer "N rows"        → 2, because "rows" must mean the rows on
   //                              screen. Shown only when it differs from
-  //                              the SKU count (that difference IS the
-  //                              collapsing the list just did). A planned
-  //                              server page knows no rack rows set-wide, so
-  //                              on Items it prints its records as "items"
-  //                              (1) instead; on Books a record is one row.
+  //                              the item count. A planned server page knows
+  //                              no rack rows set-wide, so it prints none.
   //   • "$X on hand"           → whole filtered set, unaffected.
   //   • Pagination / "Page X of Y" / "Showing X–Y of N" → 1, matching the
   //                              derivation, which paginates ITEM rows.
@@ -1776,10 +1774,10 @@ export function InventoryTable({
     }
     return undefined;
   }, [instantView, planned]);
-  // COUNT 3 — DISTINCT SKUs. The footer says "N SKUs", but
-  // `effectiveTotal` is an ITEM-ROW count, and with grouping live that
-  // visibly contradicts the screen: 47 book rows collapse into 19 headers
-  // while the footer claimed "47 SKUs". Count the TOP-LEVEL lines over the
+  // COUNT 3 — DISTINCT SKUs. The footer's "N SKUs" term is not
+  // `effectiveTotal`, an ITEM-ROW count: with grouping live, 47 book rows
+  // collapse into 19 headers, so the footer reads "47 items · 19 SKUs"
+  // (it once claimed "47 SKUs"). Count the TOP-LEVEL lines over the
   // full filtered set instead (countDistinctSkuLines: raw SKU keys, one line
   // per blank-SKU row — the same function the cached loader plans with).
   // Instant mode counts the dataset; the planned first page brings the
@@ -3435,30 +3433,29 @@ export function InventoryTable({
             // the counts the server took over the whole view, so the
             // footer does not change when the dataset is adopted.
             if (instantMode || planned) {
-              // Label and number must agree (see THE THREE COUNTS
-              // above): "SKUs" counts DISTINCT SKUs (count 3), "rows"
-              // counts the PLACEMENT rows actually rendered (count 2) —
-              // NOT `effectiveTotal`, which is item rows (count 1) and
-              // therefore understates the screen on the one surface
-              // where the two differ (the Items list, which expands one
-              // row per rack). The row term is worth showing only when
-              // it differs from the SKU count — that difference IS the
-              // collapsing the list just did.
-              const skus = distinctSkuCount ?? effectiveTotal;
-              const rows = placementRowCount ?? effectiveTotal;
-              // The first number is the lines the list shows, worded "items" like
-              // the rest of the page and like the server-mode footer (N24: it
-              // used to say "SKUs" here and "items" there). A staff member's
-              // planned Items page counts the view's records, not the rack
-              // rows they split into on screen (that needs every record's
-              // holdings), so it names them records (count 1). On Books a record is one row.
-              const rowsLabel = placementRowCount === null && !showBookFields ? 'records' : 'rows';
+              // "items" is the records, the same count the pager prints ("Showing
+              // 1–24 of 455" pairs with "455 items", count 1; N24). Two more
+              // counts are named only when they add something: "SKUs" counts
+              // DISTINCT SKUs (count 3), shown when records share a SKU or the
+              // list collapsed them under headers; "rows" counts the PLACEMENT
+              // rows actually rendered (count 2), shown when the Items list
+              // expanded a record into one row per rack. A staff member's
+              // planned page knows no rack rows set-wide, so it prints no
+              // "rows" term.
+              const items = effectiveTotal;
+              const skus = distinctSkuCount;
+              const rows = placementRowCount;
               return (
                 <>
-                  {formatNumber(skus)} items ·{' '}
-                  {skus !== rows ? (
+                  {formatNumber(items)} {items === 1 ? 'item' : 'items'} ·{' '}
+                  {skus !== null && skus !== items ? (
                     <>
-                      {formatNumber(rows)} {rowsLabel} ·{' '}
+                      {formatNumber(skus)} {skus === 1 ? 'SKU' : 'SKUs'} ·{' '}
+                    </>
+                  ) : null}
+                  {rows !== null && rows !== items ? (
+                    <>
+                      {formatNumber(rows)} {rows === 1 ? 'row' : 'rows'} ·{' '}
                     </>
                   ) : null}
                   {formatCurrency(valueOnHand)} on hand
@@ -3474,7 +3471,7 @@ export function InventoryTable({
                       is an ITEM-ROW count (count 1), which grouping now
                       collapses on Books too. Label it what it is rather
                       than calling item rows "SKUs". */}
-                  {formatNumber(total)} items · {formatCurrency(valueOnHand)} on hand
+                  {formatNumber(total)} {total === 1 ? 'item' : 'items'} · {formatCurrency(valueOnHand)} on hand
                 </>
               );
             }

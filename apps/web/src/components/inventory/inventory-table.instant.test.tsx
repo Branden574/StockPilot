@@ -218,7 +218,7 @@ describe('InventoryTable instant mode', () => {
     expect(screen.queryByText('Beta Gadget')).not.toBeInTheDocument();
     // Complete answer: the buildSumPage-mirror footer, not the
     // "Showing N matching" hedge.
-    expect(screen.getByText(/1 items/)).toBeInTheDocument();
+    expect(screen.getByText(/1 item ·/)).toBeInTheDocument();
     expect(screen.queryByText(/searching…/)).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe('InventoryTable instant mode', () => {
 
     expect(screen.getByRole('link', { name: 'Old Item' })).toBeInTheDocument();
     expect(screen.queryByText('Live Item')).not.toBeInTheDocument();
-    expect(screen.getByText(/1 items/)).toBeInTheDocument();
+    expect(screen.getByText(/1 item ·/)).toBeInTheDocument();
   });
 
   // Task 8: the "Auto-archived" badge + the Archived view's "Auto-archived
@@ -337,7 +337,7 @@ describe('InventoryTable instant mode', () => {
 
     expect(screen.getByRole('link', { name: 'System Archived' })).toBeInTheDocument();
     expect(screen.queryByText('Manually Archived')).not.toBeInTheDocument();
-    expect(screen.getByText(/1 items/)).toBeInTheDocument();
+    expect(screen.getByText(/1 item ·/)).toBeInTheDocument();
   });
 
   it('paginates locally: Next → is a shallow history.pushState, never a router navigation', async () => {
@@ -429,7 +429,7 @@ describe('InventoryTable instant mode', () => {
     expect(screen.getByText('2-C')).toBeInTheDocument();
     // Footer terms name what they count: ONE distinct SKU, but TWO
     // rendered rows (the two racks). "rows" must follow the screen.
-    expect(screen.getByText(/1 items/)).toBeInTheDocument();
+    expect(screen.getByText(/1 item ·/)).toBeInTheDocument();
     expect(screen.getByText(/2 rows/)).toBeInTheDocument();
   });
 
@@ -1415,7 +1415,7 @@ describe('InventoryTable SKU-group correctness (Items and Books)', () => {
     // W7. The footer counted ITEM ROWS and labelled them "SKUs" — the one
     // number on screen that directly contradicts the collapsing the list
     // just did (47 book rows, 19 headers, "47 items").
-    it('footer counts items under the items label, and names the row count separately', () => {
+    it('footer counts the records as items, and names the SKU count separately', () => {
       renderSurface(surface, {
         items: [
           item({ id: 'w7a', name: 'Persepolis', sku: 'SP-THV69-MG8' }),
@@ -1427,9 +1427,10 @@ describe('InventoryTable SKU-group correctness (Items and Books)', () => {
       const footer = Array.from(document.querySelectorAll('p'))
         .map((p) => p.textContent ?? '')
         .find((t) => t.includes('on hand'))!;
-      expect(footer).toContain('2 items');
-      expect(footer).toContain('4 rows');
-      expect(footer).not.toContain('4 items');
+      // Items are the records (as the pager counts them); SKUs are the lines.
+      expect(footer).toContain('4 items');
+      expect(footer).toContain('2 SKUs');
+      expect(footer).not.toContain('4 SKUs');
     });
 
     // W6. In SERVER mode the partial-total asterisk keyed off the view's
@@ -1892,7 +1893,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
     );
     expect(screen.getByText('10')).toBeInTheDocument();
     expect(screen.queryByText('*')).not.toBeInTheDocument();
-    expect(footerText()).toMatch(/^59 items · 60 rows · /);
+    expect(footerText()).toMatch(/^60 items · 59 SKUs · /);
     expect(screen.getAllByText(/^Showing/)[0]).toHaveTextContent('Showing 1–2 of 60');
     expect(screen.getAllByRole('button', { name: /jump to page/i })[0]).toHaveTextContent(
       'Page 1 of 3',
@@ -2073,10 +2074,10 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
       'Page 2 of 3',
     );
     expect(screen.queryByText(/Refresh to see more/)).not.toBeInTheDocument();
-    expect(footerText()).toMatch(/^68 items · /);
+    expect(footerText()).toMatch(/^70 items · 68 SKUs · /);
   });
 
-  it("names the whole view's records items on Items, where the screen splits them by rack, and rows on Books", () => {
+  it("names the whole view's records items on Items and Books alike, with the SKU count after them and no records or rows term", () => {
     // The plan counts the view's records (count 1), not the rack rows they
     // split into on the Items screen (count 2 needs every record's holdings),
     // so Items must not call them rows. Books show one row per record.
@@ -2101,8 +2102,8 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
         plannedPage={plan}
       />,
     );
-    expect(footerText()).toMatch(/^68 items · 70 records · /);
-    expect(footerText()).not.toMatch(/rows/);
+    expect(footerText()).toMatch(/^70 items · 68 SKUs · /);
+    expect(footerText()).not.toMatch(/rows|records/);
     unmount();
     render(
       <InventoryTable
@@ -2115,7 +2116,8 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
         plannedPage={plan}
       />,
     );
-    expect(footerText()).toMatch(/^68 items · 70 rows · /);
+    expect(footerText()).toMatch(/^70 items · 68 SKUs · /);
+    expect(footerText()).not.toMatch(/rows|records/);
   });
 
   it('a SKU family the plan kept whole is not marked partial, though the view spans several pages', () => {
@@ -2437,7 +2439,7 @@ describe('InventoryTable count vocabulary (SKUs vs item rows vs placement rows)'
     // Two distinct top-level lines (the body groups on the raw sku), and
     // the footer's SKU count agrees with them.
     expect(headerRows(container)).toHaveLength(2);
-    expect(footerText()).toContain('2 items');
+    expect(footerText()).toContain('2 SKUs');
     expect(screen.queryByText('*')).not.toBeInTheDocument();
   });
 

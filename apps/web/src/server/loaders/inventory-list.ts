@@ -481,7 +481,7 @@ export interface InventoryListPayload extends InventoryListLookups {
    * Items view at or under INSTANT_MODE_MAX_ROWS: `items` IS page 1 of the
    * instant-mode derivation (group-aware, so it can hold more or fewer than
    * 30 rows) and this carries what the table prints for it ("Page 1 of N",
-   * "Showing 1–N", "N SKUs · M rows"), planned at fill time with the table's
+   * "Showing 1–N", "N items · M SKUs · K rows"), planned at fill time with the table's
    * own functions. The page hands it to the table while the full dataset
    * streams in, so the first paint is the page instant mode settles on.
    * null = Books, or a view over the cap: those stay in server mode, and
