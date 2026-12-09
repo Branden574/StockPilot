@@ -414,7 +414,7 @@ export const RELEASES: Release[] = [
         category: 'fixed',
         area: 'Cycle counts',
         title: 'New count follows a text size change, and a sign-out clears count picks',
-        whatChanged: 'In the iPhone app, version 1.5.0 and later, when you change the text size while New count is open, its item rows are drawn again at the new size. After a sign-out or a change of account, the phone forgets the items picked for a count and the count list\'s search.',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when you change the text size while New count is open, its item rows are drawn again at the new size. After a sign-out or a change of account, the phone clears the items picked for a count and the count list\'s search.',
         whyItMatters: 'Before, the rows kept their old height and cut off the on-hand figure until you opened New count again, and the next person on the phone found the last person\'s picks.',
         howItAffectsYou: 'You no longer need to open New count again after changing the text size.',
         whatToDo: 'No action needed.',
