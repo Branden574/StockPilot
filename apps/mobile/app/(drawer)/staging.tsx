@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
-import { ArrowLeft, History, LayoutList, Menu } from 'lucide-react-native';
+import { ArrowLeft, History, LayoutList, Menu, Search, X } from 'lucide-react-native';
 import * as React from 'react';
 import {
   ActivityIndicator,
@@ -7,6 +7,7 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
@@ -38,6 +39,8 @@ import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { canMintPlacementDestination } from '@/lib/move-stock-form';
 import {
   canPlaceStagingRow,
+  filterStagingRowsBySearch,
+  STAGING_SEARCH_NO_MATCH_COPY,
   isStagingStale,
   parseStagingOrderLink,
   parseStagingWorklist,
@@ -65,7 +68,7 @@ import {
   type StagingWorklistRow,
 } from '@/lib/staging-worklist';
 import { supabase } from '@/lib/supabase';
-import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
+import { FONT, RADIUS, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { useRole } from '@/lib/use-role';
@@ -172,6 +175,8 @@ export default function StagingScreen() {
   const [orderLink, setOrderLink] = React.useState<StagingOrderLink | null>(null);
 
   const [filter, setFilter] = React.useState<StagingTypeFilter>('all');
+  // The search over the rows already loaded: name and SKU, nothing is read again.
+  const [search, setSearch] = React.useState('');
   const [rows, setRows] = React.useState<StagingWorklistRow[]>([]);
   const [canPlace, setCanPlace] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
@@ -290,6 +295,8 @@ export default function StagingScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/');
   };
+  const shownRows = React.useMemo(() => filterStagingRowsBySearch(rows, search), [rows, search]);
+  const searchHidesAll = !loading && !error && rows.length > 0 && shownRows.length === 0;
   const chip = stagingFilterChip(itemFilter, orderLink);
   const filterEmpty = stagingFilterEmptyCopy({
     active: itemFilter,
@@ -349,7 +356,7 @@ export default function StagingScreen() {
           user could not see which filter is active or correct a mistap until
           the request came back. Only the BODY shows the spinner. */}
       <FlatList
-        data={loading ? [] : rows}
+        data={loading ? [] : shownRows}
         keyExtractor={(row) => stagingRowKey(row)}
         contentContainerStyle={lg ? [styles.list, GLASS_LIST.list] : styles.list}
         refreshControl={
@@ -414,6 +421,32 @@ export default function StagingScreen() {
                 );
               })}
             </View>
+            {/* The search beside the chips: the shared input look (card fill, stronger
+                border), a 44pt box, the muted-ink icon and placeholder. */}
+            <View style={[styles.searchBox, { backgroundColor: c.card, borderColor: c.hair2 }]}>
+              <Search size={16} color={c.ink3} strokeWidth={1.8} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search item or SKU..."
+                placeholderTextColor={c.ink3}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                accessibilityLabel="Search staging items"
+                style={[styles.searchInput, { color: c.ink, fontFamily: FONT.displayRegular }]}
+              />
+              {search.length > 0 ? (
+                <Pressable
+                  onPress={() => setSearch('')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear staging search"
+                  style={({ pressed }) => [styles.searchClear, { opacity: pressed ? 0.5 : 1 }]}
+                >
+                  <X size={16} color={c.ink3} />
+                </Pressable>
+              ) : null}
+            </View>
             {error ? (
               <Body size={13} color={c.critText} accessibilityRole="alert">
                 {error}
@@ -439,14 +472,23 @@ export default function StagingScreen() {
             </View>
           ) : (
             <View key={`empty-${scaleKey}`} style={styles.empty}>
-              <View style={{ marginBottom: 12 }}>
-                <LayoutList size={32} color={c.ink4} strokeWidth={1.3} />
-              </View>
-              <Display size={18}>Nothing to place.</Display>
-              {/* Same sentence the web table's empty state uses. */}
-              <Body muted style={{ marginTop: 6, textAlign: 'center', maxWidth: 320 }}>
-                Received (staged) or unplaced stock appears here.
-              </Body>
+              {searchHidesAll ? (
+                // A search that hides every loaded row: the web's sentence, not "Nothing to place."
+                <Body muted style={{ textAlign: 'center', maxWidth: 320 }}>
+                  {STAGING_SEARCH_NO_MATCH_COPY}
+                </Body>
+              ) : (
+                <>
+                  <View style={{ marginBottom: 12 }}>
+                    <LayoutList size={32} color={c.ink4} strokeWidth={1.3} />
+                  </View>
+                  <Display size={18}>Nothing to place.</Display>
+                  {/* Same sentence the web table's empty state uses. */}
+                  <Body muted style={{ marginTop: 6, textAlign: 'center', maxWidth: 320 }}>
+                    Received (staged) or unplaced stock appears here.
+                  </Body>
+                </>
+              )}
             </View>
           )
         }
@@ -789,6 +831,27 @@ const styles = StyleSheet.create({
     gap: 4,
     padding: 3,
     borderRadius: 10,
+  },
+  // The search box: minHeight, never height, so the typed words grow with the text size.
+  searchBox: {
+    minHeight: MIN_TAP,
+    paddingLeft: 14,
+    paddingRight: 4,
+    paddingVertical: 4,
+    borderRadius: RADIUS.tile,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 14.5, minHeight: 36, letterSpacing: -0.17 },
+  // The clear X's 44pt frame reaches into the box's 4pt padding.
+  searchClear: {
+    minWidth: MIN_TAP,
+    minHeight: MIN_TAP,
+    marginVertical: -4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   segment: {
     flex: 1,

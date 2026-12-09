@@ -543,7 +543,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its title, order chip, switch, empty states and cards are
   // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
   // place). Before this the pin was 52122f43...34d3.
-  'app/(drawer)/staging.tsx': 'ef4ebe1ffee77abc487f630593104c60d270345c7f124e33d20648a2763d4a61',
+  // Re-pinned for F5-5 (Classic is meant to change: Put away has a search box over the loaded rows, on item
+  // name and SKU, with a clear button and the web's no-match sentence; owner's yes to the features decisions
+  // 2026-12-09). Before this the pin was ef4ebe1f...4a61.
+  'app/(drawer)/staging.tsx': '0d7d3a9366d8f3f33504e438229d28e833e632fd0bf23f4a843460b06fc14e13',
   // Re-pinned for S75 (Classic is meant to change: the bundle is read and shown only for a member
   // the side menu offers Bundles to, with a not-available state otherwise). Before S75 the
   // projection was 2cd32b50...e1c9, the pin it had.
