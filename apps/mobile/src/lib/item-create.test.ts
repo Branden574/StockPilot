@@ -1302,6 +1302,17 @@ describe('photosAfterSavedRefusal — photos picked on the form when the 409 say
     expect(after).toContain('newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true })');
     expect(after.indexOf('photosAfterSavedRefusal(')).toBeLessThan(after.indexOf('Alert.alert(failed.title'));
   });
+
+  // Added after the review of #976: the photo alert of a single saved item says "Tap Add photo", so it has the
+  // normal path's two buttons (Later opens the item; Add photo opens it with its add-photo sheet).
+  it('gives the single saved item\'s photo alert the Later and Add photo buttons of the normal path', () => {
+    const screen = readFileSync(path.resolve(__dirname, '../../app/item/new.tsx'), 'utf8');
+    const after = screen.slice(screen.indexOf('const failed = saveErrorAlert(e);'));
+    expect(after).toContain("{ text: 'Later', style: 'cancel', onPress: go }");
+    expect(after).toContain("params: { id: savedId, addPhoto: '1' }");
+    // A run of sizes keeps its single OK: there is no one item to add a photo to.
+    expect(after).toContain("{ text: 'OK', onPress: leave(() => router.replace('/')) }");
+  });
 });
 
 describe('buildSizedVariantsInput — a run carries its shared jersey number', () => {

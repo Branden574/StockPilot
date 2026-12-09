@@ -1071,10 +1071,22 @@ export default function NewItem() {
         photoAlert = newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true });
       }
       // OK goes on to the photos' alert when there is one, then leaves the screen.
-      const leave = (go: () => void) => () => {
+      // For the one saved item that alert says "Tap Add photo", so it has the
+      // normal path's buttons: Later opens the item, Add photo opens it with
+      // its add-photo sheet. A run of sizes has no one item: a single OK.
+      const leave = (go: () => void, addPhoto?: () => void) => () => {
         if (photoAlert) {
           const tellPhotos = photoAlert;
-          Alert.alert(tellPhotos.title, tellPhotos.body, [{ text: 'OK', onPress: go }]);
+          Alert.alert(
+            tellPhotos.title,
+            tellPhotos.body,
+            addPhoto
+              ? [
+                  { text: 'Later', style: 'cancel', onPress: go },
+                  { text: 'Add photo', onPress: addPhoto },
+                ]
+              : [{ text: 'OK', onPress: go }],
+          );
         } else {
           go();
         }
@@ -1087,8 +1099,13 @@ export default function NewItem() {
         Alert.alert(failed.title, failed.body, [
           {
             text: 'OK',
-            onPress: leave(() =>
-              router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+            onPress: leave(
+              () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+              () =>
+                router.replace({
+                  pathname: '/item/[id]',
+                  params: { id: savedId, addPhoto: '1' },
+                }),
             ),
           },
         ]);
