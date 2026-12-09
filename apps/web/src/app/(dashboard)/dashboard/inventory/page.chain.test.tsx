@@ -628,11 +628,34 @@ describe('Items page: the table starts with the header, not after it', () => {
         };
         render(await callPage());
         expect(emptyState().title).toBe('No items yet');
-        expect(emptyState().description).toContain(
+        // The line stands alone: the false "No items have been added" and the
+        // offer to add a first item are not shown to this member.
+        expect(emptyState().description).toBe(
           'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
         );
+        expect(emptyState().description).not.toContain('No items have been added');
+        expect(emptyState().description).not.toContain('Add your first item');
+        expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeUndefined();
       },
     );
+
+    it('a staffer with no flag and no rows is told the same, alone, with no add button', async () => {
+      h.role = 'staff';
+      h.listTotal = 0;
+      h.access = { readableIds: [], writableIds: [], hasAllAccess: false, primaryWarehouseId: null };
+      render(await callPage());
+      expect(emptyState().description).toBe(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      );
+      expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeUndefined();
+    });
+
+    it('a staffer who has a warehouse and an empty list still gets the add button', async () => {
+      h.role = 'staff';
+      h.listTotal = 0;
+      render(await callPage());
+      expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeDefined();
+    });
 
     it('a viewer on all warehouses WITH assignment rows gets no warehouse sentence', async () => {
       h.role = 'viewer';

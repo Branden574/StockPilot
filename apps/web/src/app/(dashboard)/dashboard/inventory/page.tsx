@@ -1272,6 +1272,18 @@ function inventoryEmptyState({
       />
     );
   }
+  // A member with no assigned warehouse reads nothing: "No items have been
+  // added to this organization" and "Add your first item" would both be false
+  // for them, so the access line stands alone and no add button is offered
+  // (N18).
+  if (scope && !scope.hasAllAccess && !scope.namesUnreadable && scope.warehouseNames.length === 0) {
+    return (
+      <>
+        <TourSampleItem />
+        <EmptyState icon={Boxes} title="No items yet" description={scopedNote ?? ''} />
+      </>
+    );
+  }
   // The list itself is empty and nothing filters it.
   return (
     <>
