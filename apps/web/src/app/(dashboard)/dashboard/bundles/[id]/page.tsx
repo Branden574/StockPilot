@@ -142,7 +142,9 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
               bundleName={detail.bundle.name}
               warehouses={whs}
               preferredWarehouseId={
-                detail.bundle.preassembly_enabled && (detail.phantom?.quantityOnHand ?? 0) > 0
+                detail.bundle.preassembly_enabled &&
+                detail.phantom?.deletedAt == null &&
+                (detail.phantom?.quantityOnHand ?? 0) > 0
                   ? (detail.phantom?.warehouseId ?? null)
                   : null
               }
