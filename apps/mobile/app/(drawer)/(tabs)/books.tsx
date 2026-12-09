@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   useFocusEffect,
   useIsFocused,
@@ -11,6 +12,7 @@ import {
   BookMarked,
   Check,
   ChevronRight,
+  Layers,
   ListChecks,
   Menu,
   Plus,
@@ -50,6 +52,8 @@ import {
   type FilterState,
 } from '@/components/filter-sheet';
 import { CountSelectBar } from '@/components/count-select-bar';
+import { ListViewToggle } from '@/components/list-view-toggle';
+import { GroupGridCell, PhotoGridCell } from '@/components/photo-grid-cell';
 import { Card } from '@/components/ui/card';
 import { GlassSubline } from '@/components/ui/glass/parts';
 import { glassSearchBox, glassSearchInput } from '@/components/ui/glass/primitive-styles';
@@ -63,6 +67,13 @@ import { IconChip } from '@/components/ui/row';
 import { BookListSkeleton } from '@/components/ui/skeleton';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { Thumb } from '@/components/ui/thumb';
+import {
+  gridCellWidth,
+  gridColumnsFor,
+  loadListView,
+  saveListView,
+  type ListViewMode,
+} from '@/lib/list-view-mode';
 import { onRecordsUngrouped } from '@/lib/ungroup-selected';
 import { countSelection, useIsPicked } from '@/lib/use-count-selection';
 import { showWriteCtaForRole } from '@/lib/cta-gating';
@@ -158,6 +169,13 @@ interface BookRow {
 type BookGroupedRow = GroupedRow<BookRow>;
 
 const groupedKeyExtractor = (r: BookGroupedRow): string => r.key;
+/** Space between the Grid's cards (F13); the list's own gap runs between its rows. */
+const GRID_GAP = 10;
+const gridColumnWrapperStyle = { gap: GRID_GAP } as const;
+/** A group's count words, when the screen gave none. */
+function placementSubtitle(countLabel: string | undefined, placementCount: number): string {
+  return countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`;
+}
 
 /** Stable empty set — books never size-run group, but the option is required. */
 const EMPTY_SET: ReadonlySet<string> = new Set<string>();
@@ -332,6 +350,33 @@ export default function BooksScreen() {
   // Cycle-count select mode: tapping a card toggles it into the shared
   // count-selection store instead of opening the book.
   const [selectMode, setSelectMode] = React.useState(false);
+  // Table / Grid (F13): the same page of books drawn as photo cards. Kept on
+  // this device for this tab; a new device shows the list. Read once on mount,
+  // so the list draws first and the grid replaces it only if it was chosen.
+  const [listView, setListView] = React.useState<ListViewMode>('list');
+  React.useEffect(() => {
+    let live = true;
+    void loadListView(AsyncStorage, 'books').then((m) => {
+      if (live) setListView(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const onListViewChange = React.useCallback((next: ListViewMode) => {
+    setListView(next);
+    void saveListView(AsyncStorage, 'books', next);
+  }, []);
+  // The window's size picks the Grid's column count (F13).
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const gridMode = listView === 'grid';
+  const gridColumns = gridColumnsFor(windowWidth, windowHeight);
+  const gridCellW = gridCellWidth({
+    windowWidth,
+    columns: gridColumns,
+    sidePadding: lg ? 16 : 20,
+    gap: GRID_GAP,
+  });
   // Select mode ends when the bar stops having anything to offer (the role or
   // the permissions arrived, or changed), so no bar is left with no action.
   React.useEffect(() => {
@@ -973,6 +1018,75 @@ export default function BooksScreen() {
     ],
   );
 
+  // The Grid draws the SAME grouped rows as photo cards (F13): the same stored
+  // thumbnails, selection store and group toggles, with stable callbacks.
+  const renderBookGridItem = React.useCallback(
+    ({ item: row }: { item: BookGroupedRow }) => {
+      if (row.kind === 'explicit-header' || row.kind === 'sku-header') {
+        const explicit = row.kind === 'explicit-header';
+        return (
+          <GroupGridCell
+            groupKey={explicit ? row.groupId : row.sku}
+            name={row.name}
+            subtitle={placementSubtitle(
+              explicit ? GROUP_COPY.headerCount(row.recordCount, narrowed) : undefined,
+              explicit ? row.recordCount : row.placementCount,
+            )}
+            imageUrl={explicit ? row.coverUrl : (firstImageBySku.get(row.sku) ?? null)}
+            icon={Layers}
+            total={row.total}
+            partialTotal={row.partial ? row.total : undefined}
+            pill={stockPill({
+              expected: row.expected,
+              lifecycle: row.status,
+              quantity: row.total,
+              reorderPoint: row.reorderPoint,
+            })}
+            expanded={
+              explicit ? expandedExplicitGroups.has(row.groupId) : expandedSkuGroups.has(row.sku)
+            }
+            width={gridCellW}
+            onToggleGroup={explicit ? toggleExplicitGroup : toggleSkuGroup}
+          />
+        );
+      }
+      if (row.kind !== 'row') return null;
+      const book = row.item;
+      const author =
+        (book.custom_fields?.book_author as string | undefined) ??
+        (book.custom_fields?.author as string | undefined) ??
+        null;
+      return (
+        <PhotoGridCell
+          item={book}
+          id={book.id}
+          name={book.name}
+          sub={row.placementLabel ?? author ?? book.barcode ?? null}
+          imageUrl={book.imageUrl ?? null}
+          icon={BookMarked}
+          quantity={book.quantity_on_hand}
+          pill={stockPillFor(book)}
+          width={gridCellW}
+          selectMode={selectMode}
+          onItemPress={onBookPress}
+          onToggleSelect={onToggleSelect}
+        />
+      );
+    },
+    [
+      expandedSkuGroups,
+      toggleSkuGroup,
+      expandedExplicitGroups,
+      toggleExplicitGroup,
+      firstImageBySku,
+      gridCellW,
+      narrowed,
+      selectMode,
+      onBookPress,
+      onToggleSelect,
+    ],
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -1099,6 +1213,9 @@ export default function BooksScreen() {
             </Pressable>
           </View>
 
+          {/* Table / Grid (F13): the web's words; the list is the default. */}
+          <ListViewToggle mode={listView} onChange={onListViewChange} />
+
           {/* The board's count line (.ios-sub num): the placements the list holds. */}
           {lg ? (
             <GlassSubline style={GLASS_LOOKUP.count}>
@@ -1153,9 +1270,14 @@ export default function BooksScreen() {
         <BookListSkeleton count={6} />
       ) : (
         <FlatList
+          // numColumns cannot change on a mounted list: a new mode or column
+          // count mounts a fresh one.
+          key={`list-${gridMode ? `grid-${gridColumns}` : 'list'}`}
           ref={listRef}
           data={groupedRows}
           keyExtractor={groupedKeyExtractor}
+          numColumns={gridMode ? gridColumns : 1}
+          columnWrapperStyle={gridMode ? gridColumnWrapperStyle : undefined}
           contentContainerStyle={{
             paddingHorizontal: lg ? 16 : 20,
             // In select mode the list ends 12pt above the floating bar, so
@@ -1204,7 +1326,7 @@ export default function BooksScreen() {
               onPageChange={onPageChange}
             />
           }
-          renderItem={renderBookItem}
+          renderItem={gridMode ? renderBookGridItem : renderBookItem}
           onScrollToIndexFailed={onRevealScrollFailed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -1458,7 +1580,7 @@ const BookGroupHeaderCard = React.memo(function BookGroupHeaderCard({
   });
   // Two honest shapes: exact ("3 placements"), and page-local, where the
   // count covers only the rows loaded here.
-  const counted = countLabel ?? `${placementCount} placement${placementCount === 1 ? '' : 's'}`;
+  const counted = placementSubtitle(countLabel, placementCount);
   const placements = partial ? `${counted} shown` : counted;
   return (
     <Pressable

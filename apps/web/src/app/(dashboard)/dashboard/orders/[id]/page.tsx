@@ -404,6 +404,12 @@ export default async function OrderDetailPage({
   // manager+ → pick/complete/reassign/release).
   const isPickingStatus =
     request.status === 'pick_slip_generated' || request.status === 'picking_in_progress';
+  // Picked / packed (before signature): the manager's "Reopen picking" dialog
+  // must know whether the assigned picker is still a member, so the members
+  // read below also runs here, for a manager who writes at this warehouse and
+  // only when someone is assigned. Nothing else on the page reads it there.
+  const isReopenablePickedStatus =
+    request.status === 'picking_complete' || request.status === 'packing_slip_generated';
   // Who is shown the racks in the "Mark picking complete" confirm: someone
   // the digital pick lets pick (a manager or above, or the claimant) who also
   // gets the confirm (a manager or above, or items:update), less the
@@ -650,7 +656,7 @@ export default async function OrderDetailPage({
     // (manager+ reassign only) plus the assigned picker's display name for
     // the chip. Same active-members list as `drivers`; only paid on orders in
     // the picking phase.
-    isPickingStatus
+    isPickingStatus || (isReopenablePickedStatus && approverWritesHere && request.assigned_picker_id)
       ? (async () => {
           const supabase = await createClient();
           // Slice E: Reassign is offered only where the viewer writes
@@ -699,11 +705,15 @@ export default async function OrderDetailPage({
               .map((m) => ({ userId: m.userId, fullName: m.fullName, email: m.email }))
               .sort((a, b) => (a.fullName ?? a.email).localeCompare(b.fullName ?? b.email));
             let assignedPickerName: string | null = null;
+            let assignedPickerLeft = false;
             if (request.assigned_picker_id) {
               const match = rawMembers.find((m) => m.userId === request.assigned_picker_id);
               assignedPickerName = match ? (match.fullName ?? match.email) : null;
+              // Only trust the read when it returned rows: an empty or failed
+              // members read must not claim the picker left.
+              assignedPickerLeft = !membersRes.error && rawMembers.length > 0 && !match;
             }
-            return { pickers, assignedPickerName };
+            return { pickers, assignedPickerName, assignedPickerLeft };
           }
           if (request.assigned_picker_id) {
             // Non-manager viewer (the assigned picker or a bystander) only needs the
@@ -716,13 +726,18 @@ export default async function OrderDetailPage({
             const assignedPickerName = pk
               ? (pk.full_name as string | null)?.trim() || (pk.email as string | null) || null
               : null;
-            return { pickers: [] as DriverOption[], assignedPickerName };
+            return { pickers: [] as DriverOption[], assignedPickerName, assignedPickerLeft: false };
           }
-          return { pickers: [] as DriverOption[], assignedPickerName: null as string | null };
+          return {
+            pickers: [] as DriverOption[],
+            assignedPickerName: null as string | null,
+            assignedPickerLeft: false,
+          };
         })()
       : Promise.resolve({
           pickers: [] as DriverOption[],
           assignedPickerName: null as string | null,
+          assignedPickerLeft: false,
         }),
 
     shippableOrder ? checkModuleAccess('shipping') : Promise.resolve(null),
@@ -1175,7 +1190,7 @@ export default async function OrderDetailPage({
     return fixes && (fixes.actions.length > 0 || fixes.note) ? fixes : null;
   };
   const showLiveTrackingShare = liveTrackingGate && (liveTrackingAccess?.enabled ?? false);
-  const { pickers, assignedPickerName } = pickerResult;
+  const { pickers, assignedPickerName, assignedPickerLeft } = pickerResult;
   const showShippingPanel = shippableOrder && (shippingAccess?.enabled ?? false);
   const canBuyLabel = shippingModuleGate && showShippingPanel;
   const returnsModuleEnabled = returnsModuleGate && (returnsAccess?.enabled ?? false);
@@ -2167,6 +2182,7 @@ export default async function OrderDetailPage({
                 assignedPickerId={request.assigned_picker_id}
                 assignedPickerName={assignedPickerName}
                 pickers={pickers}
+                assignedPickerLeft={assignedPickerLeft}
                 viewerCanPick={viewerCanPick}
                 openPhysicalSignature={openPhysicalSignature}
                 orderLabel={

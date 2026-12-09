@@ -132,6 +132,29 @@ export interface CycleCountSummary {
   netDelta: number;
 }
 
+/** One line the Post confirm lists: a counted line whose count differs from
+ *  the system quantity, and where its adjustment lands. */
+export interface CycleCountPostPreviewLine {
+  lineId: string;
+  name: string;
+  sku: string;
+  /** Counted minus expected: what posting moves this line's stock by. */
+  delta: number;
+  /** The live rack the line was counted at; Staging when the database falls
+   *  back to it (no single rack was found when counting, or the rack was
+   *  archived since); null when the place could not be read. */
+  lands: { type: 'rack'; name: string } | { type: 'staging' } | null;
+}
+
+export interface CycleCountPostPreview {
+  /** Every line with a difference, however many are listed. */
+  total: number;
+  lines: CycleCountPostPreviewLine[];
+}
+
+/** How many lines the Post confirm lists; the rest are counted, not listed. */
+export const POST_PREVIEW_LIMIT = 100;
+
 export interface CycleCountDetailPage {
   header: CycleCountRow;
   /** ONE server-paginated page of lines, ordered like the on-screen list. */
@@ -1223,6 +1246,119 @@ export class CycleCountsService {
     };
 
     return { header: h, lines, summary, page: effectivePage, pageSize, total, search, filter };
+  }
+
+  /**
+   * What the Post confirm lists: the first lines with a difference, in SKU
+   * order, each with the place its adjustment lands (0342: the rack the line
+   * was counted at, else Staging). The same count read rule as the page, the
+   * same lines RPC (filter 'variance') and two reads of rows the count itself
+   * holds; a refused place read lists the lines with no place, never fails the
+   * page.
+   */
+  async postPreview(id: string): Promise<CycleCountPostPreview> {
+    assertModuleEnabled(this.ctx, 'cycle_counts');
+    const { data: header, error: hErr } = await this.ctx.supabase
+      .from('cycle_counts')
+      .select('*')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (hErr) throw new ServiceError('internal_error', hErr.message);
+    if (!header) throw new ServiceError('not_found', 'Cycle count not found');
+    await this.assertMayRead(header as unknown as CycleCountRow);
+
+    const res = await this.ctx.supabase.rpc('cycle_count_lines_page', {
+      p_cycle_count_id: id,
+      p_search: null,
+      p_filter: 'variance',
+      p_order: 'sku',
+      p_limit: POST_PREVIEW_LIMIT,
+      p_offset: 0,
+    });
+    if (res.error) throw new ServiceError('internal_error', res.error.message);
+    const rows = (res.data ?? []) as Array<Record<string, unknown>>;
+    const total = rows.length > 0 ? Number(rows[0]?.full_count) || rows.length : 0;
+
+    const lineIds = rows.map((r) => r.id as string).filter(Boolean);
+    const locationByLine = new Map<string, string | null>();
+    const locations = new Map<
+      string,
+      { name: string; kind: string | null; deleted_at: string | null }
+    >();
+    let placesRead = true;
+    if (lineIds.length > 0) {
+      const ctx = this.ctx;
+      try {
+        const lineRows = await fetchAllRowsByIds<{ id: string; counted_location_id: string | null }>(
+          lineIds,
+          (batch) => (from, to) =>
+            ctx.supabase
+              .from('cycle_count_lines')
+              .select('id, counted_location_id')
+              .eq('cycle_count_id', id)
+              .in('id', batch)
+              .order('id')
+              .range(from, to),
+        );
+        for (const l of lineRows) locationByLine.set(l.id, l.counted_location_id ?? null);
+        const locationIds = Array.from(
+          new Set(lineRows.map((l) => l.counted_location_id).filter((v): v is string => !!v)),
+        );
+        if (locationIds.length > 0) {
+          const locRows = await fetchAllRowsByIds<{
+            id: string;
+            name: string;
+            kind: string | null;
+            deleted_at: string | null;
+          }>(locationIds, (batch) => (from, to) =>
+            ctx.supabase
+              .from('locations')
+              .select('id, name, kind, deleted_at')
+              .eq('organization_id', ctx.organizationId)
+              .in('id', batch)
+              .order('id')
+              .range(from, to),
+          );
+          for (const l of locRows) locations.set(l.id, l);
+        }
+      } catch (e) {
+        placesRead = false;
+        void reportError(e, {
+          tag: 'cycle_counts.post_preview.place_read',
+          level: 'warning',
+          extra: { cycleCountId: id },
+        });
+      }
+    }
+
+    const lines: CycleCountPostPreviewLine[] = rows.map((r) => {
+      const counted = Number(r.counted_quantity) || 0;
+      const expected = Number(r.expected_quantity) || 0;
+      let lands: CycleCountPostPreviewLine['lands'] = null;
+      if (placesRead) {
+        const locId = locationByLine.get(r.id as string) ?? null;
+        if (!locId) {
+          lands = { type: 'staging' };
+        } else {
+          const loc = locations.get(locId);
+          if (loc) {
+            lands =
+              loc.deleted_at == null && loc.kind !== 'staging'
+                ? { type: 'rack', name: loc.name }
+                : { type: 'staging' };
+          }
+        }
+      }
+      return {
+        lineId: r.id as string,
+        name: (r.item_name as string) ?? '',
+        sku: (r.item_sku as string) ?? '',
+        delta: counted - expected,
+        lands,
+      };
+    });
+    return { total, lines };
   }
 
   /**

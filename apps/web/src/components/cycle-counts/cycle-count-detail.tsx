@@ -68,6 +68,7 @@ import {
 import type {
   CycleCountLineFilter,
   CycleCountLineWithItem,
+  CycleCountPostPreview,
   CycleCountRow,
   CycleCountSummary,
 } from '@/server/services/cycle-counts';
@@ -134,6 +135,10 @@ interface Props {
   /** The id of the page's h1 (the count's reference), which names the count
       table's scroll region. */
   titleId?: string;
+  /** The lines the Post confirm lists with where each adjustment lands. The
+      server page reads it only for someone who may post; without it the
+      confirm reads as it always did. */
+  postPreview?: CycleCountPostPreview | null;
 }
 
 /** What a count line says when its box does not hold a count of 0 or more. */
@@ -198,6 +203,7 @@ export function CycleCountDetail({
   role = 'viewer',
   linkedExceptions,
   titleId,
+  postPreview = null,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -789,6 +795,48 @@ export function CycleCountDetail({
                     units). Each line moves stock by counted minus the system quantity at the time
                     it was counted; stock that moved after a line was counted is kept.
                   </p>
+                  {postPreview && postPreview.lines.length > 0 && (
+                    <div>
+                      <ul
+                        aria-label="Where the adjustments land"
+                        className="border-border max-h-52 divide-y overflow-y-auto rounded-md border text-[13px]"
+                      >
+                        {postPreview.lines.map((l) => (
+                          <li
+                            key={l.lineId}
+                            className="flex items-baseline justify-between gap-3 px-3 py-1.5"
+                          >
+                            <span className="min-w-0">
+                              <span className="text-foreground block truncate">{l.name}</span>
+                              <span className="font-mono text-[11.5px]">{l.sku}</span>
+                            </span>
+                            <span className="shrink-0 text-right">
+                              <span className="text-foreground block font-medium tabular-nums">
+                                {l.delta > 0 ? '+' : ''}
+                                {formatNumber(l.delta)}
+                              </span>
+                              {l.lands ? (
+                                <span className="block text-[12px]">
+                                  {l.lands.type === 'rack'
+                                    ? l.lands.name
+                                    : l.delta < 0
+                                      ? 'Staging first, then racks'
+                                      : 'Staging'}
+                                </span>
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {postPreview.total > postPreview.lines.length && (
+                        <p className="pt-1.5 text-[12px]">
+                          and {formatNumber(postPreview.total - postPreview.lines.length)} more
+                          adjustment{postPreview.total - postPreview.lines.length === 1 ? '' : 's'}{' '}
+                          not shown
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {uncounted > 0 && (
                     <p className="bg-warning-wash text-warning rounded-md px-3 py-2">
                       {formatNumber(uncounted)} item{uncounted === 1 ? '' : 's'} weren&apos;t

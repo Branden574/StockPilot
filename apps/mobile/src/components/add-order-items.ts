@@ -1,4 +1,4 @@
-import { can, type HoldOutcome, type Permission, type Role } from '@stockpilot/core';
+import { availableOf, can, type HoldOutcome, type Permission, type Role } from '@stockpilot/core';
 
 import { searchWordGroups } from '../lib/count-picker';
 import { listStatusPredicate } from '../lib/expected-items';
@@ -164,6 +164,17 @@ export function addItemsPickerPlan(query: string, offset: number): AddItemsPicke
     orGroups: searchWordGroups(query),
     range: { from: offset, to: offset + ADD_ITEMS_PAGE_SIZE - 1 },
   };
+}
+
+/**
+ * The second line of a picker row: the SKU, then how many are available now
+ * (on hand minus open holds, floored at zero), the same figure the storefront
+ * and the web order picker offer. "N available" is the storefront's own
+ * wording (core availabilityLabel, long form).
+ */
+export function addItemsRowDetail(sku: string, onHand: number, reserved: number): string {
+  const available = availableOf({ quantityOnHand: onHand, reservedQuantity: reserved });
+  return `${sku ? `${sku} · ` : ''}${available} available`;
 }
 
 // ── Draft quantities → request body ─────────────────────────────────────────
