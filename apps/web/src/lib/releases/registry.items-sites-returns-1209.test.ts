@@ -6,7 +6,7 @@ import {
   MANUAL_STOCK_REASONS,
   ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY,
 } from '@stockpilot/core';
-import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
 import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
@@ -14,8 +14,8 @@ import { RELEASES } from './registry';
 
 /**
  * Added by release-notes/whats-new-1209 (2026-12-09): the release for the web pull requests merged after #953 that had no
- * entry (#944, #950, #951, #952, #954, #940, #941, #942, #943). Every sentence an entry quotes is pinned to the line of code
- * that shows it. Not merged when it was written, so not here: #955, #956, #957, #959, #963, #964, #970, #972, #973.
+ * entry (#944, #950, #951, #952, #954, #940, #941, #942, #943, #955, #956, #957, #959, #963, #964, #972). Every sentence an entry
+ * quotes is pinned to the line of code that shows it. Not merged when it was written, so not here: #970, #973.
  */
 const ID = 'items-sites-returns-and-plain-messages-2026-12';
 const AT = '2026-12-09T02:05:00Z';
@@ -42,7 +42,7 @@ describe('the items, sites, returns and plain messages release', () => {
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
   });
 
-  it('carries eight entries in order, and leaves out what is phone only or not merged', () => {
+  it('carries twelve entries in order, and leaves out what is phone only or not merged', () => {
     expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
       ['staged-stock-can-be-placed-onto-a-site', 'improved', 'Items'],
       ['item-form-says-what-did-not-happen', 'fixed', 'Items'],
@@ -51,7 +51,11 @@ describe('the items, sites, returns and plain messages release', () => {
       ['a-page-left-on-another-organization-refuses-a-save', 'fixed', 'Organizations'],
       ['adjust-stock-return-has-its-own-reasons', 'improved', 'Items'],
       ['portal-your-orders-says-when-it-could-not-load', 'fixed', 'Customers'],
-      ['side-panels-named-and-distribute-follows-the-kits', 'improved', 'Kits'],
+      ['side-panels-named-and-distribute-follows-the-kits', 'improved', 'Web'],
+      ['reopen-picking-says-when-the-picker-is-released', 'improved', 'Orders'],
+      ['post-this-count-lists-each-adjustment', 'improved', 'Cycle counts'],
+      ['ai-shelf-scans-have-a-daily-limit', 'improved', 'Cycle counts'],
+      ['overview-one-failed-read-no-longer-fails-the-page', 'fixed', 'Overview'],
     ]);
     for (const e of release().entries) {
       expect(`${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou}`).not.toMatch(/workspace|\bbook(ed)?\b on hand/i);
@@ -88,12 +92,15 @@ describe('the items, sites, returns and plain messages release: the words are pi
     expect(requestUnconfirmedMessage(new Error('x'), 'the sizes were created', 'the Items list')).toContain(
       'the sizes were created',
     );
-    const save = requestFailedMessage(new Error('x'), 'save the item');
-    expect(save).toBe("We couldn't save the item. Check your connection and try again.");
+    const save = requestUnconfirmedMessage(new Error('x'), 'the item was saved', 'the item');
+    expect(save).toBe("We couldn't confirm that the item was saved. Check the item before trying again.");
+    expect(requestUnconfirmedMessage(new Error('x'), 'this book was saved', 'this book')).toBe(
+      "We couldn't confirm that this book was saved. Check this book before trying again.",
+    );
     const form = web('components/inventory/item-form.tsx');
     expect(form).toContain("isBook ? 'this book was created' : 'the item was created'");
     expect(form).toContain("isBook ? 'the Books list' : 'the Items list'");
-    expect(form).toContain("requestFailedMessage(e, isBook ? 'save this book' : 'save the item')");
+    expect(form).toContain("isBook ? 'this book was saved' : 'the item was saved'");
     expect(form).toContain(
       "return `Item saved, but we couldn't update ${what}. Check your connection and try again from the item's page.`;",
     );
@@ -213,6 +220,36 @@ describe('the items, sites, returns and plain messages release: the words are pi
     expect(web('components/bundles/distribute-bundle-modal.tsx')).toContain('preferredWarehouseId');
   });
 
+  it('reopen picking, the count list, the scan limit, Overview and the tour card: the sentences are the ones the code shows', () => {
+    const panel = web('components/orders/manager-actions-panel.tsx');
+    const reopen =
+      'The picked quantities are kept. The assigned picker is released, because that person is no longer in this organization.';
+    expect(panel).toContain(`'${reopen}'`);
+    expect(entry('reopen-picking-says-when-the-picker-is-released').whatChanged).toContain(`"${reopen}"`);
+
+    const detail = web('components/cycle-counts/cycle-count-detail.tsx');
+    expect(detail).toContain('aria-label="Where the adjustments land"');
+    expect(detail).toContain("'Staging first, then racks'");
+    expect(detail).toContain(": 'Staging'");
+    expect(detail).toContain('not shown');
+    const lands = entry('post-this-count-lists-each-adjustment').whatChanged;
+    for (const q of ['"Where the adjustments land"', '"Staging"', '"Staging first, then racks"', '"and N more adjustments not shown"']) {
+      expect(lands).toContain(q);
+    }
+
+    const limit =
+      "Your organization has reached today's limit for AI shelf scans. Count by hand or try again tomorrow.";
+    expect(web('app/api/cycle-counts/[id]/ai-scan/route.ts')).toContain(`"${limit}"`);
+    expect(web('app/api/cycle-counts/[id]/ai-scan/route.ts')).toContain('AI_SCANS_PER_ORG_PER_DAY = 200');
+    expect(entry('ai-shelf-scans-have-a-daily-limit').whatChanged).toContain(`"${limit}"`);
+
+    const part = 'This part of the overview could not be loaded. Reload the page to try again.';
+    expect(web('components/dashboard/widgets/parts.ts')).toContain(`'${part}'`);
+    expect(entry('overview-one-failed-read-no-longer-fails-the-page').whatChanged).toContain(`"${part}"`);
+
+    expect(web('styles/liquid-glass/materials.css')).toContain('data-tour-open');
+  });
+
   it('addresses each linked entry to the page it opens, as the page gates it', () => {
     expect(
       release()
@@ -238,6 +275,21 @@ describe('the items, sites, returns and plain messages release: the words are pi
         'portal-your-orders-says-when-it-could-not-load',
         { href: '/dashboard/customers', label: 'Open Customers' },
         { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
+      ],
+      [
+        'reopen-picking-says-when-the-picker-is-released',
+        { href: '/dashboard/orders', label: 'Open Orders' },
+        { anyPermission: ['orders:approve'], modules: ['orders'] },
+      ],
+      [
+        'post-this-count-lists-each-adjustment',
+        { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        { anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      ],
+      [
+        'ai-shelf-scans-have-a-daily-limit',
+        { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        { anyPermission: ['cycle_counts:read'], modules: ['cycle_counts'] },
       ],
     ]);
   });

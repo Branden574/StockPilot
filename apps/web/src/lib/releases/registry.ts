@@ -346,9 +346,11 @@ export const RELEASES: Release[] = [
     // Site), #950 (B40, B107, C21: the item form says what did not happen), #951 (B16: Edit item and bulk Set rack ask before
     // they create a rack), #952 (B96: an item read says the access could not be checked), #954 (a save from a page drawn for
     // another organization is refused with its own sentence), #940 (Return's own reasons, "Direction"), #941 (the portal's
-    // failed read), #942 (side panel names) and #943 (Distribute follows the finished kits within a visit). #938 is already in
-    // the release below. Left out because they are not merged when this is written: #955, #956, #957, #959, #963, #964, #970,
-    // #972, #973. Phone-only changes wait for the phone update.
+    // failed read), #942 (side panel names), #943 and #957 (Distribute follows the finished kits), #955 (Reopen picking
+    // question), #956 (Liquid Glass tour card), #959 (AI shelf scan limit), #963 (Post this count lists the adjustments),
+    // #964 (Overview: one failed read) and #972 (Edit item lost answer). #938 is already in the release below. Left out
+    // because they are not merged when this is written: #970, #973. Phone-only changes (#958, #960 to #962, #965 to #968)
+    // wait for the phone update.
     // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
     status: 'published',
     title: 'Staged stock onto a Site, a question before a new rack, plainer lost-answer messages, and Return reasons',
@@ -371,10 +373,10 @@ export const RELEASES: Release[] = [
         category: 'fixed',
         area: 'Items',
         title: 'The item form says what did not happen when a request gets no answer',
-        whatChanged: 'On New item, New book, a size run, Edit item and Add more sizes, a request that gets no answer now says so. A create says "We couldn\'t confirm that the item was created. Check the Items list before trying again." (a book: "this book was created" and the Books list; sizes: "the sizes were created"). Edit item says "We couldn\'t save the item. Check your connection and try again." A step after the save says "Item saved, but we couldn\'t update its tags. Check your connection and try again from the item\'s page." (also "its public visibility" and "its public details").',
+        whatChanged: 'On New item, New book, a size run, Edit item and Add more sizes, a request that gets no answer now says so. A create says "We couldn\'t confirm that the item was created. Check the Items list before trying again." (a book: "this book was created"; sizes: "the sizes were created"). Edit item says "We couldn\'t confirm that the item was saved. Check the item before trying again." A step after the save says "Item saved, but we couldn\'t update its tags. Check your connection and try again from the item\'s page." (also "its public visibility" and "its public details").',
         whyItMatters: 'Before, the button came back with nothing said, and the item may have been created, so pressing Save again could have made a second one.',
         howItAffectsYou: 'Only what you see after a failed request changes, and an answered refusal reads as before. Add more sizes keeps what you typed. The ISBN and UPC lookups say "We couldn\'t reach the server. Check your connection and try again." instead of the browser\'s own words.',
-        whatToDo: 'Do what the sentence says before you try again: look at the list after a create, and try again after an edit.',
+        whatToDo: 'Do what the sentence says before you try again: look at the list after a create, and look at the item after an edit too, since the save may have gone through.',
         link: { href: '/dashboard/inventory', label: 'Open Items' },
         audience: { anyPermission: ['items:create', 'items:update'] },
       },
@@ -437,12 +439,58 @@ export const RELEASES: Release[] = [
       {
         id: 'side-panels-named-and-distribute-follows-the-kits',
         category: 'improved',
-        area: 'Kits',
-        title: 'Side panels have names for screen readers, and Distribute keeps following the finished kits',
-        whatChanged: 'A Kit\'s side panel is named "Bundle details" and a Maintenance request\'s side panel "Request details", so a screen reader lists them as landmarks. Nothing visible changes. On a kit page, if you assemble kits at a warehouse that is not first by name and press Distribute without reloading, Distribute now starts on that warehouse until you choose another.',
-        whyItMatters: 'Before, the panels had no name, and Distribute read its starting warehouse once when the page opened, so "Distribute with shortage" could start where the finished kits were not.',
+        area: 'Web',
+        title: 'Side panels have names, Distribute follows the finished kits, and the Liquid Glass tour card is solid',
+        whatChanged: 'A Kit\'s side panel is named "Bundle details" and a Maintenance request\'s side panel "Request details", so a screen reader lists them as landmarks. Nothing visible changes. On a kit page, if you assemble kits at a warehouse that is not first by name and press Distribute without reloading, Distribute now starts on that warehouse until you choose another. A deleted finished-stock item no longer sets the start. In Liquid Glass, the page tour card now has a solid fill.',
+        whyItMatters: 'Before, the tour card was see-through, the panels had no name, and Distribute read its starting warehouse once when the page opened, so "Distribute with shortage" could start where the finished kits were not.',
         howItAffectsYou: 'A warehouse you pick is kept when the page refreshes. A start that is not in your own list falls back to the first warehouse. These are web changes.',
         whatToDo: 'No action needed.',
+      },
+      {
+        id: 'reopen-picking-says-when-the-picker-is-released',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Reopen picking says when the assigned picker is released',
+        whatChanged: 'When you reopen picking on a picked or packed order and the assigned picker is no longer a member of the organization, the question now reads "The picked quantities are kept. The assigned picker is released, because that person is no longer in this organization."',
+        whyItMatters: 'Before, the question said the picker was kept, which was not true for a picker who had left.',
+        howItAffectsYou: 'When the picker is still a member, the question reads as before. If the members could not be read, it never says the picker left.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/orders', label: 'Open Orders' },
+        audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
+      },
+      {
+        id: 'post-this-count-lists-each-adjustment',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Post this count? lists each adjustment and where the stock lands',
+        whatChanged: 'In a count that is open with differences, the Review & post dialog now lists the first 100 lines with a difference: the item, its SKU and the change, such as +3 or -2, under "Where the adjustments land". Each line names the rack it was counted at, or says "Staging" for a gain with no single rack, or "Staging first, then racks" for a shortfall with no rack known. Past 100, a line says "and N more adjustments not shown".',
+        whyItMatters: 'Before, the dialog gave only how many adjustments and the net units, so you could not see which items would change or where the stock goes.',
+        howItAffectsYou: 'Nothing else in the dialog changed. Staff still do not see Review & post, and a finished count, or a list that could not be read, shows the dialog as before.',
+        whatToDo: 'Read the list before you post.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'ai-shelf-scans-have-a-daily-limit',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'AI shelf scans have a limit of 200 a day for each organization',
+        whatChanged: 'An organization can now run 200 AI shelf scans a day. The next one is refused with "Your organization has reached today\'s limit for AI shelf scans. Count by hand or try again tomorrow." Nothing is saved for that scan.',
+        whyItMatters: 'Each scan is a paid call to an AI model, and a team could run as many as it liked.',
+        howItAffectsYou: 'A scan a count refuses, or a photo that fails the upload check, does not use the limit. If the limit could not be counted, the scan is refused as unavailable instead. The phone shows the same sentence. Counting by hand is always possible.',
+        whatToDo: 'Count by hand, or try again tomorrow.',
+        link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
+        audience: { anyPermission: ['cycle_counts:read'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'overview-one-failed-read-no-longer-fails-the-page',
+        category: 'fixed',
+        area: 'Overview',
+        title: 'Overview opens when one of its reads fails',
+        whatChanged: 'If one part of Overview cannot be read, the page now opens, and the card that needs that part says "This part of the overview could not be loaded. Reload the page to try again." Before, one failed read sent the whole page to the error screen.',
+        whyItMatters: 'A single failed read should not hide everything else, and a card is never drawn from a stand-in zero, so "Everything looks healthy" is never shown because a count was not read.',
+        howItAffectsYou: 'A refusal, an access check that could not be read and an ended session are answered as before.',
+        whatToDo: 'If you see the sentence, reload the page.',
       },
     ],
   },
