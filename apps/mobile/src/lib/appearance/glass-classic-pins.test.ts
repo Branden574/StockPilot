@@ -486,7 +486,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N44 (Classic is meant to change only at the accessibility text sizes: the on hand
   // figure sits under the item name in the New count list instead of beside it; no new words, nothing
   // changes at other sizes; owner's delegation 2026-12-08). Before this the pin was 0fe0c047...4b26.
-  'app/cycle-count/new.tsx': '5d76ef4dd0a4520e08acab644736e64d7a319af9df079355a4db515566b46af5',
+  // Re-pinned for N51 (Classic is meant to change only after a live text size change: the New count rows
+  // are drawn again at the new size instead of keeping the old measured height; no new words, nothing
+  // else differs; owner's delegation 2026-12-08). Before this the pin was 5d76ef4d...6af5.
+  'app/cycle-count/new.tsx': 'da6cf865ba1267bc85652e4563e9b7dea3452cbc33409c12f75a71bc9442c46e',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the

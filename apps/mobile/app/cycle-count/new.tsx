@@ -38,7 +38,7 @@ import {
   counterStartNotice,
 } from '@/lib/count-counter';
 import { countStartFailureMessage } from '@/lib/count-select-offers';
-import { footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
+import { fontScaleKey, footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
   countPickerPlan,
   mergeRows,
@@ -287,6 +287,9 @@ export default function NewCycleCount() {
 function ItemPicker({ selectedCount }: { selectedCount: number }) {
   const { c } = useTheme();
   const { activeOrgId, activeWarehouseId } = useWorkspace();
+  // The rows were measured at the text size they first drew at; a live change keeps that height
+  // (docket B10, the same stale measurement), so the rows are keyed on the size and drawn again.
+  const scaleKey = fontScaleKey(useWindowDimensions().fontScale);
   const [tab, setTab] = React.useState<CountPickerTab>('product');
   const [q, setQ] = React.useState('');
   const [rows, setRows] = React.useState<CountPickerRow[]>([]);
@@ -464,7 +467,7 @@ function ItemPicker({ selectedCount }: { selectedCount: number }) {
         ) : (
           <>
             {rows.map((row, i) => (
-              <PickerRow key={row.id} row={row} isFirst={i === 0} />
+              <PickerRow key={`${row.id}-${scaleKey}`} row={row} isFirst={i === 0} />
             ))}
             {remaining > 0 ? (
               <>

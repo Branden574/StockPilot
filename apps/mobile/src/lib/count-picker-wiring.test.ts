@@ -87,4 +87,14 @@ describe('cycle-count/new.tsx — embedded picker wiring (mobile twin of 7b738cd
     expect(row).toContain('{stacked ? onHand : null}');
     expect(row).toContain('{stacked ? null : onHand}');
   });
+
+  it('the rows are laid out again after a live text size change (N51)', () => {
+    // A text size changed while New count is open left each row at its old measured height
+    // (on hand cut off, line tops clipped) until the screen was opened again. Same cure as the
+    // other lists (docket B10): key what was measured on fontScaleKey, so a change remounts it.
+    expect(screen).toContain("import { fontScaleKey, footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';");
+    const picker = screen.slice(screen.indexOf('function ItemPicker'), screen.indexOf('const PickerRow = React.memo'));
+    expect(picker).toContain('fontScaleKey(useWindowDimensions().fontScale)');
+    expect(picker).toContain('key={`${row.id}-${scaleKey}`}');
+  });
 });
