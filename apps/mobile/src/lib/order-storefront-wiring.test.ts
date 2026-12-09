@@ -1065,7 +1065,7 @@ describe('at the accessibility sizes the catalog’s title scrolls with the list
 describe('Submit waits for the answer being read when the cart is for someone else (PO-4 review)', () => {
   it('disabled and busy while it waits', () => {
     expect(checkout).toContain('const waitingForAnswer = snap.checkingAnswer && cart.onBehalfOf !== null;');
-    expect(checkout).toContain('const sending = firstSendOut || waitingForAnswer;');
+    expect(checkout).toContain('const sending = firstSendOut || waitingForAnswer || checking;');
     expect(checkout).toMatch(/disabled=\{blockedBy !== null \|\| sending\}/);
     expect(checkout).toContain('accessibilityState={{ disabled: blockedBy !== null || sending, busy: sending }}');
   });
@@ -1210,7 +1210,20 @@ describe('The identical-order check and the method default (F6-3)', () => {
     expect(src).toContain('SAME_ORDER_PLACE_AGAIN_COPY');
     expect(src).toContain('SAME_ORDER_GO_BACK_COPY');
     // The check never blocks a send: the read is skipped offline and a failure submits as before.
-    expect(src).toMatch(/catch \{[^}]*\}\s*send\(\);/s);
+    expect(src).toMatch(/if \(same\) \{[\s\S]*?return;\s*\}\s*finish\(\);\s*send\(\);/);
+  });
+});
+
+describe('Submit during the identical-order check (F6-3 review)', () => {
+  it('ignores a second press while the read runs, shows the busy look, and gives the read about three seconds', () => {
+    const src = codeOnly(read(SCREENS.checkout));
+    expect(src).toContain('const checkingRef = React.useRef(false);');
+    expect(src).toContain('if (checkingRef.current) return;');
+    expect(src).toContain('readWithin(');
+    expect(src).toContain('SAME_ORDER_READ_TIMEOUT_MS');
+    expect(src).toMatch(/const sending = firstSendOut \|\| waitingForAnswer \|\| checking;/);
+    expect(src).toContain('checkingRef.current = false;');
+    expect(src).toContain('onPress: finish');
   });
 });
 
