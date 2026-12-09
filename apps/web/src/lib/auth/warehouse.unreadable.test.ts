@@ -302,7 +302,10 @@ describe('assertWarehouseAccess and forcedWarehouseId deny on an unreadable answ
       );
       const e = await forcedWarehouseId(ctx, opts).catch((x: unknown) => x);
       expect(e).toBeInstanceOf(ForbiddenError);
-      expect((e as ForbiddenError).message).toBe('User has no warehouse assignment.');
+      // N52: the same sentence the New item form shows (warehouse-scope.ts), so web and phone agree.
+      expect((e as ForbiddenError).message).toBe(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      );
       expect((e as ForbiddenError).accessUnreadable).toBe(false);
     }
   });

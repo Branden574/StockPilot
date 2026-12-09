@@ -3,6 +3,7 @@ import 'server-only';
 import { cache } from 'react';
 
 import { createClient } from '@/lib/supabase/server';
+import { NO_WAREHOUSE_ASSIGNED_MESSAGE } from '@/lib/warehouse-scope';
 import { requireOrgContext } from '@/lib/auth/session';
 import { readWarehousesForRequest } from '@/lib/dashboard/request-cache';
 import {
@@ -406,7 +407,7 @@ export async function forcedWarehouseId(
         accessUnreadable: opts.retryableWhenUnreadable === true,
       });
     }
-    throw new ForbiddenError('User has no warehouse assignment.');
+    throw new ForbiddenError(NO_WAREHOUSE_ASSIGNED_MESSAGE);
   }
   return access.primaryWarehouseId;
 }
