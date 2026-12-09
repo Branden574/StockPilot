@@ -1,0 +1,99 @@
+/**
+ * TABLE / GRID ON THE ITEMS AND BOOKS TABS (F13).
+ *
+ * The Grid is a second look at the same page of rows: the same 50 a page, the
+ * same selection, the same group cards, the same stored thumbnails. Pure, so
+ * the rules run in a test with a fake store.
+ *
+ *  - The words are the web's: "Table" and "Grid" (the web's Show as control).
+ *  - The choice is kept per tab, on the device, under a device-level key (not
+ *    the account-scoped 'workspace.' prefix), like the web's view cookie. A new
+ *    device shows the list.
+ *  - Columns: 2 on an iPhone, 3 on an iPad mini, 4 on larger iPads, from the
+ *    window's shorter side, so a turn of the device keeps the same count.
+ */
+
+export type ListViewMode = 'list' | 'grid';
+export type ListViewTab = 'items' | 'books';
+
+/** The two segments' words. The list is called Table, as on the web. */
+export const LIST_VIEW_LABELS: Readonly<Record<ListViewMode, string>> = {
+  list: 'Table',
+  grid: 'Grid',
+};
+
+/** The group's spoken name, the web's own words for its control. */
+export const LIST_VIEW_GROUP_LABEL = 'Show as';
+
+export interface ListViewStorage {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<unknown>;
+}
+
+export function listViewKey(tab: ListViewTab): string {
+  return `stockpilot.list-view.${tab}.v1`;
+}
+
+/** Grid only for exactly "grid"; anything else is the list. */
+export function parseListView(raw: string | null | undefined): ListViewMode {
+  return raw === 'grid' ? 'grid' : 'list';
+}
+
+export async function loadListView(
+  storage: ListViewStorage,
+  tab: ListViewTab,
+): Promise<ListViewMode> {
+  try {
+    return parseListView(await storage.getItem(listViewKey(tab)));
+  } catch {
+    return 'list';
+  }
+}
+
+/** Best effort: a storage fault must not reach the screen. */
+export async function saveListView(
+  storage: ListViewStorage,
+  tab: ListViewTab,
+  mode: ListViewMode,
+): Promise<void> {
+  try {
+    await storage.setItem(listViewKey(tab), mode);
+  } catch {
+    // The choice still holds for this visit.
+  }
+}
+
+/** Shorter side (points) from which an iPad mini, then a larger iPad, is taken. */
+const IPAD_MINI_SHORT_SIDE = 600;
+const LARGER_IPAD_SHORT_SIDE = 800;
+
+export function gridColumnsFor(windowWidth: number, windowHeight: number): 2 | 3 | 4 {
+  const short = Math.min(windowWidth, windowHeight);
+  if (short >= LARGER_IPAD_SHORT_SIDE) return 4;
+  if (short >= IPAD_MINI_SHORT_SIDE) return 3;
+  return 2;
+}
+
+/** One cell's width: the row's room less the gaps, shared out, rounded down. */
+export function gridCellWidth(args: {
+  windowWidth: number;
+  columns: number;
+  sidePadding: number;
+  gap: number;
+}): number {
+  const room = args.windowWidth - args.sidePadding * 2 - args.gap * (args.columns - 1);
+  return Math.max(1, Math.floor(room / args.columns));
+}
+
+/** The list header's spoken name, for the same group as a card. */
+export function groupCellAccessibilityLabel(args: {
+  expanded: boolean;
+  name: string;
+  subtitle: string;
+  /** Set when the figures cover the loaded rows only. */
+  partialTotal?: number;
+}): string {
+  const tail =
+    args.partialTotal === undefined ? '' : ` shown, at least ${args.partialTotal} on hand`;
+  return `${args.expanded ? 'Collapse' : 'Expand'} ${args.name}, ${args.subtitle}${tail}`;
+}
