@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-phone-1209b (2026-12-09): the phone release for the next phone update (runtime
+ * 1.5.0), built from main once #1011, #1012 and #1015 merged. It carries the phone pull requests merged after main
+ * b386cbee9 (update group fc1ac139): #996, #998, #1000, #1001, #1002, #1009, #1010, #1011, #1012 and #1015. Every
+ * sentence an entry quotes is pinned to the phone or core file that shows it.
+ *
+ * SET AT MERGE: AT is a placeholder in the past. At merge, after the update is published, it moves to the publish
+ * minute, with the registry's publishedAt, the Liquid Glass placeholder and the re-pin lines that name it.
+ */
+const ID = 'phone-1-5-0-grid-racks-and-offline-order-2026-12';
+const AT = '2026-12-09T21:00:00Z';
+const PREVIOUS_ID = 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const repo = (path: string) => readFileSync(resolve(__dirname, `../../../../../${path}`), 'utf8');
+const mobile = (path: string) => repo(`apps/mobile/${path}`);
+const core = (path: string) => repo(`packages/core/src/${path}`);
+
+const GAVE_UP = '"It could not be sent after 50 tries. Nothing was changed. Adjust again if the change is still needed."';
+
+/** Each quoted sentence: [entry, sentence as quoted in the entry, file, text the file holds]. */
+const PINS: Array<[string, string, string, string]> = [
+  ['phone-grid-cards-say-where-stock-sits', '"Rack A3 · North Warehouse"', mobile('src/lib/grid-location.test.ts'), "'Rack A3 · North Warehouse'"],
+  ['phone-grid-cards-say-where-stock-sits', '"Unplaced"', mobile('src/lib/grid-location.ts'), "unplaced: 'Unplaced'"],
+  ['phone-grid-cards-say-where-stock-sits', '"Racks A3, B1 +2"', mobile('src/lib/grid-location.test.ts'), ".toBe('Racks A3, B1 +2')"],
+  ['phone-item-movements-use-the-website-words', '"Stock added"', core('inventory/movement-history.ts'), "add: 'Stock added'"],
+  ['phone-item-movements-use-the-website-words', '"Stock removed"', core('inventory/movement-history.ts'), "remove: 'Stock removed'"],
+  ['phone-item-movements-use-the-website-words', '"Stock received"', core('inventory/movement-history.ts'), "receive_po: 'Stock received'"],
+  ['phone-item-movements-use-the-website-words', '"Damage / loss"', core('inventory/movement-history.ts'), "damage: 'Damage / loss'"],
+  ['phone-item-movements-use-the-website-words', '"Cycle count posted"', core('inventory/movement-history.ts'), "cycle_count: 'Cycle count posted'"],
+  ['phone-home-names-a-kit-hand-out', '"Bundle distribution"', mobile('src/lib/home-movement.test.ts'), "homeMovementVerb('bundle_distribution')).toBe('Bundle distribution')"],
+  ['phone-offline-stock-changes-keep-their-order', GAVE_UP, mobile('src/lib/adjust-outbox.ts'), "'Nothing was changed. Adjust again if the change is still needed.'"],
+  ['phone-offline-stock-changes-keep-their-order', '"Not confirmed"', mobile('src/lib/adjust-outbox.ts'), "UNCONFIRMED_ADJUST_PREFIX = 'Not confirmed: '"],
+  ['phone-use-password-instead-clears-the-phone', '"Use password instead"', mobile('src/components/biometric-lock-screen.tsx'), 'Use password instead'],
+  ['phone-use-password-instead-clears-the-phone', '"Use a different account"', mobile('src/components/mfa-challenge-screen.tsx'), 'Use a different account'],
+];
+
+describe('the phone release for the Grid racks update', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the previous phone release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(PREVIOUS_ID);
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+  });
+
+  it('is dated after the previous phone release, in the past, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {
+    expect(mobile('app.config.ts')).toContain("STORE_VERSION = '1.5.0'");
+    expect(release().summary).toContain('version 1.5.0 and later');
+    expect(release().summary).toContain('after updating from the App Store');
+    for (const e of release().entries) expect(e.whatChanged).toContain('version 1.5.0 and later');
+  });
+
+  it('carries seven entries in order, none with a web link', () => {
+    expect(release().entries.map((e) => [e.id, e.category])).toEqual([
+      ['phone-grid-cards-say-where-stock-sits', 'new'],
+      ['phone-grid-group-photos-and-text-size', 'improved'],
+      ['phone-item-movements-use-the-website-words', 'improved'],
+      ['phone-home-names-a-kit-hand-out', 'fixed'],
+      ['phone-new-count-follows-a-text-size-change', 'fixed'],
+      ['phone-offline-stock-changes-keep-their-order', 'improved'],
+      ['phone-use-password-instead-clears-the-phone', 'improved'],
+    ]);
+    expect(release().entries.length).toBeLessThanOrEqual(12);
+    expect(release().entries.some((e) => e.link)).toBe(false);
+  });
+
+  it('names who is told: the permission, role or module the screen checks', () => {
+    const aud = (id: string) => entry(id).audience;
+    expect(aud('phone-grid-cards-say-where-stock-sits')).toEqual({ anyPermission: ['items:read'] });
+    expect(aud('phone-grid-group-photos-and-text-size')).toEqual({ anyPermission: ['items:read'] });
+    expect(aud('phone-item-movements-use-the-website-words')).toEqual({ anyPermission: ['items:read'] });
+    expect(aud('phone-home-names-a-kit-hand-out')).toEqual({ modules: ['bundles'] });
+    expect(aud('phone-new-count-follows-a-text-size-change')).toEqual({
+      roles: ['owner', 'admin', 'manager'],
+      anyPermission: ['cycle_counts:assign'],
+      modules: ['cycle_counts'],
+    });
+    expect(aud('phone-offline-stock-changes-keep-their-order')).toEqual({ anyPermission: ['stock:adjust'] });
+    expect(aud('phone-use-password-instead-clears-the-phone')).toBeUndefined();
+  });
+
+  it('says nothing about how access could be got round, and sign-in is told in outcome words only', () => {
+    const all = JSON.stringify(release());
+    expect(all).not.toMatch(/exploit|attack|bypass|leak|forge|spoof|raw JSON|gateway|token|session|vulnerab|weak|429|401|404|rate limit/i);
+    expect(entry('phone-use-password-instead-clears-the-phone').howItAffectsYou).toContain(
+      'Who can sign in, and how, has not changed.',
+    );
+  });
+
+  it('keeps to the words: no "workspace" or "book" for a recorded quantity, and no emoji', () => {
+    const all = JSON.stringify(release());
+    expect(all).not.toMatch(/workspace/i);
+    expect(all).not.toMatch(/\bbook (quantity|figure|count)\b|\bon the book\b/i);
+    expect(all).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
+
+describe('the phone release for the Grid racks update: every quoted sentence is on screen, pinned to its source', () => {
+  it('quotes each pinned sentence in its entry and finds it in the file that shows it', () => {
+    for (const [id, quote, file, needle] of PINS) {
+      const e = entry(id);
+      const text = [e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo].join(' ');
+      expect(text, `${id}: ${quote}`).toContain(quote);
+      expect(file, `${id}: ${needle}`).toContain(needle);
+    }
+  });
+
+  it('every double-quoted sentence in an entry is one of the pinned ones', () => {
+    const pinned = new Set(PINS.map((p) => p[1]));
+    for (const e of release().entries) {
+      const text = [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo].join(' ');
+      for (const m of text.match(/"[^"]+"/g) ?? []) {
+        expect(pinned.has(m), `${e.id}: ${m}`).toBe(true);
+      }
+    }
+  });
+
+  it('Grid place line: the place and the site joined by a middle dot, two names shown, then "+N"', () => {
+    const g = mobile('src/lib/grid-location.ts');
+    expect(g).toContain(".join(' · ')");
+    expect(g).toContain('const SHOWN = 2;');
+    expect(g).toContain('`${text} +${more}`');
+    expect(g).toContain("prefix = racks === 0 ? '' : racks === 1 ? 'Rack ' : 'Racks '");
+    expect(mobile('src/lib/grid-location.test.ts')).toContain("'Unplaced · North Warehouse'");
+  });
+
+  it('Grid cells are keyed on the text size, and size-run and same-SKU group cards take a member photo', () => {
+    expect(mobile('src/lib/dynamic-type-layout.ts')).toContain('export function gridCellKey(');
+    expect(mobile('app/(drawer)/(tabs)/inventory.tsx')).toContain('gridKeyExtractor');
+    expect(mobile('app/(drawer)/(tabs)/books.tsx')).toContain('gridKeyExtractor');
+  });
+
+  it('the item page titles a movement with core movementTitle; Home and the Movements list keep their own verbs', () => {
+    expect(mobile('src/lib/movement-display.ts')).toContain('return movementTitle(movementType, referenceType);');
+    expect(mobile('app/item/[id].tsx')).toContain('movementTitleForCard(');
+    expect(mobile('src/lib/home-movement.ts')).toContain("add: 'Added'");
+    expect(mobile('src/screens/movements.tsx')).toContain("add: 'Added'");
+    expect(mobile('src/lib/home-movement.ts')).toContain('if (isInternalMovementReason(reason)) return null;');
+  });
+
+  it('the given-up line: 50 tries, Settings > Unsent work, and a wait of at most five minutes', () => {
+    const outbox = mobile('src/lib/adjust-outbox.ts');
+    expect(outbox).toContain('export const ADJUST_RETRY_CAP = 50;');
+    expect(outbox).toContain('It could not be sent after ${ADJUST_RETRY_CAP} tries. ');
+    expect(mobile('src/lib/drain-failure.ts')).toContain('KEPT_ROW_MAX_BACKOFF_MS = 5 * 60 * 1000');
+    expect(mobile('app/(drawer)/settings.tsx')).toContain('title="Unsent work"');
+  });
+});
