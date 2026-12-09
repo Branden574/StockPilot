@@ -82,8 +82,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
   // category and charter, and Books lays out again at a new text size). Before this the pin was
   // d6892c5d...4c950.
+  // Re-pinned for F13-1 with the owner's yes to the features decisions 2026-12-09 (Classic is
+  // meant to change: Items offers a Table / Grid choice under the search field, and the Grid shows
+  // the same page of rows as photo cards; the Table is what it was and stays the default, and the
+  // size run's count words now come from one helper the list header and the Grid card share).
+  // Before this the pin was b1302442...9b15.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'b1302442af5fa1000f81c08c73672f1ded281c1a1aed93595c6297a8d1719b15',
+    '583433ae261c564ab6cc45bba89a3609b483592e5566dea5d982e9efdf73b6b3',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
