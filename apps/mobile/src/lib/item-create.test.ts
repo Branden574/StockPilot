@@ -802,6 +802,23 @@ describe('describeFailure', () => {
     );
   });
 
+  it('says a plain sentence, never validation text, when there is no warehouse (N47)', () => {
+    // A member with no warehouse reaches the form with warehouseId null; the shared schema's own
+    // "Expected string, received null" must not reach the screen. The sentence is the one the Add
+    // Item and Add Book cards already show for an empty warehouse list.
+    for (const message of ['Expected string, received null', 'Invalid input', 'Required']) {
+      expect(describeFailure({ ok: false, message, field: 'warehouseId' })).toBe(
+        'No warehouses cached. Refresh and try again.',
+      );
+    }
+    const built = buildSizedVariantsInput(
+      form({ name: 'Team hoodie', categoryId: '11111111-1111-1111-1111-111111111111', warehouseId: null }),
+      [{ size: '10.5', quantity: 1 }],
+    );
+    expect(built.ok).toBe(false);
+    if (!built.ok) expect(describeFailure(built)).toBe('No warehouses cached. Refresh and try again.');
+  });
+
   it('falls back to the bare message when there is no field', () => {
     expect(describeFailure({ ok: false, message: 'Nope', field: null })).toBe('Nope');
   });

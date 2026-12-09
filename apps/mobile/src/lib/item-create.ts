@@ -888,6 +888,9 @@ const FIELD_LABELS: Record<string, string> = {
   playerName: 'Player name',
 };
 
+/** The phone's sentence for having no warehouse to add to (AddItemCard, AddBookCard). */
+export const NO_WAREHOUSE_COPY = 'No warehouses cached. Refresh and try again.';
+
 /**
  * "Retail price: Enter 0 or more." — the label says WHICH box, the shared
  * schema's message says what to do.
@@ -900,6 +903,9 @@ const FIELD_LABELS: Record<string, string> = {
 export function describeFailure(failure: BuildFailure): string {
   if (!failure.field) return failure.message;
   const head = failure.field.split('.')[0] ?? failure.field;
+  // No warehouse to put the item in (a member with no warehouse): the shared schema's own words for a
+  // null id are validation text, so the sentence the Add Item and Add Book cards already show is used.
+  if (head === 'warehouseId') return NO_WAREHOUSE_COPY;
   const label = FIELD_LABELS[head];
   if (!label) return failure.message;
   if (failure.message.toLowerCase().startsWith(label.toLowerCase())) return failure.message;
