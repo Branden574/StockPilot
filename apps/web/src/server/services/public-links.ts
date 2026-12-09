@@ -212,9 +212,7 @@ export class PublicLinksService {
         expires_at: parsed.expiresAt ?? null,
         available_from: parsed.availableFrom ?? null,
         available_until: parsed.availableUntil ?? null,
-        ...(parsed.availabilityDisplay
-          ? { availability_display: parsed.availabilityDisplay }
-          : {}),
+        ...(parsed.availabilityDisplay ? { availability_display: parsed.availabilityDisplay } : {}),
         ...(parsed.booksEnabled !== undefined ? { books_enabled: parsed.booksEnabled } : {}),
         ...(parsed.itemsEnabled !== undefined ? { items_enabled: parsed.itemsEnabled } : {}),
         ...(parsed.includePublicPool !== undefined
@@ -307,13 +305,15 @@ export class PublicLinksService {
         max_qty_per_request: number | null;
       }>;
       if (page.length === 0) break;
-      const { error: chunkErr } = await this.ctx.supabase.from('public_link_catalog_entries').insert(
-        page.map((e) => ({
-          link_id: newId,
-          item_id: e.item_id,
-          max_qty_per_request: e.max_qty_per_request ?? null,
-        })),
-      );
+      const { error: chunkErr } = await this.ctx.supabase
+        .from('public_link_catalog_entries')
+        .insert(
+          page.map((e) => ({
+            link_id: newId,
+            item_id: e.item_id,
+            max_qty_per_request: e.max_qty_per_request ?? null,
+          })),
+        );
       if (chunkErr) throw new ServiceError('internal_error', chunkErr.message);
       if (page.length < PAGE) break;
     }
@@ -345,9 +345,7 @@ export class PublicLinksService {
         expires_at: parsed.expiresAt ?? null,
         available_from: parsed.availableFrom ?? null,
         available_until: parsed.availableUntil ?? null,
-        ...(parsed.availabilityDisplay
-          ? { availability_display: parsed.availabilityDisplay }
-          : {}),
+        ...(parsed.availabilityDisplay ? { availability_display: parsed.availabilityDisplay } : {}),
         ...(parsed.booksEnabled !== undefined ? { books_enabled: parsed.booksEnabled } : {}),
         ...(parsed.itemsEnabled !== undefined ? { items_enabled: parsed.itemsEnabled } : {}),
         ...(parsed.includePublicPool !== undefined
@@ -619,17 +617,24 @@ export class PublicLinksService {
       throw new ServiceError('validation_error', 'Too many items in one change (max 1000).');
     }
     const ctx = this.ctx;
+    // Each batch returns the entries it deleted. A selected item that was not
+    // on the link deletes nothing, so the count of these rows, not of the ids
+    // in the batches that went through, is what the link lost (N60: "Removed
+    // 100 items" when only 50 of them were on it).
     const write = await writeInIdBatches(ids, (batch) =>
       ctx.supabase
         .from('public_link_catalog_entries')
         .delete()
         .eq('link_id', linkId)
-        .in('item_id', batch),
+        .in('item_id', batch)
+        .select('item_id'),
     );
     if (write.error !== null && write.written.length === 0) {
       throw new ServiceError('internal_error', write.error);
     }
-    const removedIds = write.written;
+    // The audit entry, the error report and the message all name what the
+    // link lost: the deleted rows, never the ids sent.
+    const removedIds = write.rows.map((r) => r.item_id);
     await audit(
       {
         event:
@@ -693,7 +698,11 @@ export class PublicLinksService {
     if (input.search && input.search.trim()) {
       // Same .or() sanitization as InventoryService.list — strip characters
       // that would let a term escape its clause (commas, parens, wildcards).
-      const term = input.search.trim().slice(0, 120).replace(/[,()%*]/g, ' ').trim();
+      const term = input.search
+        .trim()
+        .slice(0, 120)
+        .replace(/[,()%*]/g, ' ')
+        .trim();
       if (term) {
         query = query.or(`name.ilike.%${term}%,sku.ilike.%${term}%`);
       }
@@ -729,7 +738,7 @@ export class PublicLinksService {
         | { link_id: string; max_qty_per_request: number | null }
         | Array<{ link_id: string; max_qty_per_request: number | null }>
         | null;
-      const entry = Array.isArray(entryRaw) ? entryRaw[0] ?? null : entryRaw;
+      const entry = Array.isArray(entryRaw) ? (entryRaw[0] ?? null) : entryRaw;
       return {
         id: r.id as string,
         name: r.name as string,
