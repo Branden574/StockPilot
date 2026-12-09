@@ -33,7 +33,7 @@
 -- only. Wrapped in begin/rollback.
 
 begin;
-select plan(118);
+select plan(132);
 
 \set orgA  '\'f1453600-0000-4000-8000-00000000000a\''
 \set orgA2 '\'f1453600-0000-4000-8000-00000000000b\''
@@ -548,6 +548,66 @@ select is(pg_temp.try(null, format($q$update public.cycle_counts set filter_crit
   '23514:-', 'C2 criteria over 2,048 bytes break the shape check');
 select is(pg_temp.try(null, format($q$update public.cycle_counts set filter_criteria = '{"v":1,"kind":"filter","types":"all"}' where id = %L$q$, :cF), null, null, null),
   '23514:-', 'C2 an unknown types value breaks the shape check');
+
+-- Review gaps (REVIEW-1016): the floors' third leg and a stranger whatever the modules.
+select is(pg_temp.try(:mgrB, pg_temp.st('both', '10'),
+            $$update public.organization_modules set enabled = false
+               where organization_id = 'f1453600-0000-4000-8000-00000000000a' and module_id = 'cycle_counts'$$),
+  '42501:forbidden', 'G5 a stranger with counts turned off in org A: forbidden (nothing about the modules)');
+select is(pg_temp.try(:mgrB, pg_temp.st('books', '10'),
+            $$update public.organization_modules set enabled = false
+               where organization_id = 'f1453600-0000-4000-8000-00000000000a' and module_id = 'books'$$),
+  '42501:forbidden', 'G5 a stranger with books turned off in org A: forbidden');
+select is(pg_temp.try(:mgr, pg_temp.st('both', '10'),
+            $$insert into public.user_permission_overrides (organization_id, user_id, permission, granted)
+              values ('f1453600-0000-4000-8000-00000000000a', 'f1453600-0000-4000-8000-0000000000a1', 'stock:adjust', false)$$),
+  '42501:forbidden', 'G5 a manager without stock:adjust: refused');
+select is(pg_temp.try(:mgr, pg_temp.pv('both', '10'),
+            $$insert into public.user_permission_overrides (organization_id, user_id, permission, granted)
+              values ('f1453600-0000-4000-8000-00000000000a', 'f1453600-0000-4000-8000-0000000000a1', 'stock:adjust', false)$$),
+  '42501:forbidden', 'G5 the same for the preview');
+select is(pg_temp.try(:mgr, pg_temp.st('both', '10', 'f14-key-ip'),
+            $$insert into public.idempotency_keys (organization_id, scope, key, request_hash, status, resource_type)
+              values ('f1453600-0000-4000-8000-00000000000a', 'filtered_cycle_count', 'f14-key-ip', 'h', 'in_progress', 'cycle_count')$$),
+  'P0001:idempotency_conflict', 'I6 a key row left in progress: conflict');
+select is(pg_temp.try(:mgr, format($q$update public.cycle_counts set filter_criteria = null where id = %L returning 1$q$, :cF)),
+  '42501:cycle_count_filter_frozen', 'C1d clearing the criteria is refused');
+select is(pg_temp.try(:mgr, format($q$update public.cycle_counts set filter_criteria = null where id = %L returning 1$q$, :cF),
+            $$select set_config('stockpilot.cc_criteria_write', pg_current_xact_id()::text, true)$$),
+  '42501:cycle_count_filter_frozen', 'C1d clearing the criteria is refused even with the flag raised (an update never passes)');
+create function pg_temp.hdr_ins() returns text language sql immutable as $$
+  select $q$insert into public.cycle_counts (organization_id, warehouse_id, scope, status, started_by, filter_criteria)
+    values ('f1453600-0000-4000-8000-00000000000a', 'f1453600-0000-4000-8000-0000000000c1', 'selection', 'in_progress',
+            'f1453600-0000-4000-8000-0000000000a1', '{"v":1,"kind":"filter","types":"books"}') returning 1$q$ $$;
+create function pg_temp.line_ins(p_cc uuid) returns text language sql immutable as $$
+  select format($q$insert into public.cycle_count_lines (cycle_count_id, item_id, warehouse_id, expected_quantity)
+                   values (%L, 'f1453600-0000-4000-8000-0000000000d5', 'f1453600-0000-4000-8000-0000000000c1', 12) returning 1$q$, p_cc) $$;
+select is(pg_temp.try(:mgr, pg_temp.hdr_ins(), $$select set_config('stockpilot.cc_criteria_write', '1', true)$$)
+          || ' ' || pg_temp.try(:mgr, pg_temp.hdr_ins(), $$select set_config('stockpilot.cc_criteria_write', 'yes', true)$$),
+  '42501:cycle_count_criteria_through_rpc 42501:cycle_count_criteria_through_rpc',
+  'C1e a stale transaction id or a word in the flag: the header insert is refused');
+select is(pg_temp.try(:mgr, pg_temp.line_ins(:cF), $$select set_config('stockpilot.cc_criteria_write', '1', true)$$)
+          || ' ' || pg_temp.try(:mgr, pg_temp.line_ins(:cF), $$select set_config('stockpilot.cc_criteria_write', 'yes', true)$$),
+  '42501:cycle_count_filter_frozen 42501:cycle_count_filter_frozen',
+  'C1e the same for the line insert');
+select is(pg_temp.try(:mgr, format($q$with i as (insert into public.cycle_count_lines (cycle_count_id, item_id, warehouse_id, expected_quantity)
+                                     values (%L, 'f1453600-0000-4000-8000-0000000000d5', 'f1453600-0000-4000-8000-0000000000c1', 12),
+                                            (%L, 'f1453600-0000-4000-8000-0000000000d5', 'f1453600-0000-4000-8000-0000000000c1', 12) returning 1)
+                                     select count(*)::text from i$q$, :cS, :cF)),
+  '42501:cycle_count_filter_frozen', 'C1e one insert mixing a hand-picked count and a filtered count is refused');
+-- R2 of REVIEW-1016: a permanent item delete. The line guard is a statement
+-- trigger, which fires as the outer statement's user even inside a cascade.
+select ok(not has_table_privilege('authenticated', 'public.inventory_items', 'DELETE'),
+  'C1f no API role may delete an item permanently (0359); granting it is a reviewed change (see C1f below)');
+select is(pg_temp.try(null, $$with d as (delete from public.inventory_items where id = 'f1453600-0000-4000-8000-0000000000d4' returning 1) select count(*)::text from d$$,
+            null, format($q$select count(*)::text from public.cycle_count_lines where cycle_count_id = %L$q$, :cF), 'service_role'),
+  '4', 'C1f a service-role delete of an item on a filtered count removes its line (5 lines become 4)');
+select is(pg_temp.try(:admA, $$with d as (delete from public.inventory_items where id = 'f1453600-0000-4000-8000-0000000000d4' returning 1) select count(*)::text from d$$,
+            'grant delete on public.inventory_items to authenticated'),
+  '42501:cycle_count_filter_frozen', 'C1f the same delete by an API-role admin (a grant made only here) is refused by the line guard');
+select is(pg_temp.try(:admA, $$with d as (delete from public.inventory_items where id = 'f1453600-0000-4000-8000-0000000000d4' returning 1) select count(*)::text from d$$,
+            'grant delete on public.inventory_items to authenticated; alter table public.cycle_count_lines disable trigger trg_zz_cycle_count_lines_filter_del'),
+  '1', 'C1f (control: with the line guard switched off, the same delete goes through, so the guard is what refuses it)');
 
 -- ══ H. Each reader's own totals ════════════════════════════════════════════
 insert into f14_keep values ('h1', pg_temp.keep(:mgr, pg_temp.st('both', null))::jsonb);

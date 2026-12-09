@@ -54,9 +54,17 @@
 --     start's one line insert). Hand-picked, whole-warehouse and recount
 --     counts are not held.
 -- The table owner, cascades and SET NULL actions (they run as the owner),
--- SECURITY DEFINER bodies and the service role are not held by either guard;
--- so a permanent delete of an item still removes its line (the item foreign
--- key cascades, as for every count today).
+-- SECURITY DEFINER bodies and the service role are not held by either guard,
+-- with one exception for the line guard: a statement trigger queued by a
+-- cascade fires as the user of the outer statement. So a cascade started by
+-- the owner or the service role passes, and so does one started by an API
+-- role that removes the count itself; one started by an API role that
+-- removes a line while its count stays (a permanent delete of an item on a
+-- filtered count) is refused. No API role can run one today: authenticated
+-- has no DELETE on inventory_items (0359). So a permanent delete of an item
+-- still removes its line (the item foreign key cascades, as for every count
+-- today) for every caller that can delete an item today (the owner and the
+-- service role).
 -- start_cycle_count, start_targeted_recount and every existing writer are
 -- unchanged; none of them sets filter_criteria, the warehouse or the scope
 -- of a count that has criteria, or adds or removes lines of one.
@@ -72,7 +80,8 @@
 -- when books are asked for (22023 books_module_off); the warehouse is the
 -- organization's and the caller may write it (22023 invalid_warehouse, one
 -- answer whether it exists or not). The role floor comes before the module
--- checks so a stranger learns nothing about an organization's modules.
+-- checks so these two functions tell a stranger nothing about an
+-- organization's modules.
 --
 -- Grants: the three functions REVOKE ALL FROM PUBLIC, anon; GRANT EXECUTE TO
 -- authenticated, service_role. The two guard functions: no EXECUTE for
@@ -671,7 +680,10 @@ comment on function public.tg_cycle_counts_filter_guard() is
 comment on function public.tg_cycle_count_lines_filter_guard() is
   'F14 (0536): statement-level guard on cycle_count_lines insert and delete: an API role adds or removes a line of a '
   'filtered count only under stockpilot.cc_criteria_write (the start''s one line insert). 42501 '
-  'cycle_count_filter_frozen. Other counts, the owner, cascades and the service role are not held.';
+  'cycle_count_filter_frozen. Other counts are not held. Statements run by the owner or the service role are not held, '
+  'including their cascades. A cascade started by an API-role statement that removes the count itself passes; one that '
+  'removes a line while its count stays (a permanent item delete) is refused, as the statement trigger fires as the '
+  'outer user. No API role can run one today (no DELETE on inventory_items, 0359).';
 
 -- ═══ 9. Post-conditions ═════════════════════════════════════════════════════
 do $f14_post$
@@ -680,28 +692,30 @@ declare
   r     record;
 begin
   for r in
-    select v.sig, v.want_cfg, v.api, p.oid as poid, p.prosecdef,
+    select v.sig, v.want_cfg, v.want_acl, p.oid as poid, p.prosecdef,
            coalesce(array_to_string(p.proconfig, ';'), '') as cfg,
            pg_get_userbyid(p.proowner) as owner,
-           has_function_privilege('anon', p.oid, 'execute') as anon_x,
-           has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
-           has_function_privilege('service_role', p.oid, 'execute') as svc_x,
-           exists (select 1 from aclexplode(p.proacl) x where x.grantee = 0) as public_x
+           (select array_agg(a::text order by a::text) from unnest(p.proacl) a)::text as got_acl
       from (values
-        ('public.cycle_count_filter_items(uuid,uuid,text,numeric)',                     'search_path=""',                  true),
-        ('public.cycle_count_filter_preview(uuid,uuid,text,numeric,integer,integer)',   'search_path=""',                  true),
-        ('public.start_filtered_cycle_count(uuid,uuid,text,numeric,text,text)',         'search_path="";lock_timeout=5s',  true),
-        ('public.tg_cycle_counts_filter_guard()',                                       'search_path=""',                  false),
-        ('public.tg_cycle_count_lines_filter_guard()',                                  'search_path=""',                  false)
-      ) v(sig, want_cfg, api)
+        ('public.cycle_count_filter_items(uuid,uuid,text,numeric)',                     'search_path=""',
+         '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}'),
+        ('public.cycle_count_filter_preview(uuid,uuid,text,numeric,integer,integer)',   'search_path=""',
+         '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}'),
+        ('public.start_filtered_cycle_count(uuid,uuid,text,numeric,text,text)',         'search_path="";lock_timeout=5s',
+         '{authenticated=X/postgres,postgres=X/postgres,service_role=X/postgres}'),
+        ('public.tg_cycle_counts_filter_guard()',                                       'search_path=""',
+         '{postgres=X/postgres}'),
+        ('public.tg_cycle_count_lines_filter_guard()',                                  'search_path=""',
+         '{postgres=X/postgres}')
+      ) v(sig, want_cfg, want_acl)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop
     if r.poid is null then
       v_bad := v_bad || format(' %s missing;', r.sig);
-    elsif r.prosecdef or r.cfg <> r.want_cfg or r.owner <> 'postgres' or r.anon_x or r.public_x
-          or r.auth_x <> r.api or r.svc_x <> r.api then
-      v_bad := v_bad || format(' %s posture (definer %s, %s, owner %s, anon %s, public %s, authenticated %s, service_role %s);',
-                               r.sig, r.prosecdef, r.cfg, r.owner, r.anon_x, r.public_x, r.auth_x, r.svc_x);
+    elsif r.prosecdef or r.cfg <> r.want_cfg or r.owner <> 'postgres'
+          or r.got_acl is distinct from r.want_acl then
+      v_bad := v_bad || format(' %s posture (definer %s, %s, owner %s, privileges %s);',
+                               r.sig, r.prosecdef, r.cfg, r.owner, coalesce(r.got_acl, 'default'));
     end if;
   end loop;
   if (select count(*) from pg_trigger t

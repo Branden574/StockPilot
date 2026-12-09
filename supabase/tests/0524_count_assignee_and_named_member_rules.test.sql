@@ -663,7 +663,7 @@ select is(
   'P2: the four helpers are SECURITY DEFINER with no EXECUTE for any API role, the two reads are for authenticated and service_role only, and the guard is SECURITY INVOKER');
 select is(
   (select string_agg(t.tgname || ' ' || t.tgenabled::text || ' ' || t.tgtype::text || ' '
-                     || (select string_agg(a.attname, ',') from pg_attribute a
+                     || (select string_agg(a.attname, ',' order by a.attname) from pg_attribute a
                           where a.attrelid = t.tgrelid and a.attnum = any (t.tgattr::int2[]))
                      || ' ' || t.tgfoid::regprocedure::text, ' | ' order by t.tgname)
      from pg_trigger t
@@ -675,7 +675,7 @@ select is(
   -- 0536 adds the filtered count guard, also after the status guard.
   'trg_zz_cycle_counts_zz_assignee_guard O 23 assigned_to tg_cycle_counts_assignee_guard() | '
   'trg_zz_cycle_counts_zz_filter_guard O 23 filter_criteria,scope,warehouse_id tg_cycle_counts_filter_guard() | after trg_zz_cycle_counts_status_guard',
-  'P3: the guard''s trigger: each row, before insert or update of assigned_to, enabled, firing after the status guard');
+  'P3: the guards'' triggers (0524 assignee, 0536 filter): each row, before insert or update of their columns, enabled, firing after the status guard');
 
 -- ══ Q. The preflight ══════════════════════════════════════════════════════
 select ok(pg_temp.try_pre(null) like '55000:cae_pre:%drifted%already exists%',
