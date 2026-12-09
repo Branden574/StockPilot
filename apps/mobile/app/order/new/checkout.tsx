@@ -73,7 +73,7 @@ import { storefrontOutcome, storefrontStateMessage } from '@/lib/order-storefron
 import { storefrontSession, useOffline, useStorefront, useStorefrontScope } from '@/lib/order-storefront/runtime';
 import { readRecentOrders } from '@/lib/order-storefront/recent';
 import { SAME_ORDER_READ_TIMEOUT_MS, readWithin } from '@/lib/order-storefront/same-order-guard';
-import { clockLabel, requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
+import { orderClockLabel, requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
 import { supabase } from '@/lib/supabase';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -298,7 +298,9 @@ export default function Checkout() {
     );
     const same = orders ? sameOrderCheck({ cartLines: lines, orders, now: Date.now() }) : null;
     if (same) {
-      Alert.alert(sameOrderCopy(clockLabel(same.placedAt)), undefined, [
+      // The order review's zone ("Times are in ..."), read here, not from the render's `zone`.
+      const asked = storefrontNeededByZone(ready?.orgTimezone);
+      Alert.alert(sameOrderCopy(orderClockLabel(same.placedAt, asked.ok ? asked.zone : null)), undefined, [
         { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel', onPress: finish },
         {
           text: SAME_ORDER_PLACE_AGAIN_COPY,

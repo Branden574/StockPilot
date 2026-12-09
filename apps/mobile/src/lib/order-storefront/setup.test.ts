@@ -7,6 +7,7 @@ import {
   catalogIsStale,
   catalogItems,
   clockLabel,
+  orderClockLabel,
   earmarkLabel,
   initialShipFrom,
   matchRequesters,
@@ -156,5 +157,20 @@ describe('the For sheet’s recent list says what is true (PO-4 review)', () => 
     expect(requesterListNote({ people: 0, matched: 0 })).toBe(CHECKOUT_REQUESTERS_NONE_COPY);
     expect(requesterListNote({ people: 5, matched: 0 })).toBe(CHECKOUT_REQUESTERS_NO_MATCH_COPY);
     expect(requesterListNote({ people: 5, matched: 2 })).toBeNull();
+  });
+
+  it('the same-order time is the organization zone\'s clock, in the same form (N46)', () => {
+    // 08:53 UTC on 2026-10-04 (daylight time) is 4:53 AM Eastern and 1:53 AM Pacific, whatever this
+    // phone's own zone is.
+    const at = Date.UTC(2026, 9, 4, 8, 53);
+    expect(orderClockLabel(at, 'America/New_York')).toBe('4:53 AM');
+    expect(orderClockLabel(at, 'America/Los_Angeles')).toBe('1:53 AM');
+    expect(orderClockLabel(Date.UTC(2026, 9, 4, 4, 5), 'America/New_York')).toBe('12:05 AM');
+    expect(orderClockLabel(Date.UTC(2026, 9, 4, 17, 0), 'America/New_York')).toBe('1:00 PM');
+  });
+
+  it('with no readable zone the time stays the phone\'s clock, as before (N46)', () => {
+    const at = new Date(2026, 9, 4, 9, 41).getTime();
+    expect(orderClockLabel(at, null)).toBe(clockLabel(at));
   });
 });
