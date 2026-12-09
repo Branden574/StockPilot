@@ -13,7 +13,6 @@ import { formatOrgDate, formatOrgTime } from '@/lib/timezone';
 import { cn } from '@/lib/utils';
 
 import { formatCalendarDate, orgDayOf, plainSpaces } from '@stockpilot/core';
-import { IntentLink } from '@/components/ui/intent-link';
 
 interface CalendarEvent {
   id: string;

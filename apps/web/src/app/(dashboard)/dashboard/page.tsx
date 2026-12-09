@@ -186,12 +186,12 @@ export default async function DashboardHome() {
             <>
               {canExportReports && (
                 <Button variant="outline" asChild>
-                  <Link href="/dashboard/reports">Export</Link>
+                  <Link prefetch={false} href="/dashboard/reports">Export</Link>
                 </Button>
               )}
               {canCreateItems && (
                 <Button variant="outline" asChild>
-                  <Link href="/dashboard/inventory/new">New item</Link>
+                  <Link prefetch={false} href="/dashboard/inventory/new">New item</Link>
                 </Button>
               )}
             </>
@@ -200,7 +200,7 @@ export default async function DashboardHome() {
         commitAction={
           can(ctx, 'purchase_orders:manage') ? (
             <Button asChild>
-              <Link href="/dashboard/purchase-orders/new">Receive stock</Link>
+              <Link prefetch={false} href="/dashboard/purchase-orders/new">Receive stock</Link>
             </Button>
           ) : null
         }

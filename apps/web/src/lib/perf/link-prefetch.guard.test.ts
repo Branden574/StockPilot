@@ -93,9 +93,7 @@ const EXEMPT: Record<string, { count: number; reason: string }> = {
 /** Rule 2 opt-in list. Paths are relative to apps/web/src. */
 const LINK_GRID_FILES = [
   // Dashboard: hero CTAs, Shift-command quick actions, needs-attention rows.
-  // app/(dashboard)/dashboard/page.tsx belongs here too (3 plain links, lines
-  // 177-191); it is left out only because the Overview partial-failure change
-  // (#964) is rewriting that file. Add it once #964 is merged.
+  'app/(dashboard)/dashboard/page.tsx',
   'components/dashboard/widgets/shared.tsx',
   'components/dashboard/widgets/shift-command.tsx',
   // Index grids.
