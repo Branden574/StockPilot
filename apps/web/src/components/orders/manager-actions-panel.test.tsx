@@ -236,6 +236,47 @@ describe('ManagerActionsPanel — reopen picking', () => {
     expect(screen.getByRole('button', { name: 'Reopen picking' })).toBeInTheDocument();
   });
 
+  it('says the picker is released when the assigned picker is no longer a member', async () => {
+    const user = userEvent.setup();
+    render(
+      <ManagerActionsPanel
+        {...baseProps({
+          status: 'picking_complete',
+          canApprove: true,
+          viewerRole: 'manager',
+          assignedPickerId: 'gone',
+          assignedPickerLeft: true,
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Reopen picking' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain(
+      'The picked quantities are kept. The assigned picker is released, because that person is no longer in this organization.',
+    );
+    expect(dialog.textContent).not.toContain('and the assigned picker are kept');
+  });
+
+  it('keeps the original sentence when the assigned picker is still a member', async () => {
+    const user = userEvent.setup();
+    render(
+      <ManagerActionsPanel
+        {...baseProps({
+          status: 'picking_complete',
+          canApprove: true,
+          viewerRole: 'manager',
+          assignedPickerId: 'present',
+        })}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Reopen picking' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain(
+      'The picked quantities and the assigned picker are kept, but the stock that was picked returns to Unplaced',
+    );
+    expect(dialog.textContent).not.toContain('no longer in this organization');
+  });
+
   it('hides Reopen picking from staff — manager-or-above override only', () => {
     render(
       <ManagerActionsPanel
