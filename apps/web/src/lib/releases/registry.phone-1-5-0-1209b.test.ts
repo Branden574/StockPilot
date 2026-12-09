@@ -65,13 +65,14 @@ describe('the phone release for the Grid racks update', () => {
     for (const e of release().entries) expect(e.whatChanged).toContain('version 1.5.0 and later');
   });
 
-  it('carries seven entries in order, none with a web link', () => {
+  it('carries eight entries in order, none with a web link', () => {
     expect(release().entries.map((e) => [e.id, e.category])).toEqual([
       ['phone-grid-cards-say-where-stock-sits', 'new'],
       ['phone-grid-group-photos-and-text-size', 'improved'],
       ['phone-item-movements-use-the-website-words', 'improved'],
       ['phone-home-names-a-kit-hand-out', 'fixed'],
       ['phone-new-count-follows-a-text-size-change', 'fixed'],
+      ['phone-count-list-search-cleared-on-account-change', 'fixed'],
       ['phone-offline-stock-changes-keep-their-order', 'improved'],
       ['phone-use-password-instead-clears-the-phone', 'improved'],
     ]);
@@ -88,6 +89,10 @@ describe('the phone release for the Grid racks update', () => {
     expect(aud('phone-new-count-follows-a-text-size-change')).toEqual({
       roles: ['owner', 'admin', 'manager'],
       anyPermission: ['cycle_counts:assign'],
+      modules: ['cycle_counts'],
+    });
+    expect(aud('phone-count-list-search-cleared-on-account-change')).toEqual({
+      anyPermission: ['cycle_counts:read', 'stock:adjust'],
       modules: ['cycle_counts'],
     });
     expect(aud('phone-offline-stock-changes-keep-their-order')).toEqual({ anyPermission: ['stock:adjust'] });
@@ -151,6 +156,14 @@ describe('the phone release for the Grid racks update: every quoted sentence is 
     expect(mobile('src/lib/home-movement.ts')).toContain("add: 'Added'");
     expect(mobile('src/screens/movements.tsx')).toContain("add: 'Added'");
     expect(mobile('src/lib/home-movement.ts')).toContain('if (isInternalMovementReason(reason)) return null;');
+  });
+
+  it('the count list search is what #1001 newly clears on an account change; count picks are not claimed (cleared since #748)', () => {
+    expect(mobile('src/lib/cycle-count-history.ts')).toContain('forgetOnAccountChange(forgetListViews);');
+    const all = JSON.stringify(release());
+    expect(all).not.toMatch(/picked for a count|count picks|last person's picks/i);
+    expect(entry('phone-offline-stock-changes-keep-their-order').title).toContain('Stock adjustments');
+    expect(all).not.toMatch(/Stock changes/);
   });
 
   it('the given-up line: 50 tries, Settings > Unsent work, and a wait of at most five minutes', () => {
