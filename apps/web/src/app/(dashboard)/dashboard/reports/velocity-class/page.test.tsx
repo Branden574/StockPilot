@@ -54,9 +54,12 @@ vi.mock('@/server/services/reports', () => ({
 
 import VelocityClassPage from './page';
 
-async function renderPage(days?: string) {
+async function renderPage(days?: string, page?: string) {
   const el = (await VelocityClassPage({
-    searchParams: Promise.resolve(days === undefined ? {} : { days }),
+    searchParams: Promise.resolve({
+      ...(days === undefined ? {} : { days }),
+      ...(page === undefined ? {} : { page }),
+    }),
   })) as React.ReactElement;
   render(el);
 }
@@ -193,5 +196,60 @@ describe('Velocity classes: figures and rows', () => {
     });
     await renderPage();
     expect(screen.getByText('No items in this org yet.')).toBeInTheDocument();
+  });
+});
+
+describe('Velocity classes: one page of rows', () => {
+  function manyRows(n: number) {
+    return Array.from({ length: n }, (_, i) => ({
+      itemId: `item-${i + 1}`,
+      sku: `SKU-${i + 1}`,
+      name: `Sample item ${i + 1}`,
+      warehouseName: 'North',
+      categoryName: null,
+      quantityOnHand: 5,
+      unitCost: 2,
+      unitsOut: 1,
+      valueOut: 2,
+      lastOutAt: null,
+      velocityClass: 'C' as const,
+    }));
+  }
+
+  beforeEach(() => {
+    velocityClass.mockResolvedValue({
+      rangeDays: 90,
+      totalValueOut: 500,
+      summary: { A: 0, B: 0, C: 250, D: 0 },
+      rows: manyRows(250),
+    });
+  });
+
+  it('draws the first 100 rows with the pager range, figures over every row', async () => {
+    await renderPage();
+    expect(screen.getAllByRole('row')).toHaveLength(101);
+    expect(screen.queryByText('Sample item 101')).not.toBeInTheDocument();
+    const pager = document.querySelector('[data-glass="pager"]') as HTMLElement;
+    expect(pager.textContent).toContain('Showing 1–100 of 250');
+    expect(screen.getByText('C · bottom 5%').parentElement?.textContent).toContain('250');
+  });
+
+  it('draws the page asked for, and keeps the days in the pager links', async () => {
+    await renderPage('180', '3');
+    expect(screen.getAllByRole('row')).toHaveLength(51);
+    expect(screen.getByText('Sample item 250')).toBeInTheDocument();
+    const prev = screen.getByRole('link', { name: /Prev/ });
+    expect(prev.getAttribute('href')).toBe('/dashboard/reports/velocity-class?days=180&page=2');
+  });
+
+  it('shows no pager for a single page', async () => {
+    velocityClass.mockResolvedValue({
+      rangeDays: 90,
+      totalValueOut: 0,
+      summary: { A: 0, B: 0, C: 40, D: 0 },
+      rows: manyRows(40),
+    });
+    await renderPage();
+    expect(document.querySelector('[data-glass="pager"]')).toBeNull();
   });
 });

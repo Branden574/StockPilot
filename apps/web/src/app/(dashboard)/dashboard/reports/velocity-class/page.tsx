@@ -6,6 +6,7 @@ import { SegmentedTabs } from '@/components/patterns/segmented-tabs';
 import { StatStrip, StatStripItem } from '@/components/patterns/stat-strip';
 import { PdfDownloadDropdown } from '@/components/reports/pdf-download-dropdown';
 import { Button } from '@/components/ui/button';
+import { Pagination } from '@/components/ui/pagination';
 import { IntentLink } from '@/components/ui/intent-link';
 import {
   Table,
@@ -18,6 +19,7 @@ import {
 import { ReportsService } from '@/server/services/reports';
 import { formatCurrency, formatNumber, formatRelative } from '@/lib/utils';
 import { cn } from '@/lib/utils';
+import { clampReportPage, pageOfRows } from '@/lib/reports/row-pages';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
 import { withContext } from '@/server/services/context';
 
@@ -58,7 +60,7 @@ const DAY_OPTIONS = [30, 60, 90, 180, 365] as const;
 export default async function VelocityClassPage({
   searchParams,
 }: {
-  searchParams: Promise<{ days?: string }>;
+  searchParams: Promise<{ days?: string; page?: string }>;
 }) {
   const blocked = await reportPageGate('velocity-class');
   if (blocked) return blocked;
@@ -70,6 +72,8 @@ export default async function VelocityClassPage({
   const days = clampDays(params.days);
   const svc = await ReportsService.forCurrentUser();
   const data = await svc.velocityClass(days);
+  // The figures above are over every row; the table draws one page.
+  const paged = pageOfRows(data.rows, clampReportPage(params.page));
 
   return (
     <div
@@ -142,7 +146,7 @@ export default async function VelocityClassPage({
                 </TableCell>
               </TableRow>
             )}
-            {data.rows.map((r) => (
+            {paged.rows.map((r) => (
               <TableRow key={r.itemId}>
                 <TableCell>
                   <ClassChip klass={r.velocityClass} />
@@ -179,6 +183,16 @@ export default async function VelocityClassPage({
             ))}
           </TableBody>
         </Table>
+        {paged.total > paged.pageSize && (
+          <Pagination
+            className="border-border border-t px-4 py-3"
+            page={paged.page}
+            pageSize={paged.pageSize}
+            total={paged.total}
+            basePath="/dashboard/reports/velocity-class"
+            baseParams={{ days: String(days) }}
+          />
+        )}
       </DetailSection>
     </div>
   );
