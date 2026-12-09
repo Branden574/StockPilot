@@ -337,3 +337,13 @@ describe('the Distribute screen and the event question (B162)', () => {
     expect(askAboutEvent).not.toHaveBeenCalled();
   });
 });
+
+describe('the kit page clears the event choice when the warehouse changes (B162)', () => {
+  it('a different warehouse starts with nothing chosen', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('app/bundles/[id].tsx', 'utf8');
+    expect(src).toContain('if (next !== warehouseId) setEventChoice(null);');
+    expect(src).toContain('onPress={() => chooseWarehouse(w.id)}');
+    expect(src).not.toContain('onPress={() => setWarehouseId(w.id)}');
+  });
+});

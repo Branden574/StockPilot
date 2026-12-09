@@ -127,7 +127,17 @@ export function handOutEventState(input: {
   askedByServer: boolean;
 }): HandOutEventState {
   const { candidates, warehouseId, choice, askedByServer } = input;
-  if (candidates === null) return { asked: false, events: [], missing: false, fields: {} };
+  // Not read: no question, and no field, so a hand-out is answered as before
+  // (and can be queued offline). Once the server has said an event exists it
+  // keeps refusing a request that names none until the events are read.
+  if (candidates === null) {
+    return {
+      asked: false,
+      events: [],
+      missing: false,
+      fields: askedByServer ? { notForAnEvent: false } : {},
+    };
+  }
   const events = candidates.filter((e) => e.warehouseId === warehouseId);
   const asked = events.length > 0 || askedByServer;
   if (!asked) return { asked, events, missing: false, fields: { notForAnEvent: false } };

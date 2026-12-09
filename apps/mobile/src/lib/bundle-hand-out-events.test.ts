@@ -74,6 +74,11 @@ describe('handOutEventState', () => {
     expect(s.fields).toEqual({});
   });
 
+  it('server asked and the list could not be read: still says no event was chosen, so the server keeps refusing', () => {
+    const s = handOutEventState({ ...base, candidates: null, askedByServer: true });
+    expect(s.fields).toEqual({ notForAnEvent: false });
+  });
+
   it('asks after the server said an event exists, even with none listed', () => {
     const s = handOutEventState({ ...base, candidates: [], askedByServer: true });
     expect(s.asked).toBe(true);

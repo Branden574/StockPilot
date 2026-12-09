@@ -189,6 +189,12 @@ export default function BundleDetail() {
     setEventCandidates(null);
     void loadKitEvents();
   }, [access, canDistribute, loadKitEvents]);
+  // The event question depends on the warehouse: a choice made for another is
+  // not carried over.
+  function chooseWarehouse(next: string) {
+    if (next !== warehouseId) setEventChoice(null);
+    setWarehouseId(next);
+  }
   function askAboutEvent() {
     setAskedByServer(true);
     setEventChoice(null);
@@ -582,7 +588,7 @@ export default function BundleDetail() {
                   return (
                     <Pressable
                       key={w.id}
-                      onPress={() => setWarehouseId(w.id)}
+                      onPress={() => chooseWarehouse(w.id)}
                       // A choice: VoiceOver hears its name and whether it is
                       // the one chosen (it heard neither).
                       accessibilityRole="button"
