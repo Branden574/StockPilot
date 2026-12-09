@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vitest';
 
-import { CycleCountSheetPdf, type CycleCountPdfLine } from './cycle-count';
+import { CC_DESCRIPTION_MAX_CHARS, CycleCountSheetPdf, type CycleCountPdfLine } from './cycle-count';
 
 /**
  * N63: the count sheet's render time grew with the square of its row count
@@ -107,4 +107,51 @@ describe('count sheet render time (N63)', () => {
     },
     120_000,
   );
+
+  it(
+    'a 5,000-character description prints up to the cap, and every page keeps its header and footer',
+    async () => {
+      // Made-up words, each numbered so any lost word shows.
+      const words = Array.from({ length: 1_000 }, (_, i) => `w${String(i).padStart(3, '0')}`);
+      const long = words.join(' ').slice(0, 5_000);
+      expect(long.length).toBe(4_999);
+      const lines = rows(120);
+      lines[29] = { ...lines[29]!, name: long };
+      const pdf = await renderToBuffer(
+        <CycleCountSheetPdf
+          cycle={{
+            id: 'cc-1',
+            countNumber: 7,
+            warehouseId: 'w-1',
+            scope: 'warehouse',
+            warehouseName: 'North Annex',
+            notes: null,
+            startedAt: '2026-11-03T16:00:00Z',
+            status: 'in_progress',
+          }}
+          lines={lines}
+          org={{ name: 'Brightwater Learning Co', logoUrl: null }}
+        />,
+      );
+      const pages = await pagesOf(pdf);
+      // Every row still prints once, in order.
+      const skus = pages.flat().filter((s) => /^LW-\d{5}$/.test(s));
+      expect(skus).toEqual(Array.from({ length: 120 }, (_, i) => sku(i + 1)));
+      // The description prints exactly up to the cap: its first 499
+      // characters, whole, then "…"; nothing before the cut is lost.
+      // pdf.js reads the ellipsis glyph back as three dots.
+      const printed = pages.flat().join(' ').replace(/\s+/g, ' ').replace(/\.\.\./g, '…');
+      const kept = Array.from(long).slice(0, CC_DESCRIPTION_MAX_CHARS - 1).join('').trimEnd();
+      expect(printed).toContain(`${kept}…`);
+      for (const w of kept.split(' ')) expect(printed).toContain(w);
+      expect(printed).not.toContain(words[200]);
+      // The header and footer are on every page, the last included.
+      pages.forEach((p, i) => {
+        expect(p, `page ${i + 1}`).toContain('SKU');
+        expect(p, `page ${i + 1}`).toContain(`Page ${i + 1} of ${pages.length}`);
+      });
+    },
+    120_000,
+  );
 });
+
