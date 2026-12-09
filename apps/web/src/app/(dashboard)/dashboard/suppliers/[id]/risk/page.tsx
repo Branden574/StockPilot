@@ -58,6 +58,7 @@ import {
   type SupplierRiskSeat,
 } from '@/server/services/supplier-risk';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (every page under suppliers draws
 // the shared frame's root; glass-scope.guard.test.ts reads the folder).
 import '@/styles/liquid-glass/pages/ops.css';
@@ -498,13 +499,13 @@ export default async function SupplierRiskReviewPage({
                   </TableCell>
                   <TableCell className="text-right">
                     {v.status === 'final' && !v.isCurrent ? (
-                      <Link
+                      <IntentLink
                         href={`${here}?version=${v.reviewId}`}
                         className="text-accent underline-offset-4 hover:underline"
                         aria-label={`Read version ${v.version}`}
                       >
                         Read
-                      </Link>
+                      </IntentLink>
                     ) : null}
                   </TableCell>
                 </TableRow>

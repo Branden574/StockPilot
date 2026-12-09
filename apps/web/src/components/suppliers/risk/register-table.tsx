@@ -1,4 +1,3 @@
-import Link from 'next/link';
 
 import {
   VENDOR_RISK_DATA_LEVEL_WORDS,
@@ -28,6 +27,7 @@ import {
 } from '@/lib/supplier-risk/words';
 import { supplierNameAsText } from '@/lib/supplier-risk/reminder-words';
 import type { SupplierRiskRegisterRow } from '@/server/services/supplier-risk';
+import { IntentLink } from '@/components/ui/intent-link';
 
 const DUE_TONE = {
   overdue: 'destructive',
@@ -137,13 +137,13 @@ export function SupplierRiskRegisterTable({
               ) : null}
             </TableCell>
             <TableCell className="text-right align-top">
-              <Link
+              <IntentLink
                 href={`/dashboard/suppliers/${row.supplierId}/risk`}
                 className="text-accent hover:text-foreground underline-offset-4 hover:underline"
                 aria-label={`Open the vendor review of ${supplierNameAsText(row.supplierName) || 'a supplier'}`}
               >
                 Open
-              </Link>
+              </IntentLink>
             </TableCell>
           </TableRow>
         ))}

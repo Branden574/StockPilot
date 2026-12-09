@@ -1,5 +1,4 @@
 import { Landmark, Printer } from 'lucide-react';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import * as React from 'react';
 
@@ -161,6 +160,7 @@ import { cn, formatNumber, formatRelative } from '@/lib/utils';
 import { PageTour } from '@/components/onboarding/page-tour';
 import { ORDER_DETAIL_TOUR } from '@/lib/onboarding/tours';
 import { HelpTip } from '@/components/onboarding/help-tip';
+import { IntentLink } from '@/components/ui/intent-link';
 // Liquid Glass's composition of this page (Order-Detail.dc.html), scoped to
 // the glass root and this page's data-glass-page root; inert in Classic.
 import '@/styles/liquid-glass/pages/order-detail.css';
@@ -1853,7 +1853,7 @@ export default async function OrderDetailPage({
                         <TableCell>
                           {l.item ? (
                             <>
-                              <Link
+                              <IntentLink
                                 href={`/dashboard/inventory/${l.item.id}`}
                                 className="group/item block rounded-sm"
                               >
@@ -1863,7 +1863,7 @@ export default async function OrderDetailPage({
                                 <div className="text-muted-foreground font-mono text-[11.5px] leading-[18px]">
                                   {l.item.sku}
                                 </div>
-                              </Link>
+                              </IntentLink>
                               {/* A pill on one line (radius half its 20 px
                                 height); a name longer than the column wraps
                                 into a rounded box with the icon on its first
@@ -2038,12 +2038,12 @@ export default async function OrderDetailPage({
                     <li key={r.id} className="px-[18px] py-3" data-testid="order-return">
                       <div className="flex flex-wrap items-center gap-2 text-[13.5px]">
                         {returnsLinkable ? (
-                          <Link
+                          <IntentLink
                             href={`/dashboard/returns/${r.id}`}
                             className="text-accent hover:text-foreground font-mono font-medium tabular-nums hover:underline"
                           >
                             {returnHandle(r)}
-                          </Link>
+                          </IntentLink>
                         ) : (
                           <span className="font-mono font-medium tabular-nums">
                             {returnHandle(r)}

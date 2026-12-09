@@ -21,6 +21,7 @@ import { MaintenanceRequestsService } from '@/server/services/maintenance-reques
 
 import { can, formatMaintenanceRequestNumber, MAINTENANCE_STATUS_LABELS, type MaintenanceStatus } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -297,13 +298,13 @@ export default async function MaintenancePage({
               {visible.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="whitespace-nowrap">
-                    <Link
+                    <IntentLink
                       className="text-foreground font-mono text-[13px] font-medium tabular-nums underline-offset-2 hover:underline"
                       href={`/dashboard/maintenance/${r.id}`}
                     >
                       {formatMaintenanceRequestNumber(r.requestNumber, r.createdAt) ??
                         r.requestNumber}
-                    </Link>
+                    </IntentLink>
                   </TableCell>
                   <TableCell className="max-w-[28ch] truncate">{r.subject}</TableCell>
                   <TableCell className="whitespace-nowrap">

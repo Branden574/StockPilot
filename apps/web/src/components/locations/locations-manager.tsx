@@ -1,7 +1,6 @@
 'use client';
 
 import { Building2, History, Loader2, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import Link from 'next/link';
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -49,6 +48,7 @@ import {
   updateLocationAction,
 } from '@/server/actions/locations';
 import { useRouter } from 'next/navigation';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface LocationRow {
   id: string;
@@ -312,12 +312,12 @@ export function LocationsManager({
                       <TableCell className="text-foreground font-medium">
                         {/* The location's own page (F1-3): what is held here
                             and when each item was last counted. */}
-                        <Link
+                        <IntentLink
                           href={`/dashboard/locations/${row.id}`}
                           className="underline-offset-4 [overflow-wrap:anywhere] hover:underline"
                         >
                           {row.name}
-                        </Link>
+                        </IntentLink>
                       </TableCell>
                       <TableCell className="text-muted-foreground whitespace-nowrap text-[11px] uppercase tracking-[0.06em]">
                         {row.type ?? '—'}

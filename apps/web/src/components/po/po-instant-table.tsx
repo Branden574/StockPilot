@@ -1,7 +1,6 @@
 'use client';
 
 import { ChevronRight, Search, X } from 'lucide-react';
-import Link from 'next/link';
 import * as React from 'react';
 
 import { FilterBar } from '@/components/patterns/filter-bar';
@@ -23,6 +22,7 @@ import { cn, formatCurrency } from '@/lib/utils';
 
 import { formatCalendarDate } from '@stockpilot/core';
 
+import { IntentLink } from '@/components/ui/intent-link';
 import './po-list.css';
 
 export interface PoInstantRow {
@@ -170,12 +170,12 @@ export function PoListTable({
                   {/* Top-aligned, the mono number sets its own line as it did as
                       a flex item, rather than sitting on the sans face's
                       baseline a pixel lower. */}
-                  <Link
+                  <IntentLink
                     href={`/dashboard/purchase-orders/${po.id}`}
                     className="text-foreground whitespace-nowrap align-top font-mono text-[13.5px] font-medium hover:underline"
                   >
                     {po.po_number}
-                  </Link>
+                  </IntentLink>
                 </TableCell>
                 <TableCell
                   role="cell"
@@ -213,7 +213,7 @@ export function PoListTable({
                   </span>
                 </TableCell>
                 <TableCell role="cell" className="w-8 pl-1 text-right">
-                  <Link
+                  <IntentLink
                     href={`/dashboard/purchase-orders/${po.id}`}
                     aria-label={`Open ${po.po_number}`}
                     className={cn(
@@ -225,7 +225,7 @@ export function PoListTable({
                       aria-hidden
                       className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5"
                     />
-                  </Link>
+                  </IntentLink>
                 </TableCell>
               </TableRow>
             );

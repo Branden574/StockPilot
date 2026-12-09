@@ -18,6 +18,7 @@ import { isNextControlFlowError, reportError } from '@/lib/error-reporter';
 import { canOpenCountPage } from '@/lib/verification/count-page-access';
 import { ServiceError, withContext } from '@/server/services/context';
 import { VerificationService, type ItemVerification } from '@/server/services/verification';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * "LAST PHYSICAL COUNT" FOR ONE ITEM (F1-3), on the item page and on an
@@ -279,12 +280,12 @@ export function VerificationIssueChips({
     <ul className="flex flex-wrap gap-1.5">
       {issues.map((i) => (
         <li key={i.id} data-testid="verification-issue-chip">
-          <Link
+          <IntentLink
             href={`/dashboard/exceptions/${i.id}`}
             className="hover:bg-muted inline-flex items-center rounded-full border border-[var(--ed-line-strong)] px-2 py-px text-xs/[18px] font-medium transition-colors"
           >
             {verificationIssueChipCopy(i)}
-          </Link>
+          </IntentLink>
         </li>
       ))}
     </ul>

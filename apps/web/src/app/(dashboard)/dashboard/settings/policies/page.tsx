@@ -30,6 +30,7 @@ import {
   type PolicyRead,
   type PolicySeat,
 } from '@/server/services/policies';
+import { IntentLink } from '@/components/ui/intent-link';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -107,9 +108,9 @@ export default async function PoliciesSettingsPage() {
             {POLICY_STARTERS.map((s) => (
               <div key={s.kind} className="space-y-1">
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`${POLICY_ADMIN_NEW_PATH}?starter=${s.kind}`}>
+                  <IntentLink href={`${POLICY_ADMIN_NEW_PATH}?starter=${s.kind}`}>
                     {POLICY_PAGE_COPY.starterPick}: {s.title}
-                  </Link>
+                  </IntentLink>
                 </Button>
                 <p className="text-muted-foreground text-[12px]">{POLICY_PAGE_COPY.starterBadge}</p>
               </div>
