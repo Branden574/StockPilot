@@ -21,11 +21,15 @@ import {
 
 describe('classifyDrainFailure — account disabled (original rule)', () => {
   it('rejects a 401 while the account is known disabled', () => {
-    expect(classifyDrainFailure({ status: 401 }, { accountDisabled: true, setUp: 'clear' })).toBe('rejected');
+    expect(classifyDrainFailure({ status: 401 }, { accountDisabled: true, setUp: 'clear' })).toBe(
+      'rejected',
+    );
   });
 
   it('keeps a 401 retryable when the account is NOT disabled — that is a token blip', () => {
-    expect(classifyDrainFailure({ status: 401 }, { accountDisabled: false, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure({ status: 401 }, { accountDisabled: false, setUp: 'clear' })).toBe(
+      'failed',
+    );
   });
 });
 
@@ -35,35 +39,60 @@ describe('classifyDrainFailure — definitive refusals are terminal (SP-006 / SP
   it.each([400, 403, 409, 422])('rejects a %i whether or not the account is disabled', (status) => {
     // A 403 here is one a check made after the refusal found no authenticator
     // set-up owed in the row's workspace (setUp 'clear'); see the next block.
-    expect(classifyDrainFailure({ status }, { accountDisabled: false, setUp: 'clear' })).toBe('rejected');
-    expect(classifyDrainFailure({ status }, { accountDisabled: true, setUp: 'clear' })).toBe('rejected');
+    expect(classifyDrainFailure({ status }, { accountDisabled: false, setUp: 'clear' })).toBe(
+      'rejected',
+    );
+    expect(classifyDrainFailure({ status }, { accountDisabled: true, setUp: 'clear' })).toBe(
+      'rejected',
+    );
   });
 
   it('rejects a 404 that carries a JSON error code — the route judged the resource', () => {
-    expect(classifyDrainFailure({ status: 404, code: 'not_found' }, { accountDisabled: false, setUp: 'clear' })).toBe('rejected');
+    expect(
+      classifyDrainFailure(
+        { status: 404, code: 'not_found' },
+        { accountDisabled: false, setUp: 'clear' },
+      ),
+    ).toBe('rejected');
   });
 
   it('keeps a bare 404 retryable — a framework 404 (deploy skew, older binary) is not a verdict', () => {
-    expect(classifyDrainFailure({ status: 404 }, { accountDisabled: false, setUp: 'clear' })).toBe('failed');
-    expect(classifyDrainFailure({ status: 404, code: '' }, { accountDisabled: false, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure({ status: 404 }, { accountDisabled: false, setUp: 'clear' })).toBe(
+      'failed',
+    );
+    expect(
+      classifyDrainFailure({ status: 404, code: '' }, { accountDisabled: false, setUp: 'clear' }),
+    ).toBe('failed');
   });
 });
 
 describe('classifyDrainFailure — transient failures stay retryable', () => {
   it.each([408, 429, 500, 502, 503])('keeps a %i retryable', (status) => {
-    expect(classifyDrainFailure({ status }, { accountDisabled: true, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure({ status }, { accountDisabled: true, setUp: 'clear' })).toBe(
+      'failed',
+    );
   });
 
   it('never rejects a network error or a timeout, even while disabled', () => {
-    expect(classifyDrainFailure(new Error('Network request failed'), { accountDisabled: true, setUp: 'clear' })).toBe('failed');
     expect(
-      classifyDrainFailure(new Error('Request timed out. Check your connection and try again.'), { accountDisabled: true, setUp: 'clear' }),
+      classifyDrainFailure(new Error('Network request failed'), {
+        accountDisabled: true,
+        setUp: 'clear',
+      }),
+    ).toBe('failed');
+    expect(
+      classifyDrainFailure(new Error('Request timed out. Check your connection and try again.'), {
+        accountDisabled: true,
+        setUp: 'clear',
+      }),
     ).toBe('failed');
   });
 
   it('tolerates null, undefined and non-object throws', () => {
     expect(classifyDrainFailure(null, { accountDisabled: true, setUp: 'clear' })).toBe('failed');
-    expect(classifyDrainFailure(undefined, { accountDisabled: true, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure(undefined, { accountDisabled: true, setUp: 'clear' })).toBe(
+      'failed',
+    );
     expect(classifyDrainFailure('401', { accountDisabled: true, setUp: 'clear' })).toBe('failed');
   });
 
@@ -76,7 +105,9 @@ describe('classifyDrainFailure — transient failures stay retryable', () => {
         { accountDisabled: true, setUp: 'clear' },
       ),
     ).toBe('failed');
-    expect(classifyDrainFailure({ status: '403' }, { accountDisabled: true, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure({ status: '403' }, { accountDisabled: true, setUp: 'clear' })).toBe(
+      'failed',
+    );
   });
 });
 
@@ -132,7 +163,11 @@ describe('classifyDrainFailure: a 403 and the authenticator policy', () => {
       code: 'aal2_required',
       message: 'Re-authenticate with MFA before performing this action.',
     },
-    'missing permission': { status: 403, code: 'forbidden', message: 'Missing permission: stock:adjust' },
+    'missing permission': {
+      status: 403,
+      code: 'forbidden',
+      message: 'Missing permission: stock:adjust',
+    },
     'another reason in details': {
       status: 403,
       code: 'forbidden',
@@ -147,24 +182,30 @@ describe('classifyDrainFailure: a 403 and the authenticator policy', () => {
     },
   } as const;
 
-  const FINAL_AT_ONCE: readonly string[] = ['another reason in details', 'module off, as the code, no details'];
-
-  it.each(
-    Object.entries(shapes).filter(([name]) => !FINAL_AT_ONCE.includes(name)),
-  )('%s: kept while the check is owed or unknown', (_name, err) => {
-    for (const setUp of ['owed', 'unknown'] as const) {
-      expect(classifyDrainFailure(err, { accountDisabled: false, setUp })).toBe('failed');
-    }
-  });
-
-  it.each([
+  const FINAL_AT_ONCE: readonly string[] = [
     'another reason in details',
     'module off, as the code, no details',
-  ] as const)('%s: final whatever the check says', (name) => {
-    for (const setUp of ['owed', 'unknown', 'clear'] as const) {
-      expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp })).toBe('rejected');
-    }
-  });
+  ];
+
+  it.each(Object.entries(shapes).filter(([name]) => !FINAL_AT_ONCE.includes(name)))(
+    '%s: kept while the check is owed or unknown',
+    (_name, err) => {
+      for (const setUp of ['owed', 'unknown'] as const) {
+        expect(classifyDrainFailure(err, { accountDisabled: false, setUp })).toBe('failed');
+      }
+    },
+  );
+
+  it.each(['another reason in details', 'module off, as the code, no details'] as const)(
+    '%s: final whatever the check says',
+    (name) => {
+      for (const setUp of ['owed', 'unknown', 'clear'] as const) {
+        expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp })).toBe(
+          'rejected',
+        );
+      }
+    },
+  );
 
   it.each([
     'set-up answer with details',
@@ -174,8 +215,12 @@ describe('classifyDrainFailure: a 403 and the authenticator policy', () => {
   ] as const)('%s: kept even when the check says clear', (name) => {
     // The server's own policy read can fail and hold the member to the
     // strictest policy, so its authenticator answer is never final here.
-    expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp: 'clear' })).toBe('failed');
-    expect(classifyDrainFailure(shapes[name], { accountDisabled: true, setUp: 'clear' })).toBe('failed');
+    expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp: 'clear' })).toBe(
+      'failed',
+    );
+    expect(classifyDrainFailure(shapes[name], { accountDisabled: true, setUp: 'clear' })).toBe(
+      'failed',
+    );
   });
 
   it.each([
@@ -183,33 +228,48 @@ describe('classifyDrainFailure: a 403 and the authenticator policy', () => {
     'missing permission',
     'a 403 with no JSON body',
   ] as const)('%s: final once the check says clear', (name) => {
-    expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp: 'clear' })).toBe('rejected');
+    expect(classifyDrainFailure(shapes[name], { accountDisabled: false, setUp: 'clear' })).toBe(
+      'rejected',
+    );
   });
 
   it('the other refusals are final whatever the check says', () => {
     for (const status of [400, 409, 422]) {
       for (const setUp of ['owed', 'unknown', 'clear'] as const) {
-        expect(classifyDrainFailure({ status }, { accountDisabled: false, setUp })).toBe('rejected');
+        expect(classifyDrainFailure({ status }, { accountDisabled: false, setUp })).toBe(
+          'rejected',
+        );
       }
     }
     for (const setUp of ['owed', 'unknown', 'clear'] as const) {
-      expect(classifyDrainFailure({ status: 404, code: 'not_found' }, { accountDisabled: false, setUp })).toBe(
-        'rejected',
-      );
+      expect(
+        classifyDrainFailure({ status: 404, code: 'not_found' }, { accountDisabled: false, setUp }),
+      ).toBe('rejected');
     }
   });
 
   it('a 401 is decided by the account rule, whatever the check says', () => {
     for (const setUp of ['owed', 'unknown', 'clear'] as const) {
-      expect(classifyDrainFailure({ status: 401 }, { accountDisabled: false, setUp })).toBe('failed');
-      expect(classifyDrainFailure({ status: 401 }, { accountDisabled: true, setUp })).toBe('rejected');
+      expect(classifyDrainFailure({ status: 401 }, { accountDisabled: false, setUp })).toBe(
+        'failed',
+      );
+      expect(classifyDrainFailure({ status: 401 }, { accountDisabled: true, setUp })).toBe(
+        'rejected',
+      );
     }
   });
 
   it('keptForSetUpCheck names exactly the 403s that were kept', () => {
     expect(keptForSetUpCheck(shapes['missing permission'])).toBe(true);
     expect(keptForSetUpCheck(shapes['set-up answer with details'])).toBe(true);
-    for (const other of [{ status: 401 }, { status: 400 }, { status: 500 }, { status: '403' }, null, new Error('x')]) {
+    for (const other of [
+      { status: 401 },
+      { status: 400 },
+      { status: 500 },
+      { status: '403' },
+      null,
+      new Error('x'),
+    ]) {
       expect(keptForSetUpCheck(other)).toBe(false);
     }
   });
@@ -261,5 +321,17 @@ describe('answeredWithRefusal: a 4xx answer, and nothing else', () => {
     expect(answeredWithRefusal({ status: '403' })).toBe(false);
     expect(answeredWithRefusal(null)).toBe(false);
     expect(answeredWithRefusal(undefined)).toBe(false);
+  });
+});
+
+describe('keptRowDue with the phone clock set back (N61)', () => {
+  it('a last attempt later than now counts as due: the wait is never longer than the intended one', () => {
+    const now = 1_000_000;
+    expect(keptRowDue(3, now + 24 * 60 * 60 * 1000, now)).toBe(true);
+  });
+
+  it('a last attempt a moment ago still waits', () => {
+    const now = 1_000_000;
+    expect(keptRowDue(3, now - 1000, now)).toBe(false);
   });
 });

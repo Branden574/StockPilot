@@ -169,6 +169,9 @@ export function keptRowDue(
   now: number,
 ): boolean {
   if (!lastAttemptAt) return true;
+  // A phone clock set back leaves the last attempt in the future: that row is
+  // due, never held longer than the wait it was meant to have (N61).
+  if (lastAttemptAt > now) return true;
   const delay = Math.min(2 ** (attempts ?? 0) * 1000, KEPT_ROW_MAX_BACKOFF_MS);
   return now - lastAttemptAt >= delay;
 }

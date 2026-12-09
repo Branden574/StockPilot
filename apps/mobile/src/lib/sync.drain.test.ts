@@ -2391,6 +2391,74 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     expect(queueMock.markOk).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a 401 on a live account', () => httpError(401, 'unauthenticated'), true],
+    ['a framework 404 (no such route)', () => httpError(404, 'Not Found'), true],
+  ])(
+    '%s holds the later adjustments of its scope for the rest of the pass (N61)',
+    async (_n, err) => {
+      apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+        calls.log.push(`api:${path}`);
+        opts?.onSend?.();
+        if (path.includes('/p1/')) throw err();
+        return { ok: true };
+      });
+      pending([adjust(0), later62()]);
+      expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
+      expect(calls.log).not.toContain('api:/api/v1/items/p2/adjust');
+      // Nothing lost: the first stays queued (failed), the later one was never marked sending.
+      expect(calls.log).toContain('markFailed:61');
+      expect(calls.log).not.toContain('markSending:62');
+    },
+  );
+
+  it('a send that never left the phone holds the later adjustments of its scope', async () => {
+    // api() never handed the request to fetch (no onSend): provably not written.
+    apiMock.api.mockImplementation(async (path: string) => {
+      calls.log.push(`api:${path}`);
+      throw new Error('No session');
+    });
+    pending([adjust(0), later62()]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
+    expect(calls.log).not.toContain('api:/api/v1/items/p2/adjust');
+  });
+
+  it('another organization and every other kind still go while one scope is held', async () => {
+    apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+      calls.log.push(`api:${path}`);
+      opts?.onSend?.();
+      if (path.includes('/p1/')) throw httpError(401, 'unauthenticated');
+      return { ok: true };
+    });
+    const other: Row = { ...later62(), id: 63, idempotencyKey: 'k63', organizationId: 'org-b' };
+    const receipt: Row = { ...RECEIPT, id: 70, organizationId: 'org-a', userId: 'u1' };
+    pending([adjust(0), later62(), other, receipt]);
+    await drainQueue();
+    expect(calls.log).not.toContain('markSending:62');
+    expect(calls.log).toContain('markOk:63');
+    expect(calls.log).toContain('markOk:70');
+  });
+
+  it('the next pass sends the failed row first, then the one behind it: order kept, each once', async () => {
+    let refuse = true;
+    apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+      calls.log.push(`api:${path}`);
+      opts?.onSend?.();
+      if (refuse && path.includes('/p1/')) throw httpError(401, 'unauthenticated');
+      return { ok: true };
+    });
+    pending([adjust(0), later62()]);
+    await drainQueue();
+    refuse = false;
+    calls.log = [];
+    pending([adjust(1), later62()]);
+    await drainQueue();
+    expect(calls.log.filter((l) => l.startsWith('api:'))).toEqual([
+      'api:/api/v1/items/p1/adjust',
+      'api:/api/v1/items/p2/adjust',
+    ]);
+  });
+
   it('a row that gave up does not hold the adjustments behind it', async () => {
     answers(() => {
       throw marker();
