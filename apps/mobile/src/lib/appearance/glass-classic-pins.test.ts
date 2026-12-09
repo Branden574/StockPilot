@@ -320,8 +320,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned a third time with the owner's yes for this one file (Classic is meant to change:
   // the Move stock / Put away button wraps its label, so it is no longer cut to "Move sto..." at
   // the larger text sizes). Before this the pin was fd7daa69...826a.
+  // Re-pinned for N71 (Classic is meant to change: Move stock and put-away show the destination
+  // chips in aisle rows in natural order, "3-A" before "29-C", as the web's rack grid does, with
+  // Unplaced first, then the aisles, "Other" and "Crates"; the same chips, picks and words
+  // otherwise; owner's delegation 2026-12-08). Before this the pin was df443d9b...c313.
   'src/components/move-stock-modal.tsx':
-    'df443d9be3157895f7bd77b0e3d0ad60a31aebcccf47bac38e3190c0942ac313',
+    'e40722387038c3cf6791f41daf69a6a023788518039b785464593fe00132781d',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
   // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
