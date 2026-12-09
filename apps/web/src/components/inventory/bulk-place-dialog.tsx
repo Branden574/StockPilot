@@ -25,6 +25,7 @@ import {
   CurrentStorageSummary,
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
+import { LocationGridPicker } from '@/components/inventory/location-grid-picker';
 import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
@@ -66,7 +67,6 @@ import {
   destinationFromFields,
   destinationIsRecordedStorage,
   destinationLabel,
-  destinationOptionLabel,
   destinationPhrase,
   destinationPosition,
   EMPTY_DESTINATION_FIELDS,
@@ -707,18 +707,12 @@ export function BulkPlaceDialog({
                       ? 'Pick an existing rack, crate or site (optional)'
                       : 'Pick an existing rack / crate (optional)'}
                   </Label>
-                  <Select value={destId} onValueChange={pickExisting}>
-                    <SelectTrigger aria-labelledby="bulk-existing-label">
-                      <SelectValue placeholder="Fill in from an existing location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {destinations.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {destinationOptionLabel(d)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <LocationGridPicker
+                    labelledBy="bulk-existing-label"
+                    options={destinations}
+                    value={destId}
+                    onChange={pickExisting}
+                  />
                   {selectedDestination && (
                     <DestinationCrateNote
                       crateColor={selectedDestination.crateColor}
@@ -739,19 +733,13 @@ export function BulkPlaceDialog({
               <>
                 <div className="space-y-1.5">
                   <Label id="bulk-to-label">To location</Label>
-                  <Select value={destId} onValueChange={pickExisting}>
-                    <SelectTrigger aria-labelledby="bulk-to-label">
-                      <SelectValue placeholder="Select destination" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {destinations.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {destinationOptionLabel(d)}
-                        </SelectItem>
-                      ))}
-                      <SelectItem value={NEW_RACK_SENTINEL}>+ New rack</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <LocationGridPicker
+                    labelledBy="bulk-to-label"
+                    options={destinations}
+                    value={destId}
+                    onChange={pickExisting}
+                    newAction={{ value: NEW_RACK_SENTINEL, label: '+ New rack' }}
+                  />
                   {selectedDestination && (
                     <DestinationCrateNote
                       crateColor={selectedDestination.crateColor}

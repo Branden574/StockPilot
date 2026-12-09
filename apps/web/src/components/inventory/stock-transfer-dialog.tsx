@@ -25,6 +25,7 @@ import {
   CurrentStorageSummary,
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
+import { LocationGridPicker } from '@/components/inventory/location-grid-picker';
 import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
@@ -56,6 +57,7 @@ import {
   type CrateSwitch,
 } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
+import { quantitiesByLocation } from '@/lib/locations/location-grid';
 import {
   destinationFromFields,
   destinationIsRecordedStorage,
@@ -322,6 +324,17 @@ export function StockTransferDialog({
   }, [locations, fromLocation, writableWarehouseIds]);
 
   const fromLoc = locations.find((l) => l.id === fromLocation);
+
+  // THE GRID (N64): the same destinations, plus the source itself shown but
+  // not choosable, so the operator sees where the stock is coming from. The
+  // Staging source is never shown (it is never a destination either).
+  const sourceInGrid = fromLoc && fromLoc.kind !== 'staging' ? fromLoc : null;
+  const gridOptions = React.useMemo(
+    () => (sourceInGrid ? [...destinationLocations, sourceInGrid] : destinationLocations),
+    [destinationLocations, sourceInGrid],
+  );
+  // This item's quantity at each place: the holdings this dialog already has.
+  const quantitiesHere = React.useMemo(() => quantitiesByLocation(holdings), [holdings]);
   const toLoc = locations.find((l) => l.id === toLocation);
   const crossWarehouse =
     !isNew && !!fromLoc && !!toLoc && fromLoc.warehouse_id !== toLoc.warehouse_id;
@@ -804,28 +817,22 @@ export function StockTransferDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={`${fieldId}-to`}>
+              <Label id={`${fieldId}-to-label`}>
                 {isBook ? 'To location (optional — fills in the fields below)' : 'To location'}
               </Label>
-              <Select value={toLocation} onValueChange={pickDestination}>
-                <SelectTrigger id={`${fieldId}-to`}>
-                  <SelectValue
-                    placeholder={
-                      isBook ? 'Fill in from an existing location' : 'Select destination'
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {destinationLocations.map((l) => (
-                    <SelectItem key={l.id} value={l.id}>
-                      {l.kind === 'unplaced' ? `${l.name} — off the rack, stock kept` : l.name}
-                    </SelectItem>
-                  ))}
-                  {!isBook && canCreateHere && (
-                    <SelectItem value={NEW_LOCATION_SENTINEL}>+ New location…</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              <LocationGridPicker
+                labelledBy={`${fieldId}-to-label`}
+                options={gridOptions}
+                value={toLocation}
+                onChange={pickDestination}
+                disabledIds={sourceInGrid ? [sourceInGrid.id] : undefined}
+                quantities={quantitiesHere}
+                newAction={
+                  !isBook && canCreateHere
+                    ? { value: NEW_LOCATION_SENTINEL, label: '+ New location…' }
+                    : undefined
+                }
+              />
               {isBook && selectedOption && (
                 <DestinationCrateNote
                   crateColor={selectedOption.crateColor}

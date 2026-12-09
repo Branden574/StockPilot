@@ -14,6 +14,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { findLocationTile, pickLocation } from '@/test/location-grid';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(''),
@@ -157,10 +159,10 @@ describe('Staging: a row in the organization-level bucket (B38)', () => {
       'Main Warehouse',
     );
     // Main's racks, not the Annex's.
-    await user.click(within(dialog).getByRole('combobox', { name: 'To location' }));
-    expect(await screen.findByRole('option', { name: '1-A' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: '9-C' })).toBeNull();
-    await user.click(screen.getByRole('option', { name: '1-A' }));
+    const grid = within(dialog).getByRole('grid', { name: 'To location' });
+    expect(findLocationTile('1-A', grid)).not.toBeNull();
+    expect(findLocationTile('9-C', grid)).toBeNull();
+    await pickLocation(user, '1-A', grid);
     await user.click(within(dialog).getByRole('button', { name: /place stock/i }));
 
     expect(mockPlaceStockAction).toHaveBeenCalledOnce();
@@ -185,8 +187,7 @@ describe('Staging: a row in the organization-level bucket (B38)', () => {
     expect(within(dialog).getByRole('combobox', { name: 'To warehouse' })).toHaveTextContent(
       'Main Warehouse',
     );
-    await user.click(within(dialog).getByRole('combobox', { name: 'To location' }));
-    await user.click(await screen.findByRole('option', { name: '1-A' }));
+    await pickLocation(user, '1-A', within(dialog).getByRole('grid', { name: 'To location' }));
     await user.click(within(dialog).getByRole('button', { name: /^place 1$/i }));
 
     expect(mockBulkPlaceStockAction).toHaveBeenCalledOnce();

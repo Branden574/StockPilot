@@ -14,6 +14,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { locationTileNames, pickLocation, selectedLocation } from '@/test/location-grid';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -139,20 +141,18 @@ describe('PlaceFromStagingDialog: a holding with no warehouse (B38)', () => {
       ),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('combobox', { name: 'To location' }));
-    const listbox = await screen.findByRole('listbox');
-    expect(
-      within(listbox)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['1-A', 'Red #4 on rack 38-B', '+ New rack / crate']);
+    expect(locationTileNames(screen.getByRole('grid', { name: 'To location' }))).toEqual([
+      '1-A',
+      'Red #4 on rack 38-B',
+    ]);
+    expect(screen.getByRole('button', { name: '+ New rack / crate' })).toBeInTheDocument();
   });
 
   it('places from the organization bucket into the picked rack through placeStockAction', async () => {
     const user = userEvent.setup();
     renderDialog();
     await open(user);
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '1-A');
+    await pickLocation(user, '1-A');
     await user.click(placeButton());
 
     expect(mockPlaceStockAction).toHaveBeenCalledOnce();
@@ -171,11 +171,11 @@ describe('PlaceFromStagingDialog: a holding with no warehouse (B38)', () => {
 
     expect(warehousePicker()).toHaveTextContent('Select a warehouse');
     // No destination controls before a warehouse: nothing to scope them by.
-    expect(screen.queryByRole('combobox', { name: 'To location' })).toBeNull();
+    expect(screen.queryByRole('grid', { name: 'To location' })).toBeNull();
     expect(placeButton()).toBeDisabled();
 
     await pick(user, warehousePicker(), 'Annex');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '9-C');
+    await pickLocation(user, '9-C');
     expect(placeButton()).toBeEnabled();
     await user.click(placeButton());
     expect(mockPlaceStockAction.mock.calls[0]![0].destination).toEqual({
@@ -206,13 +206,11 @@ describe('PlaceFromStagingDialog: a holding with no warehouse (B38)', () => {
     const user = userEvent.setup();
     renderDialog();
     await open(user);
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '1-A');
+    await pickLocation(user, '1-A');
     expect(placeButton()).toBeEnabled();
 
     await pick(user, warehousePicker(), 'Annex');
-    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(
-      'Select destination',
-    );
+    expect(selectedLocation()).toBeNull();
     expect(placeButton()).toBeDisabled();
   });
 
@@ -221,7 +219,7 @@ describe('PlaceFromStagingDialog: a holding with no warehouse (B38)', () => {
     renderDialog({ defaultWarehouseId: null });
     await open(user);
     await pick(user, warehousePicker(), 'Annex');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), /new rack \/ crate/i);
+    await pickLocation(user, /new rack \/ crate/i);
     await user.type(screen.getByLabelText(/rack number/i), '14-D');
     await user.click(placeButton());
 

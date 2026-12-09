@@ -8,6 +8,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/server/actions/inventory', () => ({ placeStockAction: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
+import { pickLocation, selectedLocation } from '@/test/location-grid';
+
 import { PlaceFromStagingDialog } from './place-from-staging-dialog';
 
 // Made-up data. Crate "Blue #42" sits on rack 22-B; "Red #7" sits on rack 9-A.
@@ -49,8 +51,7 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function choose(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getAllByRole('combobox')[0]!);
-  await user.click(await screen.findByRole('option', { name }));
+  await pickLocation(user, name);
 }
 
 beforeEach(() => {
@@ -63,7 +64,7 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     renderDialog({ placedHoldings: [{ locationId: 'c-blue42', quantity: 6 }] });
     await open(user);
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('Blue #42 on rack 22-B');
+    expect(selectedLocation()).toBe('Blue #42 on rack 22-B');
     expect(screen.getByRole('status')).toHaveTextContent(NOTICE);
   });
 
@@ -73,12 +74,12 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     await open(user);
     await choose(user, '22-B');
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('22-B');
+    expect(selectedLocation()).toBe('22-B');
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
     // Another rack and back again: the rack stays remembered.
     await choose(user, '9-A');
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('22-B');
+    expect(selectedLocation()).toBe('22-B');
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 
@@ -88,7 +89,7 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     renderDialog({ placedHoldings: [{ locationId: 'c-red7', quantity: 4 }] });
     await open(user);
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('22-B');
+    expect(selectedLocation()).toBe('22-B');
     expect(screen.queryByText(/already in crate/i)).not.toBeInTheDocument();
   });
 
@@ -97,7 +98,7 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     renderDialog({});
     await open(user);
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('22-B');
+    expect(selectedLocation()).toBe('22-B');
     expect(screen.queryByText(/already in crate/i)).not.toBeInTheDocument();
   });
 
@@ -109,7 +110,7 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     });
     await open(user);
     await choose(user, '22-B');
-    expect(screen.getByRole('combobox')).toHaveTextContent('22-B');
+    expect(selectedLocation()).toBe('22-B');
     expect(screen.queryByText(/already in crate/i)).not.toBeInTheDocument();
   });
 
@@ -118,7 +119,7 @@ describe('PlaceFromStagingDialog: a rack pick goes to the crate on that rack tha
     renderDialog({ placedHoldings: [{ locationId: 'c-blue42', quantity: 6 }] });
     await open(user);
     await choose(user, 'Red #7 on rack 9-A');
-    expect(screen.getByRole('combobox')).toHaveTextContent('Red #7 on rack 9-A');
+    expect(selectedLocation()).toBe('Red #7 on rack 9-A');
     expect(screen.queryByText(/already in crate/i)).not.toBeInTheDocument();
   });
 

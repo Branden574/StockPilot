@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { pickLocation } from '@/test/location-grid';
 import { offline } from '@/test/rejected-request';
 
 vi.mock('next/navigation', () => ({
@@ -116,8 +117,7 @@ async function openDialog(user: ReturnType<typeof userEvent.setup>) {
 }
 
 async function chooseDestination(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getByRole('combobox'));
-  await user.click(await screen.findByRole('option', { name }));
+  await pickLocation(user, name);
 }
 
 async function openNewRackForm(user: ReturnType<typeof userEvent.setup>) {
@@ -238,10 +238,10 @@ const L4L_DESTINATIONS = [
   { id: 'r-38b', name: '38-B', kind: 'rack', rackNumber: '38', rackRow: 'B', crateColor: null, crateNumber: null },
 ];
 
-/** The books-only existing-location shortcut (the crate colour Select is a combobox too). */
+/** The books-only existing-location shortcut: the rack grid (N64). */
 async function chooseExisting(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getByRole('combobox', { name: /existing rack \/ crate/i }));
-  await user.click(await screen.findByRole('option', { name }));
+  expect(screen.getByRole('grid', { name: /existing rack \/ crate/i })).toBeInTheDocument();
+  await pickLocation(user, name);
 }
 
 async function chooseCrateColor(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -289,9 +289,8 @@ describe('PlaceFromStagingDialog — book crate controls', () => {
     expect(screen.getByRole('combobox', { name: /^crate color$/i })).toHaveTextContent('Blue');
     // No Rack|Crate toggle, no "+ New" entry: the fields ARE the destination.
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('combobox', { name: /existing rack \/ crate/i }));
-    expect(screen.queryByRole('option', { name: /new rack \/ crate/i })).not.toBeInTheDocument();
-    await user.keyboard('{Escape}');
+    expect(screen.getByRole('grid', { name: /existing rack \/ crate/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /new rack \/ crate/i })).not.toBeInTheDocument();
     // Ready to place as opened — nothing to type for the common case.
     expect(screen.getByRole('button', { name: /place stock/i })).toBeEnabled();
     unmount();
@@ -1362,7 +1361,7 @@ describe('PlaceFromStagingDialog — the warehouse Site (L121)', () => {
     );
     await openDialog(user);
     expect(screen.getByRole('dialog')).toHaveTextContent(/into a rack or crate, or onto a site\. Available/i);
-    await chooseDestination(user, 'Main Distribution Center (site)');
+    await chooseDestination(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /place stock/i }));
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -1382,8 +1381,8 @@ describe('PlaceFromStagingDialog — the warehouse Site (L121)', () => {
     const user = userEvent.setup();
     renderBookDialog({ bookStorage: null, destinations: WITH_SITE, availableQuantity: 1 });
     await openDialog(user);
-    await user.click(screen.getByRole('combobox', { name: /existing rack, crate or site/i }));
-    await user.click(await screen.findByRole('option', { name: 'Main Distribution Center (site)' }));
+    expect(screen.getByRole('grid', { name: /existing rack, crate or site/i })).toBeInTheDocument();
+    await pickLocation(user, 'Main Distribution Center');
     expect(screen.getByLabelText(/^rack number$/i)).toHaveValue('');
     await user.click(screen.getByRole('button', { name: /place stock/i }));
 

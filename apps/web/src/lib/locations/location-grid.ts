@@ -1,0 +1,231 @@
+import { formatRackPosition, isSiteLocation } from '@stockpilot/core';
+
+/**
+ * THE RACK GRID (N64): how a put-away or move dialog lays out the places it
+ * offers, as tiles instead of one long dropdown.
+ *
+ * The dropdown sorted names as text, so "3-A" came after "29-C" and an
+ * operator with 90 racks scrolled a single column to find theirs. The grid
+ * groups racks into rows by aisle (the "28" of "28-A", the "A" of "A3"), puts
+ * the rows in natural order (3 before 28), and sorts each row by the rest, so
+ * a row reads 28-A, 28-B, 28-C. Crates and sites get their own sections.
+ *
+ * Pure: the component (components/inventory/location-grid-picker.tsx) and its
+ * tests share it, and it decides nothing about what may be offered. The caller
+ * hands in exactly the destinations its dialog offered before; the grid only
+ * arranges them. The one exception is Staging, which no dialog offers as a
+ * destination and the grid drops if it is ever handed one.
+ */
+export interface LocationGridOption {
+  id: string;
+  name: string;
+  /** locations.kind: 'rack' | 'crate' | 'unplaced', or ''/null for a Site. */
+  kind: string | null;
+  /** locations.type, which tells a Site from a legacy NULL-kind shelf or bin. */
+  type?: string | null;
+  /** For a crate: the rack it SITS ON (locations.rack_number / rack_row). */
+  rackNumber?: string | null;
+  rackRow?: string | null;
+}
+
+export type LocationGridSectionKey = 'unplaced' | 'racks' | 'crates' | 'sites';
+
+export interface LocationGridRow {
+  /** Stable key for React and for keyboard navigation. */
+  key: string;
+  /** The aisle ("28", "A"), "Other" for names that fit no pattern, or null. */
+  header: string | null;
+  options: LocationGridOption[];
+}
+
+export interface LocationGridSection {
+  key: LocationGridSectionKey;
+  /** The section heading, or null for the Unplaced bucket (its tile says it). */
+  title: string | null;
+  rows: LocationGridRow[];
+}
+
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/** Natural, case-insensitive order: "3-A" before "28-A". Ties break by code
+ *  point so the order never depends on the input order. */
+export function naturalCompare(a: string, b: string): number {
+  const byValue = collator.compare(a, b);
+  if (byValue !== 0) return byValue;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * The aisle part of a rack name, and the rest.
+ *
+ *   "28-A" -> 28 / A      "12-B-2" -> 12 / B-2     "12B" -> 12 / B
+ *   "A3"   -> A  / 3      "DC-4"   -> DC / 4
+ *
+ * A leading number is read by value ("03-B" is aisle 3). Letters are
+ * upper-cased so "a3" and "A4" share a row. Anything else ("Blue Shelf",
+ * "Rack 5", a bare "100") gives null and goes to the final group.
+ */
+export function rackAisle(name: string): { aisle: string; rest: string } | null {
+  const trimmed = name.trim();
+  const numberFirst = /^(\d+)(?:-(.+)|([A-Za-z].*))$/.exec(trimmed);
+  if (numberFirst) {
+    return { aisle: String(Number(numberFirst[1])), rest: (numberFirst[2] ?? numberFirst[3])! };
+  }
+  const lettersFirst = /^([A-Za-z]+)-?(\d.*)$/.exec(trimmed);
+  if (lettersFirst) {
+    return { aisle: lettersFirst[1]!.toUpperCase(), rest: lettersFirst[2]! };
+  }
+  return null;
+}
+
+/** The heading of the row for names that fit no pattern. */
+export const OTHER_ROW_HEADER = 'Other';
+
+function sectionOf(option: LocationGridOption): LocationGridSectionKey | null {
+  const kind = option.kind || null;
+  if (kind === 'staging') return null;
+  if (kind === 'unplaced') return 'unplaced';
+  if (kind === 'crate') return 'crates';
+  if (isSiteLocation({ type: option.type ?? null, kind })) return 'sites';
+  return 'racks';
+}
+
+const SECTION_TITLES: Record<LocationGridSectionKey, string | null> = {
+  unplaced: null,
+  racks: 'Racks',
+  crates: 'Crates',
+  sites: 'Sites',
+};
+
+const SECTION_ORDER: readonly LocationGridSectionKey[] = ['unplaced', 'racks', 'crates', 'sites'];
+
+const byName = (a: LocationGridOption, b: LocationGridOption) => naturalCompare(a.name, b.name);
+
+function rackRows(racks: readonly LocationGridOption[]): LocationGridRow[] {
+  const aisles = new Map<string, Array<{ option: LocationGridOption; rest: string }>>();
+  const other: LocationGridOption[] = [];
+  for (const option of racks) {
+    const parts = rackAisle(option.name);
+    if (!parts) {
+      other.push(option);
+      continue;
+    }
+    const list = aisles.get(parts.aisle) ?? [];
+    list.push({ option, rest: parts.rest });
+    aisles.set(parts.aisle, list);
+  }
+  // Number aisles first, then letter aisles: the natural collator already
+  // puts digits before letters.
+  const rows: LocationGridRow[] = [...aisles.keys()].sort(naturalCompare).map((aisle) => ({
+    key: `aisle:${aisle}`,
+    header: aisle,
+    options: aisles
+      .get(aisle)!
+      .sort((a, b) => naturalCompare(a.rest, b.rest) || byName(a.option, b.option))
+      .map((e) => e.option),
+  }));
+  if (other.length > 0) {
+    rows.push({ key: 'other', header: OTHER_ROW_HEADER, options: other.sort(byName) });
+  }
+  return rows;
+}
+
+/** Lay the offered destinations out as sections of rows. */
+export function buildLocationGrid(options: readonly LocationGridOption[]): LocationGridSection[] {
+  const buckets = new Map<LocationGridSectionKey, LocationGridOption[]>();
+  for (const option of options) {
+    const key = sectionOf(option);
+    if (!key) continue;
+    const list = buckets.get(key) ?? [];
+    list.push(option);
+    buckets.set(key, list);
+  }
+  const sections: LocationGridSection[] = [];
+  for (const key of SECTION_ORDER) {
+    const list = buckets.get(key);
+    if (!list || list.length === 0) continue;
+    const rows =
+      key === 'racks'
+        ? rackRows(list)
+        : [{ key: `${key}:all`, header: null, options: [...list].sort(byName) }];
+    sections.push({ key, title: SECTION_TITLES[key], rows });
+  }
+  return sections;
+}
+
+/** The rack a crate sits on, as "28-A", or ''. */
+export function crateRackLabel(option: LocationGridOption): string {
+  if (option.kind !== 'crate') return '';
+  return formatRackPosition({ rackNumber: option.rackNumber, rackRow: option.rackRow });
+}
+
+/** The crate's "on rack 28-A" line, or '' when it sits on no rack or its own
+ *  name already says it ("Blue #42 on rack 22-B", how the put-away names one). */
+export function crateOnRackDetail(option: LocationGridOption): string {
+  const rack = crateRackLabel(option);
+  if (!rack || /\bon rack\b/i.test(option.name)) return '';
+  return `on rack ${rack}`;
+}
+
+/**
+ * Narrow the grid to tiles whose name (or, for a crate, the rack it sits on)
+ * contains the search text, case-insensitively. Rows and sections left empty
+ * are dropped. An empty search returns the same grid.
+ */
+export function filterLocationGrid(
+  sections: LocationGridSection[],
+  query: string,
+): LocationGridSection[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return sections;
+  const matches = (o: LocationGridOption) =>
+    o.name.toLowerCase().includes(needle) || crateRackLabel(o).toLowerCase().includes(needle);
+  return sections
+    .map((section) => ({
+      ...section,
+      rows: section.rows
+        .map((row) => ({ ...row, options: row.options.filter(matches) }))
+        .filter((row) => row.options.length > 0),
+    }))
+    .filter((section) => section.rows.length > 0);
+}
+
+/** Prefix a kind word unless the name already starts with it ("Rack 5"). */
+function withKindWord(word: string, name: string): string {
+  return new RegExp(`^${word}s?\\b`, 'i').test(name) ? name : `${word} ${name}`;
+}
+
+/**
+ * The tile's accessible name: "Rack 28-A", "Crate Gray #4, on rack 28-A",
+ * "Site North Building", "Unplaced, off the rack, stock kept", with ", 12 here"
+ * when the item already has stock there.
+ */
+export function locationTileName(option: LocationGridOption, quantityHere?: number): string {
+  let label: string;
+  switch (sectionOf(option)) {
+    case 'unplaced':
+      label = `${option.name}, off the rack, stock kept`;
+      break;
+    case 'crates': {
+      const onRack = crateOnRackDetail(option);
+      label = withKindWord('Crate', option.name) + (onRack ? `, ${onRack}` : '');
+      break;
+    }
+    case 'sites':
+      label = withKindWord('Site', option.name);
+      break;
+    default:
+      label = withKindWord('Rack', option.name);
+  }
+  return quantityHere && quantityHere > 0 ? `${label}, ${quantityHere} here` : label;
+}
+
+/** Sum already-loaded holdings into the grid's quantity-by-place map. */
+export function quantitiesByLocation(
+  holdings: ReadonlyArray<{ locationId: string; quantity: number }> | null | undefined,
+): Record<string, number> | undefined {
+  if (!holdings || holdings.length === 0) return undefined;
+  const out: Record<string, number> = {};
+  for (const h of holdings) out[h.locationId] = (out[h.locationId] ?? 0) + h.quantity;
+  return out;
+}
