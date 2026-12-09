@@ -503,7 +503,7 @@ describe('auth-context wiring', () => {
 
   it('signIn sends the signed-in note detached, and only once the password grant succeeded', () => {
     const body = fn('signIn');
-    const refused = body.indexOf('return { error: error.message };');
+    const refused = body.indexOf('return { error: signInErrorMessage(error) };');
     const note = body.indexOf('void sendSignedInNote();');
     expect(refused).toBeGreaterThan(-1);
     expect(note).toBeGreaterThan(refused);
