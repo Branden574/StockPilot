@@ -1226,3 +1226,22 @@ describe('Submit during the identical-order check (F6-3 review)', () => {
     expect(src).toContain('onPress: finish');
   });
 });
+
+describe('Scan to add (F6-5)', () => {
+  it('the storefront home offers it when the answer is ready and online, and the route is registered', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('SCAN_ADD_COPY');
+    expect(src).toContain("router.push('/order/new/scan' as Href)");
+    expect(src).toMatch(/canScanToAdd =\s*target === null && snap\?\.setup\.status === 'ready' && !offline/);
+    expect(codeOnly(read('app/_layout.tsx'))).toContain('name="order/new/scan"');
+  });
+
+  it('the scan screen asks the existing lookup route, checks the storefront catalog, and adds through the cart\'s own action', () => {
+    const src = codeOnly(read('app/order/new/scan.tsx'));
+    expect(src).toContain('scanLookupPath(code)');
+    expect(src).toContain('s.itemMap.has(id) && !s.notOrderable.has(id)');
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: plan\.itemId, quantity: 1 \}\)/);
+    // The same barcode families the other scanners read.
+    expect(src).toContain("'ean13', 'ean8', 'upc_a', 'upc_e', 'code128'");
+  });
+});

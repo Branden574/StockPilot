@@ -422,8 +422,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
   // Re-pinned for F6-3 (Classic is meant to change: a fresh cart starts on the method of the last order in the warehouse; reason = F6-3 identical-order check and method
   // default, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
+  // Re-pinned for F6-5 (Classic is meant to change: the storefront home shows Scan to add beside Manage items when online;
+  // reason = F6-5 scan to add, owner's yes to the features decisions 2026-12-09). Before this the pin was 69660829...aba0.
   'src/components/order-storefront/catalog-screen.tsx':
-    '696608297ad1915516ca2083743358082829edbd9eb91fcf5fdfa93926d4aba0',
+    '7ea5b0af278b3e1b3f625d2393542dd0b92012dd6ce83b93a7878a8590955d11',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).

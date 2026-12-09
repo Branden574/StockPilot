@@ -1,4 +1,5 @@
 import { type Href, useFocusEffect, useIsFocused, useRouter } from 'expo-router';
+import { SCAN_ADD_COPY } from '@/lib/order-storefront/scan-add';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -539,16 +540,25 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   // by the server); hidden while that answer loads.
   const canManageItems =
     target === null && snap?.setup.status === 'ready' && snap.setup.answer.viewer.canManageOrderItems === true;
+  // Scan to add (F6-5): the storefront home, once the answer is ready and the
+  // phone is online (the lookup is a request).
+  const canScanToAdd =
+    target === null && snap?.setup.status === 'ready' && !offline;
   const topBar = (
     <View style={lg ? GLASS_LIST.nav : styles.topbar}>
       <IconChip icon={ArrowLeft} onPress={leave} accessibilityLabel={STOREFRONT_BACK_COPY} minTap />
-      {canManageItems ? (
-        <View style={styles.topbarEnd}>
-          <SmallAction
-            label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
-            variant="ghost"
-            onPress={() => router.push('/order/manage-items' as Href)}
-          />
+      {canManageItems || canScanToAdd ? (
+        <View style={[styles.topbarEnd, styles.topbarActions]}>
+          {canScanToAdd ? (
+            <SmallAction label={SCAN_ADD_COPY} variant="ghost" onPress={() => router.push('/order/new/scan' as Href)} />
+          ) : null}
+          {canManageItems ? (
+            <SmallAction
+              label={ORDER_ITEMS_MANAGE_BUTTON_COPY}
+              variant="ghost"
+              onPress={() => router.push('/order/manage-items' as Href)}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -1011,6 +1021,8 @@ const INPUT_CAP = capTo(15, TYPE_CEILING.input);
 const styles = StyleSheet.create({
   topbar: { paddingHorizontal: 9, paddingTop: 5, flexDirection: 'row', alignItems: 'center' },
   topbarEnd: { flex: 1, alignItems: 'flex-end', paddingRight: 11 },
+  // Two actions side by side (Scan to add, Manage items).
+  topbarActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   search: {
     flex: 1,
     minHeight: MIN_TAP,
