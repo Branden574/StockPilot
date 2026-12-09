@@ -166,6 +166,9 @@ export default function ReturnsListScreen() {
       if (!guard.isCurrent(seq)) return;
       setRows(page.rows);
       setCursor(page.nextCursor);
+      // A next page of the old list that failed while this read was out must
+      // not leave its note over the fresh rows.
+      setMoreError(null);
       setAnswered(returnsQueryKey(filter, q));
     } catch (e) {
       if (!guard.isCurrent(seq)) return;
