@@ -179,7 +179,7 @@ describe('OrgSwitcher role words', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getByText('Super Admin (Owner)')).toBeInTheDocument();
     expect(within(menu).getByText('Warehouse User')).toBeInTheDocument();
-    expect(within(menu).getByText('Read-Only Auditor')).toBeInTheDocument();
+    expect(within(menu).getByText('Viewer')).toBeInTheDocument();
     expect(within(menu).queryByText(/^(owner|staff|viewer)$/i)).toBeNull();
   });
 

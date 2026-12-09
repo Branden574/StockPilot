@@ -21,7 +21,9 @@ describe('userMenuRoleLabel', () => {
     expect(userMenuRoleLabel('admin')).toBe('Super Admin');
     expect(userMenuRoleLabel('manager')).toBe('Manager');
     expect(userMenuRoleLabel('staff')).toBe('Warehouse User');
-    expect(userMenuRoleLabel('viewer')).toBe('Read-Only Auditor');
+    // N21: the Team table and the Roles page call this role "Viewer"; the menu
+    // used to be the one place that said "Read-Only Auditor".
+    expect(userMenuRoleLabel('viewer')).toBe('Viewer');
   });
 
   it('is what the dashboard layout shows in the user menu', () => {
