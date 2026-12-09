@@ -469,7 +469,15 @@ async function inventoryTableSection({
   const scopePromise: Promise<WarehouseScope | null> = isManagerOrAbove(sessionCtx.role as Role)
     ? Promise.resolve(null)
     : getWarehouseAccess().then(async (warehouseAccess) => {
-        if (warehouseAccess.hasAllAccess) return null;
+        // "All warehouses" is a flag; item reads go by the assignment rows
+        // (0280). A member with the flag and no rows reads nothing, so the
+        // empty list must not say the organization has no items (N18). The
+        // rule is unchanged: only the sentence under the empty list.
+        if (warehouseAccess.hasAllAccess) {
+          return warehouseAccess.readableIds.length === 0
+            ? { hasAllAccess: false, warehouseNames: [] }
+            : null;
+        }
         const names = await readWarehousesForRequest(sessionCtx.organizationId);
         return buildWarehouseScope(warehouseAccess, names.failed ? null : names.rows);
       });
@@ -1262,6 +1270,18 @@ function inventoryEmptyState({
         description={withScope('Nothing here yet. Items you archive will show up in this view.')}
         cta={{ label: 'Back to active items', href: '/dashboard/inventory' }}
       />
+    );
+  }
+  // A member with no assigned warehouse reads nothing: "No items have been
+  // added to this organization" and "Add your first item" would both be false
+  // for them, so the access line stands alone and no add button is offered
+  // (N18).
+  if (scope && !scope.hasAllAccess && !scope.namesUnreadable && scope.warehouseNames.length === 0) {
+    return (
+      <>
+        <TourSampleItem />
+        <EmptyState icon={Boxes} title="No items yet" description={scopedNote ?? ''} />
+      </>
     );
   }
   // The list itself is empty and nothing filters it.

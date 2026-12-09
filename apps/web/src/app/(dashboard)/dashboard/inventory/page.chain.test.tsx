@@ -611,6 +611,65 @@ describe('Items page: the table starts with the header, not after it', () => {
       expect(emptyState().description).toContain('You have no assigned warehouses.');
     });
 
+    // N18: a viewer (or staffer) set to "all warehouses" whose assignment rows
+    // are missing reads no items, because item reads go by the rows (0280). The
+    // empty list used to say only that nothing had been added; it now also says
+    // the person has no assigned warehouses. Who reads what is unchanged.
+    it.each(['viewer', 'staff'])(
+      'a %s on all warehouses with no assignment rows is told about their warehouse access',
+      async (role) => {
+        h.role = role;
+        h.listTotal = 0;
+        h.access = {
+          readableIds: [],
+          writableIds: [],
+          hasAllAccess: true,
+          primaryWarehouseId: null,
+        };
+        render(await callPage());
+        expect(emptyState().title).toBe('No items yet');
+        // The line stands alone: the false "No items have been added" and the
+        // offer to add a first item are not shown to this member.
+        expect(emptyState().description).toBe(
+          'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+        );
+        expect(emptyState().description).not.toContain('No items have been added');
+        expect(emptyState().description).not.toContain('Add your first item');
+        expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeUndefined();
+      },
+    );
+
+    it('a staffer with no flag and no rows is told the same, alone, with no add button', async () => {
+      h.role = 'staff';
+      h.listTotal = 0;
+      h.access = { readableIds: [], writableIds: [], hasAllAccess: false, primaryWarehouseId: null };
+      render(await callPage());
+      expect(emptyState().description).toBe(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      );
+      expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeUndefined();
+    });
+
+    it('a staffer who has a warehouse and an empty list still gets the add button', async () => {
+      h.role = 'staff';
+      h.listTotal = 0;
+      render(await callPage());
+      expect((m.emptyStateProps.mock.calls[0]![0] as { cta?: unknown }).cta).toBeDefined();
+    });
+
+    it('a viewer on all warehouses WITH assignment rows gets no warehouse sentence', async () => {
+      h.role = 'viewer';
+      h.listTotal = 0;
+      h.access = {
+        readableIds: ['wh-1'],
+        writableIds: [],
+        hasAllAccess: true,
+        primaryWarehouseId: 'wh-1',
+      };
+      render(await callPage());
+      expect(emptyState().description).not.toContain('no assigned warehouses');
+    });
+
     it('a failed NAME read, for a staffer who has a warehouse, names none and claims none', async () => {
       h.role = 'staff';
       h.listTotal = 0;
