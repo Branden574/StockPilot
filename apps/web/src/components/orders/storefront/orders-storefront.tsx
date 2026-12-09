@@ -36,13 +36,20 @@ import { usePerfUseful } from '@/components/perf/perf-useful';
 
 import {
   CART_TITLE_COPY,
+  type RecentOrder,
   cartNotOrderableMarks,
   kitNotEnoughCopy,
+  formatOrderNumber,
   mintOrderSubmissionKey,
+  orderAgainAddedCopy,
+  orderAgainLeftOutCopy,
+  orderAgainPlan,
   orderSubmissionLocked,
   orderUnconfirmedCopy,
   orderRefusalCopy,
   ORDER_ITEMS_MANAGE_BUTTON_COPY,
+  RECENT_ITEMS_SUBTITLE_COPY,
+  RECENT_ITEMS_TITLE_COPY,
   pendingOrderSubmissionOf,
   raisesNotOrderable,
   refuseAddWhileLocked,
@@ -139,6 +146,7 @@ import {
 } from './storefront-logic';
 import { QuickViewDrawer, ReviewModal, SfPopover } from './storefront-overlays';
 import { toFreqEntries, useStreamed } from './frequently-ordered';
+import { OrderAgainList, toRecentEntries } from './recent-orders';
 
 import './storefront.css';
 // Liquid Glass: the unlayered companion, on the next line (plan 4.1).
@@ -207,6 +215,12 @@ export interface OrdersStorefrontProps {
    * first row of photos trailed the catalog by most of a second.
    */
   frequentlyOrderedPromise: Promise<FrequentlyOrderedEntry[]>;
+  /**
+   * The person's own recent orders in this warehouse (F6-6), started on the
+   * server and never rejecting (`loadRecentOrders`). Left out, the page has no
+   * Recent items strip and no Order again list.
+   */
+  recentOrdersPromise?: Promise<RecentOrder[]>;
   /**
    * The kits (bundles) this person can order here, un-awaited too and never
    * rejects (`loadOrderKits`). A failed read arrives as `{ status: 'error' }`.
@@ -318,6 +332,44 @@ function FrequentlyOrderedStrip({
   return <FreqCarousel entries={entries} loading={false} {...carousel} />;
 }
 
+/* ---- recent items + order again (streamed with the page) ------------------ */
+
+/** Both parts of the person's recent orders, suspended on their own: the
+ *  catalog grid never waits for them. Each stays out when it has nothing. */
+function RecentSections({
+  promise,
+  itemMap,
+  onOrderAgain,
+  ...carousel
+}: {
+  promise: Promise<RecentOrder[]>;
+  itemMap: Map<string, CatalogItem>;
+  onOrderAgain: (order: RecentOrder) => void;
+} & Omit<React.ComponentProps<typeof FreqCarousel>, 'entries' | 'loading' | 'title' | 'subtitle' | 'showRank'>) {
+  const orders = React.use(promise);
+  const entries = React.useMemo(() => toRecentEntries(orders, itemMap), [orders, itemMap]);
+  return (
+    <>
+      <FreqCarousel
+        entries={entries}
+        loading={false}
+        title={RECENT_ITEMS_TITLE_COPY}
+        subtitle={RECENT_ITEMS_SUBTITLE_COPY}
+        showRank={false}
+        {...carousel}
+      />
+      <OrderAgainList
+        orders={orders}
+        itemMap={itemMap}
+        onOrderAgain={(id) => {
+          const order = orders.find((o) => o.id === id);
+          if (order) onOrderAgain(order);
+        }}
+      />
+    </>
+  );
+}
+
 /* ---- flow indicator ------------------------------------------------------ */
 
 type FlowStage = 'browse' | 'cart' | 'review' | 'submit';
@@ -357,6 +409,7 @@ function StorefrontShell({
   warehouseId,
   catalogPromise,
   frequentlyOrderedPromise,
+  recentOrdersPromise,
   kitsPromise,
   kitsEnabled,
   chartersForWarehouse,
@@ -762,6 +815,7 @@ function StorefrontShell({
           <StorefrontCatalog
             catalogPromise={catalogPromise}
             frequentlyOrderedPromise={frequentlyOrderedPromise}
+            recentOrdersPromise={recentOrdersPromise}
             kitsPromise={kitsPromise}
             kitsEnabled={kitsEnabled}
             warehouseId={warehouseId}
@@ -876,6 +930,7 @@ function FlatResultsWithKits({
 interface StorefrontCatalogProps {
   catalogPromise: Promise<StorefrontCatalogData>;
   frequentlyOrderedPromise: Promise<FrequentlyOrderedEntry[]>;
+  recentOrdersPromise?: Promise<RecentOrder[]>;
   kitsPromise: Promise<KitsResult>;
   kitsEnabled: boolean;
   warehouseId: string;
@@ -898,6 +953,7 @@ interface StorefrontCatalogProps {
 function StorefrontCatalog({
   catalogPromise,
   frequentlyOrderedPromise,
+  recentOrdersPromise,
   kitsPromise,
   kitsEnabled,
   warehouseId,
@@ -1121,6 +1177,25 @@ function StorefrontCatalog({
       dispatch({ type: 'add', itemId });
     },
     [itemMap, dispatch],
+  );
+  // Order again (F6-6): the earlier order's lines go in the cart at their old
+  // quantities (`add` tops up a line already there); lines this catalog does
+  // not hold, or that are marked not orderable, are left out and counted. A
+  // cart that is locked by a send takes nothing, in core's words.
+  const handleOrderAgain = React.useCallback(
+    (order: RecentOrder) => {
+      if (prefillWaits) {
+        const refusal = refuseAddWhileLocked(liveKey);
+        if (refusal) toast.error(refusal);
+        return;
+      }
+      const plan = orderAgainPlan(order, (id) => itemMap.has(id) && !notOrderableRef.current.has(id));
+      for (const l of plan.add) dispatch({ type: 'add', itemId: l.itemId, quantity: l.quantity });
+      const label = formatOrderNumber(order.orderNumber) ?? 'Order';
+      if (plan.add.length > 0) toast.success(orderAgainAddedCopy(label, plan.add.length));
+      if (plan.leftOut > 0) toast.error(orderAgainLeftOutCopy(plan.leftOut));
+    },
+    [prefillWaits, liveKey, itemMap, dispatch],
   );
   const handleDec = React.useCallback(
     (itemId: string) => dispatch({ type: 'dec', itemId }),
@@ -1654,6 +1729,22 @@ function StorefrontCatalog({
               />
             </React.Suspense>
           )}
+
+          {/* Recent items and Order again (unfiltered All view only) */}
+          {browsingAll && recentOrdersPromise ? (
+            <React.Suspense fallback={null}>
+              <RecentSections
+                promise={recentOrdersPromise}
+                itemMap={itemMap}
+                qtyByItemId={qtyMap}
+                onAdd={handleAdd}
+                onDec={handleDec}
+                onSetQty={handleSetQty}
+                onQuickView={handleQuickView}
+                onOrderAgain={handleOrderAgain}
+              />
+            </React.Suspense>
+          ) : null}
 
           {/* Catalog: grouped sections or flat filtered grid */}
           {grouped && grouped.length > 0 ? (

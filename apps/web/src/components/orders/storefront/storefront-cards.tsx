@@ -486,6 +486,12 @@ interface FreqCarouselProps extends CardCallbacks {
   entries: FreqEntry[];
   qtyByItemId: ReadonlyMap<string, number>;
   loading: boolean;
+  /** Words for another strip of the same shape (Recent items, F6-6). Left out,
+   *  it is Frequently ordered, exactly as it always was. */
+  title?: string;
+  subtitle?: string;
+  /** false: no "ordered N times" tag on the cards (a strip with no ranking). */
+  showRank?: boolean;
 }
 
 export function FreqCarousel({
@@ -496,6 +502,9 @@ export function FreqCarousel({
   onDec,
   onSetQty,
   onQuickView,
+  title = FREQUENTLY_ORDERED_TITLE_COPY,
+  subtitle = FREQUENTLY_ORDERED_SUBTITLE_COPY,
+  showRank = true,
 }: FreqCarouselProps) {
   const trackRef = React.useRef<HTMLDivElement>(null);
 
@@ -507,12 +516,12 @@ export function FreqCarousel({
   if (!loading && entries.length === 0) return null;
 
   return (
-    <section className="sf-feat" aria-label={FREQUENTLY_ORDERED_TITLE_COPY}>
+    <section className="sf-feat" aria-label={title}>
       <div className="sf-sec-head">
         <h3>
-          <Sparkles size={15} /> {FREQUENTLY_ORDERED_TITLE_COPY}
+          <Sparkles size={15} /> {title}
         </h3>
-        <span className="sub">{FREQUENTLY_ORDERED_SUBTITLE_COPY}</span>
+        <span className="sub">{subtitle}</span>
         <span className="spacer" />
         <div className="sf-arrows">
           <button type="button" onClick={() => nudge(-1)} aria-label="Scroll back">
@@ -544,7 +553,9 @@ export function FreqCarousel({
                     <div className="sf-ph-box">
                       <SfPhoto item={item} />
                     </div>
-                    <span className="sf-feat-rank">{frequentlyOrderedTagCopy(i + 1, count)}</span>
+                    {showRank ? (
+                      <span className="sf-feat-rank">{frequentlyOrderedTagCopy(i + 1, count)}</span>
+                    ) : null}
                     <button
                       type="button"
                       className="sf-qv"
