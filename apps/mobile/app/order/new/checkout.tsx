@@ -72,6 +72,7 @@ import { createNotesDraft, type NotesDraft } from '@/lib/order-storefront/notes-
 import { storefrontOutcome, storefrontStateMessage } from '@/lib/order-storefront/outcome';
 import { storefrontSession, useOffline, useStorefront, useStorefrontScope } from '@/lib/order-storefront/runtime';
 import { readRecentOrders } from '@/lib/order-storefront/recent';
+import { SAME_ORDER_READ_TIMEOUT_MS, readWithin } from '@/lib/order-storefront/same-order-guard';
 import { clockLabel, requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
 import { supabase } from '@/lib/supabase';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
@@ -113,6 +114,9 @@ export default function Checkout() {
   const layout = storefrontLayout({ width, fontScale });
   const [sheet, setSheet] = React.useState<CheckoutSheet>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The identical-order check is running or its question is up (F6-3).
+  const checkingRef = React.useRef(false);
+  const [checking, setChecking] = React.useState(false);
   // Manager notes are typed in the field and committed to the cart by this
   // draft (a pause, blur, Submit, leaving), so a keystroke never redraws
   // every storefront screen (desk check F8.1).
@@ -257,7 +261,7 @@ export default function Checkout() {
   // A cart for someone else waits for the answer being read (checkout just
   // opened, or a stale focus): Submit is busy until it lands (PO-4 review).
   const waitingForAnswer = snap.checkingAnswer && cart.onBehalfOf !== null;
-  const sending = firstSendOut || waitingForAnswer;
+  const sending = firstSendOut || waitingForAnswer || checking;
   const quantityItem = sheet?.kind === 'quantity' ? snap.itemMap.get(sheet.itemId) : undefined;
   // For follows the answer shown (canOrderOnBehalf, the effective
   // orders:approve): a cart kept for someone else by a person who no longer
@@ -270,6 +274,7 @@ export default function Checkout() {
   // same lines and quantities is asked about once. It never blocks: offline it
   // is skipped, a failed read sends as before, and "Place again" sends.
   async function submitAfterSameOrderCheck() {
+    if (checkingRef.current) return;
     const send = () => void session.submit(offline);
     const scope = snap?.scope;
     const warehouseId = snap?.warehouseId;
@@ -278,19 +283,34 @@ export default function Checkout() {
       send();
       return;
     }
-    try {
-      const orders = await readRecentOrders(supabase, { userId: scope.userId, orgId: scope.orgId, warehouseId });
-      const same = sameOrderCheck({ cartLines: lines, orders, now: Date.now() });
-      if (same) {
-        Alert.alert(sameOrderCopy(clockLabel(same.placedAt)), undefined, [
-          { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel' },
-          { text: SAME_ORDER_PLACE_AGAIN_COPY, onPress: send },
-        ]);
-        return;
-      }
-    } catch {
-      // The check is a courtesy; a read that fails never stops the order.
+    // One check at a time: a second press while the read runs, or while the
+    // question is up, does nothing. The read gets about three seconds; past
+    // that, or when it fails, the order is sent without the question.
+    checkingRef.current = true;
+    setChecking(true);
+    const finish = () => {
+      checkingRef.current = false;
+      setChecking(false);
+    };
+    const orders = await readWithin(
+      () => readRecentOrders(supabase, { userId: scope.userId, orgId: scope.orgId, warehouseId }),
+      SAME_ORDER_READ_TIMEOUT_MS,
+    );
+    const same = orders ? sameOrderCheck({ cartLines: lines, orders, now: Date.now() }) : null;
+    if (same) {
+      Alert.alert(sameOrderCopy(clockLabel(same.placedAt)), undefined, [
+        { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel', onPress: finish },
+        {
+          text: SAME_ORDER_PLACE_AGAIN_COPY,
+          onPress: () => {
+            finish();
+            send();
+          },
+        },
+      ]);
+      return;
     }
+    finish();
     send();
   }
 
