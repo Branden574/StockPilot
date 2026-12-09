@@ -129,8 +129,11 @@ select is(
   'ledger.distribute_bundle(p_bundle_id uuid, p_quantity numeric, p_warehouse_id uuid, p_allow_shortage boolean, p_schedule_event_id uuid, p_notes text, p_idempotency_key text)|d4886f04884f1c51e5979987bc381226' || E'\n' ||
   'ledger.post_receipt_v2(p_purchase_order_id uuid, p_warehouse_id uuid, p_lines jsonb, p_idempotency_key text, p_request_hash text, p_notes text)|43d8753704c547012befef950747b965' || E'\n' ||
   'public.draft_order_shortfall_pos(p_order_id uuid, p_lines jsonb, p_idempotency_key text)|7434557682c40aa984ef27d90fa77e22' || E'\n' ||
+  -- Added by 0536: the filtered count start reads its own key row as the
+  -- caller, after the start floors (a manager, who reads key rows, 0506).
+  'public.start_filtered_cycle_count(p_org uuid, p_warehouse_id uuid, p_types text, p_below numeric, p_notes text, p_idempotency_key text)|1ec98e360a33ec3796091c2e0ed0f208' || E'\n' ||
   'public.start_targeted_recount(p_org uuid, p_occurrence_ids uuid[], p_item_ids uuid[], p_notes text, p_idempotency_key text)|5096548529d92d7a7e8aec2b4791e305',
-  'R1: the caller-run readers of the table are the four 0506 pins (two in public, two in ledger)');
+  'R1: the caller-run readers of the table are the four 0506 pins (two in public, two in ledger) and the 0536 filtered count start');
 
 select * from finish();
 rollback;

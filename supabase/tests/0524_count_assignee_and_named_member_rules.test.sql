@@ -672,7 +672,9 @@ select is(
   || ' | after ' || (select max(t.tgname) from pg_trigger t
                       where t.tgrelid = 'public.cycle_counts'::regclass and not t.tgisinternal
                         and t.tgtype & 2 = 2 and t.tgname < 'trg_zz_cycle_counts_zz_assignee_guard'),
-  'trg_zz_cycle_counts_zz_assignee_guard O 23 assigned_to tg_cycle_counts_assignee_guard() | after trg_zz_cycle_counts_status_guard',
+  -- 0536 adds the filtered count guard, also after the status guard.
+  'trg_zz_cycle_counts_zz_assignee_guard O 23 assigned_to tg_cycle_counts_assignee_guard() | '
+  'trg_zz_cycle_counts_zz_filter_guard O 23 filter_criteria,scope,warehouse_id tg_cycle_counts_filter_guard() | after trg_zz_cycle_counts_status_guard',
   'P3: the guard''s trigger: each row, before insert or update of assigned_to, enabled, firing after the status guard');
 
 -- ══ Q. The preflight ══════════════════════════════════════════════════════
