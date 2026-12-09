@@ -36,8 +36,18 @@ export function distributeSignature(req: {
   quantity: number;
   warehouseId: string;
   allowShortage: boolean;
+  /** B162: the event the hand-out is for, or the choice of none. Part of the
+   *  request: another event is another request, so another key. Left out
+   *  when the question was not asked, so the signature is what it was. */
+  event?: { scheduleEventId?: string; notForAnEvent?: boolean };
 }): string {
-  return JSON.stringify([req.bundleId, req.quantity, req.warehouseId, req.allowShortage]);
+  const base = [req.bundleId, req.quantity, req.warehouseId, req.allowShortage];
+  const e = req.event;
+  return JSON.stringify(
+    e && (e.scheduleEventId !== undefined || e.notForAnEvent !== undefined)
+      ? [...base, e.scheduleEventId ?? null, e.notForAnEvent ?? null]
+      : base,
+  );
 }
 
 /** The key for this attempt: the kept one when it is the same request, else a new one. */

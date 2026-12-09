@@ -83,6 +83,8 @@ describe('the phone only reads schedule events and serial numbers', () => {
       'app/(drawer)/schedule.tsx schedule_events',
       'app/item/[id].tsx serial_registry',
       'app/item/[id].tsx serial_registry',
+      // B162: the kit page's open events (read only; the hand-out is sent through the route).
+      'src/lib/bundle-hand-out-events.ts schedule_events',
       'src/lib/serials-api.ts serial_registry',
       'src/lib/serials-api.ts serial_registry',
     ]);

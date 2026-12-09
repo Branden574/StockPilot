@@ -8,6 +8,7 @@ import {
   distributeSignature,
   type DistributeKey,
 } from './bundle-distribute-attempt';
+import { HAND_OUT_EVENT_CHOICE_REQUIRED } from './bundle-hand-out-events';
 import { OutboxOwnerUnknownError, OutboxWorkspaceLoadingError } from './outbox-scope';
 import { reportPhoneSaveFailure } from './phone-save-report';
 
@@ -86,6 +87,8 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
   let keptKey: { current: DistributeKey | null };
   let minted: number;
   let qty: string;
+  let handOut: { missing: boolean; fields: Record<string, unknown> };
+  const askAboutEvent = vi.fn();
   const api = vi.fn();
   const enqueue = vi.fn();
   const alert = vi.fn();
@@ -96,7 +99,8 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
     keptKey = { current: null };
     minted = 0;
     qty = '2';
-    for (const fn of [api, enqueue, alert, setBusy, syncNow, sentry.captureException]) {
+    handOut = { missing: false, fields: {} };
+    for (const fn of [askAboutEvent, api, enqueue, alert, setBusy, syncNow, sentry.captureException]) {
       fn.mockReset();
     }
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -128,6 +132,10 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
       reportPhoneSaveFailure,
       // One account and workspace throughout (a change is gated-lists-keyed.test.ts).
       shownForRef: { current: 'user-a:org-a' },
+      // B162: what the event question says about this request, and the words.
+      handOut,
+      HAND_OUT_EVENT_CHOICE_REQUIRED,
+      askAboutEvent,
     })();
   }
 
@@ -222,5 +230,110 @@ describe('the Distribute screen (app/bundles/[id].tsx) when the queue refuses', 
     enqueue.mockRejectedValueOnce(new OutboxWorkspaceLoadingError());
     await distribute();
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the Distribute screen and the event question (B162)', () => {
+  const SCREEN = 'app/bundles/[id].tsx';
+  const SENTENCE =
+    'An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed.';
+
+  class ApiError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+    ) {
+      super(message);
+    }
+  }
+
+  const api = vi.fn();
+  const enqueue = vi.fn();
+  const alert = vi.fn();
+  const askAboutEvent = vi.fn();
+  let keptKey: { current: DistributeKey | null };
+  let minted: number;
+
+  beforeEach(() => {
+    keptKey = { current: null };
+    minted = 0;
+    for (const fn of [api, enqueue, alert, askAboutEvent]) fn.mockReset();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function distribute(handOut: { missing: boolean; fields: Record<string, unknown> }) {
+    return screenFunction<() => Promise<void>>(SCREEN, 'distribute', {
+      bundle: { id: 'bundle-1' },
+      preview: { hasShortage: false, totalShortageUnits: 0 },
+      warehouseId: 'wh-1',
+      qty: '2',
+      Alert: { alert },
+      distributeSignature,
+      distributeKeyFor,
+      distributeNotSavedAlert,
+      distributeQueuedAlert,
+      keptKey,
+      newIdempotencyKey: () => `key-${++minted}`,
+      setBusy: vi.fn(),
+      api,
+      ApiError,
+      router: { back: vi.fn() },
+      enqueue,
+      syncNow: vi.fn(),
+      reportPhoneSaveFailure,
+      shownForRef: { current: 'user-a:org-a' },
+      handOut,
+      HAND_OUT_EVENT_CHOICE_REQUIRED: SENTENCE,
+      askAboutEvent,
+    })();
+  }
+
+  const body = () => (api.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+
+  it('asked and nothing chosen: says the sentence and sends nothing', async () => {
+    await distribute({ missing: true, fields: {} });
+    expect(alert.mock.calls).toEqual([['Could not distribute', SENTENCE]]);
+    expect(api).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('sends the event chosen with the request', async () => {
+    api.mockResolvedValueOnce({ ok: true });
+    await distribute({ missing: false, fields: { scheduleEventId: 'e1', notForAnEvent: false } });
+    expect(body()).toMatchObject({ scheduleEventId: 'e1', notForAnEvent: false, quantity: 2 });
+  });
+
+  it('queues the same event choice when the server cannot be reached', async () => {
+    api.mockRejectedValueOnce(new Error('Network request failed'));
+    enqueue.mockResolvedValueOnce({ id: 1 });
+    await distribute({ missing: false, fields: { notForAnEvent: true } });
+    expect(enqueue.mock.calls[0]?.[1]).toMatchObject({ notForAnEvent: true, quantity: 2 });
+  });
+
+  it('another event is another request: a new key', async () => {
+    api.mockRejectedValue(new Error('Network request failed'));
+    enqueue.mockRejectedValue(new OutboxWorkspaceLoadingError());
+    await distribute({ missing: false, fields: { scheduleEventId: 'e1', notForAnEvent: false } });
+    await distribute({ missing: false, fields: { scheduleEventId: 'e1', notForAnEvent: false } });
+    await distribute({ missing: false, fields: { scheduleEventId: 'e2', notForAnEvent: false } });
+    const keys = api.mock.calls.map(([, o]) => (o as { body: { idempotencyKey: string } }).body.idempotencyKey);
+    expect(keys).toEqual(['key-1', 'key-1', 'key-2']);
+  });
+
+  it('the server\'s own sentence turns the question on and nothing is queued', async () => {
+    api.mockRejectedValueOnce(new ApiError(400, SENTENCE));
+    await distribute({ missing: false, fields: { notForAnEvent: false } });
+    expect(alert.mock.calls.at(-1)).toEqual(['Could not distribute', SENTENCE]);
+    expect(askAboutEvent).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('another refusal does not turn the question on', async () => {
+    api.mockRejectedValueOnce(new ApiError(409, 'Not enough stock'));
+    await distribute({ missing: false, fields: { notForAnEvent: false } });
+    expect(askAboutEvent).not.toHaveBeenCalled();
   });
 });

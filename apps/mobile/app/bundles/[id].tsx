@@ -42,6 +42,16 @@ import {
   type DistributionPreview,
 } from '@/lib/bundle-distribute-preview';
 import { useAuth } from '@/lib/auth-context';
+import {
+  HAND_OUT_EVENT_CHOICE_REQUIRED,
+  HAND_OUT_EVENT_LABEL,
+  HAND_OUT_EVENT_PLACEHOLDER,
+  HAND_OUT_NOT_FOR_AN_EVENT,
+  NOT_FOR_AN_EVENT,
+  handOutEventState,
+  readOpenKitEvents,
+  type KitEventCandidate,
+} from '@/lib/bundle-hand-out-events';
 import { showDistributeCta } from '@/lib/cta-gating';
 import { bundlesGateView } from '@/lib/bundles-gate-view';
 import { useNotSyncedPull } from '@/lib/use-not-synced-pull';
@@ -61,6 +71,7 @@ import {
 } from '@/lib/db-reads';
 import { reportPhoneSaveFailure } from '@/lib/phone-save-report';
 import { enqueue, newIdempotencyKey } from '@/lib/queue';
+import { supabase } from '@/lib/supabase';
 import { syncNow } from '@/lib/sync';
 import { FONT, space } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -156,6 +167,44 @@ export default function BundleDetail() {
   // once (bundle-distribute-attempt.ts).
   const keptKey = React.useRef<DistributeKey | null>(null);
 
+  // B162: the open events that name this kit and have no hand-out yet (null:
+  // not read, or a read that did not answer), what the person chose, and
+  // whether the server said an event exists that the phone had not read.
+  const [eventCandidates, setEventCandidates] = React.useState<KitEventCandidate[] | null>(null);
+  const [eventChoice, setEventChoice] = React.useState<string | null>(null);
+  const [askedByServer, setAskedByServer] = React.useState(false);
+  const loadKitEvents = React.useCallback(async () => {
+    if (!id || !orgId) return;
+    const readFor = `${userId ?? ''}:${orgId}:${id}`;
+    const read = await readOpenKitEvents(supabase, orgId, id);
+    // Another account, workspace or kit by now: not this screen's to show.
+    if (readFor !== `${shownForRef.current}:${id}`) return;
+    setEventCandidates(read);
+  }, [id, orgId, userId]);
+  React.useEffect(() => {
+    if (access !== 'allowed' || !canDistribute) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a read for another kit, account or workspace starts from nothing chosen
+    setEventChoice(null);
+    setAskedByServer(false);
+    setEventCandidates(null);
+    void loadKitEvents();
+  }, [access, canDistribute, loadKitEvents]);
+  function askAboutEvent() {
+    setAskedByServer(true);
+    setEventChoice(null);
+    void loadKitEvents();
+  }
+  const handOut = React.useMemo(
+    () =>
+      handOutEventState({
+        candidates: eventCandidates,
+        warehouseId,
+        choice: eventChoice,
+        askedByServer,
+      }),
+    [eventCandidates, warehouseId, eventChoice, askedByServer],
+  );
+
   React.useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -249,6 +298,12 @@ export default function BundleDetail() {
       Alert.alert('Invalid quantity', 'Enter a positive number.');
       return;
     }
+    // B162: an open event names this kit from this warehouse, and none is
+    // chosen: the same sentence as the server's, and nothing is sent.
+    if (handOut.missing) {
+      Alert.alert('Could not distribute', HAND_OUT_EVENT_CHOICE_REQUIRED);
+      return;
+    }
     const startedFor = shownForRef.current;
     const stillHere = () => shownForRef.current === startedFor;
     const allowShortage = preview.hasShortage;
@@ -279,6 +334,7 @@ export default function BundleDetail() {
       quantity: n,
       warehouseId,
       allowShortage,
+      event: handOut.fields,
     });
     keptKey.current = distributeKeyFor(keptKey.current, signature, newIdempotencyKey);
     const idempotencyKey = keptKey.current.key;
@@ -294,6 +350,7 @@ export default function BundleDetail() {
           allowShortage,
           notes: 'Mobile distribute',
           idempotencyKey,
+          ...handOut.fields,
         },
       });
       if (!stillHere()) return;
@@ -311,6 +368,8 @@ export default function BundleDetail() {
       // topped up. Show the server's message and stop.
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
         Alert.alert('Could not distribute', e.message);
+        // An event was made after this phone read them: ask from now on.
+        if (e.message === HAND_OUT_EVENT_CHOICE_REQUIRED) askAboutEvent();
         return;
       }
       // Transport failure, timeout or 5xx: the server may or may not have
@@ -324,6 +383,7 @@ export default function BundleDetail() {
             warehouseId,
             allowShortage,
             notes: 'Mobile distribute (offline)',
+            ...handOut.fields,
           },
           { idempotencyKey },
         );
@@ -552,6 +612,63 @@ export default function BundleDetail() {
                   );
                 })}
               </View>
+
+              {handOut.asked ? (
+                <>
+                  {/* B162: which event this hand-out is for. A choice, so
+                      VoiceOver hears each name and which one is chosen. */}
+                  <Mono size={10} tracking={0.12} upper color={c.ink3} style={{ marginTop: space.md }}>
+                    {HAND_OUT_EVENT_LABEL}
+                  </Mono>
+                  {eventChoice === null || handOut.missing ? (
+                    <Body size={13} color={c.ink3} style={{ marginTop: 6 }}>
+                      {HAND_OUT_EVENT_PLACEHOLDER}
+                    </Body>
+                  ) : null}
+                  <View style={styles.whRow}>
+                    {[
+                      ...handOut.events.map((ev) => ({
+                        value: ev.id,
+                        label: `${ev.title} — ${new Date(ev.startsAt).toLocaleDateString(undefined, {
+                          month: 'short',
+                          day: 'numeric',
+                        })}`,
+                      })),
+                      { value: NOT_FOR_AN_EVENT, label: HAND_OUT_NOT_FOR_AN_EVENT },
+                    ].map((opt) => {
+                      const active = !handOut.missing && opt.value === eventChoice;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => setEventChoice(opt.value)}
+                          accessibilityRole="button"
+                          accessibilityLabel={opt.label}
+                          accessibilityState={{ selected: active }}
+                          style={({ pressed }) => [
+                            styles.whBtn,
+                            {
+                              borderColor: active ? c.ink : c.hair2,
+                              backgroundColor: active ? c.ink : c.sunk,
+                              opacity: pressed ? 0.85 : 1,
+                            },
+                            lg && glassChip(lg, active),
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.whLabel,
+                              { color: active ? c.paper : c.ink },
+                              lg && glassChipLabel(lg, active),
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
 
               {preview && (
                 <View
