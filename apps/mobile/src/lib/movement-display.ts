@@ -19,8 +19,16 @@
 import {
   RECEIPT_NOTE_SENTINEL_RE,
   isMovementNoteEditable,
+  movementTitle,
   userMovementNote,
 } from '@stockpilot/core';
+
+/** The words a movement card on the item page opens with: core's title, the
+ *  one the web item page and the history dialog use (N26). A type this build
+ *  has not seen is title-cased by core, never the raw code. */
+export function movementTitleForCard(movementType: string, referenceType: string | null): string {
+  return movementTitle(movementType, referenceType);
+}
 
 export interface MovementAmountInput {
   movement_type: string;

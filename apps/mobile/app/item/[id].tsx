@@ -168,6 +168,7 @@ import {
   movementNoteEditable,
   movementNotesForDisplay,
   movementReasonLabel,
+  movementTitleForCard,
   receiptLineSummary,
 } from '@/lib/movement-display';
 import {
@@ -361,19 +362,6 @@ interface AuditRow {
   /** The actor deleted their account (0393: user_id null and stamped). */
   actor_deleted?: boolean;
 }
-
-const TYPE_LABEL: Record<string, string> = {
-  add: 'Added',
-  remove: 'Removed',
-  adjust: 'Adjusted',
-  transfer: 'Transferred',
-  receive_po: 'Received',
-  return: 'Returned',
-  damage: 'Damaged',
-  loss: 'Lost',
-  correction: 'Corrected',
-  initial: 'Initialized',
-};
 
 type TabId = 'overview' | 'movements' | 'activity';
 
@@ -2988,7 +2976,7 @@ function MovementCard({
   // non-colour cue): accent for an add, refusal red for a removal, warning
   // amber for the rest.
   const pipColor = isAdd ? c.accent : movement.quantity_change < 0 ? c.critText : c.warnText;
-  const verb = TYPE_LABEL[movement.movement_type] ?? movement.movement_type;
+  const verb = movementTitleForCard(movement.movement_type, movement.reference_type);
   const actor = actorText(movement.actor, movement.actor_deleted);
   // Source reference (Unit 3, web parity): what CAUSED this movement — an
   // order, cycle count, return, or bundle. referenceHref is null whenever
