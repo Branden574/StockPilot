@@ -24547,14 +24547,15 @@ describe('the pages-keep-groups-whole release (Phase 2, #364)', () => {
     );
     const rackControl = source('components/inventory/rack-filter-dropdown.tsx');
     expect(rackControl).toContain("Rack: {current || 'Any'}");
-    // The footer: the SKUs first, then the records as items on Items and as
-    // rows on Books when the two differ, then the value on hand. A fixed page
+    // The footer: the lines first as "items" (N24: it said "SKUs" until 2026-12-09),
+    // then the records as "records" on Items and as rows on Books when the two
+    // differ, then the value on hand. A fixed page
     // still says N items, as every staff page, and every page of Items showing
     // every item type, did before. It sits in the toolbar, above the table.
     expect(table).toContain(
-      "const rowsLabel = placementRowCount === null && !showBookFields ? 'items' : 'rows';",
+      "const rowsLabel = placementRowCount === null && !showBookFields ? 'records' : 'rows';",
     );
-    expect(table).toContain('{formatNumber(skus)} SKUs ·');
+    expect(table).toContain('{formatNumber(skus)} items ·');
     expect(table).toContain('{formatCurrency(valueOnHand)} on hand');
     expect(table).toContain('{formatNumber(total)} items · {formatCurrency(valueOnHand)} on hand');
     expect(table.indexOf('{formatCurrency(valueOnHand)} on hand')).toBeLessThan(
