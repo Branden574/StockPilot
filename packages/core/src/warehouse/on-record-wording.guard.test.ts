@@ -105,6 +105,16 @@ const BOOKS_FEATURE_FILES = new Set([
   'pricing/google-books.ts',
 ]);
 
+/**
+ * Count modules that name the Books TYPE (item_type 'book') as a filter
+ * choice: a filtered count can be "Books only" or "Items and books" (F14).
+ * In these files a literal may say "book" or "books" only as one of the exact
+ * type words below; every other literal is held to the no-"book" rule, and the
+ * jargon phrases stay banned.
+ */
+const COUNT_BOOK_TYPE_FILES = new Set(['cycle-counts/filter-criteria.ts']);
+const COUNT_BOOK_TYPE_WORDS = new Set(['book', 'books', 'Books only', 'Items and books']);
+
 // ── 1. What core composes ───────────────────────────────────────────────────
 
 const OUTCOMES: RecountOutcome[] = [
@@ -469,7 +479,9 @@ describe("core's copy never brings the jargon back", () => {
     }
     const found: string[] = [];
     for (const { file, rel } of scoped) {
+      const typeWords = COUNT_BOOK_TYPE_FILES.has(rel);
       for (const { line, text } of literals(file)) {
+        if (typeWords && COUNT_BOOK_TYPE_WORDS.has(text)) continue;
         if (BOOK_WORDS.test(text)) found.push(`${rel}:${line} ${text}`);
       }
     }
