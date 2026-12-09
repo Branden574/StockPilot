@@ -253,7 +253,9 @@ export const RELEASES: Release[] = [
     // plain messages release below is dated 2026-12-09T02:05:00Z, so the placeholder is that same minute.
     // Moved again by release-notes/whats-new-1209b (2026-12-09; was: '2026-12-09T02:05:00Z'): the sports size fields and
     // stale-tab downloads release below is dated 2026-12-09T12:00:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-09T12:00:00Z',
+    // Moved again by release-notes/whats-new-phone-1209 (2026-12-09; was: '2026-12-09T12:00:00Z'): the phone 1.5.0 release
+    // of 2026-12-09 below is dated 2026-12-09T19:38:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-09T19:38:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -338,6 +340,157 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12',
+    revision: 1,
+    // Phone only. The phone update of 2026-12-09 19:37Z (runtime 1.5.0, update group fc1ac139, from main b386cbee9)
+    // carries the phone pull requests merged after the update of 2026-12-08 22:56Z: #945 to #949, #958, #960 to #962,
+    // #965 to #968, #976, #978 to #982, #987, #988, #990 to #995. No visible change, so no entry: #940 (the phone's
+    // Adjust stock reasons are unchanged), #973 and #971 (web), #983 (a release script). Left out for the 12-entry limit:
+    // #948 and #994 (the Returns failed-next-page note). Who is told: entries without an audience reach every member;
+    // the others name the permission, role or module their screen checks. Within a dimension any value passes, so the
+    // Overdue and Rentals entry reaches a member with either module.
+    // The registry has no field for an app version, so the version is said in the summary and in each entry, as the
+    // 1.5.0 release of 2026-12-08 did.
+    // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
+    status: 'published',
+    title: 'Phone: photo cards on Items and Books, ordering from more places, counts, kits and plainer messages, in version 1.5.0',
+    summary: 'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Items and Books can show photo cards, orders can start from Recent items, Order again, a barcode or an item, New count says who counts, a kit hand-out can name its event, and many screens say more plainly what happened.',
+    publishedAt: '2026-12-09T19:38:00Z',
+    entries: [
+      {
+        id: 'phone-items-and-books-table-or-grid',
+        category: 'new',
+        area: 'Items and Books',
+        title: 'Items and Books can show photo cards: choose Table or Grid',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, a "Table" or "Grid" choice sits under the search field on the Items tab and, where Books is on, the Books tab. Table is the list as before. Grid shows the same page of rows as photo cards with the name, a short detail line (the SKU on Items, the author on Books), the on-hand figure and status: two columns on an iPhone, three or four on an iPad.',
+        whyItMatters: 'A photo is often the quickest way to recognize an item, and the web already offers the same two views.',
+        howItAffectsYou: 'Table stays the choice until you change it, and each tab remembers its own choice on that device. Search, filters, the 50 rows a page and the pager are the same. In Grid, a card group opens in place, and in select mode tapping a card ticks it, as a row does.',
+        whatToDo: 'No action needed. To try it, tap Grid under the search field.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-order-from-recent-items-a-barcode-or-an-item',
+        category: 'new',
+        area: 'Orders',
+        title: 'Start an order from Recent items, Order again, a barcode, an item or the Items list',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, the order storefront home lists "Recent items" and "Order again", a button that puts the items of one of your last three orders in the cart at their old quantities, and has "Scan to add" to add an item by its barcode. An item\'s page shows "Order this item", Home shows an "Order supplies" row, and the Items select bar shows "Start an order".',
+        whyItMatters: 'Before, items reached an order only by browsing or searching the storefront, and the phone placed an order only from Orders.',
+        howItAffectsYou: 'An item that cannot be ordered from the warehouse you chose is left out and the screen says so, for example "1 item you picked cannot be ordered here, so it was left out of your cart." or "That item cannot be ordered here." Scan to add shows only while the phone is online.',
+        whatToDo: 'No action needed. Check the cart before you submit, as always.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'phone-same-order-question-and-last-method',
+        category: 'improved',
+        area: 'Orders',
+        title: 'Submitting the same order again asks first, and a new cart starts on your last method',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when you press Submit on a cart with exactly the items and quantities of an order you placed in the same warehouse in the last 24 hours, an alert asks "You placed the same order at 3:42 PM. Place it again?" with "Place again" and "Go back". The time is on the organization\'s clock, the one the order review uses, or the phone\'s when that cannot be read. A new cart starts on the method of your last order in that warehouse, Pickup when there is none.',
+        whyItMatters: 'Before, Submit sent the order without asking, and a new cart always started on Pickup.',
+        howItAffectsYou: 'A cart with another item or quantity does not ask, and neither does an order that someone else placed for you. A Delivery cart still asks for a site at Review. If the phone is offline or cannot read your recent orders, the order is sent as before.',
+        whatToDo: 'Choose "Place again" to send it, or "Go back" to change the cart.',
+        audience: { anyPermission: ['orders:request'], modules: ['orders'] },
+      },
+      {
+        id: 'phone-new-count-counter-and-large-text',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'New count has a Counter, and its list reads at the largest text sizes',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, New count has a "Counter" row above Notes that says "Me" until you tap "Change". The list offers Me, "Unassigned" and your members. Choosing a member shows "The assignee gets a notification to start the count." and the count opens assigned to that person. At the largest text sizes the introduction scrolls away, and each item\'s name sits across the row with its SKU and "on hand" under it.',
+        whyItMatters: 'Before, every count started unassigned, and on a small phone at the largest text sizes the item list could not be reached.',
+        howItAffectsYou: 'A count can be started Unassigned, as on the web, and then nobody is notified. If the count is made but the person chosen cannot be given it, the count is kept and the alert says "It was started unassigned and nobody was notified. Assign it from the count." Members who cannot start a count see no Counter row.',
+        whatToDo: 'Choose the Counter before you start. If you change the text size while New count is open, open it again.',
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-count-post-confirm-lists-differences',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Posting a count lists each difference and where it lands',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, the confirmation when you post a count lists each counted line with a difference and where it lands: the rack or crate name where the item sits in one place, "Staging" for a gain otherwise, and "Staging first, then racks" for a shortfall. After eight lines it says "and N more with a difference." with the number left. A count with no differences confirms as before.',
+        whyItMatters: 'Before, the confirmation said only how many lines would be skipped, so you could not see where stock would move before you posted.',
+        howItAffectsYou: 'Where each line lands is read again when you press Post. If it cannot be read, the confirmation says what it always has.',
+        whatToDo: 'Read the list, then post or go back.',
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-put-away-search',
+        category: 'new',
+        area: 'Put away',
+        title: 'Put away has a search box and a plainer history, and an open item follows a text size change',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, Put away has a search box, "Search item or SKU...", under the All, Books and Items choice. It narrows the cards by item name or SKU as you type, and when nothing matches the list says "No staging items match these filters." The History sheet opened from Put away reads "Cycle count posted" for a posted count. An open item lays itself out again when you change the text size.',
+        whyItMatters: 'Before, the only way to find one row was to scroll the whole list, a posted count read "Stock adjusted" in that History, and an open item kept its old row sizes until you opened another tab.',
+        howItAffectsYou: 'The words stay when you switch between All, Books and Items. Search works on the rows already loaded. Your place on the item screen is kept when the size changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-ai-assistant-takes-a-pdf-book-list',
+        category: 'new',
+        area: 'AI Assistant',
+        title: 'The AI Assistant\'s Paperclip also takes a PDF book list',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, the Paperclip in AI Assistant offers "Choose a PDF" next to "Take photo" and "Choose from library". A PDF goes to the same ISBN reader as a photo, and the ISBNs it finds go into the chat. A PDF over 10 MB is not sent: the pop-up says "File is too large (X MB). Max is 10 MB."',
+        whyItMatters: 'Before, a PDF list of books could be attached on the web but not on the phone.',
+        howItAffectsYou: 'A photo works as before.',
+        whatToDo: 'To use it, tap the Paperclip and choose "Choose a PDF".',
+        audience: { anyPermission: ['items:update'], modules: ['ai'] },
+      },
+      {
+        id: 'phone-kit-hand-out-asks-which-event',
+        category: 'improved',
+        area: 'Kits',
+        title: 'A kit hand-out asks which event it is for, as the website does',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when an open event names a kit from the warehouse chosen, the kit\'s page shows a "Linked event" section under Warehouse. It reads "Pick an event" until you choose one of those events or "Not for an event". With nothing chosen, Distribute says "An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed."',
+        whyItMatters: 'Before, a kit handed out from the phone while an event named it was drawn a second time when the event was marked complete.',
+        howItAffectsYou: 'If the event already has its hand-out, a pop-up says "That event already has its hand-out. Nothing was distributed." and the page stops offering it. Offline, a hand-out still queues and says "Couldn\'t reach the server. The distribution is saved locally and will sync when you\'re back online."',
+        whatToDo: 'Pick the event the kit is for, or "Not for an event", then Distribute.',
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['bundles:distribute'], modules: ['bundles'] },
+      },
+      {
+        id: 'phone-new-item-says-what-was-saved',
+        category: 'improved',
+        area: 'Items',
+        title: 'New item says what was saved, keeps its photos and names a missing warehouse',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when New item saves but the quantity could not be recorded or confirmed, the alert is titled "Items saved, quantity not recorded" for a size run, or "Saved, quantity not confirmed" when the answer was lost, with the server\'s own sentence under it. A single item opens with the photos picked on the form. For a size run they are not attached, and the alert says "Open each size to add its photos again."',
+        whyItMatters: 'Before, these cases said "Could not add" above a sentence saying the item was saved, the form stayed open, and a single item\'s photos were dropped without a word.',
+        howItAffectsYou: 'OK leaves the form, so a second tap cannot add the same item twice. A size run with no warehouse reads "Pick a warehouse first.", "You have no assigned warehouses. An admin can adjust warehouse access from the Team page." or "No warehouses cached. Refresh and try again." A refusal that saved nothing still says "Could not add" and keeps the form.',
+        whatToDo: 'If you see either title, open the item and check its quantity.',
+        audience: { anyPermission: ['items:create'] },
+      },
+      {
+        id: 'phone-sign-in-says-the-connection-sentence',
+        category: 'improved',
+        area: 'Signing in',
+        title: 'Signing in and Home say plainly when the phone cannot reach the server',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when the connection fails or times out while you sign in, the password step and the authenticator-code step both say "Could not reach the server. Check your connection and try again." A wrong password or a wrong code still reads the server\'s own sentence. Home shows no name after its greeting until your profile has loaded, and tries again when you come back to it. The warehouse chooser says "The full list of warehouses has not loaded yet. It tries again on its own."',
+        whyItMatters: 'The same plain sentence now shows wherever the phone cannot reach the server, a name is never replaced by a stand-in word after a failed read, and a list that had not loaded is no longer reported as having no warehouses.',
+        howItAffectsYou: 'Who can sign in, and how, has not changed.',
+        whatToDo: 'If you see the sentence, check your connection and try again.',
+      },
+      {
+        id: 'phone-overdue-and-rentals-say-when-cut',
+        category: 'fixed',
+        area: 'Purchase orders and Rentals',
+        title: 'Overdue and Rentals say when a list is cut at 100',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, an Overdue view cut at 100 reads "At least 100 overdue", and Rentals says "Showing the 100 most recent rentals." when there are more.',
+        whyItMatters: 'Before, a cut list looked complete.',
+        howItAffectsYou: 'Overdue shows where Purchase orders is on, and Rentals where Rentals is on.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'], modules: ['purchase_orders', 'rentals'] },
+      },
+      {
+        id: 'phone-open-order-add-items-and-cancel-say-more',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'An open order follows a text size change, and Add items and cancel say more',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, an open order lays itself out again when you change the text size. On an order, Add items leaves out kit stock and reads "N available". When an approver cancels an order with something delivered, the alert says "Already-delivered items are NOT restocked."',
+        whyItMatters: 'Before, an open order kept its old row sizes after a text size change, and Add items could offer kit stock that was then refused.',
+        howItAffectsYou: 'Your place on the screen is kept when the size changes. A cancelled order that was backordered with nothing delivered does not say the delivered sentence. Add items is offered to the requester and to approvers.',
+        whatToDo: 'No action needed.',
+        audience: { modules: ['orders'] },
       },
     ],
   },

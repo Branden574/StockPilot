@@ -11,6 +11,7 @@ import { SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
 import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-phone-1209 (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of 2026-12-09, and the Liquid Glass placeholder minute 2026-12-09T12:00:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T19:38:00Z.
 
 /**
  * Added by release-notes/whats-new-1209 (2026-12-09): the release for the web pull requests merged after #953 that had no
@@ -28,8 +29,8 @@ describe('the items, sites, returns and plain messages release', () => {
   it('is published once, at revision 1, directly below the sports size fields and stale-tab downloads release (published later) and above the phone 1.5.0 release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -37,9 +38,9 @@ describe('the items, sites, returns and plain messages release', () => {
 
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder has since moved on to the newer release minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T12:00:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T19:38:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
   });
 
   it('carries twelve entries in order, and leaves out what is phone only or not merged', () => {

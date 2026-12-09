@@ -1,0 +1,184 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-phone-1209 (2026-12-09): the phone release for the phone update of 2026-12-09
+ * (19:37Z, runtime 1.5.0, update group fc1ac139, from main b386cbee9). Every sentence an entry quotes is pinned to the
+ * phone or core file that shows it. No visible change, so no entry: #940, #973, #971 and #983.
+ */
+const ID = 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12';
+const AT = '2026-12-09T19:38:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const repo = (path: string) => readFileSync(resolve(__dirname, `../../../../../${path}`), 'utf8');
+const mobile = (path: string) => repo(`apps/mobile/${path}`);
+const core = (path: string) => repo(`packages/core/src/${path}`);
+
+/** Each quoted sentence: [entry, sentence as quoted in the entry, file, text the file holds]. */
+const PINS: Array<[string, string, string, string]> = [
+  ['phone-items-and-books-table-or-grid', '"Table"', mobile('src/lib/list-view-mode.ts'), "list: 'Table'"],
+  ['phone-items-and-books-table-or-grid', '"Grid"', mobile('src/lib/list-view-mode.ts'), "grid: 'Grid'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Recent items"', core('orders/storefront/recent.ts'), "RECENT_ITEMS_TITLE_COPY = 'Recent items'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Order again"', core('orders/storefront/recent.ts'), "ORDER_AGAIN_TITLE_COPY = 'Order again'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Scan to add"', mobile('src/lib/order-storefront/scan-add.ts'), "SCAN_ADD_COPY = 'Scan to add'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Order this item"', mobile('src/lib/order-storefront/order-this-item.ts'), "ORDER_THIS_ITEM_COPY = 'Order this item'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Order supplies"', mobile('src/lib/order-storefront/order-this-item.ts'), "ORDER_SUPPLIES_COPY = 'Order supplies'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"Start an order"', mobile('src/components/count-select-bar.tsx'), 'Start an order'],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"1 item you picked cannot be ordered here, so it was left out of your cart."', mobile('src/lib/order-storefront/start-order-items.ts'), "'1 item you picked cannot be ordered here, so it was left out of your cart.'"],
+  ['phone-order-from-recent-items-a-barcode-or-an-item', '"That item cannot be ordered here."', mobile('src/lib/order-storefront/scan-add.ts'), "SCAN_NOT_ORDERABLE_COPY = 'That item cannot be ordered here.'"],
+  ['phone-same-order-question-and-last-method', '"You placed the same order at 3:42 PM. Place it again?"', core('orders/storefront/recent.ts'), 'You placed the same order at ${timeLabel}. Place it again?'],
+  ['phone-same-order-question-and-last-method', '"Place again"', core('orders/storefront/recent.ts'), "SAME_ORDER_PLACE_AGAIN_COPY = 'Place again'"],
+  ['phone-same-order-question-and-last-method', '"Go back"', core('orders/storefront/recent.ts'), "SAME_ORDER_GO_BACK_COPY = 'Go back'"],
+  ['phone-new-count-counter-and-large-text', '"Counter"', mobile('src/lib/count-counter.ts'), "COUNTER_LABEL = 'Counter'"],
+  ['phone-new-count-counter-and-large-text', '"Me"', mobile('src/lib/count-counter.ts'), "COUNTER_ME_LABEL = 'Me'"],
+  ['phone-new-count-counter-and-large-text', '"Change"', mobile('app/cycle-count/new.tsx'), "'Change'"],
+  ['phone-new-count-counter-and-large-text', '"Unassigned"', mobile('src/lib/count-counter.ts'), "COUNTER_UNASSIGNED_LABEL = 'Unassigned'"],
+  ['phone-new-count-counter-and-large-text', '"The assignee gets a notification to start the count."', mobile('app/cycle-count/new.tsx'), 'The assignee gets a notification to start the count.'],
+  ['phone-new-count-counter-and-large-text', '"on hand"', mobile('app/cycle-count/new.tsx'), '{row.quantity_on_hand} on hand'],
+  ['phone-new-count-counter-and-large-text', '"It was started unassigned and nobody was notified. Assign it from the count."', core('cycle-counts/start-summary.ts'), "'It was started unassigned and nobody was notified. Assign it from the count.'"],
+  ['phone-count-post-confirm-lists-differences', '"Staging"', mobile('src/lib/count-post-landing.ts'), "'Staging'"],
+  ['phone-count-post-confirm-lists-differences', '"Staging first, then racks"', mobile('src/lib/count-post-landing.ts'), "'Staging first, then racks'"],
+  ['phone-count-post-confirm-lists-differences', '"and N more with a difference."', mobile('src/lib/count-post-landing.ts'), '`and ${diff.length - max} more with a difference.`'],
+  ['phone-put-away-search', '"Search item or SKU..."', mobile('app/(drawer)/staging.tsx'), 'placeholder="Search item or SKU..."'],
+  ['phone-put-away-search', '"No staging items match these filters."', mobile('src/lib/staging-worklist.ts'), "STAGING_SEARCH_NO_MATCH_COPY = 'No staging items match these filters.'"],
+  ['phone-ai-assistant-takes-a-pdf-book-list', '"Choose a PDF"', mobile('app/ai/chat.tsx'), "text: 'Choose a PDF'"],
+  ['phone-ai-assistant-takes-a-pdf-book-list', '"Take photo"', mobile('app/ai/chat.tsx'), "text: 'Take photo'"],
+  ['phone-ai-assistant-takes-a-pdf-book-list', '"Choose from library"', mobile('app/ai/chat.tsx'), "text: 'Choose from library'"],
+  ['phone-ai-assistant-takes-a-pdf-book-list', '"File is too large (X MB). Max is 10 MB."', mobile('src/lib/ai-chat-photo-list.ts'), 'File is too large (${(size / 1024 / 1024).toFixed(1)} MB). Max is 10 MB.'],
+  ['phone-kit-hand-out-asks-which-event', '"Linked event"', mobile('src/lib/bundle-hand-out-events.ts'), "HAND_OUT_EVENT_LABEL = 'Linked event'"],
+  ['phone-kit-hand-out-asks-which-event', '"Pick an event"', mobile('src/lib/bundle-hand-out-events.ts'), "HAND_OUT_EVENT_PLACEHOLDER = 'Pick an event'"],
+  ['phone-kit-hand-out-asks-which-event', '"Not for an event"', mobile('src/lib/bundle-hand-out-events.ts'), "HAND_OUT_NOT_FOR_AN_EVENT = 'Not for an event'"],
+  ['phone-kit-hand-out-asks-which-event', '"An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed."', mobile('src/lib/bundle-hand-out-events.ts'), "'An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed.'"],
+  ['phone-kit-hand-out-asks-which-event', '"That event already has its hand-out. Nothing was distributed."', mobile('src/lib/bundle-hand-out-events.ts'), "HAND_OUT_EVENT_TAKEN = 'That event already has its hand-out. Nothing was distributed.'"],
+  ['phone-kit-hand-out-asks-which-event', "\"Couldn't reach the server. The distribution is saved locally and will sync when you're back online.\"", mobile('src/lib/bundle-distribute-attempt.ts'), "Couldn't reach the server. The distribution is saved locally and will sync when you're back online."],
+  ['phone-new-item-says-what-was-saved', '"Items saved, quantity not recorded"', mobile('src/lib/item-create.ts'), "'Items saved, quantity not recorded'"],
+  ['phone-new-item-says-what-was-saved', '"Saved, quantity not confirmed"', mobile('src/lib/item-create.ts'), "UNCONFIRMED_TITLE = 'Saved, quantity not confirmed'"],
+  ['phone-new-item-says-what-was-saved', '"Open each size to add its photos again."', mobile('src/lib/item-photo-upload.ts'), 'Open each size to add its photos again.'],
+  ['phone-new-item-says-what-was-saved', '"You have no assigned warehouses. An admin can adjust warehouse access from the Team page."', mobile('src/lib/item-create.ts'), "'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.'"],
+  ['phone-new-item-says-what-was-saved', '"No warehouses cached. Refresh and try again."', mobile('src/lib/item-create.ts'), "NO_WAREHOUSE_COPY = 'No warehouses cached. Refresh and try again.'"],
+  ['phone-new-item-says-what-was-saved', '"Pick a warehouse first."', mobile('src/lib/item-create.ts'), "PICK_WAREHOUSE_FIRST_COPY = 'Pick a warehouse first.'"],
+  ['phone-new-item-says-what-was-saved', '"Could not add"', mobile('src/lib/item-create.ts'), 'Could not add'],
+  ['phone-sign-in-says-the-connection-sentence', '"Could not reach the server. Check your connection and try again."', mobile('src/lib/connection-copy.ts'), 'Could not reach the server. Check your connection and try again.'],
+  ['phone-overdue-and-rentals-say-when-cut', '"At least 100 overdue"', mobile('src/lib/po-overdue.ts'), "${cut ? 'At least ' : ''}${count} overdue"],
+  ['phone-overdue-and-rentals-say-when-cut', '"Showing the 100 most recent rentals."', mobile('src/lib/list-cut-short.ts'), "line: 'Showing the 100 most recent rentals.'"],
+  ['phone-sign-in-says-the-connection-sentence', '"The full list of warehouses has not loaded yet. It tries again on its own."', mobile('src/components/workspace-switcher.tsx'), 'The full list of warehouses has not loaded yet. It tries again on its own.'],
+  ['phone-put-away-search', '"Cycle count posted"', core('inventory/movement-history.ts'), "cycle_count: 'Cycle count posted'"],
+  ['phone-put-away-search', '"Stock adjusted"', core('inventory/movement-history.ts'), 'Stock adjusted'],
+  ['phone-open-order-add-items-and-cancel-say-more', '"N available"', mobile('src/components/add-order-items.ts'), '${available} available'],
+  ['phone-open-order-add-items-and-cancel-say-more', '"Already-delivered items are NOT restocked."', mobile('src/lib/order-cancel-action.ts'), 'Already-delivered items are NOT restocked.'],
+];
+
+describe('the phone release of 2026-12-09', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the sports sizes release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+  });
+
+  it('is dated after the phone update went out (19:37Z), in the past, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-09T19:37:00Z'));
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {
+    expect(release().summary).toContain('version 1.5.0 and later');
+    expect(release().summary).toContain('after updating from the App Store');
+    for (const e of release().entries) expect(e.whatChanged).toContain('version 1.5.0 and later');
+  });
+
+  it('carries twelve entries (the registry limit) in order, none with a web link', () => {
+    expect(release().entries.map((e) => [e.id, e.category])).toEqual([
+      ['phone-items-and-books-table-or-grid', 'new'],
+      ['phone-order-from-recent-items-a-barcode-or-an-item', 'new'],
+      ['phone-same-order-question-and-last-method', 'improved'],
+      ['phone-new-count-counter-and-large-text', 'improved'],
+      ['phone-count-post-confirm-lists-differences', 'improved'],
+      ['phone-put-away-search', 'new'],
+      ['phone-ai-assistant-takes-a-pdf-book-list', 'new'],
+      ['phone-kit-hand-out-asks-which-event', 'improved'],
+      ['phone-new-item-says-what-was-saved', 'improved'],
+      ['phone-sign-in-says-the-connection-sentence', 'improved'],
+      ['phone-overdue-and-rentals-say-when-cut', 'fixed'],
+      ['phone-open-order-add-items-and-cancel-say-more', 'fixed'],
+    ]);
+    expect(release().entries).toHaveLength(12);
+    expect(release().entries.some((e) => e.link)).toBe(false);
+  });
+
+  it('names who is told: the permission and the module the screen checks', () => {
+    const aud = (id: string) => entry(id).audience;
+    expect(aud('phone-items-and-books-table-or-grid')).toEqual({ anyPermission: ['items:read'] });
+    expect(aud('phone-order-from-recent-items-a-barcode-or-an-item')).toEqual({ anyPermission: ['orders:request'], modules: ['orders'] });
+    expect(aud('phone-same-order-question-and-last-method')).toEqual({ anyPermission: ['orders:request'], modules: ['orders'] });
+    const managers = ['owner', 'admin', 'manager'];
+    expect(aud('phone-new-count-counter-and-large-text')).toEqual({ roles: managers, anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    expect(aud('phone-count-post-confirm-lists-differences')).toEqual({ roles: managers, anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
+    expect(aud('phone-put-away-search')).toEqual({ anyPermission: ['items:read'] });
+    expect(aud('phone-ai-assistant-takes-a-pdf-book-list')).toEqual({ anyPermission: ['items:update'], modules: ['ai'] });
+    expect(aud('phone-kit-hand-out-asks-which-event')).toEqual({ roles: managers, anyPermission: ['bundles:distribute'], modules: ['bundles'] });
+    expect(aud('phone-new-item-says-what-was-saved')).toEqual({ anyPermission: ['items:create'] });
+    expect(aud('phone-sign-in-says-the-connection-sentence')).toBeUndefined();
+    expect(aud('phone-overdue-and-rentals-say-when-cut')).toEqual({ anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'], modules: ['purchase_orders', 'rentals'] });
+    expect(aud('phone-open-order-add-items-and-cancel-say-more')).toEqual({ modules: ['orders'] });
+  });
+
+  it('says nothing about how access could be got round, and sign-in is told in outcome words only', () => {
+    const all = JSON.stringify(release());
+    expect(all).not.toMatch(/exploit|attack|bypass|leak|forge|spoof|raw JSON|gateway|token|session|vulnerab|weak/i);
+    expect(entry('phone-sign-in-says-the-connection-sentence').howItAffectsYou).toBe(
+      'Who can sign in, and how, has not changed.',
+    );
+  });
+
+  it('keeps to the words: no "workspace" or "book" for a recorded quantity, and no emoji', () => {
+    const all = JSON.stringify(release());
+    expect(all).not.toMatch(/workspace/i);
+    expect(all).not.toMatch(/\bbook (quantity|figure|count)\b|\bon the book\b/i);
+    expect(all).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
+
+describe('the phone release of 2026-12-09: every quoted sentence is on screen, pinned to its source', () => {
+  it('quotes each pinned sentence in its entry and finds it in the file that shows it', () => {
+    for (const [id, quote, file, needle] of PINS) {
+      const e = entry(id);
+      const text = [e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo].join(' ');
+      expect(text, `${id}: ${quote}`).toContain(quote);
+      expect(file, `${id}: ${needle}`).toContain(needle);
+    }
+  });
+
+  it('every double-quoted sentence in an entry is one of the pinned ones', () => {
+    const pinned = new Set(PINS.map((p) => p[1]));
+    for (const e of release().entries) {
+      const text = [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo].join(' ');
+      for (const m of text.match(/"[^"]+"/g) ?? []) {
+        expect(pinned.has(m), `${e.id}: ${m}`).toBe(true);
+      }
+    }
+  });
+
+  it('Table and Grid: two columns on an iPhone, three or four on an iPad', () => {
+    const t = mobile('src/lib/list-view-mode.ts');
+    expect(t).toMatch(/if \(short >= LARGER_IPAD_SHORT_SIDE\) return 4;/);
+    expect(t).toMatch(/if \(short >= IPAD_MINI_SHORT_SIDE\) return 3;/);
+    expect(t).toMatch(/return 2;/);
+    expect(entry('phone-items-and-books-table-or-grid').whatChanged).toContain('two columns on an iPhone, three or four on an iPad');
+  });
+
+  it('the plain sign-in sentence is the one both steps use', () => {
+    const copy = mobile('src/lib/sign-in-error-copy.ts');
+    expect(copy).toContain('CONNECTION_FAILURE_COPY');
+    const auth = mobile('src/lib/auth-context.tsx');
+    expect(auth.match(/signInErrorMessage\(/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});
