@@ -124,6 +124,19 @@ function readProfileBounded(user: User, cacheKey: string): Promise<Profile | nul
   });
 }
 
+/** The screens showing a profile that has not loaded, to be read again on request. */
+const retryListeners = new Set<() => void>();
+
+/**
+ * Read again every profile that has not loaded (its read failed or timed out), once, now. A profile
+ * that loaded is left alone. Home calls it when it comes into focus and when the app returns to the
+ * foreground: Home stays mounted behind the other tabs, so a failed read at sign-in otherwise kept
+ * the greeting without a name until the app was restarted (N48).
+ */
+export function retryProfileReads(): void {
+  for (const retry of [...retryListeners]) retry();
+}
+
 /**
  * Fetches the user's profile (full name + avatar URL) from
  * `user_profiles` and keeps it in a small in-memory cache keyed by user
@@ -165,15 +178,38 @@ export function useProfile(): Profile {
       return;
     }
     let cancelled = false;
-    void readProfileBounded(user, cacheKey).then((next) => {
-      if (cancelled) return;
-      // A read that failed or timed out keeps what is shown, and it stays
-      // "not loaded": it found nothing, which is not a profile with no name
-      // (Home greets "there" only for that, N16). The next mount reads again.
-      if (next) setProfile(next);
-    });
+    let loadedHere = false;
+    let reading = false;
+    const read = () => {
+      reading = true;
+      void readProfileBounded(user, cacheKey).then((next) => {
+        reading = false;
+        if (cancelled) return;
+        // A read that failed or timed out keeps what is shown, and it stays
+        // "not loaded": it found nothing, which is not a profile with no name
+        // (Home greets "there" only for that, N16). Home asks again on focus
+        // and when the app returns (retryProfileReads, N48).
+        if (next) {
+          loadedHere = true;
+          setProfile(next);
+        }
+      });
+    };
+    read();
+    const retry = () => {
+      if (cancelled || loadedHere || reading) return;
+      const known = cache.get(cacheKey);
+      if (known) {
+        loadedHere = true;
+        setProfile(known);
+        return;
+      }
+      read();
+    };
+    retryListeners.add(retry);
     return () => {
       cancelled = true;
+      retryListeners.delete(retry);
     };
   }, [user]);
 

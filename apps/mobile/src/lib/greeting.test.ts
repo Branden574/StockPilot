@@ -101,7 +101,7 @@ describe('Home reads the clock, and reads it again when it comes back', () => {
   it('the clock is read again on focus and when the app comes back to the foreground', () => {
     expect(src).toContain('const [now, setNow] = React.useState(() => new Date());');
     expect(src).toMatch(/useFocusEffect\(\s*React\.useCallback\(\(\) => \{[\s\S]{0,200}?const readClock = \(\) => \{\s*const current = new Date\(\);\s*setNow\(current\);/);
-    expect(src).toMatch(/AppState\.addEventListener\('change', \(state\) => \{\s*if \(state === 'active'\) setNow\(new Date\(\)\);/);
+    expect(src).toMatch(/AppState\.addEventListener\('change', \(state\) => \{\s*if \(state === 'active'\) \{\s*setNow\(new Date\(\)\);/);
     // The date line reads the same clock as the greeting.
     expect(src).not.toMatch(/const now = new Date\(\);/);
   });
@@ -203,5 +203,17 @@ describe('Home shows no stand-in names at launch', () => {
       /const cached = user \? cache\.get\(profileCacheKey\(user\)\) : undefined;\s*if \(cached\) return cached;/,
     );
     expect(hook).toMatch(/const next: Profile = \{[\s\S]*?loaded: true,[\s\S]*?\};/);
+  });
+
+  it('Home reads a profile that failed to load again on focus and when the app returns (N48)', () => {
+    expect(code).toContain("import { retryProfileReads, useProfile } from '@/lib/use-profile';");
+    // Focus: Home stays mounted behind the other tabs, so coming back to it asks again.
+    expect(code).toMatch(
+      /useFocusEffect\(\s*React\.useCallback\(\(\) => \{\s*retryProfileReads\(\);\s*\}, \[\]\),\s*\);/,
+    );
+    // The foreground: the clock's own listener asks too.
+    expect(code).toMatch(
+      /if \(state === 'active'\) \{\s*setNow\(new Date\(\)\);\s*retryProfileReads\(\);\s*\}/,
+    );
   });
 });
