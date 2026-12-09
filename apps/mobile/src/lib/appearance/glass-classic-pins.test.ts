@@ -410,8 +410,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 2026-11-10): Classic changed on main, and the pin follows main's code.
   'app/order/new/checkout.tsx': '46e51a5768f765dac95b1a8928fe6b19a74ed2bdd04d197036fc82995be47118',
   'app/order/new/placed.tsx': '38c0ca856081d4cd2035d7ed5c45a0eb1cc8783fb18cfdba8dd84e672130a959',
+  // Re-pinned for F6-1 with the owner's yes to the features decisions 2026-12-09 (Classic is meant
+  // to change: the storefront home lists Recent items and Order again, from the person's own
+  // recent orders in the warehouse, and a press on Order again puts that order's lines in the
+  // cart; nothing else on the screen moves). Before this the pin was cdc151c4...0e23.
+  // Re-pinned for the F6-1 review fix (Classic is meant to change: Order again leaves out a line the
+  // server refused, as the web does, and counts it as left out, instead of stopping partway; owner's
+  // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
   'src/components/order-storefront/catalog-screen.tsx':
-    'cdc151c4f22e468f461588518543bd45bcd564eb99abf6ddd75ce2cfb2ad0e23',
+    'ad4b59a1e2d6519d36b790979ebf6d6e30f427cae8164d66be4733e5da2073f4',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).
