@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -40,6 +41,10 @@ import {
   checkoutNotesCounterSpokenCopy,
   neededByZoneNote,
   storefrontPickupHintCopy,
+  SAME_ORDER_GO_BACK_COPY,
+  SAME_ORDER_PLACE_AGAIN_COPY,
+  sameOrderCheck,
+  sameOrderCopy,
   type CartAction,
 } from '@stockpilot/core';
 
@@ -66,7 +71,10 @@ import { MIN_TAP, NOTES_FIELD_HEIGHT, STOREFRONT_GUTTER, storefrontLayout } from
 import { createNotesDraft, type NotesDraft } from '@/lib/order-storefront/notes-draft';
 import { storefrontOutcome, storefrontStateMessage } from '@/lib/order-storefront/outcome';
 import { storefrontSession, useOffline, useStorefront, useStorefrontScope } from '@/lib/order-storefront/runtime';
-import { requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
+import { readRecentOrders } from '@/lib/order-storefront/recent';
+import { SAME_ORDER_READ_TIMEOUT_MS, readWithin } from '@/lib/order-storefront/same-order-guard';
+import { orderClockLabel, requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
+import { supabase } from '@/lib/supabase';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useSheetKeyboard } from '@/lib/use-sheet-keyboard';
@@ -106,6 +114,9 @@ export default function Checkout() {
   const layout = storefrontLayout({ width, fontScale });
   const [sheet, setSheet] = React.useState<CheckoutSheet>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  // The identical-order check is running or its question is up (F6-3).
+  const checkingRef = React.useRef(false);
+  const [checking, setChecking] = React.useState(false);
   // Manager notes are typed in the field and committed to the cart by this
   // draft (a pause, blur, Submit, leaving), so a keystroke never redraws
   // every storefront screen (desk check F8.1).
@@ -250,12 +261,60 @@ export default function Checkout() {
   // A cart for someone else waits for the answer being read (checkout just
   // opened, or a stale focus): Submit is busy until it lands (PO-4 review).
   const waitingForAnswer = snap.checkingAnswer && cart.onBehalfOf !== null;
-  const sending = firstSendOut || waitingForAnswer;
+  const sending = firstSendOut || waitingForAnswer || checking;
   const quantityItem = sheet?.kind === 'quantity' ? snap.itemMap.get(sheet.itemId) : undefined;
   // For follows the answer shown (canOrderOnBehalf, the effective
   // orders:approve): a cart kept for someone else by a person who no longer
   // may is said in a visible line, Submit waits, and a tap sets Myself.
   const forRow = forRowView({ canOrderOnBehalf: ready.viewer.canOrderOnBehalf, onBehalfOf: cart.onBehalfOf, lockHint });
+
+
+  // The soft identical-order check (F6-3, FEATURES-PLAN F6.4): before a send, an
+  // order this person placed in this warehouse in the last 24 hours with the
+  // same lines and quantities is asked about once. It never blocks: offline it
+  // is skipped, a failed read sends as before, and "Place again" sends.
+  async function submitAfterSameOrderCheck() {
+    if (checkingRef.current) return;
+    const send = () => void session.submit(offline);
+    const scope = snap?.scope;
+    const warehouseId = snap?.warehouseId;
+    const lines = cart.lines.filter((l) => l.quantity > 0).map((l) => ({ itemId: l.itemId, quantity: l.quantity }));
+    if (offline || !scope || !warehouseId || lines.length === 0) {
+      send();
+      return;
+    }
+    // One check at a time: a second press while the read runs, or while the
+    // question is up, does nothing. The read gets about three seconds; past
+    // that, or when it fails, the order is sent without the question.
+    checkingRef.current = true;
+    setChecking(true);
+    const finish = () => {
+      checkingRef.current = false;
+      setChecking(false);
+    };
+    const orders = await readWithin(
+      () => readRecentOrders(supabase, { userId: scope.userId, orgId: scope.orgId, warehouseId }),
+      SAME_ORDER_READ_TIMEOUT_MS,
+    );
+    const same = orders ? sameOrderCheck({ cartLines: lines, orders, now: Date.now() }) : null;
+    if (same) {
+      // The order review's zone ("Times are in ..."), read here, not from the render's `zone`.
+      const asked = storefrontNeededByZone(ready?.orgTimezone);
+      Alert.alert(sameOrderCopy(orderClockLabel(same.placedAt, asked.ok ? asked.zone : null)), undefined, [
+        { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel', onPress: finish },
+        {
+          text: SAME_ORDER_PLACE_AGAIN_COPY,
+          onPress: () => {
+            finish();
+            send();
+          },
+        },
+      ]);
+      return;
+    }
+    finish();
+    send();
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: lg ? 'transparent' : c.paper }}>
@@ -417,7 +476,7 @@ export default function Checkout() {
                   onPress={() => {
                     // What is typed in the notes goes into the cart first.
                     notesDraft.flush();
-                    void session.submit(offline);
+                    void submitAfterSameOrderCheck();
                   }}
                   disabled={blockedBy !== null || sending}
                   accessibilityRole="button"

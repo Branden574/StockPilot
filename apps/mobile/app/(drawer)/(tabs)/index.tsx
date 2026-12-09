@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCcw,
   RotateCcw,
+  ShoppingCart,
 } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -53,6 +54,11 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { useAuth } from '@/lib/auth-context';
 import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
+import { useEnabledModules } from '@/lib/enabled-modules';
+import { ORDER_SUPPLIES_COPY } from '@/lib/order-storefront/order-this-item';
+import { showPlaceOrder } from '@/lib/orders-list';
+import { useEffectivePermissionsState } from '@/lib/use-effective-permissions';
+import { useRole } from '@/lib/use-role';
 import { useSyncStatus } from '@/lib/cycle-count-sync';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import {
@@ -65,7 +71,7 @@ import { refreshHome } from '@/lib/home-refresh';
 import { NOT_IN_WORKSPACE_COPY } from '@/lib/proposed-copy';
 import { readSetUpInputsForHold } from '@/lib/set-up-inputs';
 import { useNotInWorkspace } from '@/lib/use-not-in-workspace';
-import { useProfile } from '@/lib/use-profile';
+import { retryProfileReads, useProfile } from '@/lib/use-profile';
 import { supabase } from '@/lib/supabase';
 import { syncBadgeState } from '@/lib/sync-badge';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -204,6 +210,17 @@ export default function Home() {
   // and bundles:read or bundles:distribute held, once the saved permissions
   // and modules are read (screen-access.ts).
   const bundlesOffered = useDrawerEntryAccess('/bundles') === 'allowed';
+  // "Order supplies" (F6-2): the Orders module on and orders:request, the rule
+  // of the Orders list's "+" (orders-list.ts showPlaceOrder). Cosmetic; the
+  // order routes refuse on their own.
+  const { role: homeRole } = useRole();
+  const homePermissions = useEffectivePermissionsState().permissions;
+  const homeEnabledModules = useEnabledModules();
+  const canOrderSupplies = showPlaceOrder({
+    role: homeRole ?? null,
+    permissions: homePermissions,
+    ordersModuleEnabled: homeEnabledModules.has('orders'),
+  });
   const [summary, setSummary] = React.useState<Summary | null>(null);
   const scanTargetRef = useTourTarget('home-scan');
   const [recent, setRecent] = React.useState<RecentMovement[]>([]);
@@ -252,10 +269,22 @@ export default function Home() {
   );
   React.useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setNow(new Date());
+      if (state === 'active') {
+        setNow(new Date());
+        // A profile whose read failed is read again when the app returns (N48).
+        retryProfileReads();
+      }
     });
     return () => sub.remove();
   }, []);
+
+  // A profile whose read failed (no name in the greeting) is read again when Home comes into
+  // focus: Home stays mounted behind the other tabs, so nothing else asks until a restart (N48).
+  useFocusEffect(
+    React.useCallback(() => {
+      retryProfileReads();
+    }, []),
+  );
 
   // Unread-notification count for the header bell badge. A cheap head-count
   // query (partial index notifications_user_unread_idx). Kept separate from the
@@ -696,6 +725,27 @@ export default function Home() {
                       title="Bundles"
                       subtitle={HOME_BUNDLES_SUBTITLE}
                       trailing={<Pill status="ok">OPEN</Pill>}
+                      chevron
+                    />
+                  </Card>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {canOrderSupplies ? (
+              <View style={lg ? GLASS_HOME.section : styles.section}>
+                <View style={lg ? GLASS_HOME.sectionHead : styles.sectionHead}>
+                  {lg ? <GlassHeading>Orders</GlassHeading> : <Eyebrow>ORDERS</Eyebrow>}
+                </View>
+                <Pressable
+                  onPress={() => router.push('/order/new')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
+                >
+                  <Card>
+                    <Row
+                      leading={<Thumb size={40} icon={ShoppingCart} pip={c.accent} />}
+                      title={ORDER_SUPPLIES_COPY}
                       chevron
                     />
                   </Card>

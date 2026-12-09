@@ -5,17 +5,20 @@ import * as React from 'react';
 import {
   clearPageOrganization,
   installPageOrganizationFetch,
+  installPageOrganizationLinks,
   setPageOrganization,
 } from '@/lib/page-organization/client';
 
 // As soon as this module loads in the browser, before anything is mounted:
-// the wrapper adds nothing until an organization is set below.
+// the wrappers add nothing until an organization is set below.
 installPageOrganizationFetch();
+installPageOrganizationLinks();
 
 /**
  * Mounted once, by the dashboard layout, with the organization the layout was
- * drawn for. From then on this tab's Server Action calls and its calls to the
- * app's own /api name that organization (lib/page-organization/client.ts), so
+ * drawn for. From then on this tab's Server Action calls, its calls to the
+ * app's own /api, and the links and windows it opens to /api (report files,
+ * exports, print pages) name that organization (lib/page-organization/client.ts), so
  * the server can refuse one that arrives after the account switched
  * organization somewhere else (lib/page-organization/header.ts).
  *
@@ -31,6 +34,7 @@ installPageOrganizationFetch();
 export function PageOrganization({ organizationId }: { organizationId: string }) {
   React.useInsertionEffect(() => {
     installPageOrganizationFetch();
+    installPageOrganizationLinks();
     setPageOrganization(organizationId);
     return () => clearPageOrganization(organizationId);
   }, [organizationId]);

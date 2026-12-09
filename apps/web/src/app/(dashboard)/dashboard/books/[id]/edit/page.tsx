@@ -15,6 +15,11 @@ import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { moduleAnswer } from '@/lib/modules/module-state';
 import { createClient } from '@/lib/supabase/server';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
+import {
+  loadItemFormSizeScales,
+  storedSizeSystem,
+  toItemFormCategory,
+} from '@/server/loaders/item-form-sports';
 import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { ServiceError } from '@/server/services/context';
@@ -160,6 +165,7 @@ export default async function EditBookPage({
     charters,
     warehouseCharters,
     customFieldDefs,
+    { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
     categoriesSvc.list(),
     locationsSvc.list({ sitesOnly: true }),
@@ -170,6 +176,8 @@ export default async function EditBookPage({
     chartersSvc.list(),
     whChartersSvc.listPairs(),
     customFieldsSvc.listDefinitions('item'),
+    // B27: the same facts as Edit item, for the boxes a Sports category asks for.
+    loadItemFormSizeScales(supabase),
   ]);
 
   // The record's own charter when the active list lacks it (an archived or
@@ -190,6 +198,7 @@ export default async function EditBookPage({
   // moduleAnswer: a state that could not be read is this page's error state
   // with Try again, never a form drawn as if the module were off.
   const lotSerialEnabled = moduleAnswer(await checkModuleAccess('lot_serial'));
+  const sportsEnabled = moduleAnswer(await checkModuleAccess('sports'));
   const skuSiblings = await skuSiblingsRead;
   const recordCharter = await recordCharterRead;
 
@@ -266,9 +275,19 @@ export default async function EditBookPage({
                   | 'block',
               status: item.status as 'active' | 'archived' | 'discontinued',
               customFields: (item.custom_fields as Record<string, unknown>) ?? {},
+              // The row's own variant values (B27), as on Edit item: shown when
+              // the row carries them or its Sports category asks for them.
+              variantSize: (item as { variant_size?: string | null }).variant_size ?? '',
+              variantSizeSystem: storedSizeSystem(
+                (item as { variant_size_system?: string | null }).variant_size_system,
+              ),
+              jerseyNumber: (item as { jersey_number?: string | null }).jersey_number ?? '',
               itemType: 'book',
             }}
-            categories={categories.map((c) => ({ id: c.id as string, name: c.name as string }))}
+            categories={categories.map(toItemFormCategory)}
+            sizeScales={sizeScales}
+            sizeScaleSystems={sizeScaleSystems}
+            sportsEnabled={sportsEnabled}
             locations={locations.map((l) => ({ id: l.id as string, name: l.name as string }))}
             suppliers={suppliers.map((s) => ({ id: s.id as string, name: s.name as string }))}
             tags={tags.map((t) => ({ id: t.id, name: t.name, color: t.color }))}

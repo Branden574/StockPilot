@@ -24,6 +24,8 @@
  */
 import type { ZodError } from 'zod';
 
+import type { PhotoTally } from './item-photo-upload';
+
 import {
   bulkCreateSizedVariantsSchema,
   createItemSchema,
@@ -410,20 +412,36 @@ export function sportsRequirementAlert(
  * Duck-typed on `details` rather than `instanceof ApiError` so it holds for any
  * error shape the api client raises.
  */
-export function saveErrorAlert(e: unknown): { title: string; body: string; openItemId?: string } {
+export function saveErrorAlert(e: unknown): {
+  title: string;
+  body: string;
+  openItemId?: string;
+  /** Several items were saved (a size run): the screen goes to the list. */
+  openList?: true;
+} {
   const body = e instanceof Error ? e.message : 'Unknown error';
   const details = (e as { details?: unknown } | null)?.details;
   const savedId = savedAtZeroItemId(e);
   if (savedId) {
     // The title says "zero" only when the server did. For an opening it could not
-    // confirm (outcome 'unchecked') the server's own sentence says so, and the
-    // title stays the existing one; the item still opens, and a second tap
+    // confirm (outcome 'unchecked') the title is "Saved, quantity not confirmed" and
+    // the server's own sentence says why; the item still opens, and a second tap
     // still cannot add another.
     const outcome = (details as { outcome?: unknown }).outcome;
     return {
-      title: outcome === 'unchecked' ? 'Could not add' : 'Item saved with zero on hand',
+      title: outcome === 'unchecked' ? UNCONFIRMED_TITLE : 'Item saved with zero on hand',
       body,
       openItemId: savedId,
+    };
+  }
+  if (savedSeveral(e)) {
+    // Several items were saved and no single one can be opened: said as saved,
+    // never as "Could not add", and the screen goes back to the list.
+    const outcome = (details as { outcome?: unknown }).outcome;
+    return {
+      title: outcome === 'unchecked' ? UNCONFIRMED_TITLE : 'Items saved, quantity not recorded',
+      body,
+      openList: true,
     };
   }
   const field =
@@ -432,6 +450,42 @@ export function saveErrorAlert(e: unknown): { title: string; body: string; openI
     return { title: `${REQUIRED_FIELD_LABELS[field]} required`, body };
   }
   return { title: 'Could not add', body };
+}
+
+const UNCONFIRMED_TITLE = 'Saved, quantity not confirmed';
+
+/**
+ * What to do with the photos picked on the form after a 409 that says the item
+ * (or the sizes) were saved (N38a). The server answers before the screen sends
+ * any photo, so without this they were dropped without a word. One saved item:
+ * the photos are attached to it. A run: the 409 names only the sizes that did
+ * not get their quantity, so the photos cannot be attached to the right items,
+ * and the screen says none were saved (`newItemPhotoFailureAlert`, sizes
+ * wording). Null when no photo was picked or nothing was saved.
+ */
+export function photosAfterSavedRefusal(
+  failed: { openItemId?: string; openList?: true },
+  picked: number,
+): { attachTo: string } | { notAttached: PhotoTally } | null {
+  if (picked <= 0) return null;
+  if (failed.openItemId) return { attachTo: failed.openItemId };
+  if (failed.openList) return { notAttached: { attempted: picked, failed: picked, firstError: null } };
+  return null;
+}
+
+/** A create of several items answered 409 `opening_stock_not_recorded`: the
+ *  items ARE saved, with the quantities not recorded or not confirmed. */
+function savedSeveral(e: unknown): boolean {
+  const err = e as { code?: unknown; details?: unknown } | null;
+  if (!err || err.code !== 'conflict') return false;
+  const d = err.details as { reason?: unknown; total?: unknown } | null;
+  return (
+    !!d &&
+    typeof d === 'object' &&
+    d.reason === 'opening_stock_not_recorded' &&
+    typeof d.total === 'number' &&
+    d.total > 1
+  );
 }
 
 /**
@@ -834,6 +888,14 @@ const FIELD_LABELS: Record<string, string> = {
   playerName: 'Player name',
 };
 
+/** The phone's sentence for having no warehouse to add to (AddItemCard, AddBookCard). */
+export const NO_WAREHOUSE_COPY = 'No warehouses cached. Refresh and try again.';
+/** A member with no warehouse: the web's sentence (apps/web/src/lib/auth/page-warehouse.ts). */
+export const NO_ASSIGNED_WAREHOUSE_COPY =
+  'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.';
+/** Warehouses listed, none chosen (as po-import/[id].tsx). */
+export const PICK_WAREHOUSE_FIRST_COPY = 'Pick a warehouse first.';
+
 /**
  * "Retail price: Enter 0 or more." — the label says WHICH box, the shared
  * schema's message says what to do.
@@ -843,9 +905,19 @@ const FIELD_LABELS: Record<string, string> = {
  * and prefixing produced "Name: Name is required.". Presentation only; the
  * failure itself is unchanged.
  */
-export function describeFailure(failure: BuildFailure): string {
+export function describeFailure(
+  failure: BuildFailure,
+  warehouses?: { listed: number; seesEvery: boolean },
+): string {
   if (!failure.field) return failure.message;
   const head = failure.field.split('.')[0] ?? failure.field;
+  // The shared schema's own words for a null warehouse id are validation text, so one of the
+  // sentences the apps already have is said, each only where it is true (N47).
+  if (head === 'warehouseId') {
+    if (warehouses && warehouses.listed > 0) return PICK_WAREHOUSE_FIRST_COPY;
+    if (warehouses && !warehouses.seesEvery) return NO_ASSIGNED_WAREHOUSE_COPY;
+    return NO_WAREHOUSE_COPY;
+  }
   const label = FIELD_LABELS[head];
   if (!label) return failure.message;
   if (failure.message.toLowerCase().startsWith(label.toLowerCase())) return failure.message;

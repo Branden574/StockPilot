@@ -1,8 +1,8 @@
-import Link from 'next/link';
 
 import type { OrderReplacementInfo } from '@/server/services/order-replacement';
 
 import { formatOrderNumber, replacementBannerLines } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * The exchange replacement order's banner (returns RX-2, plan 3.6.9):
@@ -59,12 +59,12 @@ export function ReplacementBanner({
               >
                 Exchange replacement for{' '}
                 {replacement.canOpenReturn ? (
-                  <Link
+                  <IntentLink
                     href={`/dashboard/returns/${replacement.returnId}`}
                     className="font-mono hover:underline"
                   >
                     {rma}
-                  </Link>
+                  </IntentLink>
                 ) : (
                   rma
                 )}
@@ -72,12 +72,12 @@ export function ReplacementBanner({
                   <>
                     {' · Original order '}
                     {replacement.originalOrderId ? (
-                      <Link
+                      <IntentLink
                         href={`/dashboard/orders/${replacement.originalOrderId}`}
                         className="font-mono hover:underline"
                       >
                         {so}
-                      </Link>
+                      </IntentLink>
                     ) : (
                       so
                     )}
@@ -124,12 +124,12 @@ export function ReplacementBanner({
             // Someone who can open the RMA: the link alone says where.
             return (
               <p key="rma_link" className="text-[12.5px]">
-                <Link
+                <IntentLink
                   href={`/dashboard/returns/${replacement.returnId}`}
                   className="text-accent hover:text-foreground hover:underline"
                 >
                   {line.text}
-                </Link>
+                </IntentLink>
               </p>
             );
           case 'change':

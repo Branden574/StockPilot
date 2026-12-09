@@ -453,7 +453,7 @@ describe('a bundle', () => {
   it('a warehouse choice is a 44pt button that says its name and whether it is chosen', () => {
     const { sf, els } = elements(
       DETAIL,
-      (el, s) => attrText(el, 'onPress', s) === '() => setWarehouseId(w.id)',
+      (el, s) => attrText(el, 'onPress', s) === '() => chooseWarehouse(w.id)',
     );
     expect(els).toHaveLength(1);
     const chip = els[0]!;
@@ -522,7 +522,7 @@ describe('a bundle', () => {
       'Distributed',
       'OK',
       'Could not distribute',
-      'Queued',
+      // 'Queued' and its sentence live in bundle-distribute-attempt.ts (B170 row 3).
       'Mobile distribute',
       'Mobile distribute (offline)',
     ]) {

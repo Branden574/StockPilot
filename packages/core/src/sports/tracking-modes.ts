@@ -127,6 +127,29 @@ export const SPORTS_ATTRIBUTES = [
 ] as const;
 export type SportsAttribute = (typeof SPORTS_ATTRIBUTES)[number];
 
+/**
+ * Display names for the attributes: the words on the custom-profile editor's
+ * chips, and the words its refusals use. Display copy only, and exhaustive by
+ * type, so a new attribute cannot ship without a name.
+ */
+export const SPORTS_ATTRIBUTE_LABELS: Record<SportsAttribute, string> = {
+  brand: 'Brand',
+  model: 'Model',
+  style_number: 'Style number',
+  colorway: 'Colorway',
+  size: 'Size',
+  size_system: 'Size system',
+  width: 'Width',
+  fit: 'Fit',
+  jersey_number: 'Number',
+  player_name: 'Player name',
+  team: 'Team',
+  league: 'League',
+  season: 'Season',
+  home_away: 'Home / away',
+  color: 'Color',
+};
+
 export const DEFAULT_SUBCATEGORY_PROFILES: Record<
   SportsSubcategoryKey,
   SubcategoryTrackingProfile

@@ -36,8 +36,18 @@ export function distributeSignature(req: {
   quantity: number;
   warehouseId: string;
   allowShortage: boolean;
+  /** B162: the event the hand-out is for, or the choice of none. Part of the
+   *  request: another event is another request, so another key. Left out
+   *  when the question was not asked, so the signature is what it was. */
+  event?: { scheduleEventId?: string; notForAnEvent?: boolean };
 }): string {
-  return JSON.stringify([req.bundleId, req.quantity, req.warehouseId, req.allowShortage]);
+  const base = [req.bundleId, req.quantity, req.warehouseId, req.allowShortage];
+  const e = req.event;
+  return JSON.stringify(
+    e && (e.scheduleEventId !== undefined || e.notForAnEvent !== undefined)
+      ? [...base, e.scheduleEventId ?? null, e.notForAnEvent ?? null]
+      : base,
+  );
 }
 
 /** The key for this attempt: the kept one when it is the same request, else a new one. */
@@ -58,10 +68,24 @@ export function distributeNotSavedAlert(
   sendError: unknown,
   queueError: unknown,
 ): { title: string; message: string } {
-  const why = sendError instanceof Error && sendError.message ? sendError.message : 'network error';
+  // The library's own words ("Network request failed") are never shown.
+  void sendError;
   const refusal = outboxRefusalSentence(queueError) ?? 'This phone could not save it. Try again.';
   return {
     title: 'Could not save offline',
-    message: `Couldn't reach the server (${why}), and the distribution could not be saved on this phone: ${refusal}`,
+    message: `Couldn't reach the server, and the distribution could not be saved on this phone: ${refusal}`,
+  };
+}
+
+/**
+ * The alert for a distribution the server could not be reached for and the
+ * outbox kept (B170 row 3): a plain sentence, never the library's own error
+ * text in brackets.
+ */
+export function distributeQueuedAlert(): { title: string; message: string } {
+  return {
+    title: 'Queued',
+    message:
+      "Couldn't reach the server. The distribution is saved locally and will sync when you're back online.",
   };
 }

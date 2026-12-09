@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 import { normalizeTrainingSizeLabel } from '../sports/size-count-labels';
-import { COUNTING_UNITS, SPORTS_ATTRIBUTES, TRACKING_MODES } from '../sports/tracking-modes';
+import {
+  COUNTING_UNITS,
+  SPORTS_ATTRIBUTE_LABELS,
+  SPORTS_ATTRIBUTES,
+  SPORTS_SUBCATEGORIES,
+  TRACKING_MODES,
+  type SportsAttribute,
+} from '../sports/tracking-modes';
 import { emptyToUndefined, uuidSchema } from './common';
 import { maxChoices } from './request-limits';
 
@@ -136,22 +143,120 @@ export const trackingProfileSchema = z.object({
 });
 export type TrackingProfileInput = z.infer<typeof trackingProfileSchema>;
 
+/** Where on the custom-profile editor a consistency problem is shown. */
+export type TrackingProfileProblemField =
+  'key' | 'attributes' | 'defaultMode' | 'allowedModes' | 'flags';
+
+export interface TrackingProfileProblem {
+  field: TrackingProfileProblemField;
+  /** A whole sentence in the editor's own words. The server refuses with it too. */
+  message: string;
+}
+
+const SIZE_ATTRIBUTES: readonly SportsAttribute[] = ['size', 'size_system', 'width', 'fit'];
+const COLOR_ATTRIBUTES: readonly SportsAttribute[] = ['color', 'colorway'];
+
+function attributeList(attrs: readonly SportsAttribute[]): string {
+  const words = attrs.map((a) => SPORTS_ATTRIBUTE_LABELS[a]);
+  if (words.length <= 1) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
 /**
- * The two CROSS-FIELD rules a profile must satisfy, on top of the shape above.
- * Shared for the same reason the schema is: `CategoriesService` refuses a write
- * that fails either, and the dialog keeps Save disabled until both hold.
- * Returns the offending message, or null when the profile is consistent.
+ * Every CROSS-FIELD rule a custom profile breaks, on top of the shape above, in
+ * the editor's order. Shared for the same reason the schema is:
+ * `CategoriesService` refuses a write that breaks any of them, and the dialog
+ * keeps Save disabled and shows each sentence beside the control it is about.
+ *
+ * It held two rules until B27 (required within supported; the default mode
+ * allowed), so a profile could require a jersey number with Numbers off: the
+ * item form showed the box and the server refused every number typed into it
+ * ("This product type does not use numbers."). Each rule below is a pair of
+ * settings that cannot both hold for any item:
+ *
+ *   - a built-in key: the built-in profile always wins for its key (core
+ *     resolveSubcategoryProfile), so the custom profile would be ignored;
+ *   - a required attribute that is not supported;
+ *   - a required size system without a required size (a system with no size
+ *     is not an answer, and the scale only fills one once a size is given);
+ *   - a default mode outside the allowed modes;
+ *   - Individually tagged allowed while individual tagging is off (the server
+ *     refuses that override, resolveModeOverride);
+ *   - Number supported while Numbers is off (the server refuses every number);
+ *   - size attributes supported while Sizes is off, and colour attributes
+ *     while Colors is off.
+ *
+ * Every built-in profile passes (core test), so the rules describe the product
+ * as it ships.
  */
-export function trackingProfileConsistencyError(p: TrackingProfileInput): string | null {
-  for (const a of p.requiredAttributes) {
-    if (!p.supportedAttributes.includes(a)) {
-      return `"${a}" is required but not supported by this profile.`;
-    }
+export function trackingProfileConsistencyProblems(
+  p: TrackingProfileInput,
+): TrackingProfileProblem[] {
+  const problems: TrackingProfileProblem[] = [];
+  const key = p.key.trim().toLowerCase();
+  if ((SPORTS_SUBCATEGORIES as readonly string[]).includes(key)) {
+    problems.push({
+      field: 'key',
+      message: `"${key}" is the key of a built-in subcategory, and its own rules always apply. Use a different key for a custom subcategory.`,
+    });
+  }
+  const unsupported = p.requiredAttributes.filter((a) => !p.supportedAttributes.includes(a));
+  if (unsupported.length > 0) {
+    problems.push({
+      field: 'attributes',
+      message: `${attributeList(unsupported)} ${unsupported.length === 1 ? 'is' : 'are'} required but not supported. Tick ${unsupported.length === 1 ? 'it' : 'them'} under Supported attributes too, or stop requiring ${unsupported.length === 1 ? 'it' : 'them'}.`,
+    });
+  }
+  if (p.requiredAttributes.includes('size_system') && !p.requiredAttributes.includes('size')) {
+    problems.push({
+      field: 'attributes',
+      message:
+        'Size system is required, so Size must be required too: a size system means nothing without a size.',
+    });
   }
   if (!p.allowedModes.includes(p.defaultMode)) {
-    return 'The default tracking mode must be one of the allowed modes.';
+    problems.push({
+      field: 'defaultMode',
+      message: 'The default tracking mode must be one of the allowed modes.',
+    });
   }
-  return null;
+  if (p.allowedModes.includes('INDIVIDUALLY_TAGGED') && !p.individualTrackingAllowed) {
+    problems.push({
+      field: 'allowedModes',
+      message:
+        'Individually tagged is an allowed mode, but "Can be individually tagged" is off. Turn it on, or remove the mode.',
+    });
+  }
+  if (p.supportedAttributes.includes('jersey_number') && !p.supportsNumbers) {
+    problems.push({
+      field: 'flags',
+      message:
+        'Number is a supported attribute, but Numbers is off, so every number typed would be refused. Turn Numbers on, or stop supporting Number.',
+    });
+  }
+  const sizeAttrs = SIZE_ATTRIBUTES.filter((a) => p.supportedAttributes.includes(a));
+  if (sizeAttrs.length > 0 && !p.supportsSizes) {
+    problems.push({
+      field: 'flags',
+      message: `${attributeList(sizeAttrs)} ${sizeAttrs.length === 1 ? 'is' : 'are'} supported, but Sizes is off. Turn Sizes on, or stop supporting ${sizeAttrs.length === 1 ? 'it' : 'them'}.`,
+    });
+  }
+  const colorAttrs = COLOR_ATTRIBUTES.filter((a) => p.supportedAttributes.includes(a));
+  if (colorAttrs.length > 0 && !p.supportsColors) {
+    problems.push({
+      field: 'flags',
+      message: `${attributeList(colorAttrs)} ${colorAttrs.length === 1 ? 'is' : 'are'} supported, but Colors is off. Turn Colors on, or stop supporting ${colorAttrs.length === 1 ? 'it' : 'them'}.`,
+    });
+  }
+  return problems;
+}
+
+/**
+ * The first consistency problem's sentence, or null when the profile is
+ * consistent. Kept for the callers that refuse with one sentence (the server).
+ */
+export function trackingProfileConsistencyError(p: TrackingProfileInput): string | null {
+  return trackingProfileConsistencyProblems(p)[0]?.message ?? null;
 }
 
 /**

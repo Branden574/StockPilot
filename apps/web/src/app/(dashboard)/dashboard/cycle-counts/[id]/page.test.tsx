@@ -61,9 +61,18 @@ const getDetailPage = vi.fn(async () => ({
   pageSize: 50,
   page: 1,
 }));
+const PREVIEW = {
+  total: 1,
+  lines: [{ lineId: 'l1', name: 'Widget', sku: 'W-1', delta: 2, lands: { type: 'staging' } }],
+};
+const postPreview = vi.fn(async (_id: string) => PREVIEW);
 vi.mock('@/server/services/cycle-counts', () => ({
   CycleCountsService: {
-    forCurrentUser: vi.fn(async () => ({ getDetailPage, itemsInScopeCount: vi.fn(async () => 2) })),
+    forCurrentUser: vi.fn(async () => ({
+      getDetailPage,
+      itemsInScopeCount: vi.fn(async () => 2),
+      postPreview,
+    })),
   },
 }));
 vi.mock('@/server/services/warehouses', () => ({
@@ -308,5 +317,34 @@ describe('cycle count page: warehouse access that could not be read', () => {
   it('any other warehouse refusal is still thrown', async () => {
     getDetailPage.mockRejectedValueOnce(new ForbiddenError('Outside your warehouses.'));
     await expect(renderPage()).rejects.toThrow('Outside your warehouses.');
+  });
+});
+
+// F8-1: the Post confirm lists where the adjustments land. The page reads it
+// only for someone who may post an open count that has a difference, and a
+// failed read leaves the confirm as it always was.
+describe('cycle count page: the Post confirm list', () => {
+  it('hands a manager the preview of an open count with differences', async () => {
+    await renderPage();
+    expect(postPreview).toHaveBeenCalledWith(CC_ID);
+    expect(detailProps).toHaveBeenLastCalledWith(expect.objectContaining({ postPreview: PREVIEW }));
+  });
+
+  it('reads nothing for staff, who cannot post', async () => {
+    ctxHolder.current = { role: 'staff', permissions: undefined };
+    await renderPage();
+    expect(postPreview).not.toHaveBeenCalled();
+    expect(detailProps).toHaveBeenLastCalledWith(expect.objectContaining({ postPreview: null }));
+  });
+
+  it('reads nothing for a finished count', async () => {
+    await renderPage({ ...HEADER, status: 'completed', completed_at: '2026-09-24T03:00:00Z' });
+    expect(postPreview).not.toHaveBeenCalled();
+  });
+
+  it('a failed read still draws the count, with no list', async () => {
+    postPreview.mockRejectedValueOnce(new Error('boom'));
+    await renderPage();
+    expect(detailProps).toHaveBeenLastCalledWith(expect.objectContaining({ postPreview: null }));
   });
 });

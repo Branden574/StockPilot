@@ -53,8 +53,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B71 (Classic is meant to change: Home shows no stand-in
   // words at launch: no name until the account's own name loads, no workspace name until the
   // workspace loads, and never the email address). Before this the pin was 49a69d65...9770.
-  'app/(drawer)/(tabs)/index.tsx':
-    'ae28126428037ce34b050e34ca9cb956866c92dda0ca01472e1381802f2c1015',
+  // Re-pinned for F6-2 (Classic is meant to change: Home shows an Orders card with Order supplies to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was ae281264...1015.
+  // Re-pinned for N48 (Classic is meant to change: Home asks again for a profile whose read failed
+  // when it comes into focus and when the app returns, so the name comes back without a restart;
+  // nothing is drawn differently and no new words; owner's delegation 2026-12-08). Before this the pin
+  // was b871abd4...6a33.
+  'app/(drawer)/(tabs)/index.tsx': '7b303e9ae9f537bbe2d308a02c25b9b51fdd7c9f0229f136cddeb0b84a567be9',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
@@ -82,8 +86,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
   // category and charter, and Books lays out again at a new text size). Before this the pin was
   // d6892c5d...4c950.
+  // Re-pinned for F13-1 with the owner's yes to the features decisions 2026-12-09 (Classic is
+  // meant to change: Items offers a Table / Grid choice under the search field, and the Grid shows
+  // the same page of rows as photo cards; the Table is what it was and stays the default, and the
+  // size run's count words now come from one helper the list header and the Grid card share).
+  // Before this the pin was b1302442...9b15.
+  // Re-pinned for F6-7 (Classic is meant to change: a member who may place orders is offered Select and a Start an order action on the select bar even when nothing else is on it; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was 583433ae...b6b3.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'b1302442af5fa1000f81c08c73672f1ded281c1a1aed93595c6297a8d1719b15',
+    '76598bf87d213225f71568cd717905874a98b15c7837259f3c1742f275f6dd6e',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -174,7 +185,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B95 and B89 (Classic is meant to change: AI Scan follows the module and a failed scan
   // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
   // screen"). Before this the pin was 344200ee...df5b.
-  'app/cycle-count/[id].tsx': 'c9b7b8dcc1d057d1409769d8b1b65159602d525f2227eea85d9302ad27b159d6',
+  // Re-pinned for F8-2 (Classic is meant to change: the Post confirm lists each counted line with a
+  // difference and the place it lands, Staging, or Staging first then racks for a shortfall, when the count has no single rack, read again when Post is
+  // pressed; owner's yes to the features decisions 2026-12-09). Before this the pin was c9b7b8dc...59d6.
+  'app/cycle-count/[id].tsx': '83aa1b5a00926e5997ca785a9878ed59e78d255b518606917333cfd51a940c4a',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -212,12 +226,20 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the serial-delete render fix (Classic is meant to change: reason = "serial delete
   // passes the new count up outside the state updater (no visible change); owner's yes 2026-12-08").
   // Before this the pin was 574cec2d...8568.
-  'app/item/[id].tsx': '9a771e2cd4ccd5145f1e2d990bb3da257cd211942261977d8a80f4301c4c1758',
+  // Re-pinned for B61 part 3 (Classic is meant to change: the open item tab is laid out again after a live
+  // text-size change, with the movement note sheet moved up to the screen; the words, order and
+  // look are the same; owner's delegation 2026-12-08). Before this the pin was 9a771e2c...1758.
+  // Re-pinned for F6-2 (Classic is meant to change: an active item shows Order this item to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was 5403802d...4bf6.
+  'app/item/[id].tsx': 'e55f3dce5c7cdea8f4b5a2dc49421bf47a596b56859380217b88fdafd59333c4',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
   // section and its read, nothing else.
-  'app/order/[id].tsx': 'f7b165096c9d4fc39093b1d99f19c9c7a53926906bb95ebeaba1a8802bd9cb90',
+  // Re-pinned for the phone half of the approver cancel words (web #930) and for B30 6.4 / B170 row 2
+  // (Classic is meant to change: the cancel confirm says delivered items are not restocked whenever
+  // anything was delivered, and the open order is laid out again after a live text-size change;
+  // owner's delegation 2026-12-08). Before this the pin was f7b16509...cb90.
+  'app/order/[id].tsx': '28d1c200cb475e19653a81ad4ce6990ee2fb4302e95ca910a7a92c501e566e10',
   // Re-pinned when receiving began to follow the database's receipt rule (Classic is meant to
   // change: Scan, the quantities and Post receipt follow showReceiveCta, manager or above with
   // stock:adjust, and the notice says who receives). Before this the pin was ae76a1de...6e74.
@@ -285,8 +307,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
   // out again at a new text size; the chip and its workspace hook stay mounted, so no workspace load
   // starts; the owner said yes on 2026-12-02). Before this the pin was 1c57753f...fcbb.
+  // Re-pinned for B24 (Classic is meant to change: a warehouse list that could not be read says "The full list of warehouses has not loaded yet. It tries again on its own." in place of "No warehouses in this org yet."; owner's delegation 2026-12-08). Before this the pin was 315d4368...61bb.
   'src/components/workspace-switcher.tsx':
-    '315d4368ed57bdd839a0b1ed32acd1efbc1ea12917f13558e997a651077261bb',
+    '83ad6d4b11b54c425c0e290df6b870cea4ce05b1084263aedde4dfbd49c98b6c',
   // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: the alert is titled "Item saved with zero on hand" with the server's
   // sentence, OK opens the saved item, a second tap opens it instead of adding another; owner yes
   // 2026-12-05). Before this the pin was 9264f450...e372.
@@ -361,8 +384,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 and B61 (Classic is meant to change: the lists show every
   // category and charter, and Books lays out again at a new text size). Before this the pin was
   // 3e2a6d11...de23a.
+  // Re-pinned for F13-2 with the owner's yes to the features decisions 2026-12-09 (Classic is
+  // meant to change: Books offers a Table / Grid choice under the search field, and the Grid shows
+  // the same page of books as photo cards; the Table is what it was and stays the default, and the
+  // group header's count words now come from one helper the header and the Grid card share).
+  // Before this the pin was e38c8919...1412.
   'app/(drawer)/(tabs)/books.tsx':
-    'e38c8919c933500df070e55478321850e96d7e691db715b699ce16f1bb341412',
+    'bb89145b26e9174ca3a7a482a71c9f46200cc7f10baa82709ade77985b19fd7d',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
@@ -387,14 +415,38 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // The order storefront (native-core). checkout.tsx and catalog-screen.tsx
   // are pinned to main's own files at 778b42231 (Add all, #494, merged in
   // 2026-11-10): Classic changed on main, and the pin follows main's code.
-  'app/order/new/checkout.tsx': '46e51a5768f765dac95b1a8928fe6b19a74ed2bdd04d197036fc82995be47118',
+  // Re-pinned for F6-3 (Classic is meant to change: Submit first asks, once, when the cart repeats an order the person placed in the last 24 hours: "You placed the same order at <time>. Place it again?" with Place again and Go back; reason = F6-3 identical-order check and method
+  // default, owner's yes to the features decisions 2026-12-09). Before this the pin was 46e51a57...7118.
+  // Re-pinned again for the F6-3 review fix (Submit ignores a second press while the check runs and sends anyway after about 3 seconds; owner's yes to the features decisions 2026-12-09).
+  // Re-pinned for N46 (Classic is meant to change: the time in the same-order question is read on the
+  // organization's clock, the zone the order review says its times are in, instead of the phone's
+  // clock; same words, same form; owner's delegation 2026-12-08). Before this the pin was
+  // a95af5c2...90e8.
+  // Re-pinned again for N46 (the zone is read inside the same-order handler, not from the render's
+  // value, so the lint rule on impure calls stays quiet; same words, same zone; owner's delegation
+  // 2026-12-08). Before this the pin was 85618709...ea46.
+  // Re-pinned again for N46 (the zone is read inside the same-order handler, not from the render's
+  // value, so the lint rule on impure calls stays quiet; same words, same zone; owner's delegation
+  // 2026-12-08). Before this the pin was 329e3f8a...b3a9.
+  'app/order/new/checkout.tsx': '470af4a0559589d8905585966f0bb3346838e85e84e9a6fee90c4fa0d9105912',
   'app/order/new/placed.tsx': '38c0ca856081d4cd2035d7ed5c45a0eb1cc8783fb18cfdba8dd84e672130a959',
   // Re-pinned for F6-1 with the owner's yes to the features decisions 2026-12-09 (Classic is meant
   // to change: the storefront home lists Recent items and Order again, from the person's own
   // recent orders in the warehouse, and a press on Order again puts that order's lines in the
   // cart; nothing else on the screen moves). Before this the pin was cdc151c4...0e23.
+  // Re-pinned for the F6-1 review fix (Classic is meant to change: Order again leaves out a line the
+  // server refused, as the web does, and counts it as left out, instead of stopping partway; owner's
+  // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
+  // Re-pinned for F6-3 (Classic is meant to change: a fresh cart starts on the method of the last order in the warehouse; reason = F6-3 identical-order check and method
+  // default, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
+  // Re-pinned for F6-5 (Classic is meant to change: the storefront home shows Scan to add beside Manage items when online;
+  // reason = F6-5 scan to add, owner's yes to the features decisions 2026-12-09). Before this the pin was 69660829...aba0.
+  // Re-pinned for F6-7 (Classic is meant to change: the storefront opened with picked items adds those orderable here and says how many were added and left out; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
+  // Re-pinned again for F6-7 (the left-out line now has its own true sentence, "N items you picked cannot be ordered here ..."; reason = F6-7 review fix, owner's yes to the features decisions 2026-12-09). Before this the pin was 9e0874dd...2de7. Re-recorded fresh after merging main (F6-3 and F6-5 are on main), 2026-12-09.
+  // Re-pinned for F6-2 (Classic is meant to change: the storefront opened with a named item adds one when it is orderable now, else says it was not added; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
   'src/components/order-storefront/catalog-screen.tsx':
-    '4f40e8ff7097f1daa5bef41af05f04e8570704ad8dc56090b5b14b1d196f7401',
+    'e52924443b6b427927c0bec30d9920b6a12602a4c440b0f3dfb53ea25e3d333f',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).
@@ -420,7 +472,17 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B116 (Classic is meant to change: at the accessibility text sizes the existing
   // manager-only sentence scrolls with the list instead of sitting in the pinned footer, so the list
   // keeps its room; no new words; owner's yes 2026-12-08). Before this the pin was e0f0dcbd...0072.
-  'app/cycle-count/new.tsx': 'b0bbacd8480bbeaf06b4878e6b66e6c29ae7459e21dd1129e8b03283a9ad22fc',
+  // Re-pinned for F5-3 (Classic is meant to change: New count offers a Counter, default Me, from the
+  // reassign sheet's list, and sends it as assignedTo, as the web's Assign to does; at the accessibility
+  // text sizes the introduction scrolls with the list so the list can be reached on a small phone; owner's
+  // yes to the features decisions 2026-12-09). Before this the pin was b0bbacd8...22fc.
+  // Re-pinned for the F5-3 review fix (Classic is meant to change: the Counter list gains an Unassigned
+  // row, the web's word, that starts the count with no counter as the phone did before; Me stays the
+  // default; owner's delegation 2026-12-08). Before this the pin was 98f1c5f8...51a4.
+  // Re-pinned for N44 (Classic is meant to change only at the accessibility text sizes: the on hand
+  // figure sits under the item name in the New count list instead of beside it; no new words, nothing
+  // changes at other sizes; owner's delegation 2026-12-08). Before this the pin was 0fe0c047...4b26.
+  'app/cycle-count/new.tsx': '5d76ef4dd0a4520e08acab644736e64d7a319af9df079355a4db515566b46af5',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the
@@ -456,7 +518,17 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: a single item saved with zero on hand is titled "Item saved with zero
   // on hand" with the server's sentence, OK opens the saved item, a second tap opens it instead of
   // adding another; owner yes 2026-12-05). Before this the pin was a85fe7e3...3950.
-  'app/item/new.tsx': '684e1382a84bc5caa03daa6d806b90f0c705133a04f355fbc0442230f2884d9c',
+  // Re-pinned for B128 second part (Classic is meant to change: a size run saved with its
+  // quantities not recorded, or an item saved with its quantity not confirmed, says "Items saved,
+  // quantity not recorded" or "Saved, quantity not confirmed" instead of "Could not add", and OK
+  // goes to the list; owner's delegation 2026-12-08). Before this the pin was 684e1382...4d9c.
+  // Re-pinned for N38a (Classic is meant to change: after "Items saved, quantity not recorded" or "Saved, quantity not confirmed" the photos picked on the form are attached to the one saved item, or an alert says none of a run's photos were saved, with the existing sizes sentence; owner's delegation 2026-12-08). Before this the pin was 26d5d634...ba97.
+  // Re-pinned again for N38a after review (Classic is meant to change: the photo alert after a saved single item has the normal path's Later and Add photo buttons instead of a lone OK; owner's delegation 2026-12-08). Before this the pin was a239688a...5090.
+  // Re-pinned for N47 (Classic is meant to change: a save refused for want of a warehouse says the
+  // sentence that is true for the member, the web's no-assigned-warehouses sentence, Pick a warehouse
+  // first. or No warehouses cached. Refresh and try again., not the schema's validation text; owner's
+  // delegation 2026-12-08). Before this the pin was bc500d0e...9f03.
+  'app/item/new.tsx': '6169b9c8cfe13d0c2d6a269c558887d3ef4fef2ca109be791bfda249e509b751',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
@@ -483,8 +555,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the live text-size fix only (Classic is meant to change: the count and the actions
   // inside the bar are laid out again at a new text size; the bar, its hooks and its height report
   // stay mounted; the owner said yes on 2026-12-02). Before this the pin was 87b37fbb...7feb.
+  // Re-pinned for F6-7 (Classic is meant to change: the select bar shows Start an order to a member who may place orders; reason = F6-7 Start an order from the Items
+  // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was c14acc5f...192a.
   'src/components/count-select-bar.tsx':
-    'c14acc5f2b33060243971092c80153259be44b707fceed3e7e15385c7b61192a',
+    'f25c8a0fa0c77ab91164df4d42383e52091ca561e16bf75ab446d4b57561d9c1',
   // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
   // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
   // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
@@ -519,12 +593,20 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // clipping; the list keeps its place). Before this the pin was 2e39381f...16ec.
   // Re-pinned for B158k (Classic is meant to change: the Returns list stops after a failed load-more and offers a retry; owner's yes 2026-12-08). Before this the pin was
   // 77f40588...77db.
-  'app/(drawer)/returns.tsx': '20f8cbc1aaf4797deda23215100d9dd2c8cc49001de3a5cf360d3adb432e27c4',
+  // Re-pinned for the B158k race follow-up (REVIEW-DRAFTS-937-939 follow-up 1; Classic reads the same: a first-page read that lands clears a failure note left by a next page of the old list; owner's delegation 2026-12-08). Before this the pin was 20f8cbc1...27c4.
+  // Re-pinned for N49 (Classic is meant to change: while the first page of a new filter or search is
+  // being read, the old rows ask for no next page and a next page of the old list still out is let go;
+  // nothing is drawn differently and no new words; owner's delegation 2026-12-08). Before this the pin
+  // was 024fcd82...551f.
+  'app/(drawer)/returns.tsx': 'c2058edb08c6198d82ccfd6aad1f50f3e87e2303d6b641ea563ed33377ab8c8c',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, order chip, switch, empty states and cards are
   // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
   // place). Before this the pin was 52122f43...34d3.
-  'app/(drawer)/staging.tsx': 'ef4ebe1ffee77abc487f630593104c60d270345c7f124e33d20648a2763d4a61',
+  // Re-pinned for F5-5 (Classic is meant to change: Put away has a search box over the loaded rows, on item
+  // name and SKU, with a clear button and the web's no-match sentence; owner's yes to the features decisions
+  // 2026-12-09). Before this the pin was ef4ebe1f...4a61.
+  'app/(drawer)/staging.tsx': '0d7d3a9366d8f3f33504e438229d28e833e632fd0bf23f4a843460b06fc14e13',
   // Re-pinned for S75 (Classic is meant to change: the bundle is read and shown only for a member
   // the side menu offers Bundles to, with a not-available state otherwise). Before S75 the
   // projection was 2cd32b50...e1c9, the pin it had.
@@ -538,7 +620,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // the account or workspace changes, and a read the account, workspace, bundle or access changed
   // under draws nothing; a distribution confirmed or answered after the account or workspace
   // changed is not sent, queued or said). Before this the pin was efb66e97...e1cd.
-  'app/bundles/[id].tsx': '492c0576dfe36b491ed4b1595c75c9396156fca485c6b28b65682aec66794b40',
+  // Re-pinned for B170 row 3 (Classic is meant to change: a kit handed out while the server cannot be reached says "Couldn't reach the server. The distribution is saved locally and will sync when you're back online." with no raw error text in brackets; owner's delegation 2026-12-08). Before this the pin was 492c0576...4b40.
+  // Re-pinned for B162 (Classic is meant to change: when an open event names this kit from the chosen warehouse, Distribute shows "Linked event" with "Pick an event", the events and "Not for an event" as choices, sends the choice with the hand-out and refuses with "An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed." when none is chosen; nothing else on the screen moves; owner's delegation 2026-12-08). Before this the pin was 4aacd8b8...b3bc.
+  // Re-pinned again for B162 review fix (Classic is meant to change: choosing another warehouse clears the event chosen for the first, so the question starts unanswered; owner's delegation 2026-12-08). Before this the pin was 2a8d1605...aeaf.
+  // Re-pinned for N50 (Classic is meant to change: after the refusal "That event already has its hand-out. Nothing was distributed." the event chosen is cleared and the events are read again, so that event is no longer offered; no new sentence; owner's delegation 2026-12-08). Before this the pin was 6e9c81cf...9f73.
+  'app/bundles/[id].tsx': '84ca9d7366c1b6e8d93b52f8c74324ebc12a2de5fdae864ceb9e3effd7a9aeab',
   // Re-pinned for S75 (Classic is meant to change: the list is read and shown, and Refresh
   // offered, only for a member the side menu offers Bundles to). Before S75 the projection was
   // edbf916d...8aff, the pin it had.
@@ -663,9 +749,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // follow the organization's time zone). Before this the pin was 4430bcc0...05c6.
   // Re-pinned with the owner's yes for B55 and B35 (Classic is meant to change: the list says when it shows only the first rows, and the Overdue view says when it is
   // empty). Before this the pin was cb35e02f...87b7.
+  // Re-pinned for N17 (Classic is meant to change: a cut Overdue view reads "At least 100 overdue", not "100 overdue", beside "Showing the first 100 purchase orders."; owner's delegation 2026-12-08). Before this the pin was 0dd9c577...a656.
   'src/screens/purchase-orders.tsx':
-    '0dd9c5779e6b8b933d532f52e4c3dfeed82baf0812c481870cc821894e52a656',
-  'src/screens/rentals.tsx': 'a9b4f8ac55497379cbcfbdc1dcf11542586119945845d22499019565f2db0559',
+    'bf087e86ce71d04a7add92334a0c8290c32bbeee30885597e71aa2483e1ff856',
+  // Re-pinned for B24 (Classic is meant to change: a Rentals list cut at its 100 rows says "Showing the 100 most recent rentals."; owner's delegation 2026-12-08). Before this the pin was a9b4f8ac...0559.
+  'src/screens/rentals.tsx': 'db5b350c0c8e7573997286c36b7c8572870a006de96ae04cdb6c1e246a2d8ae3',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // d0f88aac...3074, the pin it had.
@@ -917,7 +1005,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before this the pin was 112e04c2...e1be.
   // Re-pinned with the owner's yes of 2026-12-08 (decision B4; Classic is meant to change: an unknown result and a list that is too long have their own titles). Before this the pin was
   // da65159a...2db0.
-  'app/ai/chat.tsx': '74db2c8678ec5bce213d8db5fb9df75f4812321f09366295505ddd45b59c8772',
+  // Re-pinned for F5-4 (Classic is meant to change: the Paperclip also offers Choose a PDF, a PDF of a book list goes
+  // to the same ISBN reader under the 10 MB limit, and its failures name the file; owner's yes to the features
+  // decisions 2026-12-09). Before this the pin was 74db2c86...8772.
+  'app/ai/chat.tsx': '9ef3e28c871346ecec2a69eb2ac687d21427a063a036b0d73a55ed1a2e59b60f',
   'app/zendesk/web.tsx': '1d00e40d375eabdb833a1c39f915c14ce8e9eca03e5751f47c4ae608fb06a4e4',
 };
 

@@ -7,7 +7,7 @@ import { OrdersExportMenu } from './orders-export-menu';
 /**
  * The Export menu as Liquid Glass draws it (Orders.dc.html): an icon, the
  * format with the tab it exports and a quieter line under it. Those parts
- * are glass-only words and icons: each item keeps its link, its download and
+ * are glass-only words and icons: each item keeps its link and
  * its accessible name, and the menu gains no item.
  */
 afterEach(() => vi.unstubAllEnvs());
@@ -32,7 +32,7 @@ describe('OrdersExportMenu under Liquid Glass', () => {
     for (const item of [csv, pdf]) {
       expect(item.querySelectorAll('[data-glass-only]')).toHaveLength(3);
       expect(item.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-      expect(item).toHaveAttribute('download');
+      expect(item).not.toHaveAttribute('download');
     }
     // Two items, as in Classic: the glass parts are not actions.
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(2);

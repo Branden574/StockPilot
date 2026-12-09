@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { requiredAttributeProblemFor } from '@stockpilot/core';
+import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-1209b (2026-12-09): the release for the web pull requests merged after #975 that had
+ * no entry: #973 (Sports size fields) and #971 (downloads from a page left on another organization). #974 (links warm on
+ * intent) changes nothing on screen and has no entry. Every sentence an entry quotes is pinned to the file that shows it.
+ */
+const ID = 'sports-size-fields-and-stale-tab-downloads-2026-12';
+const AT = '2026-12-09T12:00:00Z';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const web = (path: string) => source(`../../${path}`);
+
+describe('the Sports size fields and stale-tab downloads release', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the items, sites and returns release', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('items-sites-returns-and-plain-messages-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+  });
+
+  it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('carries three entries in order and nothing for the link warm-up change', () => {
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      ['sports-size-fields-on-edit-item-and-books', 'improved', 'Items'],
+      ['sports-category-moves-and-profiles-are-checked', 'fixed', 'Items'],
+      ['downloads-from-a-page-left-on-another-organization-are-refused', 'fixed', 'Organizations'],
+    ]);
+    for (const e of release().entries) {
+      const all = `${e.whatChanged} ${e.whyItMatters} ${e.howItAffectsYou} ${e.whatToDo}`;
+      expect(all).not.toMatch(/workspace|\bbook(ed)?\b on hand/i);
+      expect(all).not.toMatch(/exploit|attack|bypass|leak|forge|spoof|header|prefetch|warm/i);
+    }
+  });
+});
+
+describe('the Sports size fields and stale-tab downloads release: the words are pinned to the code', () => {
+  it('sports fields: the field sentences are the ones the code builds or shows', () => {
+    const t = entry('sports-size-fields-on-edit-item-and-books').whatChanged;
+    const moves = entry('sports-category-moves-and-profiles-are-checked').whatChanged;
+    const size = requiredAttributeProblemFor('Jerseys', 'size', { sizeRunAvailable: false }).hint;
+    expect(size).toBe('Enter a size.');
+    expect(t).toContain(`"${size}"`);
+    const noNumbers = 'This product type does not use numbers. Clear the number to save the item here.';
+    expect(web('components/inventory/item-form.tsx')).toContain(noNumbers);
+    expect(moves).toContain(`"${noNumbers}"`);
+    const profile = 'Size system is required, so Size must be required too: a size system means nothing without a size.';
+    expect(source('../../../../../packages/core/src/schemas/sports.ts')).toContain(profile);
+    expect(moves).toContain(`"${profile}"`);
+    const form = web('components/inventory/item-form.tsx');
+    for (const label of ['label="Size"', 'label="Jersey number"', 'Size system']) expect(form).toContain(label);
+    expect(t).toContain('Size, Size system and Jersey number');
+  });
+
+  it('downloads: the refusal is the sentence the server answers', () => {
+    expect(PAGE_ORGANIZATION_CHANGED_COPY).toBe(
+      'You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page.',
+    );
+    expect(entry('downloads-from-a-page-left-on-another-organization-are-refused').whatChanged).toContain(
+      `"${PAGE_ORGANIZATION_CHANGED_COPY}"`,
+    );
+    expect(web('lib/page-organization/header.ts')).toContain(`'${PAGE_ORGANIZATION_CHANGED_COPY}'`);
+  });
+
+  it('addresses the linked entry to the page it opens, as the page gates it', () => {
+    expect(entry('sports-size-fields-on-edit-item-and-books').audience).toEqual({
+      anyPermission: ['items:update', 'items:create'],
+      modules: ['sports'],
+    });
+    expect(entry('sports-category-moves-and-profiles-are-checked').audience).toEqual({
+      anyPermission: ['items:update', 'sports:manage'],
+      modules: ['sports'],
+    });
+    expect(entry('sports-category-moves-and-profiles-are-checked').whatChanged).not.toMatch(/Duplicate/);
+    expect(entry('sports-size-fields-on-edit-item-and-books').howItAffectsYou).toContain(
+      'editing an item on the phone does not show these fields yet',
+    );
+    expect(entry('sports-size-fields-on-edit-item-and-books').link?.href).toBe('/dashboard/inventory');
+    expect(entry('downloads-from-a-page-left-on-another-organization-are-refused').link).toBeUndefined();
+  });
+});

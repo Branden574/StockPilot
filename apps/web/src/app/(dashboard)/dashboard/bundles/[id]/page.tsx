@@ -32,6 +32,7 @@ import { readOpenEventsForKit, type KitHandOutEvent } from '@/server/services/ki
 import { WarehousesService } from '@/server/services/warehouses';
 import { formatNumber, formatRelative } from '@/lib/utils';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass operations composition (stage 4: pages/ops.css, the
 // shared frame, and the board's own file where there is one): every rule is
 // scoped to this page's [data-glass-page] root and to glass, so Classic never
@@ -142,7 +143,9 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
               bundleName={detail.bundle.name}
               warehouses={whs}
               preferredWarehouseId={
-                detail.bundle.preassembly_enabled && (detail.phantom?.quantityOnHand ?? 0) > 0
+                detail.bundle.preassembly_enabled &&
+                detail.phantom?.deletedAt == null &&
+                (detail.phantom?.quantityOnHand ?? 0) > 0
                   ? (detail.phantom?.warehouseId ?? null)
                   : null
               }
@@ -194,7 +197,7 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
                     <TableRow key={c.itemId}>
                       <TableCell>
                         {c.itemId ? (
-                          <Link
+                          <IntentLink
                             href={`/dashboard/inventory/${c.itemId}`}
                             className="group block min-w-0"
                           >
@@ -204,7 +207,7 @@ export default async function BundleDetailPage({ params }: { params: Promise<{ i
                             <div className="text-muted-foreground font-mono text-[11.5px]">
                               {c.itemSku}
                             </div>
-                          </Link>
+                          </IntentLink>
                         ) : (
                           <span className="text-muted-foreground italic">Deleted item</span>
                         )}

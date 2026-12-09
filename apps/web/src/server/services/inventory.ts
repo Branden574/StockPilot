@@ -80,9 +80,13 @@ import {
   hasRackPosition,
   historyNote,
   isbnSearchKeys,
+  asSizeSystem,
   collectLegacyRefIdsByKind,
+  INVALID_ATTRIBUTE_VALUE_REASON,
+  introducedRequiredAttributeProblems,
   newRackBlockerFor,
   newRackConfirmationDetail,
+  normalizeJerseyNumber,
   normalizeRackFields,
   normalizeSizeValue,
   orderNumberLabels,
@@ -91,11 +95,13 @@ import {
   readBookStorage,
   RACK_WRITE_OFF_MOVEMENT_TYPE,
   RECEIPT_NOTE_SENTINEL_RE,
+  requiredAttributeProblems,
   RESERVED_CUSTOM_FIELD_KEYS,
   roundQuantity,
   STAGING_FILTER_MAX_ITEMS,
   trackingTypeForMode,
   validateCustomFields,
+  type RequiredAttributeProblem,
 } from '@stockpilot/core';
 
 import {
@@ -130,7 +136,9 @@ import { dispatchEvent } from './integration-events';
 import { CustomFieldsService } from './custom-fields';
 import { ProductGroupsService } from './product-groups';
 import {
+  assertJerseyNumberAllowed,
   assertVariantAttributesValid,
+  requiredAttributeRefusal,
   resolveModeOverride,
   resolveTrackingProfile,
   type ResolvedTrackingProfile,
@@ -1563,6 +1571,13 @@ function openingRowsUnaccounted(
   const returned = new Set(inserted.map((r) => r.sku));
   const lost = [...requestedBySku].some(([sku, q]) => q > 0 && !returned.has(sku));
   return lost && unmatchedRowIds(inserted, requestedBySku).length === 0;
+}
+
+/** A row's variant values as the Sports rules read them (assertVariantChangeAllowed). */
+interface VariantRuleValues {
+  size: string | null;
+  sizeSystem: string | null;
+  jerseyNumber: string | null;
 }
 
 export class InventoryService {
@@ -3578,14 +3593,22 @@ export class InventoryService {
         throw new ServiceError(
           'validation_error',
           `"${rawVariantSize}" is not a usable size. Sizes are 1 to 24 characters.`,
-          { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+          {
+            code: 'SHOE_SIZE_REQUIRED',
+            field: 'variantSize',
+            reason: INVALID_ATTRIBUTE_VALUE_REASON,
+          },
         );
       }
       if (allowedSizes && !allowedSizes.has(normalizedVariantSize.toUpperCase())) {
         throw new ServiceError(
           'validation_error',
           `"${rawVariantSize}" is not a size in this category's size scale.`,
-          { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+          {
+            code: 'SHOE_SIZE_REQUIRED',
+            field: 'variantSize',
+            reason: INVALID_ATTRIBUTE_VALUE_REASON,
+          },
         );
       }
     }
@@ -4140,6 +4163,61 @@ export class InventoryService {
     ] as const;
     const variantAttributesOverridden = variantOverrideKeys.some((k) => k in overrides);
 
+    // A copy whose size, size system or number is overridden is judged as an
+    // edit of those values in the original's category, which the copy keeps
+    // (B27, integrator decision 2026-10-25): no number where the product type
+    // has none, a size the scale holds, and no required value cleared. Before
+    // the copy is made, so a refusal leaves nothing behind.
+    if (
+      input.variantSize !== undefined ||
+      input.variantSizeSystem !== undefined ||
+      input.jerseyNumber !== undefined
+    ) {
+      // Its own read, made only for an override (no screen sends one today):
+      // a plain duplicate reads what it always read. Fail-closed.
+      const { data: variantRow, error: variantErr } = await this.ctx.supabase
+        .from('inventory_items')
+        .select('category_id, variant_size, variant_size_system, jersey_number')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', input.originalId)
+        .maybeSingle();
+      if (variantErr) throw new ServiceError('internal_error', variantErr.message);
+      if (!variantRow) throw new ServiceError('not_found', 'Original item no longer exists.');
+      const row = variantRow as {
+        category_id: string | null;
+        variant_size: string | null;
+        variant_size_system: string | null;
+        jersey_number: string | null;
+      };
+      const stored: VariantRuleValues = {
+        size: row.variant_size ?? null,
+        sizeSystem: row.variant_size_system ?? null,
+        jerseyNumber: row.jersey_number ?? null,
+      };
+      const copyProfile = await resolveTrackingProfile(
+        this.ctx,
+        row.category_id ?? null,
+        this.trackingProfiles,
+      );
+      let copyScale: { sizeSystem: string | null; allowedSizes: Set<string> | null } | null = null;
+      await this.assertVariantChangeAllowed({
+        profile: copyProfile,
+        categoryChanged: false,
+        stored,
+        next: {
+          // The RPC stores '' as NULL (0299 nullif), so an empty override clears.
+          size: input.variantSize !== undefined ? input.variantSize?.trim() || null : stored.size,
+          sizeSystem:
+            input.variantSizeSystem !== undefined ? input.variantSizeSystem : stored.sizeSystem,
+          jerseyNumber:
+            input.jerseyNumber !== undefined
+              ? normalizeJerseyNumber(input.jerseyNumber)
+              : stored.jerseyNumber,
+        },
+        loadScale: async () => (copyScale ??= await this.loadSizeScale(copyProfile.sizeScaleId)),
+      });
+    }
+
     // The new-rack question (2026-10-24), create()'s rule: the copy's stock is
     // about to be moved onto the rack the dialog names (the placement below),
     // so a rack that does not exist is refused BEFORE the copy is made, unless
@@ -4451,6 +4529,116 @@ export class InventoryService {
       sizeSystem: (scale as { size_system: string | null }).size_system,
       allowedSizes: allowed,
     };
+  }
+
+  /**
+   * The required attributes `values` would be refused for under `resolved`'s
+   * profile (core requiredAttributeProblems, the rule create() enforces), in
+   * an edit's words: an edit has no size chips, so a missing size is "enter a
+   * size" alone.
+   *
+   * The category's size scale fills an omitted size system once a size is
+   * given, as create() stores it, so its system is read only when it can
+   * decide the answer: a required size system, a size, and no system of the
+   * row's own. `loadScale` reuses a scale the caller already read.
+   */
+  private async requiredAttributeProblemsFor(
+    resolved: ResolvedTrackingProfile,
+    values: {
+      variantSize: string | null;
+      variantSizeSystem: string | null;
+      jerseyNumber: string | null;
+    },
+    loadScale?: () => Promise<{ sizeSystem: string | null }>,
+  ): Promise<RequiredAttributeProblem[]> {
+    const p = resolved.profile;
+    if (!p) return [];
+    const scaleDecides =
+      p.requiredAttributes.includes('size_system') &&
+      (values.variantSize ?? '').trim().length > 0 &&
+      (values.variantSizeSystem ?? '').trim().length === 0;
+    const scaleSizeSystem = scaleDecides
+      ? (await (loadScale ? loadScale() : this.loadSizeScale(resolved.sizeScaleId))).sizeSystem
+      : null;
+    return requiredAttributeProblems(p, values, { scaleSizeSystem, sizeRunAvailable: false });
+  }
+
+  /**
+   * The Sports rules a change to a row's variant values, or a move to another
+   * category, must meet (B27; integrator decision 2026-10-25). They are
+   * create()'s rules, applied to what the change touches: each value is
+   * checked when it CHANGED or when the row MOVES to another category, so a
+   * row that stays where it is keeps a value that predates a rule (an older
+   * Jersey without a size still saves a price edit), and a move is judged as a
+   * new item in the landing category would be.
+   *
+   *   - a jersey number on a product type that does not use numbers;
+   *   - a size the landing category's size scale does not hold (normalized
+   *     first, as create() compares it). `sizeChecked` says the caller already
+   *     checked this exact size against that scale;
+   *   - a required size, size system or number left missing, while the
+   *     `sports` module is on (the item form asks for them only then). On a
+   *     move every missing one is refused; in place, only one this change
+   *     introduces (core introducedRequiredAttributeProblems).
+   *
+   * Throws the first refusal, before the caller writes anything. The
+   * entitlement (a move INTO a Sports category needs the module) is the
+   * caller's first check, as it is create()'s.
+   */
+  private async assertVariantChangeAllowed(input: {
+    /** The category the row lands in. */
+    profile: ResolvedTrackingProfile;
+    categoryChanged: boolean;
+    stored: VariantRuleValues;
+    next: VariantRuleValues;
+    /** The landing category's size scale, read at most once. */
+    loadScale: () => Promise<{ sizeSystem: string | null; allowedSizes: Set<string> | null }>;
+    sizeChecked?: boolean;
+  }): Promise<void> {
+    const { profile, categoryChanged, stored, next, loadScale } = input;
+
+    if (next.jerseyNumber && (categoryChanged || next.jerseyNumber !== stored.jerseyNumber)) {
+      assertJerseyNumberAllowed(profile.profile, next.jerseyNumber);
+    }
+
+    if (next.size && !input.sizeChecked && (categoryChanged || next.size !== stored.size)) {
+      const { sizeSystem: scaleSizeSystem, allowedSizes } = await loadScale();
+      if (allowedSizes) {
+        // Read in the row's system when it is one of the vocabulary's, else
+        // the scale's: a stored free-text system is no system at all.
+        const normalized = normalizeSizeValue(
+          next.size,
+          asSizeSystem(next.sizeSystem) ?? scaleSizeSystem,
+        );
+        if (!normalized || !allowedSizes.has(normalized.toUpperCase())) {
+          throw new ServiceError(
+            'validation_error',
+            `"${next.size}" is not a size in this category's size scale.`,
+            {
+              code: 'SHOE_SIZE_REQUIRED',
+              field: 'variantSize',
+              reason: INVALID_ATTRIBUTE_VALUE_REASON,
+            },
+          );
+        }
+      }
+    }
+
+    if (profile.profile && this.ctx.enabledModules.has('sports')) {
+      const asValues = (v: VariantRuleValues) => ({
+        variantSize: v.size,
+        variantSizeSystem: v.sizeSystem,
+        jerseyNumber: v.jerseyNumber,
+      });
+      const after = await this.requiredAttributeProblemsFor(profile, asValues(next), loadScale);
+      if (after.length > 0) {
+        const before = categoryChanged
+          ? []
+          : await this.requiredAttributeProblemsFor(profile, asValues(stored), loadScale);
+        const [introduced] = introducedRequiredAttributeProblems(before, after);
+        if (introduced) throw requiredAttributeRefusal(introduced);
+      }
+    }
   }
 
   /**
@@ -5560,7 +5748,23 @@ export class InventoryService {
     }
   }
 
-  async update(id: string, patch: UpdateItemInput) {
+  async update(
+    id: string,
+    patch: UpdateItemInput,
+    opts: {
+      /**
+       * Ask before the edit creates a rack that does not exist (B16): when the
+       * patch sets a rack the item's warehouse does not have and the item has
+       * stock to place onto it, refuse BEFORE anything is written with the
+       * new-rack question, unless `confirmNewRack`. Only the web edit form asks
+       * (updateItemAction); the phone and every other caller keep their
+       * behaviour. Server-only, like the rest of this bag.
+       */
+      askBeforeNewRack?: boolean;
+      /** The person's yes to the new-rack question, for this one save. */
+      confirmNewRack?: boolean;
+    } = {},
+  ) {
     assertPermission(this.ctx, 'items:update');
 
     // Load current row to enforce warehouse-write access and to lock down
@@ -5577,6 +5781,47 @@ export class InventoryService {
     const currentWarehouseId = (current as { warehouse_id?: string | null }).warehouse_id ?? null;
     if (currentWarehouseId) await assertWarehouseAccess(currentWarehouseId, 'write', this.ctx);
 
+    // ═══ A NEW RACK ONLY WHEN THE PERSON SAID SO (B16) ═══
+    // Setting a rack on an edit places the item's stock onto it and creates
+    // the rack when it does not exist (see the placement below). New item,
+    // Add more sizes and Duplicate ask first; this asks the same question, with
+    // the same words, before the first write. Books place through their own
+    // path, and an item with nothing on hand has nothing to place, so neither
+    // is asked about.
+    if (
+      opts.askBeforeNewRack === true &&
+      opts.confirmNewRack !== true &&
+      patch.customFields !== undefined &&
+      ((current as { item_type?: string | null }).item_type ?? null) !== 'book'
+    ) {
+      const rackOfFields = (cf: unknown) => {
+        const fields = (cf ?? {}) as Record<string, unknown>;
+        const parsed = normalizeRackFields({
+          number: typeof fields.rack_number === 'string' ? fields.rack_number : null,
+          row: typeof fields.rack_row === 'string' ? fields.rack_row : null,
+        });
+        const num = parsed.number || null;
+        return { num, row: num ? (parsed.row?.toUpperCase() ?? null) : null };
+      };
+      const was = rackOfFields((current as { custom_fields?: unknown }).custom_fields);
+      const next = rackOfFields(patch.customFields);
+      const units = Number((current as { quantity_on_hand?: number | string | null }).quantity_on_hand ?? 0) || 0;
+      const nextWarehouseId = patch.warehouseId !== undefined ? patch.warehouseId : currentWarehouseId;
+      if (next.num !== null && (next.num !== was.num || next.row !== was.row) && units > 0 && nextWarehouseId) {
+        // Ask only where the placement would put stock on the new rack: an
+        // item whose stock is split across racks is relabelled and never
+        // moved, so nothing would create the rack the question names. A
+        // failed read asks as before.
+        const plan =
+          (await this.rackPlacementUnitsByWarehouse([id], () => nextWarehouseId)) ??
+          new Map([[nextWarehouseId, units]]);
+        await this.refuseUnconfirmedNewRackIn(
+          plan,
+          formatRackLabel({ number: next.num, row: next.row }),
+        );
+      }
+    }
+
     // ── Sports profile for the row's FINAL category ─────────────────────────
     // The category the row will HAVE after this patch, so moving an item into
     // (or out of) a sports category is judged by where it lands. For every
@@ -5592,6 +5837,16 @@ export class InventoryService {
       nextCategoryId,
       this.trackingProfiles,
     );
+    // A MOVE to another category is judged as create() judges a new item in it
+    // (B27, integrator decision 2026-10-25): every Sports rule below is checked
+    // for a value that changed OR for a row that changes category. A row that
+    // stays where it is keeps any value that predates a rule.
+    const storedCategoryId = (current as { category_id?: string | null }).category_id ?? null;
+    const categoryChanged = nextCategoryId !== storedCategoryId;
+    // The entitlement first, as create() checks it: an organization without
+    // Sports cannot put an item into a Sports category by moving it there any
+    // more than by creating it there. An item already in one keeps editing.
+    if (categoryChanged && profile.isSports) assertModuleEnabled(this.ctx, 'sports');
 
     // Phase 5: gate lot/serial + expiry edits behind the lot_serial module —
     // now carrying create()'s Task 8 carve-out, which never shipped here.
@@ -5684,9 +5939,24 @@ export class InventoryService {
     //
     // Before 0303 this method ignored patch.variantSize entirely, so a size
     // edit on the item form was silently dropped.
-    const currentVariantSize =
-      (current as { variant_size?: string | null }).variant_size ?? null;
-    let variantSizeChanged = false;
+    //
+    // The row's variant identity before this patch, and what the patch leaves.
+    // The size block below moves the size (and the system it was read in), the
+    // block after it the size system and the jersey number on their own, and
+    // the variant key and the required-attribute rule (B27) are judged on all
+    // three together.
+    const storedSize = (current as { variant_size?: string | null }).variant_size ?? null;
+    const storedSizeSystem =
+      (current as { variant_size_system?: string | null }).variant_size_system ?? null;
+    const storedJerseyNumber = (current as { jersey_number?: string | null }).jersey_number ?? null;
+    let sizeAfter = storedSize;
+    let sizeSystemAfter = storedSizeSystem;
+    let jerseyNumberAfter = storedJerseyNumber;
+    // The size scale of the category the row lands in, read at most once.
+    let nextScale: { sizeSystem: string | null; allowedSizes: Set<string> | null } | null = null;
+    const loadNextScale = async () => (nextScale ??= await this.loadSizeScale(profile.sizeScaleId));
+    // True once the size block below has checked a typed size against that scale.
+    let sizeCheckedAgainstScale = false;
     if (patch.variantSize !== undefined) {
       const rawSize = patch.variantSize ?? null;
       // NORMALIZE, exactly as bulkCreateSizedVariants and the PO-import matcher
@@ -5695,31 +5965,43 @@ export class InventoryService {
       // ('  l  ') disagreed with the same size arriving on a PO ('L') and the
       // import matcher created a second variant for it.
       let nextSize: string | null = null;
-      let nextSizeSystem: string | null =
-        patch.variantSizeSystem ??
-        ((current as { variant_size_system?: string | null }).variant_size_system ?? null);
+      let nextSizeSystem: string | null = patch.variantSizeSystem ?? storedSizeSystem;
       if (rawSize && rawSize.trim().length > 0) {
-        const { sizeSystem: scaleSizeSystem, allowedSizes } = await this.loadSizeScale(
-          profile.sizeScaleId,
-        );
+        const { sizeSystem: scaleSizeSystem, allowedSizes } = await loadNextScale();
         nextSizeSystem = nextSizeSystem ?? scaleSizeSystem ?? null;
         nextSize = normalizeSizeValue(rawSize, nextSizeSystem);
+        // Both refusals name the Size field (details.field), as create()'s do,
+        // so the edit form puts the sentence under the box typed into.
         if (!nextSize || nextSize.length > 24) {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a usable size. Sizes are 1 to 24 characters.`,
-            { code: 'SHOE_SIZE_REQUIRED' },
+            {
+              code: 'SHOE_SIZE_REQUIRED',
+              field: 'variantSize',
+              reason: INVALID_ATTRIBUTE_VALUE_REASON,
+            },
           );
         }
-        if (allowedSizes && !allowedSizes.has(nextSize.toUpperCase())) {
+        // The item form re-sends the row's own size on every save, so the
+        // scale is asked only about a size that CHANGED or a row that MOVES
+        // (B27): a size that predates its category's scale is not a reason to
+        // refuse a price edit, as an unchanged number is not.
+        const sameSizeInPlace =
+          !categoryChanged && normalizeSizeValue(storedSize, nextSizeSystem) === nextSize;
+        if (allowedSizes && !sameSizeInPlace && !allowedSizes.has(nextSize.toUpperCase())) {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a size in this category's size scale.`,
-            { code: 'SHOE_SIZE_REQUIRED' },
+            {
+              code: 'SHOE_SIZE_REQUIRED',
+              field: 'variantSize',
+              reason: INVALID_ATTRIBUTE_VALUE_REASON,
+            },
           );
         }
+        sizeCheckedAgainstScale = true;
       }
-      variantSizeChanged = nextSize !== currentVariantSize;
       updates.variant_size = nextSize;
       // Re-record the ORIGINAL only when the size actually moved. The item form
       // submits every field on every save and now seeds the row's stored size,
@@ -5729,33 +6011,11 @@ export class InventoryService {
       // the audit trail against custom_fields.size that the rollback statement
       // and the migration's own assertion depend on. The original is the source
       // of the size, so it changes only when the size does.
-      if (variantSizeChanged) {
+      if (nextSize !== storedSize) {
         updates.variant_size_original = patch.variantSizeOriginal ?? rawSize;
-        // Persist the system the key below is BUILT FROM whenever it differs
-        // from what the row carries — `recomputeVariantKey` (the duplicate
-        // path) rebuilds the key from the COLUMNS, so a key carrying a system
-        // the column never learned would silently re-key the copy.
-        const storedSizeSystem =
-          (current as { variant_size_system?: string | null }).variant_size_system ?? null;
-        if (nextSizeSystem !== storedSizeSystem) {
-          updates.variant_size_system = nextSizeSystem;
-        }
-        // variant_key is DERIVED from the size (plus the other variant
-        // attributes), so it is rebuilt HERE, in the same statement as the size
-        // it describes — not after the write. That is what lets the Model B
-        // fan-out below carry the new identity to every OTHER placement of this
-        // sku in one go; a post-write recompute only ever repaired the row the
-        // editor happened to be looking at, leaving its siblings keyed under a
-        // size they no longer have. Same builder, same slots as create() and
-        // bulkCreateSizedVariants — player_name is absent from all three.
-        updates.variant_key = buildVariantKey({
-          size: nextSize,
-          sizeSystem: nextSizeSystem,
-          width: (current as { variant_width?: string | null }).variant_width,
-          fit: (current as { variant_fit?: string | null }).variant_fit,
-          color: (current as { variant_color?: string | null }).variant_color,
-          jerseyNumber: (current as { jersey_number?: string | null }).jersey_number,
-        });
+        sizeAfter = nextSize;
+        // The system the size was read in moves with it (persisted below).
+        sizeSystemAfter = nextSizeSystem;
       }
       if (nextSize) {
         // Merge onto whatever custom_fields THIS patch is already writing.
@@ -5771,6 +6031,66 @@ export class InventoryService {
       // Clearing the size deliberately does NOT delete custom_fields.size. It
       // is the only surviving record of what the size was, and 0303's rollback
       // statement reads it; the reader migration retires the key wholesale.
+    }
+
+    // ── The size system and the jersey number on their own (B27) ────────────
+    // updateItemSchema has always carried both, and update() dropped them: a
+    // size system was written only alongside a changed size, a jersey number
+    // never. So a Shoe saved without its size system, or a Jersey with a
+    // mistyped number, could not be put right by an edit, and the
+    // required-attribute rule below would have had nothing to be answered with.
+    //
+    // A size system is SET or CHANGED here, never cleared: the edit form sent
+    // null on every save before it carried the row's own system, and null
+    // still means "no system given", as it does in the size block above. A
+    // jersey number follows the schema: absent leaves it, null clears it.
+    if (patch.variantSizeSystem != null) sizeSystemAfter = patch.variantSizeSystem;
+    if (patch.jerseyNumber !== undefined) {
+      jerseyNumberAfter = normalizeJerseyNumber(patch.jerseyNumber);
+    }
+    // The Sports rules on what this edit leaves (B27): a number on a product
+    // type without numbers, a size the landing category's scale does not
+    // hold, and a required size, size system or number left missing. Each is
+    // checked when its value changed OR the row moves to another category,
+    // before anything is written.
+    await this.assertVariantChangeAllowed({
+      profile,
+      categoryChanged,
+      stored: { size: storedSize, sizeSystem: storedSizeSystem, jerseyNumber: storedJerseyNumber },
+      next: { size: sizeAfter, sizeSystem: sizeSystemAfter, jerseyNumber: jerseyNumberAfter },
+      loadScale: loadNextScale,
+      sizeChecked: sizeCheckedAgainstScale,
+    });
+    if (sizeSystemAfter !== storedSizeSystem) {
+      // Persist the system the key below is BUILT FROM whenever it differs
+      // from what the row carries — `recomputeVariantKey` (the duplicate
+      // path) rebuilds the key from the COLUMNS, so a key carrying a system
+      // the column never learned would silently re-key the copy.
+      updates.variant_size_system = sizeSystemAfter;
+    }
+    if (jerseyNumberAfter !== storedJerseyNumber) updates.jersey_number = jerseyNumberAfter;
+    if (
+      sizeAfter !== storedSize ||
+      sizeSystemAfter !== storedSizeSystem ||
+      jerseyNumberAfter !== storedJerseyNumber
+    ) {
+      // variant_key is DERIVED from the size, the system and the number (plus
+      // the other variant attributes), so it is rebuilt HERE, in the same
+      // statement as the values it describes — not after the write. That is
+      // what lets the Model B fan-out below carry the new identity to every
+      // OTHER placement of this sku in one go; a post-write recompute only
+      // ever repaired the row the editor happened to be looking at, leaving
+      // its siblings keyed under a size they no longer have. Same builder,
+      // same slots as create() and bulkCreateSizedVariants — player_name is
+      // absent from all three.
+      updates.variant_key = buildVariantKey({
+        size: sizeAfter,
+        sizeSystem: sizeSystemAfter,
+        width: (current as { variant_width?: string | null }).variant_width,
+        fit: (current as { variant_fit?: string | null }).variant_fit,
+        color: (current as { variant_color?: string | null }).variant_color,
+        jerseyNumber: jerseyNumberAfter,
+      });
     }
 
     if (patch.warehouseId !== undefined && patch.warehouseId !== currentWarehouseId) {
@@ -6095,6 +6415,7 @@ export class InventoryService {
             after.num,
             after.row,
             rackName,
+            'Edit item',
           );
           // Stock in another warehouse (0371) did not move either, so the
           // label is ahead of it just the same.
@@ -6297,6 +6618,86 @@ export class InventoryService {
    * Throws ServiceError('internal_error') on a page error: these reads decide
    * which items a bulk op may touch, so a partial answer is not an answer.
    */
+  /**
+   * Bulk "Set category" (B27): every selected item that MOVES must meet the
+   * landing category's Sports rules, exactly as one edit's move must
+   * (assertVariantChangeAllowed): the module for a Sports category, no jersey
+   * number where the product type has none, a size its scale holds, and every
+   * size, size system or number it requires. Items already in the category
+   * are not moved and not judged. One refusal refuses the batch before any
+   * write; moving the rest would leave the person to find which items stayed.
+   * A batch of one reads the single edit's own sentence; a larger one counts
+   * the refused items and names the first.
+   */
+  private async assertBulkCategoryMoveAllowed(
+    ids: readonly string[],
+    categoryId: string | null,
+  ): Promise<void> {
+    const profile = await resolveTrackingProfile(this.ctx, categoryId, this.trackingProfiles);
+    // A category with no Sports profile and no size scale has no rule to meet.
+    if (!profile.isSports && !profile.sizeScaleId) return;
+
+    // FAIL-CLOSED (chunkedItemRead throws): an unread row is never moved
+    // unjudged.
+    const rows = await this.chunkedItemRead<{
+      id: string;
+      name: string | null;
+      category_id: string | null;
+      variant_size: string | null;
+      variant_size_system: string | null;
+      jersey_number: string | null;
+    }>(
+      ids,
+      (batch) => (from, to) =>
+        this.ctx.supabase
+          .from('inventory_items')
+          .select('id, name, category_id, variant_size, variant_size_system, jersey_number')
+          .eq('organization_id', this.ctx.organizationId)
+          // in-list-bound: one fetchAllRowsByIds batch, handed in by chunkedItemRead
+          .in('id', batch)
+          .is('deleted_at', null)
+          .order('id')
+          .range(from, to),
+    );
+    const moving = rows.filter((r) => (r.category_id ?? null) !== categoryId);
+    if (moving.length === 0) return;
+    if (profile.isSports) assertModuleEnabled(this.ctx, 'sports');
+
+    let scale: { sizeSystem: string | null; allowedSizes: Set<string> | null } | null = null;
+    const loadScale = async () => (scale ??= await this.loadSizeScale(profile.sizeScaleId));
+    const refused: Array<{ name: string; error: ServiceError }> = [];
+    for (const r of moving) {
+      const values: VariantRuleValues = {
+        size: r.variant_size ?? null,
+        sizeSystem: r.variant_size_system ?? null,
+        jerseyNumber: r.jersey_number ?? null,
+      };
+      try {
+        await this.assertVariantChangeAllowed({
+          profile,
+          categoryChanged: true,
+          stored: values,
+          next: values,
+          loadScale,
+        });
+      } catch (e) {
+        if (e instanceof ServiceError && e.code === 'validation_error') {
+          refused.push({ name: r.name ?? 'An item', error: e });
+          continue;
+        }
+        throw e;
+      }
+    }
+    const [first] = refused;
+    if (!first) return;
+    if (ids.length === 1) throw first.error;
+    throw new ServiceError(
+      'validation_error',
+      `${refused.length} of the selected items cannot move to this category. "${first.name}": ${first.error.message} Nothing was changed.`,
+      { code: 'BULK_CATEGORY_MOVE_REFUSED', refused: refused.length },
+    );
+  }
+
   private chunkedItemRead<Row>(
     ids: readonly string[],
     build: (batch: string[]) => (
@@ -6537,6 +6938,16 @@ export class InventoryService {
      * acknowledgeStock. Ignored for every other op.
      */
     acknowledgeStock?: boolean;
+    /**
+     * Set rack only (B16): ask before the op creates a rack that does not
+     * exist, as New item and Duplicate do. Refuses BEFORE the label or the
+     * stock is touched, with the new-rack question, unless `confirmNewRack`.
+     * Only the web toolbar asks (bulkUpdateInventoryAction); other callers keep
+     * their behaviour. Server-only, like the rest of this bag.
+     */
+    askBeforeNewRack?: boolean;
+    /** Set rack only: the person's yes to the new-rack question. */
+    confirmNewRack?: boolean;
   }): Promise<{
     ok: number;
     skipped: number;
@@ -6690,6 +7101,32 @@ export class InventoryService {
       const num = parsedRack.number || null;
       const row = num ? parsedRack.row?.toUpperCase() ?? null : null;
       const composedBin = num ? formatRackLabel({ number: num, row }) : null;
+
+      // ═══ A NEW RACK ONLY WHEN THE PERSON SAID SO (B16) ═══
+      // The placement below creates the rack in every warehouse that lacks it
+      // and where it moves stock. Ask first, before the label RPC writes
+      // anything, naming every such warehouse: the yes covers all of them.
+      if (composedBin && input.askBeforeNewRack === true && input.confirmNewRack !== true) {
+        const warehouseByItem = new Map<string, string | null>();
+        const unitsByWarehouse = new Map<string, number>();
+        const allowed = new Set(allowedIds);
+        for (const r of rows ?? []) {
+          const wh = (r.warehouse_id as string | null) ?? null;
+          const units = Number(r.quantity_on_hand ?? 0) || 0;
+          if (wh && units > 0 && allowed.has(r.id as string)) {
+            warehouseByItem.set(r.id as string, wh);
+            unitsByWarehouse.set(wh, (unitsByWarehouse.get(wh) ?? 0) + units);
+          }
+        }
+        // Only the warehouses the placement would create the rack in, and the
+        // units it would move there; every one of them is named. A failed read
+        // asks from the stock counts, as before.
+        const plan =
+          (await this.rackPlacementUnitsByWarehouse([...warehouseByItem.keys()], (itemId) =>
+            warehouseByItem.get(itemId) ?? null,
+          )) ?? unitsByWarehouse;
+        await this.refuseUnconfirmedNewRackIn(plan, composedBin);
+      }
 
       // Batch-read the OLD rack label before the RPC overwrites it, so the
       // per-item audit rows below can carry a real before→after diff
@@ -6975,6 +7412,13 @@ export class InventoryService {
         return { ok: removal.written.length, skipped, failed: removal.notWritten.length };
       }
       return { ok: allowedIds.length, skipped };
+    }
+
+    // A bulk MOVE is judged per item as a single edit's move is (B27,
+    // integrator decision 2026-10-25): the landing category's Sports rules,
+    // refused as a whole before any write, like the archive stock guard.
+    if (input.op.kind === 'set_category') {
+      await this.assertBulkCategoryMoveAllowed(allowedIds, input.op.categoryId);
     }
 
     const update: Record<string, unknown> = { updated_by: this.ctx.userId };
@@ -9217,6 +9661,10 @@ export class InventoryService {
     num: string | null,
     row: string | null,
     name: string,
+    // What the movement note says started the move. Bulk Set rack is the
+    // default; Edit item passes its own, so a one-item edit is not recorded as
+    // a bulk action (N41).
+    source: 'bulk Set rack' | 'Edit item' = 'bulk Set rack',
   ): Promise<{ placed: number; failedItemIds: string[]; elsewhereItemIds: string[] }> {
     if (itemIds.length === 0 || !num) return { placed: 0, failedItemIds: [], elsewhereItemIds: [] };
 
@@ -9353,8 +9801,15 @@ export class InventoryService {
     // shared by both the not-yet-placed auto-place and the single-holding
     // move below.
     const warehouseIds = new Set<string>();
-    for (const wh of rows.map((r) => r.warehouse_id)) if (wh) warehouseIds.add(wh);
-    for (const mv of singleRackMoves) if (mv.warehouseId) warehouseIds.add(mv.warehouseId);
+    // Only where a holding will actually go: the rack is created in exactly the
+    // warehouses the new-rack question names (rackPlacementUnitsByWarehouse counts
+    // the same not-yet-placed holdings with stock, and the same single-rack moves),
+    // never in the warehouse of a selected item that has nothing to move there.
+    for (const h of levels) {
+      const wh = whByItem.get(h.item_id);
+      if (wh && Number(h.quantity) > 0) warehouseIds.add(wh);
+    }
+    for (const mv of singleRackMoves) if (mv.warehouseId && mv.quantity > 0) warehouseIds.add(mv.warehouseId);
     const rackByWh = new Map<string, string>();
     for (const wh of warehouseIds) {
       const rackId = await this.findOrCreateRackLocation(wh, num, row, name);
@@ -9383,6 +9838,9 @@ export class InventoryService {
       for (let i = 0; i < levels.length; i += CONCURRENCY) {
         await Promise.all(
           levels.slice(i, i + CONCURRENCY).map(async (h) => {
+            // An empty holding has nothing to move, and its warehouse may not
+            // have been resolved above: not a failure to place.
+            if (!(Number(h.quantity) > 0)) return;
             const wh = whByItem.get(h.item_id) ?? null;
             const toLoc = wh ? rackByWh.get(wh) : undefined;
             // No destination: the item has no warehouse, or findOrCreateRackLocation
@@ -9402,7 +9860,7 @@ export class InventoryService {
                   fromLocationId: h.location_id,
                   toLocationId: toLoc,
                   quantity: Number(h.quantity),
-                  notes: `Placed on rack ${name} (bulk Set rack)`,
+                  notes: `Placed on rack ${name} (${source})`,
                 },
                 { auditInto: transferAudits },
               );
@@ -9426,6 +9884,7 @@ export class InventoryService {
       for (let i = 0; i < singleRackMoves.length; i += CONCURRENCY) {
         await Promise.all(
           singleRackMoves.slice(i, i + CONCURRENCY).map(async (mv) => {
+            if (!(mv.quantity > 0)) return; // nothing to move
             const toLoc = mv.warehouseId ? rackByWh.get(mv.warehouseId) : undefined;
             if (!toLoc) {
               failedItemIds.add(mv.item_id);
@@ -9439,7 +9898,7 @@ export class InventoryService {
                   fromLocationId: mv.location_id,
                   toLocationId: toLoc,
                   quantity: mv.quantity,
-                  notes: `Moved to rack ${name} (bulk Set rack)`,
+                  notes: `Moved to rack ${name} (${source})`,
                 },
                 { auditInto: transferAudits },
               );
@@ -9602,23 +10061,51 @@ export class InventoryService {
     rawLabel: string,
     units: number,
   ): Promise<void> {
-    const rack = this.manualCreateRack(rawLabel);
-    const existing = await new LocationsService(this.ctx).findRackOrCrate(
-      this.rackLookup(warehouseId, rack.number, rack.row, rack.name),
-    );
-    if (existing) return;
+    await this.refuseUnconfirmedNewRackIn(new Map([[warehouseId, units]]), rawLabel);
+  }
 
-    // Only now, for the words: the warehouse's racks (for "Did you mean
-    // 17-B?") and its name. Both fail soft. A question without near-matches,
-    // or without the warehouse's name, is still the right question.
-    const [labels, warehouseName] = await Promise.all([
-      this.rackLabelsIn(warehouseId),
-      this.warehouseNameOf(warehouseId),
+  /**
+   * The same question for a request whose yes would create the rack in SEVERAL
+   * warehouses (bulk Set rack across warehouses): every warehouse that lacks
+   * the rack is named, in the sentence's own "in ..." place, and the units are
+   * the total that will move into the new racks. One warehouse reads exactly as
+   * before. The near-matches come from the first warehouse that lacks it (in id
+   * order). If any of those names cannot be read the sentence names none (the
+   * fail-soft form the single warehouse already had) rather than a partial list.
+   */
+  private async refuseUnconfirmedNewRackIn(
+    unitsByWarehouse: ReadonlyMap<string, number>,
+    rawLabel: string,
+  ): Promise<void> {
+    const rack = this.manualCreateRack(rawLabel);
+    const missing: Array<{ warehouseId: string; units: number }> = [];
+    for (const [warehouseId, units] of [...unitsByWarehouse].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const existing = await new LocationsService(this.ctx).findRackOrCrate(
+        this.rackLookup(warehouseId, rack.number, rack.row, rack.name),
+      );
+      if (!existing) missing.push({ warehouseId, units });
+    }
+    if (missing.length === 0) return;
+
+    // Only now, for the words: the first such warehouse's racks (for "Did you
+    // mean 17-B?") and every such warehouse's name. Both fail soft. A question
+    // without near-matches, or without the warehouses' names, is still the
+    // right question.
+    const [labels, names] = await Promise.all([
+      this.rackLabelsIn(missing[0]!.warehouseId),
+      Promise.all(missing.map((m) => this.warehouseNameOf(m.warehouseId))),
     ]);
+    const known = names.filter((n): n is string => n !== null);
+    const warehouseName =
+      known.length === missing.length
+        ? known.length > 1
+          ? `${known.slice(0, -1).join(', ')} and ${known[known.length - 1]}`
+          : known[0]!
+        : null;
     const detail = newRackConfirmationDetail({
       label: rack.name,
       warehouseName,
-      quantity: units,
+      quantity: missing.reduce((sum, m) => sum + m.units, 0),
       existingLabels: labels,
       // Worded for what THIS member's yes can do (2026-10-25). The placement
       // creates the rack under locations:manage and moves the stock under
@@ -9629,6 +10116,61 @@ export class InventoryService {
     // Someone created the rack between the two reads: nothing new to create.
     if (!detail) return;
     throw new ServiceError('conflict', detail.message, { ...detail });
+  }
+
+  /**
+   * Where a Set rack placement would put stock onto the typed rack, and how
+   * much: units per warehouse, read the way placeItemsOntoRackByName reads
+   * (stock not yet placed moves; a single rack holding moves; a SPLIT item,
+   * counting fine-grained placements in warehouses the caller cannot see,
+   * moves nothing and so creates nothing). The new-rack question asks only
+   * about these, so its "Continuing creates it and moves N units into it" is
+   * true. `warehouseOf` is the warehouse a not-yet-placed holding is placed in
+   * (the item's own). Returns null when a read failed: the caller then asks the
+   * way it did before, from the stock counts.
+   */
+  private async rackPlacementUnitsByWarehouse(
+    itemIds: readonly string[],
+    warehouseOf: (itemId: string) => string | null,
+  ): Promise<Map<string, number> | null> {
+    if (itemIds.length === 0) return new Map();
+    let holdings: Array<{
+      item_id: string;
+      location_id: string;
+      quantity: number;
+      locations: { kind: string | null; type: string | null; warehouse_id: string | null } | null;
+    }>;
+    try {
+      holdings = (await this.holdingsForItemIds<unknown>(
+        [...itemIds],
+        'item_id, location_id, quantity, locations!inner(kind, type, warehouse_id)',
+      )) as unknown as typeof holdings;
+    } catch {
+      return null;
+    }
+    const elsewhere = await this.hiddenHoldingsFor([...itemIds]);
+    if (!elsewhere.ok) return null;
+    const out = new Map<string, number>();
+    const add = (warehouseId: string | null, qty: number) => {
+      if (warehouseId && qty > 0) out.set(warehouseId, (out.get(warehouseId) ?? 0) + qty);
+    };
+    const placedByItem = new Map<string, typeof holdings>();
+    for (const h of holdings) {
+      if (h.locations != null && isRackShelfLocation(h.locations)) {
+        const arr = placedByItem.get(h.item_id) ?? [];
+        arr.push(h);
+        placedByItem.set(h.item_id, arr);
+      } else {
+        add(warehouseOf(h.item_id), Number(h.quantity));
+      }
+    }
+    for (const [itemId, hs] of placedByItem) {
+      const hidden = elsewhere.byItem.get(itemId)?.rackLocationCount ?? 0;
+      if (hs.length + hidden !== 1) continue;
+      const h = hs[0]!;
+      add(h.locations?.warehouse_id ?? warehouseOf(itemId), Number(h.quantity));
+    }
+    return out;
   }
 
   /**

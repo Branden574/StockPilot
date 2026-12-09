@@ -443,7 +443,7 @@ describe('Returns list', () => {
 
     it('the screen records the answered read only when it is the newest, and the list asks the rule', () => {
       expect(code).toContain(
-        'if (!guard.isCurrent(seq)) return; setRows(page.rows); setCursor(page.nextCursor); setAnswered(returnsQueryKey(filter, q));',
+        'if (!guard.isCurrent(seq)) return; setRows(page.rows); setCursor(page.nextCursor); setMoreError(null); setAnswered(returnsQueryKey(filter, q));',
       );
       expect(code.match(/setAnswered\(/g)).toHaveLength(1);
       expect(code).toContain(

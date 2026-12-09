@@ -1,7 +1,6 @@
 'use client';
 
 import { Loader2, Minus, Plus } from 'lucide-react';
-import Link from 'next/link';
 import * as React from 'react';
 import { toast } from 'sonner';
 
@@ -45,6 +44,7 @@ import {
   type MovementType,
   type OpenPurchaseOrderWarning,
 } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface StockAdjustDialogProps {
   itemId: string;
@@ -413,9 +413,9 @@ export function StockAdjustDialog({
                       {describeOpenPurchaseOrder(po)}
                     </span>
                     <Button asChild size="sm" variant="outline">
-                      <Link href={`/dashboard/purchase-orders/${po.id}`}>
+                      <IntentLink href={`/dashboard/purchase-orders/${po.id}`}>
                         {warning.canReceive ? `Receive on ${po.poNumber}` : `Open ${po.poNumber}`}
-                      </Link>
+                      </IntentLink>
                     </Button>
                   </li>
                 ))}

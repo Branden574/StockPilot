@@ -45,6 +45,10 @@
 //   - entitlements: the introspected entitlements;
 //   - config:       scheme, ios.bundleIdentifier, ios.associatedDomains,
 //                   updates and runtimeVersion.
+// The tree is read as EAS builds from it: an ios/ or android/ folder that git
+// does not track (a local `expo prebuild` or `pod install`) is not read, because
+// `expo config --type introspect` would parse a local ios/<App>/Info.plist
+// instead of the config's own result (collectNativeSet, withBuildTree).
 // The config is evaluated with no SENTRY_*, EXPO_PUBLIC_*, OTA_LEGACY_RUNTIME or
 // EAS_BUILD in the environment and with EXPO_NO_DOTENV=1 (`expo config` would
 // otherwise load the app's .env files itself), so the surface depends on
@@ -74,8 +78,9 @@
 //     passes; one it cannot read refuses. Names only: it never prints a value.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -468,8 +473,60 @@ export function resolvedRuntime(exp) {
   return exp.version;
 }
 
-/** The native surface of the tree at appDir, read from its installed node_modules. */
+/** The prebuild folders a local `expo prebuild` or `pod install` leaves in the app directory. */
+const PREBUILD_DIRS = ['ios', 'android'];
+
+/**
+ * Whether git tracks anything under `name` in the app at appDir. EAS builds
+ * from the tracked tree, so a prebuild folder git does not track (it is in
+ * .gitignore, and an app directory outside git has no tracked files) is not
+ * part of any binary built there.
+ */
+function isTracked(appDir, name) {
+  try {
+    return execFileSync('git', ['ls-files', '--', name], { cwd: appDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Runs `fn` on a directory that reads like the app EAS builds from. `expo
+ * config --type introspect` parses ios/<App>/Info.plist when the file exists
+ * and falls back to its own template when it does not, so an untracked local
+ * ios/ folder (a prebuild from some earlier version) made the surface differ
+ * from a clean checkout's with no change to the tree (the 2026-12-08 false
+ * alarm on three Info.plist keys, N37). When appDir holds such a folder, `fn`
+ * gets a throwaway directory that links to every entry of appDir except the
+ * untracked prebuild folders; nothing in appDir is moved, changed or deleted.
+ * With none, `fn` gets appDir itself.
+ */
+function withBuildTree(appDir, fn) {
+  const untracked = PREBUILD_DIRS.filter((name) => existsSync(path.join(appDir, name)) && !isTracked(appDir, name));
+  if (untracked.length === 0) return fn(appDir);
+  const real = realpathSync(appDir);
+  const mirror = mkdtempSync(path.join(os.tmpdir(), 'native-set-'));
+  try {
+    for (const entry of readdirSync(real)) {
+      if (untracked.includes(entry)) continue;
+      symlinkSync(path.join(real, entry), path.join(mirror, entry));
+    }
+    return fn(mirror);
+  } finally {
+    rmSync(mirror, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The native surface of the tree at appDir, read from its installed
+ * node_modules, as EAS would build it: an untracked local ios/ or android/
+ * folder is not read.
+ */
 export function collectNativeSet(appDir = MOBILE) {
+  return withBuildTree(appDir, collectFromTree);
+}
+
+function collectFromTree(appDir) {
   const bin = (name) => {
     const file = path.join(appDir, 'node_modules', '.bin', name);
     if (!existsSync(file)) throw new Error(`${name} is not installed in ${appDir} (run pnpm install)`);

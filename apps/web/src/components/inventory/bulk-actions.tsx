@@ -31,6 +31,12 @@ import {
   type UngroupKind,
 } from '@stockpilot/core';
 
+import {
+  newRackConfirmContent,
+  newRackQuestion,
+  rackFieldsFromLabel,
+} from '@/components/inventory/new-rack-question';
+import { PlacementConfirmDialog } from '@/components/inventory/placement-confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
@@ -285,6 +291,12 @@ export function BulkActions({
   const [locationId, setLocationId] = React.useState<string>('__none__');
   const [rackNumber, setRackNumber] = React.useState<string>('');
   const [rackRow, setRackRow] = React.useState<string>('');
+  // The server's "Create new rack 99?" for a Set rack (B16), with the op it was
+  // asked about so the answer can send the same one again.
+  const [rackQuestion, setRackQuestion] = React.useState<{
+    detail: NonNullable<ReturnType<typeof newRackQuestion>>;
+    op: BulkInventoryOp;
+  } | null>(null);
   // Tag selections are independent per dialog so opening Add → cancel →
   // Remove doesn't carry the previous picks over. Both reset on dialog
   // close.
@@ -482,7 +494,10 @@ export function BulkActions({
   // orphan is dead, but a deliberate archive-with-stock stays one click away.
   const [pendingAckArchive, setPendingAckArchive] = React.useState<string | null>(null);
 
-  async function run(op: BulkInventoryOp, opts: { acknowledgeStock?: boolean } = {}) {
+  async function run(
+    op: BulkInventoryOp,
+    opts: { acknowledgeStock?: boolean; confirmNewRack?: boolean } = {},
+  ) {
     setBusy(true);
     let r: Awaited<ReturnType<typeof bulkUpdateInventoryAction>>;
     try {
@@ -490,6 +505,7 @@ export function BulkActions({
         ids: selectedIds,
         op,
         ...(opts.acknowledgeStock ? { acknowledgeStock: true } : {}),
+        ...(opts.confirmNewRack ? { confirmNewRack: true } : {}),
       });
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
@@ -510,6 +526,12 @@ export function BulkActions({
       setBusy(false);
     }
     if (!r.ok) {
+      // Set rack that would create a rack asks first (B16): nothing was changed.
+      if (op.kind === 'set_rack') {
+        const question = newRackQuestion(r.error);
+        setRackQuestion(question ? { detail: question, op } : null);
+        if (question) return;
+      }
       // Archive is the only op that raises a validation error, and only the
       // stock guard does — so a validation_error here is unambiguously "still
       // has stock". Offer the override instead of a dead-end toast.
@@ -545,6 +567,7 @@ export function BulkActions({
     // on it". The label and the pair ARE set (they typed them; the app does not
     // quietly revert a human instruction), so the honest report is that the
     // label is now ahead of the stock.
+    setRackQuestion(null);
     const placeFailed = r.data.placeFailed ?? 0;
     const placeElsewhere = r.data.placeElsewhere ?? 0;
     const cleared = r.data.crateCleared ?? 0;
@@ -1336,6 +1359,28 @@ export function BulkActions({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* "Create new rack 99?" (B16): the same dialog and words as New item. */}
+      <PlacementConfirmDialog
+        open={rackQuestion !== null}
+        content={rackQuestion ? newRackConfirmContent(rackQuestion.detail) : null}
+        submitting={busy}
+        onCancel={() => setRackQuestion(null)}
+        onConfirm={() => {
+          if (rackQuestion) void run(rackQuestion.op, { confirmNewRack: true });
+        }}
+        onUseSuggestion={(label) => {
+          // Set the rack boxes to the existing rack and apply it.
+          const rack = rackFieldsFromLabel(label);
+          setRackNumber(rack.number);
+          setRackRow(rack.row);
+          void run({
+            kind: 'set_rack',
+            rackNumber: rack.number.trim() || null,
+            rackRow: rack.row.trim().toUpperCase() || null,
+          });
+        }}
+      />
     </>
   );
 }

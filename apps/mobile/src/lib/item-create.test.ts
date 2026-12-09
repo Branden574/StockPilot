@@ -15,6 +15,7 @@ import {
   deriveRackFields,
   describeFailure,
   placementAlertFor,
+  photosAfterSavedRefusal,
   saveErrorAlert,
   savedAtZeroItemId,
   sizeOptionsFromScale,
@@ -801,6 +802,33 @@ describe('describeFailure', () => {
     );
   });
 
+  it('says only what is true about the warehouse, never validation text (N47)', () => {
+    const fail = (message: string) => ({ ok: false as const, message, field: 'warehouseId' });
+    for (const message of ['Expected string, received null', 'Invalid input', 'Required']) {
+      // No context (the Add Item and Add Book cards, whose own empty-list line says the same).
+      expect(describeFailure(fail(message))).toBe('No warehouses cached. Refresh and try again.');
+      // Warehouses are listed and none is chosen (the chip was tapped off): never "no warehouses".
+      expect(describeFailure(fail(message), { listed: 2, seesEvery: false })).toBe('Pick a warehouse first.');
+      expect(describeFailure(fail(message), { listed: 1, seesEvery: true })).toBe('Pick a warehouse first.');
+      // A member with no assigned warehouse: the web's sentence.
+      expect(describeFailure(fail(message), { listed: 0, seesEvery: false })).toBe(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      );
+      // An empty cache for a member who sees every warehouse.
+      expect(describeFailure(fail(message), { listed: 0, seesEvery: true })).toBe(
+        'No warehouses cached. Refresh and try again.',
+      );
+    }
+    const built = buildSizedVariantsInput(
+      form({ name: 'Team hoodie', categoryId: '11111111-1111-1111-1111-111111111111', warehouseId: null }),
+      [{ size: '10.5', quantity: 1 }],
+    );
+    expect(built.ok).toBe(false);
+    if (!built.ok) {
+      expect(describeFailure(built, { listed: 3, seesEvery: false })).toBe('Pick a warehouse first.');
+    }
+  });
+
   it('falls back to the bare message when there is no field', () => {
     expect(describeFailure({ ok: false, message: 'Nope', field: null })).toBe('Nope');
   });
@@ -1268,6 +1296,52 @@ describe('saveErrorAlert — a server refusal names its field', () => {
   });
 });
 
+// Added by wave4/phone-small-fixes (N38a, REVIEW-DRAFTS-945-949.md #945 note 2; same for #854): the server saved the
+// item (or the sizes) with the quantities not recorded or not confirmed, and answered 409 BEFORE the photos picked on
+// the form were sent. A single saved item gets them; a run cannot be attached (the 409 names only the sizes that did
+// not get their quantity), so the screen says so with the existing sizes sentence.
+describe('photosAfterSavedRefusal — photos picked on the form when the 409 says the item was saved', () => {
+  const single = { openItemId: 'item-1' };
+  const several = { openList: true as const };
+
+  it('attaches the picked photos to the one saved item', () => {
+    expect(photosAfterSavedRefusal(single, 2)).toEqual({ attachTo: 'item-1' });
+  });
+
+  it('says so for a run of sizes, as a tally the existing sizes sentence reads', () => {
+    const r = photosAfterSavedRefusal(several, 3);
+    expect(r).toEqual({ notAttached: { attempted: 3, failed: 3, firstError: null } });
+  });
+
+  it('does nothing when no photo was picked, or when the refusal saved nothing', () => {
+    expect(photosAfterSavedRefusal(single, 0)).toBeNull();
+    expect(photosAfterSavedRefusal(several, 0)).toBeNull();
+    expect(photosAfterSavedRefusal({}, 2)).toBeNull();
+  });
+
+  it('is wired into the screen after the refusal, before its alert', () => {
+    const screen = readFileSync(path.resolve(__dirname, '../../app/item/new.tsx'), 'utf8');
+    const catchAt = screen.indexOf('const failed = saveErrorAlert(e);');
+    expect(catchAt).toBeGreaterThan(-1);
+    const after = screen.slice(catchAt);
+    expect(after).toContain('photosAfterSavedRefusal(failed, photos.length)');
+    expect(after).toContain('await uploadPhotosFor(photoPlan.attachTo, tally)');
+    expect(after).toContain('newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true })');
+    expect(after.indexOf('photosAfterSavedRefusal(')).toBeLessThan(after.indexOf('Alert.alert(failed.title'));
+  });
+
+  // Added after the review of #976: the photo alert of a single saved item says "Tap Add photo", so it has the
+  // normal path's two buttons (Later opens the item; Add photo opens it with its add-photo sheet).
+  it('gives the single saved item\'s photo alert the Later and Add photo buttons of the normal path', () => {
+    const screen = readFileSync(path.resolve(__dirname, '../../app/item/new.tsx'), 'utf8');
+    const after = screen.slice(screen.indexOf('const failed = saveErrorAlert(e);'));
+    expect(after).toContain("{ text: 'Later', style: 'cancel', onPress: go }");
+    expect(after).toContain("params: { id: savedId, addPhoto: '1' }");
+    // A run of sizes keeps its single OK: there is no one item to add a photo to.
+    expect(after).toContain("{ text: 'OK', onPress: leave(() => router.replace('/')) }");
+  });
+});
+
 describe('buildSizedVariantsInput — a run carries its shared jersey number', () => {
   it('forwards the number, as the web form does', () => {
     const res = buildSizedVariantsInput(
@@ -1306,9 +1380,27 @@ describe('an item saved with zero on hand (server 409, details.reason opening_st
     expect(savedAtZeroItemId(refusal({}))).toBe(ID);
   });
 
-  it('keeps the old title when the server could not confirm the quantity, but still opens the item', () => {
+  it('says the quantity could not be confirmed when the server could not, and still opens the item', () => {
     const e = refusal({ outcome: 'unchecked', cause: 'not_confirmed' });
-    expect(saveErrorAlert(e)).toEqual({ title: 'Could not add', body: SENTENCE, openItemId: ID });
+    expect(saveErrorAlert(e)).toEqual({
+      title: 'Saved, quantity not confirmed',
+      body: SENTENCE,
+      openItemId: ID,
+    });
+  });
+
+  it('a run of several saved items has its own title and goes back to the list, not to one item', () => {
+    expect(saveErrorAlert(refusal({ total: 3, itemIds: [ID, 'b', 'c'], notOpened: 3 }))).toEqual({
+      title: 'Items saved, quantity not recorded',
+      body: SENTENCE,
+      openList: true,
+    });
+    expect(saveErrorAlert(refusal({ total: 3, outcome: 'partial', notOpened: 1 })).title).toBe(
+      'Items saved, quantity not recorded',
+    );
+    expect(
+      saveErrorAlert(refusal({ total: 3, outcome: 'unchecked', cause: 'not_confirmed' })),
+    ).toEqual({ title: 'Saved, quantity not confirmed', body: SENTENCE, openList: true });
   });
 
   it('does not open an item for a run of several, a missing id, another reason or another code', () => {
@@ -1324,8 +1416,17 @@ describe('an item saved with zero on hand (server 409, details.reason opening_st
         }),
       ),
     ).toBeNull();
-    expect(saveErrorAlert(refusal({ total: 3 })).title).toBe('Could not add');
     expect(saveErrorAlert(refusal({ total: 3 })).openItemId).toBeUndefined();
+    // Any other refusal saved nothing and keeps the old title.
+    expect(saveErrorAlert(refusal({ reason: 'sku_taken' })).title).toBe('Could not add');
+    expect(saveErrorAlert(refusal({ reason: 'sku_taken' })).openList).toBeUndefined();
+  });
+
+  it('the new item screen leaves for the list after a run of several was saved', () => {
+    const src = readFileSync(path.join(__dirname, '../..', 'app/item/new.tsx'), 'utf8');
+    const at = src.indexOf('failed.openList');
+    expect(at).toBeGreaterThan(-1);
+    expect(src.slice(at, at + 400)).toContain("router.replace('/')");
   });
 
   it('a second tap opens the saved item instead of posting again (all three screens)', () => {

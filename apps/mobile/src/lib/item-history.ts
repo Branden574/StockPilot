@@ -132,6 +132,10 @@ function normalizeMovement(raw: unknown): ItemHistoryMovement | null {
     poNumber: asNullableString(r.poNumber),
     poStatus: asNullableString(r.poStatus),
     reversalReason: asNullableString(r.reversalReason),
+    // A posted cycle count is an 'adjust' with reference type 'cycle_count';
+    // core's formatter titles it from this field, so it is passed through
+    // as sent and left off when the server sent none.
+    ...(typeof r.referenceType === 'string' ? { referenceType: r.referenceType } : {}),
     reversal: normalizeReversal(r.reversal),
   };
 }

@@ -184,6 +184,9 @@ describe("a bundle's screen", () => {
       syncNow,
       reportPhoneSaveFailure: vi.fn(),
       shownForRef,
+      handOut: { missing: false, fields: {} },
+      HAND_OUT_EVENT_CHOICE_REQUIRED: 'sentence',
+      askAboutEvent: vi.fn(),
     });
     return { run, shownForRef, alert, api, enqueue, syncNow };
   }

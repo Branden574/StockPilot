@@ -15,6 +15,11 @@ import { moduleAnswer } from '@/lib/modules/module-state';
 import { safeReturnPath } from '@/lib/safe-return-path';
 import { createClient } from '@/lib/supabase/server';
 import { notFoundUnlessUuid } from '@/server/lib/path-id';
+import {
+  loadItemFormSizeScales,
+  storedSizeSystem,
+  toItemFormCategory,
+} from '@/server/loaders/item-form-sports';
 import { CategoriesService } from '@/server/services/categories';
 import { ChartersService } from '@/server/services/charters';
 import { ServiceError } from '@/server/services/context';
@@ -153,6 +158,7 @@ export default async function EditItemPage({
     charters,
     warehouseCharters,
     customFieldDefs,
+    { sizeScales, sizeScaleSystems },
   ] = await Promise.all([
     categoriesSvc.list(),
     locationsSvc.list({ sitesOnly: true }),
@@ -163,6 +169,9 @@ export default async function EditItemPage({
     chartersSvc.list(),
     whChartersSvc.listPairs(),
     customFieldsSvc.listDefinitions('item'),
+    // B27: the form asks for the size, size system and number a Sports
+    // category requires on an edit too, so it needs the same facts as New.
+    loadItemFormSizeScales(supabase),
   ]);
 
   // The record's own charter when the active list lacks it (an archived or
@@ -183,6 +192,7 @@ export default async function EditItemPage({
   // moduleAnswer: a state that could not be read is this page's error state
   // with Try again, never a form drawn as if the module were off.
   const lotSerialEnabled = moduleAnswer(await checkModuleAccess('lot_serial'));
+  const sportsEnabled = moduleAnswer(await checkModuleAccess('sports'));
   const skuSiblings = await skuSiblingsRead;
   const recordCharter = await recordCharterRead;
 
@@ -276,6 +286,18 @@ export default async function EditItemPage({
               // moves, so re-submitting an unchanged size cannot normalize the
               // audit trail away.
               variantSize: (item.variant_size as string | null) ?? '',
+              // The row's own size system and jersey number (B27). Without
+              // them the form sent no number and a null system on every save,
+              // which update() reads as "unchanged"; with them it shows what
+              // the row carries, and the boxes a Sports category asks for.
+              variantSizeSystem: storedSizeSystem(
+                (item as { variant_size_system?: string | null }).variant_size_system,
+              ),
+              jerseyNumber: (item as { jersey_number?: string | null }).jersey_number ?? '',
+              // For "Add more sizes" (B27): a new size of a grouped item joins
+              // its group. update() never reads a group from the patch, so
+              // sending it back on a save changes nothing.
+              groupId: (item as { group_id?: string | null }).group_id ?? null,
               // Carry the row's actual item_type into the form so a
               // book that lands on the inventory edit URL still shows
               // the book-specific fields (ISBN label, grade, rack,
@@ -284,11 +306,10 @@ export default async function EditItemPage({
                 ((item.item_type as 'product' | 'book' | 'asset' | 'consumable' | null | undefined) ??
                   'product') as 'product' | 'book' | 'asset' | 'consumable',
             }}
-            categories={categories.map((c) => ({
-              id: c.id as string,
-              name: c.name as string,
-              supports_sizes: Boolean(c.supports_sizes),
-            }))}
+            categories={categories.map(toItemFormCategory)}
+            sizeScales={sizeScales}
+            sizeScaleSystems={sizeScaleSystems}
+            sportsEnabled={sportsEnabled}
             locations={locations.map((l) => ({ id: l.id as string, name: l.name as string }))}
             suppliers={suppliers.map((s) => ({ id: s.id as string, name: s.name as string }))}
             tags={tags.map((t) => ({ id: t.id, name: t.name, color: t.color }))}

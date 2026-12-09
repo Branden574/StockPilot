@@ -80,6 +80,7 @@ import {
 } from './set-up-hold';
 import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
+import { signInErrorMessage } from './sign-in-error-copy';
 import { clearSignInNotice } from './sign-in-notice';
 import {
   endSession,
@@ -665,7 +666,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return { error: ACCOUNT_DISABLED_MESSAGE };
       }
-      return { error: error.message };
+      return { error: signInErrorMessage(error) };
     }
     // A password grant that SUCCEEDED is proof the account is not banned —
     // GoTrue refuses a banned user before it ever checks the password. So this
@@ -723,7 +724,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (challengeErr || !challenge) {
       reconcileIfFactorGone(challengeErr);
-      return { error: challengeErr?.message ?? 'Could not start the challenge. Try again.' };
+      // The same wording as the password step (sign-in-error-copy.ts): a gateway
+      // answer or a request that got none says the connection sentence; every
+      // refusal keeps its own. Words only, nothing here decides who is signed in.
+      return {
+        error: challengeErr
+          ? signInErrorMessage(challengeErr)
+          : 'Could not start the challenge. Try again.',
+      };
     }
     const { error: verifyErr } = await supabase.auth.mfa.verify({
       factorId,
@@ -732,7 +740,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     if (verifyErr) {
       reconcileIfFactorGone(verifyErr);
-      return { error: verifyErr.message };
+      return { error: signInErrorMessage(verifyErr) };
     }
     // verify() stored the aal2 session and emitted MFA_CHALLENGE_VERIFIED
     // before it returned (handled in onAuthStateChange): the gate reads that

@@ -16,6 +16,8 @@
  * or writes layout, so the intro cannot contribute CLS.
  */
 
+import { IntroGate } from './intro-gate';
+
 /** Ink is byte-identical to the hero's #sp-stage so the reveal shows no seam. */
 const INK = '#0b0c0a';
 const PAPER = '#faf9f4';
@@ -64,20 +66,11 @@ html[data-li="skip"] #li-pre{display:none}
 }
 `;
 
-/**
- * Runs before first paint. Sets the skip flag so a repeat visitor never sees a
- * frame of the pre-paint curtain. Static string, no interpolation — inline
- * scripts in Next.js require dangerouslySetInnerHTML and the app's CSP allows
- * 'unsafe-inline' for script-src.
- */
-const GATE = `(function(){try{if(sessionStorage.getItem('stockpilot:intro-seen:v1')==='1')` +
-  `document.documentElement.setAttribute('data-li','skip')}catch(e){}})()`;
-
 export function IntroCriticalStyles() {
   return (
     <>
       <style>{CSS}</style>
-      <script dangerouslySetInnerHTML={{ __html: GATE }} />
+      <IntroGate />
       <noscript>
         <style>{`#li-pre{display:none}`}</style>
       </noscript>

@@ -78,4 +78,13 @@ describe('cycle-count/new.tsx — embedded picker wiring (mobile twin of 7b738cd
     expect(screen).toContain("scope: 'selection'");
     expect(screen).toContain("'/api/v1/cycle-counts'");
   });
+
+  it('at the accessibility text sizes the on hand figure sits under the name (N44)', () => {
+    // Beside the name, "NN on hand" took the row and the name shrank to one letter on a
+    // 375 pt phone at the largest size; past shouldStackRow's scale it goes under the name.
+    const row = screen.slice(screen.indexOf('const PickerRow = React.memo'), screen.indexOf('function CounterPicker'));
+    expect(row).toContain('shouldStackRow(useWindowDimensions().fontScale)');
+    expect(row).toContain('{stacked ? onHand : null}');
+    expect(row).toContain('{stacked ? null : onHand}');
+  });
 });

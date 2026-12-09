@@ -16,6 +16,7 @@ import {
   type RecoveryEntity,
 } from '@/server/services/recovery';
 
+import { IntentLink } from '@/components/ui/intent-link';
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
 // and to glass, so Classic never matches it (glass-scope.guard.test.ts).
@@ -139,12 +140,12 @@ export default async function RecoveryPage() {
                           {canSeeAudit && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <Link
+                              <IntentLink
                                 href={auditHref}
                                 className="hover:text-foreground underline-offset-2 hover:underline"
                               >
                                 View history
-                              </Link>
+                              </IntentLink>
                             </>
                           )}
                         </div>

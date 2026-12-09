@@ -33,6 +33,11 @@ export function phoneOrderCancel(input: {
   isOwnRequest: boolean;
   /** The effective orders:request. */
   canRequestOrders: boolean;
+  /** Any line was delivered (quantity_fulfilled above zero). An approver's
+   *  confirm then says delivered items are not put back in stock, at any
+   *  status: a cancel never restocks what was delivered. The web's rule
+   *  (CancelOrderButton), word for word. */
+  anythingDelivered?: boolean;
 }): PhoneOrderCancel | null {
   if (!input.status) return null;
   const offer = orderCancelOffer({
@@ -56,10 +61,11 @@ export function phoneOrderCancel(input: {
   return {
     label: 'Cancel order',
     confirmTitle: 'Cancel this order?',
-    confirmMessage:
-      input.status === 'backordered'
+    confirmMessage: input.anythingDelivered
+      ? input.status === 'backordered'
         ? `The order is voided. Already-delivered items are NOT restocked; the hold on the remaining items is released. ${REASON_PROMPT}`
-        : `The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record. ${REASON_PROMPT}`,
+        : `The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. Already-delivered items are NOT restocked. The order stays on the record. ${REASON_PROMPT}`
+      : `The order is marked cancelled and the stock held for it is released. Anything already picked goes back into stock. The order stays on the record. ${REASON_PROMPT}`,
     confirmLabel: 'Cancel order',
     keepLabel: 'Keep order',
   };

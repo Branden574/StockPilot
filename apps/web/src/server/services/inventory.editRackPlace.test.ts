@@ -110,6 +110,20 @@ describe('InventoryService.update — a rack set on the edit form places the sto
     expect(transferred(stub)).toBe(true);
   });
 
+  it('writes its own movement note on Edit item, not the bulk Set rack one (N41)', async () => {
+    const { svc, stub } = makeSvc({
+      beforeCf: {},
+      afterCf: { rack_number: '7', rack_row: 'B' },
+    });
+
+    await svc.update(ITEM, { customFields: { rack_number: '7', rack_row: 'B' } } as never);
+
+    const notes = (stub.rpcCalls ?? [])
+      .filter((c) => c.name === 'transfer_stock')
+      .map((c) => (c.args as { p_notes?: string }).p_notes);
+    expect(notes).toEqual(['Placed on rack 7-B (Edit item)']);
+  });
+
   it('does NOT re-place when custom fields change but the RACK does not', async () => {
     // THE CASE THAT ACTUALLY PINS THE CHANGE CHECK. An earlier version of this
     // suite compared two identical custom_fields blobs, which never entered the

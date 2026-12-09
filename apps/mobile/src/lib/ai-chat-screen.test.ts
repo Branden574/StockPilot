@@ -9,9 +9,16 @@ import { screenFunction } from './__fixtures__/screen-functions';
 import { buildChatRequestBody, ChatFailure, chatRefusalSentence, parseChatStream } from './ai-chat';
 import {
   ASSISTANT_ISBN_LIST_TOO_LONG,
+  attachTooLarge,
+  attachTooLargeSentence,
   isbnListTooLong,
   PHOTO_NOT_READ,
   PHOTO_READ_TOOK_TOO_LONG,
+  pdfListMessage,
+  pdfNoIsbns,
+  pdfNotRead,
+  pdfRefusalSentence,
+  pdfUploadName,
   photoRefusalSentence,
 } from './ai-chat-photo-list';
 import { CONNECTION_FAILURE_COPY } from './connection-copy';
@@ -131,7 +138,7 @@ const RATE_LIMITED = 'Too many AI chat requests. Slow down for a moment.';
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** One mounted chat screen: its state, its refs and what it sent. */
-function chatScreen() {
+function chatScreen(opts: { pdf?: { name: string; size?: number } } = {}) {
   const state: ScreenState = { turns: [], input: '', busy: false, uploading: false };
   const refs = screenRefs();
   const requests: SentRequest[] = [];
@@ -140,6 +147,8 @@ function chatScreen() {
   const uploadRefusals: ((status: number, body: unknown) => void)[] = [];
   const alerts: string[][] = [];
   const notifyUnauthorized = vi.fn();
+  const posted: { fileName: string; contentType: string; uri: string }[] = [];
+  let resizes = 0;
 
   function setter<K extends keyof ScreenState>(key: K) {
     return (next: ScreenState[K] | ((prev: ScreenState[K]) => ScreenState[K])) => {
@@ -168,6 +177,26 @@ function chatScreen() {
     ASSISTANT_ISBN_LIST_TOO_LONG,
     PHOTO_NOT_READ,
     photoRefusalSentence,
+    attachTooLarge,
+    attachTooLargeSentence,
+    pdfListMessage,
+    pdfNoIsbns,
+    pdfNotRead,
+    pdfRefusalSentence,
+    pdfUploadName,
+    DocumentPicker: {
+      getDocumentAsync: async () => ({
+        canceled: false,
+        assets: [
+          {
+            uri: 'file:///cache/list.pdf',
+            name: opts.pdf?.name,
+            size: opts.pdf?.size,
+            mimeType: 'application/pdf',
+          },
+        ],
+      }),
+    },
     scrollToBottom: () => undefined,
     Alert: {
       alert: (
@@ -175,8 +204,10 @@ function chatScreen() {
         message?: string,
         buttons?: { text: string; onPress?: () => void }[],
       ) => {
-        // The photo flow asks where the photo comes from: the library.
-        const library = buttons?.find((b) => b.text === 'Choose from library');
+        // The photo flow asks where the photo comes from: the library, or a PDF.
+        const library = buttons?.find(
+          (b) => b.text === (opts.pdf ? 'Choose a PDF' : 'Choose from library'),
+        );
         if (library) library.onPress?.();
         else alerts.push([title, message ?? '']);
       },
@@ -189,9 +220,13 @@ function chatScreen() {
         assets: [{ uri: 'file:///booklist.jpg' }],
       }),
     },
-    resizeForUpload: async () => ({ uri: 'file:///booklist-small.jpg', ext: 'jpg' }),
-    postMultipart: () =>
+    resizeForUpload: async () => {
+      resizes += 1;
+      return { uri: 'file:///booklist-small.jpg', ext: 'jpg' };
+    },
+    postMultipart: (_url: string, args: { files: { fileName: string; contentType: string; uri: string }[] }) =>
       new Promise((resolve, reject) => {
+        posted.push(args.files[0]!);
         uploadFailures.push(reject);
         uploads.push((isbns) =>
           resolve({
@@ -236,7 +271,20 @@ function chatScreen() {
     await settle();
   }
 
-  return { state, refs, requests, uploads, uploadFailures, uploadRefusals, alerts, notifyUnauthorized, render, sendTyped };
+  return {
+    state,
+    refs,
+    requests,
+    uploads,
+    uploadFailures,
+    uploadRefusals,
+    alerts,
+    posted,
+    resizes: () => resizes,
+    notifyUnauthorized,
+    render,
+    sendTyped,
+  };
 }
 
 /**
@@ -444,5 +492,73 @@ describe('the AI chat screen holds Send while a photo uploads', () => {
     expect(code).toContain('disabled={!canSendChat(input, busy, uploading)}');
     expect(code).toContain('accessibilityState={{ disabled: !canSendChat(input, busy, uploading), busy }}');
     expect(code).toContain('backgroundColor: canSendChat(input, busy, uploading) ? c.ink : c.sunk');
+  });
+});
+
+describe('the AI chat screen with a PDF of a book list (F5-4)', () => {
+  it('uploads the PDF as it is, unresized, and sends its ISBNs in one message', async () => {
+    const screen = chatScreen({ pdf: { name: 'Spring list.pdf', size: 2 * 1024 * 1024 } });
+    const upload = screen.render().attachPhoto();
+    await settle();
+    expect(screen.posted).toEqual([
+      { field: 'file', uri: 'file:///cache/list.pdf', fileName: 'Spring list.pdf', contentType: 'application/pdf' },
+    ]);
+    expect(screen.resizes()).toBe(0);
+    screen.uploads[0]!(isbns(3));
+    await upload;
+    await settle();
+    expect(screen.requests).toHaveLength(1);
+    expect(screen.requests[0]!.body.message).toBe(pdfListMessage(isbns(3)));
+    expect(screen.state.uploading).toBe(false);
+    expect(screen.alerts).toEqual([]);
+  });
+
+  it('a PDF over 10 MB is refused before anything is uploaded, with the route sentence', async () => {
+    const size = 12.5 * 1024 * 1024;
+    const screen = chatScreen({ pdf: { name: 'big.pdf', size } });
+    await screen.render().attachPhoto();
+    await settle();
+    expect(screen.posted).toEqual([]);
+    expect(screen.alerts).toEqual([['Upload failed', attachTooLargeSentence(size)]]);
+    expect(screen.state.uploading).toBe(false);
+  });
+
+  it('says the web sentences, naming the file: no answer, no ISBNs, a list over 50', async () => {
+    const lost = chatScreen({ pdf: { name: 'a.pdf', size: 1000 } });
+    const a = lost.render().attachPhoto();
+    await settle();
+    lost.uploadFailures[0]!(new TypeError('Network request failed'));
+    await a;
+    expect(lost.alerts).toEqual([['Upload failed', pdfNotRead('a.pdf')]]);
+
+    const empty = chatScreen({ pdf: { name: 'b.pdf', size: 1000 } });
+    const b = empty.render().attachPhoto();
+    await settle();
+    empty.uploads[0]!([]);
+    await b;
+    expect(empty.alerts).toEqual([['No ISBNs found', pdfNoIsbns('b.pdf')]]);
+
+    const long = chatScreen({ pdf: { name: 'c.pdf', size: 1000 } });
+    const c = long.render().attachPhoto();
+    await settle();
+    long.uploads[0]!(isbns(60));
+    await c;
+    expect(long.alerts).toEqual([['List too long', ASSISTANT_ISBN_LIST_TOO_LONG]]);
+    expect(long.requests).toHaveLength(0);
+  });
+
+  it("a refusal says the server's sentence, or the file's own", async () => {
+    const screen = chatScreen({ pdf: { name: 'd.pdf', size: 1000 } });
+    const a = screen.render().attachPhoto();
+    await settle();
+    screen.uploadRefusals[0]!(500, null);
+    await a;
+    expect(screen.alerts).toEqual([['Upload failed', pdfRefusalSentence(500, null, 'd.pdf')]]);
+  });
+
+  it('the Paperclip offers a PDF beside the photo choices, and its label names both', () => {
+    const code = readFileSync(path.resolve(__dirname, '../..', CHAT), 'utf8');
+    expect(code).toContain("text: 'Choose a PDF'");
+    expect(code).toContain('accessibilityLabel="Attach a book-list photo or PDF"');
   });
 });

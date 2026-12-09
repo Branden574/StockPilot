@@ -31,6 +31,7 @@ function list() {
     moreError: null as string | null,
     loadingMore: false,
     calls: 0,
+    answered: null as string | null,
   };
   const guard = stateInitializer<() => ReturnType<typeof createSequenceGuard>>(LIST, 'guard', {
     createSequenceGuard,
@@ -56,11 +57,13 @@ function list() {
     setCursor: (v: string | null) => {
       state.cursor = v;
     },
-    setAnswered: () => undefined,
+    setAnswered: (v: string | null) => {
+      state.answered = v;
+    },
     describeReturnError: () => 'The returns could not be read.',
     returnsQueryKey: screenFunction(LIST, 'returnsQueryKey', {}),
   };
-  function render(listReturns: (a: { cursor?: string }) => Promise<Page>) {
+  function render(listReturns: (a: { cursor?: string }) => Promise<Page>, filter = 'all') {
     const counted = (a: { cursor?: string }) => {
       state.calls += 1;
       return listReturns(a);
@@ -83,7 +86,8 @@ function list() {
       moreError: state.moreError,
       moreGuard,
       listReturns: counted,
-      filter: 'all',
+      answered: state.answered,
+      filter,
       q: '',
     });
     return { load, loadMore };
@@ -125,6 +129,44 @@ describe('the Returns list after a next page failed (B158 k)', () => {
     await l.render(down).loadMore();
     await l.render(first).load();
     expect(l.state.moreError).toBeNull();
+  });
+
+  it('a next page that failed while a new first page was loading leaves no note over the fresh rows', async () => {
+    const l = list();
+    await l.render(first).load();
+    let land: (p: Page) => void = () => undefined;
+    const slowFirst = () => new Promise<Page>((resolve) => (land = resolve));
+    // A filter change starts a first-page read that has not answered yet.
+    const pending = l.render(slowFirst).load();
+    // The end of the old rows is reached and that next page fails first.
+    await l.render(down).loadMore();
+    expect(l.state.moreError).toBe('The returns could not be read.');
+    land({ rows: [{ id: 'rma-9' }], nextCursor: 'c9' });
+    await pending;
+    expect(l.state.rows).toEqual([{ id: 'rma-9' }]);
+    expect(l.state.moreError).toBeNull();
+  });
+
+  // N49 (simulator walk 2026-12-09): a filter chip changes the filter at once, the first page of the new
+  // filter is still being read, and reaching the end of the OLD rows sent one request for the old list's
+  // next page (the old cursor, the new filter).
+  it('after the filter changed and before its first page answered, the old rows ask for no next page (N49)', async () => {
+    const l = list();
+    await l.render(first).load();
+    expect(l.state.cursor).toBe('c1');
+    const before = l.state.calls;
+    await l.render(first, 'received').loadMore();
+    expect(l.state.calls).toBe(before);
+    expect(l.state.moreError).toBeNull();
+  });
+
+  it('a next page still loading when the filter changes is not added to the new list (N49)', () => {
+    const code = readFileSync(path.resolve(__dirname, '../..', LIST), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ');
+    expect(code).toContain('if (answered !== returnsQueryKey(filter, q)) return;');
+    expect(code).toMatch(/React\.useEffect\(\(\) => \{ moreGuard\.next\(\); \}, \[filter, q, moreGuard\]\);/);
   });
 
   it('wiring: the end of the list says the failure with Try again that asks again', () => {

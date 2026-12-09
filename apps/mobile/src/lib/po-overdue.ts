@@ -33,9 +33,14 @@ export function overduePurchaseOrders<Row extends { status: string; expected_at:
   return rows.filter((r) => OVERDUE_PO_STATUSES.includes(r.status) && isPast(r.expected_at));
 }
 
-/** The Overdue view's count line. */
-export function overdueCountLine(count: number): string {
-  return `${count} overdue`;
+/**
+ * The Overdue view's count line. When the read was cut at the list's page
+ * size (`cut`), the rows shown are only the first of them, so the count is a
+ * floor and the line says "At least" (the phone's own words for a count that
+ * is not the whole, as in the Items list's "at least N on hand").
+ */
+export function overdueCountLine(count: number, cut = false): string {
+  return `${cut ? 'At least ' : ''}${count} overdue`;
 }
 
 /**

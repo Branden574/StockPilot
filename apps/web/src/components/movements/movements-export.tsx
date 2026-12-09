@@ -60,7 +60,7 @@ export function MovementsExportButton({ href }: { href?: string }) {
   const resolved = href ?? movementsExportHref(instant?.filters ?? NO_FILTERS);
   return (
     <Button asChild variant="outline">
-      <a href={resolved} download aria-label="Export movements to CSV">
+      <a href={resolved} aria-label="Export movements to CSV">
         <Download aria-hidden="true" />
         Export CSV
       </a>

@@ -166,6 +166,9 @@ export default function ReturnsListScreen() {
       if (!guard.isCurrent(seq)) return;
       setRows(page.rows);
       setCursor(page.nextCursor);
+      // A next page of the old list that failed while this read was out must
+      // not leave its note over the fresh rows.
+      setMoreError(null);
       setAnswered(returnsQueryKey(filter, q));
     } catch (e) {
       if (!guard.isCurrent(seq)) return;
@@ -183,6 +186,11 @@ export default function ReturnsListScreen() {
     return () => scheduler.cancel();
   }, [load, scheduler]);
 
+  // A next page of the old list that is still out when the filter or search changes is let go.
+  React.useEffect(() => {
+    moreGuard.next();
+  }, [filter, q, moreGuard]);
+
   // Back from a workbench: the RMA may have moved on.
   useFocusEffect(
     React.useCallback(() => {
@@ -192,6 +200,9 @@ export default function ReturnsListScreen() {
 
   async function loadMore(retry = false) {
     if (!cursor || loadingMore || loading) return;
+    // The rows on screen are for the filter and search they were read for: while the new first page is
+    // still out, the old rows' cursor asks for nothing (N49).
+    if (answered !== returnsQueryKey(filter, q)) return;
     // Reaching the end of the list again does not repeat a page that failed.
     if (moreError && !retry) return;
     setMoreError(null);

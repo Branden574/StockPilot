@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_SUBCATEGORY_PROFILES, SPORTS_SUBCATEGORIES } from '../sports/tracking-modes';
 import {
   createProductGroupSchema,
   jerseyNumberSchema,
   linkFamilyMemberSchema,
   serverVariantAttributesSchema,
   sizeSystemSchema,
+  trackingProfileConsistencyError,
+  trackingProfileConsistencyProblems,
   trainingSizeLabelSchema,
   variantAttributesSchema,
+  type TrackingProfileInput,
 } from './sports';
 
 describe('trainingSizeLabelSchema', () => {
@@ -222,5 +226,136 @@ describe('linkFamilyMemberSchema — variantSize matches the DB CHECK', () => {
     expect(variantAttributesSchema.safeParse({ variantSize: long }).success).toBe(
       linkFamilyMemberSchema.safeParse(member(long)).success,
     );
+  });
+});
+
+/**
+ * The cross-field rules a CUSTOM profile must satisfy (B27). The check used to
+ * hold two rules (required within supported; default mode allowed), so a
+ * profile could require a jersey number while numbers were off: the form showed
+ * the box and the server refused every number typed into it.
+ */
+describe('trackingProfileConsistencyProblems', () => {
+  const VALID: TrackingProfileInput = {
+    key: 'warmup_gear',
+    label: 'Warm-up gear',
+    defaultMode: 'QUANTITY',
+    allowedModes: ['QUANTITY', 'OPTIONAL_SERIALIZED'],
+    supportedAttributes: ['brand', 'size', 'size_system', 'color'],
+    requiredAttributes: ['size'],
+    defaultCountingUnit: 'each',
+    supportsNumbers: false,
+    supportsSizes: true,
+    supportsColors: true,
+    individualTrackingAllowed: false,
+  };
+  const fields = (p: TrackingProfileInput) =>
+    trackingProfileConsistencyProblems(p).map((x) => x.field);
+
+  it('passes a consistent profile', () => {
+    expect(trackingProfileConsistencyProblems(VALID)).toEqual([]);
+    expect(trackingProfileConsistencyError(VALID)).toBeNull();
+  });
+
+  it('passes every built-in profile, so the rules describe what the product already ships', () => {
+    for (const key of SPORTS_SUBCATEGORIES) {
+      // A built-in key is refused for a CUSTOM profile (below); the built-in
+      // profiles are judged on their rules alone.
+      const builtIn = { ...DEFAULT_SUBCATEGORY_PROFILES[key], key: `custom_${key}` };
+      expect(trackingProfileConsistencyProblems(builtIn)).toEqual([]);
+    }
+  });
+
+  it('keeps the two original rules', () => {
+    expect(fields({ ...VALID, requiredAttributes: ['size', 'team'] })).toEqual(['attributes']);
+    expect(fields({ ...VALID, defaultMode: 'LOT_TRACKED' })).toEqual(['defaultMode']);
+  });
+
+  it('refuses a jersey number offered or required while numbers are off', () => {
+    const offered = {
+      ...VALID,
+      supportedAttributes: [...VALID.supportedAttributes, 'jersey_number' as const],
+    };
+    expect(fields(offered)).toEqual(['flags']);
+    expect(fields({ ...offered, requiredAttributes: ['size', 'jersey_number'] })).toEqual([
+      'flags',
+    ]);
+    expect(fields({ ...offered, supportsNumbers: true })).toEqual([]);
+    // The one-sentence API the server refuses with: it returned null here.
+    expect(
+      trackingProfileConsistencyError({
+        ...offered,
+        requiredAttributes: ['size', 'jersey_number'],
+      }),
+    ).toMatch(/Numbers is off/);
+  });
+
+  it('refuses size attributes while sizes are off', () => {
+    for (const attr of ['size', 'size_system', 'width', 'fit'] as const) {
+      const p: TrackingProfileInput = {
+        ...VALID,
+        supportsSizes: false,
+        supportedAttributes: ['brand', attr],
+        requiredAttributes: [],
+      };
+      expect(fields(p)).toEqual(['flags']);
+    }
+  });
+
+  it('refuses colour attributes while colours are off', () => {
+    for (const attr of ['color', 'colorway'] as const) {
+      const p: TrackingProfileInput = {
+        ...VALID,
+        supportsColors: false,
+        supportedAttributes: ['size', attr],
+      };
+      expect(fields(p)).toEqual(['flags']);
+    }
+  });
+
+  it('refuses Individually tagged as a mode while individual tagging is off', () => {
+    expect(fields({ ...VALID, allowedModes: ['QUANTITY', 'INDIVIDUALLY_TAGGED'] })).toEqual([
+      'allowedModes',
+    ]);
+    expect(
+      fields({
+        ...VALID,
+        allowedModes: ['QUANTITY', 'INDIVIDUALLY_TAGGED'],
+        individualTrackingAllowed: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses a required size system without a required size', () => {
+    expect(fields({ ...VALID, requiredAttributes: ['size_system'] })).toEqual(['attributes']);
+    expect(fields({ ...VALID, requiredAttributes: ['size', 'size_system'] })).toEqual([]);
+  });
+
+  it('refuses a built-in key, whose own profile would silently win', () => {
+    for (const key of ['shoes', ' Jerseys ']) {
+      expect(fields({ ...VALID, key })).toEqual(['key']);
+    }
+  });
+
+  it('names the attribute in words a person reads, never its internal key', () => {
+    const [problem] = trackingProfileConsistencyProblems({
+      ...VALID,
+      requiredAttributes: ['size', 'style_number'],
+    });
+    expect(problem?.message).toContain('Style number');
+    expect(problem?.message).not.toContain('style_number');
+  });
+
+  it('reports every problem at once, and the first one through the old single-message API', () => {
+    const p: TrackingProfileInput = {
+      ...VALID,
+      key: 'shoes',
+      defaultMode: 'LOT_TRACKED',
+      supportsNumbers: false,
+      supportedAttributes: [...VALID.supportedAttributes, 'jersey_number'],
+    };
+    const problems = trackingProfileConsistencyProblems(p);
+    expect(problems.map((x) => x.field)).toEqual(['key', 'defaultMode', 'flags']);
+    expect(trackingProfileConsistencyError(p)).toBe(problems[0]?.message);
   });
 });

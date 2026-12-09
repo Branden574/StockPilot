@@ -224,7 +224,7 @@ describe('ItemForm save: a save that gets no answer says so (B40)', () => {
     expect(toastText(h.toast.error).join(' ')).not.toMatch(NOT_THE_BROWSERS_WORDS);
   });
 
-  it('Edit item says it could not save, and that trying again is safe', async () => {
+  it('Edit item says it could not confirm the save, and to check the item first', async () => {
     vi.mocked(updateItemAction).mockRejectedValueOnce(noAnswer());
     renderForm({ edit: true });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -233,10 +233,24 @@ describe('ItemForm save: a save that gets no answer says so (B40)', () => {
 
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
-        "We couldn't save the item. Check your connection and try again.",
+        "We couldn't confirm that the item was saved. Check the item before trying again.",
       ),
     );
     expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+  });
+
+  it('Edit book names the book, not the item', async () => {
+    vi.mocked(updateItemAction).mockRejectedValueOnce(noAnswer());
+    renderForm({ itemType: 'book', edit: true });
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+
+    await user.click(screen.getByRole('button', { name: /save (changes|book)/i }));
+
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "We couldn't confirm that this book was saved. Check this book before trying again.",
+      ),
+    );
   });
 
   it('says nothing while the router is already on its way to sign-in', async () => {

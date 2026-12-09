@@ -4,6 +4,8 @@ import {
   ORDER_CATALOG_STALE_AFTER_SECONDS,
   STOREFRONT_MYSELF_COPY,
   clampQty,
+  resolveOrgTimezone,
+  zonedParts,
   type CharterAddress,
   type OrderCatalogAnswer,
   type OrderCatalogSite,
@@ -169,6 +171,16 @@ export function clockLabel(at: number): string {
   const d = new Date(at);
   const h = d.getHours();
   const m = d.getMinutes();
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** "4:53 AM" on the ORGANIZATION's clock, the zone the order review says its times are in
+ *  ("Times are in America/New_York."), in the same form as clockLabel. With no readable zone
+ *  it is the phone's clock, as it was. */
+export function orderClockLabel(at: number, zone: string | null): string {
+  if (!zone) return clockLabel(at);
+  const { hour: h, minute: m } = zonedParts(at, resolveOrgTimezone(zone));
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }

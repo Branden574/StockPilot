@@ -19,6 +19,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  isManagerOrAbove,
   newRackBlockerFor,
   SIZE_SYSTEM_LABELS,
   SIZE_SYSTEMS,
@@ -49,6 +50,7 @@ import {
   type SportsGroupFieldValues,
   sizeOptionsFromScale,
   placementAlertFor,
+  photosAfterSavedRefusal,
   saveErrorAlert,
   sportsProfileFor,
   sportsRequiredInputs,
@@ -382,6 +384,9 @@ export default function NewItem() {
   const [locations, setLocations] = React.useState<{ id: string; name: string }[]>([]);
   const [charters, setCharters] = React.useState<{ id: string; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<CachedWarehouse[]>([]);
+  // What the warehouse sentence may say: how many are listed, and whether this member sees every one
+  // (an unknown role keeps the cache sentence).
+  const whContext = { listed: warehouses.length, seesEvery: role ? isManagerOrAbove(role) : true };
 
   const [categoryId, setCategoryId] = React.useState<string | null>(null);
   const [supplierId, setSupplierId] = React.useState<string | null>(null);
@@ -928,7 +933,7 @@ export default function NewItem() {
         }
         const checked = buildSizedVariantsInput(form, variants);
         if (!checked.ok) {
-          Alert.alert('Check the form', describeFailure(checked));
+          Alert.alert('Check the form', describeFailure(checked, whContext));
           return;
         }
         const rackForm = await confirmRackForCreate(
@@ -938,7 +943,7 @@ export default function NewItem() {
         if (!rackForm) return;
         const built = rackForm === form ? checked : buildSizedVariantsInput(rackForm, variants);
         if (!built.ok) {
-          Alert.alert('Check the form', describeFailure(built));
+          Alert.alert('Check the form', describeFailure(built, whContext));
           return;
         }
         const { created, ids, placementFailed } = await submitSizedVariants(built.input);
@@ -1003,7 +1008,7 @@ export default function NewItem() {
       }
       const checked = buildCreateItemInput(form);
       if (!checked.ok) {
-        Alert.alert('Check the form', describeFailure(checked));
+        Alert.alert('Check the form', describeFailure(checked, whContext));
         return;
       }
       const rackForm = await confirmRackForCreate(
@@ -1013,7 +1018,7 @@ export default function NewItem() {
       if (!rackForm) return;
       const built = rackForm === form ? checked : buildCreateItemInput(rackForm);
       if (!built.ok) {
-        Alert.alert('Check the form', describeFailure(built));
+        Alert.alert('Check the form', describeFailure(built, whContext));
         return;
       }
       const { id, placementFailed } = await submitCreateItem(built.input);
@@ -1057,6 +1062,39 @@ export default function NewItem() {
     } catch (e) {
       // A required-attribute refusal names its field in the title.
       const failed = saveErrorAlert(e);
+      // The server answered "saved" before any photo picked on the form was
+      // sent (N38a): attach them to the one saved item, or say that none of a
+      // run's were saved (the existing sizes sentence).
+      let photoAlert: { title: string; body: string } | null = null;
+      const photoPlan = photosAfterSavedRefusal(failed, photos.length);
+      if (photoPlan && 'attachTo' in photoPlan) {
+        const tally = emptyPhotoTally();
+        await uploadPhotosFor(photoPlan.attachTo, tally);
+        photoAlert = newItemPhotoFailureAlert(tally, { sizeRun: false });
+      } else if (photoPlan) {
+        photoAlert = newItemPhotoFailureAlert(photoPlan.notAttached, { sizeRun: true });
+      }
+      // OK goes on to the photos' alert when there is one, then leaves the screen.
+      // For the one saved item that alert says "Tap Add photo", so it has the
+      // normal path's buttons: Later opens the item, Add photo opens it with
+      // its add-photo sheet. A run of sizes has no one item: a single OK.
+      const leave = (go: () => void, addPhoto?: () => void) => () => {
+        if (photoAlert) {
+          const tellPhotos = photoAlert;
+          Alert.alert(
+            tellPhotos.title,
+            tellPhotos.body,
+            addPhoto
+              ? [
+                  { text: 'Later', style: 'cancel', onPress: go },
+                  { text: 'Add photo', onPress: addPhoto },
+                ]
+              : [{ text: 'OK', onPress: go }],
+          );
+        } else {
+          go();
+        }
+      };
       if (failed.openItemId) {
         // The item IS saved: the alert says so, and OK opens it. Navigation
         // waits for the button so the alert is not torn down with the screen.
@@ -1065,8 +1103,22 @@ export default function NewItem() {
         Alert.alert(failed.title, failed.body, [
           {
             text: 'OK',
-            onPress: () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+            onPress: leave(
+              () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
+              () =>
+                router.replace({
+                  pathname: '/item/[id]',
+                  params: { id: savedId, addPhoto: '1' },
+                }),
+            ),
           },
+        ]);
+      } else if (failed.openList) {
+        // Several sizes ARE saved with their quantities not recorded: the
+        // alert says so, and OK goes to the list as a finished run does, so
+        // nothing is added twice.
+        Alert.alert(failed.title, failed.body, [
+          { text: 'OK', onPress: leave(() => router.replace('/')) },
         ]);
       } else {
         Alert.alert(failed.title, failed.body);

@@ -2,12 +2,12 @@
 
 import { ArrowRight, Check, Circle, Sparkles, X, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
-import Link from 'next/link';
 
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { dismissOnboardingAction } from '@/server/actions/onboarding';
+import { IntentLink } from '@/components/ui/intent-link';
 
 interface ChecklistStep {
   id: string;
@@ -151,10 +151,10 @@ export function GetStartedChecklist({
                 </div>
                 {!step.done && (
                   <Button asChild variant="outline" size="sm" className="shrink-0">
-                    <Link href={step.href}>
+                    <IntentLink href={step.href}>
                       {step.cta}
                       <ArrowRight aria-hidden className="size-3.5" />
-                    </Link>
+                    </IntentLink>
                   </Button>
                 )}
               </li>
@@ -170,7 +170,7 @@ export function GetStartedChecklist({
             <Sparkles aria-hidden className="size-3.5" /> Or ask the AI:
           </span>
           {AI_PROMPTS.map((p) => (
-            <Link
+            <IntentLink
               key={p}
               href={`/dashboard/ai?q=${encodeURIComponent(p)}`}
               data-slot="ai-prompt-chip"
@@ -180,7 +180,7 @@ export function GetStartedChecklist({
               )}
             >
               {p}
-            </Link>
+            </IntentLink>
           ))}
         </div>
       </div>

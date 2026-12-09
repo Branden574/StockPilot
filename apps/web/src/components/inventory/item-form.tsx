@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { AddSizedVariantsButton } from '@/components/inventory/add-sized-variants-button';
 import { CustomFieldsInputs } from '@/components/inventory/custom-fields-inputs';
 import { GroupingPreview } from '@/components/inventory/grouping-preview';
+import type { ItemFormCategory } from '@/components/inventory/item-form-category';
 import {
   isOpeningStockSaved,
   openingStockSavedHref,
@@ -71,7 +72,7 @@ import { CRATE_COLORS, GRADES } from '@/lib/book-storage';
 import { compressImageVariants } from '@/lib/image-variants';
 import { VARIANT_MIME } from '@/lib/image-variants.config';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { resolveListReturnHref } from '@/lib/last-list-url';
 import { useUnsavedWork } from '@/lib/unsaved-work';
@@ -92,19 +93,24 @@ import { setItemTagsAction } from '@/server/actions/tags';
 
 import {
   APPAREL_ALPHA_SIZES,
+  SIZE_SYSTEM_LABELS,
   SPORTS_ERROR_META,
   TRACKING_MODE_LABELS,
+  attributeInputRequired,
   buildVariantKey,
   compareSizeValues,
   createItemSchema,
   formatRackLabel,
+  introducedRequiredAttributeProblems,
   isAttributeRequired,
+  normalizeJerseyNumber,
   isRequiredAttributeField,
   normalizeRackFields,
   requiredAttributeProblems,
   resolveSubcategoryProfile,
   sharedSkuBannerCopy,
   sizePlaceholder,
+  sizeSystemEnum,
   type ActionError,
   type ApparelAlphaSize,
   type CountingUnit,
@@ -112,8 +118,11 @@ import {
   placementWarningMessage,
   type CustomFieldDefinition,
   type NewRackConfirmationDetail,
+  type RequiredAttributeField,
   type RequiredAttributeProblem,
   type SharedSkuKeeps,
+  type SizeSystem,
+  type SportsAttribute,
   type TrackingMode,
   type UpdateItemInput,
 } from '@stockpilot/core';
@@ -146,7 +155,9 @@ const MODE_OVERRIDE_NONE = '__category_default';
  * (WORDING-APPROVALS-2026-12-07.md, item 3): "its tags", "its public
  * visibility", "its public details".
  */
-function itemSavedButCopy(what: 'its tags' | 'its public visibility' | 'its public details'): string {
+function itemSavedButCopy(
+  what: 'its tags' | 'its public visibility' | 'its public details',
+): string {
   return `Item saved, but we couldn't update ${what}. Check your connection and try again from the item's page.`;
 }
 
@@ -232,23 +243,8 @@ export interface ItemFormDefaults extends Partial<CreateItemInput> {
 
 interface ItemFormProps {
   defaults?: ItemFormDefaults;
-  categories: Array<{
-    id: string;
-    name: string;
-    supports_sizes?: boolean;
-    /** Sports Task 11: resolve the tracking profile without a round trip. */
-    parent_id?: string | null;
-    tracking_mode?: TrackingMode | null;
-    sports_subcategory_key?: string | null;
-    default_unit_of_measure?: string | null;
-    size_scale_id?: string | null;
-    /**
-     * `categories.tracking_profile` (0294): a CUSTOM subcategory's own profile.
-     * Read through core `resolveSubcategoryProfile` — the server's own rule —
-     * so the form labels and checks what the server enforces.
-     */
-    tracking_profile?: unknown;
-  }>;
+  /** With their sports columns (server/loaders/item-form-sports toItemFormCategory). */
+  categories: ItemFormCategory[];
   /** Ordered size values per scale id, from size_scale_values. */
   sizeScales?: Record<string, Array<{ value: string; isHalf: boolean }>>;
   /**
@@ -745,9 +741,10 @@ export function ItemForm({
     if (!isEdit) {
       setValue('groupId', null);
       setValue('trackingModeOverride', undefined);
-      // A "Size is required" from the previous category no longer applies.
-      clearErrors(['variantSize', 'variantSizeSystem', 'jerseyNumber']);
     }
+    // A "Size is required" from the previous category no longer applies, on an
+    // edit as much as on a create (an edit now asks for them too, B27).
+    clearErrors(['variantSize', 'variantSizeSystem', 'jerseyNumber']);
   }, [watchedCategoryId, isEdit, setValue, clearErrors]);
 
   // Debounced advisory near-miss lookup. Deliberately quiet (no request) once
@@ -808,15 +805,6 @@ export function ItemForm({
     setGroupCandidates([]);
   }
 
-  // Size chips (existing supports_sizes bulk flow): use the category's own
-  // size scale when it has one, falling back to the nine apparel letters —
-  // a shoe run is '7'..'15' with halves and could never be a letter list.
-  const sizeChipOptions: string[] = React.useMemo(() => {
-    const scaleId = selectedCategory?.size_scale_id ?? null;
-    const scaleValues = scaleId ? sizeScales[scaleId] : undefined;
-    return scaleValues && scaleValues.length > 0 ? scaleValues.map((v) => v.value) : [...ALL_SIZES];
-  }, [selectedCategory, sizeScales]);
-
   // ── What the category requires, and how to ask for it ─────────────────────
   // The scale the SERVER validates against: the category's own, else its
   // parent's (resolveTrackingProfile's inheritance), and that scale's system,
@@ -829,6 +817,19 @@ export function ItemForm({
   const scaleSystemKnown =
     !effectiveScaleId || Object.prototype.hasOwnProperty.call(sizeScaleSystems, effectiveScaleId);
   const effectiveScaleValues = effectiveScaleId ? sizeScales[effectiveScaleId] : undefined;
+
+  // Size chips (existing supports_sizes bulk flow): the sizes of the scale the
+  // server checks the run against, falling back to the nine apparel letters
+  // when there is none. The INHERITED scale too (B27): a subcategory with no
+  // scale of its own under a Shoes parent offered the apparel letters, and the
+  // server refused every one of them as not a size in the category's scale.
+  const sizeChipOptions: string[] = React.useMemo(
+    () =>
+      effectiveScaleValues && effectiveScaleValues.length > 0
+        ? effectiveScaleValues.map((v) => v.value)
+        : [...ALL_SIZES],
+    [effectiveScaleValues],
+  );
   // Exactly when <SportsFields> renders (below): the inputs a requirement can be
   // satisfied in exist only then. With the module off the server refuses the
   // category outright, so there is nothing to ask for.
@@ -844,8 +845,12 @@ export function ItemForm({
   //   - no size chips. The sized path (bulkCreateSizedVariants) carries no
   //     rental flag, so its rows were ORDINARY inventory and the form then
   //     went to /dashboard/inventory. That predates the sports panel.
-  const sportsGrouping = sportsFieldsShown && !isRentalFixed;
-  const sizeRunAvailable = !isEdit && !isRentalFixed && Boolean(selectedCategory?.supports_sizes);
+  // The Books pages, which now pass the sports columns too (B27), follow the
+  // same two rules for the same reasons: the sized path makes products, never
+  // books, and whether a book may join a product group is the owner's call.
+  const sportsGrouping = sportsFieldsShown && !isRentalFixed && !isBook;
+  const sizeRunAvailable =
+    !isEdit && !isRentalFixed && !isBook && Boolean(selectedCategory?.supports_sizes);
   const sizeRunPicked = sizeRunAvailable && selectedSizes.length > 0;
   const sizeRequired = sportsFieldsShown && isAttributeRequired(profile, 'size');
   // "10.5" was the example for EVERY subcategory; on the Jerseys letter scale
@@ -859,19 +864,106 @@ export function ItemForm({
       }),
     [profile, scaleSizeSystem, effectiveScaleValues],
   );
+  // ── Edit: the variant boxes a Sports category asks for (B27) ──────────────
+  // An edit has no Sports panel (an item's group is the linking tool's job),
+  // but the server now refuses an edit that leaves a required size, size
+  // system or number missing (InventoryService.update), so the boxes that
+  // answer it are on screen: each whenever the row already carries a value,
+  // and whenever the selected category's profile asks for the attribute while
+  // Sports is on (the server applies the rule only then).
+  const editSportsProfile = isEdit && sportsEnabled ? profile : null;
+  const storedVariant = React.useMemo(
+    () => ({
+      variantSize: defaults?.variantSize ?? null,
+      variantSizeSystem: defaults?.variantSizeSystem ?? null,
+      jerseyNumber: defaults?.jerseyNumber ?? null,
+    }),
+    [defaults?.variantSize, defaults?.variantSizeSystem, defaults?.jerseyNumber],
+  );
+  function editFieldShown(field: RequiredAttributeField): boolean {
+    if (!isEdit) return false;
+    if ((storedVariant[field] ?? '').trim().length > 0) return true;
+    // A value typed in this edit stays on screen after a category change, so
+    // it can still be corrected or cleared (a number in a category without
+    // numbers is refused until it is).
+    const current = watch(field);
+    if (typeof current === 'string' && current.trim().length > 0) return true;
+    return editSportsProfile != null && sportsFieldShown(editSportsProfile, field);
+  }
+  const editRequired = (attribute: SportsAttribute) =>
+    editSportsProfile != null &&
+    attributeInputRequired(editSportsProfile, attribute, { scaleSizeSystem, scaleSystemKnown });
+
   // Which required boxes the panel renders. A problem whose box is NOT on screen
   // (a hand-made custom profile) is said in a toast on submit instead of
   // leaving Create silently doing nothing.
   function onInvalidSubmit() {
     const hidden = requiredCheckRef
       .current(getValues())
-      .find((p) => !profile || !sportsFieldShown(profile, p.field));
+      .find((p) =>
+        isEdit ? !editFieldShown(p.field) : !profile || !sportsFieldShown(profile, p.field),
+      );
     if (hidden) toast.error(hidden.message);
   }
 
   React.useEffect(() => {
-    requiredCheckRef.current = (values) =>
-      sportsFieldsShown && !isSportsRootMissingSubcategory
+    requiredCheckRef.current = (values) => {
+      if (isEdit) {
+        if (!editSportsProfile) return [];
+        // The server's rule (InventoryService.update): each value is checked
+        // when it CHANGED or the row MOVES to another category. What the save
+        // leaves on the row: an emptied Size box sends nothing (the stored
+        // size stays), an emptied number box clears the number, and a size
+        // system is never cleared. (N42: an emptied Size box that held a size
+        // CLEARS it, as the number box does; a category that requires a size
+        // then asks for one.)
+        const typed = (v: string | null | undefined) =>
+          typeof v === 'string' && v.trim().replace(/^#+/, '').trim().length > 0 ? v : null;
+        const jerseyAfter = clearsStoredJerseyNumber(
+          storedVariant.jerseyNumber,
+          values.jerseyNumber,
+        )
+          ? null
+          : (typed(values.jerseyNumber) ?? storedVariant.jerseyNumber);
+        const moved = (values.categoryId ?? null) !== (defaults?.categoryId ?? null);
+        const opts = { scaleSizeSystem, sizeRunAvailable: false } as const;
+        const problems = introducedRequiredAttributeProblems(
+          // A row that stays keeps what predates a rule; a move is judged as a
+          // new item in the landing category.
+          moved ? [] : requiredAttributeProblems(editSportsProfile, storedVariant, opts),
+          requiredAttributeProblems(
+            editSportsProfile,
+            {
+              variantSize: clearsStoredSize(storedVariant.variantSize, values.variantSize)
+                ? null
+                : (typed(values.variantSize) ?? storedVariant.variantSize),
+              variantSizeSystem: values.variantSizeSystem ?? storedVariant.variantSizeSystem,
+              jerseyNumber: jerseyAfter,
+            },
+            opts,
+          ),
+        ).filter((p) => scaleSystemKnown || p.attribute !== 'size_system');
+        // A number on a product type without numbers, when the number changed
+        // or the row moves (the server refuses it the same way).
+        const sameNumber =
+          normalizeJerseyNumber(jerseyAfter) === normalizeJerseyNumber(storedVariant.jerseyNumber);
+        if (
+          jerseyAfter &&
+          !editSportsProfile.supportsNumbers &&
+          (moved || !sameNumber) &&
+          !problems.some((p) => p.field === 'jerseyNumber')
+        ) {
+          problems.push({
+            attribute: 'jersey_number',
+            field: 'jerseyNumber',
+            code: 'JERSEY_NUMBER_INVALID',
+            message: 'This product type does not use numbers.',
+            hint: 'This product type does not use numbers. Clear the number to save the item here.',
+          });
+        }
+        return problems;
+      }
+      return sportsFieldsShown && !isSportsRootMissingSubcategory
         ? requiredAttributeProblems(profile, values, {
             scaleSizeSystem,
             // A picked run sends variants[], so every row has its size and the
@@ -880,7 +972,12 @@ export function ItemForm({
             sizeRunAvailable,
           }).filter((p) => scaleSystemKnown || p.attribute !== 'size_system')
         : [];
+    };
   }, [
+    isEdit,
+    editSportsProfile,
+    defaults?.categoryId,
+    storedVariant,
     sportsFieldsShown,
     isSportsRootMissingSubcategory,
     profile,
@@ -906,7 +1003,7 @@ export function ItemForm({
       return;
     }
     const field = error.details?.field;
-    if (sportsFieldsShown && isRequiredAttributeField(field)) {
+    if (isRequiredAttributeField(field) && (sportsFieldsShown || editFieldShown(field))) {
       setError(field, { type: 'server', message: error.message }, { shouldFocus: true });
     }
     // A SKU already used in the same charter and rack: the server names the
@@ -1303,7 +1400,11 @@ export function ItemForm({
           const presign = await createImageUploadAction({ itemId, fileExt: ext });
           if (!presign.ok) {
             failed++;
-            results.push({ name: item.file.name, outcome: 'refused', sentence: presign.error.message });
+            results.push({
+              name: item.file.name,
+              outcome: 'refused',
+              sentence: presign.error.message,
+            });
             continue;
           }
           // XHR, not fetch(): fetch() reports no upload progress whatsoever, so
@@ -1362,7 +1463,11 @@ export function ItemForm({
             // The server's own sentence for this photo (a refusal, a limit), so
             // the person is told why it was not added, not only that it failed.
             failed++;
-            results.push({ name: item.file.name, outcome: 'refused', sentence: record.error.message });
+            results.push({
+              name: item.file.name,
+              outcome: 'refused',
+              sentence: record.error.message,
+            });
           }
         } catch (e) {
           // The redirect to sign-in is already under way: stop and say nothing.
@@ -1387,12 +1492,12 @@ export function ItemForm({
   }
 
   /**
-   * A refused CREATE that is the server's new-rack question opens the
+   * A refused create or edit that is the server's new-rack question opens the
    * question (true). Any other refusal closes it (false), and the caller says
    * the refusal as it always has.
    */
   function askNewRack(error: ActionError, target: 'rack' | 'bin'): boolean {
-    const detail = isEdit ? null : newRackQuestion(error);
+    const detail = newRackQuestion(error);
     setRackQuestion(detail ? { detail, target } : null);
     return detail !== null;
   }
@@ -1713,10 +1818,28 @@ export function ItemForm({
     // The same rule as the rack label above: an untouched field stays out.
     const loadedSku = (defaults?.sku ?? '').trim();
     const { sku: formSku, ...valuesSansSku } = finalValues as typeof finalValues & { sku?: string };
-    const editValues = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
+    const editFields = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
+    // An emptied number box that held the row's number clears it (the schema
+    // reads an empty box as "no change"; clearsStoredJerseyNumber).
+    // The same for an emptied Size box that held a size (N42).
+    const editValues = isEdit
+      ? {
+          ...editFields,
+          ...(clearsStoredJerseyNumber(defaults?.jerseyNumber, getValues('jerseyNumber'))
+            ? { jerseyNumber: null }
+            : {}),
+          ...(clearsStoredSize(defaults?.variantSize, getValues('variantSize'))
+            ? { variantSize: null }
+            : {}),
+        }
+      : editFields;
     const action =
       isEdit && defaults?.id
-        ? updateItemAction(defaults.id, editValues as UpdateItemInput)
+        ? // The third argument only after the person said yes to creating the
+          // edit's new rack; an ordinary save calls the action exactly as before.
+          answer.confirmNewRack
+          ? updateItemAction(defaults.id, editValues as UpdateItemInput, { confirmNewRack: true })
+          : updateItemAction(defaults.id, editValues as UpdateItemInput)
         : createItemAction({
             ...(finalValues as CreateItemInput),
             // Only after the person said yes to creating the item's new rack.
@@ -1728,11 +1851,15 @@ export function ItemForm({
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back (B40). An edit sets values, so trying again is
-      // safe; a create may have been made, so the person looks first.
+      // No answer came back (B40). The save may have landed before the answer
+      // was lost, so the person looks first, on an edit as on a create.
       toast.error(
         isEdit
-          ? requestFailedMessage(e, isBook ? 'save this book' : 'save the item')
+          ? requestUnconfirmedMessage(
+              e,
+              isBook ? 'this book was saved' : 'the item was saved',
+              isBook ? 'this book' : 'the item',
+            )
           : requestUnconfirmedMessage(
               e,
               isBook ? 'this book was created' : 'the item was created',
@@ -2266,22 +2393,25 @@ export function ItemForm({
             // 0303 backfilled variant_size onto every historical sized item and
             // InventoryService.update() dual-writes it with custom_fields.size,
             // and until this input existed there was no web surface that could
-            // reach either. Shown only for a row that ALREADY carries a size, so
-            // no plain widget's or book's edit form gains a field, and the
-            // create form is byte-unchanged. Clearing it is still a no-op rather
-            // than a clear (emptyToUndefined; repo-wide zod convention).
+            // reach either. Shown for a row that ALREADY carries a size, and
+            // (B27) for one whose Sports category asks for a size, so no plain
+            // widget's or book's edit form gains a field, and the create form
+            // is byte-unchanged. Emptying it clears the size (N42): the form
+            // sends null, as for the number box, because the schema reads an
+            // empty box as "no change" and "Item updated." would be untrue.
             if (isEdit) {
-              if (!defaults?.variantSize) return <div />;
+              if (!editFieldShown('variantSize')) return <div />;
               return (
                 <Field
                   label="Size"
-                  optional
+                  optional={!editRequired('size')}
                   error={errors.variantSize?.message}
                   htmlFor="item-form-variant-size"
                 >
                   <Input
                     id="item-form-variant-size"
                     placeholder={`e.g. ${sizeExample}`}
+                    aria-invalid={errors.variantSize ? true : undefined}
                     {...register('variantSize')}
                   />
                 </Field>
@@ -2355,6 +2485,77 @@ export function ItemForm({
             );
           })()}
         </div>
+        {/*
+          EDIT: the size system and the jersey number, beside the Size above
+          (B27). update() saves both now, and refuses an edit that leaves one
+          the category requires missing, so each is on screen when the row
+          carries one or the category asks for it. Like the Size box, an
+          emptied number box keeps the stored number, and the size system has
+          no "—" once the row has one: the server never clears it.
+        */}
+        {isEdit && (editFieldShown('variantSizeSystem') || editFieldShown('jerseyNumber')) && (
+          <div className={FIELD_GRID}>
+            {editFieldShown('variantSizeSystem') ? (
+              <div className={FIELD}>
+                <Label htmlFor="item-form-variant-size-system">
+                  Size system
+                  {!editRequired('size_system') && <OptionalMark />}
+                </Label>
+                <Select
+                  value={watch('variantSizeSystem') ?? '__none'}
+                  onValueChange={(v) =>
+                    setValue('variantSizeSystem', v === '__none' ? null : (v as SizeSystem), {
+                      shouldDirty: true,
+                      // A "pick a size system" error clears the moment one is
+                      // picked, like a typed field's does.
+                      shouldValidate: true,
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    id="item-form-variant-size-system"
+                    aria-invalid={errors.variantSizeSystem ? true : undefined}
+                  >
+                    <SelectValue placeholder="—" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!storedVariant.variantSizeSystem && <SelectItem value="__none">—</SelectItem>}
+                    {sizeSystemEnum.options.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {SIZE_SYSTEM_LABELS[s]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.variantSizeSystem?.message && (
+                  <p className="text-destructive text-[12px] leading-[17px]">
+                    {errors.variantSizeSystem.message}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+            {editFieldShown('jerseyNumber') ? (
+              <Field
+                label="Jersey number"
+                optional={!editRequired('jersey_number')}
+                error={errors.jerseyNumber?.message}
+                htmlFor="item-form-jersey-number"
+              >
+                <Input
+                  id="item-form-jersey-number"
+                  placeholder="e.g. 07"
+                  inputMode="numeric"
+                  aria-invalid={errors.jerseyNumber ? true : undefined}
+                  {...register('jerseyNumber')}
+                />
+              </Field>
+            ) : (
+              <div />
+            )}
+          </div>
+        )}
         {/*
           CREATE-ONLY. These inputs write `productGroup` / variant fields that
           only the create path merges into its payload, so rendering them on
@@ -3008,6 +3209,8 @@ export function ItemForm({
         if (!isEdit) return null;
         if (!selectedCategory?.supports_sizes) return null;
         if (!defaults?.categoryId || !defaults?.warehouseId) return null;
+        // The sized path makes products, never books (see sizeRunAvailable).
+        if (isBook) return null;
         return (
           <div
             data-slot="item-form-add-sizes"
@@ -3042,7 +3245,13 @@ export function ItemForm({
                 unitOfMeasure: watch('unitOfMeasure')?.trim() || undefined,
                 itemType: (watch('itemType') ?? itemType) as
                   'product' | 'book' | 'asset' | 'consumable',
+                // The same product in other sizes joins its group (B27),
+                // while the Sports module that groups belong to is on.
+                groupId: sportsEnabled ? (defaults?.groupId ?? null) : null,
               }}
+              // The sizes of the scale the server checks the run against, as
+              // this form's own chips offer them (the inherited scale too).
+              sizes={sizeChipOptions}
             />
           </div>
         );
@@ -3310,6 +3519,35 @@ function Field({
       {children}
       {error && <p className="text-destructive text-[12px] leading-[17px]">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * Whether an edit's Size box, holding `raw`, CLEARS the row's stored size
+ * (N42). The schema reads an empty box as "no change", so an emptied box that
+ * held a size sends null; the server refuses it where the category requires a
+ * size ("Size is required for ...: enter a size."), and the form says so first.
+ */
+function clearsStoredSize(
+  stored: string | null | undefined,
+  raw: string | null | undefined,
+): boolean {
+  return (stored ?? '').trim().length > 0 && (raw ?? '').trim().length === 0;
+}
+
+/**
+ * Whether an edit's Jersey number box, holding `raw`, CLEARS the row's stored
+ * number (B27). Moving a numbered item into a category without numbers is
+ * refused unless the same edit clears the number, so an emptied box that held
+ * one sends null. An empty Size box still sends nothing (the stored size
+ * stays), and an empty number box on a row without a number sends nothing.
+ */
+function clearsStoredJerseyNumber(
+  stored: string | null | undefined,
+  raw: string | null | undefined,
+): boolean {
+  return (
+    (stored ?? '').trim().length > 0 && (raw ?? '').trim().replace(/^#+/, '').trim().length === 0
   );
 }
 

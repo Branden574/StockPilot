@@ -14,8 +14,9 @@ export interface Profile {
   initials: string;
   /**
    * The profile read for this account has answered (or a cached profile is
-   * shown). False while the first read is in flight, so a screen can tell "no
-   * full name yet" from "no full name" (Home's greeting, B71).
+   * shown). False while the first read is in flight, and after one that failed
+   * or timed out, so a screen can tell "no full name yet" from "no full name"
+   * (Home's greeting, B71, N16).
    */
   loaded: boolean;
 }
@@ -61,11 +62,14 @@ async function readProfile(user: User, cacheKey: string): Promise<Profile> {
   // user_profiles.id IS the auth.users.id (one-to-one mirror table).
   // The web app's profile loader uses the same .eq('id', userId) shape
   // — keep them in sync so avatars uploaded on web show up here.
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('user_profiles')
     .select('full_name, avatar_url, email')
     .eq('id', user.id)
     .maybeSingle();
+  // An answer with an error found nothing: it is not a profile with no name
+  // (Home would greet "there" and the profile would be cached that way).
+  if (error) throw new Error('the profile could not be read');
   const fullName =
     (data?.full_name as string | undefined) ??
     (user.user_metadata?.full_name as string | undefined) ??
@@ -120,6 +124,19 @@ function readProfileBounded(user: User, cacheKey: string): Promise<Profile | nul
   });
 }
 
+/** The screens showing a profile that has not loaded, to be read again on request. */
+const retryListeners = new Set<() => void>();
+
+/**
+ * Read again every profile that has not loaded (its read failed or timed out), once, now. A profile
+ * that loaded is left alone. Home calls it when it comes into focus and when the app returns to the
+ * foreground: Home stays mounted behind the other tabs, so a failed read at sign-in otherwise kept
+ * the greeting without a name until the app was restarted (N48).
+ */
+export function retryProfileReads(): void {
+  for (const retry of [...retryListeners]) retry();
+}
+
 /**
  * Fetches the user's profile (full name + avatar URL) from
  * `user_profiles` and keeps it in a small in-memory cache keyed by user
@@ -161,16 +178,38 @@ export function useProfile(): Profile {
       return;
     }
     let cancelled = false;
-    void readProfileBounded(user, cacheKey).then((next) => {
-      if (cancelled) return;
-      // A read that failed or timed out keeps what is shown and marks it
-      // answered, so a screen stops waiting for a name; the next mount reads
-      // again.
-      if (next) setProfile(next);
-      else setProfile((shownNow) => (shownNow.loaded ? shownNow : { ...shownNow, loaded: true }));
-    });
+    let loadedHere = false;
+    let reading = false;
+    const read = () => {
+      reading = true;
+      void readProfileBounded(user, cacheKey).then((next) => {
+        reading = false;
+        if (cancelled) return;
+        // A read that failed or timed out keeps what is shown, and it stays
+        // "not loaded": it found nothing, which is not a profile with no name
+        // (Home greets "there" only for that, N16). Home asks again on focus
+        // and when the app returns (retryProfileReads, N48).
+        if (next) {
+          loadedHere = true;
+          setProfile(next);
+        }
+      });
+    };
+    read();
+    const retry = () => {
+      if (cancelled || loadedHere || reading) return;
+      const known = cache.get(cacheKey);
+      if (known) {
+        loadedHere = true;
+        setProfile(known);
+        return;
+      }
+      read();
+    };
+    retryListeners.add(retry);
     return () => {
       cancelled = true;
+      retryListeners.delete(retry);
     };
   }, [user]);
 

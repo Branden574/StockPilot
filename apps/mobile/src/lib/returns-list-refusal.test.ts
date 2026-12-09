@@ -41,6 +41,7 @@ function returnsList() {
     loading: true,
     refreshing: false,
     cursor: null as string | null,
+    answered: null as string | null,
   };
   const guard = stateInitializer<() => ReturnType<typeof createSequenceGuard>>(LIST, 'guard', {
     createSequenceGuard,
@@ -66,7 +67,9 @@ function returnsList() {
     setCursor: (v: string | null) => {
       state.cursor = v;
     },
-    setAnswered: () => undefined,
+    setAnswered: (v: string | null) => {
+      state.answered = v;
+    },
     describeReturnError: () => 'The returns could not be read.',
     returnsQueryKey: screenFunction(LIST, 'returnsQueryKey', {}),
   };
@@ -90,6 +93,7 @@ function returnsList() {
       setLoadingMore: () => undefined,
       moreGuard,
       listReturns,
+      answered: state.answered,
       filter: 'all',
       q: '',
     });

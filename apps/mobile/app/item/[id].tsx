@@ -110,6 +110,8 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { PHOTO_BACKGROUND, pillTone, type PillStatus } from '@/components/ui/tones';
 import { api } from '@/lib/api';
+import { ORDER_THIS_ITEM_COPY, orderThisItemHref } from '@/lib/order-storefront/order-this-item';
+import { showPlaceOrder } from '@/lib/orders-list';
 import { useAuth } from '@/lib/auth-context';
 import { showWriteCta, showWriteCtaForRole } from '@/lib/cta-gating';
 import { canMintPlacementDestination } from '@/lib/move-stock-form';
@@ -583,9 +585,10 @@ export default function ItemDetail() {
   // item was opened again (docket B60): the stale measurement B10 fixed in the
   // shared list chrome. Those remount at a new size, with Tap to add photo on
   // an item with no photo (the same words' type as Replace), so each is
-  // measured at it; none holds state. Nothing else is keyed: the scroll view
-  // would lose its place, the photo would load again, and the tab contents
-  // hold the serials, a movement's note sheet and the count card's retry.
+  // measured at it; none holds state. The scroll view is never keyed (it would
+  // lose its place) nor the photo (it would load again). The tab contents are
+  // keyed too (docket B61 part 3): the movement note sheet lives on this
+  // screen, the Overview is keyed around SerialsCard, which keys its own card.
   const scaleKey = fontScaleKey(fontScale);
   const [item, setItem] = React.useState<Item | null>(null);
   // Ungroup (0399): other records this member can read with the same SKU.
@@ -703,6 +706,14 @@ export default function ItemDetail() {
   // viewer who cannot submit never sees a button that only dead-ends on the
   // destination screen's own re-gate.
   const enabledModules = useEnabledModules();
+  // "Order this item" (F6-2): the Orders module on and orders:request, the rule
+  // of the Orders list's "+" (orders-list.ts showPlaceOrder). Cosmetic; the
+  // order routes refuse on their own.
+  const canOrderThisItem = showPlaceOrder({
+    role: (role as Role | null) ?? null,
+    permissions,
+    ordersModuleEnabled: enabledModules.has('orders'),
+  });
   const canReportProblem =
     enabledModules.has('maintenance_requests') &&
     showWriteCta(permissions, 'maintenance_requests:submit');
@@ -739,6 +750,10 @@ export default function ItemDetail() {
     setMovements((prev) => applyNoteToMovements(prev, movementId, note));
     setActivityMovements((prev) => applyNoteToMovements(prev, movementId, note));
   }, []);
+  // The movement whose note is being edited: ONE sheet on the screen, opened
+  // from either tab's cards, so the tab contents can be remounted on a text
+  // size change without losing a note being typed (docket B61 part 3).
+  const [noteMovement, setNoteMovement] = React.useState<MovementRow | null>(null);
 
   // ═══ ONLY THE NEWEST READ MAY PAINT THE ITEM ═══
   //
@@ -2030,6 +2045,16 @@ export default function ItemDetail() {
               {restoring ? 'Restoring…' : 'Restore'}
             </Button>
           ) : null}
+          {item.status === 'active' && canOrderThisItem ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={() => router.push(orderThisItemHref(item.id) as Href)}
+              style={{ marginTop: 12, alignSelf: 'flex-start', minHeight: MIN_TAP }}
+            >
+              {ORDER_THIS_ITEM_COPY}
+            </Button>
+          ) : null}
         </View>
 
         {/* Image — with a photo, tapping it VIEWS full-screen (PhotoViewer);
@@ -2192,6 +2217,11 @@ export default function ItemDetail() {
 
         {tab === 'overview' ? (
           <View style={lg ? GLASS_ITEM.column : { paddingHorizontal: 20, gap: 14 }}>
+            {/* A live text-size change lays the open Overview out again (docket
+                B61 part 3): everything but SerialsCard is remounted on a new
+                size, in two fragments, so SerialsCard keeps its rows and
+                sheets and keys its own card inside. */}
+            <React.Fragment key={`overview-top-${scaleKey}`}>
             {/* Liquid Glass: the board's figure tiles over the stock card,
                 which then holds the doubts, the steps and the actions. */}
             {lg ? (
@@ -2501,6 +2531,8 @@ export default function ItemDetail() {
               );
             })()}
 
+            </React.Fragment>
+
             {/* Serials — shown for either serial mode ('serial_optional' from
                 migration 0295 carries serials for only part of its quantity)
                 OR any item that already holds registry rows (tracking may have
@@ -2519,6 +2551,7 @@ export default function ItemDetail() {
               />
             ) : null}
 
+            <React.Fragment key={`overview-bottom-${scaleKey}`}>
             {item.description ? (
               <Card padding={16}>
                 <Eyebrow>DESCRIPTION</Eyebrow>
@@ -2547,11 +2580,12 @@ export default function ItemDetail() {
                 <ArrowUpRight size={12} color={c.ink} strokeWidth={1.6} />
               </View>
             </Pressable>
+            </React.Fragment>
           </View>
         ) : null}
 
         {tab === 'movements' ? (
-          <View style={{ paddingHorizontal: lg ? 16 : 20 }}>
+          <View key={`movements-${scaleKey}`} style={{ paddingHorizontal: lg ? 16 : 20 }}>
             {movementsError ? (
               <Body
                 size={12.5}
@@ -2583,7 +2617,7 @@ export default function ItemDetail() {
                     key={m.id}
                     movement={m}
                     canEditNotes={canEditNotes}
-                    onNoteSaved={handleNoteSaved}
+                    onEditNote={setNoteMovement}
                   />
                 ))}
                 <LoadMoreFooter
@@ -2597,7 +2631,7 @@ export default function ItemDetail() {
         ) : null}
 
         {tab === 'activity' ? (
-          <View style={{ paddingHorizontal: lg ? 16 : 20 }}>
+          <View key={`activity-${scaleKey}`} style={{ paddingHorizontal: lg ? 16 : 20 }}>
             {activityError ? (
               <Body
                 size={12.5}
@@ -2631,7 +2665,7 @@ export default function ItemDetail() {
                       key={entry.id}
                       movement={entry.movement}
                       canEditNotes={canEditNotes}
-                      onNoteSaved={handleNoteSaved}
+                      onEditNote={setNoteMovement}
                     />
                   ) : (
                     <AuditCard key={entry.id} audit={entry.audit} />
@@ -2647,6 +2681,17 @@ export default function ItemDetail() {
           </View>
         ) : null}
       </ScrollView>
+
+      <MovementNoteModal
+        visible={noteMovement !== null}
+        movementId={noteMovement?.id ?? ''}
+        initialNote={noteMovement?.notes ?? null}
+        onClose={() => setNoteMovement(null)}
+        onSaved={(note) => {
+          if (noteMovement) handleNoteSaved(noteMovement.id, note);
+          setNoteMovement(null);
+        }}
+      />
 
       <AdjustModal
         visible={adjustOpen}
@@ -2919,18 +2964,18 @@ function MetaRow({ label, value, dot }: { label: string; value: string; dot?: st
 function MovementCard({
   movement,
   canEditNotes = false,
-  onNoteSaved,
+  onEditNote,
 }: {
   movement: MovementRow;
   /** Cosmetic gate — manager+ or the granted 'movements:edit_notes' perm.
    *  The PATCH endpoint + RPC re-assert it, so this only hides the affordance. */
   canEditNotes?: boolean;
-  /** Optimistic hook: parent updates its movement list(s) with the saved note. */
-  onNoteSaved?: (movementId: string, note: string | null) => void;
+  /** Opens the screen's one note sheet for this movement (the screen saves
+   *  the note and updates its movement list(s)). */
+  onEditNote?: (movement: MovementRow) => void;
 }) {
   const { c } = useTheme();
   const router = useRouter();
-  const [noteOpen, setNoteOpen] = React.useState(false);
   const isAdd = movement.quantity_change > 0;
   // Display mapping lives in src/lib/movement-display.ts (unit-tested):
   //  - transfers show moved_quantity (net-zero delta is always 0); pre-0231
@@ -3077,7 +3122,7 @@ function MovementCard({
         // A 44pt frame (the words alone were about 15pt tall), its words in
         // the muted ink.
         <Pressable
-          onPress={() => setNoteOpen(true)}
+          onPress={() => onEditNote?.(movement)}
           accessibilityRole="button"
           accessibilityLabel={movement.notes ? 'Edit note' : 'Add note'}
           style={({ pressed }) => ({
@@ -3096,17 +3141,6 @@ function MovementCard({
           </Mono>
         </Pressable>
       ) : null}
-
-      <MovementNoteModal
-        visible={noteOpen}
-        movementId={movement.id}
-        initialNote={movement.notes}
-        onClose={() => setNoteOpen(false)}
-        onSaved={(note) => {
-          onNoteSaved?.(movement.id, note);
-          setNoteOpen(false);
-        }}
-      />
     </Card>
   );
 }
@@ -3778,6 +3812,10 @@ function SerialsCard({
   refreshNonce: number;
 }) {
   const { c } = useTheme();
+  // The card is measured afresh at a new text size; its rows, sheets and
+  // reads are this component's state and are not remounted (docket B61).
+  const { fontScale } = useWindowDimensions();
+  const scaleKey = fontScaleKey(fontScale);
   const [rows, setRows] = React.useState<SerialRow[]>([]);
   const [total, setTotal] = React.useState(0);
   const totalRef = React.useRef(total);
@@ -4037,7 +4075,7 @@ function SerialsCard({
 
   return (
     <>
-      <Card padding={0}>
+      <Card key={`serials-${scaleKey}`} padding={0}>
         <View
           style={{
             flexDirection: 'row',

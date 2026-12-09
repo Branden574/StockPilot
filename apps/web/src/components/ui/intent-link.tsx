@@ -53,11 +53,9 @@ import { useWarmRoute } from '@/lib/hooks/use-warm-route';
  * component's own contract (next/link gets prefetch={false}, rendering warms
  * nothing, the dwell and pointer-down rules), and
  * components/inventory/inventory-table.intent.test.tsx pins the Items and Books
- * rows. Nothing yet checks that other list-rendered links use IntentLink: the
- * repository-wide analyser described when this component was written
- * (lib/perf/link-prefetch.guard.test.ts, commit b9b9199f7 on the unmerged
- * branch perf/no-prefetch-storms) never reached main, so that rule is kept by
- * review.
+ * rows. lib/perf/link-prefetch.guard.test.ts scans every file under src/app and
+ * src/components and fails on a next/link <Link> rendered once per list item
+ * that keeps the viewport prefetch.
  */
 export const INTENT_DWELL_MS = 65;
 
