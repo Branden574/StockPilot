@@ -9,6 +9,7 @@ import {
   ADD_LINES_MAX_QUANTITY,
   addedSummary,
   addItemsPickerPlan,
+  addItemsRowDetail,
   addLinesErrorIsIndeterminate,
   addLinesErrorIsTerminal,
   addLinesErrorStatus,
@@ -381,5 +382,17 @@ describe('shouldShowStalePickSlip', () => {
     expect(
       shouldShowStalePickSlip({ ...BASE, pickSlipGeneratedAt: null, staleReportedForSlipAt: null }),
     ).toBe(false);
+  });
+});
+
+describe('addItemsRowDetail (F6-4 D3: the picker says available, not on hand)', () => {
+  it('says how many are available: on hand minus open holds', () => {
+    expect(addItemsRowDetail('SKU-1', 10, 4)).toBe('SKU-1 · 6 available');
+  });
+  it('never goes below zero', () => {
+    expect(addItemsRowDetail('SKU-1', 3, 5)).toBe('SKU-1 · 0 available');
+  });
+  it('leaves out the SKU when there is none', () => {
+    expect(addItemsRowDetail('', 7, 0)).toBe('7 available');
   });
 });
