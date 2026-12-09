@@ -100,8 +100,9 @@ describe('SignInForm when the request gets no answer', () => {
     press();
     await waitFor(() => expect(signInAction).toHaveBeenCalled());
     await waitFor(() => expect(replace).not.toHaveBeenCalled());
-    // The router is already on its way: the side panel keeps its state.
-    expect(phases).toEqual(['submitting']);
+    // The router is already on its way: the side panel keeps its state (idle
+    // on arrival, then submitting, and nothing after).
+    expect(phases).toEqual(['idle', 'submitting']);
     expect(toastError).not.toHaveBeenCalled();
     expect(toastSuccess).not.toHaveBeenCalled();
   });
