@@ -7,6 +7,7 @@ import {
   movementNoteEditable,
   movementNotesForDisplay,
   movementReasonLabel,
+  movementTitleForCard,
   receiptLineSummary,
 } from './movement-display';
 
@@ -166,5 +167,33 @@ describe('formatMovementRoute', () => {
 
   it('neither known: omit the line entirely (null, never a dangling arrow)', () => {
     expect(formatMovementRoute(null, null)).toBeNull();
+  });
+});
+
+// N26: the item page's Movements tab named a movement with its own verbs
+// ("Added", "Received", "Damaged"), where the web item page and the history
+// dialog use core's titles. The card now asks core, the one source both use.
+describe('movementTitleForCard (N26)', () => {
+  it.each([
+    ['initial', 'Opening count'],
+    ['add', 'Stock added'],
+    ['remove', 'Stock removed'],
+    ['adjust', 'Stock adjusted'],
+    ['correction', 'Correction'],
+    ['transfer', 'Stock transferred'],
+    ['receive_po', 'Stock received'],
+    ['damage', 'Damage / loss'],
+    ['loss', 'Damage / loss'],
+    ['return', 'Returned to stock'],
+  ])('%s reads %s, as on the web', (type, title) => {
+    expect(movementTitleForCard(type, null)).toBe(title);
+  });
+
+  it('a posted cycle count reads as the web names it', () => {
+    expect(movementTitleForCard('adjust', 'cycle_count')).toBe('Cycle count posted');
+  });
+
+  it('a type this build has not seen is title-cased, never the raw code', () => {
+    expect(movementTitleForCard('bundle_assembly', null)).toBe('Bundle assembly');
   });
 });

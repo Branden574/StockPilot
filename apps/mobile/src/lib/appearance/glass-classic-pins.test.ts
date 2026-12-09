@@ -237,7 +237,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // text-size change, with the movement note sheet moved up to the screen; the words, order and
   // look are the same; owner's delegation 2026-12-08). Before this the pin was 9a771e2c...1758.
   // Re-pinned for F6-2 (Classic is meant to change: an active item shows Order this item to a member who may place orders; reason = F6-2 Order this item and the Home card, owner's yes to the features decisions 2026-12-09). Before this the pin was 5403802d...4bf6.
-  'app/item/[id].tsx': 'e55f3dce5c7cdea8f4b5a2dc49421bf47a596b56859380217b88fdafd59333c4',
+  // Re-pinned for N26 (Classic is meant to change: a movement card on the item page opens with the
+  // title the web item page and the history dialog use, such as "Stock added" and "Stock received",
+  // where it said "Added" and "Received"; nothing else on the page moves; owner's delegation
+  // 2026-12-08). Before this the pin was e55f3dce...33c4.
+  'app/item/[id].tsx': 'df4ca6c262dac04003448d9abb43eabb8f1b4ba9c312d5d63ab78b48916c3029',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
