@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { contextUnavailableBody } from '@stockpilot/core';
 
-import { ADJUST_RETRY_CAP, adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
+import {
+  ADJUST_RETRY_CAP,
+  adjustSendGate,
+  resetAdjustRetryMarksForTests,
+  UNCONFIRMED_ADJUST_PREFIX,
+} from './adjust-outbox';
 import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError } from './outbox-scope';
 import {
@@ -182,6 +187,7 @@ beforeEach(() => {
   // of the gate itself close it again.
   adjustSendGate.resetForTests();
   adjustSendGate.serverAnswered();
+  resetAdjustRetryMarksForTests();
   unconfirmedStock.resetForTests();
   // The check a refusal asks for (set-up-inputs.ts): by default it finds
   // every workspace Optional, so a refusal is judged on its own after it.
@@ -194,7 +200,10 @@ beforeEach(() => {
     read: async () => {
       setUpReads.count += 1;
       const at = beginSetUpRead();
-      noteServerReadUser({ id: 'u1', factors: setUpReads.verified ? [{ status: 'verified' }] : [] }, at);
+      noteServerReadUser(
+        { id: 'u1', factors: setUpReads.verified ? [{ status: 'verified' }] : [] },
+        at,
+      );
       recordMembershipInputs(
         'u1',
         Object.entries(setUpReads.policies).map(([organizationId, mfa_policy]) => ({
@@ -250,11 +259,7 @@ describe('drainQueue — the state machine, executed', () => {
     const res = await drainQueue();
     // The order is the whole point: markOk deletes the row, so it may never
     // run before the request the row exists to make.
-    expect(calls.log).toEqual([
-      'markSending:1',
-      'api:/api/v1/po/po1/receive-line',
-      'markOk:1',
-    ]);
+    expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markOk:1']);
     expect(res).toEqual({ ok: 1, failed: 0, rejected: 0 });
   });
 
@@ -277,11 +282,7 @@ describe('drainQueue — the state machine, executed', () => {
     });
     pending([RECEIPT]);
     const res = await drainQueue();
-    expect(calls.log).toEqual([
-      'markSending:1',
-      'api:/api/v1/po/po1/receive-line',
-      'markFailed:1',
-    ]);
+    expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markFailed:1']);
     expect(res).toEqual({ ok: 0, failed: 1, rejected: 0 });
   });
 
@@ -292,7 +293,11 @@ describe('drainQueue — the state machine, executed', () => {
     });
     pending([BUNDLE]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
-    expect(calls.log).toEqual(['markSending:3', 'api:/api/v1/bundles/b1/distribute', 'markFailed:3']);
+    expect(calls.log).toEqual([
+      'markSending:3',
+      'api:/api/v1/bundles/b1/distribute',
+      'markFailed:3',
+    ]);
     await checkAnswered();
     expect(setUpReads.count).toBe(1);
 
@@ -393,7 +398,10 @@ describe('drainQueue — every row is sent under its own org, and only as its ow
     pending([OWN_ROW_ORG_A, { ...BUNDLE, organizationId: 'org-a', userId: 'u1' }]);
     expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
     expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markOk:1']);
-    expect(apiMock.api).not.toHaveBeenCalledWith('/api/v1/bundles/b1/distribute', expect.anything());
+    expect(apiMock.api).not.toHaveBeenCalledWith(
+      '/api/v1/bundles/b1/distribute',
+      expect.anything(),
+    );
   });
 
   it('a legacy row is sent under the live context and stamped with it at its first send', async () => {
@@ -1050,7 +1058,12 @@ describe('drainQueue — an adjustment parked "Not confirmed" labels the item it
     idempotencyKey: 'k31',
     organizationId: 'org-a',
     userId: 'u1',
-    payload: { itemId: 'item-9', quantityChange: 5, movementType: 'add', itemLabel: 'Tee M (TEE-M)' },
+    payload: {
+      itemId: 'item-9',
+      quantityChange: 5,
+      movementType: 'add',
+      itemLabel: 'Tee M (TEE-M)',
+    },
   };
   const HANDED_OFF_AT = 1_000_000;
 
@@ -1319,7 +1332,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     const sends = apiMock.api.mock.calls.filter(([p]) => String(p).includes('receive-line'));
     expect(sends).toHaveLength(2);
     for (const [, opts] of sends) {
-      expect(opts).toMatchObject({ body: { idempotencyKey: 'k1' }, orgId: 'org-a', asUserId: 'u1' });
+      expect(opts).toMatchObject({
+        body: { idempotencyKey: 'k1' },
+        orgId: 'org-a',
+        asUserId: 'u1',
+      });
     }
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
@@ -1356,7 +1373,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
       for (let pass = 0; pass < 3; pass += 1) {
         calls.log = [];
         expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
-        expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markFailed:1']);
+        expect(calls.log).toEqual([
+          'markSending:1',
+          'api:/api/v1/po/po1/receive-line',
+          'markFailed:1',
+        ]);
         await checkAnswered();
         // The next pass comes a minute later, past the read interval.
         now.mockReturnValue(1_000_000 + (pass + 1) * 60_000);
@@ -1368,9 +1389,15 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
-  it('per row: after one row is kept then parked, a later row\'s first 403 with no reason is kept, not parked', async () => {
+  it("per row: after one row is kept then parked, a later row's first 403 with no reason is kept, not parked", async () => {
     const ROW_A: Row = { ...BUNDLE, organizationId: 'org-a', userId: 'u1' };
-    const ROW_B: Row = { ...RECEIPT, id: 7, idempotencyKey: 'k7', organizationId: 'org-a', userId: 'u1' };
+    const ROW_B: Row = {
+      ...RECEIPT,
+      id: 7,
+      idempotencyKey: 'k7',
+      organizationId: 'org-a',
+      userId: 'u1',
+    };
     apiMock.api.mockImplementation(async (path: string) => {
       calls.log.push(`api:${path}`);
       throw httpError(403, 'Missing permission: stock:receive');
@@ -1435,7 +1462,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     });
     pending([OWN_BUNDLE]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(calls.log).toEqual(['markSending:3', 'api:/api/v1/bundles/b1/distribute', 'markRejected:3']);
+    expect(calls.log).toEqual([
+      'markSending:3',
+      'api:/api/v1/bundles/b1/distribute',
+      'markRejected:3',
+    ]);
     await checkAnswered();
     expect(setUpReads.count).toBe(0);
   });
@@ -1461,7 +1492,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     pending([{ ...KIT, id: 8 }]);
     calls.log = [];
     expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
-    expect(calls.log).toEqual(['markSending:8', 'api:/api/v1/bundles/b1/distribute', 'markFailed:8']);
+    expect(calls.log).toEqual([
+      'markSending:8',
+      'api:/api/v1/bundles/b1/distribute',
+      'markFailed:8',
+    ]);
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
@@ -1612,7 +1647,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     });
     pending([OWN_RECEIPT]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(calls.log).toEqual(['markSending:1', 'api:/api/v1/po/po1/receive-line', 'markRejected:1']);
+    expect(calls.log).toEqual([
+      'markSending:1',
+      'api:/api/v1/po/po1/receive-line',
+      'markRejected:1',
+    ]);
     await checkAnswered();
     expect(setUpReads.count).toBe(0);
   });
@@ -1621,7 +1660,13 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     // Read earlier this run: Optional.
     recordMembershipInputs(
       'u1',
-      [{ organizationId: 'org-a', role: 'staff', organization: { name: 'A', mfa_policy: 'optional' } }],
+      [
+        {
+          organizationId: 'org-a',
+          role: 'staff',
+          organization: { name: 'A', mfa_policy: 'optional' },
+        },
+      ],
       beginSetUpRead(),
     );
     noteServerReadUser({ id: 'u1', factors: [] });
@@ -1642,8 +1687,16 @@ describe('drainQueue — a queued change waits while an authenticator is being s
     recordMembershipInputs(
       'u1',
       [
-        { organizationId: 'org-a', role: 'staff', organization: { name: 'A', mfa_policy: 'all_required' } },
-        { organizationId: 'org-b', role: 'staff', organization: { name: 'B', mfa_policy: 'optional' } },
+        {
+          organizationId: 'org-a',
+          role: 'staff',
+          organization: { name: 'A', mfa_policy: 'all_required' },
+        },
+        {
+          organizationId: 'org-b',
+          role: 'staff',
+          organization: { name: 'B', mfa_policy: 'optional' },
+        },
       ],
       beginSetUpRead(),
     );
@@ -1674,7 +1727,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
 
     expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
     // The first is kept; the second is not handed off in this pass.
-    expect(calls.log).toEqual(['markSending:41', 'api:/api/v1/items/item-1/adjust', 'markFailed:41']);
+    expect(calls.log).toEqual([
+      'markSending:41',
+      'api:/api/v1/items/item-1/adjust',
+      'markFailed:41',
+    ]);
     expect(queueMock.markRejected).not.toHaveBeenCalled();
     expect(unconfirmedStock.get('item-1')).toBeNull();
     await checkAnswered();
@@ -1700,8 +1757,16 @@ describe('syncNow while the authenticator set-up hold is up', () => {
     recordMembershipInputs(
       'u1',
       [
-        { organizationId: 'org-a', role: 'staff', organization: { name: 'A', mfa_policy: 'all_required' } },
-        { organizationId: 'org-b', role: 'staff', organization: { name: 'B', mfa_policy: 'optional' } },
+        {
+          organizationId: 'org-a',
+          role: 'staff',
+          organization: { name: 'A', mfa_policy: 'all_required' },
+        },
+        {
+          organizationId: 'org-b',
+          role: 'staff',
+          organization: { name: 'B', mfa_policy: 'optional' },
+        },
       ],
       beginSetUpRead(),
     );
@@ -2088,6 +2153,15 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     });
   }
 
+  /** Drains the same row `n` times, with the server answering as `answers()` set it. */
+  async function drainTimes(n: number, row: Row) {
+    for (let i = 0; i < n; i++) {
+      calls.log = [];
+      pending([row]);
+      await drainQueue();
+    }
+  }
+
   it('a row queued before this update, with any number of earlier sends, is still sent once and acked', async () => {
     answers(() => ({ ok: true }));
     pending([adjust(ADJUST_RETRY_CAP + 20)]);
@@ -2096,66 +2170,234 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     expect(apiMock.api).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps retrying a refusal before any write while under the cap', async () => {
+  it('keeps retrying refusals before any write until 50 in a row, then parks with the plain sentence', async () => {
     answers(() => {
       throw marker();
     });
-    pending([adjust(ADJUST_RETRY_CAP - 2)]);
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    pending([adjust(0)]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+    expect(calls.log.indexOf('markFailed:61')).toBeLessThan(calls.log.indexOf('markRejected:61'));
+  });
+
+  it('a row with a high count of earlier sends is NOT parked on its first refusal (N56 point 1)', async () => {
+    answers(() => {
+      throw marker();
+    });
+    pending([adjust(ADJUST_RETRY_CAP + 100)]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
-  it('parks a refusal before any write on the send that reaches the cap, with the plain sentence', async () => {
-    answers(() => {
-      throw marker();
-    });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
-    // The send's accounting is settled before the row is parked.
-    expect(calls.log.indexOf('markFailed:61')).toBeLessThan(calls.log.indexOf('markRejected:61'));
-  });
-
-  it('parks an answer-before-write failure (a 429) at the cap too', async () => {
+  it('a 429 is never counted: 60 of them in a row park nothing (N56 point 2)', async () => {
     answers(() => {
       throw httpError(429, 'Too many tries. Wait a moment and try again.');
     });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
-  });
-
-  it('never parks a row that is waiting for the authenticator set-up, however many sends', async () => {
-    answers(() => {
-      throw Object.assign(new Error('Set up an authenticator'), {
-        status: 403,
-        code: 'mfa_required',
-        details: { reason: 'mfa_required' },
-      });
-    });
-    pending([adjust(ADJUST_RETRY_CAP + 10)]);
-    const res = await drainQueue();
-    expect(res.rejected).toBe(0);
+    await drainTimes(ADJUST_RETRY_CAP + 10, adjust(0));
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
-  it('a lost answer is still parked as not confirmed, never as given up', async () => {
-    answers(() => {
-      throw httpError(500, 'boom');
+  const MFA_403 = () =>
+    Object.assign(new Error('Set up an authenticator'), {
+      status: 403,
+      code: 'mfa_required',
+      details: { reason: 'mfa_required' },
     });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
+  const later62 = () => {
+    const later = adjust(0, 62);
+    later.payload = { ...later.payload, itemId: 'p2' };
+    return later;
+  };
+
+  it('a row answered 429 holds the later adjustments of its scope in the same pass', async () => {
+    apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+      calls.log.push(`api:${path}`);
+      opts?.onSend?.();
+      if (path.includes('/p1/')) throw httpError(429, 'Too many requests');
+      return { ok: true };
+    });
+    pending([adjust(0), later62()]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
+    expect(calls.log).not.toContain('api:/api/v1/items/p2/adjust');
+  });
+
+  it('a row answered 429 waits out a backoff, and the later one is not sent in ANY pass', async () => {
+    apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+      calls.log.push(`api:${path}`);
+      opts?.onSend?.();
+      if (path.includes('/p1/'))
+        throw httpError(429, 'Too many tries. Wait a moment and try again.');
+      return { ok: true };
+    });
+    const later = later62();
+    const p2 = 'api:/api/v1/items/p2/adjust';
+    // First pass: the 429 arrives.
+    pending([adjust(0), later]);
     await drainQueue();
+    expect(calls.log).not.toContain(p2);
+    // Sent a moment ago: not due, so neither is sent.
+    calls.log = [];
+    pending([{ ...adjust(5), lastAttemptAt: Date.now() }, later]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(calls.log).toEqual([]);
+    // Due again: the first is sent and answered 429 again; the later one still waits.
+    calls.log = [];
+    pending([{ ...adjust(5), lastAttemptAt: Date.now() - 10 * 60 * 1000 }, later]);
+    await drainQueue();
+    expect(calls.log).toContain('api:/api/v1/items/p1/adjust');
+    expect(calls.log).not.toContain(p2);
+  });
+
+  it('any different answer ends the backoff: a refusal before any write, a 401 and a 404 each clear the 429 mark', async () => {
+    for (const other of [
+      () => marker(),
+      () => httpError(401, 'unauthenticated'),
+      () => httpError(404, 'Not Found'),
+    ]) {
+      calls.log = [];
+      resetAdjustRetryMarksForTests();
+      let next: () => Error = () => httpError(429, 'Too many tries');
+      answers(() => {
+        throw next();
+      });
+      await drainTimes(1, adjust(0));
+      next = other;
+      // Due again: sent, and answered with the other answer.
+      pending([{ ...adjust(1), lastAttemptAt: Date.now() - 10 * 60 * 1000 }]);
+      calls.log = [];
+      await drainQueue();
+      expect(calls.log).toContain('api:/api/v1/items/p1/adjust');
+      // Last attempt a moment ago: with the 429 mark gone it is due at once.
+      calls.log = [];
+      pending([{ ...adjust(9), lastAttemptAt: Date.now() }]);
+      await drainQueue();
+      expect(calls.log).toContain('api:/api/v1/items/p1/adjust');
+    }
+  });
+
+  it('the count is IN A ROW: a 429, a 401, a 404 or an authenticator 403 in between starts it again', async () => {
+    for (const between of [
+      () => httpError(429, 'Too many tries'),
+      () => httpError(401, 'unauthenticated'),
+      () => httpError(404, 'Not Found'),
+      MFA_403,
+    ]) {
+      resetAdjustRetryMarksForTests();
+      queueMock.markRejected.mockClear();
+      let next: () => Error = () => marker();
+      answers(() => {
+        throw next();
+      });
+      const row = (): Row => ({ ...adjust(0), lastAttemptAt: Date.now() - 10 * 60 * 1000 });
+      await drainTimes(ADJUST_RETRY_CAP - 1, row());
+      next = between;
+      await drainTimes(1, row());
+      next = () => marker();
+      await drainTimes(1, row());
+      expect(queueMock.markRejected).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a 401 on a live account is sent again and never counted', async () => {
+    answers(() => {
+      throw httpError(401, 'unauthenticated');
+    });
+    await drainTimes(ADJUST_RETRY_CAP + 5, adjust(0));
+    expect(apiMock.api).toHaveBeenCalledTimes(ADJUST_RETRY_CAP + 5);
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a framework 404 (no such route) is sent again and never counted', async () => {
+    answers(() => {
+      throw httpError(404, 'Not Found');
+    });
+    await drainTimes(ADJUST_RETRY_CAP + 5, adjust(0));
+    expect(apiMock.api).toHaveBeenCalledTimes(ADJUST_RETRY_CAP + 5);
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a good send clears the count: the same key queued again starts from none', async () => {
+    let refuse = true;
+    answers(() => {
+      if (refuse) throw marker();
+      return { ok: true };
+    });
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    refuse = false;
+    await drainTimes(1, adjust(0));
+    refuse = true;
+    await drainTimes(1, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('many authenticator 403s in a row park nothing, and the count never moves', async () => {
+    answers(() => {
+      throw MFA_403();
+    });
+    const row = (): Row => ({ ...adjust(0), lastAttemptAt: Date.now() - 60 * 60 * 1000 });
+    await drainTimes(ADJUST_RETRY_CAP + 10, row());
+    expect(apiMock.api).toHaveBeenCalledTimes(ADJUST_RETRY_CAP + 10);
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    // The count never moved: after them, 49 refusals still do not park.
+    answers(() => {
+      throw marker();
+    });
+    await drainTimes(ADJUST_RETRY_CAP - 1, row());
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    await drainTimes(1, row());
+    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+  });
+
+  it('49 refusals, one authenticator 403, then a refusal: not parked', async () => {
+    let next: () => Error = () => marker();
+    answers(() => {
+      throw next();
+    });
+    const row = (): Row => ({ ...adjust(0), lastAttemptAt: Date.now() - 60 * 60 * 1000 });
+    await drainTimes(ADJUST_RETRY_CAP - 1, row());
+    next = MFA_403;
+    await drainTimes(1, row());
+    next = () => marker();
+    await drainTimes(1, row());
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a lost answer after 49 refusals is parked as not confirmed, never as given up', async () => {
+    let next: () => Error = () => marker();
+    answers(() => {
+      throw next();
+    });
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    next = () => httpError(500, 'boom');
+    await drainTimes(1, adjust(0));
     const parked = String(queueMock.markRejected.mock.calls.find((c) => c[0] === 61)?.[1]);
     expect(parked.startsWith(UNCONFIRMED_ADJUST_PREFIX)).toBe(true);
+  });
+
+  it('a restart starts the count again (it can only retry more): the row stays queued and is sent once a pass', async () => {
+    // A row the app died on mid-send is parked at start, before any drain
+    // (db.ts initDb; adjust-outbox.sqlite.test.ts): here the row left 'failed'.
+    answers(() => {
+      throw marker();
+    });
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    resetAdjustRetryMarksForTests(); // the app restarted
+    apiMock.api.mockClear();
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    expect(apiMock.api).toHaveBeenCalledTimes(ADJUST_RETRY_CAP - 1); // one send a pass, no duplicates
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    expect(queueMock.markOk).not.toHaveBeenCalled();
   });
 
   it('a row that gave up does not hold the adjustments behind it', async () => {
     answers(() => {
       throw marker();
     });
-    const later = adjust(0, 62);
-    later.payload = { ...later.payload, itemId: 'p2' };
-    pending([adjust(ADJUST_RETRY_CAP - 1), later]);
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    calls.log = [];
+    pending([adjust(0), later62()]);
     await drainQueue();
     expect(calls.log).toContain('api:/api/v1/items/p2/adjust');
   });

@@ -5,9 +5,15 @@ import { accountEpoch } from './account-epoch';
 import {
   ADJUST_STOCK_KIND,
   adjustDrainVerdict,
+  adjustRateLimitedNoted,
   adjustRetriesExhausted,
   adjustSendGate,
+  dropAdjustRateLimited,
+  forgetAdjustRetryMarks,
   gaveUpQueuedAdjustMessage,
+  isRateLimitedAnswer,
+  noteAdjustRateLimited,
+  noteRefusedBeforeWrite,
   parseQueuedAdjust,
   queuedAdjustRefusalReason,
   refusedQueuedAdjustMessage,
@@ -970,6 +976,15 @@ export async function drainQueue(): Promise<{
     // before any write earlier in this pass: it must not land before that one.
     if (action.kind === ADJUST_STOCK_KIND) {
       if (heldScopes.has(scopeOf(decision))) continue;
+      // Answered 429 last time (N56): sent again only after its backoff, and
+      // its scope's later adjustments wait behind it, so they keep order.
+      if (
+        adjustRateLimitedNoted(action.idempotencyKey) &&
+        !keptRowDue(action.attempts, action.lastAttemptAt, Date.now())
+      ) {
+        heldScopes.add(scopeOf(decision));
+        continue;
+      }
       if (!adjustSendGate.canSend()) continue;
       if (!(await isOnline())) {
         adjustSendGate.noAnswer();
@@ -1001,6 +1016,7 @@ export async function drainQueue(): Promise<{
       await markOk(action.id);
       // Out of the queue: its kept-refusal mark goes with it.
       forgetRowRefusal(action.idempotencyKey);
+      forgetAdjustRetryMarks(action.idempotencyKey);
       ok += 1;
     } catch (e) {
       // The account changed between the decision above and the moment api()
@@ -1024,12 +1040,22 @@ export async function drainQueue(): Promise<{
           handedOff: handedOffAt !== null,
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
-        // The retry cap (adjust-outbox.ts, N28): a row proven not written that
-        // has now been sent this many times is parked, not retried again. The
-        // count includes this send (markSending has added it to the row).
-        const gaveUp =
-          (verdict === 'failed' || verdict === 'refused-before-write') &&
-          adjustRetriesExhausted((action.attempts ?? 0) + 1);
+        // The retry cap (adjust-outbox.ts, N28, N56): refusals before any
+        // write, counted IN A ROW for this row only. A 429 is never counted: it
+        // waits out a backoff above, and holds its scope's later adjustments in
+        // this pass too. Any other answer ends the run of either kind.
+        let gaveUp = false;
+        if (verdict === 'refused-before-write') {
+          dropAdjustRateLimited(action.idempotencyKey);
+          gaveUp = adjustRetriesExhausted(noteRefusedBeforeWrite(action.idempotencyKey));
+          if (gaveUp) forgetAdjustRetryMarks(action.idempotencyKey);
+        } else {
+          forgetAdjustRetryMarks(action.idempotencyKey);
+          if (verdict === 'failed' && isRateLimitedAnswer(e)) {
+            noteAdjustRateLimited(action.idempotencyKey);
+            heldScopes.add(scopeOf(decision));
+          }
+        }
         if (gaveUp) {
           // Settle this send's record first, as a retried one is, then park.
           await markFailed(action.id, msg, refused);

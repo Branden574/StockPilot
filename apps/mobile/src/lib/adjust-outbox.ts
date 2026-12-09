@@ -247,24 +247,73 @@ export function adjustDrainVerdict(
 }
 
 /**
- * ═══ THE RETRY CAP (N28) ═══
+ * ═══ THE RETRY CAP (N28, N56) ═══
  *
- * A row that is retried because it is provably not written (verdict 'failed'
- * or 'refused-before-write') was re-sent every pass with no limit. After this
- * many sends it is parked instead, with gaveUpQueuedAdjustMessage, so a
- * server that keeps refusing cannot hold the row (and the item's queued
- * count) forever. Safe to park: the row is only capped when its last send
- * provably wrote nothing. A row waiting for the authenticator set-up
- * ('held-for-set-up') is never capped: that wait ends when the person sets it
- * up, however long it takes. The count is the row's own `attempts` column, so
- * a row queued before this cap existed is judged on its first failure here and
- * is always sent at least once first.
+ * A row refused before any write by the server ('refused-before-write': its
+ * own mark, or the adjust service's access-unreadable answer) is retried each
+ * pass. After ADJUST_RETRY_CAP such answers IN A ROW it is parked instead,
+ * with gaveUpQueuedAdjustMessage, so a fault that never clears cannot hold the
+ * row (and its scope) forever. Only those answers count: the count is the
+ * phone's own, per row, kept in memory for the run of the app (a restart
+ * starts it again, which can only retry more), so a row that waited a long
+ * time for the authenticator set-up, or was carried over with a high count of
+ * sends, is never parked on its first later refusal. A row waiting for the
+ * authenticator set-up ('held-for-set-up') is never counted.
+ *
+ * A 429 (the rate limit, or an edge block of this phone's network, which has
+ * lasted hours) is not counted either: counting it parked every queued
+ * adjustment together after about 50 minutes. A row answered 429 is instead
+ * sent again only after a backoff (keptRowDue: 2^sends seconds, at most five
+ * minutes) and holds its scope's later adjustments meanwhile, so they keep
+ * order. It is never parked for it: nothing was written, and the next answer
+ * that is not a 429 decides.
  */
 export const ADJUST_RETRY_CAP = 50;
 
-/** Whether `sendsSoFar` sends (this one included) have reached the cap. */
-export function adjustRetriesExhausted(sendsSoFar: number): boolean {
-  return Number.isFinite(sendsSoFar) && sendsSoFar >= ADJUST_RETRY_CAP;
+const refusedBeforeWrite = new Map<string, number>();
+const rateLimited = new Set<string>();
+
+/** One more refused-before-write answer for this row; the count so far. */
+export function noteRefusedBeforeWrite(rowKey: string): number {
+  const n = (refusedBeforeWrite.get(rowKey) ?? 0) + 1;
+  refusedBeforeWrite.set(rowKey, n);
+  return n;
+}
+
+/** Whether `refusals` such answers in a row have reached the cap. */
+export function adjustRetriesExhausted(refusals: number): boolean {
+  return Number.isFinite(refusals) && refusals >= ADJUST_RETRY_CAP;
+}
+
+/** The row's last send was answered 429: it waits out a backoff. */
+export function noteAdjustRateLimited(rowKey: string): void {
+  rateLimited.add(rowKey);
+}
+
+export function adjustRateLimitedNoted(rowKey: string): boolean {
+  return rateLimited.has(rowKey);
+}
+
+/** Whether a caught error is the 429 answer. */
+export function isRateLimitedAnswer(err: unknown): boolean {
+  return (err as { status?: unknown } | null | undefined)?.status === 429;
+}
+
+/** The row was answered something other than a 429: its backoff ends. */
+export function dropAdjustRateLimited(rowKey: string): void {
+  rateLimited.delete(rowKey);
+}
+
+/** Any other outcome (sent, parked, a different answer): the row's marks go. */
+export function forgetAdjustRetryMarks(rowKey: string): void {
+  refusedBeforeWrite.delete(rowKey);
+  rateLimited.delete(rowKey);
+}
+
+/** Tests only. */
+export function resetAdjustRetryMarksForTests(): void {
+  refusedBeforeWrite.clear();
+  rateLimited.clear();
 }
 
 /** last_error for a row the phone stopped retrying: nothing was written. */
