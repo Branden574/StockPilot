@@ -53,8 +53,8 @@ describe('the Sports size fields and stale-tab downloads release: the words are 
   it('sports fields: the field sentences are the ones the code builds or shows', () => {
     const t = entry('sports-size-fields-on-edit-item-and-books').whatChanged;
     const moves = entry('sports-category-moves-and-profiles-are-checked').whatChanged;
-    const size = requiredAttributeProblemFor('Jerseys', 'size').message;
-    expect(size).toBe('Size is required for Jerseys: enter a size, or pick sizes to add one item per size.');
+    const size = requiredAttributeProblemFor('Jerseys', 'size', { sizeRunAvailable: false }).hint;
+    expect(size).toBe('Enter a size.');
     expect(t).toContain(`"${size}"`);
     const noNumbers = 'This product type does not use numbers. Clear the number to save the item here.';
     expect(web('components/inventory/item-form.tsx')).toContain(noNumbers);
@@ -78,7 +78,18 @@ describe('the Sports size fields and stale-tab downloads release: the words are 
   });
 
   it('addresses the linked entry to the page it opens, as the page gates it', () => {
-    expect(entry('sports-size-fields-on-edit-item-and-books').audience).toEqual({ anyPermission: ['items:update'] });
+    expect(entry('sports-size-fields-on-edit-item-and-books').audience).toEqual({
+      anyPermission: ['items:update', 'items:create'],
+      modules: ['sports'],
+    });
+    expect(entry('sports-category-moves-and-profiles-are-checked').audience).toEqual({
+      anyPermission: ['items:update', 'sports:manage'],
+      modules: ['sports'],
+    });
+    expect(entry('sports-category-moves-and-profiles-are-checked').whatChanged).not.toMatch(/Duplicate/);
+    expect(entry('sports-size-fields-on-edit-item-and-books').howItAffectsYou).toContain(
+      'editing an item on the phone does not show these fields yet',
+    );
     expect(entry('sports-size-fields-on-edit-item-and-books').link?.href).toBe('/dashboard/inventory');
     expect(entry('downloads-from-a-page-left-on-another-organization-are-refused').link).toBeUndefined();
   });
