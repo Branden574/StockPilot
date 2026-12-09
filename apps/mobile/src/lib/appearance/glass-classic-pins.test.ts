@@ -179,7 +179,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B95 and B89 (Classic is meant to change: AI Scan follows the module and a failed scan
   // shows a plain sentence; the owner's yes of 2026-12-05, Group 2 row "Count screen and AI shelf scan
   // screen"). Before this the pin was 344200ee...df5b.
-  'app/cycle-count/[id].tsx': 'c9b7b8dcc1d057d1409769d8b1b65159602d525f2227eea85d9302ad27b159d6',
+  // Re-pinned for F8-2 (Classic is meant to change: the Post confirm lists each counted line with a
+  // difference and the place it lands, Staging, or Staging first then racks for a shortfall, when the count has no single rack, read again when Post is
+  // pressed; owner's yes to the features decisions 2026-12-09). Before this the pin was c9b7b8dc...59d6.
+  'app/cycle-count/[id].tsx': '83aa1b5a00926e5997ca785a9878ed59e78d255b518606917333cfd51a940c4a',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
