@@ -623,7 +623,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B170 row 3 (Classic is meant to change: a kit handed out while the server cannot be reached says "Couldn't reach the server. The distribution is saved locally and will sync when you're back online." with no raw error text in brackets; owner's delegation 2026-12-08). Before this the pin was 492c0576...4b40.
   // Re-pinned for B162 (Classic is meant to change: when an open event names this kit from the chosen warehouse, Distribute shows "Linked event" with "Pick an event", the events and "Not for an event" as choices, sends the choice with the hand-out and refuses with "An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed." when none is chosen; nothing else on the screen moves; owner's delegation 2026-12-08). Before this the pin was 4aacd8b8...b3bc.
   // Re-pinned again for B162 review fix (Classic is meant to change: choosing another warehouse clears the event chosen for the first, so the question starts unanswered; owner's delegation 2026-12-08). Before this the pin was 2a8d1605...aeaf.
-  'app/bundles/[id].tsx': '6e9c81cf6dc0e9fd2792d6dff23a0bd86f0672322fef519005f2363520209f73',
+  // Re-pinned for N50 (Classic is meant to change: after the refusal "That event already has its hand-out. Nothing was distributed." the event chosen is cleared and the events are read again, so that event is no longer offered; no new sentence; owner's delegation 2026-12-08). Before this the pin was 6e9c81cf...9f73.
+  'app/bundles/[id].tsx': '84ca9d7366c1b6e8d93b52f8c74324ebc12a2de5fdae864ceb9e3effd7a9aeab',
   // Re-pinned for S75 (Classic is meant to change: the list is read and shown, and Refresh
   // offered, only for a member the side menu offers Bundles to). Before S75 the projection was
   // edbf916d...8aff, the pin it had.

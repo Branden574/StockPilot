@@ -5,8 +5,10 @@ import {
   HAND_OUT_EVENT_CHOICE_REQUIRED,
   HAND_OUT_EVENT_LABEL,
   HAND_OUT_EVENT_PLACEHOLDER,
+  HAND_OUT_EVENT_TAKEN,
   HAND_OUT_NOT_FOR_AN_EVENT,
   NOT_FOR_AN_EVENT,
+  eventFollowUpAfterRefusal,
   handOutEventState,
   readOpenKitEvents,
   type KitEventCandidate,
@@ -140,5 +142,18 @@ describe('readOpenKitEvents', () => {
     const none = fakePostgrest(() => ({ data: [], error: null, status: 200 }));
     expect(await readOpenKitEvents(none, 'org-1', 'bundle-1')).toEqual([]);
     expect(none.calls.map((c) => c.table)).toEqual(['schedule_events']);
+  });
+});
+
+describe('eventFollowUpAfterRefusal (N50)', () => {
+  it('asks from now on when the server says an event exists the phone had not read', () => {
+    expect(eventFollowUpAfterRefusal(HAND_OUT_EVENT_CHOICE_REQUIRED)).toBe('ask');
+  });
+  it('reads the events again when the event chosen already has its hand-out, so it is no longer offered', () => {
+    expect(HAND_OUT_EVENT_TAKEN).toBe('That event already has its hand-out. Nothing was distributed.');
+    expect(eventFollowUpAfterRefusal(HAND_OUT_EVENT_TAKEN)).toBe('reread');
+  });
+  it('does nothing for any other refusal', () => {
+    expect(eventFollowUpAfterRefusal('Not enough stock')).toBe('none');
   });
 });

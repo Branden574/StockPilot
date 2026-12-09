@@ -27,6 +27,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import {
   HAND_OUT_EVENT_CHOICE_REQUIRED,
+  HAND_OUT_EVENT_TAKEN,
   HAND_OUT_EVENT_LABEL,
   HAND_OUT_EVENT_PLACEHOLDER,
   HAND_OUT_NOT_FOR_AN_EVENT,
@@ -245,6 +246,11 @@ export function DistributeBundleModal({
         // An event for this kit was made after the page loaded. Ask now, and
         // load the events so it can be picked.
         setAskedByServer(true);
+        setScheduleEventId(NO_EVENT);
+        router.refresh();
+      } else if (res.error.message === HAND_OUT_EVENT_TAKEN) {
+        // That event has its hand-out now: clear the choice and read the
+        // events again, so it is no longer offered.
         setScheduleEventId(NO_EVENT);
         router.refresh();
       }
