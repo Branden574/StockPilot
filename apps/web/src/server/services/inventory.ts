@@ -81,6 +81,7 @@ import {
   historyNote,
   isbnSearchKeys,
   collectLegacyRefIdsByKind,
+  INVALID_ATTRIBUTE_VALUE_REASON,
   introducedRequiredAttributeProblems,
   newRackBlockerFor,
   newRackConfirmationDetail,
@@ -3584,14 +3585,22 @@ export class InventoryService {
         throw new ServiceError(
           'validation_error',
           `"${rawVariantSize}" is not a usable size. Sizes are 1 to 24 characters.`,
-          { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+          {
+            code: 'SHOE_SIZE_REQUIRED',
+            field: 'variantSize',
+            reason: INVALID_ATTRIBUTE_VALUE_REASON,
+          },
         );
       }
       if (allowedSizes && !allowedSizes.has(normalizedVariantSize.toUpperCase())) {
         throw new ServiceError(
           'validation_error',
           `"${rawVariantSize}" is not a size in this category's size scale.`,
-          { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+          {
+            code: 'SHOE_SIZE_REQUIRED',
+            field: 'variantSize',
+            reason: INVALID_ATTRIBUTE_VALUE_REASON,
+          },
         );
       }
     }
@@ -5808,14 +5817,22 @@ export class InventoryService {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a usable size. Sizes are 1 to 24 characters.`,
-            { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+            {
+              code: 'SHOE_SIZE_REQUIRED',
+              field: 'variantSize',
+              reason: INVALID_ATTRIBUTE_VALUE_REASON,
+            },
           );
         }
         if (allowedSizes && !allowedSizes.has(nextSize.toUpperCase())) {
           throw new ServiceError(
             'validation_error',
             `"${rawSize}" is not a size in this category's size scale.`,
-            { code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' },
+            {
+              code: 'SHOE_SIZE_REQUIRED',
+              field: 'variantSize',
+              reason: INVALID_ATTRIBUTE_VALUE_REASON,
+            },
           );
         }
       }

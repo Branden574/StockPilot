@@ -3,12 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { asSizeSystem } from '../schemas/sports';
 import {
   attributeInputRequired,
+  INVALID_ATTRIBUTE_VALUE_REASON,
   introducedRequiredAttributeProblems,
   isAttributeRequired,
+  REQUIRED_ATTRIBUTE_FIELDS,
+  REQUIRED_ATTRIBUTE_REFUSAL_REASON,
+  requiredAttributeForField,
   requiredAttributeProblemFor,
   requiredAttributeProblems,
   resolveSubcategoryProfile,
   sizePlaceholder,
+  type RequiredVariantAttribute,
 } from './required-attributes';
 import { DEFAULT_SUBCATEGORY_PROFILES, type SubcategoryTrackingProfile } from './tracking-modes';
 
@@ -349,5 +354,17 @@ describe('introducedRequiredAttributeProblems', () => {
     expect(introducedRequiredAttributeProblems(before, after).map((p) => p.attribute)).toEqual([
       'size_system',
     ]);
+  });
+});
+
+describe('requiredAttributeForField: the refusal names a field, the phone needs the attribute', () => {
+  it('inverts REQUIRED_ATTRIBUTE_FIELDS for every attribute', () => {
+    for (const attribute of Object.keys(REQUIRED_ATTRIBUTE_FIELDS) as RequiredVariantAttribute[]) {
+      expect(requiredAttributeForField(REQUIRED_ATTRIBUTE_FIELDS[attribute])).toBe(attribute);
+    }
+  });
+
+  it('keeps the two refusal reasons apart', () => {
+    expect(REQUIRED_ATTRIBUTE_REFUSAL_REASON).not.toBe(INVALID_ATTRIBUTE_VALUE_REASON);
   });
 });

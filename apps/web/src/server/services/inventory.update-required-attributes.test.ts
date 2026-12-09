@@ -276,7 +276,11 @@ describe('InventoryService.update: what an edit may not introduce', () => {
     expect(err?.code).toBe('validation_error');
     // An edit has no size chips, so the sentence does not offer them.
     expect(err?.message).toBe('Size is required for Jerseys: enter a size.');
-    expect(err?.details).toMatchObject({ code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' });
+    expect(err?.details).toEqual({
+      code: 'SHOE_SIZE_REQUIRED',
+      field: 'variantSize',
+      reason: 'required_attribute',
+    });
     expect(itemUpdates).toHaveLength(0);
   });
 
@@ -428,6 +432,12 @@ describe('InventoryService.update: the size system and the jersey number are sav
   it('points a size the scale does not hold at the Size field', async () => {
     const { svc } = harness({ item: { variant_size: 'M' } });
     const err = await refusal(svc.update('itm-1', { variantSize: 'XXXL' }));
-    expect(err?.details).toMatchObject({ code: 'SHOE_SIZE_REQUIRED', field: 'variantSize' });
+    // A size that was given and refused, not a missing one: the phone titles it
+    // "Check the size" and keeps the server's sentence, which names the value.
+    expect(err?.details).toEqual({
+      code: 'SHOE_SIZE_REQUIRED',
+      field: 'variantSize',
+      reason: 'invalid_attribute_value',
+    });
   });
 });

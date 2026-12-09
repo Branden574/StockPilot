@@ -108,6 +108,33 @@ export function isRequiredAttributeField(value: unknown): value is RequiredAttri
   return value === 'variantSize' || value === 'variantSizeSystem' || value === 'jerseyNumber';
 }
 
+/** The attribute a required-attribute form field is typed for (the inverse of the map above). */
+export function requiredAttributeForField(field: RequiredAttributeField): RequiredVariantAttribute {
+  return field === 'variantSize'
+    ? 'size'
+    : field === 'variantSizeSystem'
+      ? 'size_system'
+      : 'jersey_number';
+}
+
+/**
+ * `details.reason` on the server's refusal for a MISSING required attribute
+ * (B27). The same `code` and `field` also mark refusals of a value that was
+ * given ("XL" is not a size in this category's size scale), so a surface that
+ * words the refusal itself (the phone, which the server's sentence can send to
+ * steps it does not have) checks this before rebuilding the sentence.
+ */
+export const REQUIRED_ATTRIBUTE_REFUSAL_REASON = 'required_attribute';
+
+/**
+ * `details.reason` on the server's refusal of a variant value that WAS given:
+ * a size that is not usable or not in the category's size scale, or a jersey
+ * number on a product type without numbers. The phone titles these "Check the
+ * size" rather than "Size required", and keeps the server's sentence, which
+ * names the value.
+ */
+export const INVALID_ATTRIBUTE_VALUE_REASON = 'invalid_attribute_value';
+
 export interface RequiredAttributeProblem {
   attribute: RequiredVariantAttribute;
   /** The form field to point at (web RHF name, phone form key, API details.field). */
