@@ -5,7 +5,7 @@ import { requiredAttributeProblemFor } from '@stockpilot/core';
 import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
 import { RELEASES } from './registry';
 // Re-pinned by release-notes/whats-new-phone-1209 (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of 2026-12-09, and the Liquid Glass placeholder minute 2026-12-09T12:00:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T19:38:00Z.
-// Re-pinned by release-notes/whats-new-phone-1209b (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of the Grid racks update, and the Liquid Glass placeholder minute 2026-12-09T19:38:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T21:00:00Z (set at merge to the publish minute).
+// Re-pinned by release-notes/whats-new-phone-1209b (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of the Grid racks update, and the Liquid Glass placeholder minute 2026-12-09T19:38:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T23:16:00Z, the minute the update was published (group b76bc9da).
 
 /**
  * Added by release-notes/whats-new-1209b (2026-12-09): the release for the web pull requests merged after #975 that had
@@ -32,7 +32,7 @@ describe('the Sports size fields and stale-tab downloads release', () => {
 
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T21:00:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T23:16:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
   });

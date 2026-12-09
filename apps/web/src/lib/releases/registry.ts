@@ -256,9 +256,9 @@ export const RELEASES: Release[] = [
     // Moved again by release-notes/whats-new-phone-1209 (2026-12-09; was: '2026-12-09T12:00:00Z'): the phone 1.5.0 release
     // of 2026-12-09 below is dated 2026-12-09T19:38:00Z, so the placeholder is that same minute.
     // Moved again by release-notes/whats-new-phone-1209b (2026-12-09; was: '2026-12-09T19:38:00Z'): the phone release for
-    // the Grid racks update below is dated 2026-12-09T21:00:00Z, so the placeholder is that same minute. SET AT MERGE: both
-    // move to the publish minute of that phone update.
-    publishedAt: '2026-12-09T21:00:00Z',
+    // the Grid racks update below is dated 2026-12-09T23:16:00Z, so the placeholder is that same minute (the
+    // update, group b76bc9da, was published at about 23:16Z).
+    publishedAt: '2026-12-09T23:16:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -349,21 +349,19 @@ export const RELEASES: Release[] = [
   {
     id: 'phone-1-5-0-grid-racks-and-offline-order-2026-12',
     revision: 1,
-    // Phone only. The next phone update (runtime 1.5.0), built from main once #1011, #1012 and #1015 merged, carries the
+    // Phone only. The phone update of 2026-12-09 at about 23:16Z (runtime 1.5.0, update group b76bc9da) carries the
     // phone pull requests merged after main b386cbee9 (the update group fc1ac139, whose release is just below): #996,
     // #998, #1000, #1001, #1002, #1009, #1010, #1011, #1012 and #1015. No phone change, so no entry: #997, #999, #1003,
     // #1005 (the phone names no role with core's label), #1006, #1007 and #1008 (web). Who is told: the sign-out entry
     // has no audience (the lock screen and the code step reach every member, and it is told in outcome words only); the
     // others name the permission, role or module their screen checks. Within a dimension any value passes.
-    // SET AT MERGE: publishedAt is a placeholder in the past. It moves, with the Liquid Glass placeholder, the AT of
-    // registry.phone-1-5-0-1209b.test.ts and every re-pin line naming 2026-12-09T21:00:00Z, to the whole minute after
-    // the update is published. This release merges only after that.
+    // publishedAt is the whole minute the update was published (23:16Z); the Liquid Glass placeholder takes it too.
     // The registry has no field for an app version, so the version is said in the summary and in each entry.
     // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
     status: 'published',
     title: 'Phone: Grid cards say where stock sits, item movements match the website, and offline adjustments keep their order',
     summary: 'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Grid cards on Items and Books say where the stock sits, more group cards show a photo, an item\'s movements use the website\'s words, and stock adjustments made offline reach the server in the order you made them.',
-    publishedAt: '2026-12-09T21:00:00Z',
+    publishedAt: '2026-12-09T23:16:00Z',
     entries: [
       {
         id: 'phone-grid-cards-say-where-stock-sits',

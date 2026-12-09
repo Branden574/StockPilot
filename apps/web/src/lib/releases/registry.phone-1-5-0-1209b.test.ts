@@ -4,16 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
 
 /**
- * Added by release-notes/whats-new-phone-1209b (2026-12-09): the phone release for the next phone update (runtime
- * 1.5.0), built from main once #1011, #1012 and #1015 merged. It carries the phone pull requests merged after main
+ * Added by release-notes/whats-new-phone-1209b (2026-12-09): the phone release for the phone update of 2026-12-09
+ * (about 23:16Z, runtime 1.5.0, update group b76bc9da), built from main after #1011, #1012 and #1015. It carries the phone pull requests merged after main
  * b386cbee9 (update group fc1ac139): #996, #998, #1000, #1001, #1002, #1009, #1010, #1011, #1012 and #1015. Every
  * sentence an entry quotes is pinned to the phone or core file that shows it.
  *
- * SET AT MERGE: AT is a placeholder in the past. At merge, after the update is published, it moves to the publish
- * minute, with the registry's publishedAt, the Liquid Glass placeholder and the re-pin lines that name it.
+ * AT is the whole minute the update was published; the Liquid Glass placeholder takes the same minute.
  */
 const ID = 'phone-1-5-0-grid-racks-and-offline-order-2026-12';
-const AT = '2026-12-09T21:00:00Z';
+const AT = '2026-12-09T23:16:00Z';
 const PREVIOUS_ID = 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
