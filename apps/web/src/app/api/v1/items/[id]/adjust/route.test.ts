@@ -576,16 +576,18 @@ describe('POST /api/v1/items/[id]/adjust: a 429 comes only before the write', ()
   });
 
   it('no service error code maps to 429, so a failure after the write is never read as one', () => {
-    const codes = [
-      'unauthenticated',
-      'forbidden',
-      'module_disabled',
-      'not_found',
-      'validation_error',
-      'conflict',
-      'plan_limit_exceeded',
-      'internal',
-    ] as const;
-    for (const code of codes) expect(serviceErrorStatus(code as never)).not.toBe(429);
+    const codes: Record<ServiceError['code'], true> = {
+      unauthenticated: true,
+      forbidden: true,
+      module_disabled: true,
+      not_found: true,
+      validation_error: true,
+      conflict: true,
+      plan_limit_exceeded: true,
+      internal_error: true,
+    };
+    for (const code of Object.keys(codes) as ServiceError['code'][]) {
+      expect(serviceErrorStatus(code)).not.toBe(429);
+    }
   });
 });
