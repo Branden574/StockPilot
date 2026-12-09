@@ -425,7 +425,7 @@ export const RELEASES: Release[] = [
         category: 'improved',
         area: 'Stock',
         title: 'Stock changes made offline reach the server in the order you made them',
-        whatChanged: 'In the iPhone app, version 1.5.0 and later, when a stock change waiting to be sent cannot be sent, the changes made after it in the same organization wait until it goes, so they arrive in the order you made them. When the server asks the phone to wait, the change is sent again later, up to five minutes apart, and is never set aside for that.',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when a stock change waiting to be sent cannot be sent, the changes made after it in the same organization wait until it is sent or moved to Unsent work, so they arrive in the order you made them. When the server asks the phone to wait, the change is sent again later, up to five minutes apart, and is never set aside for that.',
         whyItMatters: 'Before, a later change could arrive before an earlier one that had failed, and a server that asked the phone to wait could get a change set aside.',
         howItAffectsYou: 'If the server turns a change away 50 times in a row, each time saying nothing was changed, the change moves to Settings, Unsent work with "It could not be sent after 50 tries. Nothing was changed. Adjust again if the change is still needed." Closing the app starts that count again. A change whose answer was lost is listed there as "Not confirmed", as before, and is not sent again.',
         whatToDo: 'If you see that line, make the change again if it is still needed.',
