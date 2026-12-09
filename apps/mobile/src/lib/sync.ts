@@ -5,7 +5,9 @@ import { accountEpoch } from './account-epoch';
 import {
   ADJUST_STOCK_KIND,
   adjustDrainVerdict,
+  adjustRetriesExhausted,
   adjustSendGate,
+  gaveUpQueuedAdjustMessage,
   parseQueuedAdjust,
   queuedAdjustRefusalReason,
   refusedQueuedAdjustMessage,
@@ -1022,7 +1024,19 @@ export async function drainQueue(): Promise<{
           handedOff: handedOffAt !== null,
           setUp: setUpAnswerAfterRefusal(decision.userId, decision.orgId, action.idempotencyKey),
         });
-        if (verdict === 'failed') {
+        // The retry cap (adjust-outbox.ts, N28): a row proven not written that
+        // has now been sent this many times is parked, not retried again. The
+        // count includes this send (markSending has added it to the row).
+        const gaveUp =
+          (verdict === 'failed' || verdict === 'refused-before-write') &&
+          adjustRetriesExhausted((action.attempts ?? 0) + 1);
+        if (gaveUp) {
+          // Settle this send's record first, as a retried one is, then park.
+          await markFailed(action.id, msg, refused);
+          await markRejected(action.id, gaveUpQueuedAdjustMessage(action.payload));
+          forgetRowRefusal(action.idempotencyKey);
+          rejected += 1;
+        } else if (verdict === 'failed') {
           await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'held-for-set-up') {

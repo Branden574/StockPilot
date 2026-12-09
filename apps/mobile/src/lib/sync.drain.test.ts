@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { contextUnavailableBody } from '@stockpilot/core';
 
-import { adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
+import { ADJUST_RETRY_CAP, adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
 import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError } from './outbox-scope';
 import {
@@ -2053,5 +2053,110 @@ describe('drainQueue — a failed send records whether it was answered with a re
     });
     await drainQueue();
     expect(queueMock.markFailed).toHaveBeenLastCalledWith(33, 'Network request failed', false);
+  });
+});
+
+describe('drainQueue — a queued adjustment is retried a limited number of times (N28)', () => {
+  const adjust = (attempts: number, id = 61): Row => ({
+    id,
+    kind: 'adjust_stock',
+    idempotencyKey: `k${id}`,
+    organizationId: 'org-a',
+    userId: 'u1',
+    attempts,
+    payload: { itemId: 'p1', quantityChange: 1, movementType: 'add', itemLabel: 'Polo S (POLO-S)' },
+  });
+  const GAVE_UP =
+    '+1 to Polo S (POLO-S): It could not be sent after 50 tries. Nothing was changed. ' +
+    'Adjust again if the change is still needed.';
+
+  function marker() {
+    const body = contextUnavailableBody();
+    return Object.assign(new Error(body.message), {
+      name: 'ApiError',
+      status: 503,
+      code: body.error,
+      details: { ...body.details },
+    });
+  }
+
+  function answers(outcome: () => unknown) {
+    apiMock.api.mockImplementation(async (path: string, opts?: { onSend?: () => void }) => {
+      calls.log.push(`api:${path}`);
+      opts?.onSend?.();
+      return outcome();
+    });
+  }
+
+  it('a row queued before this update, with any number of earlier sends, is still sent once and acked', async () => {
+    answers(() => ({ ok: true }));
+    pending([adjust(ADJUST_RETRY_CAP + 20)]);
+    expect(await drainQueue()).toEqual({ ok: 1, failed: 0, rejected: 0 });
+    expect(calls.log).toEqual(['markSending:61', 'api:/api/v1/items/p1/adjust', 'markOk:61']);
+    expect(apiMock.api).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps retrying a refusal before any write while under the cap', async () => {
+    answers(() => {
+      throw marker();
+    });
+    pending([adjust(ADJUST_RETRY_CAP - 2)]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('parks a refusal before any write on the send that reaches the cap, with the plain sentence', async () => {
+    answers(() => {
+      throw marker();
+    });
+    pending([adjust(ADJUST_RETRY_CAP - 1)]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+    // The send's accounting is settled before the row is parked.
+    expect(calls.log.indexOf('markFailed:61')).toBeLessThan(calls.log.indexOf('markRejected:61'));
+  });
+
+  it('parks an answer-before-write failure (a 429) at the cap too', async () => {
+    answers(() => {
+      throw httpError(429, 'Too many tries. Wait a moment and try again.');
+    });
+    pending([adjust(ADJUST_RETRY_CAP - 1)]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+  });
+
+  it('never parks a row that is waiting for the authenticator set-up, however many sends', async () => {
+    answers(() => {
+      throw Object.assign(new Error('Set up an authenticator'), {
+        status: 403,
+        code: 'mfa_required',
+        details: { reason: 'mfa_required' },
+      });
+    });
+    pending([adjust(ADJUST_RETRY_CAP + 10)]);
+    const res = await drainQueue();
+    expect(res.rejected).toBe(0);
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a lost answer is still parked as not confirmed, never as given up', async () => {
+    answers(() => {
+      throw httpError(500, 'boom');
+    });
+    pending([adjust(ADJUST_RETRY_CAP - 1)]);
+    await drainQueue();
+    const parked = String(queueMock.markRejected.mock.calls.find((c) => c[0] === 61)?.[1]);
+    expect(parked.startsWith(UNCONFIRMED_ADJUST_PREFIX)).toBe(true);
+  });
+
+  it('a row that gave up does not hold the adjustments behind it', async () => {
+    answers(() => {
+      throw marker();
+    });
+    const later = adjust(0, 62);
+    later.payload = { ...later.payload, itemId: 'p2' };
+    pending([adjust(ADJUST_RETRY_CAP - 1), later]);
+    await drainQueue();
+    expect(calls.log).toContain('api:/api/v1/items/p2/adjust');
   });
 });

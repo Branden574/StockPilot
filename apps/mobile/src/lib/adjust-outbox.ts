@@ -246,6 +246,35 @@ export function adjustDrainVerdict(
   return 'unconfirmed';
 }
 
+/**
+ * ═══ THE RETRY CAP (N28) ═══
+ *
+ * A row that is retried because it is provably not written (verdict 'failed'
+ * or 'refused-before-write') was re-sent every pass with no limit. After this
+ * many sends it is parked instead, with gaveUpQueuedAdjustMessage, so a
+ * server that keeps refusing cannot hold the row (and the item's queued
+ * count) forever. Safe to park: the row is only capped when its last send
+ * provably wrote nothing. A row waiting for the authenticator set-up
+ * ('held-for-set-up') is never capped: that wait ends when the person sets it
+ * up, however long it takes. The count is the row's own `attempts` column, so
+ * a row queued before this cap existed is judged on its first failure here and
+ * is always sent at least once first.
+ */
+export const ADJUST_RETRY_CAP = 50;
+
+/** Whether `sendsSoFar` sends (this one included) have reached the cap. */
+export function adjustRetriesExhausted(sendsSoFar: number): boolean {
+  return Number.isFinite(sendsSoFar) && sendsSoFar >= ADJUST_RETRY_CAP;
+}
+
+/** last_error for a row the phone stopped retrying: nothing was written. */
+export function gaveUpQueuedAdjustMessage(payload: Record<string, unknown>): string {
+  return (
+    `${describeQueuedAdjust(payload)}: It could not be sent after ${ADJUST_RETRY_CAP} tries. ` +
+    'Nothing was changed. Adjust again if the change is still needed.'
+  );
+}
+
 /** "+1 to Polo S (POLO-S)", from a stored payload; never throws. */
 export function describeQueuedAdjust(payload: Record<string, unknown>): string {
   const q = typeof payload.quantityChange === 'number' ? payload.quantityChange : NaN;
