@@ -223,7 +223,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B61 part 3 (Classic is meant to change: the open item tab is laid out again after a live
   // text-size change, with the movement note sheet moved up to the screen; the words, order and
   // look are the same; owner's delegation 2026-12-08). Before this the pin was 9a771e2c...1758.
-  'app/item/[id].tsx': '5403802d0f501c69c974ee088345448cbf54a54b98d62283877acda146704bf6',
+  // Re-pinned for F5-6 (Classic is meant to change: an active item shows an Archive button to a
+  // member who may update items, with the web's archive confirm and stock-guard words; reason =
+  // F5-6 phone Archive, owner's yes to the features decisions 2026-12-09). Before this the pin was
+  // 5403802d...4bf6.
+  'app/item/[id].tsx': '82a63b939b6df10a923ab180ce978b191ea8751baedc4f952d7fa56f5c8830aa',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
