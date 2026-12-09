@@ -146,7 +146,9 @@ const MODE_OVERRIDE_NONE = '__category_default';
  * (WORDING-APPROVALS-2026-12-07.md, item 3): "its tags", "its public
  * visibility", "its public details".
  */
-function itemSavedButCopy(what: 'its tags' | 'its public visibility' | 'its public details'): string {
+function itemSavedButCopy(
+  what: 'its tags' | 'its public visibility' | 'its public details',
+): string {
   return `Item saved, but we couldn't update ${what}. Check your connection and try again from the item's page.`;
 }
 
@@ -1303,7 +1305,11 @@ export function ItemForm({
           const presign = await createImageUploadAction({ itemId, fileExt: ext });
           if (!presign.ok) {
             failed++;
-            results.push({ name: item.file.name, outcome: 'refused', sentence: presign.error.message });
+            results.push({
+              name: item.file.name,
+              outcome: 'refused',
+              sentence: presign.error.message,
+            });
             continue;
           }
           // XHR, not fetch(): fetch() reports no upload progress whatsoever, so
@@ -1362,7 +1368,11 @@ export function ItemForm({
             // The server's own sentence for this photo (a refusal, a limit), so
             // the person is told why it was not added, not only that it failed.
             failed++;
-            results.push({ name: item.file.name, outcome: 'refused', sentence: record.error.message });
+            results.push({
+              name: item.file.name,
+              outcome: 'refused',
+              sentence: record.error.message,
+            });
           }
         } catch (e) {
           // The redirect to sign-in is already under way: stop and say nothing.
@@ -1716,12 +1726,11 @@ export function ItemForm({
     const editValues = isEdit && (formSku ?? '').trim() === loadedSku ? valuesSansSku : finalValues;
     const action =
       isEdit && defaults?.id
-        ? updateItemAction(
-            defaults.id,
-            editValues as UpdateItemInput,
-            // Only after the person said yes to creating the edit's new rack.
-            answer.confirmNewRack ? { confirmNewRack: true } : undefined,
-          )
+        ? // The third argument only after the person said yes to creating the
+          // edit's new rack; an ordinary save calls the action exactly as before.
+          answer.confirmNewRack
+          ? updateItemAction(defaults.id, editValues as UpdateItemInput, { confirmNewRack: true })
+          : updateItemAction(defaults.id, editValues as UpdateItemInput)
         : createItemAction({
             ...(finalValues as CreateItemInput),
             // Only after the person said yes to creating the item's new rack.
