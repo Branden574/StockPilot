@@ -136,7 +136,7 @@ describe('team-invite (renderTeamInviteEmail)', () => {
     expect(res.html).toContain('because Carsten invited this address');
     // Single-word inviter → single-letter initials, first word reused.
     expect(res.html).toContain('>C</div>');
-    expect(res.html).toContain('Read-Only Auditor');
+    expect(res.html).toContain('Viewer');
   });
 });
 

@@ -180,7 +180,7 @@ describe('OrgSwitcher role words', () => {
     expect(within(menu).getByText('Super Admin (Owner)')).toBeInTheDocument();
     expect(within(menu).getByText('Warehouse User')).toBeInTheDocument();
     expect(within(menu).getByText('Viewer')).toBeInTheDocument();
-    expect(within(menu).queryByText(/^(owner|staff|viewer)$/i)).toBeNull();
+    expect(within(menu).queryByText(/^(owner|staff|viewer)$/)).toBeNull();
   });
 
   it('shows a role token this build does not know as it is', () => {

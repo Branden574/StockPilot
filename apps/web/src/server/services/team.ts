@@ -303,7 +303,7 @@ export class TeamService {
     ) {
       throw new ServiceError(
         'validation_error',
-        'Assign a warehouse (or all warehouses) for Warehouse User and Read-Only Auditor roles.',
+        'Assign a warehouse (or all warehouses) for Warehouse User and Viewer roles.',
       );
     }
 
@@ -1251,7 +1251,7 @@ export class TeamService {
     if (member.role !== 'staff' && member.role !== 'viewer') {
       throw new ServiceError(
         'validation_error',
-        'Warehouse access applies only to Warehouse User and Read-Only Auditor roles.',
+        'Warehouse access applies only to Warehouse User and Viewer roles.',
       );
     }
     const before = { allWarehouses: Boolean(member.all_warehouses) };

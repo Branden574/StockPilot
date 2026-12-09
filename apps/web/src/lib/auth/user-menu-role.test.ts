@@ -21,8 +21,7 @@ describe('userMenuRoleLabel', () => {
     expect(userMenuRoleLabel('admin')).toBe('Super Admin');
     expect(userMenuRoleLabel('manager')).toBe('Manager');
     expect(userMenuRoleLabel('staff')).toBe('Warehouse User');
-    // N21: the Team table and the Roles page call this role "Viewer"; the menu
-    // used to be the one place that said "Read-Only Auditor".
+    // N21: one name for the role everywhere (core's label).
     expect(userMenuRoleLabel('viewer')).toBe('Viewer');
   });
 
