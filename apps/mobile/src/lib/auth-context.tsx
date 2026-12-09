@@ -80,6 +80,7 @@ import {
 } from './set-up-hold';
 import { forgetPoliciesState } from './policies-state';
 import { forgetSetUpInputs } from './set-up-inputs';
+import { signInErrorMessage } from './sign-in-error-copy';
 import { clearSignInNotice } from './sign-in-notice';
 import {
   endSession,
@@ -665,7 +666,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return { error: ACCOUNT_DISABLED_MESSAGE };
       }
-      return { error: error.message };
+      return { error: signInErrorMessage(error) };
     }
     // A password grant that SUCCEEDED is proof the account is not banned —
     // GoTrue refuses a banned user before it ever checks the password. So this
