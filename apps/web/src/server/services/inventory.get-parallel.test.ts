@@ -171,7 +171,7 @@ describe('InventoryService.get: the row, the access list and the holdings are as
     expect(unhandled).toEqual([]);
   });
 
-  it('an access list that answers with an ERROR denies (not_found), never reads as allowed', async () => {
+  it('an access list that answers with an ERROR denies (a retryable conflict), never reads as allowed', async () => {
     const { client } = makeRecordingClient({
       inventory_items: async () => ({ data: { ...ROW }, error: null }),
       item_stock_levels: async () => HOLDINGS,
@@ -180,7 +180,11 @@ describe('InventoryService.get: the row, the access list and the holdings are as
     });
 
     const err = await svcFor(client, 'staff').get('item-1').catch((e: unknown) => e);
-    expect((err as ServiceError).code).toBe('not_found');
+    // B96 site 1: the member's OWN access could not be READ, which says nothing
+    // about whether the item exists for them, so the answer is a retryable
+    // conflict (as for adjust), not not_found. A real refusal (the case above)
+    // still answers not_found.
+    expect((err as ServiceError).code).toBe('conflict');
   });
 
   it('an access read that THROWS fails the call with that error (it is not swallowed into "allowed")', async () => {

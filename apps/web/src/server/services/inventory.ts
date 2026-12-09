@@ -3167,7 +3167,18 @@ export class InventoryService {
       try {
         await assertWarehouseAccess(wh, 'read', this.ctx, accessRead);
       } catch (e) {
-        if (e instanceof ForbiddenError) throw new ServiceError('not_found', 'Item not found');
+        if (e instanceof ForbiddenError) {
+          // A failed read of the caller's own access says nothing about
+          // whether the item exists for them (B96 site 1): tell them to try
+          // again, as adjusting stock, orders and placement do. Only a read.
+          if (e.accessUnreadable) {
+            throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+              reason: 'failed',
+              retryable: true,
+            });
+          }
+          throw new ServiceError('not_found', 'Item not found');
+        }
         throw e;
       }
     }

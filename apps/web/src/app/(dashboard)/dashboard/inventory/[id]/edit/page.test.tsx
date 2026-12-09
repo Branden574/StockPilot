@@ -39,7 +39,8 @@ const pageWarehouse = vi.hoisted(() => ({
     | { blocked: false; forced: string | null }
     | { blocked: true; reason: 'none' | 'unreadable'; message: string },
 }));
-vi.mock('@/lib/auth/page-warehouse', () => ({
+vi.mock('@/lib/auth/page-warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/page-warehouse')>()),
   forcedWarehouseForPage: vi.fn(async () => pageWarehouse.current),
 }));
 
@@ -112,6 +113,11 @@ vi.mock('@/server/services/inventory', () => ({
         const { ServiceError } = await import('@/server/services/context');
         throw new ServiceError('not_found', 'Not found');
       }
+      // UNREADABLE below: the caller's own warehouse access could not be read.
+      if (id === '5eed0000-0000-4000-8000-0000000000e3') {
+        const { ServiceError } = await import('@/server/services/context');
+        throw new ServiceError('conflict', 'try again', { reason: 'failed', retryable: true });
+      }
       return {
         id,
         name: 'Falcons Home Jersey',
@@ -149,6 +155,7 @@ import EditItemPage, { metadata } from './page';
 
 const REC = '5eed0000-0000-4000-8000-0000000000e1';
 const MISSING = '5eed0000-0000-4000-8000-0000000000e2';
+const UNREADABLE = '5eed0000-0000-4000-8000-0000000000e3';
 
 const page = (id = REC, ret?: string) =>
   EditItemPage({
@@ -346,6 +353,22 @@ describe('Edit item: staff who cannot add here (B96)', () => {
     expect(
       screen.getByText("We couldn't check your warehouse access. Try again in a moment."),
     ).toBeInTheDocument();
+    expect(screen.queryByTestId('item-form')).not.toBeInTheDocument();
+  });
+});
+
+// B96 site 1: a failed read of the member's own warehouse access is told as
+// that, with the way back, not as "Page not found".
+describe('Edit item page: warehouse access that could not be read', () => {
+  it('says so, with the way back, and shows no form and no not-found page', async () => {
+    render(await page(UNREADABLE));
+    expect(screen.getByTestId('warehouse-blocked')).toHaveTextContent(
+      "We couldn't check your warehouse access. Try again in a moment.",
+    );
+    expect(screen.getByRole('link', { name: '← Back to item' })).toHaveAttribute(
+      'href',
+      `/dashboard/inventory/${UNREADABLE}`,
+    );
     expect(screen.queryByTestId('item-form')).not.toBeInTheDocument();
   });
 });
