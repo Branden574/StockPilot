@@ -44,6 +44,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import {
   HAND_OUT_EVENT_CHOICE_REQUIRED,
+  eventFollowUpAfterRefusal,
   HAND_OUT_EVENT_LABEL,
   HAND_OUT_EVENT_PLACEHOLDER,
   HAND_OUT_NOT_FOR_AN_EVENT,
@@ -375,7 +376,13 @@ export default function BundleDetail() {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
         Alert.alert('Could not distribute', e.message);
         // An event was made after this phone read them: ask from now on.
-        if (e.message === HAND_OUT_EVENT_CHOICE_REQUIRED) askAboutEvent();
+        const followUp = eventFollowUpAfterRefusal(e.message);
+        if (followUp === 'ask') askAboutEvent();
+        // N50: that event has its hand-out now: clear the choice, read again.
+        if (followUp === 'reread') {
+          setEventChoice(null);
+          void loadKitEvents();
+        }
         return;
       }
       // Transport failure, timeout or 5xx: the server may or may not have

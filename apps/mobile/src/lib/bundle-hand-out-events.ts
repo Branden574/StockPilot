@@ -25,6 +25,22 @@ export const HAND_OUT_NOT_FOR_AN_EVENT = 'Not for an event';
 export const HAND_OUT_EVENT_CHOICE_REQUIRED =
   'An open event names this kit from this warehouse. Pick the event, or choose Not for an event. Nothing was distributed.';
 
+/** The event chosen already has its own hand-out (one per event): the server's
+ *  sentence, shown as it comes (apps/web/src/lib/bundles/hand-out-event-words.ts). */
+export const HAND_OUT_EVENT_TAKEN = 'That event already has its hand-out. Nothing was distributed.';
+
+/**
+ * N50: what the kit page does after the server refuses a hand-out, beyond
+ * showing the sentence. 'ask': an event exists that the phone had not read.
+ * 'reread': the event chosen has its hand-out now, so the choice is cleared
+ * and the events are read again, and it is no longer offered.
+ */
+export function eventFollowUpAfterRefusal(message: string): 'ask' | 'reread' | 'none' {
+  if (message === HAND_OUT_EVENT_CHOICE_REQUIRED) return 'ask';
+  if (message === HAND_OUT_EVENT_TAKEN) return 'reread';
+  return 'none';
+}
+
 /** The choice value for "Not for an event" (an event's own value is its id). */
 export const NOT_FOR_AN_EVENT = '__not_for_an_event';
 

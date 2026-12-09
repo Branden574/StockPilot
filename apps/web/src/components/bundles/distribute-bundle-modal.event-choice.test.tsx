@@ -33,6 +33,7 @@ vi.mock('sonner', () => ({ toast: mockToast }));
 
 import {
   HAND_OUT_EVENT_CHOICE_REQUIRED,
+  HAND_OUT_EVENT_TAKEN,
   HAND_OUT_EVENT_LABEL,
   HAND_OUT_EVENT_PLACEHOLDER,
   HAND_OUT_NOT_FOR_AN_EVENT,
@@ -201,5 +202,19 @@ describe('Distribute: no open event for this kit from the chosen warehouse', () 
     expect(
       await screen.findByRole('option', { name: HAND_OUT_NOT_FOR_AN_EVENT }),
     ).toBeInTheDocument();
+  });
+
+  it('after "already has its hand-out" the choice is cleared and the page is read again (N50)', async () => {
+    mockDistributeAction.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'conflict', message: HAND_OUT_EVENT_TAKEN },
+    });
+    const user = await open({ eventCandidates: [OPEN_DAY] });
+    await user.click(eventField());
+    await user.click(await screen.findByRole('option', { name: /Library open day/ }));
+    await user.click(submitButton());
+    await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith(HAND_OUT_EVENT_TAKEN));
+    expect(refresh).toHaveBeenCalled();
+    expect(eventField()).toHaveTextContent(HAND_OUT_EVENT_PLACEHOLDER);
   });
 });
