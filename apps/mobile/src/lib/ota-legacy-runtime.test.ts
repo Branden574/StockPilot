@@ -567,6 +567,67 @@ describe('collectNativeSet ignores the project\'s .env files (expo config loads 
   }, 60_000);
 });
 
+describe('collectNativeSet reads what EAS builds from: a local ios/ folder that git does not track is not read (N37)', () => {
+  // A throwaway project with a prebuilt-looking ios/ folder holding an Info.plist
+  // key no plugin writes (made-up). `expo config --type introspect` parses that
+  // file when it exists and falls back to a built-in template when it does not,
+  // so a local prebuild made the surface differ with no change to the tree.
+  function project() {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ota-legacy-ios-'));
+    symlinkSync(path.join(MOBILE, 'node_modules'), path.join(dir, 'node_modules'));
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fictional-probe', version: '1.0.0', private: true, dependencies: { expo: '*', 'react-native': '*' } }));
+    writeFileSync(
+      path.join(dir, 'app.config.js'),
+      "module.exports = () => ({ name: 'fictional-probe', slug: 'fictional-probe', version: '9.9.9', ios: { bundleIdentifier: 'com.example.fictionalprobe' } });\n",
+    );
+    const app = path.join(dir, 'ios', 'fictionalprobe');
+    mkdirSync(app, { recursive: true });
+    mkdirSync(path.join(dir, 'ios', 'fictionalprobe.xcodeproj'), { recursive: true });
+    writeFileSync(path.join(dir, 'ios', 'fictionalprobe.xcodeproj', 'project.pbxproj'), '// fictional\n');
+    writeFileSync(
+      path.join(app, 'Info.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>FictionalLocalPrebuildKey</key><string>from-local-ios-folder</string></dict></plist>\n',
+    );
+    return dir;
+  }
+
+  it('the fixture bites: plain `expo config` reads the local ios/ Info.plist', () => {
+    const dir = project();
+    try {
+      const exp = JSON.parse(
+        execFileSync(path.join(dir, 'node_modules', '.bin', 'expo'), ['config', '--type', 'introspect', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, EXPO_NO_DOTENV: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }),
+      );
+      expect(exp.ios.infoPlist.FictionalLocalPrebuildKey).toBe('from-local-ios-folder');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('collect: an untracked ios/ folder changes nothing, and the folder is left as it was', () => {
+    const dir = project();
+    try {
+      const set = collectNativeSet(dir);
+      expect(set.infoPlist.FictionalLocalPrebuildKey).toBeUndefined();
+      expect(readFileSync(path.join(dir, 'ios', 'fictionalprobe', 'Info.plist'), 'utf8')).toContain('from-local-ios-folder');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('collect: an ios/ folder that git tracks is what EAS builds from, so it is read', () => {
+    const dir = project();
+    try {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+      git('init', '-q');
+      git('add', 'ios');
+      git('-c', 'user.name=Fictional', '-c', 'user.email=fictional@example.test', 'commit', '-q', '-m', 'ios');
+      expect(collectNativeSet(dir).infoPlist.FictionalLocalPrebuildKey).toBe('from-local-ios-folder');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
 describe('unprovenImports: shipped files changed since the proof that import a module whose version differs from the binary', () => {
   const modules = new Set(['expo-camera', 'react-native']);
 
