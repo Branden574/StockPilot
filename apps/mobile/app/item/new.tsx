@@ -1068,6 +1068,13 @@ export default function NewItem() {
             onPress: () => router.replace({ pathname: '/item/[id]', params: { id: savedId } }),
           },
         ]);
+      } else if (failed.openList) {
+        // Several sizes ARE saved with their quantities not recorded: the
+        // alert says so, and OK goes to the list as a finished run does, so
+        // nothing is added twice.
+        Alert.alert(failed.title, failed.body, [
+          { text: 'OK', onPress: () => router.replace('/') },
+        ]);
       } else {
         Alert.alert(failed.title, failed.body);
       }

@@ -410,7 +410,13 @@ export function sportsRequirementAlert(
  * Duck-typed on `details` rather than `instanceof ApiError` so it holds for any
  * error shape the api client raises.
  */
-export function saveErrorAlert(e: unknown): { title: string; body: string; openItemId?: string } {
+export function saveErrorAlert(e: unknown): {
+  title: string;
+  body: string;
+  openItemId?: string;
+  /** Several items were saved (a size run): the screen goes to the list. */
+  openList?: true;
+} {
   const body = e instanceof Error ? e.message : 'Unknown error';
   const details = (e as { details?: unknown } | null)?.details;
   const savedId = savedAtZeroItemId(e);
@@ -421,9 +427,19 @@ export function saveErrorAlert(e: unknown): { title: string; body: string; openI
     // still cannot add another.
     const outcome = (details as { outcome?: unknown }).outcome;
     return {
-      title: outcome === 'unchecked' ? 'Could not add' : 'Item saved with zero on hand',
+      title: outcome === 'unchecked' ? UNCONFIRMED_TITLE : 'Item saved with zero on hand',
       body,
       openItemId: savedId,
+    };
+  }
+  if (savedSeveral(e)) {
+    // Several items were saved and no single one can be opened: said as saved,
+    // never as "Could not add", and the screen goes back to the list.
+    const outcome = (details as { outcome?: unknown }).outcome;
+    return {
+      title: outcome === 'unchecked' ? UNCONFIRMED_TITLE : 'Items saved, quantity not recorded',
+      body,
+      openList: true,
     };
   }
   const field =
@@ -432,6 +448,23 @@ export function saveErrorAlert(e: unknown): { title: string; body: string; openI
     return { title: `${REQUIRED_FIELD_LABELS[field]} required`, body };
   }
   return { title: 'Could not add', body };
+}
+
+const UNCONFIRMED_TITLE = 'Saved, quantity not confirmed';
+
+/** A create of several items answered 409 `opening_stock_not_recorded`: the
+ *  items ARE saved, with the quantities not recorded or not confirmed. */
+function savedSeveral(e: unknown): boolean {
+  const err = e as { code?: unknown; details?: unknown } | null;
+  if (!err || err.code !== 'conflict') return false;
+  const d = err.details as { reason?: unknown; total?: unknown } | null;
+  return (
+    !!d &&
+    typeof d === 'object' &&
+    d.reason === 'opening_stock_not_recorded' &&
+    typeof d.total === 'number' &&
+    d.total > 1
+  );
 }
 
 /**

@@ -452,7 +452,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B128 (Classic is meant to change: an item saved with zero on hand says so and opens: a single item saved with zero on hand is titled "Item saved with zero
   // on hand" with the server's sentence, OK opens the saved item, a second tap opens it instead of
   // adding another; owner yes 2026-12-05). Before this the pin was a85fe7e3...3950.
-  'app/item/new.tsx': '684e1382a84bc5caa03daa6d806b90f0c705133a04f355fbc0442230f2884d9c',
+  // Re-pinned for B128 second part (Classic is meant to change: a size run saved with its
+  // quantities not recorded, or an item saved with its quantity not confirmed, says "Items saved,
+  // quantity not recorded" or "Saved, quantity not confirmed" instead of "Could not add", and OK
+  // goes to the list; owner's delegation 2026-12-08). Before this the pin was 684e1382...4d9c.
+  'app/item/new.tsx': '26d5d63406d03f9a6542cf1d715c8b98e0cb60e577a10e49d90f52e1c4faba97',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, search line, rows, empty state, pager and
   // selection bar are laid out again at the new size instead of keeping the old size and clipping;
