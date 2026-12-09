@@ -193,6 +193,19 @@ describe('Book Order Totals page body', () => {
     ).toBeInTheDocument();
   });
 
+  it("names the table's scroll box with the table's own caption", async () => {
+    render(await body());
+    const table = screen.getByRole('table');
+    const region = table.closest('[data-glass="table-scroll"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveAttribute('role', 'region');
+    const caption = table.querySelector('caption');
+    expect(caption).not.toBeNull();
+    expect(caption!.id).not.toBe('');
+    expect(region).toHaveAttribute('aria-labelledby', caption!.id);
+    expect(screen.getByRole('region', { name: caption!.textContent! })).toBe(region);
+  });
+
   it('renders an image-led table with column headers, row headers and a View orders action per book', async () => {
     render(await body());
     for (const name of ['Cover', 'Book', 'Copies requested', 'Orders', 'Latest order']) {

@@ -658,6 +658,38 @@
       font-size: 13px;
       font-weight: 600;
     }
+    /* N55: beside the side column (from 1101 px) the books table has less
+       room than Classic's single column, and Glass's heavier head cells and
+       larger figures made it 11 px wider than its scroll box at 1280 px, with
+       Actions cut off. Tighter side padding (8 px; the two edge cells keep
+       Classic's 16 px) lets it fit. Glass only; Classic is unchanged. */
+    @media (min-width: 1101px) {
+      :root[data-appearance='liquid-glass']
+        [data-glass-page='insights'][data-glass-view='book-order-totals']
+        [data-glass-role='bot-table']
+        [data-glass='table']
+        :is(thead th, tbody th, tbody td) {
+        padding-inline: 8px;
+      }
+      :root[data-appearance='liquid-glass']
+        [data-glass-page='insights'][data-glass-view='book-order-totals']
+        [data-glass-role='bot-table']
+        [data-glass='table']
+        :is(thead, tbody)
+        > tr
+        > :is(th, td):first-child {
+        padding-left: 16px;
+      }
+      :root[data-appearance='liquid-glass']
+        [data-glass-page='insights'][data-glass-view='book-order-totals']
+        [data-glass-role='bot-table']
+        [data-glass='table']
+        :is(thead, tbody)
+        > tr
+        > :is(th, td):last-child {
+        padding-right: 16px;
+      }
+    }
     /* The pager and the grand total (.pager: 13 px in ink 3; the total
        13/18 at 600). */
     :root[data-appearance='liquid-glass']

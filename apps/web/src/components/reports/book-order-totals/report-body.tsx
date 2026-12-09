@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { BookX, ChevronRight, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 
@@ -598,13 +599,14 @@ function BooksTable({
   totalPages: number;
   coverFor: (itemId: string) => Promise<BookCoverSource>;
 }) {
+  const captionId = React.useId();
   return (
     <div
       className="border-border bg-card overflow-hidden rounded-lg border"
       data-glass-role="bot-table"
     >
-      <Table>
-        <TableCaption className="sr-only">
+      <Table scrollLabelledBy={captionId}>
+        <TableCaption id={captionId} className="sr-only">
           {bookReportTableCaption(answer.sort, answer.page, totalPages)}
         </TableCaption>
         <TableHeader>

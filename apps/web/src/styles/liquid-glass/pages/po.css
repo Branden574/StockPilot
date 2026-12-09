@@ -55,6 +55,33 @@
         grid-template-columns: minmax(0, 1fr);
       }
     }
+    /* N55: an import's review table has eleven columns. Glass's wider rail
+       and margins leave the card about 935 px at 1280, so the table ran past
+       it and the Internal item column was cut off at the card edge. Tighter
+       side padding (8 px; the edge cells keep Classic's 16 px) gives the
+       columns back about 90 px. Glass only; Classic is unchanged. */
+    :root[data-appearance='liquid-glass']
+      [data-glass-page='ops'][data-glass-view='po-import']
+      [data-glass='table']
+      :is(thead th, tbody th, tbody td) {
+      padding-inline: 8px;
+    }
+    :root[data-appearance='liquid-glass']
+      [data-glass-page='ops'][data-glass-view='po-import']
+      [data-glass='table']
+      :is(thead, tbody)
+      > tr
+      > :is(th, td):first-child {
+      padding-left: 16px;
+    }
+    :root[data-appearance='liquid-glass']
+      [data-glass-page='ops'][data-glass-view='po-import']
+      [data-glass='table']
+      :is(thead, tbody)
+      > tr
+      > :is(th, td):last-child {
+      padding-right: 16px;
+    }
     /* The receiving summary (section.card.p20.col.g12, "Receiving
        progress"): drawn first in the lines' column; the three figures on
        one baseline 16 px apart (.stat: the 13/18 label in ink 3 over the
