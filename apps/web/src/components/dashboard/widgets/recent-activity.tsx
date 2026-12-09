@@ -1,6 +1,8 @@
 import { Boxes } from 'lucide-react';
 import Link from 'next/link';
 
+import { isInternalMovementReason } from '@stockpilot/core';
+
 import {
   DetailSection,
   DetailSectionLink,
@@ -232,7 +234,7 @@ export function RecentActivityWidget({
                       meta={
                         <>
                           {movementActorLabel(m)}
-                          {(m.reason ?? null) && (
+                          {(m.reason ?? null) && !isInternalMovementReason(m.reason) && (
                             <>
                               {' · '}
                               {m.reason}

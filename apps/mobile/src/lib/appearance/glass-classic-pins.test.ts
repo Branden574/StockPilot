@@ -58,7 +58,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // when it comes into focus and when the app returns, so the name comes back without a restart;
   // nothing is drawn differently and no new words; owner's delegation 2026-12-08). Before this the pin
   // was b871abd4...6a33.
-  'app/(drawer)/(tabs)/index.tsx': '7b303e9ae9f537bbe2d308a02c25b9b51fdd7c9f0229f136cddeb0b84a567be9',
+  // Re-pinned for N53 (Classic is meant to change: Home's Recent movements say a kit hand-out as
+  // "Bundle distribution", the words the item history uses, and print no code as a reason; the words
+  // for movement types now come from src/lib/home-movement.ts; owner's delegation 2026-12-08). Before
+  // this the pin was 7b303e9a...7be9.
+  'app/(drawer)/(tabs)/index.tsx': '8eb66bfecd2918b52299165929381f3a7237f218bfa285e1b5f78a8e22fa245f',
   // Re-pinned for B124 (Classic is meant to change: New item shows only for a member who holds
   // items:create, once the saved permissions are read). Before B124 the projection was
   // 42d3d7a1...9750, the pin it had.
