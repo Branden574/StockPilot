@@ -348,8 +348,8 @@ export const RELEASES: Release[] = [
     // another organization is refused with its own sentence), #940 (Return's own reasons, "Direction"), #941 (the portal's
     // failed read), #942 (side panel names), #943 and #957 (Distribute follows the finished kits), #955 (Reopen picking
     // question), #956 (Liquid Glass tour card), #959 (AI shelf scan limit), #963 (Post this count lists the adjustments),
-    // #964 (Overview: one failed read) and #972 (Edit item lost answer). #938 is already in the release below. Left out
-    // because they are not merged when this is written: #970, #973. Phone-only changes (#958, #960 to #962, #965 to #968)
+    // #964 (Overview: one failed read), #972 (Edit item lost answer) and #970 (new-rack question limits, folded into the #951 entry). #938 is already in the release below. Left out
+    // because they are not merged when this is written: #973. Phone-only changes (#958, #960 to #962, #965 to #968)
     // wait for the phone update.
     // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
     status: 'published',
@@ -387,7 +387,7 @@ export const RELEASES: Release[] = [
         title: 'Edit item and bulk Set rack ask before they create a new rack',
         whatChanged: 'Typing a rack that does not exist in Edit item, or in bulk Set rack, now asks "Create new rack 99?" with the buttons "Use 17-B instead", "Go back" and "Create rack and save", the same question as New item and Duplicate. Nothing is saved until you answer. "Go back" keeps the dialog and what you typed.',
         whyItMatters: 'Before, saving a rack name that did not exist created the rack and moved the item\'s stock onto it without asking, so a typo made a new rack.',
-        howItAffectsYou: 'An existing rack is never asked about, and an item with nothing on hand has nothing to place, so no question. Books keep their own placement path.',
+        howItAffectsYou: 'An existing rack is never asked about, and an item with nothing on hand has nothing to place, so no question. An item whose stock is split across several racks is relabelled without the question, since nothing is moved. In bulk Set rack across warehouses, the question names every warehouse the new rack is created in, and how many units move into it. Books keep their own placement path.',
         whatToDo: 'Check the rack name; choose the suggestion if it is a typo, or Create rack and save if the rack is new.',
         link: { href: '/dashboard/inventory', label: 'Open Items' },
         audience: { anyPermission: ['items:update'] },
@@ -463,12 +463,12 @@ export const RELEASES: Release[] = [
         category: 'improved',
         area: 'Cycle counts',
         title: 'Post this count? lists each adjustment and where the stock lands',
-        whatChanged: 'In a count that is open with differences, the Review & post dialog now lists the first 100 lines with a difference: the item, its SKU and the change, such as +3 or -2, under "Where the adjustments land". Each line names the rack it was counted at, or says "Staging" for a gain with no single rack, or "Staging first, then racks" for a shortfall with no rack known. Past 100, a line says "and N more adjustments not shown".',
+        whatChanged: 'In a count that is open with differences, the Review & post dialog now lists the first 100 lines with a difference: the item, its SKU and the change, such as +3 or -2, in a list a screen reader names "Where the adjustments land". Each line names the rack it was counted at, or says "Staging" for a gain with no single rack, or "Staging first, then racks" for a shortfall with no rack known. Past 100, a line says "and N more adjustments not shown".',
         whyItMatters: 'Before, the dialog gave only how many adjustments and the net units, so you could not see which items would change or where the stock goes.',
         howItAffectsYou: 'Nothing else in the dialog changed. Staff still do not see Review & post, and a finished count, or a list that could not be read, shows the dialog as before.',
         whatToDo: 'Read the list before you post.',
         link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
-        audience: { anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
       },
       {
         id: 'ai-shelf-scans-have-a-daily-limit',
@@ -477,10 +477,10 @@ export const RELEASES: Release[] = [
         title: 'AI shelf scans have a limit of 200 a day for each organization',
         whatChanged: 'An organization can now run 200 AI shelf scans a day. The next one is refused with "Your organization has reached today\'s limit for AI shelf scans. Count by hand or try again tomorrow." Nothing is saved for that scan.',
         whyItMatters: 'Each scan is a paid call to an AI model, and a team could run as many as it liked.',
-        howItAffectsYou: 'A scan a count refuses, or a photo that fails the upload check, does not use the limit. If the limit could not be counted, the scan is refused as unavailable instead. The phone shows the same sentence. Counting by hand is always possible.',
+        howItAffectsYou: 'Counting by hand is always possible. AI shelf scan is on the phone, which shows this sentence.',
         whatToDo: 'Count by hand, or try again tomorrow.',
         link: { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
-        audience: { anyPermission: ['cycle_counts:read'], modules: ['cycle_counts'] },
+        audience: { anyPermission: ['stock:adjust'], modules: ['ai_shelf_scan'] },
       },
       {
         id: 'overview-one-failed-read-no-longer-fails-the-page',

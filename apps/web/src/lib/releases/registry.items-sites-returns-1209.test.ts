@@ -14,8 +14,8 @@ import { RELEASES } from './registry';
 
 /**
  * Added by release-notes/whats-new-1209 (2026-12-09): the release for the web pull requests merged after #953 that had no
- * entry (#944, #950, #951, #952, #954, #940, #941, #942, #943, #955, #956, #957, #959, #963, #964, #972). Every sentence an entry
- * quotes is pinned to the line of code that shows it. Not merged when it was written, so not here: #970, #973.
+ * entry (#944, #950, #951, #952, #954, #940, #941, #942, #943, #955, #956, #957, #959, #963, #964, #970, #972). Every sentence an entry
+ * quotes is pinned to the file that shows it. Not merged when it was written, so not here: #973.
  */
 const ID = 'items-sites-returns-and-plain-messages-2026-12';
 const AT = '2026-12-09T02:05:00Z';
@@ -143,6 +143,11 @@ describe('the items, sites, returns and plain messages release: the words are pi
       expect(e.whatChanged).toContain(quoted);
     }
     expect(web('server/actions/inventory.ts')).toContain('askBeforeNewRack');
+    expect(e.howItAffectsYou).toContain('relabelled without the question, since nothing is moved');
+    expect(e.howItAffectsYou).toContain('the question names every warehouse the new rack is created in');
+    expect(source('../../../../../packages/core/src/inventory/rack-near-match.ts')).toContain(
+      'Continuing creates it and moves',
+    );
   });
 
   it('access check: both sentences are the ones the pages and the service show', () => {
@@ -233,7 +238,7 @@ describe('the items, sites, returns and plain messages release: the words are pi
     expect(detail).toContain(": 'Staging'");
     expect(detail).toContain('not shown');
     const lands = entry('post-this-count-lists-each-adjustment').whatChanged;
-    for (const q of ['"Where the adjustments land"', '"Staging"', '"Staging first, then racks"', '"and N more adjustments not shown"']) {
+    for (const q of ['a screen reader names "Where the adjustments land"', '"Staging"', '"Staging first, then racks"', '"and N more adjustments not shown"']) {
       expect(lands).toContain(q);
     }
 
@@ -284,12 +289,12 @@ describe('the items, sites, returns and plain messages release: the words are pi
       [
         'post-this-count-lists-each-adjustment',
         { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
-        { anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+        { roles: ['owner', 'admin', 'manager'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
       ],
       [
         'ai-shelf-scans-have-a-daily-limit',
         { href: '/dashboard/cycle-counts', label: 'Open Cycle counts' },
-        { anyPermission: ['cycle_counts:read'], modules: ['cycle_counts'] },
+        { anyPermission: ['stock:adjust'], modules: ['ai_shelf_scan'] },
       ],
     ]);
   });
