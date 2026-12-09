@@ -7,7 +7,10 @@ import {
   componentItemsDistinct,
   componentsHaveRequired,
 } from '@/lib/bundles/component-set';
-import { HAND_OUT_EVENT_CHOICE_REQUIRED } from '@/lib/bundles/hand-out-event-words';
+import {
+  HAND_OUT_EVENT_CHOICE_REQUIRED,
+  HAND_OUT_EVENT_TAKEN,
+} from '@/lib/bundles/hand-out-event-words';
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -1099,6 +1102,12 @@ export class BundlesService {
           'conflict',
           'This distribution was already submitted with different details. Start a new distribution.',
         );
+      }
+      // One hand-out per event (0082): another person, or a copy replayed
+      // after the event was completed, got there first. A conflict (the
+      // phone shows it and does not queue it), never an internal error.
+      if (error.code === '23505' && /bundle_distributions_event_uniq/.test(msg)) {
+        throw new ServiceError('conflict', HAND_OUT_EVENT_TAKEN);
       }
       if (msg.includes('insufficient_stock')) {
         throw new ServiceError(
