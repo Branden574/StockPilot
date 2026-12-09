@@ -71,7 +71,7 @@ import { CRATE_COLORS, GRADES } from '@/lib/book-storage';
 import { compressImageVariants } from '@/lib/image-variants';
 import { VARIANT_MIME } from '@/lib/image-variants.config';
 import { isControlFlow } from '@/lib/control-flow';
-import { requestFailedMessage, requestUnconfirmedMessage } from '@/lib/request-failure';
+import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { isNoAnswer, SERVER_UNREACHABLE_COPY } from '@/lib/request-failure-copy';
 import { resolveListReturnHref } from '@/lib/last-list-url';
 import { useUnsavedWork } from '@/lib/unsaved-work';
@@ -1742,11 +1742,15 @@ export function ItemForm({
     } catch (e) {
       // The redirect to sign-in is already under way: say nothing.
       if (isControlFlow(e)) return;
-      // No answer came back (B40). An edit sets values, so trying again is
-      // safe; a create may have been made, so the person looks first.
+      // No answer came back (B40). The save may have landed before the answer
+      // was lost, so the person looks first, on an edit as on a create.
       toast.error(
         isEdit
-          ? requestFailedMessage(e, isBook ? 'save this book' : 'save the item')
+          ? requestUnconfirmedMessage(
+              e,
+              isBook ? 'this book was saved' : 'the item was saved',
+              isBook ? 'this book' : 'the item',
+            )
           : requestUnconfirmedMessage(
               e,
               isBook ? 'this book was created' : 'the item was created',
