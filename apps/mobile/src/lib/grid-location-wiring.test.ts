@@ -35,6 +35,20 @@ describe('the expanded Items placement card', () => {
   });
 });
 
+describe('the size-run card on the Items Grid (N65)', () => {
+  const src = read('app/(drawer)/(tabs)/inventory.tsx');
+  const grid = src.slice(src.indexOf('const renderGridItem'));
+  const run = grid.slice(
+    grid.indexOf("if (row.kind === 'header')"),
+    grid.indexOf("if (row.kind === 'explicit-header'"),
+  );
+
+  it('names the racks its sizes sit on and wraps them when stacked, as the other group cards', () => {
+    expect(run).toContain('places={row.places}');
+    expect(run).toContain('stacked={stackRows}');
+  });
+});
+
 describe('the shared cell', () => {
   const src = read('src/components/photo-grid-cell.tsx');
   it('wraps the secondary line when stacked', () => {
