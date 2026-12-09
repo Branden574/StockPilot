@@ -129,6 +129,8 @@ export type GroupedRow<T extends GroupableItem> =
       groupId: string | null;
       /** The group's counting unit, when the screen resolved one. */
       countingUnit: string | null;
+      /** First member, in listed order, with a picture (N54); null: none. */
+      coverUrl: string | null;
     }
   // Model B same-SKU collapse header (new). `reorderPoint` is the SUM of the
   // group's placements' reorder points (see `emitEntry` for why), so the
@@ -162,6 +164,8 @@ export type GroupedRow<T extends GroupableItem> =
        * defect it exists to prevent.
        */
       partial: boolean;
+      /** First placement with a picture (N54); null: none. */
+      coverUrl: string | null;
     }
   // Group selected (0400): an explicit display group with two or more of its
   // records here. Every figure is derived from those records (each counted
@@ -422,6 +426,7 @@ export function buildGroupedRows<T extends GroupableItem>(
         // Exact unless the caller's read was capped — group-aware pagination
         // guarantees these placements ARE the SKU's placements.
         partial: datasetIsTruncated,
+        coverUrl: groupCoverRow(e.rows, (r) => r.imageUrl)?.imageUrl ?? null,
       });
       continue;
     }
@@ -437,6 +442,7 @@ export function buildGroupedRows<T extends GroupableItem>(
         sizeCount: g.sizeCount,
         groupId: g.groupId,
         countingUnit: g.countingUnit,
+        coverUrl: groupCoverRow(g.members, (r) => r.imageUrl)?.imageUrl ?? null,
       });
       continue;
     }
