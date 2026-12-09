@@ -179,6 +179,15 @@ const INTERNAL_REASON_TOKENS = new Set([
  */
 const MACHINE_TOKEN_RE = /^[a-z0-9]+(?:_[a-z0-9]+)+$/;
 
+/** True when a reason is a code a writer put there (bundle_distribution, no_stock,
+ *  any single lower_snake_case token), not words a person typed. Surfaces that
+ *  print a movement's reason beside its type use this to print nothing instead. */
+export function isInternalMovementReason(reason: string | null | undefined): boolean {
+  const t = (reason ?? '').trim().toLowerCase();
+  if (!t) return false;
+  return INTERNAL_REASON_TOKENS.has(t) || MACHINE_TOKEN_RE.test(t);
+}
+
 /** A note/reason that is nothing but a bare uuid is an identifier, not prose.
  *  Same shape — and now literally the same regex — as the receipt sentinel in
  *  `movement-note-sentinel.ts`, which is the one definition in the repo. */

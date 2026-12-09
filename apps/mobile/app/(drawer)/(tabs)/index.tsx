@@ -27,7 +27,6 @@ import { useBottomTabBarHeight } from 'expo-router/js-tabs';
 
 import {
   collectLegacyRefIdsByKind,
-  movementReasonTeaser,
   orderNumberLabels,
   returnNumberLabels,
 } from '@stockpilot/core';
@@ -54,6 +53,7 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { useAuth } from '@/lib/auth-context';
 import { HOME_BUNDLES_SUBTITLE } from '@/lib/cta-gating';
+import { homeMovementReason, homeMovementVerb } from '@/lib/home-movement';
 import { useEnabledModules } from '@/lib/enabled-modules';
 import { ORDER_SUPPLIES_COPY } from '@/lib/order-storefront/order-this-item';
 import { showPlaceOrder } from '@/lib/orders-list';
@@ -110,19 +110,6 @@ interface RpcRead {
   data: unknown;
   error: unknown;
 }
-
-const MOVEMENT_VERB: Record<string, string> = {
-  add: 'Added',
-  remove: 'Removed',
-  adjust: 'Adjusted',
-  transfer: 'Transferred',
-  receive_po: 'Received',
-  return: 'Returned',
-  damage: 'Damaged',
-  loss: 'Lost',
-  correction: 'Corrected',
-  initial: 'Initialized',
-};
 
 const SHORT_MONTH = [
   'Jan',
@@ -413,7 +400,7 @@ export default function Home() {
             itemName: (itemObj?.name as string | undefined) ?? 'Unknown item',
             movementType: r.movement_type as string,
             quantityChange: Number(r.quantity_change) || 0,
-            reason: movementReasonTeaser((r.reason as string | null) ?? null, refLabelById),
+            reason: homeMovementReason((r.reason as string | null) ?? null, refLabelById),
             createdAt: r.created_at as string,
           };
         }),
@@ -775,7 +762,7 @@ function MovementMiniRow({
   const Icon = isAdd ? Plus : isSub ? Minus : RotateCcw;
   // The per-mode tones: accent in, refusal red out, warning for a zero change.
   const pipColor = isAdd ? c.accent : isSub ? c.critText : c.warnText;
-  const verb = MOVEMENT_VERB[m.movementType] ?? m.movementType;
+  const verb = homeMovementVerb(m.movementType);
   const time = new Date(m.createdAt).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',

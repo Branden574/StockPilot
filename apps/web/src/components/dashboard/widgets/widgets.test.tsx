@@ -386,6 +386,25 @@ describe("Recent activity: today's activity", () => {
     expect(second).toHaveTextContent('-2');
   });
 
+  it('names every type the ledger allows in words, and prints no code as a reason', () => {
+    const types = [
+      'add', 'remove', 'adjust', 'transfer', 'receive_po', 'return', 'damage', 'loss',
+      'correction', 'initial', 'bundle_assembly', 'bundle_distribution', 'bundle_shortage',
+    ];
+    render(
+      <RecentActivityWidget
+        {...makeProps({
+          recentMovements: types.map((t, i) =>
+            movement({ id: `t${i}`, movement_type: t, quantity_change: -1, reason: t }),
+          ),
+        })}
+      />,
+    );
+    for (const row of screen.getAllByRole('listitem')) {
+      expect(row.textContent ?? '').not.toMatch(/[a-z]+_[a-z]+/);
+    }
+  });
+
   // FX5 (DESIGN-SPEC 6.16 "the type in its tone at 500", 6.10 movement type
   // tones and words): the type took its colour from the sign of the change
   // and printed the raw code, so Correction read in the accent here and in
