@@ -3,7 +3,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { clearPageOrganization, currentPageOrganization } from '@/lib/page-organization/client';
-import { PAGE_ORGANIZATION_HEADER } from '@/lib/page-organization/header';
+import { PAGE_ORGANIZATION_HEADER, PAGE_ORGANIZATION_PARAM } from '@/lib/page-organization/header';
 
 import { PageOrganization } from './page-organization';
 
@@ -47,6 +47,26 @@ describe('PageOrganization', () => {
     expect(currentPageOrganization()).toBe(ORG_A);
     await window.fetch('/api/v1/locations');
     expect(sent).toEqual([{ url: '/api/v1/locations', organization: ORG_A }]);
+  });
+
+  it('once mounted, a report file link names the organization when it is pressed', () => {
+    render(
+      <>
+        <PageOrganization organizationId={ORG_A} />
+        <a href="/api/reports/dead-stock/csv?days=30">CSV</a>
+      </>,
+    );
+    const a = document.querySelector('a')!;
+    const stop = (e: Event) => e.preventDefault();
+    document.addEventListener('click', stop);
+    try {
+      a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    } finally {
+      document.removeEventListener('click', stop);
+    }
+    expect(a.getAttribute('href')).toBe(
+      `/api/reports/dead-stock/csv?days=30&${PAGE_ORGANIZATION_PARAM}=${ORG_A}`,
+    );
   });
 
   it('is in place before any effect of the page below it runs, so a request sent on mount carries it', async () => {

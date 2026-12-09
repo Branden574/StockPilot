@@ -32,6 +32,8 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => refs.client 
 import {
   PAGE_ORGANIZATION_CHANGED_COPY,
   PAGE_ORGANIZATION_HEADER,
+  PAGE_ORGANIZATION_PARAM,
+  PAGE_ORGANIZATION_REFUSED_LOG,
 } from '@/lib/page-organization/header';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 import { verifiedSessionAuth } from '@/test/verified-session-stub';
@@ -167,7 +169,11 @@ function fromPhone(organizationId: string, extra: Record<string, string> = {}): 
   const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
   const phoneCall = `${encode({ alg: 'HS256' })}.${encode(payload)}.${encode({ made: 'up' })}`;
   return new Request(URL_, {
-    headers: { authorization: `Bearer ${phoneCall}`, 'x-organization-id': organizationId, ...extra },
+    headers: {
+      authorization: `Bearer ${phoneCall}`,
+      'x-organization-id': organizationId,
+      ...extra,
+    },
   });
 }
 
@@ -290,5 +296,121 @@ describe('signedOutAnswer for the mark', () => {
     const res = signedOutAnswer(req, 'Unauthorized', { 'Content-Type': 'text/plain' });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual(REFUSED_409.body);
+  });
+});
+
+/**
+ * A link or a window the page opens to an /api route (a report file, an
+ * export, a print page). The browser loads it itself, so it carries no header:
+ * the page writes the organization it was drawn for into the address
+ * (lib/page-organization/client.ts), and the same comparison holds.
+ */
+const FILE_URL = 'https://app.example.test/api/reports/dead-stock/csv?days=30';
+
+function linkFromPage(
+  page: string | undefined,
+  extra: Record<string, string> = {},
+  base = FILE_URL,
+): Request {
+  const url = new URL(base);
+  if (page !== undefined) url.searchParams.set(PAGE_ORGANIZATION_PARAM, page);
+  return new Request(url, {
+    headers: {
+      cookie: 'sb-example-auth-token=abc',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+      ...extra,
+    },
+  });
+}
+
+describe('a link the page opens to an /api file', () => {
+  it('match: the link names the active organization, and gets its context', async () => {
+    const req = linkFromPage(ORG_B);
+    expect((await withApiContext(req))?.organizationId).toBe(ORG_B);
+    expect(apiRefusalOf(req)).toBeNull();
+  });
+
+  it('absent or empty: a link that names no page organization is answered exactly as before', async () => {
+    for (const page of [undefined, '', '   ']) {
+      const req = linkFromPage(page);
+      expect((await withApiContext(req))?.organizationId).toBe(ORG_B);
+      expect(apiRefusalOf(req)).toBeNull();
+    }
+  });
+
+  it.each([
+    ['another organization of the caller', ORG_A],
+    ['an organization the caller does not belong to', ORG_ELSEWHERE],
+    ['a value that is not an id', 'not-an-id'],
+  ])('mismatch (%s): no context, before the route reads anything', async (_label, page) => {
+    const req = linkFromPage(page);
+    world.tables = [];
+    expect(await withApiContext(req)).toBeNull();
+    expect(apiRefusalOf(req)).toBe('organization_changed');
+  });
+
+  it('opened in the browser, the refusal is the sentence itself, as plain text, never stored', async () => {
+    const req = linkFromPage(ORG_A);
+    await withApiContext(req);
+    const res = signedOutAnswer(req, { error: 'unauthenticated' });
+    expect(res.status).toBe(409);
+    expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect(res.headers.get('content-disposition')).toBeNull();
+    const text = await res.text();
+    expect(text).toBe(PAGE_ORGANIZATION_CHANGED_COPY);
+    expect(text).not.toContain(ORG_A);
+    expect(text).not.toContain(ORG_B);
+  });
+
+  it('fetched by the page (a download it saves itself), the refusal stays the 409 body the page reads', async () => {
+    const req = linkFromPage(ORG_A, { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' });
+    await withApiContext(req);
+    expect(await answerOf(req)).toEqual(REFUSED_409);
+  });
+
+  it('a link and a header that disagree are refused: either one naming another organization is enough', async () => {
+    const headerOther = linkFromPage(ORG_B, { [PAGE_ORGANIZATION_HEADER]: ORG_A });
+    expect(await withApiContext(headerOther)).toBeNull();
+    const linkOther = linkFromPage(ORG_A, { [PAGE_ORGANIZATION_HEADER]: ORG_B });
+    expect(await withApiContext(linkOther)).toBeNull();
+    const both = linkFromPage(ORG_B, { [PAGE_ORGANIZATION_HEADER]: ORG_B });
+    expect((await withApiContext(both))?.organizationId).toBe(ORG_B);
+  });
+
+  it('the parameter never chooses the organization', async () => {
+    for (const page of [ORG_A, ORG_B, ORG_ELSEWHERE, undefined]) {
+      const ctx = await withApiContext(linkFromPage(page));
+      if (ctx) expect(ctx.organizationId).toBe(ORG_B);
+    }
+  });
+
+  it('the phone is unaffected: it sends no parameter', async () => {
+    const req = fromPhone(ORG_A);
+    expect((await withApiContext(req))?.organizationId).toBe(ORG_A);
+  });
+
+  it('logs the one refusal line, with the method and the path and never the address with its query', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const req = linkFromPage(ORG_A);
+    await withApiContext(req);
+    expect(info).toHaveBeenCalledWith(PAGE_ORGANIZATION_REFUSED_LOG, {
+      method: 'GET',
+      path: '/api/reports/dead-stock/csv',
+    });
+    expect(JSON.stringify(info.mock.calls)).not.toContain(ORG_A);
+  });
+});
+
+describe('the refusal line', () => {
+  it('an /api call writes the same line as an action, so counting it counts every refusal', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    await withApiContext(fromPage(ORG_A));
+    expect(PAGE_ORGANIZATION_REFUSED_LOG.startsWith('[page-organization] refused')).toBe(true);
+    expect(info).toHaveBeenCalledWith(PAGE_ORGANIZATION_REFUSED_LOG, {
+      method: 'GET',
+      path: '/api/v1/locations',
+    });
   });
 });

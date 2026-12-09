@@ -669,6 +669,10 @@ export function bookReportExportRefusalText(r: {
     return BOOK_REPORT_EXPORT_FORBIDDEN;
   }
   if (r.status === 429) return bookReportExportRetryText(r.retryAfterSeconds ?? null);
+  // The web page was drawn for another organization than the one active now
+  // (switched in another tab or window): the server's sentence says so and
+  // what to do.
+  if (r.status === 409 && r.reason === 'organization_changed' && sentence) return sentence;
   if (r.status === 503 && r.reason === 'timeout') return BOOK_REPORT_TIMEOUT;
   return BOOK_REPORT_SERVER_PROBLEM;
 }

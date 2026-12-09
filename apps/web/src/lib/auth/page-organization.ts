@@ -18,8 +18,11 @@
 //      panel as a fetch call, switch back to A, and run the copied call in
 //      the console (it then leaves WITH the page's header for A). It must
 //      answer with page data and the server log must show NO
-//      "[page-organization] refused" line. A refusal there means the built
-//      app no longer shares Next's request store with this module.
+//      "[page-organization] refused" line (PAGE_ORGANIZATION_REFUSED_LOG:
+//      the one line every refusal writes, an action's here and an /api
+//      call's or a download's in lib/auth/api-context.ts with its method and
+//      path). A refusal there means the built app no longer shares Next's
+//      request store with this module.
 //   4. With a platform admin: act as an organization, then leave from the
 //      banner. It must return to the console with no error page.
 //
@@ -27,7 +30,11 @@
 // steps 3 and 4.
 import { workUnitAsyncStorage } from 'next/dist/server/app-render/work-unit-async-storage.external';
 
-import { PAGE_ORGANIZATION_HEADER, pageOrganizationDiffers } from '@/lib/page-organization/header';
+import {
+  PAGE_ORGANIZATION_HEADER,
+  PAGE_ORGANIZATION_REFUSED_LOG,
+  pageOrganizationDiffers,
+} from '@/lib/page-organization/header';
 import { pageOrganizationChangedError } from '@/server/services/context';
 
 /**
@@ -86,6 +93,6 @@ export function assertPageOrganization(
   if (drawingAPage()) return;
   // One fixed info line, so the refusal shows in the runtime logs beside the
   // request's own path. Nothing of the request is in it.
-  console.info('[page-organization] refused a request from a page drawn for another organization');
+  console.info(PAGE_ORGANIZATION_REFUSED_LOG);
   throw pageOrganizationChangedError();
 }
