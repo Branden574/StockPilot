@@ -115,7 +115,7 @@ describe('the routes and the way in', () => {
       }
     }
     expect(count(checkout, 'session.submit(')).toBe(1);
-    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}/);
+    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}/);
   });
 
   it('the deep link: a rewrite rule above the other orders rules, and the static cold-start shim', () => {
@@ -343,13 +343,13 @@ describe('the cart, the lock and the send', () => {
     for (const src of [catalog, checkout]) {
       expect(src).not.toMatch(/cartReducer\(/);
     }
-    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}\s+disabled=\{blockedBy !== null \|\| sending\}/);
+    expect(checkout).toMatch(/onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}\s+disabled=\{blockedBy !== null \|\| sending\}/);
     expect(checkout).toContain('const blockedBy = session.submitBlockedBy(offline);');
     expect(checkout).toContain('accessibilityHint={blockedBy ?? undefined}');
   });
 
   it('Submit is gone while the cart is locked; the panel takes its place', () => {
-    expect(checkout).toMatch(/\{locked \? null : \(\s*<Pressable\s+onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void session\.submit\(offline\);\s*\}\}/);
+    expect(checkout).toMatch(/\{locked \? null : \(\s*<Pressable\s+onPress=\{\(\) => \{\s*notesDraft\.flush\(\);\s*void submitAfterSameOrderCheck\(\);\s*\}\}/);
     expect(checkout).toMatch(/<UnconfirmedPanel\s+state=\{snap\.submission\.state\}/);
     expect(catalog).toMatch(/<UnconfirmedPanel\s+state=\{snap\.submission\.state\}/);
   });
@@ -1189,5 +1189,27 @@ describe('Recent items and Order again (F6-1)', () => {
     const plan = src.indexOf('orderAgainPlan(order');
     expect(plan).toBeGreaterThan(-1);
     expect(plan).toBeLessThan(src.indexOf('for (const l of plan.add)'));
+  });
+});
+
+describe('The identical-order check and the method default (F6-3)', () => {
+  it('the storefront starts a fresh empty cart on the method of the last order in the warehouse, through the cart\'s own setup action', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('lastOrderMethod(orders)');
+    expect(src).toMatch(/type: 'set-setup',\s*patch: \{ fulfillmentType: method \}/);
+    // Only a cart with no lines and no choice yet (Pickup): never a person's own pick.
+    expect(src).toContain("cart.lines.length === 0 && cart.fulfillmentType === 'pickup'");
+  });
+
+  it('Submit reads the person\'s recent orders first, asks once when the cart repeats one of the last 24 hours, and lets a failed read through', () => {
+    const src = codeOnly(read(SCREENS.checkout));
+    expect(src).toContain('readRecentOrders(supabase, {');
+    expect(src).toContain('const send = () => void session.submit(offline);');
+    expect(src).toContain('sameOrderCheck({');
+    expect(src).toContain('sameOrderCopy(clockLabel(same.placedAt))');
+    expect(src).toContain('SAME_ORDER_PLACE_AGAIN_COPY');
+    expect(src).toContain('SAME_ORDER_GO_BACK_COPY');
+    // The check never blocks a send: the read is skipped offline and a failure submits as before.
+    expect(src).toMatch(/catch \{[^}]*\}\s*send\(\);/s);
   });
 });

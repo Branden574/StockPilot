@@ -408,7 +408,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // The order storefront (native-core). checkout.tsx and catalog-screen.tsx
   // are pinned to main's own files at 778b42231 (Add all, #494, merged in
   // 2026-11-10): Classic changed on main, and the pin follows main's code.
-  'app/order/new/checkout.tsx': '46e51a5768f765dac95b1a8928fe6b19a74ed2bdd04d197036fc82995be47118',
+  // Re-pinned for F6-3 (Classic is meant to change: Submit first asks, once, when the cart repeats an order the person placed in the last 24 hours: "You placed the same order at <time>. Place it again?" with Place again and Go back; reason = F6-3 identical-order check and method
+  // default, owner's yes to the features decisions 2026-12-09). Before this the pin was 46e51a57...7118.
+  'app/order/new/checkout.tsx': 'e10cad3a609ef384c59d6d4c9b30ddcbe3b364b98432f746fce62109d95bd89f',
   'app/order/new/placed.tsx': '38c0ca856081d4cd2035d7ed5c45a0eb1cc8783fb18cfdba8dd84e672130a959',
   // Re-pinned for F6-1 with the owner's yes to the features decisions 2026-12-09 (Classic is meant
   // to change: the storefront home lists Recent items and Order again, from the person's own
@@ -417,8 +419,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the F6-1 review fix (Classic is meant to change: Order again leaves out a line the
   // server refused, as the web does, and counts it as left out, instead of stopping partway; owner's
   // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
+  // Re-pinned for F6-3 (Classic is meant to change: a fresh cart starts on the method of the last order in the warehouse; reason = F6-3 identical-order check and method
+  // default, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
   'src/components/order-storefront/catalog-screen.tsx':
-    'ad4b59a1e2d6519d36b790979ebf6d6e30f427cae8164d66be4733e5da2073f4',
+    '696608297ad1915516ca2083743358082829edbd9eb91fcf5fdfa93926d4aba0',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).

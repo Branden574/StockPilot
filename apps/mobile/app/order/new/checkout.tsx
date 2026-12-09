@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -40,6 +41,10 @@ import {
   checkoutNotesCounterSpokenCopy,
   neededByZoneNote,
   storefrontPickupHintCopy,
+  SAME_ORDER_GO_BACK_COPY,
+  SAME_ORDER_PLACE_AGAIN_COPY,
+  sameOrderCheck,
+  sameOrderCopy,
   type CartAction,
 } from '@stockpilot/core';
 
@@ -66,7 +71,9 @@ import { MIN_TAP, NOTES_FIELD_HEIGHT, STOREFRONT_GUTTER, storefrontLayout } from
 import { createNotesDraft, type NotesDraft } from '@/lib/order-storefront/notes-draft';
 import { storefrontOutcome, storefrontStateMessage } from '@/lib/order-storefront/outcome';
 import { storefrontSession, useOffline, useStorefront, useStorefrontScope } from '@/lib/order-storefront/runtime';
-import { requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
+import { readRecentOrders } from '@/lib/order-storefront/recent';
+import { clockLabel, requesterRowValue, siteAddressLines, siteLabel } from '@/lib/order-storefront/setup';
+import { supabase } from '@/lib/supabase';
 import { BUTTON_RADIUS } from '@/components/ui/tones';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useSheetKeyboard } from '@/lib/use-sheet-keyboard';
@@ -257,6 +264,36 @@ export default function Checkout() {
   // may is said in a visible line, Submit waits, and a tap sets Myself.
   const forRow = forRowView({ canOrderOnBehalf: ready.viewer.canOrderOnBehalf, onBehalfOf: cart.onBehalfOf, lockHint });
 
+
+  // The soft identical-order check (F6-3, FEATURES-PLAN F6.4): before a send, an
+  // order this person placed in this warehouse in the last 24 hours with the
+  // same lines and quantities is asked about once. It never blocks: offline it
+  // is skipped, a failed read sends as before, and "Place again" sends.
+  async function submitAfterSameOrderCheck() {
+    const send = () => void session.submit(offline);
+    const scope = snap?.scope;
+    const warehouseId = snap?.warehouseId;
+    const lines = cart.lines.filter((l) => l.quantity > 0).map((l) => ({ itemId: l.itemId, quantity: l.quantity }));
+    if (offline || !scope || !warehouseId || lines.length === 0) {
+      send();
+      return;
+    }
+    try {
+      const orders = await readRecentOrders(supabase, { userId: scope.userId, orgId: scope.orgId, warehouseId });
+      const same = sameOrderCheck({ cartLines: lines, orders, now: Date.now() });
+      if (same) {
+        Alert.alert(sameOrderCopy(clockLabel(same.placedAt)), undefined, [
+          { text: SAME_ORDER_GO_BACK_COPY, style: 'cancel' },
+          { text: SAME_ORDER_PLACE_AGAIN_COPY, onPress: send },
+        ]);
+        return;
+      }
+    } catch {
+      // The check is a courtesy; a read that fails never stops the order.
+    }
+    send();
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: lg ? 'transparent' : c.paper }}>
       {lg ? <SceneBackground /> : null}
@@ -417,7 +454,7 @@ export default function Checkout() {
                   onPress={() => {
                     // What is typed in the notes goes into the cart first.
                     notesDraft.flush();
-                    void session.submit(offline);
+                    void submitAfterSameOrderCheck();
                   }}
                   disabled={blockedBy !== null || sending}
                   accessibilityRole="button"

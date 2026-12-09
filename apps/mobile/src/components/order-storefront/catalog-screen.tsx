@@ -58,6 +58,7 @@ import {
   maxKits,
   orderAgainAddedCopy,
   orderAgainLeftOutCopy,
+  lastOrderMethod,
   orderAgainPlan,
   orderItemRefusalCopy,
   storefrontItemCountCopy,
@@ -289,6 +290,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   const orderAgainNote = recentState && recentState.key === recentKey ? recentState.note : null;
   const recentRead = React.useRef<{ key: string; at: number } | null>(null);
   const recentSeq = React.useRef(0);
+  const methodDefaultFor = React.useRef<string | null>(null);
   useFocusEffect(
     React.useCallback(() => {
       if (!recentScope || !recentKey) return undefined;
@@ -300,6 +302,15 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
           if (seq !== recentSeq.current) return;
           recentRead.current = { key: recentKey, at: Date.now() };
           setRecentState((prev) => ({ key: recentKey, orders, note: prev?.key === recentKey ? prev.note : null }));
+          // The method default (F6-3): a fresh cart (no lines, still on Pickup) starts on
+          // the method of the last order in this warehouse. Once per warehouse and
+          // arrival, and never over a cart that has anything in it.
+          const cart = session.getSnapshot().cart;
+          if (methodDefaultFor.current !== recentKey && cart && cart.lines.length === 0 && cart.fulfillmentType === 'pickup') {
+            methodDefaultFor.current = recentKey;
+            const method = lastOrderMethod(orders);
+            if (method !== 'pickup') void session.dispatch({ type: 'set-setup', patch: { fulfillmentType: method } });
+          }
         },
         () => {
           if (seq !== recentSeq.current) return;

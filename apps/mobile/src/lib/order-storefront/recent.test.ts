@@ -55,6 +55,21 @@ describe('readRecentOrders', () => {
     expect(inValues(lineCall, 'order_request_id')).not.toContain('o-other-wh');
   });
 
+  it('marks the orders the person placed and carries the method of each (F6-3)', async () => {
+    const client = fakePostgrest(
+      server({
+        mine: [{ id: 'o-mine', order_number: 1, created_at: '2026-02-01T00:00:00Z', warehouse_id: 'wh-1', fulfillment_type: 'delivery' }],
+        byId: [{ id: 'o-placed', order_number: 2, created_at: '2026-02-02T00:00:00Z', warehouse_id: 'wh-1', fulfillment_type: 'pickup' }],
+      }),
+    );
+    const orders = await readRecentOrders(client, SCOPE);
+    expect(orders.find((o) => o.id === 'o-placed')).toMatchObject({ placedByMe: true, fulfillmentType: 'pickup' });
+    expect(orders.find((o) => o.id === 'o-mine')).toMatchObject({ placedByMe: false, fulfillmentType: 'delivery' });
+    for (const c of client.calls.filter((c) => c.table === 'order_requests')) {
+      expect(JSON.stringify(c)).toContain('fulfillment_type');
+    }
+  });
+
   it('fails when a read fails, never answering "no orders"', async () => {
     const client = fakePostgrest((call) =>
       call.table === 'order_submissions'
