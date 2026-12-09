@@ -802,12 +802,20 @@ describe('describeFailure', () => {
     );
   });
 
-  it('says a plain sentence, never validation text, when there is no warehouse (N47)', () => {
-    // A member with no warehouse reaches the form with warehouseId null; the shared schema's own
-    // "Expected string, received null" must not reach the screen. The sentence is the one the Add
-    // Item and Add Book cards already show for an empty warehouse list.
+  it('says only what is true about the warehouse, never validation text (N47)', () => {
+    const fail = (message: string) => ({ ok: false as const, message, field: 'warehouseId' });
     for (const message of ['Expected string, received null', 'Invalid input', 'Required']) {
-      expect(describeFailure({ ok: false, message, field: 'warehouseId' })).toBe(
+      // No context (the Add Item and Add Book cards, whose own empty-list line says the same).
+      expect(describeFailure(fail(message))).toBe('No warehouses cached. Refresh and try again.');
+      // Warehouses are listed and none is chosen (the chip was tapped off): never "no warehouses".
+      expect(describeFailure(fail(message), { listed: 2, seesEvery: false })).toBe('Pick a warehouse first.');
+      expect(describeFailure(fail(message), { listed: 1, seesEvery: true })).toBe('Pick a warehouse first.');
+      // A member with no assigned warehouse: the web's sentence.
+      expect(describeFailure(fail(message), { listed: 0, seesEvery: false })).toBe(
+        'You have no assigned warehouses. An admin can adjust warehouse access from the Team page.',
+      );
+      // An empty cache for a member who sees every warehouse.
+      expect(describeFailure(fail(message), { listed: 0, seesEvery: true })).toBe(
         'No warehouses cached. Refresh and try again.',
       );
     }
@@ -816,7 +824,9 @@ describe('describeFailure', () => {
       [{ size: '10.5', quantity: 1 }],
     );
     expect(built.ok).toBe(false);
-    if (!built.ok) expect(describeFailure(built)).toBe('No warehouses cached. Refresh and try again.');
+    if (!built.ok) {
+      expect(describeFailure(built, { listed: 3, seesEvery: false })).toBe('Pick a warehouse first.');
+    }
   });
 
   it('falls back to the bare message when there is no field', () => {

@@ -19,6 +19,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  isManagerOrAbove,
   newRackBlockerFor,
   SIZE_SYSTEM_LABELS,
   SIZE_SYSTEMS,
@@ -383,6 +384,9 @@ export default function NewItem() {
   const [locations, setLocations] = React.useState<{ id: string; name: string }[]>([]);
   const [charters, setCharters] = React.useState<{ id: string; name: string }[]>([]);
   const [warehouses, setWarehouses] = React.useState<CachedWarehouse[]>([]);
+  // What the warehouse sentence may say: how many are listed, and whether this member sees every one
+  // (an unknown role keeps the cache sentence).
+  const whContext = { listed: warehouses.length, seesEvery: role ? isManagerOrAbove(role) : true };
 
   const [categoryId, setCategoryId] = React.useState<string | null>(null);
   const [supplierId, setSupplierId] = React.useState<string | null>(null);
@@ -929,7 +933,7 @@ export default function NewItem() {
         }
         const checked = buildSizedVariantsInput(form, variants);
         if (!checked.ok) {
-          Alert.alert('Check the form', describeFailure(checked));
+          Alert.alert('Check the form', describeFailure(checked, whContext));
           return;
         }
         const rackForm = await confirmRackForCreate(
@@ -939,7 +943,7 @@ export default function NewItem() {
         if (!rackForm) return;
         const built = rackForm === form ? checked : buildSizedVariantsInput(rackForm, variants);
         if (!built.ok) {
-          Alert.alert('Check the form', describeFailure(built));
+          Alert.alert('Check the form', describeFailure(built, whContext));
           return;
         }
         const { created, ids, placementFailed } = await submitSizedVariants(built.input);
@@ -1004,7 +1008,7 @@ export default function NewItem() {
       }
       const checked = buildCreateItemInput(form);
       if (!checked.ok) {
-        Alert.alert('Check the form', describeFailure(checked));
+        Alert.alert('Check the form', describeFailure(checked, whContext));
         return;
       }
       const rackForm = await confirmRackForCreate(
@@ -1014,7 +1018,7 @@ export default function NewItem() {
       if (!rackForm) return;
       const built = rackForm === form ? checked : buildCreateItemInput(rackForm);
       if (!built.ok) {
-        Alert.alert('Check the form', describeFailure(built));
+        Alert.alert('Check the form', describeFailure(built, whContext));
         return;
       }
       const { id, placementFailed } = await submitCreateItem(built.input);
