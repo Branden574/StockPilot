@@ -35,7 +35,7 @@ interface OrgSwitcherProps {
 /**
  * The role a membership row carries, in the words the rest of the app uses
  * (the sidebar foot and the account menu: "Super Admin (Owner)", "Warehouse
- * User", "Read-Only Auditor"), not the raw database token. A token this build
+ * User", "Viewer"), not the raw database token. A token this build
  * does not know is shown as it is rather than hidden.
  */
 export function membershipRoleLabel(role: string): string {

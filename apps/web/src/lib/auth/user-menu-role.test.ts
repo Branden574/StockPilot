@@ -21,7 +21,8 @@ describe('userMenuRoleLabel', () => {
     expect(userMenuRoleLabel('admin')).toBe('Super Admin');
     expect(userMenuRoleLabel('manager')).toBe('Manager');
     expect(userMenuRoleLabel('staff')).toBe('Warehouse User');
-    expect(userMenuRoleLabel('viewer')).toBe('Read-Only Auditor');
+    // N21: one name for the role everywhere (core's label).
+    expect(userMenuRoleLabel('viewer')).toBe('Viewer');
   });
 
   it('is what the dashboard layout shows in the user menu', () => {

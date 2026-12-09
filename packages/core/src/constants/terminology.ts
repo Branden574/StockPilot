@@ -72,7 +72,7 @@ export const ROLE_LABELS: Record<Role, RoleLabel> = {
   },
   viewer: {
     token: 'viewer',
-    label: 'Read-Only Auditor',
+    label: 'Viewer',
     description: 'View-only access to assigned warehouse(s).',
     isAdmin: false,
     isManager: false,
