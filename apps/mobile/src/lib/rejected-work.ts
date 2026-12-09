@@ -84,8 +84,8 @@ export function rejectedWhen(at: number, now: number): string {
  * this account's rejected record and the changes HELD for another account on
  * this device (queued by someone else, waiting for them to sign in here again;
  * outbox-scope.ts). Held work is not this person's to act on, but it is on the
- * device and only this screen can discard it, so the row must not say "None"
- * over it.
+ * device and Unsent work says so in one line (HELD_FOR_ANOTHER_ACCOUNT_LINE),
+ * so the row must not say "None" over it.
  *
  * `unconfirmed` (default 0) is the part of `rejected` that is a stock
  * adjustment sent from the outbox whose answer never came back
@@ -106,3 +106,13 @@ export function unsentWorkDetail(counts: {
   if (counts.held > 0) parts.push(`${counts.held} from another account`);
   return parts.length > 0 ? parts.join(' · ') : 'None';
 }
+
+/**
+ * Settings > Unsent work's one line for changes another account saved on this
+ * phone (N70, 2026-12-09). Unsent work lists only the signed-in person's own
+ * rows; another account's waiting rows are said here, with no kind, no age and
+ * no Discard. They stay on the phone, untouched, and go out when that account
+ * signs in here again (outbox-scope.ts).
+ */
+export const HELD_FOR_ANOTHER_ACCOUNT_LINE =
+  'Changes saved by another account on this phone are waiting for that account.';

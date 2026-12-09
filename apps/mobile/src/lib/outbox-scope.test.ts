@@ -600,7 +600,7 @@ describe('ONE predicate: both drains and every counter use outbox-scope.ts (patt
         expect(body, fn).toContain('liveOutboxScope()');
       }
     }
-    for (const fn of ['listHeld', 'countHeld']) {
+    for (const fn of ['countHeld']) {
       const body =
         queue.slice(queue.indexOf(`export async function ${fn}(`)).split('\n}\n')[0] ?? '';
       expect(body, fn).toContain('${HELD_FOR_OTHER_SQL}');

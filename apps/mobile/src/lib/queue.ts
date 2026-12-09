@@ -458,30 +458,17 @@ export async function listRejected(limit = 100): Promise<PendingActionRow[]> {
 }
 
 /**
- * Rows HELD for another account: queued on this device by someone else and
- * waiting, untouched, for them to sign in here again. Never sent under the
- * live account (outbox-scope.ts). Settings > Unsent work lists them as
- * "Queued by another account" with Discard; the payload is not shown.
+ * How many rows are HELD for another account: queued on this device by
+ * someone else and waiting, untouched, for them to sign in here again. Never
+ * sent under the live account (outbox-scope.ts). Settings > Unsent work says
+ * so in one line, with no list and no Discard (N70); only this count is read.
  */
-export async function listHeld(limit = 100): Promise<PendingActionRow[]> {
-  const db = await getDb();
-  const { userId } = await liveOutboxScope();
-  // With no account readable, "another account's" cannot be told from the
-  // person's own: list nothing rather than offer their own work for Discard.
-  if (!userId) return [];
-  const rows = await db.getAllAsync<PendingActionDbRow>(
-    `select * from pending_actions where status in ('pending','failed')
-        and ${HELD_FOR_OTHER_SQL}
-      order by created_at desc limit ?`,
-    [userId, limit],
-  );
-  return rows.map(rowFromDb);
-}
-
 export async function countHeld(): Promise<number> {
   const db = await getDb();
   const { userId } = await liveOutboxScope();
-  if (!userId) return 0; // see listHeld
+  // With no account readable, "another account's" cannot be told from the
+  // person's own: count nothing.
+  if (!userId) return 0;
   const row = await db.getFirstAsync<{ n: number }>(
     `select count(*) as n from pending_actions where status in ('pending','failed')
         and ${HELD_FOR_OTHER_SQL}`,

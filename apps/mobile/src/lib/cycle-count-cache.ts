@@ -839,34 +839,6 @@ export async function outboxMarkSending(
 }
 
 /**
- * Settings > Unsent work: "Discard" on a row queued by ANOTHER account. Only
- * a row that is still held for someone else can be discarded this way (never
- * the live account's own work, never a row in flight). Returns whether it was.
- */
-export async function discardHeldAction(id: number): Promise<boolean> {
-  const db = await getDb();
-  const { userId } = await liveOutboxScope();
-  // With no account readable, a row "held for another" cannot be told from the
-  // person's own: discard nothing (queue.ts listHeld lists nothing either).
-  if (!userId) return false;
-  let discarded = false;
-  await withDbTransaction(db, async () => {
-    const held = await db.getFirstAsync<{ id: number }>(
-      `select id from pending_actions
-        where id = ?
-          and status in ('pending','failed')
-          and ${HELD_FOR_OTHER_SQL}`,
-      [id, userId],
-    );
-    if (!held) return;
-    await clearLineDirtyUnlessStillQueued(db, id);
-    await db.runAsync('delete from pending_actions where id = ?', [id]);
-    discarded = true;
-  });
-  return discarded;
-}
-
-/**
  * Per-cycle-count "any unsynced edit" check. Used by the list page
  * to show a "N pending sync" pill.
  */

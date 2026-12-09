@@ -1110,15 +1110,19 @@ describe('Settings: Unsent work', () => {
     const nothing = (state: {
       readFailed: boolean;
       rows: unknown[] | null;
-      held: unknown[] | null;
+      heldCount: number | null;
     }) => runCondition(m![1]!, state);
-    expect(nothing({ readFailed: false, rows: [], held: [] })).toBe(true);
-    expect(nothing({ readFailed: true, rows: [], held: [] })).toBe(false);
-    expect(nothing({ readFailed: false, rows: [{}], held: [] })).toBe(false);
-    expect(nothing({ readFailed: false, rows: null, held: [] })).toBe(false);
+    expect(nothing({ readFailed: false, rows: [], heldCount: 0 })).toBe(true);
+    expect(nothing({ readFailed: true, rows: [], heldCount: 0 })).toBe(false);
+    expect(nothing({ readFailed: false, rows: [{}], heldCount: 0 })).toBe(false);
+    expect(nothing({ readFailed: false, rows: null, heldCount: 0 })).toBe(false);
+    expect(nothing({ readFailed: false, rows: [], heldCount: null })).toBe(false);
+    // N70: decided on the person's own rows; another account's waiting work
+    // is said in its own line.
+    expect(nothing({ readFailed: false, rows: [], heldCount: 2 })).toBe(true);
     // Both catches set the flag; a read that answers clears it.
     expect(unsent).toMatch(
-      /setRows\(\[\]\); failed = true; \} try \{ setHeld\(await listHeld\(REJECTED_KEEP_MAX\)\); \} catch \(e\) \{ console\.warn\('\[rejected-work\] could not read the held work', e\); setHeld\(\[\]\); failed = true; \} setReadFailed\(failed\);/,
+      /setRows\(\[\]\); failed = true; \} try \{ setHeldCount\(await countHeld\(\)\); \} catch \(e\) \{ console\.warn\('\[rejected-work\] could not read the held work', e\); setHeldCount\(0\); failed = true; \} setReadFailed\(failed\);/,
     );
     expect(unsent).toContain(
       '{readFailed ? ( <Card padding={16} style={{ marginTop: 18, gap: 12 }}> <Body size={14.5} color={c.critText} accessibilityRole="alert"> Could not read the unsent work saved on this device. </Body>',
@@ -1128,7 +1132,7 @@ describe('Settings: Unsent work', () => {
 
   it('the times, keys and retention line are the muted ink; a not-confirmed message amber; refusals red', () => {
     expect(unsent).toContain(
-      '<Mono size={11} color={c.ink3}> {rejectedWhen(row.createdAt, now)} </Mono>',
+      '<Mono size={11} color={c.ink3}> {rejectedWhen(row.lastAttemptAt ?? row.createdAt, now)} </Mono>',
     );
     expect(unsent).toContain(
       '<Body size={13.5} color={c.warnText} style={{ marginTop: 4 }}> {row.lastError} </Body>',
@@ -1148,25 +1152,17 @@ describe('Settings: Unsent work', () => {
     expect(unsent).toContain('These records are kept for ${REJECTED_RETENTION_DAYS} days');
   });
 
-  it('Discard and Clear this list are named buttons in 44pt frames, in the per-mode red', () => {
+  it('Clear this list is a named button in a 44pt frame, in the per-mode red (N70: no Discard)', () => {
     const sf = treeOf(UNSENT_WORK);
     const touch = elementsIn(sf).filter((n) => TOUCHABLE_TAG.test(tagOf(n.el, sf)));
-    const discard = touch.find(
-      (n) => attrText(n.el, 'onPress', sf) === '() => confirmDiscard(row)',
-    )!;
-    const clear = touch.find((n) => attrText(n.el, 'onPress', sf) === 'confirmClear')!;
-    expect(attrText(discard.el, 'accessibilityRole', sf)).toBe('button');
-    expect(attrText(discard.el, 'accessibilityLabel', sf)).toBe(
-      '`Discard ${pendingActionLabel(row.kind)} queued by another account`',
+    expect(touch.some((n) => attrText(n.el, 'onPress', sf) === '() => confirmDiscard(row)')).toBe(
+      false,
     );
+    const clear = touch.find((n) => attrText(n.el, 'onPress', sf) === 'confirmClear')!;
     expect(attrText(clear.el, 'accessibilityRole', sf)).toBe('button');
     expect(textOf(clear.el, sf)).toBe('Clear this list');
-    expect(styleBlock(UNSENT_WORK, 'discard')).toMatch(/minHeight: MIN_TAP,/);
     expect(styleBlock(UNSENT_WORK, 'clear')).toMatch(/minHeight: MIN_TAP,/);
     expect(unsent).toContain('const MIN_TAP = 44;');
-    expect(unsent).toContain(
-      '<Body size={14} color={c.critText} style={{ fontFamily: FONT.display }}> Discard </Body>',
-    );
     expect(unsent).toContain(
       '<Body size={14.5} color={c.critText} style={{ fontFamily: FONT.display }}> Clear this list </Body>',
     );
@@ -1176,17 +1172,18 @@ describe('Settings: Unsent work', () => {
     for (const words of [
       '<Eyebrow>SETTINGS · OFFLINE WORK</Eyebrow>',
       'Unsent <Em>work.</Em>',
-      '{`QUEUED BY ANOTHER ACCOUNT · ${held.length}`}',
       '{`NOT CONFIRMED · ${unconfirmedRows.length}`}',
       '{`NOT SENT · ${neverSentRows.length}`}',
       "'Clear this list?'",
-      "'Discard this change?'",
       'Nothing was left unsent.',
       'Checking…',
-      'Queued by another account. It sends when that account signs in on this device.',
+      '{HELD_FOR_ANOTHER_ACCOUNT_LINE}',
     ]) {
       expect(unsent).toContain(words);
     }
+    // N70: another account's waiting work is one line, never listed or discarded.
+    expect(unsent).not.toContain('QUEUED BY ANOTHER ACCOUNT');
+    expect(unsent).not.toContain("'Discard this change?'");
     expect(unsent).not.toMatch(/\bRetry\b|retry\(/);
   });
 });

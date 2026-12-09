@@ -1018,8 +1018,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
   // owner said yes to changing this file for this change). The Classic projection and the Liquid
   // Glass branch differ from before only by that heading. Before this the pin was 0cab0f20...139c.
+  // Re-pinned for N70 (Classic is meant to change: Unsent work lists only the signed-in person's
+  // own changes; changes another account saved on this phone are said in one line, "Changes saved
+  // by another account on this phone are waiting for that account.", with no list and no Discard;
+  // coordinator's delegated decision 2026-12-09). Before this the pin was 684fca88...cdf6.
   'app/(drawer)/settings/rejected-work.tsx':
-    '684fca88e3bdec7f835577ef262d884bf6c796df58ceebc36906a8541867cdf6',
+    'f3f901ea8a5d8a9d8e3e592d0e242b6c0e30d310f4473eeb00316953e00d75bb',
   'app/(drawer)/support.tsx': '6816e88712a54644b3f57f13d490f1eab9fa587554f645e53b64f3a3ca5a847f',
   // Re-pinned for B124 (Classic is meant to change: only members read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
