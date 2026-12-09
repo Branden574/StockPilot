@@ -622,3 +622,24 @@ describe('the owner’s reported history, as the sheet renders it', () => {
     expect(cancelled.noteLabel).toBe('Order cancelled');
   });
 });
+
+describe('a posted cycle count in the item history', () => {
+  const row = (referenceType?: unknown) => ({
+    ...INCIDENT_ROWS[0],
+    ...(referenceType === undefined ? {} : { referenceType }),
+  });
+  const titleOf = (referenceType?: unknown) => {
+    const page = parseItemHistoryPage({ rows: [row(referenceType)], total: 1, hasMore: false });
+    return formatHistoryMovement(page.rows[0]!).title;
+  };
+
+  it('passes the reference type through, so a posted count reads "Cycle count posted"', () => {
+    expect(titleOf('cycle_count')).toBe('Cycle count posted');
+  });
+  it('an adjustment with another or no reference still reads "Stock adjusted"', () => {
+    expect(titleOf('return')).toBe('Stock adjusted');
+    expect(titleOf(null)).toBe('Stock adjusted');
+    expect(titleOf()).toBe('Stock adjusted');
+    expect(titleOf(7)).toBe('Stock adjusted');
+  });
+});

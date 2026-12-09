@@ -212,7 +212,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the serial-delete render fix (Classic is meant to change: reason = "serial delete
   // passes the new count up outside the state updater (no visible change); owner's yes 2026-12-08").
   // Before this the pin was 574cec2d...8568.
-  'app/item/[id].tsx': '9a771e2cd4ccd5145f1e2d990bb3da257cd211942261977d8a80f4301c4c1758',
+  // Re-pinned for B61 part 3 (Classic is meant to change: the open item tab is laid out again after a live
+  // text-size change, with the movement note sheet moved up to the screen; the words, order and
+  // look are the same; owner's delegation 2026-12-08). Before this the pin was 9a771e2c...1758.
+  'app/item/[id].tsx': '5403802d0f501c69c974ee088345448cbf54a54b98d62283877acda146704bf6',
   // Re-pinned for F14 (Classic is meant to change: the RETURN REQUEST section
   // under each of the requester's own open requests). Before F14 the
   // projection was fe0632b2…04ce6f, the pin it had; the difference is that
