@@ -1,5 +1,5 @@
 import { type Href, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import { parseAddItemsParam, startOrderAddedCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
+import { parseAddItemsParam, startOrderAddedCopy, startOrderLeftOutCopy, startOrderPlan } from '@/lib/order-storefront/start-order-items';
 import { ArrowLeft, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 import * as React from 'react';
 import {
@@ -329,7 +329,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       const label = formatOrderNumber(order.orderNumber) ?? 'Order';
       const said = [
         plan.add.length > 0 ? orderAgainAddedCopy(label, plan.add.length) : null,
-        plan.leftOut > 0 ? orderAgainLeftOutCopy(plan.leftOut) : null,
+        plan.leftOut > 0 ? startOrderLeftOutCopy(plan.leftOut) : null,
       ]
         .filter((v): v is string => v !== null)
         .join(' ');

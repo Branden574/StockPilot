@@ -7,8 +7,7 @@ import { showPlaceOrder } from '../orders-list';
  * which opens the storefront with the checked items in the cart. On the phone
  * the storefront opens in the warehouse it already has chosen, with
  * ?addItems=<id,id,...>; its own catalog is the authority on what can be
- * ordered there (an item it does not list is left out, said with core's
- * orderAgainLeftOutCopy). Who is offered it is showPlaceOrder: the Orders
+ * ordered there (an item it does not list is left out, said with startOrderLeftOutCopy). Who is offered it is showPlaceOrder: the Orders
  * module on and orders:request.
  */
 export const START_ORDER_COPY = 'Start an order';
@@ -56,4 +55,11 @@ export function startOrderPlan(
 /** Same voice as core's orderAgainAddedCopy ("Added 3 items from SO-000007 to your cart."). */
 export function startOrderAddedCopy(n: number): string {
   return `Added ${n} ${n === 1 ? 'item' : 'items'} to your cart.`;
+}
+
+/** What was left out: the picks the storefront's chosen warehouse does not list or cannot order. */
+export function startOrderLeftOutCopy(n: number): string {
+  return n === 1
+    ? '1 item you picked cannot be ordered here, so it was left out of your cart.'
+    : `${n} items you picked cannot be ordered here, so they were left out of your cart.`;
 }

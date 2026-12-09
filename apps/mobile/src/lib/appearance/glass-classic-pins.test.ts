@@ -421,8 +421,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // delegation 2026-12-08). Before this the pin was 4f40e8ff...7401.
   // Re-pinned for F6-7 (Classic is meant to change: the storefront opened with picked items adds those orderable here and says how many were added and left out; reason = F6-7 Start an order from the Items
   // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was ad4b59a1...73f4.
+  // Re-pinned again for F6-7 (the left-out line now has its own true sentence, "N items you picked cannot be ordered here ..."; reason = F6-7 review fix, owner's yes to the features decisions 2026-12-09). Before this the pin was 9e0874dd...2de7.
   'src/components/order-storefront/catalog-screen.tsx':
-    '9e0874dded61b8655eca1dfb5e17d49d10dd7e7e0a2b6729c0a15f4e99872de7',
+    '2e844b69ad1fe6975386c1eb70c86c5992c899052bfdbd147dacb7891e759511',
   'src/components/order-storefront/storefront-state.tsx':
     'f9bee75bc78955389e5f40c9ae4c48ee644748570b7fec73b6b4c4d49a50fd7d',
   // New item, the count flows, Scan PO and Manage items (native-core).

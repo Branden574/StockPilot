@@ -7,6 +7,7 @@ import {
   startOrderOffered,
   startOrderPlan,
   startOrderAddedCopy,
+  startOrderLeftOutCopy,
 } from './start-order-items';
 
 describe('Start an order from the Items select bar (F6-7)', () => {
@@ -39,5 +40,10 @@ describe('Start an order from the Items select bar (F6-7)', () => {
   it('says how many were added', () => {
     expect(startOrderAddedCopy(1)).toBe('Added 1 item to your cart.');
     expect(startOrderAddedCopy(3)).toBe('Added 3 items to your cart.');
+  });
+
+  it('says what was left out in words that are true for a pick (not "from that order")', () => {
+    expect(startOrderLeftOutCopy(1)).toBe('1 item you picked cannot be ordered here, so it was left out of your cart.');
+    expect(startOrderLeftOutCopy(4)).toBe('4 items you picked cannot be ordered here, so they were left out of your cart.');
   });
 });

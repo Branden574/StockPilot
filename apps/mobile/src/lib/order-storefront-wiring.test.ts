@@ -1193,12 +1193,12 @@ describe('Recent items and Order again (F6-1)', () => {
 });
 
 describe('Start an order from the Items select bar (F6-7)', () => {
-  it('the storefront adds the picked items through the cart session and says how many were left out with the existing sentence', () => {
+  it('the storefront adds the picked items through the cart session and says how many were left out with its own true sentence', () => {
     const src = codeOnly(read(CATALOG));
     expect(src).toContain('parseAddItemsParam(params.addItems)');
     expect(src).toContain('startOrderPlan(addItemIds');
     expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: id, quantity: 1 \}\)/);
-    expect(src).toContain('orderAgainLeftOutCopy(plan.leftOut)');
+    expect(src).toContain('startOrderLeftOutCopy(plan.leftOut)');
   });
 
   it('the select bar offers it by showPlaceOrder and the Items screen offers Select for it', () => {
