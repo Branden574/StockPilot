@@ -12,6 +12,7 @@ import { moduleSetUnreadable } from '@/lib/modules/module-state';
 import { checkModuleAccess } from '@/lib/modules/module-gate';
 import { loadFrequentlyOrdered } from '@/server/loaders/orders-frequently-ordered';
 import { loadOrderKits } from '@/server/loaders/orders-kits';
+import { loadRecentOrders } from '@/server/loaders/orders-recent';
 import { loadCatalogBundle, loadChartersForWarehouse } from '@/server/loaders/orders-new-catalog';
 import { canManageOrderItems } from '@/server/services/order-catalog-visibility';
 // Liquid Glass page composition (layered half; the storefront's unlayered
@@ -168,6 +169,13 @@ export default async function NewOrderPage({
   // it never rejects. It was a browser fetch that could only begin after
   // hydration (see the loader's header for the measurement).
   const frequentlyOrderedPromise = loadFrequentlyOrdered(warehouseId, catalogPromise);
+  // The person's own recent orders here (Recent items, Order again): the same
+  // treatment. Read with their own session, never awaited, never rejects.
+  const recentOrdersPromise = loadRecentOrders({
+    organizationId: ctx.organizationId,
+    userId: ctx.userId,
+    warehouseId,
+  });
   // The kits (bundles) this person can order here: the same treatment. Started
   // now, matched against the same catalog, never awaited, never rejects. With
   // the Bundles module off it reads nothing.
@@ -185,6 +193,7 @@ export default async function NewOrderPage({
       warehouseId={warehouseId}
       catalogPromise={catalogPromise}
       frequentlyOrderedPromise={frequentlyOrderedPromise}
+      recentOrdersPromise={recentOrdersPromise}
       kitsPromise={kitsPromise}
       kitsEnabled={kitsEnabled}
       chartersForWarehouse={chartersForWarehouse}

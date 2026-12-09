@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   notEnabledProps: vi.fn(),
   storefrontProps: vi.fn(),
   loadCatalogBundle: vi.fn(),
+  loadRecentOrders: vi.fn(() => Promise.resolve([])),
   getWarehousesForRequest: vi.fn(),
   redirect: vi.fn(),
 }));
@@ -67,6 +68,7 @@ vi.mock('@/lib/dashboard/request-cache', () => ({
 vi.mock('@/server/loaders/orders-frequently-ordered', () => ({
   loadFrequentlyOrdered: vi.fn(() => Promise.resolve([])),
 }));
+vi.mock('@/server/loaders/orders-recent', () => ({ loadRecentOrders: m.loadRecentOrders }));
 vi.mock('@/server/loaders/orders-kits', () => ({ loadOrderKits: vi.fn(() => Promise.resolve([])) }));
 vi.mock('@/server/loaders/orders-new-catalog', () => ({
   loadCatalogBundle: m.loadCatalogBundle,
@@ -105,6 +107,7 @@ describe('New order page: the Orders module gate (L96)', () => {
     expect(m.storefrontProps).not.toHaveBeenCalled();
     expect(m.getWarehousesForRequest).not.toHaveBeenCalled();
     expect(m.loadCatalogBundle).not.toHaveBeenCalled();
+    expect(m.loadRecentOrders).not.toHaveBeenCalled();
   });
 
   it('with Orders on, opens the storefront', async () => {
@@ -114,6 +117,17 @@ describe('New order page: the Orders module gate (L96)', () => {
 
     expect(m.notEnabledProps).not.toHaveBeenCalled();
     expect(m.storefrontProps).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: 'wh-1' }));
+  });
+
+  it("starts the person's own recent orders read for this warehouse and hands it to the storefront", async () => {
+    m.checkModuleAccess.mockResolvedValue({ enabled: true, canManage: false });
+
+    render(await callPage());
+
+    expect(m.loadRecentOrders).toHaveBeenCalledWith({ organizationId: 'org-1', userId: 'u-1', warehouseId: 'wh-1' });
+    expect(m.storefrontProps).toHaveBeenCalledWith(
+      expect.objectContaining({ recentOrdersPromise: expect.any(Promise) }),
+    );
   });
 });
 

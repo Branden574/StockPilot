@@ -3052,3 +3052,47 @@ html[data-sp-update-card] .sp-storefront .sf-fab {
     animation: none;
   }
 }
+
+/* ---- Order again list (F6-6) --------------------------------- */
+.sp-storefront .sf-again-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sp-storefront .sf-again-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--sf-line);
+  border-radius: 8px;
+  background: var(--sf-bg-elev);
+}
+.sp-storefront .sf-again-row .nm {
+  font-size: 13.5px;
+  color: var(--sf-ink);
+}
+.sp-storefront .sf-again-row .ct {
+  font-family: var(--sf-font-mono);
+  font-size: 11px;
+  color: var(--sf-ink-3);
+}
+.sp-storefront .sf-again-row .spacer {
+  flex: 1;
+}
+.sp-storefront .sf-again-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--sf-line-strong);
+  background: transparent;
+  color: var(--sf-ink);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sp-storefront .sf-again-btn:hover {
+  background: var(--sf-hover);
+}
