@@ -53,7 +53,11 @@ async function resolve(node: unknown): Promise<unknown> {
   }
   const children = el.props.children;
   if (children === undefined) return el;
-  return React.cloneElement(el, undefined, ...([] as unknown[]).concat(await resolve(children)));
+  return React.cloneElement(
+    el,
+    undefined,
+    ...([] as React.ReactNode[]).concat((await resolve(children)) as React.ReactNode),
+  );
 }
 
 async function renderPage(params: { days?: string; page?: string } = {}) {
