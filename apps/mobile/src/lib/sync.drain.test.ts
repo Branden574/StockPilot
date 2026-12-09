@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { contextUnavailableBody } from '@stockpilot/core';
 
-import { ADJUST_RETRY_CAP, adjustSendGate, UNCONFIRMED_ADJUST_PREFIX } from './adjust-outbox';
+import {
+  ADJUST_RETRY_CAP,
+  adjustSendGate,
+  resetAdjustRetryMarksForTests,
+  UNCONFIRMED_ADJUST_PREFIX,
+} from './adjust-outbox';
 import { setMonotonicClockForTests } from './monotonic-clock';
 import { OutboxSessionChangedError } from './outbox-scope';
 import {
@@ -182,6 +187,7 @@ beforeEach(() => {
   // of the gate itself close it again.
   adjustSendGate.resetForTests();
   adjustSendGate.serverAnswered();
+  resetAdjustRetryMarksForTests();
   unconfirmedStock.resetForTests();
   // The check a refusal asks for (set-up-inputs.ts): by default it finds
   // every workspace Optional, so a refusal is judged on its own after it.
@@ -2088,6 +2094,16 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     });
   }
 
+
+  /** Drains the same row `n` times, with the server answering as `answer`. */
+  async function drainTimes(n: number, row: Row) {
+    for (let i = 0; i < n; i++) {
+      calls.log = [];
+      pending([row]);
+      await drainQueue();
+    }
+  }
+
   it('a row queued before this update, with any number of earlier sends, is still sent once and acked', async () => {
     answers(() => ({ ok: true }));
     pending([adjust(ADJUST_RETRY_CAP + 20)]);
@@ -2096,33 +2112,76 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     expect(apiMock.api).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps retrying a refusal before any write while under the cap', async () => {
+  it('keeps retrying refusals before any write until 50 in a row, then parks with the plain sentence', async () => {
     answers(() => {
       throw marker();
     });
-    pending([adjust(ADJUST_RETRY_CAP - 2)]);
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+    pending([adjust(0)]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
+    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+    expect(calls.log.indexOf('markFailed:61')).toBeLessThan(calls.log.indexOf('markRejected:61'));
+  });
+
+  it('a row with a high count of earlier sends is NOT parked on its first refusal (N56 point 1)', async () => {
+    answers(() => {
+      throw marker();
+    });
+    pending([adjust(ADJUST_RETRY_CAP + 100)]);
     expect(await drainQueue()).toEqual({ ok: 0, failed: 1, rejected: 0 });
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
-  it('parks a refusal before any write on the send that reaches the cap, with the plain sentence', async () => {
-    answers(() => {
-      throw marker();
-    });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
-    // The send's accounting is settled before the row is parked.
-    expect(calls.log.indexOf('markFailed:61')).toBeLessThan(calls.log.indexOf('markRejected:61'));
-  });
-
-  it('parks an answer-before-write failure (a 429) at the cap too', async () => {
+  it('a 429 is never counted: 60 of them in a row park nothing (N56 point 2)', async () => {
     answers(() => {
       throw httpError(429, 'Too many tries. Wait a moment and try again.');
     });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
-    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 1 });
-    expect(queueMock.markRejected).toHaveBeenCalledWith(61, GAVE_UP);
+    await drainTimes(ADJUST_RETRY_CAP + 10, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a row answered 429 waits out a backoff, and holds the adjustments behind it', async () => {
+    answers(() => {
+      throw httpError(429, 'Too many tries. Wait a moment and try again.');
+    });
+    const later = adjust(0, 62);
+    later.payload = { ...later.payload, itemId: 'p2' };
+    pending([adjust(0), later]);
+    await drainQueue();
+    calls.log = [];
+    // Sent a moment ago: not due yet, so neither it nor the later one is sent.
+    pending([{ ...adjust(5), lastAttemptAt: Date.now() }, later]);
+    expect(await drainQueue()).toEqual({ ok: 0, failed: 0, rejected: 0 });
+    expect(calls.log).toEqual([]);
+    // Long enough ago: sent again.
+    calls.log = [];
+    pending([{ ...adjust(5), lastAttemptAt: Date.now() - 10 * 60 * 1000 }, later]);
+    await drainQueue();
+    expect(calls.log).toContain('api:/api/v1/items/p1/adjust');
+  });
+
+  it('other answers before the route wrote (a 401, a framework 404) are not counted either', async () => {
+    answers(() => {
+      throw httpError(404, 'Not Found');
+    });
+    await drainTimes(ADJUST_RETRY_CAP + 5, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('a refusal in between a good send resets nothing it should keep: success clears the count', async () => {
+    let refuse = true;
+    answers(() => {
+      if (refuse) throw marker();
+      return { ok: true };
+    });
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
+    refuse = false;
+    await drainTimes(1, adjust(0));
+    refuse = true;
+    // The same key queued again starts from none.
+    await drainTimes(1, adjust(0));
+    expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
 
   it('never parks a row that is waiting for the authenticator set-up, however many sends', async () => {
@@ -2143,7 +2202,7 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     answers(() => {
       throw httpError(500, 'boom');
     });
-    pending([adjust(ADJUST_RETRY_CAP - 1)]);
+    pending([adjust(0)]);
     await drainQueue();
     const parked = String(queueMock.markRejected.mock.calls.find((c) => c[0] === 61)?.[1]);
     expect(parked.startsWith(UNCONFIRMED_ADJUST_PREFIX)).toBe(true);
@@ -2153,9 +2212,11 @@ describe('drainQueue — a queued adjustment is retried a limited number of time
     answers(() => {
       throw marker();
     });
+    await drainTimes(ADJUST_RETRY_CAP - 1, adjust(0));
     const later = adjust(0, 62);
     later.payload = { ...later.payload, itemId: 'p2' };
-    pending([adjust(ADJUST_RETRY_CAP - 1), later]);
+    calls.log = [];
+    pending([adjust(0), later]);
     await drainQueue();
     expect(calls.log).toContain('api:/api/v1/items/p2/adjust');
   });

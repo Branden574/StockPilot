@@ -5,7 +5,13 @@ import { contextUnavailableBody } from '@stockpilot/core';
 import {
   ADJUST_RETRY_CAP,
   adjustDrainVerdict,
+  adjustRateLimitedNoted,
   adjustRetriesExhausted,
+  forgetAdjustRetryMarks,
+  isRateLimitedAnswer,
+  noteAdjustRateLimited,
+  noteRefusedBeforeWrite,
+  resetAdjustRetryMarksForTests,
   gaveUpQueuedAdjustMessage,
   createAdjustSendGate,
   describeQueuedAdjust,
@@ -441,6 +447,26 @@ describe('the retry cap (N28)', () => {
     expect(adjustRetriesExhausted(ADJUST_RETRY_CAP - 1)).toBe(false);
     expect(adjustRetriesExhausted(ADJUST_RETRY_CAP)).toBe(true);
     expect(adjustRetriesExhausted(ADJUST_RETRY_CAP + 30)).toBe(true);
+  });
+
+  it('counts refused-before-write answers per row, and forgets them', () => {
+    resetAdjustRetryMarksForTests();
+    expect(noteRefusedBeforeWrite('a')).toBe(1);
+    expect(noteRefusedBeforeWrite('a')).toBe(2);
+    expect(noteRefusedBeforeWrite('b')).toBe(1);
+    forgetAdjustRetryMarks('a');
+    expect(noteRefusedBeforeWrite('a')).toBe(1);
+  });
+
+  it('notes a 429 apart from the count, and reads only a 429 as one', () => {
+    resetAdjustRetryMarksForTests();
+    noteAdjustRateLimited('a');
+    expect(adjustRateLimitedNoted('a')).toBe(true);
+    forgetAdjustRetryMarks('a');
+    expect(adjustRateLimitedNoted('a')).toBe(false);
+    expect(isRateLimitedAnswer(httpError(429))).toBe(true);
+    expect(isRateLimitedAnswer(httpError(503))).toBe(false);
+    expect(isRateLimitedAnswer(null)).toBe(false);
   });
 
   it('a row with no count of sends is never judged exhausted', () => {
