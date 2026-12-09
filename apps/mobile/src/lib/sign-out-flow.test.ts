@@ -435,7 +435,9 @@ describe('auth-context wiring', () => {
     const body = fn('signOutToFallback');
     const ended = body.indexOf('if (!ended)');
     const unlock = body.indexOf('setLocked(false)');
-    expect(body).toContain('endSession(');
+    // runFallbackSignOut ends the session (endSession, 'local') and answers
+    // whether it ended (sign-out-fallback.sqlite.test.ts).
+    expect(body).toContain('runFallbackSignOut(');
     expect(ended).toBeGreaterThan(-1);
     expect(unlock).toBeGreaterThan(ended);
     expect(body.slice(ended, unlock)).toContain('return false;');
@@ -484,13 +486,13 @@ describe('auth-context wiring', () => {
     expect(body).toContain('{ discardWithoutAsking: afterAccountDeleted }');
   });
 
-  it('signOutToFallback unbinds before endSession("local"), registers again when the session survives, and writes no Audit log row', () => {
+  it('signOutToFallback unbinds before the local sign-out (runFallbackSignOut), registers again when the session survives, and writes no Audit log row', () => {
     const body = fn('signOutToFallback');
     expect(body).toMatch(
       /const deviceSteps = deviceSignOutSteps\(\{\s*user: session\?\.user \?\? null,\s*unbindTimeoutMs: FALLBACK_UNBIND_TIMEOUT_MS,\s*\}\);/,
     );
     const before = body.indexOf('await deviceSteps.beforeSessionEnds();');
-    const end = body.indexOf('endSession(');
+    const end = body.indexOf('runFallbackSignOut(');
     const after = body.indexOf('await deviceSteps.afterSessionEnd(ended);');
     const kept = body.indexOf('if (!ended)');
     expect(before).toBeGreaterThan(-1);
