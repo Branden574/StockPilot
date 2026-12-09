@@ -653,3 +653,23 @@ describe('New item tells the person about photos that were not saved', () => {
     expect(t).toEqual({ attempted: 3, failed: 2, firstError: 'first' });
   });
 });
+
+// Added by wave4/phone-small-fixes (N38a): what the new-item screen says when the sizes were saved by a 409 before the
+// photos picked on the form were sent. The tally comes from photosAfterSavedRefusal (item-create.ts); the sentence is the
+// existing one for a run.
+describe('newItemPhotoFailureAlert — sizes saved by a 409 before any photo was sent', () => {
+  it('says none of the picked photos were saved, and where to add them', () => {
+    expect(
+      newItemPhotoFailureAlert({ attempted: 3, failed: 3, firstError: null }, { sizeRun: true }),
+    ).toEqual({
+      title: '3 photos not saved',
+      body: 'The sizes were saved, but none of the 3 photo uploads were saved. Open each size to add its photos again.',
+    });
+    expect(
+      newItemPhotoFailureAlert({ attempted: 1, failed: 1, firstError: null }, { sizeRun: true }),
+    ).toEqual({
+      title: 'Photo not saved',
+      body: 'The sizes were saved, but the photo was not saved. Open each size to add its photos again.',
+    });
+  });
+});
