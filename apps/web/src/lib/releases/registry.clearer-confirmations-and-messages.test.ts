@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-1209b (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the sports size fields and stale-tab downloads release, and the Liquid Glass placeholder minute 2026-12-09T02:05:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T12:00:00Z.
 // Re-pinned by release-notes/whats-new-1209 (2026-12-09; was: every pinned position one place higher, the lists of newer releases without the items, sites, returns and plain messages release, and the Liquid Glass placeholder minute 2026-12-08T22:57:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T02:05:00Z.
 // Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the phone 1.5.0 release, and the Liquid Glass placeholder minute 2026-12-08T22:45:00Z): the phone 1.5.0 release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:57:00Z.
 // Re-pinned by release-notes/whats-new-database-and-afternoon (2026-12-08; was: every pinned position one place higher, the lists of newer releases without the new one, and the Liquid Glass placeholder minute 2026-12-08T19:39:00Z): the database changes and afternoon fixes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-08T22:45:00Z.
@@ -19,8 +20,8 @@ describe('the clearer confirmations and messages release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[12]?.id).toBe(ID);
-    expect(RELEASES[13]?.id).toBe('cycle-count-access-2026-12');
+    expect(RELEASES[13]?.id).toBe(ID);
+    expect(RELEASES[14]?.id).toBe('cycle-count-access-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -28,7 +29,7 @@ describe('the clearer confirmations and messages release', () => {
   it('is dated a whole minute in the past and after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[13]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[14]!.publishedAt));
   });
 
   it('has the twelve entries, each told only to the people who can use the page', () => {

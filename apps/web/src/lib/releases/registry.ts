@@ -251,7 +251,9 @@ export const RELEASES: Release[] = [
     // 1.5.0 release below is dated 2026-12-08T22:57:00Z, so the placeholder is that same minute.
     // Moved again by release-notes/whats-new-1209 (2026-12-09; was: '2026-12-08T22:57:00Z'): the items, sites, returns and
     // plain messages release below is dated 2026-12-09T02:05:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-09T02:05:00Z',
+    // Moved again by release-notes/whats-new-1209b (2026-12-09; was: '2026-12-09T02:05:00Z'): the sports size fields and
+    // stale-tab downloads release below is dated 2026-12-09T12:00:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-09T12:00:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -336,6 +338,54 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'sports-size-fields-and-stale-tab-downloads-2026-12',
+    revision: 1,
+    // Web only. The web pull requests merged after #975 that have no entry: #973 (B27, the Sports size fields on the item
+    // form and Books pages) and #971 (a download from a page drawn for another organization is refused with the existing
+    // sentence). Left out on purpose: #974 (links in lists and grids warm on intent), because nothing on screen changes
+    // and no sentence is added. Phone-only changes (#976, #979, #980, #981) wait for the phone update.
+    // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
+    status: 'published',
+    title: 'Sports size fields on Edit item and Books, and downloads from a page left on another organization',
+    summary: 'Edit item and the Books pages show and check the size, size system and jersey number a Sports category asks for, and a download link on a page left open for another organization is refused with a sentence that says why.',
+    publishedAt: '2026-12-09T12:00:00Z',
+    entries: [
+      {
+        id: 'sports-size-fields-on-edit-item-and-books',
+        category: 'improved',
+        area: 'Items',
+        title: 'Edit item and the Books pages show the size, size system and jersey number a Sports category asks for',
+        whatChanged: 'On Edit item, New book and Edit book, an item in a Sports category now shows Size, Size system and Jersey number when its category asks for them, and checks them before saving, with a sentence under the field such as "Enter a size." The size choices, and Add more sizes, are the sizes of the scale the category uses, or its parent\'s, and a size you add to a grouped item joins its group. Emptying the Jersey number box in Edit item now clears the number.',
+        whyItMatters: 'Before, Edit item and the Books pages did not show these fields, so a Sports item could be saved without the size or number its category requires.',
+        howItAffectsYou: 'Items outside Sports categories read and save as before. On New item, only the size choices change, as above. This is a web change; editing an item on the phone does not show these fields yet.',
+        whatToDo: 'Fill in the size, size system or number when the field asks for it.',
+        link: { href: '/dashboard/inventory', label: 'Open Items' },
+        audience: { anyPermission: ['items:update', 'items:create'], modules: ['sports'] },
+      },
+      {
+        id: 'sports-category-moves-and-profiles-are-checked',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Moving a Sports item to another category, and saving a Sports profile, check the values first',
+        whatChanged: 'Moving an item to another category, by Edit item or bulk Set category, checks its size, size system and number against the new category, and a number the new category does not use says "This product type does not use numbers. Clear the number to save the item here." A custom Sports profile whose settings disagree is refused, and the category editor says which setting beside it, such as "Size system is required, so Size must be required too: a size system means nothing without a size."',
+        whyItMatters: 'Before, a move could leave a Sports item without the size or number its new category requires, and a profile could be saved with settings that contradicted each other.',
+        howItAffectsYou: 'Bulk Set category names how many items cannot move and the first one with its reason, and changes nothing when any is refused.',
+        whatToDo: 'If a move or a profile is refused, read the sentence beside the field and change what it names.',
+        audience: { anyPermission: ['items:update', 'sports:manage'], modules: ['sports'] },
+      },
+      {
+        id: 'downloads-from-a-page-left-on-another-organization-are-refused',
+        category: 'fixed',
+        area: 'Organizations',
+        title: 'A download from a page left open on another organization is refused and says why',
+        whatChanged: 'If you switch to another organization in one tab or window and then use a download link on a page still open for the first one, such as a report CSV or PDF, the orders, movements or purchase orders export, a pick slip or a PO PDF, the app now stops and says "You switched to another organization in another tab or window, so nothing was changed. Switch back, or reload the page." The Items export dialog shows the same sentence in place of its sample, and so does the download from Book order totals.',
+        whyItMatters: 'Before, the page did not notice that you had switched, so the file could come from the other organization instead of the one the page showed.',
+        howItAffectsYou: 'Nothing changes for anyone who works in one organization at a time, and downloads from a page drawn for the organization you are in are the same files as before. Reloading the page shows the organization you are in now.',
+        whatToDo: 'Switch back to the organization the page was drawn for, or reload the page, then download again.',
       },
     ],
   },
