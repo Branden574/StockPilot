@@ -349,8 +349,10 @@ export const RELEASES: Release[] = [
     // Phone only. The phone update of 2026-12-09 19:37Z (runtime 1.5.0, update group fc1ac139, from main b386cbee9)
     // carries the phone pull requests merged after the update of 2026-12-08 22:56Z: #945 to #949, #958, #960 to #962,
     // #965 to #968, #976, #978 to #982, #987, #988, #990 to #995. No visible change, so no entry: #940 (the phone's
-    // Adjust stock reasons are unchanged), #973 and #971 (web), #983 (a release script). Who is told: entries without
-    // an audience reach every member; the others name the permission and the module their screen checks.
+    // Adjust stock reasons are unchanged), #973 and #971 (web), #983 (a release script). Left out for the 12-entry limit:
+    // #948 and #994 (the Returns failed-next-page note). Who is told: entries without an audience reach every member;
+    // the others name the permission, role or module their screen checks. Within a dimension any value passes, so the
+    // Overdue and Rentals entry reaches a member with either module.
     // The registry has no field for an app version, so the version is said in the summary and in each entry, as the
     // 1.5.0 release of 2026-12-08 did.
     // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
@@ -477,7 +479,7 @@ export const RELEASES: Release[] = [
         whyItMatters: 'Before, a cut list looked complete.',
         howItAffectsYou: 'Overdue shows where Purchase orders is on, and Rentals where Rentals is on.',
         whatToDo: 'No action needed.',
-        audience: { anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'] },
+        audience: { anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'], modules: ['purchase_orders', 'rentals'] },
       },
       {
         id: 'phone-open-order-add-items-and-cancel-say-more',

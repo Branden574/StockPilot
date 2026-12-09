@@ -127,7 +127,7 @@ describe('the phone release of 2026-12-09', () => {
     expect(aud('phone-kit-hand-out-asks-which-event')).toEqual({ roles: managers, anyPermission: ['bundles:distribute'], modules: ['bundles'] });
     expect(aud('phone-new-item-says-what-was-saved')).toEqual({ anyPermission: ['items:create'] });
     expect(aud('phone-sign-in-says-the-connection-sentence')).toBeUndefined();
-    expect(aud('phone-overdue-and-rentals-say-when-cut')).toEqual({ anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'] });
+    expect(aud('phone-overdue-and-rentals-say-when-cut')).toEqual({ anyPermission: ['purchase_orders:read', 'rentals:read', 'rentals:create'], modules: ['purchase_orders', 'rentals'] });
     expect(aud('phone-open-order-add-items-and-cancel-say-more')).toEqual({ modules: ['orders'] });
   });
 
