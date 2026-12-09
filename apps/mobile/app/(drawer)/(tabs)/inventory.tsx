@@ -1127,7 +1127,7 @@ export default function Inventory() {
             groupKey={row.styleKey}
             name={row.baseName}
             subtitle={sizeRunSubtitle(row.groupId, row.countingUnit, row.sizeCount, row.total)}
-            imageUrl={null}
+            imageUrl={row.coverUrl}
             icon={Layers}
             total={row.total}
             pill={null}
@@ -1148,7 +1148,7 @@ export default function Inventory() {
               explicit ? GROUP_COPY.headerCount(row.recordCount, narrowed) : undefined,
               count,
             )}
-            imageUrl={explicit ? row.coverUrl : null}
+            imageUrl={row.coverUrl}
             icon={Layers}
             total={row.total}
             partialTotal={row.partial ? row.total : undefined}

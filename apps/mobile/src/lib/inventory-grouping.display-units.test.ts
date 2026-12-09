@@ -223,3 +223,59 @@ describe("an explicit group header's picture", () => {
     expect(rows[0]).toMatchObject({ kind: 'explicit-header', coverUrl: null });
   });
 });
+
+// N54: the Grid's size-run and same-SKU group cards showed the placeholder
+// because only an explicit group carried a picture. Every collapsed header
+// now carries the first picture among the records it lists.
+describe('a size-run or same-SKU header picture (N54)', () => {
+  it('a same-SKU header is the first placement with a picture', () => {
+    const rows = buildGroupedRows(
+      [
+        item('a', 'MUG-1', 'Mug', { imageUrl: null }),
+        item('b', 'MUG-1', 'Mug', { imageUrl: 'https://img.test/mug-b.webp' }),
+        item('c', 'MUG-1', 'Mug', { imageUrl: 'https://img.test/mug-c.webp' }),
+      ],
+      { expandedSizeRuns: NONE, expandedSkuGroups: NONE },
+    );
+    expect(rows[0]).toMatchObject({ kind: 'sku-header', coverUrl: 'https://img.test/mug-b.webp' });
+  });
+
+  it('a same-SKU header with no picture anywhere stays null', () => {
+    const rows = buildGroupedRows(
+      [item('a', 'MUG-2', 'Mug', {}), item('b', 'MUG-2', 'Mug', { imageUrl: null })],
+      { expandedSizeRuns: NONE, expandedSkuGroups: NONE },
+    );
+    expect(rows[0]).toMatchObject({ kind: 'sku-header', coverUrl: null });
+  });
+
+  it('a size-run header is the first member with a picture, in listed order', () => {
+    const rows = buildGroupedRows(
+      [
+        item('s', 'TEE-S', 'Tee S', { group_id: 'grp-tee', variant_size: 'S', imageUrl: null }),
+        item('m', 'TEE-M', 'Tee M', {
+          group_id: 'grp-tee',
+          variant_size: 'M',
+          imageUrl: 'https://img.test/tee-m.webp',
+        }),
+        item('l', 'TEE-L', 'Tee L', {
+          group_id: 'grp-tee',
+          variant_size: 'L',
+          imageUrl: 'https://img.test/tee-l.webp',
+        }),
+      ],
+      { expandedSizeRuns: NONE, expandedSkuGroups: NONE },
+    );
+    expect(rows[0]).toMatchObject({ kind: 'header', coverUrl: 'https://img.test/tee-m.webp' });
+  });
+
+  it('a size-run header with no picture anywhere stays null', () => {
+    const rows = buildGroupedRows(
+      [
+        item('s', 'HAT-S', 'Hat S', { group_id: 'grp-hat', variant_size: 'S' }),
+        item('m', 'HAT-M', 'Hat M', { group_id: 'grp-hat', variant_size: 'M' }),
+      ],
+      { expandedSizeRuns: NONE, expandedSkuGroups: NONE },
+    );
+    expect(rows[0]).toMatchObject({ kind: 'header', coverUrl: null });
+  });
+});

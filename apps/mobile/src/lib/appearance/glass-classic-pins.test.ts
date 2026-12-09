@@ -97,8 +97,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before this the pin was b1302442...9b15.
   // Re-pinned for F6-7 (Classic is meant to change: a member who may place orders is offered Select and a Start an order action on the select bar even when nothing else is on it; reason = F6-7 Start an order from the Items
   // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was 583433ae...b6b3.
+  // Re-pinned for N54 (Classic is meant to change: in the Grid a size-run card and a same-SKU card
+  // show the first picture among their records instead of the placeholder glyph; no new words;
+  // reason = N54, owner's report 2026-12-09). Before this the pin was 76598bf8...6dd6e.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '76598bf87d213225f71568cd717905874a98b15c7837259f3c1742f275f6dd6e',
+    '448826e0ecd70fc2cc77ad3520600e5f11bc9401f59d9bff71ad75ffdcfa2723',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
