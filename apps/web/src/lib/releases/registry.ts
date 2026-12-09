@@ -360,7 +360,7 @@ export const RELEASES: Release[] = [
         category: 'improved',
         area: 'Items',
         title: 'Staged stock can be placed onto the warehouse\'s Site',
-        whatChanged: 'In Staging, Place on a line and the bulk Place now list the warehouse\'s Site after its racks and crates, named like "DC4 (site)". When a Site is offered, the help line ends ", or onto a site" and the box reads "Pick an existing rack, crate or site (optional)". The item keeps its rack label when it goes to a Site. A rack or crate name you type is checked against racks and crates only, in Place, the bulk Place and Transfer, so a name equal to a Site\'s name now asks whether to create the rack.',
+        whatChanged: 'In Staging, Place on a line and the bulk Place now list the warehouse\'s Site after its racks and crates, named like "Warehouse A (site)". When a Site is offered, the help line ends ", or onto a site" and the box reads "Pick an existing rack, crate or site (optional)". The item keeps its rack label when it goes to a Site. A rack or crate name you type is checked against racks and crates only, in Place, the bulk Place and Transfer, so a name equal to a Site\'s name now asks whether to create the rack.',
         whyItMatters: 'Stock in Staging could go only into a rack or crate, so a warehouse whose stock sits on its Site had no way to put a cancelled pick\'s stock back, and a typed name that matched a Site read as an existing rack.',
         howItAffectsYou: 'A warehouse with no Site reads exactly as before. This is a web change; the phone does not offer the Site yet.',
         whatToDo: 'To put stock back on a Site, choose it from the list in Place.',

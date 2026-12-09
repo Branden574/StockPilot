@@ -715,7 +715,6 @@ describe('the phone screens by access release of 2026-11-14: order, status and d
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       'items-sites-returns-and-plain-messages-2026-12',
-      'phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12',
     );
   });
 

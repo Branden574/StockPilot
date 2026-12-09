@@ -74,7 +74,7 @@ describe('the items, sites, returns and plain messages release: the words are pi
       expect(src).toContain("', or onto a site'");
       expect(src).toContain("'Pick an existing rack, crate or site (optional)'");
     }
-    expect(t).toContain('"DC4 (site)"');
+    expect(t).toContain('"Warehouse A (site)"');
     expect(t).toContain('", or onto a site"');
     expect(t).toContain('"Pick an existing rack, crate or site (optional)"');
   });
