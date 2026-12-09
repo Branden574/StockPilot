@@ -48,6 +48,10 @@ export const dynamic = 'force-dynamic';
  *      review screen to render.
  */
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+/** Shelf scans one organization may run a day (F8.4); each is a paid vision call. */
+const AI_SCANS_PER_ORG_PER_DAY = 200;
+const AI_SCAN_ORG_LIMIT_MESSAGE =
+  "Your organization has reached today's limit for AI shelf scans. Count by hand or try again tomorrow.";
 const SIGNED_URL_TTL_SEC = 60 * 60; // photo URL only needs to live during the review session
 
 export async function POST(
@@ -166,6 +170,32 @@ export async function POST(
     return NextResponse.json(
       { error: 'invalid_image', message: checkedPhoto.message },
       { status: 422 },
+    );
+  }
+
+  // Daily cap for the whole organization (F8.4): one person is bounded by the
+  // per-minute limit above, but a team of counters can still pile on, and each
+  // scan is a paid vision call. Counted here, after the count's own gate and
+  // the photo check, so a refused or unreadable request never uses it, and
+  // before anything is stored or sent to a model. Like the chat route's
+  // organization cap it fails CLOSED: when the limiter cannot count, nothing
+  // else bounds a day of paid scans (the per-person limit above is the same
+  // limiter and passes with it), so the scan is answered as unavailable and
+  // the limit sentence is never shown for a limit that was not reached.
+  // Counting by hand is always possible.
+  const orgRl = await checkRateLimit(
+    `ai-shelf-scan-org:${ctx.organizationId}`,
+    AI_SCANS_PER_ORG_PER_DAY,
+    24 * 60 * 60 * 1000,
+    'closed',
+  );
+  if (orgRl.failed) {
+    return NextResponse.json({ error: 'feature_unavailable' }, { status: 503 });
+  }
+  if (!orgRl.allowed) {
+    return NextResponse.json(
+      { error: 'rate_limited_org', message: AI_SCAN_ORG_LIMIT_MESSAGE, retryAt: orgRl.resetAt },
+      { status: 429 },
     );
   }
 
