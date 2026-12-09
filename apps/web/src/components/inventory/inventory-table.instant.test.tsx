@@ -218,7 +218,7 @@ describe('InventoryTable instant mode', () => {
     expect(screen.queryByText('Beta Gadget')).not.toBeInTheDocument();
     // Complete answer: the buildSumPage-mirror footer, not the
     // "Showing N matching" hedge.
-    expect(screen.getByText(/1 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/1 items/)).toBeInTheDocument();
     expect(screen.queryByText(/searching…/)).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -233,14 +233,14 @@ describe('InventoryTable instant mode', () => {
       ],
     });
 
-    expect(screen.getByText(/3 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/3 items/)).toBeInTheDocument();
 
     await user.type(screen.getByRole('textbox', { name: /search items/i }), 'beta');
 
     expect(screen.queryByText('Alpha Widget')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Beta Gadget' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Beta Gizmo' })).toBeInTheDocument();
-    expect(screen.getByText(/2 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/2 items/)).toBeInTheDocument();
     expect(screen.queryByText(/searching…/)).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
     // No server navigation either — search is fully local.
@@ -279,7 +279,7 @@ describe('InventoryTable instant mode', () => {
 
     expect(screen.getByRole('link', { name: 'Old Item' })).toBeInTheDocument();
     expect(screen.queryByText('Live Item')).not.toBeInTheDocument();
-    expect(screen.getByText(/1 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/1 items/)).toBeInTheDocument();
   });
 
   // Task 8: the "Auto-archived" badge + the Archived view's "Auto-archived
@@ -337,7 +337,7 @@ describe('InventoryTable instant mode', () => {
 
     expect(screen.getByRole('link', { name: 'System Archived' })).toBeInTheDocument();
     expect(screen.queryByText('Manually Archived')).not.toBeInTheDocument();
-    expect(screen.getByText(/1 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/1 items/)).toBeInTheDocument();
   });
 
   it('paginates locally: Next → is a shallow history.pushState, never a router navigation', async () => {
@@ -372,7 +372,7 @@ describe('InventoryTable instant mode', () => {
 
     await user.type(screen.getByRole('textbox', { name: /search items/i }), 'match');
 
-    expect(screen.getByText(/40 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/40 items/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /jump to page/i }).length).toBeGreaterThan(0);
   });
 
@@ -429,7 +429,7 @@ describe('InventoryTable instant mode', () => {
     expect(screen.getByText('2-C')).toBeInTheDocument();
     // Footer terms name what they count: ONE distinct SKU, but TWO
     // rendered rows (the two racks). "rows" must follow the screen.
-    expect(screen.getByText(/1 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/1 items/)).toBeInTheDocument();
     expect(screen.getByText(/2 rows/)).toBeInTheDocument();
   });
 
@@ -1414,8 +1414,8 @@ describe('InventoryTable SKU-group correctness (Items and Books)', () => {
 
     // W7. The footer counted ITEM ROWS and labelled them "SKUs" — the one
     // number on screen that directly contradicts the collapsing the list
-    // just did (47 book rows, 19 headers, "47 SKUs").
-    it('footer counts SKUs under the SKUs label, and names the row count separately', () => {
+    // just did (47 book rows, 19 headers, "47 items").
+    it('footer counts items under the items label, and names the row count separately', () => {
       renderSurface(surface, {
         items: [
           item({ id: 'w7a', name: 'Persepolis', sku: 'SP-THV69-MG8' }),
@@ -1426,10 +1426,10 @@ describe('InventoryTable SKU-group correctness (Items and Books)', () => {
       });
       const footer = Array.from(document.querySelectorAll('p'))
         .map((p) => p.textContent ?? '')
-        .find((t) => t.includes('SKUs'))!;
-      expect(footer).toContain('2 SKUs');
+        .find((t) => t.includes('on hand'))!;
+      expect(footer).toContain('2 items');
       expect(footer).toContain('4 rows');
-      expect(footer).not.toContain('4 SKUs');
+      expect(footer).not.toContain('4 items');
     });
 
     // W6. In SERVER mode the partial-total asterisk keyed off the view's
@@ -1730,13 +1730,13 @@ describe('InventoryTable streamed instant adoption (use() handoff)', () => {
     expect(screen.getByRole('link', { name: 'Beta Gadget' })).toBeInTheDocument();
     expect(screen.queryByText('Alpha Widget')).not.toBeInTheDocument();
     expect(box).toHaveValue('beta');
-    expect(screen.getByText(/2 SKUs/)).toBeInTheDocument();
+    expect(screen.getByText(/2 items/)).toBeInTheDocument();
     expect(screen.queryByText(/searching…/)).not.toBeInTheDocument();
   });
 
   // REWRITTEN AGAIN (owner bug 2026-10-05). This test used to pin the FLIP as
   // the expected behaviour: the server painted "2 items ·" and adoption
-  // turned it into "2 SKUs". On a real org that flip was the bug the owner
+  // turned it into "2 items". On a real org that flip was the bug the owner
   // saw: page 1 re-shuffled, its families grew, the pager and the footer
   // changed half a second after every refresh. The server now paints the
   // planned page 1 with the numbers instant mode will print (`firstPage`), so
@@ -1795,7 +1795,7 @@ describe('InventoryTable streamed instant adoption (use() handoff)', () => {
     // 4", "Page 1 of 2", "4 items" before 2026-10-05).
     expect(firstPaint.showing[0]).toBe('Showing 1–1 of 4');
     expect(firstPaint.pager[0]).toBe('Page 1 of 3');
-    expect(firstPaint.footer[0]).toMatch(/^4 SKUs · /);
+    expect(firstPaint.footer[0]).toMatch(/^4 items · /);
 
     await act(async () => {
       resolvePayload({ items: dataset, view: 'items' } satisfies InstantAdoptedPayload);
@@ -1892,7 +1892,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
     );
     expect(screen.getByText('10')).toBeInTheDocument();
     expect(screen.queryByText('*')).not.toBeInTheDocument();
-    expect(footerText()).toMatch(/^59 SKUs · 60 rows · /);
+    expect(footerText()).toMatch(/^59 items · 60 rows · /);
     expect(screen.getAllByText(/^Showing/)[0]).toHaveTextContent('Showing 1–2 of 60');
     expect(screen.getAllByRole('button', { name: /jump to page/i })[0]).toHaveTextContent(
       'Page 1 of 3',
@@ -1920,7 +1920,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
         }}
       />,
     );
-    expect(footerText()).toMatch(/^60 SKUs · /);
+    expect(footerText()).toMatch(/^60 items · /);
     await user.type(screen.getByRole('textbox', { name: /search items/i }), 'one');
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     expect(footerText()).toMatch(/^Showing 1 matching/);
@@ -1966,7 +1966,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
     rerender(strandedTree(dataset, 2));
     await act(async () => {});
 
-    expect(footerText()).toMatch(/^40 SKUs · 41 rows · /);
+    expect(footerText()).toMatch(/^40 items · 41 rows · /);
     expect(screen.getByText('Showing 1–1 of 40. Refresh to see more.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /jump to page/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /next/i })).not.toBeInTheDocument();
@@ -1974,7 +1974,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
   });
 
   // B9: the note printed its total raw ("of 1234") under a summary line that
-  // formats it ("1,234 SKUs").
+  // formats it ("1,234 items").
   it('the note to refresh prints its figures with thousands separators', async () => {
     const dataset = Promise.resolve(null);
     const tree = () => (
@@ -1997,7 +1997,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
     await act(async () => {});
     rerender(tree());
     await act(async () => {});
-    expect(footerText()).toMatch(/^1,234 SKUs · 1,240 rows · /);
+    expect(footerText()).toMatch(/^1,234 items · 1,240 rows · /);
     expect(screen.getByText('Showing 1–1 of 1,234. Refresh to see more.')).toBeInTheDocument();
   });
 
@@ -2007,7 +2007,7 @@ describe('InventoryTable planned first page (streamed default view)', () => {
     await act(async () => {});
     rerender(strandedTree(dataset, 1));
     await act(async () => {});
-    expect(footerText()).toMatch(/^40 SKUs · 41 rows · /);
+    expect(footerText()).toMatch(/^40 items · 41 rows · /);
     expect(screen.queryByText(/Refresh to see more/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /jump to page/i })).not.toBeInTheDocument();
   });
@@ -2073,7 +2073,7 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
       'Page 2 of 3',
     );
     expect(screen.queryByText(/Refresh to see more/)).not.toBeInTheDocument();
-    expect(footerText()).toMatch(/^68 SKUs · /);
+    expect(footerText()).toMatch(/^68 items · /);
   });
 
   it("names the whole view's records items on Items, where the screen splits them by rack, and rows on Books", () => {
@@ -2101,7 +2101,7 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
         plannedPage={plan}
       />,
     );
-    expect(footerText()).toMatch(/^68 SKUs · 70 items · /);
+    expect(footerText()).toMatch(/^68 items · 70 records · /);
     expect(footerText()).not.toMatch(/rows/);
     unmount();
     render(
@@ -2115,7 +2115,7 @@ describe('InventoryTable planned server page (staff and viewers)', () => {
         plannedPage={plan}
       />,
     );
-    expect(footerText()).toMatch(/^68 SKUs · 70 rows · /);
+    expect(footerText()).toMatch(/^68 items · 70 rows · /);
   });
 
   it('a SKU family the plan kept whole is not marked partial, though the view spans several pages', () => {
@@ -2328,7 +2328,7 @@ describe('InventoryTable count vocabulary (SKUs vs item rows vs placement rows)'
     );
 
     const footer = footerText();
-    expect(footer).toContain('2 SKUs');
+    expect(footer).toContain('2 items');
     // 2 item rows, but 3 rendered rows (va's two racks + vb's fallback).
     expect(footer).toContain('3 rows');
     expect(footer).not.toContain('2 rows');
@@ -2437,7 +2437,7 @@ describe('InventoryTable count vocabulary (SKUs vs item rows vs placement rows)'
     // Two distinct top-level lines (the body groups on the raw sku), and
     // the footer's SKU count agrees with them.
     expect(headerRows(container)).toHaveLength(2);
-    expect(footerText()).toContain('2 SKUs');
+    expect(footerText()).toContain('2 items');
     expect(screen.queryByText('*')).not.toBeInTheDocument();
   });
 

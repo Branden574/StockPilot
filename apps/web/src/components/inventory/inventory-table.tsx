@@ -3446,14 +3446,16 @@ export function InventoryTable({
               // collapsing the list just did.
               const skus = distinctSkuCount ?? effectiveTotal;
               const rows = placementRowCount ?? effectiveTotal;
-              // A staff member's planned Items page counts the view's
-              // records, not the rack rows they split into on screen
-              // (that needs every record's holdings), so it names them
-              // items (count 1). On Books a record is one row.
-              const rowsLabel = placementRowCount === null && !showBookFields ? 'items' : 'rows';
+              // The first number is the lines the list shows, worded "items" like
+              // the rest of the page and like the server-mode footer (N24: it
+              // used to say "SKUs" here and "items" there). A staff member's
+              // planned Items page counts the view's records, not the rack
+              // rows they split into on screen (that needs every record's
+              // holdings), so it names them records (count 1). On Books a record is one row.
+              const rowsLabel = placementRowCount === null && !showBookFields ? 'records' : 'rows';
               return (
                 <>
-                  {formatNumber(skus)} SKUs ·{' '}
+                  {formatNumber(skus)} items ·{' '}
                   {skus !== rows ? (
                     <>
                       {formatNumber(rows)} {rowsLabel} ·{' '}

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * OWNER BUG 2026-10-05: on a refresh of Items, the first paint showed one page
  * ("Showing 1–30 of 455", "Page 1 of 16", "455 items", families cut at row 30)
  * and about half a second later the table re-drew a different one ("Showing
- * 1–24 of 455", "Page 1 of 17", "441 SKUs · 455 rows", families whole, rows
+ * 1–24 of 455", "Page 1 of 17", "441 items · 455 rows", families whole, rows
  * 18-30 moved to page 2). The owner read it as items disappearing.
  *
  * The first paint comes from the cached default-view loader; the second from
@@ -424,7 +424,7 @@ describe('Items first paint = settled instant view (owner bug 2026-10-05)', () =
     // 150 rows, one SKU shared by two rows (Model B) → 149 SKU lines; the
     // stapler is split across two racks → 151 rendered rows.
     expect(settled.footer).toHaveLength(1);
-    expect(settled.footer[0]).toMatch(/^149 SKUs · 151 rows · \$[\d,.]+ on hand$/);
+    expect(settled.footer[0]).toMatch(/^149 items · 151 rows · \$[\d,.]+ on hand$/);
     const text = settled.rows.map((r) => r.text).join('\n');
     expect(text).toMatch(/Learning Tee \(2026\)\s*8 sizes/);
     expect(text).toMatch(/PD Shirt\s*6 sizes/);

@@ -189,7 +189,7 @@ describe('InventoryTable performance marker', () => {
 
     // Adoption happened (the "SKUs" footer is reachable ONLY in instant mode),
     // on the same mounted instance, so the mount-only marker stayed quiet.
-    expect(await screen.findByText(/3 SKUs/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 items/)).toBeInTheDocument();
     expect(markNavigationUseful).toHaveBeenCalledTimes(1);
 
     // Re-renders driven by the table's own state: a search over the adopted dataset.
