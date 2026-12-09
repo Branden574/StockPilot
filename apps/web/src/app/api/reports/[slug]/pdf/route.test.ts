@@ -38,6 +38,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { ServiceError } from '@/server/services/context';
+import { ItemImagesService } from '@/server/services/item-images';
 import { ReportsService } from '@/server/services/reports';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
@@ -215,5 +216,55 @@ describe('GET /api/reports/[slug]/pdf: the header logo', () => {
     const r = await get('supplier-scorecard', '?days=90');
     expect(r.status).toBe(200);
     expect(renderedProps()).toMatchObject({ orgName: 'Acme', orgLogoUrl: null });
+  });
+});
+
+/**
+ * N4: the Velocity class PDF with photos took 60 to 239 seconds on a long list.
+ * Its photos are now capped lower than the other reports', and the PDF says so.
+ */
+describe('GET /api/reports/[slug]/pdf: Velocity class photo cap (N4)', () => {
+  function rows(n: number) {
+    return Array.from({ length: n }, (_, i) => ({
+      itemId: `item-${i}`,
+      sku: `SKU-${i}`,
+      name: `Made up item ${i}`,
+      warehouseName: 'Main',
+      categoryName: null,
+      quantityOnHand: 1,
+      unitCost: 1,
+      unitsOut: 1,
+      valueOut: 1,
+      lastOutAt: null,
+      velocityClass: 'A',
+    }));
+  }
+  async function run(n: number) {
+    signIn();
+    vi.spyOn(ReportsService.prototype, 'velocityClass').mockResolvedValue({
+      summary: { A: n, B: 0, C: 0, D: 0 },
+      rows: rows(n),
+    } as never);
+    const spy = vi
+      .spyOn(ItemImagesService.prototype, 'primaryImagesForServerDecoding')
+      .mockResolvedValue(new Map());
+    const r = await get('velocity-class', '?days=90');
+    const element = vi.mocked(renderToStream).mock.calls.at(-1)?.[0] as unknown as {
+      props: { footerNote?: string };
+    };
+    return { r, spy, footerNote: element.props.footerNote };
+  }
+
+  it('asks for photos of the first 200 items only, and says so on the page', async () => {
+    const { r, spy, footerNote } = await run(600);
+    expect(r.status).toBe(200);
+    expect((spy.mock.calls[0]![0] as string[]).length).toBe(200);
+    expect(footerNote).toBe('Photos are shown for the first 200 of 600 items.');
+  });
+
+  it('a list inside the cap asks for every photo and prints no line', async () => {
+    const { spy, footerNote } = await run(120);
+    expect((spy.mock.calls[0]![0] as string[]).length).toBe(120);
+    expect(footerNote).toBeUndefined();
   });
 });
