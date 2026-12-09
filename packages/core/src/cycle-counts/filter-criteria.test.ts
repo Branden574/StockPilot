@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  COUNT_FILTER_PREVIEW_MAX_OFFSET,
+  COUNT_FILTER_PREVIEW_PAGE_SIZE,
   COUNT_FILTER_STILL_STARTING_COPY,
   COUNT_FILTER_THRESHOLD_COPY,
   COUNT_FILTER_TYPES,
@@ -30,6 +32,13 @@ function criteria(over: Partial<CountFilterCriteria> = {}): CountFilterCriteria 
     ...over,
   };
 }
+
+describe('preview paging', () => {
+  it('shows 25 rows a page and stops at offset 100,000', () => {
+    expect(COUNT_FILTER_PREVIEW_PAGE_SIZE).toBe(25);
+    expect(COUNT_FILTER_PREVIEW_MAX_OFFSET).toBe(100_000);
+  });
+});
 
 describe('COUNT_FILTER_TYPES', () => {
   it('lists the three choices in the order the form shows them', () => {

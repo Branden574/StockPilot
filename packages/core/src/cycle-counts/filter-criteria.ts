@@ -39,6 +39,11 @@ export const COUNT_FILTER_THRESHOLD_DEFAULT = 10;
 
 export const COUNT_FILTER_THRESHOLD_COPY = 'Enter a whole number from 1 to 1,000,000.';
 
+/** Preview rows per page, on both apps. */
+export const COUNT_FILTER_PREVIEW_PAGE_SIZE = 25;
+/** The furthest the preview pages; the count itself still holds every match. */
+export const COUNT_FILTER_PREVIEW_MAX_OFFSET = 100_000;
+
 /** Said when a start ran into another start with the same key, or ran out of time. */
 export const COUNT_FILTER_STILL_STARTING_COPY =
   'The count is still starting. Wait a moment, then select Start count again: it will not make a second count.';
