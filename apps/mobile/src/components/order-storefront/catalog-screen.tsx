@@ -25,6 +25,7 @@ import {
   FREQUENTLY_ORDERED_SUBTITLE_COPY,
   FREQUENTLY_ORDERED_TITLE_COPY,
   KIT_ADD_COPY,
+  ORDER_AGAIN_TITLE_COPY,
   KITS_ROW_SUB_COPY,
   KITS_TITLE_COPY,
   ORDER_ITEMS_MANAGE_BUTTON_COPY,
@@ -52,14 +53,19 @@ import {
   buildQtyMap,
   kitAvailability,
   kitsInCart,
+  formatOrderNumber,
   kitsLoadFailedCopy,
   maxKits,
+  orderAgainAddedCopy,
+  orderAgainLeftOutCopy,
+  orderAgainPlan,
   orderItemRefusalCopy,
   storefrontItemCountCopy,
   storefrontNothingMatchesCopy,
   storefrontSeeAllCopy,
   storefrontUpdatedAtCopy,
   type KitOffer,
+  type RecentOrder,
   type StorefrontItem,
 } from '@stockpilot/core';
 
@@ -111,8 +117,10 @@ import {
   type StorefrontFilter,
   type StorefrontRow,
 } from '@/lib/order-storefront/sections';
+import { readRecentOrders } from '@/lib/order-storefront/recent';
 import { clockLabel } from '@/lib/order-storefront/setup';
 import { placedOnStorefrontFocus } from '@/lib/order-storefront/success';
+import { supabase } from '@/lib/supabase';
 import { FONT, RADIUS, TYPE_CEILING, capTo } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -265,6 +273,71 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
   );
   const onKitDetails = React.useCallback((bundleId: string) => setSheet({ kind: 'kit', bundleId }), []);
 
+  // My recent orders in this warehouse (F6-1): Recent items and Order again.
+  // Read when the screen is focused, at most once a minute for the same
+  // person, organization and warehouse; a failed read leaves both sections
+  // out (never "no orders") and is tried again next time.
+  // Kept with the person, organization and warehouse it was read for, and
+  // shown only while that is still the one open: nothing of another stays.
+  const [recentState, setRecentState] = React.useState<{ key: string; orders: readonly RecentOrder[] | null; note: string | null } | null>(null);
+  const recentScope =
+    snap?.scope && snap.warehouseId && snap.setup.status === 'ready'
+      ? { userId: snap.scope.userId, orgId: snap.scope.orgId, warehouseId: snap.warehouseId }
+      : null;
+  const recentKey = recentScope ? `${recentScope.userId}|${recentScope.orgId}|${recentScope.warehouseId}` : null;
+  const recent = recentState && recentState.key === recentKey ? recentState.orders : null;
+  const orderAgainNote = recentState && recentState.key === recentKey ? recentState.note : null;
+  const recentRead = React.useRef<{ key: string; at: number } | null>(null);
+  const recentSeq = React.useRef(0);
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!recentScope || !recentKey) return undefined;
+      const last = recentRead.current;
+      if (last && last.key === recentKey && Date.now() - last.at < 60_000) return undefined;
+      const seq = ++recentSeq.current;
+      void readRecentOrders(supabase, recentScope).then(
+        (orders) => {
+          if (seq !== recentSeq.current) return;
+          recentRead.current = { key: recentKey, at: Date.now() };
+          setRecentState((prev) => ({ key: recentKey, orders, note: prev?.key === recentKey ? prev.note : null }));
+        },
+        () => {
+          if (seq !== recentSeq.current) return;
+          recentRead.current = null;
+          setRecentState({ key: recentKey, orders: null, note: null });
+        },
+      );
+      return () => {
+        recentSeq.current += 1;
+        setRecentState((prev) => (prev && prev.note !== null ? { ...prev, note: null } : prev));
+      };
+      // recentScope is rebuilt each render; its key carries what matters.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [recentKey]),
+  );
+  const onOrderAgain = React.useCallback(
+    (orderId: string) => {
+      const order = recent?.find((o) => o.id === orderId);
+      if (!order) return;
+      const s = session.getSnapshot();
+      const plan = orderAgainPlan(order, (id) => s.itemMap.has(id));
+      for (const l of plan.add) {
+        // A refusal (the order is being sent) is shown by the storefront itself.
+        if (session.dispatch({ type: 'add', itemId: l.itemId, quantity: l.quantity })) return;
+      }
+      const label = formatOrderNumber(order.orderNumber) ?? 'Order';
+      const said = [
+        plan.add.length > 0 ? orderAgainAddedCopy(label, plan.add.length) : null,
+        plan.leftOut > 0 ? orderAgainLeftOutCopy(plan.leftOut) : null,
+      ]
+        .filter((v): v is string => v !== null)
+        .join(' ');
+      if (recentKey) setRecentState({ key: recentKey, orders: recent, note: said });
+      say(said);
+    },
+    [recent, recentKey, session, say],
+  );
+
   const qtyMap = React.useMemo(() => buildQtyMap(snap?.cart?.lines ?? []), [snap?.cart?.lines]);
   const answer = snap?.catalog.answer ?? null;
   const prepared = snap?.prepared;
@@ -282,9 +355,10 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
             frequent: answer.frequentlyOrdered.status === 'ok' ? answer.frequentlyOrdered.items : null,
             kits,
             kitsEnabled,
+            recent,
           }
         : null,
-    [prepared, catalogItemMap, answer, kits, kitsEnabled],
+    [prepared, catalogItemMap, answer, kits, kitsEnabled, recent],
   );
 
   const rows: StorefrontRow[] = React.useMemo(() => {
@@ -362,6 +436,26 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
               onDetails={onKitDetails}
             />
           ) : null;
+        case 'reorder':
+          return (
+            <View style={[styles.link, { borderColor: c.hair, backgroundColor: c.card }]}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Body size={15} color={c.ink}>
+                  {row.label}
+                </Body>
+                <Mono size={11.5} color={c.ink3}>
+                  {storefrontItemCountCopy(row.orderable)}
+                </Mono>
+              </View>
+              <SmallAction
+                label={ORDER_AGAIN_TITLE_COPY}
+                accessibilityLabel={`${ORDER_AGAIN_TITLE_COPY}, ${row.label}`}
+                disabled={locked}
+                hint={changeLockedHint(locked)}
+                onPress={() => onOrderAgain(row.order.id)}
+              />
+            </View>
+          );
         case 'category':
           return (
             <LinkRow
@@ -402,7 +496,7 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
           );
       }
     },
-    [c, qtyMap, photos, notOrderable, refusalFor, locked, cartKits, itemMap, onOpen, onAdd, onInc, onDec, onQuantity, onPhotoError, onKit, onKitDetails, router, shownFilter.search, clearAll],
+    [c, qtyMap, photos, notOrderable, refusalFor, locked, cartKits, itemMap, onOpen, onAdd, onInc, onDec, onQuantity, onPhotoError, onKit, onKitDetails, onOrderAgain, router, shownFilter.search, clearAll],
   );
 
   const leave = () => {
@@ -523,6 +617,11 @@ export function CatalogScreen({ target }: { target: BrowseTarget | null }) {
       {snap.notice ? (
         <Body size={13.5} color={c.warnText} accessibilityRole="alert">
           {snap.notice}
+        </Body>
+      ) : null}
+      {orderAgainNote ? (
+        <Body size={13.5} color={c.ink} accessibilityRole="alert">
+          {orderAgainNote}
         </Body>
       ) : null}
       {offline ? (

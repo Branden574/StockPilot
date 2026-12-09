@@ -1172,3 +1172,13 @@ describe('Add all in the item details sheet and the quantity sheet', () => {
     }
   });
 });
+
+describe('Recent items and Order again (F6-1)', () => {
+  it('the catalog screen reads only the person\'s recent orders, with a failure shown as no section, and adds lines through the session', () => {
+    const src = codeOnly(read(CATALOG));
+    expect(src).toContain('readRecentOrders(supabase, recentScope)');
+    expect(src).toContain('orderAgainPlan(order');
+    // Lines go in through the cart's own action, so a locked order refuses them.
+    expect(src).toMatch(/session\.dispatch\(\{ type: 'add', itemId: l\.itemId, quantity: l\.quantity \}\)/);
+  });
+});
