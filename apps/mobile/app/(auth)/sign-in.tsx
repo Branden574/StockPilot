@@ -28,6 +28,7 @@ import {
   isBiometricEnabledForUser,
   promptBiometric,
 } from '@/lib/biometric';
+import { enableFirstMessage, signInFirstMessage } from '@/lib/biometric-wording';
 import { API_BASE } from '@/lib/api';
 import {
   beginSignInVisit,
@@ -102,12 +103,12 @@ export default function SignIn() {
     clearSignInNotice();
     const { data } = await supabase.auth.getSession();
     if (!data.session?.user) {
-      setError('Sign in with your password first, then enable Face ID in Settings.');
+      setError(signInFirstMessage(bioLabel));
       return;
     }
     const enabled = await isBiometricEnabledForUser(data.session.user.id);
     if (!enabled) {
-      setError('Enable Face ID for this account in Settings · Security first.');
+      setError(enableFirstMessage(bioLabel));
       return;
     }
     const ok = await promptBiometric(`Sign in to StockPilot with ${bioLabel}`);

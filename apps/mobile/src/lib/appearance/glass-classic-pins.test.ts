@@ -270,8 +270,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
   // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
   'app/po/[id].tsx': '11cf5bfcccc9623575ec94526c6a75607269d46ec9b7f83959adbd5e89828c2d',
+  // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
+  // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
+  // was 2a1823f2...b30e.
   'src/components/biometric-optin-sheet.tsx':
-    '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
+    '24f0b8b7fe618981a0ae1015636f92e23056d12e8fdaa2b383004d1660965423',
   // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
   // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
   // wraps at a large text size is centred like the glyph and words under it; with it off both
@@ -375,9 +378,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for the phone follow-up (review ruling: the sentence also ends
   // when the person taps Forgot password or leaves the screen, once it was there long enough to be
   // read). Before this the pin was 8e8ed0f8...42a6.
+  // Re-pinned for N67 (Classic is meant to change: the two sentences of "Sign in with Touch ID / Face
+  // ID" name the type the device has, Touch ID, Face ID or "biometric unlock", instead of always
+  // Face ID; owner's delegation 2026-12-08). Before this the pin was 2e69fb5f...1d20.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '2e69fb5f8ac0229f3057b86c0893a499f8a2a508630eda44d89240b0cb541d20',
+    '1fdc7ebf0d639ab3a1426e4a426709e7716733ebc5c42a14149a9333b3348f10',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -395,8 +401,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 2026-12-08). Before this the pin was d422de3d...bcc1. Re-recorded for N68 after its security
   // review (Classic is meant to change: Unlock stays disabled until that sign-out has answered, and
   // a prompt that throws no longer leaves Unlock disabled). Before this the pin was 4febd2c5...fed75.
+  // Re-pinned for N67 (Classic is meant to change: the lock's sentence names the type the device has,
+  // "Look at your screen to unlock." for Face ID, "Use Touch ID to unlock." for Touch ID, "Confirm
+  // it's you to unlock." otherwise, and Touch ID keeps the fingerprint glyph; owner's delegation
+  // 2026-12-08), on top of N68. Before this the pin was 304f0825...3c6c79.
   'src/components/biometric-lock-screen.tsx':
-    '304f08254fc15f80a92da10833153f29faf40188d925ed3b94ada1f8a43c6c79',
+    'PENDING_N67',
   'src/components/mfa-challenge-screen.tsx':
     '636e013c36904f03910de06311115558d58471d4d4e77acb75cc07ecce34b49c',
   // The Books and Counts tabs (native-core).
