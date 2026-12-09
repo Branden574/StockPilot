@@ -90,6 +90,29 @@ const EXEMPT: Record<string, { count: number; reason: string }> = {
   },
 };
 
+/**
+ * Rule 3: these files hold links that had to leave the viewport prefetch for
+ * a primary action, a row action or a page jump. They are IntentLink, never a
+ * plain <Link prefetch={false}>, which would make the first click cold. The
+ * allowance is the one plain prefetch={false} link that predates the sweep.
+ */
+const INTENT_SWEPT_FILES = [
+  'app/(dashboard)/dashboard/admin/page.tsx',
+  'app/(dashboard)/dashboard/exceptions/[id]/page.tsx',
+  'app/(dashboard)/dashboard/page.tsx',
+  'app/(dashboard)/dashboard/settings/policies/page.tsx',
+  'components/dashboard/get-started-checklist.tsx',
+  'components/inventory/rack-filter-dropdown.tsx',
+  'components/inventory/stock-adjust-dialog.tsx',
+  'components/rentals/rentals-list-table.tsx',
+  'components/settings/public-links-manager.tsx',
+  'components/suppliers/suppliers-manager.tsx',
+  'components/ui/pagination.tsx',
+] as const;
+const PLAIN_PREFETCH_OFF: Record<string, number> = {
+  'app/(dashboard)/dashboard/settings/policies/page.tsx': 1,
+};
+
 /** Rule 2 opt-in list. Paths are relative to apps/web/src. */
 const LINK_GRID_FILES = [
   // Dashboard: hero CTAs, Shift-command quick actions, needs-attention rows.
@@ -346,6 +369,15 @@ describe('link-prefetch guard: the app', () => {
       bad,
       "Use <IntentLink> from '@/components/ui/intent-link' for every link in this file.",
     ).toEqual([]);
+  });
+
+  it('RULE 3: in the files swept to IntentLink, no link turns the prefetch off without it (the one listed is older)', () => {
+    const plain: Record<string, number> = {};
+    for (const file of INTENT_SWEPT_FILES) {
+      const n = (sitesByFile.get(file) ?? []).filter((s) => s.prefetchOff).length;
+      if (n > 0) plain[file] = n;
+    }
+    expect(plain).toEqual(PLAIN_PREFETCH_OFF);
   });
 
   it('every exemption still points at a real file', () => {

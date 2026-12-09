@@ -1,7 +1,6 @@
 'use client';
 
 import { Check, Copy, CopyPlus, Loader2, Pencil, Plus } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
@@ -309,10 +308,10 @@ export function PublicLinksManager({ appUrl, links }: { appUrl: string; links: P
                         Duplicate
                       </Button>
                       <Button asChild type="button" variant="outline" size="sm">
-                        <Link prefetch={false} href={`/dashboard/settings/public-requests/${link.id}`}>
+                        <IntentLink href={`/dashboard/settings/public-requests/${link.id}`}>
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
-                        </Link>
+                        </IntentLink>
                       </Button>
                     </div>
                   </TableCell>

@@ -1,5 +1,4 @@
 import { Suspense } from 'react';
-import Link from 'next/link';
 
 import {
   toBreakdownSlices,
@@ -62,6 +61,7 @@ import { PageTour } from '@/components/onboarding/page-tour';
 import { PerfUseful } from '@/components/perf/perf-useful';
 import { DASHBOARD_TOUR } from '@/lib/onboarding/tours';
 import { DEMO_ORG_ID, DemoScenarios } from '@/components/onboarding/demo-scenarios';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Returns the morning/afternoon/evening greeting word + the long-form
@@ -186,12 +186,12 @@ export default async function DashboardHome() {
             <>
               {canExportReports && (
                 <Button variant="outline" asChild>
-                  <Link prefetch={false} href="/dashboard/reports">Export</Link>
+                  <IntentLink href="/dashboard/reports">Export</IntentLink>
                 </Button>
               )}
               {canCreateItems && (
                 <Button variant="outline" asChild>
-                  <Link prefetch={false} href="/dashboard/inventory/new">New item</Link>
+                  <IntentLink href="/dashboard/inventory/new">New item</IntentLink>
                 </Button>
               )}
             </>
@@ -200,7 +200,7 @@ export default async function DashboardHome() {
         commitAction={
           can(ctx, 'purchase_orders:manage') ? (
             <Button asChild>
-              <Link prefetch={false} href="/dashboard/purchase-orders/new">Receive stock</Link>
+              <IntentLink href="/dashboard/purchase-orders/new">Receive stock</IntentLink>
             </Button>
           ) : null
         }

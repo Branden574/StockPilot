@@ -7,7 +7,6 @@ import {
   Users,
   Warehouse,
 } from 'lucide-react';
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { DetailSection } from '@/components/patterns/detail-section';
@@ -212,7 +211,7 @@ function PlatformRow({
         <p className="text-muted-foreground text-[12.5px] leading-[18.75px]">{description}</p>
       </div>
       <Button asChild variant="outline" size="sm">
-        <Link prefetch={false} href={href}>Open</Link>
+        <IntentLink href={href}>Open</IntentLink>
       </Button>
     </li>
   );

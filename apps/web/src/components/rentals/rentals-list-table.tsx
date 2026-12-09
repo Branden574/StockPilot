@@ -1,7 +1,6 @@
 'use client';
 
 import { Loader2, PackageOpen } from 'lucide-react';
-import Link from 'next/link';
 import * as React from 'react';
 import { toast } from 'sonner';
 
@@ -31,6 +30,7 @@ import { cancelRentalAction, markRentalReturnedAction } from '@/server/actions/r
 import type { RentalLineRow, RentalRow } from '@/server/services/rentals';
 
 import { hasPermission, RENTAL_BORROWER_TEAM_MEMBER, startOfOrgDay } from '@stockpilot/core';
+import { IntentLink } from '@/components/ui/intent-link';
 
 type RentalWithLines = RentalRow & { lines: RentalLineRow[] };
 
@@ -431,7 +431,7 @@ export function RentalsListTable({
                   <TableCell className={cn(ACTIONS_PINNED, 'max-sm:group-hover:bg-muted')}>
                     <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-end">
                       <Button asChild variant="ghost" size="sm">
-                        <Link prefetch={false} href={`/dashboard/rentals/${rental.id}`}>View</Link>
+                        <IntentLink href={`/dashboard/rentals/${rental.id}`}>View</IntentLink>
                       </Button>
 
                       {canCreate && rental.status === 'out' && (

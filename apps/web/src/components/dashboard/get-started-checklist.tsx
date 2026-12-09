@@ -2,7 +2,6 @@
 
 import { ArrowRight, Check, Circle, Sparkles, X, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
-import Link from 'next/link';
 
 import { touchTargetClass } from '@/components/patterns/touch-target';
 import { Button } from '@/components/ui/button';
@@ -152,10 +151,10 @@ export function GetStartedChecklist({
                 </div>
                 {!step.done && (
                   <Button asChild variant="outline" size="sm" className="shrink-0">
-                    <Link prefetch={false} href={step.href}>
+                    <IntentLink href={step.href}>
                       {step.cta}
                       <ArrowRight aria-hidden className="size-3.5" />
-                    </Link>
+                    </IntentLink>
                   </Button>
                 )}
               </li>

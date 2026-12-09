@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn, formatNumber } from '@/lib/utils';
+import { IntentLink } from '@/components/ui/intent-link';
 
 /**
  * Numbered pagination matching the Items pager: "Showing X–Y of Z", Prev, a
@@ -262,9 +263,9 @@ function JumpGrid({
             size="sm"
             className={JUMP_TARGET}
           >
-            <Link prefetch={false} href={hrefForPage(n)} aria-current={n === current ? 'page' : undefined}>
+            <IntentLink href={hrefForPage(n)} aria-current={n === current ? 'page' : undefined}>
               {n}
-            </Link>
+            </IntentLink>
           </Button>
         ) : (
           <Button

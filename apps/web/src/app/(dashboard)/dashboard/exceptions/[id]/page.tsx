@@ -361,7 +361,7 @@ function Detail({
             <>
               {meta.actions.map((kind) => (
                 <Button key={kind} asChild variant="outline">
-                  <Link prefetch={false} href={actionHref(kind, o.itemId)}>{EXCEPTION_ACTION_LABELS[kind]}</Link>
+                  <IntentLink href={actionHref(kind, o.itemId)}>{EXCEPTION_ACTION_LABELS[kind]}</IntentLink>
                 </Button>
               ))}
               {recountOffered ? (
