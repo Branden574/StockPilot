@@ -10,7 +10,12 @@ import { ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { revalidateInventoryList } from '@/server/loaders/inventory-list';
-import { assertPermission, mfaGateError, ServiceError } from '@/server/services/context';
+import {
+  assertPermission,
+  mfaGateError,
+  ServiceError,
+  serviceErrorStatus,
+} from '@/server/services/context';
 import { ADJUST_WAREHOUSE_WRITE_REFUSED, InventoryService } from '@/server/services/inventory';
 
 import { POST } from './route';
@@ -202,7 +207,9 @@ describe('POST /api/v1/items/[id]/adjust', () => {
   it('answers a warehouse-write refusal as 403, never 500', async () => {
     const WAREHOUSE = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
     vi.spyOn(InventoryService.prototype, 'adjustStock').mockRejectedValue(
-      new ForbiddenError("You don't have access to this warehouse. Ask an admin to add you to it on the Team page."),
+      new ForbiddenError(
+        "You don't have access to this warehouse. Ask an admin to add you to it on the Team page.",
+      ),
     );
 
     const { status, body } = await post({ quantityChange: 1 });
@@ -548,5 +555,39 @@ describe('POST /api/v1/items/[id]/adjust: access that cannot be checked is refus
 
     expect(status).toBe(401);
     expect(body).toEqual({ error: 'unauthenticated' });
+  });
+});
+
+// The phone sends a queued adjustment again after a 429 with no cap (only a
+// backoff), because a 429 on this route can only come BEFORE the write. Pinned
+// here so it stays true (phone N56/N61).
+describe('POST /api/v1/items/[id]/adjust: a 429 comes only before the write', () => {
+  it('a refused limiter answers 429 and never reaches the service', async () => {
+    vi.mocked(checkRateLimit).mockResolvedValueOnce({
+      allowed: false,
+      resetAt: Date.now() + 30_000,
+    } as never);
+    const spy = vi.spyOn(InventoryService.prototype, 'adjustStock');
+    const { status, body } = await post({ quantityChange: 1, movementType: 'add' });
+    expect(status).toBe(429);
+    expect(body.error).toBe('rate_limited');
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('no service error code maps to 429, so a failure after the write is never read as one', () => {
+    const codes: Record<ServiceError['code'], true> = {
+      unauthenticated: true,
+      forbidden: true,
+      module_disabled: true,
+      not_found: true,
+      validation_error: true,
+      conflict: true,
+      plan_limit_exceeded: true,
+      internal_error: true,
+    };
+    for (const code of Object.keys(codes) as ServiceError['code'][]) {
+      expect(serviceErrorStatus(code)).not.toBe(429);
+    }
   });
 });

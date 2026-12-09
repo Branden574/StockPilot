@@ -263,3 +263,15 @@ describe('answeredWithRefusal: a 4xx answer, and nothing else', () => {
     expect(answeredWithRefusal(undefined)).toBe(false);
   });
 });
+
+describe('keptRowDue with the phone clock set back (N61)', () => {
+  it('a last attempt later than now counts as due: the wait is never longer than the intended one', () => {
+    const now = 1_000_000;
+    expect(keptRowDue(3, now + 24 * 60 * 60 * 1000, now)).toBe(true);
+  });
+
+  it('a last attempt a moment ago still waits', () => {
+    const now = 1_000_000;
+    expect(keptRowDue(3, now - 1000, now)).toBe(false);
+  });
+});

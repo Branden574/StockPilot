@@ -1063,6 +1063,11 @@ export async function drainQueue(): Promise<{
           forgetRowRefusal(action.idempotencyKey);
           rejected += 1;
         } else if (verdict === 'failed') {
+          // Provably not written (a 401 on a live account, a framework 404, a
+          // send that never left the phone, a 429): this scope's later
+          // adjustments wait for the next pass, where this one goes first
+          // again, so they keep the order they were made in (N61).
+          heldScopes.add(scopeOf(decision));
           await markFailed(action.id, msg, refused);
           failed += 1;
         } else if (verdict === 'held-for-set-up') {
