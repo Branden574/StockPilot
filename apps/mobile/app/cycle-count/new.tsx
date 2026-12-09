@@ -32,6 +32,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import {
   COUNTER_LABEL,
+  COUNTER_NONE,
   counterAssignedTo,
   counterOptions,
   counterStartNotice,
@@ -742,7 +743,7 @@ function CounterPicker({
           </>
         ) : null}
       </Card>
-      {value !== null ? (
+      {value !== null && value !== COUNTER_NONE ? (
         // The web's sentence under its "Assign to": only said for someone else.
         <Body muted size={13}>
           The assignee gets a notification to start the count.

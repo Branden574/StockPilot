@@ -27,6 +27,12 @@ describe('New count: the Counter', () => {
     expect(code).toContain('{COUNTER_LABEL}');
   });
 
+  it('has an Unassigned row that sends null, and says nothing about a notification for it', () => {
+    expect(code).toContain('COUNTER_NONE,');
+    expect(code).toContain('onChange(o.isMe ? null : o.userId)');
+    expect(code).toMatch(/value !== null && value !== COUNTER_NONE \? \(/);
+  });
+
   it('is offered only to someone who can start a count', () => {
     expect(code).toMatch(/\{managerOnly \? null : \(\s*<CounterPicker/);
   });

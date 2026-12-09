@@ -13,6 +13,10 @@ import type { ReassignCandidate } from './org-members';
 
 export const COUNTER_LABEL = 'Counter';
 export const COUNTER_ME_LABEL = 'Me';
+/** The web's word for a count nobody is assigned to (selection-confirm.tsx on main, "Unassigned"). */
+export const COUNTER_UNASSIGNED_LABEL = 'Unassigned';
+/** The picker's value for Unassigned; never a user id. */
+export const COUNTER_NONE = 'none';
 
 export interface CounterOption {
   userId: string;
@@ -30,12 +34,22 @@ export function counterOptions(
   const rest = candidates
     .filter((m) => m.userId !== meId)
     .map((m) => ({ userId: m.userId, name: m.name, detail: m.role, isMe: false }));
-  if (!meId) return rest;
-  return [{ userId: meId, name: COUNTER_ME_LABEL, detail: null, isMe: true }, ...rest];
+  const none: CounterOption = {
+    userId: COUNTER_NONE,
+    name: COUNTER_UNASSIGNED_LABEL,
+    detail: null,
+    isMe: false,
+  };
+  if (!meId) return [none, ...rest];
+  return [{ userId: meId, name: COUNTER_ME_LABEL, detail: null, isMe: true }, none, ...rest];
 }
 
-/** `choice` null is the default, Me. Null out when the reader is not known yet. */
+/**
+ * `choice` null is the default, Me (null out when the reader is not known yet);
+ * COUNTER_NONE is Unassigned and sends null, as the web's start does.
+ */
 export function counterAssignedTo(choice: string | null, meId: string | null): string | null {
+  if (choice === COUNTER_NONE) return null;
   return choice ?? meId;
 }
 
