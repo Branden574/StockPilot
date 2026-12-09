@@ -110,6 +110,7 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { PHOTO_BACKGROUND, pillTone, type PillStatus } from '@/components/ui/tones';
 import { api } from '@/lib/api';
+import { ARCHIVE_COPY, archiveItemRequest, stockGuardRefused } from '@/lib/item-archive-action';
 import { useAuth } from '@/lib/auth-context';
 import { showWriteCta, showWriteCtaForRole } from '@/lib/cta-gating';
 import { canMintPlacementDestination } from '@/lib/move-stock-form';
@@ -652,6 +653,7 @@ export default function ItemDetail() {
   useHoldUpdatePrompt(photoBusy, 'photo');
   const [photoViewerOpen, setPhotoViewerOpen] = React.useState(false);
   const [restoring, setRestoring] = React.useState(false);
+  const [archiving, setArchiving] = React.useState(false);
   const [serialCount, setSerialCount] = React.useState(0);
   const permissions = useEffectivePermissions();
   // Staff+ may manage serials — mirrors the serial_registry write RLS
@@ -1747,6 +1749,38 @@ export default function ItemDetail() {
     }
   }
 
+  // F5-6: Archive, the web's archive (POST /api/v1/items/[id]/archive ->
+  // InventoryService.bulkUpdate and its stock guard). The confirm and the
+  // stock-guard question read as the web's dialogs; "Archive anyway" re-sends
+  // with the acknowledgement, exactly as the web's button does.
+  async function archiveItem(acknowledgeStock: boolean) {
+    if (!item || archiving) return;
+    const itemId = item.id;
+    setArchiving(true);
+    try {
+      await archiveItemRequest(api, itemId, acknowledgeStock);
+      setItem((prev) => (prev && prev.id === itemId ? { ...prev, status: 'archived' } : prev));
+    } catch (e) {
+      if (!acknowledgeStock && stockGuardRefused(e)) {
+        Alert.alert(ARCHIVE_COPY.stockTitle, e instanceof Error ? e.message : '', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: ARCHIVE_COPY.stockLabel, style: 'destructive', onPress: () => void archiveItem(true) },
+        ]);
+      } else {
+        Alert.alert(ARCHIVE_COPY.failTitle, e instanceof Error ? e.message : 'Please try again.');
+      }
+    } finally {
+      setArchiving(false);
+    }
+  }
+
+  function confirmArchive() {
+    Alert.alert(ARCHIVE_COPY.confirmTitle, ARCHIVE_COPY.confirmMessage, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: ARCHIVE_COPY.confirmLabel, style: 'destructive', onPress: () => void archiveItem(false) },
+    ]);
+  }
+
   function openEdit() {
     if (!item) return;
     Linking.openURL(webLink(`/dashboard/inventory/${item.id}/edit`)).catch(
@@ -2033,6 +2067,17 @@ export default function ItemDetail() {
               style={{ marginTop: 12, alignSelf: 'flex-start', minHeight: MIN_TAP }}
             >
               {restoring ? 'Restoring…' : 'Restore'}
+            </Button>
+          ) : null}
+          {item.status === 'active' && canRestore ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onPress={confirmArchive}
+              disabled={archiving}
+              style={{ marginTop: 12, alignSelf: 'flex-start', minHeight: MIN_TAP }}
+            >
+              {archiving ? ARCHIVE_COPY.busyLabel : ARCHIVE_COPY.confirmLabel}
             </Button>
           ) : null}
         </View>
