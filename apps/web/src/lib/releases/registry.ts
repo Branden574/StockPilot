@@ -255,7 +255,10 @@ export const RELEASES: Release[] = [
     // stale-tab downloads release below is dated 2026-12-09T12:00:00Z, so the placeholder is that same minute.
     // Moved again by release-notes/whats-new-phone-1209 (2026-12-09; was: '2026-12-09T12:00:00Z'): the phone 1.5.0 release
     // of 2026-12-09 below is dated 2026-12-09T19:38:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-09T19:38:00Z',
+    // Moved again by release-notes/whats-new-phone-1209b (2026-12-09; was: '2026-12-09T19:38:00Z'): the phone release for
+    // the Grid racks update below is dated 2026-12-09T23:16:00Z, so the placeholder is that same minute (the
+    // update, group b76bc9da, was published at about 23:16Z).
+    publishedAt: '2026-12-09T23:16:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -339,6 +342,112 @@ export const RELEASES: Release[] = [
           "Before, the app always followed your phone's light or dark setting, with no way to choose.",
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'phone-1-5-0-grid-racks-and-offline-order-2026-12',
+    revision: 1,
+    // Phone only. The phone update of 2026-12-09 at about 23:16Z (runtime 1.5.0, update group b76bc9da) carries the
+    // phone pull requests merged after main b386cbee9 (the update group fc1ac139, whose release is just below): #996,
+    // #998, #1000, #1001, #1002, #1009, #1010, #1011, #1012 and #1015. No phone change, so no entry: #997, #999, #1003,
+    // #1005 (the phone names no role with core's label), #1006, #1007 and #1008 (web). Who is told: the sign-out entry
+    // has no audience (the lock screen and the code step reach every member, and it is told in outcome words only); the
+    // others name the permission, role or module their screen checks. Within a dimension any value passes.
+    // publishedAt is the whole minute the update was published (23:16Z); the Liquid Glass placeholder takes it too.
+    // The registry has no field for an app version, so the version is said in the summary and in each entry.
+    // Wording: the owner delegated it on 2026-12-08; each entry is recorded in DECISIONS-MADE-2026-12-08.md.
+    status: 'published',
+    title: 'Phone: Grid cards say where stock sits, item movements match the website, and offline adjustments keep their order',
+    summary: 'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Grid cards on Items and Books say where the stock sits, more group cards show a photo, an item\'s movements use the website\'s words, and stock adjustments made offline reach the server in the order you made them.',
+    publishedAt: '2026-12-09T23:16:00Z',
+    entries: [
+      {
+        id: 'phone-grid-cards-say-where-stock-sits',
+        category: 'new',
+        area: 'Items and Books',
+        title: 'Grid cards say where the stock sits',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, a Grid card on Items and, where Books is on, on Books has a line that says where the stock sits and in which warehouse, for example "Rack A3 · North Warehouse". Stock nobody has put away reads "Unplaced". A card that groups one item\'s placements lists their racks, for example "Racks A3, B1 +2" when there are four.',
+        whyItMatters: 'Before, a Grid card did not say where the stock was, so you had to open the item to find it.',
+        howItAffectsYou: 'At the largest text sizes the place and the warehouse each get a line of their own, so a long rack name is not cut off.',
+        whatToDo: 'No action needed. To see it, tap Grid under the search field.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-grid-group-photos-and-text-size',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'More Grid group cards show a photo, and Grid cards follow a text size change',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, on the Items Grid a size-run card and a card that groups one item\'s placements show the photo of the first item in the group that has one. On Items and Books, the Grid cards lay themselves out again when you change the text size.',
+        whyItMatters: 'Before, those group cards showed a placeholder picture even when their items had photos, and after a text size change the cards stayed cut off until you opened the tab again.',
+        howItAffectsYou: 'A group with no photos still shows the placeholder. Open groups, ticked cards and the page you are on are kept when the text size changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-item-movements-use-the-website-words',
+        category: 'improved',
+        area: 'Items',
+        title: 'An item\'s movements use the website\'s words',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, each card on an item\'s Movements tab opens with the title the website uses, such as "Stock added", "Stock removed", "Stock received", "Damage / loss" or "Cycle count posted".',
+        whyItMatters: 'Before, the phone used shorter words of its own there and a posted count read as an adjustment, so the same movement read differently on the phone and the web.',
+        howItAffectsYou: 'Amounts, dates and notes are unchanged. Home and the Movements list keep their shorter words.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-home-names-a-kit-hand-out',
+        category: 'fixed',
+        area: 'Home',
+        title: 'Home names a kit hand-out in words',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, a kit hand-out in Home\'s Recent movements reads "Bundle distribution", the words an item\'s history already uses. A reason that is only an internal code is left out.',
+        whyItMatters: 'Before, the line showed the same internal code twice.',
+        howItAffectsYou: 'Other movement types keep their words.',
+        whatToDo: 'No action needed.',
+        audience: { modules: ['bundles'] },
+      },
+      {
+        id: 'phone-new-count-follows-a-text-size-change',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'New count follows a text size change',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when you change the text size while New count is open, its item rows are drawn again at the new size.',
+        whyItMatters: 'Before, the rows kept their old height and cut off the on-hand figure until you opened New count again.',
+        howItAffectsYou: 'You no longer need to open New count again after changing the text size.',
+        whatToDo: 'No action needed.',
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-count-list-search-cleared-on-account-change',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The count list\'s search is cleared when the account changes',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, after a sign-out or a change of account the count list opens with no search.',
+        whyItMatters: 'Before, the next person to sign in on the phone found the last person\'s search in the count list.',
+        howItAffectsYou: 'Nothing else on the count list changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-offline-stock-changes-keep-their-order',
+        category: 'improved',
+        area: 'Stock',
+        title: 'Stock adjustments made offline reach the server in the order you made them',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, when a stock adjustment waiting to be sent cannot be sent, the adjustments made after it in the same organization wait until it is sent or moved to Unsent work, so they arrive in the order you made them. When the server asks the phone to wait, the adjustment is sent again later, with up to about five minutes between tries while the app is open, and is never set aside for that.',
+        whyItMatters: 'Before, a later adjustment could arrive before an earlier one that had failed, and a server that asked the phone to wait could get an adjustment set aside.',
+        howItAffectsYou: 'If the server turns an adjustment away 50 times in a row, each time saying nothing was changed, the adjustment moves to Settings, Unsent work with "It could not be sent after 50 tries. Nothing was changed. Adjust again if the change is still needed." Closing the app starts that count again. An adjustment whose answer was lost is listed there as "Not confirmed", as before, and is not sent again.',
+        whatToDo: 'If you see that line, make the change again if it is still needed.',
+        audience: { anyPermission: ['stock:adjust'] },
+      },
+      {
+        id: 'phone-use-password-instead-clears-the-phone',
+        category: 'improved',
+        area: 'Signing in',
+        title: 'Use password instead and Use a different account clear the phone, as Sign out does',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, "Use password instead" on the lock screen and "Use a different account" at the authenticator code now clear the lists and photos kept on the phone once you are signed out, as Sign out in the menu does.',
+        whyItMatters: 'Before, only Sign out cleared them, so the next person to sign in on the phone started from the last account\'s lists until a refresh replaced them.',
+        howItAffectsYou: 'Changes waiting to be sent stay on the phone for the account that made them and are never sent as someone else. Who can sign in, and how, has not changed.',
         whatToDo: 'No action needed.',
       },
     ],
