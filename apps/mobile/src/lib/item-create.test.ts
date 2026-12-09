@@ -1274,8 +1274,8 @@ describe('saveErrorAlert — a server refusal names its field', () => {
 // the form were sent. A single saved item gets them; a run cannot be attached (the 409 names only the sizes that did
 // not get their quantity), so the screen says so with the existing sizes sentence.
 describe('photosAfterSavedRefusal — photos picked on the form when the 409 says the item was saved', () => {
-  const single = { title: 't', body: 'b', openItemId: 'item-1' };
-  const several = { title: 't', body: 'b', openList: true as const };
+  const single = { openItemId: 'item-1' };
+  const several = { openList: true as const };
 
   it('attaches the picked photos to the one saved item', () => {
     expect(photosAfterSavedRefusal(single, 2)).toEqual({ attachTo: 'item-1' });
@@ -1289,7 +1289,7 @@ describe('photosAfterSavedRefusal — photos picked on the form when the 409 say
   it('does nothing when no photo was picked, or when the refusal saved nothing', () => {
     expect(photosAfterSavedRefusal(single, 0)).toBeNull();
     expect(photosAfterSavedRefusal(several, 0)).toBeNull();
-    expect(photosAfterSavedRefusal({ title: 'Could not add', body: 'x' }, 2)).toBeNull();
+    expect(photosAfterSavedRefusal({}, 2)).toBeNull();
   });
 
   it('is wired into the screen after the refusal, before its alert', () => {
