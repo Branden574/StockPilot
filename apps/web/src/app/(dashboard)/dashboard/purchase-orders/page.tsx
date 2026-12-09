@@ -521,7 +521,7 @@ export default async function PurchaseOrdersPage({
         }
         actions={
           <Button asChild variant="outline">
-            <a href={exportHref} download aria-label="Export purchase orders to CSV">
+            <a href={exportHref} aria-label="Export purchase orders to CSV">
               <Download className="h-4 w-4" />
               Export
             </a>

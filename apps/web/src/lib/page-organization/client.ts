@@ -31,16 +31,22 @@
  *   - With no organization set (any page outside the dashboard, and this tab
  *     before the layout has drawn) it adds nothing.
  *
- * NOT COVERED, because they do not go through fetch: a link or a form the
- * browser itself loads (a download, a print page), XMLHttpRequest (used only
- * for uploads to a presigned address on another origin,
- * lib/upload-with-progress.ts) and navigator.sendBeacon (not used). The server
- * answers a request without the header exactly as before.
- * client-entry-points.guard.test.ts fails when dashboard code starts to use
- * one of those for the app's own routes.
+ * LINKS AND WINDOWS. A link or a window to the app's own /api routes (a
+ * report file, an export, a print page) is loaded by the browser itself, not
+ * through fetch, and cannot carry a header. installPageOrganizationLinks below
+ * writes the same organization into its address instead
+ * (PAGE_ORGANIZATION_PARAM), at the moment the link is used, and the server
+ * compares it exactly as it compares the header.
+ *
+ * NOT COVERED: a form the browser posts itself, XMLHttpRequest (used only for
+ * uploads to a presigned address on another origin,
+ * lib/upload-with-progress.ts), navigator.sendBeacon (not used) and a Web
+ * Worker's own fetch. The server answers a request without the header exactly
+ * as before. client-entry-points.guard.test.ts fails when dashboard code
+ * starts to use one of those for the app's own routes.
  */
 
-import { PAGE_ORGANIZATION_HEADER } from './header';
+import { PAGE_ORGANIZATION_HEADER, PAGE_ORGANIZATION_PARAM } from './header';
 
 /**
  * Next's header on a Server Action call (its app-router-headers ACTION_HEADER;
@@ -160,4 +166,106 @@ export function installPageOrganizationFetch(
   } as typeof fetch & { [WRAPPED]?: true };
   wrapped[WRAPPED] = true;
   host.fetch = wrapped;
+}
+
+/**
+ * The address of a link or a window, with the page organization written in,
+ * or null when it is to be left exactly as it is: not this page's origin, not
+ * under /api/, unreadable, or nothing to change. With no page organization
+ * (outside the dashboard, or while the switcher's own call is out) a value
+ * written earlier is taken out again, so the address is as it was before.
+ * Kept in the form it had: a path stays a path.
+ */
+function namedAddress(
+  location: FetchHost['location'],
+  raw: string,
+  organizationId: string | null,
+): string | null {
+  try {
+    const url = new URL(raw, location.href);
+    if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return null;
+    if (organizationId === null) {
+      if (!url.searchParams.has(PAGE_ORGANIZATION_PARAM)) return null;
+      url.searchParams.delete(PAGE_ORGANIZATION_PARAM);
+    } else {
+      if (url.searchParams.get(PAGE_ORGANIZATION_PARAM) === organizationId) return null;
+      url.searchParams.set(PAGE_ORGANIZATION_PARAM, organizationId);
+    }
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+/** What the link half needs of `window`: so a test can hand it a stand-in. */
+export interface LinkHost {
+  document: Pick<Document, 'addEventListener'>;
+  location: { origin: string; href: string };
+  open: typeof window.open;
+}
+
+/**
+ * Every way a link can be used: pressed (a click, or Enter), pressed with the
+ * middle button, opened from its menu or copied from it, dragged to another
+ * tab. pointerdown comes first of all, before the browser acts on a middle
+ * press.
+ */
+const LINK_EVENTS = ['pointerdown', 'click', 'auxclick', 'contextmenu', 'dragstart'] as const;
+
+const LINKS_INSTALLED = Symbol.for('stockpilot.page-organization.links');
+
+/**
+ * Name the page organization on the links and the windows this tab opens to
+ * the app's own /api routes. Install once; safe to call on every mount and
+ * from the server render of a client component, where there is no window.
+ *
+ *   - A link: one listener on the document, in the capturing phase, so it
+ *     runs before any handler of the page. When a link is used it rewrites
+ *     that link's address to name the organization the page is drawn for at
+ *     that moment (the same value the fetch wrapper sends), so the browser
+ *     loads, opens in a new tab, copies or drags the address with it. A page
+ *     whose own click handler fetches the file itself reads the same address.
+ *     Nothing else of the link changes, and no other link is touched.
+ *   - A window: `window.open` is wrapped once, the same way.
+ *
+ * The answer to the link is what it was: the browser streams a file to disk
+ * as before; a refusal comes back as the sentence (server/lib/api-signed-out.ts).
+ */
+export function installPageOrganizationLinks(
+  host: LinkHost | undefined = typeof window === 'undefined' ? undefined : window,
+): void {
+  if (!host || !host.document || typeof host.document.addEventListener !== 'function') return;
+  const marked = host.document as LinkHost['document'] & { [LINKS_INSTALLED]?: true };
+  if (!marked[LINKS_INSTALLED]) {
+    marked[LINKS_INSTALLED] = true;
+    const onUse = (event: Event) => {
+      const target = event.target as { closest?: (selector: string) => Element | null } | null;
+      const anchor = typeof target?.closest === 'function' ? target.closest('a[href]') : null;
+      if (!anchor) return;
+      const raw = anchor.getAttribute('href');
+      if (raw === null) return;
+      const named = namedAddress(host.location, raw, pageOrganization);
+      if (named !== null) anchor.setAttribute('href', named);
+    };
+    for (const type of LINK_EVENTS) {
+      host.document.addEventListener(type, onUse, { capture: true });
+    }
+  }
+
+  if (typeof host.open !== 'function') return;
+  const current = host.open as typeof window.open & { [LINKS_INSTALLED]?: true };
+  if (current[LINKS_INSTALLED]) return;
+  const wrapped = function pageOrganizationOpen(
+    ...args: Parameters<typeof window.open>
+  ): Window | null {
+    const [url] = args;
+    const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : '';
+    const named = raw === '' ? null : namedAddress(host.location, raw, pageOrganization);
+    // `this` is the window, as for fetch. Every other argument is passed as
+    // it came, and as many of them, so the call is otherwise the same.
+    if (named !== null) args[0] = named;
+    return current.apply(host, args);
+  } as typeof window.open & { [LINKS_INSTALLED]?: true };
+  wrapped[LINKS_INSTALLED] = true;
+  host.open = wrapped;
 }

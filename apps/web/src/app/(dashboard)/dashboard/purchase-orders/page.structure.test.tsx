@@ -207,14 +207,14 @@ describe('the purchase orders list: header and stats', () => {
     expect(again.container.textContent).toContain('Nothing inbound');
   });
 
-  it('exports the tab, the URL search and the warehouse view as before, as a download', async () => {
+  it('exports the tab, the URL search and the warehouse view as before, with the file sent as an attachment by the route', async () => {
     getActiveWarehouseFilter.mockResolvedValue('wh-1');
     await renderList();
     expect(exportLink()).toHaveAttribute(
       'href',
       '/api/purchase-orders/export.csv?status=all&warehouse=wh-1',
     );
-    expect(exportLink()).toHaveAttribute('download');
+    expect(exportLink()).not.toHaveAttribute('download');
   });
 
   it('offers + New PO to every reader', async () => {
