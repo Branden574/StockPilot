@@ -130,6 +130,28 @@ function RunFigure({
   );
 }
 
+/**
+ * The run's seven columns wider than a phone, shared by the headings and every
+ * size row so they line up. Twelve equal tracks gave each figure one twelfth
+ * of the run, about 50 px in the receive dialog at 1280, narrower than
+ * "ACCEPTED" in the uppercase heading style, so the headings ran into each
+ * other (N59). The figures now get a full share each and the size and the
+ * field a little more; where even that is too narrow, a heading is cut with
+ * an ellipsis inside its own column and keeps its full text as a tooltip.
+ */
+const RUN_COLUMNS =
+  'sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]';
+
+const RUN_HEADINGS: readonly { label: string; numeric: boolean }[] = [
+  { label: 'Size', numeric: false },
+  { label: 'Ordered', numeric: true },
+  { label: 'Already', numeric: true },
+  { label: 'Receiving', numeric: false },
+  { label: 'Accepted', numeric: true },
+  { label: 'Rejected', numeric: true },
+  { label: 'Variance', numeric: true },
+];
+
 export interface SizeRunReceiveGridProps {
   groupId: string;
   group: SizeRunGroup;
@@ -217,14 +239,22 @@ export function SizeRunReceiveGrid({
         </Button>
       </div>
 
-      <div className="text-muted-foreground hidden grid-cols-12 gap-2 px-3 pt-2 text-[11px] font-medium uppercase leading-[16.5px] tracking-[0.06em] sm:grid">
-        <div className="col-span-2">Size</div>
-        <div className="col-span-1 text-right">Ordered</div>
-        <div className="col-span-1 text-right">Already</div>
-        <div className="col-span-3">Receiving</div>
-        <div className="col-span-1 text-right">Accepted</div>
-        <div className="col-span-1 text-right">Rejected</div>
-        <div className="col-span-3 text-right">Variance</div>
+      <div
+        className={cn(
+          'text-muted-foreground hidden gap-2 px-3 pt-2 text-[11px] font-medium uppercase leading-[16.5px] tracking-[0.06em] sm:grid',
+          RUN_COLUMNS,
+        )}
+        data-testid="size-run-header"
+      >
+        {RUN_HEADINGS.map((h) => (
+          <div
+            key={h.label}
+            className={cn('min-w-0 truncate', h.numeric && 'text-right')}
+            title={h.label}
+          >
+            {h.label}
+          </div>
+        ))}
       </div>
 
       <div className="divide-border divide-y">
@@ -233,8 +263,8 @@ export function SizeRunReceiveGrid({
           const lineVariance = variance(l, received);
           return (
             <div key={l.id} className="px-3 py-2" data-testid="size-run-row">
-              <div className="grid grid-cols-6 items-end gap-2 sm:grid-cols-12 sm:items-center">
-                <div className="col-span-6 min-w-0 sm:col-span-2">
+              <div className={cn('grid grid-cols-6 items-end gap-2 sm:items-center', RUN_COLUMNS)}>
+                <div className="col-span-6 min-w-0 sm:col-span-1">
                   <p className="font-medium tabular-nums" data-testid="size-run-size">
                     {l.variantSize?.trim() ? l.variantSize : 'No size'}
                   </p>
@@ -254,7 +284,7 @@ export function SizeRunReceiveGrid({
                 >
                   {l.quantityReceived}
                 </RunFigure>
-                <div className="col-span-6 min-w-0 sm:col-span-3">
+                <div className="col-span-6 min-w-0 sm:col-span-1">
                   <span
                     aria-hidden="true"
                     className="text-muted-foreground mb-1 block text-[11px] leading-4 sm:hidden"
@@ -288,7 +318,7 @@ export function SizeRunReceiveGrid({
                 <RunFigure
                   label="Variance"
                   testId="size-run-variance"
-                  className="col-span-2 sm:col-span-3 sm:text-right"
+                  className="col-span-2 sm:col-span-1 sm:text-right"
                   valueClassName={varianceToneClass(lineVariance)}
                 >
                   {lineVariance}

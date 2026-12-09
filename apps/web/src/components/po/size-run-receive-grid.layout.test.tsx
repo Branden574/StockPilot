@@ -66,6 +66,48 @@ describe('SizeRunReceiveGrid layout', () => {
     expect(within(m!).getByRole('spinbutton', { name: 'Receiving size M' })).toBeInTheDocument();
   });
 
+  it('keeps every column heading inside its own column, with the full text on hand (N59)', () => {
+    render(
+      <SizeRunReceiveGrid
+        groupId="g1"
+        group={GROUP}
+        lines={[line('a', 'S', 4, 2), line('b', 'L', 4, 2)]}
+        entries={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    const header = screen.getByTestId('size-run-header');
+    const headings = Array.from(header.children) as HTMLElement[];
+    expect(headings.map((h) => h.textContent)).toEqual([
+      'Size',
+      'Ordered',
+      'Already',
+      'Receiving',
+      'Accepted',
+      'Rejected',
+      'Variance',
+    ]);
+    for (const h of headings) {
+      // A heading wider than its column is cut with an ellipsis inside the
+      // column, never drawn over the next one; its full text stays on hover.
+      expect(h.className, h.textContent ?? '').toMatch(/\bmin-w-0\b/);
+      expect(h.className, h.textContent ?? '').toMatch(/\btruncate\b/);
+      expect(h.getAttribute('title')).toBe(h.textContent);
+    }
+    // The figure columns are not one twelfth of the run each (about 50 px in
+    // the dialog at 1280, narrower than "ACCEPTED"): the headings and every
+    // size row share one column template.
+    const template = (el: HTMLElement) =>
+      el.className.split(/\s+/).find((c) => c.startsWith('sm:grid-cols-'));
+    const headerTemplate = template(header);
+    expect(headerTemplate).toBeDefined();
+    expect(headerTemplate).not.toBe('sm:grid-cols-12');
+    for (const row of screen.getAllByTestId('size-run-row')) {
+      const grid = row.firstElementChild as HTMLElement;
+      expect(template(grid)).toBe(headerTemplate);
+    }
+  });
+
   it('tones the variance as the flat rows do, in tokens that hold in both themes', () => {
     expect(varianceToneClass(3)).toBe('text-warning');
     expect(varianceToneClass(-1)).toBe('text-destructive');
