@@ -19,6 +19,8 @@ import { Card, Hair } from '@/components/ui/card';
 import { Modal } from '@/components/ui/modal';
 import { Body, Eyebrow, Mono } from '@/components/ui/text';
 import { api } from '@/lib/api';
+import { settleIdBatchRead } from '@/lib/id-batches';
+import { readOpenReservations, sumReservedByItem } from '@/lib/id-reads';
 import { parseHoldOutcome } from '@/lib/order-hold';
 import { supabase } from '@/lib/supabase';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
@@ -28,6 +30,7 @@ import {
   ADD_LINES_INDETERMINATE_COPY,
   ADD_LINES_INDETERMINATE_TITLE,
   addItemsPickerPlan,
+  addItemsRowDetail,
   addItemsStepperLabel,
   addLinesErrorIsIndeterminate,
   addLinesErrorIsTerminal,
@@ -68,6 +71,8 @@ interface PickerRow {
   name: string;
   sku: string;
   quantityOnHand: number;
+  /** Open holds on the item; available = on hand minus this. */
+  reservedQuantity: number;
 }
 
 export function AddOrderItemsSheet({
@@ -133,6 +138,9 @@ export function AddOrderItemsSheet({
         // Rental items go out through Rentals, never on an order, and
         // addLines refuses them, so they must never be offerable either.
         .eq('is_rental', false)
+        // A kit's pre-assembled stock is a container handed out through
+        // Bundles; addLines refuses it, so it is never offered (F6-4).
+        .or('is_bundle.is.null,is_bundle.eq.false')
         // Ordering visibility (0413): a record hidden from Orders is never
         // offered for new demand. The server's line gate refuses it anyway.
         .eq('order_catalog_visible', true)
@@ -144,6 +152,17 @@ export function AddOrderItemsSheet({
       for (const group of plan.orGroups) req = req.or(group);
       const { data, count, error: qErr } = await req;
       if (qErr) return null;
+      // Open holds, so the row can say what is AVAILABLE rather than on hand.
+      // A failed read fails the list: it must never read as "nothing held".
+      const holds = await settleIdBatchRead(
+        readOpenReservations(
+          supabase,
+          organizationId,
+          (data ?? []).map((row) => (row as Record<string, unknown>).id as string),
+        ),
+      );
+      if (!holds.ok) return null;
+      const reservedByItem = sumReservedByItem(holds.value);
       const mapped: PickerRow[] = (data ?? []).map((row) => {
         const r = row as Record<string, unknown>;
         return {
@@ -151,6 +170,7 @@ export function AddOrderItemsSheet({
           name: (r.name as string | null) ?? 'Unnamed item',
           sku: (r.sku as string | null) ?? '',
           quantityOnHand: Number(r.quantity_on_hand) || 0,
+          reservedQuantity: reservedByItem.get(r.id as string) ?? 0,
         };
       });
       return { rows: mapped, count: count ?? 0 };
@@ -505,7 +525,7 @@ export function AddOrderItemsSheet({
                                   {row.name}
                                 </Body>
                                 <Mono size={11.5} color={c.ink3} style={{ marginTop: 2 }}>
-                                  {`${row.sku ? `${row.sku} · ` : ''}${row.quantityOnHand} on hand`}
+                                  {addItemsRowDetail(row.sku, row.quantityOnHand, row.reservedQuantity)}
                                 </Mono>
                                 {onOrder.has(row.id) ? (
                                   <Body size={12} color={c.ink3} style={{ marginTop: 2 }}>
