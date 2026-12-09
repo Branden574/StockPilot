@@ -574,7 +574,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B158k (Classic is meant to change: the Returns list stops after a failed load-more and offers a retry; owner's yes 2026-12-08). Before this the pin was
   // 77f40588...77db.
   // Re-pinned for the B158k race follow-up (REVIEW-DRAFTS-937-939 follow-up 1; Classic reads the same: a first-page read that lands clears a failure note left by a next page of the old list; owner's delegation 2026-12-08). Before this the pin was 20f8cbc1...27c4.
-  'app/(drawer)/returns.tsx': '024fcd825c677515031a11c0a6b666a6b1b1a07b4563225a75d6e8c51994551f',
+  // Re-pinned for N49 (Classic is meant to change: while the first page of a new filter or search is
+  // being read, the old rows ask for no next page and a next page of the old list still out is let go;
+  // nothing is drawn differently and no new words; owner's delegation 2026-12-08). Before this the pin
+  // was 024fcd82...551f.
+  'app/(drawer)/returns.tsx': 'c2058edb08c6198d82ccfd6aad1f50f3e87e2303d6b641ea563ed33377ab8c8c',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, order chip, switch, empty states and cards are
   // laid out again at the new size instead of keeping the old size and clipping; the list keeps its
