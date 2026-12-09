@@ -3,6 +3,7 @@ import 'server-only';
 import type { OverviewPart } from '@/components/dashboard/widgets/parts';
 import { isControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { isSessionEndedError } from '@/lib/auth/session-ended';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
@@ -32,6 +33,7 @@ export async function settlePart<T>(
       isSessionEndedError(e) ||
       e instanceof ForbiddenError ||
       e instanceof ModulesUnavailableError ||
+      e instanceof OrganizationRowUnavailableError ||
       (e instanceof ServiceError && e.code !== 'internal_error')
     ) {
       throw e;

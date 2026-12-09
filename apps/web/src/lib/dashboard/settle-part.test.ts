@@ -4,6 +4,7 @@ const reportError = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 import { ForbiddenError } from '@/lib/auth/warehouse';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { SessionEndedError } from '@/lib/auth/session-ended';
 import { ServiceError } from '@/server/services/context';
@@ -40,6 +41,7 @@ describe('settlePart', () => {
     ['a refusal', () => new ForbiddenError('No.')],
     ['a service refusal', () => new ServiceError('forbidden', 'No.')],
     ['an access check that could not be read', () => new ModulesUnavailableError()],
+    ['an organization row that could not be read', () => new OrganizationRowUnavailableError()],
     ['an ended session', () => new SessionEndedError()],
   ])('%s is not a failed part: it still reaches the page', async (_n, make) => {
     const failed = new Set<string>();
