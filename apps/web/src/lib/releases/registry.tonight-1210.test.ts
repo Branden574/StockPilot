@@ -23,6 +23,8 @@ import { RELEASES } from './registry';
  * N66 is not mentioned says each of the three is; the newer web release (registry.printed-pdf-dates-1210b.test.ts) is
  * published above this web release, so every position moves down by one and the placeholder takes 2026-12-10T06:28:00Z.
  *
+ * Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the N79 entry named Items only and the Move stock entry said a book's boxes keep what a place filled in): the N79 entry now also covers Books (N83, #1054, merged) and the Move stock entry says a book's boxes are emptied (N89, #1055, a branch when written, so the N89 source pins pass only with #1055 in the tree). No entry was added; the count stays eight.
+ *
  * When the phone update is published, the flip is written in registry.ts above the draft: status 'published', publishedAt the
  * minute the update went live, the Liquid Glass placeholder to the same minute, and the tests below that say "draft" edited,
  * not loosened, to say published.
@@ -347,9 +349,16 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced).');
     expect(e.whatChanged).toContain('"3" with 3-A and 3-B comes before "28"');
     expect(e.howItAffectsYou).toContain('switches the list to that holding\'s warehouse');
-    // A book: switching FROM only un-selects the chip, and the four rack and crate boxes are not emptied (N89 is a separate fix).
+    // A book (N89, #1055): switching FROM un-selects the chip and empties the rack and crate boxes that chip filled in, only while they still equal it; hand-typed boxes are kept.
     expect(e.howItAffectsYou).toContain('is no longer selected');
-    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.');
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.')): N89 empties them.
+    expect(e.howItAffectsYou).not.toContain('keep what that place filled in');
+    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you choose a place in the new warehouse. If you had typed or changed a box yourself, the boxes are kept, so check them before you move.');
+    expect(modal).toContain('fieldsAfterFromSwitch({ isBook, fields: prev, picked, stale }),');
+    expect(form).toContain('export function fieldsAfterFromSwitch(args: {');
+    expect(form).toContain('if (!isBook || !stale || !picked) return fields;');
+    expect(form).toContain('return destinationMatchesOption(fields, picked) ? { ...EMPTY_DESTINATION_FIELDS } : fields;');
+    expect(modal).toContain('const canSubmit = !!fromId && destChosen && qtyValid && !submitting && !destinationsUnreadable;');
     expect(e.howItAffectsYou).toContain('Put-away is unchanged');
     // The sentence that said the places offered are unchanged is gone: N78 changes them.
     expect(text({ summary: '', entries: [e] })).not.toMatch(/so are the places offered|places offered are unchanged/i);
@@ -389,6 +398,38 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('the title "Items."');
     expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,306 items."');
     expect(e.whyItMatters).toContain('Before, at the very largest text size with more than 1,000 items,');
+  });
+
+  it('Books at the largest text sizes (N83, #1054): the heading, the title and the note are the list\'s header; the search, Table and Grid and the filter pill stay pinned; Books is a module tab', () => {
+    const books = mobileSrc('app/(drawer)/(tabs)/books.tsx');
+    expect(books).toContain('const headScrolls = stackRows;');
+    expect(books).toContain('const stackRows = shouldStackRow(fontScale);');
+    expect(books).toContain('ListHeaderComponent={headScrolls ? scrollingHead : undefined}');
+    expect(books).toContain('{headScrolls ? null : (');
+    expect(books).toContain('{truncated && !headScrolls ? (');
+    expect(books).toContain('`INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`');
+    expect(books).toContain('Book {lg ? \'catalog\' : <Em>catalog.</Em>}');
+    expect(books).toContain('`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} placements. Search or filter to narrow');
+    // With Liquid Glass the heading line is not drawn, and the title and the note are in the scrolling head.
+    expect(books).toContain('{lg ? null : (\n          <Eyebrow key={`eyebrow-${scaleKey}`}>');
+    expect(books).toContain('{truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}');
+    expect(books).toContain('{loading && !noWorkspace ? (\n        <BookListSkeleton count={6} />');
+    expect(mobileSrc('src/lib/dynamic-type-layout.ts')).toContain('export const ROW_STACK_FONT_SCALE = 1.4;');
+    expect(mobileSrc('src/lib/tab-config.ts')).toContain("{ id: 'books', title: 'Books', settingsLabel: 'Books', gate: { kind: 'module', moduleId: 'books' } },");
+    const e = p('phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes');
+    expect(e.whatChanged).toContain('"INVENTORY · 1,180 PLACEMENTS"');
+    expect(e.whatChanged).toContain('the title "Book catalog."');
+    expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,180 placements."');
+    expect(e.howItAffectsYou).toContain('the title, "Book catalog", moves with the note and there is no heading line');
+    expect(e.howItAffectsYou).toContain('On Books the search field, Table and Grid and the filter pill stay where they are');
+    expect(e.whyItMatters).toContain('or more than 1,000 placements on Books');
+    expect(e.howItAffectsYou).toContain('Books is a tab only where Books is turned on.');
+    // The entry stays one entry, named for both lists, with the Items audience (Books is a tab of the same list screens).
+    expect(e.title).toBe('At the largest text sizes, the Items and Books heading, title and note scroll away with the list');
+    expect(e.area).toBe('Items and Books');
+    expect(e.audience).toEqual({ anyPermission: ['items:read'] });
+    expect(phone_().summary).toContain('Items and Books titles scroll away at the largest sizes');
+    expect(phone_().entries).toHaveLength(8);
   });
 });
 

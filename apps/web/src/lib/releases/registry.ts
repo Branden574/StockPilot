@@ -618,7 +618,10 @@ export const RELEASES: Release[] = [
   // size changes, #1028, merged 0b80d0ad5), N78 (Move stock offers only the places in the warehouse of the holding chosen
   // under FROM, #1041, merged b937aea72) and N79 (the Items heading, title and "first 1,000" note scroll away with the list
   // at the largest text sizes, #1042, merged de1e6b726) added by release-notes/tonight-1210b. N78 changed the Move stock
-  // entry (it no longer says the places offered are unchanged). They reach phones with the NEXT phone update (an OTA for
+  // entry (it no longer says the places offered are unchanged). Added by wn/phone-1210-n83-n89: N83 (#1054, merged
+  // f9291905a) extends the N79 entry to Books, and N89 (#1055, branch fix/n89-book-move-from-switch, NOT merged when
+  // this was written) changes the Move stock entry's sentence about a book's boxes. Before publishing, check #1055 is in
+  // the update's head, or put the old sentence back ("the rack and crate boxes keep what that place filled in"). They reach phones with the NEXT phone update (an OTA for
   // runtime 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
   // registryFingerprint). N65 is the only change here to the Grid racks; it adds to the Grid racks entry already published.
   // Before publishing, check the update was built from a head that has all of #1028, #1041 and #1042 (git merge-base
@@ -639,7 +642,7 @@ export const RELEASES: Release[] = [
     status: 'draft',
     title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock and Items at large text sizes',
     summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place when the text size changes, and the Items title and note scroll away at the largest sizes.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place at a new text size, and Items and Books titles scroll away at the largest sizes.',
     publishedAt: '2026-12-10T05:03:00Z',
     entries: [
       {
@@ -718,7 +721,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the chips were one long wrap in text order, so 3-A came after 29-C. Move stock from an item also offered one Unplaced for every warehouse, all with the same name, and the racks of other warehouses.',
         howItAffectsYou:
-          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes keep what that place filled in, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
+          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you choose a place in the new warehouse. If you had typed or changed a box yourself, the boxes are kept, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['stock:transfer'] },
       },
@@ -739,14 +742,14 @@ export const RELEASES: Release[] = [
       {
         id: 'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
         category: 'fixed',
-        area: 'Items',
-        title: 'At the largest text sizes, the Items heading, title and note scroll away with the list',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the Items and Books heading, title and note scroll away with the list',
         whatChanged:
-          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items heading ("INVENTORY · 1,306 ITEMS" for 1,306 items), the title "Items." and the note that begins "Showing the first 1,000 of 1,306 items." are at the top of the list and scroll away with it. The search field, Table and Grid, the filter pill and the tour stay where they are. With the Liquid Glass look, whose title is in the top bar, only the note moves.',
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items heading ("INVENTORY · 1,306 ITEMS" for 1,306 items), the title "Items." and the note that begins "Showing the first 1,000 of 1,306 items." are at the top of the list and scroll away with it. The search field, Table and Grid, the filter pill and the tour stay where they are. With the Liquid Glass look, whose title is in the top bar, only the note moves. On Books the same happens to "INVENTORY · 1,180 PLACEMENTS", the title "Book catalog." and the note that begins "Showing the first 1,000 of 1,180 placements."',
         whyItMatters:
-          'Before, at the very largest text size with more than 1,000 items, the heading, title and note filled the whole screen, and the list had no room to show or scroll.',
+          'Before, at the very largest text size with more than 1,000 items, or more than 1,000 placements on Books, the heading, title and note filled the whole screen, and the list had no room to show or scroll.',
         howItAffectsYou:
-          'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does.',
+          'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does. On Books the search field, Table and Grid and the filter pill stay where they are, and with the Liquid Glass look the title, "Book catalog", moves with the note and there is no heading line. Books is a tab only where Books is turned on.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
       },
