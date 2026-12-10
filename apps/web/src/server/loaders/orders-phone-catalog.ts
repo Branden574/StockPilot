@@ -25,6 +25,9 @@ import { ORDER_PHOTO_URL_TTL_SECONDS } from '@stockpilot/core';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { ServiceError } from '@/server/services/context';
+import {
+  tripCacheEntrySize,
+} from '@/server/services/lib/cache-entry-size';
 import { fetchAllRows } from '@/server/services/lib/paginate';
 
 /**
@@ -172,6 +175,13 @@ async function buildPhoneThumbMap(
     console.warn(
       `[orders-phone] photo map for warehouse ${warehouseId}: ${Object.keys(photos).length} entries, ${chars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every request rebuilds and re-signs it`,
     );
+    void tripCacheEntrySize({
+      entry: 'orders_phone_thumbmap',
+      bytes: chars,
+      organizationId,
+      warehouseId,
+      count: Object.keys(photos).length,
+    });
   }
   return map;
 }

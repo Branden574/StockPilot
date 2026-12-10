@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { createAdminClientMock, signedUrlsMock } = vi.hoisted(() => ({
+const { createAdminClientMock, signedUrlsMock, reportError } = vi.hoisted(() => ({
+  reportError: vi.fn(async (..._args: unknown[]) => {}),
   createAdminClientMock: vi.fn(),
   signedUrlsMock: vi.fn(),
 }));
@@ -15,6 +16,8 @@ vi.mock('@/server/services/context', () => ({
   assertPermission: vi.fn(),
   ServiceError: class ServiceError extends Error {},
 }));
+
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: createAdminClientMock,
@@ -51,6 +54,7 @@ import type { Permission } from '@stockpilot/core';
 
 import { isSiteLocation } from '@/lib/locations/groups';
 import { withContext, type ServiceContext } from '@/server/services/context';
+import { CACHE_ENTRY_LIMIT_BYTES, resetCacheEntryReportsForTest } from '@/server/services/lib/cache-entry-size';
 import {
   bucketsFromTrendAggregates,
   bucketTrendMovements,
@@ -1638,5 +1642,154 @@ describe('loadInventoryDataset (instant-mode full-view rows)', () => {
     expect(call).toBeDefined();
     expect(call![2].tags).toEqual([inventoryListTag('org-9')]);
     expect(call![2].revalidate).toBe(60);
+  });
+});
+
+/**
+ * F11-3: Next stores no unstable_cache entry over 2 MB and says nothing. Each
+ * of the four Items list entries measures itself on a recompute and reports a
+ * warning past 75 % of the limit: entry name, bytes, organization, warehouse.
+ */
+describe('Items list cache entries: the 2 MB tripwire', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetCacheEntryReportsForTest();
+    fetchAllRowsInvokesBuildPage();
+  });
+
+  const sizeReports = () =>
+    reportError.mock.calls.filter((c) =>
+      String((c[1] as { tag?: string } | undefined)?.tag).startsWith('cache_entry_size.'),
+    );
+  const reportOf = (i = 0) =>
+    sizeReports()[i]?.[1] as {
+      tag: string;
+      level: string;
+      organizationId: string;
+      extra: Record<string, unknown>;
+    };
+
+  it('the dataset: reports its entry with the organization and the warehouse', async () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      ...baseItem,
+      id: `i${i}`,
+      sku: `SKU-${i}`,
+      name: `${'n'.repeat(1250)}${i}`,
+    }));
+    const admin = {
+      from: vi.fn((table: string) =>
+        makeBuilder(
+          table === 'inventory_items'
+            ? { data: rows, count: rows.length, error: null }
+            : { data: [], error: null },
+        ),
+      ),
+    };
+    createAdminClientMock.mockReturnValue(admin);
+
+    const payload = await loadInventoryDataset('org-1', 'wh-7', 'items');
+
+    expect(payload!.items).toHaveLength(1000);
+    expect(sizeReports()).toHaveLength(1);
+    expect(reportOf()).toMatchObject({
+      tag: 'cache_entry_size.items_list_dataset',
+      level: 'warning',
+      organizationId: 'org-1',
+      extra: { entry: 'items_list_dataset', warehouseId: 'wh-7', count: 1000 },
+    });
+    expect(reportOf().extra.bytes).toBe(JSON.stringify(JSON.stringify(payload)).length);
+    expect(reportOf().extra.bytes as number).toBeGreaterThan(1.5 * 1024 * 1024);
+    expect(reportOf().extra.bytes as number).toBeLessThan(CACHE_ENTRY_LIMIT_BYTES);
+    // ids and numbers only: no row text reaches the reporter
+    expect(JSON.stringify(reportError.mock.calls)).not.toContain('nnnnnnnn');
+  });
+
+  it('the dataset: a small view reports nothing', async () => {
+    const admin = {
+      from: vi.fn((table: string) =>
+        makeBuilder(
+          table === 'inventory_items'
+            ? { data: [baseItem], count: 1, error: null }
+            : { data: [], error: null },
+        ),
+      ),
+    };
+    createAdminClientMock.mockReturnValue(admin);
+    await loadInventoryDataset('org-1', 'all', 'items');
+    expect(sizeReports()).toEqual([]);
+  });
+
+  it('the trend buckets: reports per organization, with no warehouse', async () => {
+    const rows: TrendAggregateRow[] = Array.from({ length: 4200 }, (_, i) => ({
+      item_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      day_index: 3,
+      quantity_change: -1,
+      move_count: 1,
+    }));
+    createAdminClientMock.mockReturnValue({
+      rpc: vi.fn(async () => ({ data: rows, error: null })),
+    });
+
+    const buckets = await loadInventoryTrendBuckets('org-2');
+
+    expect(Object.keys(buckets)).toHaveLength(4200);
+    expect(sizeReports()).toHaveLength(1);
+    expect(reportOf()).toMatchObject({
+      tag: 'cache_entry_size.items_list_trend_buckets',
+      organizationId: 'org-2',
+      extra: { entry: 'items_list_trend_buckets', warehouseId: null, count: 4200 },
+    });
+    expect(reportOf().extra.bytes).toBe(JSON.stringify(JSON.stringify(buckets)).length);
+  });
+
+  it('the trend buckets: a normal organization reports nothing', async () => {
+    createAdminClientMock.mockReturnValue({ rpc: vi.fn(async () => ({ data: [], error: null })) });
+    await loadInventoryTrendBuckets('org-2');
+    expect(sizeReports()).toEqual([]);
+  });
+
+  it('the lookups: reports per organization when the lists are huge', async () => {
+    const categories = Array.from({ length: 1000 }, (_, i) => ({
+      id: `c${i}`,
+      name: `${'c'.repeat(1700)}${i}`,
+      color: null,
+    }));
+    createAdminClientMock.mockReturnValue(
+      makeAdmin({
+        organization_modules: { data: { enabled: true }, error: null },
+        organizations: { data: { all_modules_comp: false }, error: null },
+        categories: { data: categories, error: null },
+        locations: { data: [], error: null },
+        suppliers: { data: [], error: null },
+        tags: { data: [], error: null },
+        charters: { data: [], error: null },
+      }),
+    );
+
+    const lookups = await loadInventoryLookups('org-3');
+
+    expect(lookups.categories).toHaveLength(1000);
+    expect(sizeReports()).toHaveLength(1);
+    expect(reportOf()).toMatchObject({
+      tag: 'cache_entry_size.items_list_lookups',
+      organizationId: 'org-3',
+      extra: { entry: 'items_list_lookups', warehouseId: null, count: 1000 },
+    });
+  });
+
+  it('the lookups: a normal organization reports nothing', async () => {
+    createAdminClientMock.mockReturnValue(
+      makeAdmin({
+        organization_modules: { data: { enabled: true }, error: null },
+        organizations: { data: { all_modules_comp: false }, error: null },
+        categories: { data: [{ id: 'c1', name: 'Bikes', color: null }], error: null },
+        locations: { data: [], error: null },
+        suppliers: { data: [], error: null },
+        tags: { data: [], error: null },
+        charters: { data: [], error: null },
+      }),
+    );
+    await loadInventoryLookups('org-3');
+    expect(sizeReports()).toEqual([]);
   });
 });

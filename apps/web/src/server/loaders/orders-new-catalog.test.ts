@@ -720,7 +720,13 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
             tag: 'orders_new.catalog_entry_size',
             level: 'warning',
             organizationId: ORG,
-            extra: { warehouseId: WH_BIG, rows: 1000, chars: size },
+            extra: {
+              entry: 'orders_new_catalog',
+              bytes: size,
+              limitBytes: 2 * 1024 * 1024,
+              warehouseId: WH_BIG,
+              count: 1000,
+            },
           },
         ],
       ]);
@@ -1470,6 +1476,52 @@ describe('loadChartersForWarehouse: every delivery site, past 1000 links', () =>
       extra: { lookup: 'orders_new.delivery_sites', warehouseId: WH },
     });
   });
+
+  // F11-3: the sites entry is one value per warehouse; past 2 MB Next drops it.
+  it('past 75 % of 2 MB: reports the entry once, with the organization read only then', async () => {
+    const big = Array.from({ length: 1100 }, (_, i) => {
+      const l = link(i, 'active');
+      return { ...l, charter: { ...l.charter, name: `${'n'.repeat(1400)}${String(i).padStart(4, '0')}` } };
+    });
+    const stub = makeSupabaseStub({
+      'warehouse_charters.select': servedLikePostgrest(big),
+      'warehouses.select': { data: { organization_id: ORG }, error: null },
+    });
+    createAdminClientMock.mockReturnValue(stub.client);
+
+    const sites = await loadChartersForWarehouse(WH);
+    expect(sites).toHaveLength(1100);
+
+    const sizeReports = () =>
+      reportError.mock.calls.filter(
+        (c) => (c[1] as { tag?: string } | undefined)?.tag === 'cache_entry_size.orders_new_delivery_sites',
+      );
+    await vi.waitFor(() => expect(sizeReports()).toHaveLength(1));
+    expect(sizeReports()[0]?.[1]).toEqual({
+      tag: 'cache_entry_size.orders_new_delivery_sites',
+      level: 'warning',
+      organizationId: ORG,
+      extra: {
+        entry: 'orders_new_delivery_sites',
+        bytes: JSON.stringify(JSON.stringify(sites)).length,
+        limitBytes: 2 * 1024 * 1024,
+        warehouseId: WH,
+        count: 1100,
+      },
+    });
+
+    // a second recompute inside the hour reports nothing more
+    await loadChartersForWarehouse(WH);
+    expect(sizeReports()).toHaveLength(1);
+  });
+
+  it('a normal warehouse reports nothing and never reads the organization', async () => {
+    const stub = makeSupabaseStub({ 'warehouse_charters.select': servedLikePostgrest(LINKS) });
+    createAdminClientMock.mockReturnValue(stub.client);
+    await loadChartersForWarehouse(WH);
+    expect(stub.fromCalls).not.toContain('warehouses');
+    expect(reportError).not.toHaveBeenCalled();
+  });
 });
 
 /* ---- the thumb map stays bounded ---- */
@@ -1704,12 +1756,38 @@ describe('thumb map: bounded to what the pages show, signed in chunks, never sil
     expect(above.thumbWarnings[0]).toContain(WH);
     expect(above.thumbWarnings[0]).toContain('1000 entries');
     expect(above.thumbWarnings[0]).toContain(`${above.size} chars`);
+    // ... and reports it (F11-3): entry, size, org and warehouse, no urls.
+    const reports = reportError.mock.calls.filter(
+      (c) => (c[1] as { tag?: string } | undefined)?.tag === 'cache_entry_size.orders_new_thumbmap',
+    );
+    expect(reports).toEqual([
+      [
+        expect.any(Error),
+        {
+          tag: 'cache_entry_size.orders_new_thumbmap',
+          level: 'warning',
+          organizationId: ORG,
+          extra: {
+            entry: 'orders_new_thumbmap',
+            bytes: above.size,
+            limitBytes: 2 * 1024 * 1024,
+            warehouseId: WH,
+            count: 1000,
+          },
+        },
+      ],
+    ]);
 
     const below = await run(1400);
     expect(below.size).toBeLessThan(LIMIT);
     expect(below.size).toBeGreaterThan(LIMIT * 0.95);
     expect(below.entries).toBe(1000);
     expect(below.thumbWarnings).toEqual([]);
+    expect(
+      reportError.mock.calls.filter((c) =>
+        String((c[1] as { tag?: string } | undefined)?.tag).startsWith('cache_entry_size.'),
+      ),
+    ).toEqual([]);
   });
 
   it('a failed chunk rejects the map and signs nothing after it', async () => {

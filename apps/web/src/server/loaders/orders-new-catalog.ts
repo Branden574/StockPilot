@@ -18,7 +18,6 @@ import { unstable_cache } from 'next/cache';
 import type { StorefrontCatalogData } from '@/components/orders/storefront/orders-storefront';
 import type { AisleSummary, CatalogItem, StorefrontCharter } from '@/components/orders/v2/types';
 import { heldMembership, orderCatalogLastHideAtOf } from '@/lib/auth/request-context-bundle';
-import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { encodedInValueLength, IN_FILTER_MAX_ENCODED_CHARS } from '@/lib/supabase/in-filter';
 import { createClient } from '@/lib/supabase/server';
@@ -28,6 +27,11 @@ import {
   settleAsDataError,
 } from '@/server/services/lib/fetch-by-ids';
 import { ServiceError } from '@/server/services/context';
+import {
+  CACHE_ENTRY_WARN_BYTES,
+  cacheEntryBytes,
+  tripCacheEntrySize,
+} from '@/server/services/lib/cache-entry-size';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
 import {
   ordersCatalogTag,
@@ -151,7 +155,7 @@ const SIGN_FAILURE_THROW_RATIO = 0.1;
  * JSON.stringify(media)); 1.5 MB warns well before the cliff. Each entry is
  * ~600 bytes, almost all of it the signed URL: ~2,600 photographed items.
  */
-const THUMB_MAP_WARN_CHARS = 1.5 * 1024 * 1024;
+const THUMB_MAP_WARN_CHARS = CACHE_ENTRY_WARN_BYTES;
 
 // v2 (FIX 5): value shape changed from Record<string, string> to
 // Record<string, CatalogItemMedia> — key bumped so stale v1 entries
@@ -357,6 +361,13 @@ export const loadCatalogThumbMapCached = unstable_cache(
       console.warn(
         `[orders-new] thumb map for warehouse ${warehouseId}: ${Object.keys(media).length} entries, ${mapChars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every visit rebuilds and re-signs it`,
       );
+      void tripCacheEntrySize({
+        entry: 'orders_new_thumbmap',
+        bytes: mapChars,
+        organizationId,
+        warehouseId,
+        count: Object.keys(media).length,
+      });
     }
 
     return media;
@@ -450,7 +461,27 @@ const loadChartersForWarehouseCached = unstable_cache(
     // By name, then id: the returns chooser's rule (readDeliverySites). Nothing
     // after this sorts: the site picker on Orders > New and the phone's site
     // sheet list the sites as given, and a charter id is a random uuid.
-    return sites.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    sites.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    // F11-3 tripwire (a miss only: this body runs on a recompute). The key is
+    // the warehouse alone, so the organization is read only if a report is due.
+    const siteBytes = cacheEntryBytes(sites);
+    if (siteBytes > CACHE_ENTRY_WARN_BYTES) {
+      void tripCacheEntrySize({
+        entry: 'orders_new_delivery_sites',
+        bytes: siteBytes,
+        organizationId: async () => {
+          const { data } = await supabase
+            .from('warehouses')
+            .select('organization_id')
+            .eq('id', warehouseId)
+            .maybeSingle();
+          return (data?.organization_id as string | undefined) ?? null;
+        },
+        warehouseId,
+        count: sites.length,
+      });
+    }
+    return sites;
   },
   ['orders-new-v2-charters-v2'],
   { revalidate: 300, tags: ['orders-new-v2-charters'] },
@@ -1215,39 +1246,31 @@ async function loadCatalogItemsUncached(
  * ~450-600 bytes so measured, so the line is crossed somewhere around 2,700
  * to 3,500 rows, and the cliff around 3,600 to 4,600.
  */
-export const CATALOG_ENTRY_WARN_CHARS = 1.5 * 1024 * 1024;
-
-/** One report per warehouse per server instance per hour: past 2 MB every
- *  request recomputes the entry, and each would report again. */
-const CATALOG_ENTRY_REPORT_INTERVAL_MS = 60 * 60 * 1000;
-const catalogEntryReportedAt = new Map<string, number>();
+export const CATALOG_ENTRY_WARN_CHARS = CACHE_ENTRY_WARN_BYTES;
 
 /**
  * NEVER SILENT: warns with the warehouse, the row count and the measured size,
- * and reports it (a warning, through the same reporter as the row ceilings),
- * at most once an hour per warehouse. Runs in the uncached body, so it runs on
- * each recompute; the rows are returned whole either way.
+ * and reports it (a warning, through the same reporter as the row ceilings,
+ * once an hour per warehouse: cache-entry-size.ts). Runs in the uncached body,
+ * so it runs on each recompute; the rows are returned whole either way.
  */
 function warnIfCatalogEntryNearCacheLimit(
   rows: CatalogItem[],
   organizationId: string,
   warehouseId: string,
 ): void {
-  const chars = JSON.stringify(JSON.stringify(rows)).length;
+  const chars = cacheEntryBytes(rows);
   if (chars <= CATALOG_ENTRY_WARN_CHARS) return;
   console.warn(
     `[orders-new] catalog entry for warehouse ${warehouseId}: ${rows.length} rows, ${chars} chars serialized, past the 1.5 MB warning line; Next does not cache an entry over 2 MB, so past that every visit reads the whole catalog again`,
   );
-  const key = `${organizationId}:${warehouseId}`;
-  const now = Date.now();
-  const last = catalogEntryReportedAt.get(key);
-  if (last !== undefined && now - last < CATALOG_ENTRY_REPORT_INTERVAL_MS) return;
-  catalogEntryReportedAt.set(key, now);
-  void reportError(new Error('An order catalog entry is near the 2 MB cache limit'), {
+  void tripCacheEntrySize({
+    entry: 'orders_new_catalog',
     tag: 'orders_new.catalog_entry_size',
-    level: 'warning',
+    bytes: chars,
     organizationId,
-    extra: { warehouseId, rows: rows.length, chars },
+    warehouseId,
+    count: rows.length,
   });
 }
 
