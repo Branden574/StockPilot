@@ -272,13 +272,14 @@ describe('Staging page data path: ?item and ?order (F2-3)', () => {
 });
 
 // The put-away dialog's rack-to-crate switch needs where each item is already
-// placed: ONE batched read for the whole list, and only holdings in crates the
-// member is offered.
+// placed: ONE batched read for the whole list, and only holdings in places the
+// member is offered (crates and racks; N101 sends racks too so a rack tile can
+// say "9 here").
 describe('Staging page: placed holdings for the put-away dialog', () => {
   const CRATE = { id: 'c-1', name: 'Blue #42', kind: 'crate', warehouse_id: 'wh-home', rack_number: '22', rack_row: 'B', crate_color: 'blue', crate_number: '42' };
   const RACK = { id: 'r-1', name: '22-B', kind: 'rack', warehouse_id: 'wh-home', rack_number: '22', rack_row: 'B' };
 
-  it('reads once for every item of the unfiltered list, and passes only holdings in offered crates', async () => {
+  it('reads once for every item of the unfiltered list, and passes only holdings in offered places (crates and racks)', async () => {
     calls.rows = [
       { itemId: 'i-1', warehouseId: 'wh-home' },
       { itemId: 'i-1', warehouseId: 'wh-home' },
@@ -294,7 +295,10 @@ describe('Staging page: placed holdings for the put-away dialog', () => {
     expect(calls.placedCalls).toHaveLength(1);
     expect(calls.placedCalls[0]).toEqual(['i-1', 'i-2']);
     expect(calls.tableProps!.placedHoldingsByItem).toEqual({
-      'i-1': [{ locationId: 'c-1', quantity: 5 }],
+      'i-1': [
+        { locationId: 'c-1', quantity: 5 },
+        { locationId: 'r-1', quantity: 9 },
+      ],
     });
   });
 

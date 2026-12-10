@@ -104,7 +104,9 @@ describe('the rack grid release: the words are pinned to the code', () => {
 
   it('a tile shows how many are already there in Place and Transfer stock, not in the bulk Place', () => {
     expect(t()).toContain('In Place and Transfer stock, a tile shows "12 here" when the item already has 12 there.');
-    expect(grid()).toContain('`${label}, ${quantityHere} here`');
+    // Re-pinned by n101-n102-rack-grid (2026-12-10; was: '`${label}, ${quantityHere} here`'): a grouped tile's name now carries its warehouse between the label and the count (N102), so the count is added to `named`; with one warehouse `named` is the label and the words are unchanged.
+    expect(grid()).toContain('`${named}, ${quantityHere} here`');
+    expect(grid()).toContain('const named = warehouseTitle ? `${label}, ${warehouseTitle}` : label;');
     expect(picker()).toContain("`${qty} here`");
     expect(web('components/inventory/place-from-staging-dialog.tsx')).toContain('quantities={quantitiesHere}');
     expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain('quantities={quantitiesHere}');

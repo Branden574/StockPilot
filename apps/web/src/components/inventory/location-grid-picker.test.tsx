@@ -290,3 +290,101 @@ describe('keepTouchKeyboardClosed (#1022 review, 2)', () => {
     expect(screen.getByRole('searchbox', { name: 'Search racks' })).toHaveFocus();
   });
 });
+
+describe('LocationGridPicker across warehouses (N102)', () => {
+  const two: LocationGridOption[] = [
+    { id: 'u-main', name: 'Unplaced', kind: 'unplaced', warehouseId: 'wh-main' },
+    { id: 'u-big', name: 'Unplaced', kind: 'unplaced', warehouseId: 'wh-big' },
+    { id: 'm-3a', name: '3-A', kind: 'rack', warehouseId: 'wh-main' },
+    { id: 'b-3a', name: '3-A', kind: 'rack', warehouseId: 'wh-big' },
+  ];
+  const names = { 'wh-main': 'Main', 'wh-big': 'Big' };
+
+  it('shows a visible heading per warehouse and names each group by it', () => {
+    render(<Harness options={two} warehouseNames={names} firstWarehouseId="wh-main" />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const headings = within(grid).getAllByTestId('loc-grid-warehouse');
+    expect(headings.map((h) => h.textContent)).toEqual(['Main', 'Big']);
+    expect(within(grid).getByRole('rowgroup', { name: 'Main, Racks' })).toBeInTheDocument();
+    expect(within(grid).getByRole('rowgroup', { name: 'Big, Racks' })).toBeInTheDocument();
+    expect(within(grid).getByRole('rowgroup', { name: 'Big' })).toBeInTheDocument();
+  });
+
+  it('one real warehouse plus a warehouse-less Site shows no heading (review 1070, 1)', () => {
+    render(
+      <Harness
+        options={[
+          ...two.filter((o) => o.warehouseId === 'wh-main'),
+          { id: 's-1', name: 'Main Warehouse', kind: '', type: 'warehouse', warehouseId: null },
+        ]}
+        warehouseNames={names}
+      />,
+    );
+    expect(screen.queryByTestId('loc-grid-warehouse')).not.toBeInTheDocument();
+  });
+
+  it('the tile names its warehouse when grouped, so same-named racks differ for a screen reader (review 1070, 3)', () => {
+    render(<Harness options={two} warehouseNames={names} quantities={{ 'm-3a': 12 }} />);
+    const cells = within(screen.getByRole('grid', { name: 'To location' }))
+      .getAllByRole('gridcell')
+      .map((c) => c.getAttribute('aria-label'));
+    expect(cells).toEqual([
+      'Unplaced, off the rack, stock kept, Big',
+      'Rack 3-A, Big',
+      'Unplaced, off the rack, stock kept, Main',
+      'Rack 3-A, Main, 12 here',
+    ]);
+  });
+
+  it('the heading leaves a positive gap above the first tile (review 1070, 2)', () => {
+    render(<Harness options={two} warehouseNames={names} />);
+    const heading = screen.getAllByTestId('loc-grid-warehouse')[0]!;
+    expect(heading.className).toContain('mb-2');
+    expect(heading.className).not.toContain('-mb-1');
+  });
+
+  it('arrow keys cross from the last row of one warehouse to the first of the next, and Enter chooses there (review 1070, 4)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        options={two}
+        warehouseNames={names}
+        firstWarehouseId="wh-main"
+        onChange={onChange}
+      />,
+    );
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const main = within(grid).getByRole('rowgroup', { name: 'Main, Racks' });
+    within(main).getByRole('gridcell').focus();
+    expect(within(main).getByRole('gridcell')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    // Main is first: Unplaced, Racks; Big follows. Down from Main's last row lands in Big.
+    const big = within(grid).getByRole('rowgroup', { name: 'Big' });
+    expect(within(big).getByRole('gridcell')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('u-big');
+    await user.keyboard('{ArrowUp}');
+    expect(within(main).getByRole('gridcell')).toHaveFocus();
+  });
+
+  it('shows no warehouse heading when the places are all in one warehouse', () => {
+    render(
+      <Harness
+        options={two.filter((o) => o.id.startsWith('m') || o.id === 'u-main')}
+        warehouseNames={names}
+      />,
+    );
+    expect(screen.queryByTestId('loc-grid-warehouse')).not.toBeInTheDocument();
+  });
+
+  it('a tile can still be chosen under its own warehouse', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness options={two} warehouseNames={names} onChange={onChange} />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const big = within(grid).getByRole('rowgroup', { name: 'Big, Racks' });
+    await user.click(within(big).getByText('3-A'));
+    expect(onChange).toHaveBeenCalledWith('b-3a');
+  });
+});

@@ -50,6 +50,11 @@ export interface LocationGridPickerProps {
   quantities?: Readonly<Record<string, number>>;
   /** The dialog's "+ New rack" entry, kept in its existing words. */
   newAction?: { value: string; label: string };
+  /** Warehouse id -> name. When the options span several warehouses (Transfer
+   *  stock), each warehouse's places sit under a heading with its name. */
+  warehouseNames?: Readonly<Record<string, string>>;
+  /** The warehouse shown first (the move's source warehouse). */
+  firstWarehouseId?: string | null;
 }
 
 /** The search box's name and placeholder. */
@@ -81,13 +86,18 @@ export function LocationGridPicker({
   disabledIds,
   quantities,
   newAction,
+  warehouseNames,
+  firstWarehouseId,
 }: LocationGridPickerProps) {
   const [query, setQuery] = React.useState('');
   const [focusId, setFocusId] = React.useState<string | null>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
   const tileRefs = React.useRef(new Map<string, HTMLDivElement>());
 
-  const all = React.useMemo(() => buildLocationGrid(options), [options]);
+  const all = React.useMemo(
+    () => buildLocationGrid(options, { warehouseNames, firstWarehouseId }),
+    [options, warehouseNames, firstWarehouseId],
+  );
   const sections = React.useMemo(() => filterLocationGrid(all, query), [all, query]);
   const disabled = React.useMemo(() => new Set(disabledIds ?? []), [disabledIds]);
 
@@ -112,9 +122,10 @@ export function LocationGridPicker({
     null;
 
   // Keep the chosen tile in view when it changes (a crate switch, a reopen).
+  // The groups re-order when the first warehouse changes, so that counts too.
   React.useEffect(() => {
     tileRefs.current.get(value)?.scrollIntoView?.({ block: 'nearest' });
-  }, [value]);
+  }, [value, firstWarehouseId]);
 
   // Escape in a non-empty search clears it. Radix's dialog listens for Escape
   // on the document in the capture phase, before any React handler, and
@@ -246,9 +257,15 @@ export function LocationGridPicker({
               </p>
             </div>
           ) : (
-            sections.map((section) => (
+            sections.map((section, i) => (
               <GridSection
-                key={section.key}
+                key={`${section.warehouseKey ?? ''}:${section.key}`}
+                warehouseHeading={
+                  section.warehouseTitle !== undefined &&
+                  sections[i - 1]?.warehouseKey !== section.warehouseKey
+                    ? section.warehouseTitle
+                    : null
+                }
                 section={section}
                 value={value}
                 tabStop={tabStop}
@@ -287,6 +304,7 @@ export function LocationGridPicker({
  *  the choice, the tab stop, the disabled set or the quantities change. */
 const GridSection = React.memo(function GridSection({
   section,
+  warehouseHeading,
   value,
   tabStop,
   disabled,
@@ -297,6 +315,8 @@ const GridSection = React.memo(function GridSection({
   onTileKeyDown,
 }: {
   section: LocationGridSection;
+  /** The warehouse's name, on its first section only (N102). */
+  warehouseHeading: string | null;
   value: string;
   tabStop: string | null;
   disabled: ReadonlySet<string>;
@@ -307,90 +327,104 @@ const GridSection = React.memo(function GridSection({
   onTileKeyDown: (event: React.KeyboardEvent, id: string) => void;
 }) {
   const wide = section.key !== 'racks';
+  const groupLabel =
+    [section.warehouseTitle, section.title].filter(Boolean).join(', ') || undefined;
   return (
-    <div role="rowgroup" aria-label={section.title ?? undefined} className="space-y-1.5">
-      {section.title && (
-        // Named on the rowgroup; the visible heading is decoration.
+    <>
+      {warehouseHeading !== null && (
         <div
           aria-hidden
-          className="text-muted-foreground px-0.5 text-[11px] font-semibold uppercase tracking-wide"
+          data-testid="loc-grid-warehouse"
+          data-glass="loc-grid-warehouse"
+          className="text-foreground border-border mb-2 border-b px-0.5 pb-1 text-[12px] font-semibold"
         >
-          {section.title}
+          {warehouseHeading}
         </div>
       )}
-      {section.rows.map((row) => (
-        <div key={row.key} role="row" className="flex items-start gap-2">
-          {row.header !== null && (
-            <div
-              role="rowheader"
-              className="text-muted-foreground w-9 shrink-0 truncate pt-3 text-right text-[11px] font-semibold tabular-nums"
-              title={row.header}
-            >
-              {row.header}
-            </div>
-          )}
+      <div role="rowgroup" aria-label={groupLabel} className="space-y-1.5">
+        {section.title && (
+          // Named on the rowgroup; the visible heading is decoration.
           <div
-            className={cn(
-              'grid min-w-0 flex-1 gap-1.5',
-              wide
-                ? 'grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]'
-                : 'grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))]',
-            )}
+            aria-hidden
+            className="text-muted-foreground px-0.5 text-[11px] font-semibold uppercase tracking-wide"
           >
-            {row.options.map((option) => {
-              const selected = option.id === value;
-              const isDisabled = disabled.has(option.id);
-              const qty = quantities?.[option.id];
-              const detail =
-                option.kind === 'unplaced'
-                  ? 'off the rack, stock kept'
-                  : crateOnRackDetail(option) || null;
-              return (
-                <div
-                  key={option.id}
-                  ref={(el) => registerTile(option.id, el)}
-                  role="gridcell"
-                  tabIndex={option.id === tabStop ? 0 : -1}
-                  aria-selected={selected}
-                  aria-disabled={isDisabled || undefined}
-                  aria-label={locationTileName(option, qty)}
-                  data-glass="loc-tile"
-                  data-selected={selected || undefined}
-                  onClick={() => onChoose(option.id)}
-                  onFocus={() => onFocusTile(option.id)}
-                  onKeyDown={(e) => onTileKeyDown(e, option.id)}
-                  className={cn(
-                    'border-border bg-card text-foreground flex min-h-11 min-w-0 cursor-pointer select-none flex-col justify-center rounded-md border px-2 py-1 text-left transition-colors',
-                    'hover:bg-muted focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2',
-                    selected &&
-                      'border-accent bg-success-wash ring-accent hover:bg-success-wash ring-1',
-                    isDisabled && 'hover:bg-card cursor-not-allowed opacity-45',
-                  )}
-                >
-                  <span
+            {section.title}
+          </div>
+        )}
+        {section.rows.map((row) => (
+          <div key={row.key} role="row" className="flex items-start gap-2">
+            {row.header !== null && (
+              <div
+                role="rowheader"
+                className="text-muted-foreground w-9 shrink-0 truncate pt-3 text-right text-[11px] font-semibold tabular-nums"
+                title={row.header}
+              >
+                {row.header}
+              </div>
+            )}
+            <div
+              className={cn(
+                'grid min-w-0 flex-1 gap-1.5',
+                wide
+                  ? 'grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]'
+                  : 'grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))]',
+              )}
+            >
+              {row.options.map((option) => {
+                const selected = option.id === value;
+                const isDisabled = disabled.has(option.id);
+                const qty = quantities?.[option.id];
+                const detail =
+                  option.kind === 'unplaced'
+                    ? 'off the rack, stock kept'
+                    : crateOnRackDetail(option) || null;
+                return (
+                  <div
+                    key={option.id}
+                    ref={(el) => registerTile(option.id, el)}
+                    role="gridcell"
+                    tabIndex={option.id === tabStop ? 0 : -1}
+                    aria-selected={selected}
+                    aria-disabled={isDisabled || undefined}
+                    aria-label={locationTileName(option, qty, section.warehouseTitle)}
+                    data-glass="loc-tile"
+                    data-selected={selected || undefined}
+                    onClick={() => onChoose(option.id)}
+                    onFocus={() => onFocusTile(option.id)}
+                    onKeyDown={(e) => onTileKeyDown(e, option.id)}
                     className={cn(
-                      'text-[14px] font-medium leading-tight',
-                      // A rack name is short; a crate or site name may wrap
-                      // to two lines rather than lose its end.
-                      wide ? 'line-clamp-2 break-words' : 'truncate',
-                      selected && 'font-semibold',
+                      'border-border bg-card text-foreground flex min-h-11 min-w-0 cursor-pointer select-none flex-col justify-center rounded-md border px-2 py-1 text-left transition-colors',
+                      'hover:bg-muted focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2',
+                      selected &&
+                        'border-accent bg-success-wash ring-accent hover:bg-success-wash ring-1',
+                      isDisabled && 'hover:bg-card cursor-not-allowed opacity-45',
                     )}
                   >
-                    {option.name}
-                  </span>
-                  {(detail || (qty !== undefined && qty > 0)) && (
-                    <span className="text-muted-foreground truncate text-[11px] leading-tight">
-                      {[detail, qty !== undefined && qty > 0 ? `${qty} here` : null]
-                        .filter(Boolean)
-                        .join(' · ')}
+                    <span
+                      className={cn(
+                        'text-[14px] font-medium leading-tight',
+                        // A rack name is short; a crate or site name may wrap
+                        // to two lines rather than lose its end.
+                        wide ? 'line-clamp-2 break-words' : 'truncate',
+                        selected && 'font-semibold',
+                      )}
+                    >
+                      {option.name}
                     </span>
-                  )}
-                </div>
-              );
-            })}
+                    {(detail || (qty !== undefined && qty > 0)) && (
+                      <span className="text-muted-foreground truncate text-[11px] leading-tight">
+                        {[detail, qty !== undefined && qty > 0 ? `${qty} here` : null]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
-    </div>
+        ))}
+      </div>
+    </>
   );
 });
