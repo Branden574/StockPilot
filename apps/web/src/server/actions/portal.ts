@@ -78,15 +78,13 @@ export async function submitPortalOrderAction(
   input: PortalSubmitInput,
 ): Promise<ActionResult<{ id: string; replay: boolean }>> {
   const resolved = await portalContextFor('actions.portal.submit_portal_order');
-  if ('refusal' in resolved) {
-    // No portal access is definite (the shop frees the cart, outcome
-    // 'refused'); an access check that could not be read is a try-again
-    // with no outcome, so an earlier unknown send stays unknown.
-    const r = resolved.refusal;
-    return !r.ok && r.error.code === 'forbidden' && r.error.message === NO_PORTAL_ACCESS_COPY
-      ? err('forbidden', NO_PORTAL_ACCESS_COPY, { outcome: 'refused' })
-      : r;
-  }
+  // The access refusal carries NO outcome. resolvePortalContext answers null
+  // for a real "no portal access" and also when the sign-in check, the
+  // customer mapping or the organization read fails without throwing, so the
+  // words cannot say the cart was definitely refused. With no outcome the shop
+  // keeps an earlier unknown send held under its key; a first send is
+  // unchanged.
+  if ('refusal' in resolved) return resolved.refusal;
   const { ctx } = resolved;
   let created: Awaited<ReturnType<typeof portalSubmitOrder>>;
   try {

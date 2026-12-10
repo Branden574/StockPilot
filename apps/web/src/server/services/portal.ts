@@ -442,12 +442,12 @@ const PORTAL_ORDER_FAILED_COPY = 'Order could not be submitted. Please try again
  * (`outcome`), which the action passes to the portal shop:
  *   - 'refused': definite. Nothing was placed and this cart, as sent, will not
  *     be: the schema, the line ceiling, an item no longer orderable, kit
- *     stock, the warehouses, a key conflict, a missing key, or the account's
- *     portal access. The shop frees the cart so it can be changed.
+ *     stock, the warehouses, a key conflict, or a missing key. The shop frees the cart so it can be changed.
  *   - 'unknown': the keyed write may have committed. The shop keeps the cart
  *     as sent, read-only, and the key, and Place order sends it again.
  *   - none: a read failed before anything was written (the key, the catalog,
- *     the items). Nothing was placed by this call; the shop changes nothing
+ *     the items, or the access check, which answers "no portal access" for a
+ *     failed read too). Nothing was placed by this call; the shop changes nothing
  *     else, so an earlier unknown stays unknown.
  */
 function refused(code: ServiceError['code'], message: string): ServiceError {

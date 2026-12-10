@@ -678,6 +678,30 @@ describe('PortalShop: what each answer does to the cart', () => {
     expect(sent()[1]).toEqual(sent()[0]);
   });
 
+  it('the access refusal (no outcome: a failed access read looks the same) after an unknown outcome keeps the cart held under its key, with Place order and Reload', async () => {
+    actions.submitPortalOrderAction.mockResolvedValueOnce(UNKNOWN);
+    const user = await shop();
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    await screen.findByRole('alert');
+    actions.submitPortalOrderAction.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'forbidden', message: 'Your account does not have portal access.' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    expect(await screen.findByText('Your account does not have portal access.')).toBeInTheDocument();
+    expect(addOne()).toBeDisabled();
+    expect(note()).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Place order' })).toBeEnabled();
+    actions.submitPortalOrderAction.mockResolvedValueOnce({
+      ok: true,
+      data: { id: 'fedcba98-7654-4321-8abc-def012345678', replay: true },
+    });
+    await user.click(screen.getByRole('button', { name: 'Place order' }));
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual(sent()[0]);
+  });
+
   it('no outcome (a read failed before anything was written) after an unknown outcome: the cart stays as sent with Reload', async () => {
     actions.submitPortalOrderAction.mockResolvedValueOnce(UNKNOWN);
     const user = await shop();

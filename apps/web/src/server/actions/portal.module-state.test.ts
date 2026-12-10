@@ -203,14 +203,12 @@ describe('portal Server Actions: the account status could not be read', () => {
 });
 
 describe('portal Server Actions: answers that were read are unchanged', () => {
-  it.each(ACTIONS)('%s: a portal module that is off is "no portal access", unreported', async (n, run) => {
+  it.each(ACTIONS)('%s: a portal module that is off is "no portal access", unreported', async (_n, run) => {
     await expect(run()).resolves.toEqual({
       ok: false,
       error: {
         code: 'forbidden',
         message: 'Your account does not have portal access.',
-        // Place order also tells the portal shop the refusal is definite.
-        ...(n === 'place an order' ? { details: { outcome: 'refused' } } : {}),
       },
     });
     expect(spies.reportError).not.toHaveBeenCalled();
