@@ -16,11 +16,12 @@ const release = () => RELEASES.find((r) => r.id === ID)!;
 const mobile = (path: string) =>
   readFileSync(resolve(__dirname, `../../../../mobile/${path}`), 'utf8');
 
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the phone Sign out release (N77): a draft', () => {
   it('is one draft directly below the N85 web draft, with one entry and no link, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
-    expect(RELEASES[5]?.id).toBe('notification-switches-stop-in-app-and-push-2026-12');
-    expect(RELEASES[6]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe('notification-switches-stop-in-app-and-push-2026-12');
+    expect(RELEASES[7]?.id).toBe(ID);
     expect(release().status).toBe('draft');
     expect(release().revision).toBe(1);
     expect(release().entries).toHaveLength(1);

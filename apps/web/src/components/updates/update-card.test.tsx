@@ -196,3 +196,53 @@ describe('the notice is a floating surface', () => {
     expect(classes).not.toContain('border-border');
   });
 });
+
+describe('the sentence in a short window (N97)', () => {
+  // Folded away (sr-only) at 480 px of height or less only where What's New, the full text, is one press away.
+  // The three notices with no What's New button keep it: it is their only explanation.
+  const sentenceClasses = (text: string) =>
+    (screen.getByText(text).getAttribute('class') ?? '').split(/\s+/);
+  const SHORT = '[@media(max-height:480px)]:sr-only';
+
+  it('the unread notice and an update with a release fold the sentence in a short window', () => {
+    setup({ model: { kind: 'unread', release } });
+    expect(
+      sentenceClasses('Explore the latest changes and see what they mean for your work.'),
+    ).toContain(SHORT);
+  });
+
+  it('an update with a release folds it too', () => {
+    setup();
+    expect(sentenceClasses('See what changed and how it affects your work.')).toContain(SHORT);
+  });
+
+  it('a restored version, a reload that did not load and an update with no release keep the sentence', () => {
+    for (const [model, text] of [
+      [
+        { kind: 'rollback' },
+        'Refresh when convenient so this tab matches what everyone else is using.',
+      ],
+      [
+        { kind: 'reload-failed' },
+        'This tab is still on the previous version. Your work is untouched. Try again in a minute.',
+      ],
+      [{ kind: 'update', release: null }, 'Refresh when convenient to use the latest version.'],
+    ] as const) {
+      const { unmount } = render(
+        <UpdateCard
+          model={model as UpdateCardProps['model']}
+          blockedBy={[]}
+          onWhatsNew={vi.fn()}
+          onRefresh={vi.fn()}
+          onRefreshAnyway={vi.fn()}
+          onKeepWorking={vi.fn()}
+          onDismiss={vi.fn()}
+        />,
+      );
+      const classes = sentenceClasses(text);
+      expect(classes).not.toContain(SHORT);
+      expect(classes).not.toContain('sr-only');
+      unmount();
+    }
+  });
+});

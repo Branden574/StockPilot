@@ -231,6 +231,7 @@ const LOAD_UPDATE =
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder and above the cost history release, so every list of newer releases, reads or published ones takes it first, the lists of drafts lose it, and the Liquid Glass placeholder minute is 2026-12-10T10:05:00Z where pinned.
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the four releases of 2026-11-02 night: order, status and dates', () => {
   it('are published once each, as revision 1, at the top in date order, above the web fixes release', () => {
     for (const id of NEW_IDS) {
@@ -280,7 +281,7 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES.slice(92, 97)): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
-    expect(RELEASES.slice(96, 101).map((r) => r.id)).toEqual([...NEW_IDS, WEB_FIXES_ID]);
+    expect(RELEASES.slice(97, 102).map((r) => r.id)).toEqual([...NEW_IDS, WEB_FIXES_ID]);
     // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: EXPORT_ID): the S2 release is published after it, at the top, the newest published release.
     // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: S2_ID): the count sheet release is published after it, at the top, the newest published release.
     // Re-pinned by feat/order-add-all (2026-11-10; was: COUNT_SHEET_ID): the Add all release is published after it, at the top, the newest published release.
@@ -322,6 +323,7 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
       // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the filtered counts phone release as the second draft): it is published, and the N93 phone draft is the one draft after the Liquid Glass placeholder.
       'liquid-glass-2026-11',
+      'notice-print-and-label-sheet-pages-2026-12',
       // Re-pinned by wn/phone-n93-published (2026-12-10; was: the N93 phone draft as the one draft after the Liquid Glass placeholder): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is published and only the placeholder is a draft.
       'notification-switches-stop-in-app-and-push-2026-12',
       'phone-sign-out-ends-this-phone-only-2026-12',
@@ -381,7 +383,7 @@ describe('the four releases of 2026-11-02 night: order, status and dates', () =>
       // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: RELEASES.slice(i + 58)): the paused key list release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by docs/whats-new-picture-limits (2026-12-03; was: RELEASES.slice(i + 59)): the photo uploads release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
       // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES.slice(i + 93)): two releases sit above these (the PO import review release and the filtered counts phone release moves, with the N93 draft), so every position moves down by two.
-      RELEASES.slice(i + 97)) {
+      RELEASES.slice(i + 98)) {
         expect(at(NEW_IDS[i]!), `${NEW_IDS[i]} after ${r.id}`).toBeGreaterThan(
           Date.parse(r.publishedAt),
         );

@@ -40,11 +40,12 @@ const everything: ReleaseViewer = {
 };
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: [] };
 
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the N85 draft: order, status and date', () => {
   it('is a draft below the filtered counts phone release, held at a published minute, and validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
-    expect(RELEASES[4]?.id).toBe('phone-filtered-counts-2026-12');
-    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe('phone-filtered-counts-2026-12');
+    expect(RELEASES[6]?.id).toBe(ID);
     expect(rel().status).toBe('draft');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-10T10:05:00Z');

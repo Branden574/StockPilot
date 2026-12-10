@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  audienceIncludes,
+  MODULE_REGISTRY,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by n97-n98-print-and-notice (2026-12-10): the web DRAFT `notice-print-and-label-sheet-pages-2026-12` (walk T11 findings F1 and
+ * F3, and N103, the label sheet cut to its first page). It is a draft until the pull request is merged and its deployment is live. When
+ * it is published: status 'published', publishedAt the whole minute after the deployment, the Liquid Glass placeholder to the same
+ * minute, and the tests below that say "draft" edited, not loosened.
+ */
+const ID = 'notice-print-and-label-sheet-pages-2026-12';
+const NOTICE_ENTRY = 'update-notice-not-printed-and-fits-small-windows';
+const LABEL_ENTRY = 'label-sheet-prints-every-page';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+const src = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
+
+const everything: ReleaseViewer = {
+  role: 'owner',
+  permissions: ['items:read'],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+const noItems: ReleaseViewer = { ...everything, permissions: [] };
+
+describe('the notice and label sheet draft: order, status and offering', () => {
+  it('is one DRAFT at revision 1, directly below the Liquid Glass placeholder, and parses under the shared schema', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(release().status).toBe('draft');
+    expect(release().revision).toBe(1);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
+      [NOTICE_ENTRY, 'fixed', 'Web app'],
+      [LABEL_ENTRY, 'fixed', 'Inventory'],
+    ]);
+  });
+
+  it('is offered to nobody and is not in the /api/version key while it is a draft', () => {
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).not.toContain(ID);
+    expect(registryFingerprint(RELEASES)).not.toContain(ID);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).not.toBe(ID);
+  });
+
+  it('the label sheet entry is for those who can read items; the notice entry names nobody in particular', () => {
+    expect(entry(LABEL_ENTRY).audience).toEqual({ anyPermission: ['items:read'] });
+    expect(audienceIncludes(entry(LABEL_ENTRY).audience, everything)).toBe(true);
+    expect(audienceIncludes(entry(LABEL_ENTRY).audience, noItems)).toBe(false);
+    expect(entry(NOTICE_ENTRY).audience).toBeUndefined();
+  });
+
+  it('says nothing about the packing slip: the page it prints has no link in the app', () => {
+    const texts = [
+      release().title,
+      release().summary,
+      ...release().entries.flatMap((e) => [
+        e.title,
+        e.whatChanged,
+        e.whyItMatters,
+        e.howItAffectsYou,
+        e.whatToDo,
+      ]),
+    ];
+    for (const t of texts) expect(t.toLowerCase()).not.toContain('packing slip');
+  });
+});
+
+describe('every claim in the draft is read against the code', () => {
+  it('the notice and the pop-up messages do not print', () => {
+    expect(entry(NOTICE_ENTRY).whatChanged).toContain(
+      'no longer appear on a printed page or a saved PDF',
+    );
+    expect(src('components/updates/update-center.tsx')).toContain('print:!hidden');
+    expect(src('app/globals.css')).toMatch(/@media print \{\s+ol\[data-sonner-toaster\]/);
+  });
+
+  it('in a window 480 pixels high or less the notice with a What’s New button shows its heading and buttons, scrolls inside itself, and a screen reader still reads the sentence', () => {
+    const card = src('components/updates/update-card.tsx');
+    expect(entry(NOTICE_ENTRY).whatChanged).toContain('In a window 480 pixels high or less');
+    expect(card).toContain("release && '[@media(max-height:480px)]:sr-only'");
+    expect(card).toContain('[@media(max-height:480px)]:hidden');
+    expect(card).toContain('max-h-[calc(100dvh-2rem)]');
+    expect(card).toContain('overflow-y-auto');
+    expect(entry(NOTICE_ENTRY).howItAffectsYou).toContain('Dismiss update notice');
+    expect(card).toContain('aria-label="Dismiss update notice"');
+  });
+
+  it('the notices with no What’s New button keep their sentence, as the entry says', () => {
+    expect(entry(NOTICE_ENTRY).whatChanged).toContain('keep their sentence');
+  });
+
+  it('the label sheet frees the body from the shell lock, and a label never splits between pages', () => {
+    const sheet = src('components/inventory/label-sheet.tsx');
+    expect(entry(LABEL_ENTRY).whatChanged).toContain(
+      'a label is no longer split between two pages',
+    );
+    expect(sheet).toMatch(/position: static !important/);
+    expect(sheet).toMatch(/\.label-cell \{\s+break-inside: avoid/);
+    // Roll labels print at their size: the loading status line (sr-only, absolutely positioned) is out of the printed layout.
+    expect(sheet).toMatch(/aside,\s+header \{\s+display: none !important/);
+    expect(sheet).toMatch(/body \.sr-only \{\s+display: none !important/);
+    // A sheet is 8.125 in wide on 7.5 in of page, so Chrome fits it: the entry says the labels come out smaller, not "the same".
+    expect(entry(LABEL_ENTRY).howItAffectsYou).toContain('slightly smaller than before');
+    expect(entry(LABEL_ENTRY).howItAffectsYou).not.toContain('look the same');
+    expect(src('components/dashboard/dashboard-shell.tsx')).toContain(
+      "body.style.position = 'fixed'",
+    );
+  });
+
+  it('plain text, no markup characters, and never the recorded-quantity word', () => {
+    const texts = [
+      release().title,
+      release().summary,
+      ...release().entries.flatMap((e) => [
+        e.title,
+        e.whatChanged,
+        e.whyItMatters,
+        e.howItAffectsYou,
+        e.whatToDo,
+      ]),
+    ];
+    for (const t of texts) {
+      expect(t).not.toMatch(/[<>!]/);
+      expect(t.toLowerCase()).not.toMatch(/\bbook\b/);
+    }
+  });
+});

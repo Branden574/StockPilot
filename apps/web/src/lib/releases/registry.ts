@@ -366,6 +366,59 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // DRAFT: N97 and N103 (docket walk T11, findings F1 and F3, and the multi-page print cut found in review; branch n97-n98-print-and-notice).
+  // Not published: it is published after the pull request is merged and its production deployment is live (status 'published',
+  // publishedAt the whole minute after that deployment). The date is the placeholder of the release below, so the registry validates
+  // and the order holds. A draft never leaves the server (logic.ts visibleReleases and registryFingerprint). Claims, each read
+  // against the code on this branch: update-center.tsx (the notice wrapper carries print:!hidden), update-card.tsx (at a window
+  // 480 px high or less the sentence under the heading is sr-only only where a What's New button is one press away, and the
+  // release line is dropped; the card is at most the window height minus 2rem and scrolls inside itself), globals.css (@media print
+  // hides the toast stack), label-sheet.tsx (the print rule frees the body from the shell's inline position: fixed, a label
+  // never splits between two pages, and the sidebar, the top bar and screen-reader-only text are out of the printed layout so no stray box shrinks a roll
+  // label; a sheet with a full row of labels prints at 92.3 percent, 7.5 in of page for 8.125 in of sheet). Browser check: docket n97-n98 and n97-n98/n103, before and after PDFs of the real pages on a
+  // throwaway local stack with made-up data (a sheet of 96 labels: 1 page and 8 labels before, 10 pages and 96 after; a roll of 96:
+  // 1 label before, 96 after) and 200 and 400 percent shots.
+  // Who is told: the notice reaches every member; the label sheet is told to those who can read items (the Print labels link's own gate).
+  // Left out on purpose: the order print page's left edge and its pages (the page has had no link in the app since 8c4feb679; same rule
+  // as D6 at the web list limits release). Its code fixes stay.
+  {
+    id: 'notice-print-and-label-sheet-pages-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'The What’s New notice no longer prints, and the label sheet prints every page',
+    summary:
+      'The What’s New notice, and the pop-up messages at the bottom right, no longer print over a page or a saved PDF. In a very short window, such as a browser zoomed in to 400 percent, the notice is smaller so it no longer covers the top bar. A sheet of labels longer than one page, and a roll of labels, now print every label.',
+    publishedAt: '2026-12-10T17:32:00Z',
+    entries: [
+      {
+        id: 'update-notice-not-printed-and-fits-small-windows',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'The What’s New notice no longer prints, and it takes less room in a short window',
+        whatChanged:
+          'The What’s New notice, and the pop-up messages that appear at the bottom right, no longer appear on a printed page or a saved PDF, where they used to sit over the bottom right corner. In a window 480 pixels high or less, such as a browser zoomed in to 400 percent, the notice that has a What’s New button now shows its heading and its buttons only, and it scrolls inside itself if it is still taller than the window. A screen reader still reads the sentence under the heading. The notices that an update did not load, or that StockPilot was restored to an earlier version, keep their sentence.',
+        whyItMatters:
+          'Before, a page printed from the browser could show the notice over its bottom right corner, and at 400 percent zoom the notice covered about three quarters of the window, including the account menu and the bell.',
+        howItAffectsYou:
+          'The notice has the same buttons as before, you can still close it from the keyboard with Dismiss update notice, and What’s New still shows the full text of every change. Nothing about the notice changes in a window that is taller than 480 pixels, except that it no longer prints.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'label-sheet-prints-every-page',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'A sheet of labels, and a roll of labels, now print every label',
+        whatChanged:
+          'When you print the labels page, or save it as a PDF, every label now comes out. Before, a sheet with more labels than fit on one page printed only the labels that fit on its first page, and a roll of thermal labels printed only its first label, however many labels you had chosen. This covers every sheet size and every roll size, in both designs and in the Light and Dark themes, and a label is no longer split between two pages.',
+        whyItMatters:
+          'Before, the rest of the labels you had chosen were missing from the paper, with nothing on the screen to say so.',
+        howItAffectsYou:
+          'On a sheet with a full row of labels across the page, the labels come out slightly smaller than before, because the browser now fits the whole width of the sheet on the page. Before, the right edge of the right-hand labels was cut off. A roll label comes out at the size of the roll. Otherwise only how many come out changes: a long sheet now comes out as several pages, and a roll comes out as one label for each label on the roll. Nothing changes on the screen.',
+        whatToDo: 'No action needed. If you printed a long sheet or a roll before this change, check that every label came out.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-10T17:32:00Z: N93 (#1060, merged acf0934e6 at 2026-12-10T11:15:07Z) with its follow-up (#1062, merged 79e3f0adc:
   // the Grid keeps its place when a text-size change also changes the column count). At the largest text sizes (a text scale above
   // 1.4, the accessibility sizes) the Items and Books Grid is one full-width column instead of two to four, so names and locations

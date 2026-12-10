@@ -54,6 +54,7 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: this release at RELEASES[1], the release below it at RELEASES[2], the Liquid Glass placeholder at its own minute, and the release the newest notice with nothing read): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so every position below it moves down by one, the placeholder takes that minute, and this release is the newest notice once the phone release is read.
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the cost history, portal order and count alerts release: order, status and date', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the phone release and above the printed PDF dates release, with four entries, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -62,9 +63,9 @@ describe('the cost history, portal order and count alerts release: order, status
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[2]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
-    expect(RELEASES[3]?.id).toBe(PHONE_ID);
-    expect(RELEASES[7]?.id).toBe(ID);
-    expect(RELEASES[8]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
+    expect(RELEASES[4]?.id).toBe(PHONE_ID);
+    expect(RELEASES[8]?.id).toBe(ID);
+    expect(RELEASES[9]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -78,7 +79,7 @@ describe('the cost history, portal order and count alerts release: order, status
     expect(Date.parse(AT) % 60_000).toBe(0);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[3]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[8]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[9]!.publishedAt));
     // #1053, the last of the four to merge, merged 982655463 at 2026-12-10T08:21:02Z, and its production deployment completed at
     // 08:22:09Z, before this minute.
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T08:22:09Z'));
@@ -87,7 +88,7 @@ describe('the cost history, portal order and count alerts release: order, status
     expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[1]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[2]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
-    expect(RELEASES[3]!.publishedAt).toBe(PHONE_AT);
+    expect(RELEASES[4]!.publishedAt).toBe(PHONE_AT);
   });
 
   it('is the newest notice for an owner, and whoever an entry does not reach is not offered it', () => {

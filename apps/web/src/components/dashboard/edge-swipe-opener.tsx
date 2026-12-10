@@ -82,7 +82,9 @@ export function EdgeSwipeOpener({ onOpen, disabled }: EdgeSwipeOpenerProps) {
     <div
       aria-hidden="true"
       // Mobile-only — desktop has a persistent sidebar at md+.
-      className="md:hidden"
+      // Never printed (N98): the order print page's `body > div > div` rule forces every shell
+      // layer to `display: block` and paints it white, which un-hides this strip at any page width.
+      className="md:hidden print:!hidden"
       data-glass="edge-swipe"
       style={{
         position: 'fixed',

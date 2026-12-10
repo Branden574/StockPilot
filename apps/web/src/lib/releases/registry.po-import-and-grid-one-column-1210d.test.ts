@@ -54,15 +54,16 @@ const everything: ReleaseViewer = {
 const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const noPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the PO import release: order, status and date', () => {
   // Re-pinned by wn/phone-n93-published (2026-12-10; was: "is published directly below the Liquid Glass placeholder, above the phone release, ... and the placeholder takes the same minute"): the Grid one-column phone release is published above it, so this release is directly below that one and the placeholder takes the phone release's minute.
   it('is published directly below the Grid one-column phone release, above the phone release, on a whole minute in the past after the deployment, and the Grid release (not this one) sets the placeholder minute', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
-    expect(RELEASES[1]?.id).toBe(PHONE_ID);
-    expect(RELEASES[2]?.id).toBe(WEB_ID);
-    expect(RELEASES[3]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    expect(RELEASES[2]?.id).toBe(PHONE_ID);
+    expect(RELEASES[3]?.id).toBe(WEB_ID);
+    expect(RELEASES[4]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
@@ -140,8 +141,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
 describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
   it('sits directly below the Liquid Glass placeholder and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[1]?.id).toBe(PHONE_ID);
-    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    expect(RELEASES[2]?.id).toBe(PHONE_ID);
+    expect(RELEASES[3]?.id).toBe(WEB_ID);
     expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
     expect(phone_().publishedAt).toBe(PHONE_AT);

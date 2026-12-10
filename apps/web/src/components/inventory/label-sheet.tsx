@@ -178,9 +178,24 @@ export function LabelSheet({
             background: #fff !important;
             height: auto !important;
             overflow: visible !important;
+            /* The shell locks the body with an inline position: fixed (N103). A fixed box is one page
+               high and repeats on every page, so a sheet of more than one page printed only its first. */
+            position: static !important;
           }
           body * {
             visibility: hidden !important;
+          }
+          /* Screen-reader-only text takes no room on paper. With the body static, an absolutely positioned
+             box that has no positioned ancestor (the loading status line is one) is placed against the page;
+             one that lands past the edge of a narrow roll label made Chrome shrink the whole label to fit. */
+          body .sr-only {
+            display: none !important;
+          }
+          /* The sidebar and the top bar take no room on paper either (the top bar's unread badge is another
+             absolutely positioned box that shrank a tall roll label). The labels page has no aside or header. */
+          aside,
+          header {
+            display: none !important;
           }
           .label-print-page,
           .label-print-page * {
@@ -193,6 +208,11 @@ export function LabelSheet({
             width: 100%;
             background: #fff;
             color: #000;
+          }
+          /* A sheet can now run past one page (N103): a label never starts on one page and ends on the next. */
+          .label-cell {
+            break-inside: avoid;
+            page-break-inside: avoid;
           }
           .label-grid--thermal {
             display: block !important;
