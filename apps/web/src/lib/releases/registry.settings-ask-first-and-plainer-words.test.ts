@@ -22,7 +22,8 @@ const AT = '2026-12-07T06:20:00Z';
 // Re-pinned by docs/whats-new-messages-and-access-1207 (2026-12-07; was: AT): the Liquid Glass placeholder takes the minute of the newest release above this one, the more screens say what did not happen release.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-10T10:05:00Z';
+// Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+const PLACEHOLDER_AT = '2026-12-10T11:02:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
@@ -31,8 +32,9 @@ describe('the settings ask first and plainer words release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[20]?.id).toBe(ID);
-    expect(RELEASES[21]?.id).toBe('team-removal-and-resend-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[20]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[22]?.id).toBe(ID);
+    expect(RELEASES[23]?.id).toBe('team-removal-and-resend-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -41,7 +43,8 @@ describe('the settings ask first and plainer words release', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[21]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[21]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[23]!.publishedAt));
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-07T06:03:00Z'));
   });
 

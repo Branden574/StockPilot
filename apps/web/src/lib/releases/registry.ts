@@ -273,7 +273,9 @@ export const RELEASES: Release[] = [
     // and count assignment alerts release below is dated 2026-12-10T08:24:00Z, so the placeholder is that same minute.
     // Moved again by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release (Touch ID wording to the Counter
     // help line) is published at 2026-12-10T10:05:00Z, directly below this one, above the Item cost history release, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T10:05:00Z',
+    // Moved again by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) below is
+    // dated 2026-12-10T11:02:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T11:02:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -361,6 +363,40 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // PUBLISHED 2026-12-10T11:02:00Z: N91 (#1059, merged 7960348e7 at 2026-12-10T10:59:56Z). Its production deployment was live by
+  // 2026-12-10T11:01:45Z, so publishedAt is the whole minute after it; the Liquid Glass placeholder takes the same minute. The
+  // Description cell of the purchase order import review table wraps inside a 200 px cap (three lines, the whole text in the
+  // cell's title) and the Internal item column asks for 180 px, so a long description no longer pushes the Internal item picker
+  // off the right edge at a 1280 px window (found in the N55 walk; browser check in docket walk-n91: Liquid Glass 1280 and
+  // Classic 1280 show the picker and Create without scrolling; Classic 1280 leaves the Skip column 20 px of scroll). Every
+  // claim was read against po-import-detail.tsx on main (7960348e7). Published by wn/whats-new-1210d.
+  // Who is told: the import review page is under the imports layout (purchase_orders:manage) and the page's own module gate
+  // (po_imports).
+  {
+    id: 'po-import-long-descriptions-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen',
+    summary:
+      'On the purchase order import review page, a long item description now wraps onto up to three lines instead of stretching the table, so at a 1280 pixel wide window the Internal item picker and its Create button are fully on screen. On narrower windows the table still scrolls sideways. The phone is unchanged.',
+    publishedAt: '2026-12-10T11:02:00Z',
+    entries: [
+      {
+        id: 'po-import-long-description-keeps-internal-item-on-screen',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Long item descriptions no longer push the Internal item picker off the screen on PO imports',
+        whatChanged:
+          'On the purchase order import review page, a long item description now wraps onto up to three lines, with the full text shown when you hover over it, instead of stretching the table. At a 1280 pixel wide window the Internal item picker and its Create button are now fully on screen, so you can map a line without scrolling sideways.',
+        whyItMatters:
+          'Before, a long description made the table so wide that, at a 1280 pixel wide window, the Internal item picker sat past the right edge and you had to scroll sideways to map the line.',
+        howItAffectsYou:
+          'On narrower windows the table still scrolls sideways, and in the Classic design at 1280 pixels the Skip column can still need a small scroll. The phone is unchanged.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-10T10:05:00Z: the phone half of tonight's fixes (N65, N67, N68, N69, N70, N71; PRs #1025, #1027, #1026,
   // #1029, #1024 and #1023, all merged 2026-12-10 between 02:49Z and 03:36Z), with N66 (the Items and Books Grid keep their
   // place when the text size changes, #1028), N78 (Move stock offers only the places in the warehouse of the holding chosen
@@ -369,8 +405,9 @@ export const RELEASES: Release[] = [
   // line under Counter and Assign to, #1040). They reached phones with the OTA for runtime 1.5.0 built from c483ec2a5, which
   // has all of #1028, #1041, #1042, #1054 and #1055: update group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, update id
   // 01a25f69-3867-7c06-bee1-f985ed99b327, created 2026-12-10T10:04:20.967Z, so publishedAt is the first whole minute after it.
-  // Published by wn/phone-1210-n83-n89 (was: a draft with publishedAt 2026-12-10T05:03:00Z, below the web release); it is now
-  // the newest release, directly below the Liquid Glass placeholder, which holds the same minute. N65 is the only change here
+  // Published by wn/phone-1210-n83-n89 (was: a draft with publishedAt 2026-12-10T05:03:00Z, below the web release); it was
+  // then the newest release, directly below the Liquid Glass placeholder, which held the same minute (the PO import review release of
+  // 11:02Z is above it since). N65 is the only change here
   // to the Grid racks; it adds to the Grid racks entry already published.
   // Who is told: stock:transfer is what the item screen and Staging check for Move stock and put-away; items:read is what the
   // Grid entry names (as the published Grid entries do); the sign-in, lock, tour and Unsent work entries reach every member;
@@ -570,46 +607,6 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: N91 (#1059, branch n91-po-import-columns): the Description cell of the purchase order import review table wraps
-  // inside a 200 px cap (three lines, the whole text in the cell's title) and the Internal item column asks for 180 px, so a
-  // long description no longer pushes the Internal item picker off the right edge at a 1280 px window (found in the N55 walk;
-  // browser check in docket walk-n91: Liquid Glass 1280 and Classic 1280 show the picker and Create without scrolling; Classic
-  // 1280 leaves the Skip column 20 px of scroll). TO PUBLISH, after #1059 is merged AND its production deployment is live
-  // (read the deployment's ready time, not the merge time):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute after that deployment went live (now a placeholder, see below), and move the
-  //      release to the top of the list, directly below the Liquid Glass placeholder (dates must not increase going down);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
-  //   4. add the "Re-pinned by" lines in the release tests (every pinned position moves down by one, as at #1056);
-  //   5. read the entry against po-import-detail.tsx on main once more.
-  // The placeholder date below is the newest published minute (2026-12-10T10:05:00Z) so the registry validates, and it sits
-  // below the two releases of that minute until it is published. Who is told: the import review page is under the imports
-  // layout (purchase_orders:manage) and the page's own module gate (po_imports).
-  {
-    id: 'po-import-long-descriptions-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen',
-    summary:
-      'On the purchase order import review page, a long item description now wraps onto up to three lines instead of stretching the table, so at a 1280 pixel wide window the Internal item picker and its Create button are fully on screen. On narrower windows the table still scrolls sideways. The phone is unchanged.',
-    publishedAt: '2026-12-10T10:05:00Z',
-    entries: [
-      {
-        id: 'po-import-long-description-keeps-internal-item-on-screen',
-        category: 'fixed',
-        area: 'Purchase orders',
-        title: 'Long item descriptions no longer push the Internal item picker off the screen on PO imports',
-        whatChanged:
-          'On the purchase order import review page, a long item description now wraps onto up to three lines, with the full text shown when you hover over it, instead of stretching the table. At a 1280 pixel wide window the Internal item picker and its Create button are now fully on screen, so you can map a line without scrolling sideways.',
-        whyItMatters:
-          'Before, a long description made the table so wide that, at a 1280 pixel wide window, the Internal item picker sat past the right edge and you had to scroll sideways to map the line.',
-        howItAffectsYou:
-          'On narrower windows the table still scrolls sideways, and in the Classic design at 1280 pixels the Skip column can still need a small scroll. The phone is unchanged.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
-      },
-    ],
-  },
   // DRAFT: N93 (#1060, branch n93-ax-one-column): at the largest text sizes (a text scale above 1.4, the accessibility sizes)
   // the Items and Books Grid is one full-width column instead of two to four, so names and locations wrap at spaces and not in
   // the middle of a word, and the card's photo stops at 160 pt (STACKED_THUMB_MAX) instead of the width of the screen. It
@@ -622,7 +619,7 @@ export const RELEASES: Release[] = [
   //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
   //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
   //   5. read each sentence against apps/mobile at the head the update was built from.
-  // The placeholder date below is the newest published minute (2026-12-10T10:05:00Z) so the registry validates.
+  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
   // Who is told: the Grid is on the Items tab, which items:read opens, and on Books where Books is on (as the N79 entry above,
   // which names items:read alone).
   {

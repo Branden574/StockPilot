@@ -31,8 +31,9 @@ describe('the rack and crate release', () => {
   it('is published once, at revision 1, directly below the count notes and maintenance release and above the stock entry guards release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[47]?.id).toBe(ID);
-    expect(RELEASES[48]?.id).toBe(STOCK_ID);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[47]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[49]?.id).toBe(ID);
+    expect(RELEASES[50]?.id).toBe(STOCK_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -40,7 +41,8 @@ describe('the rack and crate release', () => {
   it('is dated its own whole minute, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === STOCK_ID)!.publishedAt),

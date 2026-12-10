@@ -32,8 +32,9 @@ describe('the phone tour and sign-out release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[9] and RELEASES[10]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    expect(RELEASES[30]?.id).toBe(ID);
-    expect(RELEASES[31]?.id).toBe(PHONE_SI_ID);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[30]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[32]?.id).toBe(ID);
+    expect(RELEASES[33]?.id).toBe(PHONE_SI_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -41,7 +42,8 @@ describe('the phone tour and sign-out release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: AT): the placeholder moved to the minute of the picking, permissions and clearer messages release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONE_SI_ID)!.publishedAt),

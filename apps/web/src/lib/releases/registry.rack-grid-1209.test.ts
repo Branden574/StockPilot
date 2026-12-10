@@ -25,8 +25,9 @@ describe('the rack grid release is published with one entry', () => {
   it('is in the registry once, at revision 1, published below the Liquid Glass draft, the phone filtered counts draft and the filtered cycle counts release, and above the phone Grid racks release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[7]?.id).toBe(ID);
-    expect(RELEASES[8]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[7]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[9]?.id).toBe(ID);
+    expect(RELEASES[10]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -36,10 +37,12 @@ describe('the rack grid release is published with one entry', () => {
 
   it('is dated the whole minute after #1022 went live (build 060d00d8b, 2026-12-10T01:46:34Z), in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:46:34Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[8]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[8]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[10]!.publishedAt));
   });
 
   it('is for whoever may place or transfer stock, names no page, and uses no banned wording', () => {
