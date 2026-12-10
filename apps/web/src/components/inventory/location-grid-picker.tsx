@@ -122,9 +122,10 @@ export function LocationGridPicker({
     null;
 
   // Keep the chosen tile in view when it changes (a crate switch, a reopen).
+  // The groups re-order when the first warehouse changes, so that counts too.
   React.useEffect(() => {
     tileRefs.current.get(value)?.scrollIntoView?.({ block: 'nearest' });
-  }, [value]);
+  }, [value, firstWarehouseId]);
 
   // Escape in a non-empty search clears it. Radix's dialog listens for Escape
   // on the document in the capture phase, before any React handler, and
@@ -335,7 +336,7 @@ const GridSection = React.memo(function GridSection({
           aria-hidden
           data-testid="loc-grid-warehouse"
           data-glass="loc-grid-warehouse"
-          className="text-foreground border-border -mb-1 border-b px-0.5 pb-1 text-[12px] font-semibold"
+          className="text-foreground border-border mb-2 border-b px-0.5 pb-1 text-[12px] font-semibold"
         >
           {warehouseHeading}
         </div>
@@ -385,7 +386,7 @@ const GridSection = React.memo(function GridSection({
                     tabIndex={option.id === tabStop ? 0 : -1}
                     aria-selected={selected}
                     aria-disabled={isDisabled || undefined}
-                    aria-label={locationTileName(option, qty)}
+                    aria-label={locationTileName(option, qty, section.warehouseTitle)}
                     data-glass="loc-tile"
                     data-selected={selected || undefined}
                     onClick={() => onChoose(option.id)}

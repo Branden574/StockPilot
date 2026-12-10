@@ -256,6 +256,11 @@ export async function ItemDetail({
   // of `activityRead` below, which Overview skips.
   const isOverview = activeTab === 'overview';
   const locationsRead = locationsSvc.list();
+  // One names read, shared by every reader on this render (serials dialog,
+  // Transfer stock grid headings).
+  let warehouseNamesRead: Promise<Array<{ id: string; name: string }>> | null = null;
+  const readWarehouseNames = () =>
+    (warehouseNamesRead ??= new WarehousesService(ctx).listNames().catch(() => []));
   // Per-location stock levels for the transfer dialog — keeps the dialog's
   // source list accurate after mig 0192 moved stock out of primary_location_id.
   const holdingsRead = inventorySvc.placements(id);
@@ -488,15 +493,22 @@ export async function ItemDetail({
     // only when the panel renders AND the user can edit — a dropdown-weight
     // query, skipped entirely on non-serial items.
     serialsPageRead.then((page) =>
-      serialsPanelShown(page.total) && canEditItem
-        ? new WarehousesService(ctx).listNames().catch(() => [])
-        : [],
+      serialsPanelShown(page.total) && canEditItem ? readWarehouseNames() : [],
     ),
-    // Warehouse names for the Transfer stock grid's headings (N102): that
-    // dialog offers every warehouse's places, so each needs its name. Read
-    // only for a member who sees the Transfer button; a failed read leaves
-    // the groups reading "Another warehouse".
-    canTransferStockEarly ? new WarehousesService(ctx).listNames().catch(() => []) : [],
+    // Warehouse names for the Transfer stock grid's headings (N102). The grid
+    // groups only when the places span more than one real warehouse, so the
+    // read is made only then, for a member who sees the Transfer button, and
+    // shares the one read with the serials dialog above. A failed read leaves
+    // the groups reading "Warehouse name not available".
+    canTransferStockEarly
+      ? locationsRead.then((locs) =>
+          new Set(
+            locs.filter((l) => l.kind !== 'staging' && l.warehouse_id).map((l) => l.warehouse_id),
+          ).size > 1
+            ? readWarehouseNames()
+            : [],
+        )
+      : [],
     showMarketPrice
       ? PriceTrackingService.forCurrentUser()
           .then((s) => s.getLatestObservation(item.id as string))

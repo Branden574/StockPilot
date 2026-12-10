@@ -1168,12 +1168,12 @@ describe('StockTransferDialog: places grouped by warehouse (N102)', () => {
       within(main)
         .getAllByRole('gridcell')
         .map((c) => c.getAttribute('aria-label')),
-    ).toEqual(['Rack 3-A, 12 here', 'Rack 3-B']);
+    ).toEqual(['Rack 3-A, Main, 12 here', 'Rack 3-B, Main']);
     expect(
       within(big)
         .getAllByRole('gridcell')
         .map((c) => c.getAttribute('aria-label')),
-    ).toEqual(['Rack 3-A', 'Rack 3-B, 4 here']);
+    ).toEqual(['Rack 3-A, Big', 'Rack 3-B, Big, 4 here']);
   });
 
   it('choosing FROM in the other warehouse moves that warehouse to the top', async () => {

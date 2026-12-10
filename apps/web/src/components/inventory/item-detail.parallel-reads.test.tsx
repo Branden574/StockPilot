@@ -73,7 +73,9 @@ vi.mock('@/lib/error-reporter', async (importOriginal) => ({
 }));
 vi.mock('@/components/inventory/placements-breakdown', () => ({ PlacementsBreakdown: () => null }));
 vi.mock('@/components/inventory/barcode-display', () => ({ BarcodeDisplay: () => null }));
-vi.mock('@/components/inventory/duplicate-item-dialog', () => ({ DuplicateItemDialog: () => null }));
+vi.mock('@/components/inventory/duplicate-item-dialog', () => ({
+  DuplicateItemDialog: () => null,
+}));
 // Ungroup's host (0399) is mounted for every editor since fix round 1 (P1: it
 // must outlive the refresh after a split); a client island like the others.
 vi.mock('@/components/inventory/make-own-item-button', () => ({ MakeOwnItemButton: () => null }));
@@ -90,7 +92,14 @@ vi.mock('@/components/inventory/public-visibility-control', () => ({
 vi.mock('@/components/inventory/market-price-panel', () => ({ MarketPricePanel: () => null }));
 vi.mock('@/components/inventory/stock-status-badge', () => ({ StockStatusBadge: () => null }));
 vi.mock('@/components/inventory/stock-adjust-dialog', () => ({ StockAdjustDialog: () => null }));
-vi.mock('@/components/inventory/stock-transfer-dialog', () => ({ StockTransferDialog: () => null }));
+// Keeps the props the Transfer dialog was rendered with (review 1070, 4).
+const transferProps: Array<Record<string, unknown>> = [];
+vi.mock('@/components/inventory/stock-transfer-dialog', () => ({
+  StockTransferDialog: (props: Record<string, unknown>) => {
+    transferProps.push(props);
+    return null;
+  },
+}));
 vi.mock('@/components/onboarding/page-tour', () => ({ PageTour: () => null }));
 vi.mock('@/components/maintenance/report-problem-button', () => ({
   ReportProblemButton: () => null,
@@ -156,7 +165,7 @@ vi.mock('@/server/services/context', async (importOriginal) => {
       organizationId: 'org-1',
       userId: 'u1',
       role: 'manager' as const,
-      permissions: new Set<string>(['items:update']),
+      permissions: new Set<string>(control.permissions),
       mfaRequired: false,
       mfaSatisfied: true,
       enabledModules: new Set<string>(),
@@ -171,7 +180,11 @@ const control: {
   reserved: () => Promise<Map<string, number>>;
   locations: () => Promise<unknown[]>;
   activity: () => Promise<unknown[]>;
+  permissions: string[];
+  warehouseNames: () => Promise<Array<{ id: string; name: string }>>;
 } = {
+  permissions: ['items:update'],
+  warehouseNames: async () => [],
   get: async () => ({}),
   reserved: async () => new Map(),
   locations: async () => [],
@@ -261,7 +274,7 @@ vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: class WarehousesService {
     async listNames() {
       started.push('warehouseNames');
-      return [];
+      return control.warehouseNames();
     }
   },
 }));
@@ -355,6 +368,9 @@ beforeEach(() => {
   started.length = 0;
   getCalls.length = 0;
   panelProps.length = 0;
+  transferProps.length = 0;
+  control.permissions = ['items:update'];
+  control.warehouseNames = async () => [];
   orgRow.answer = async () => ({ timezone: 'Asia/Tokyo' });
   unhandled = [];
   process.on('unhandledRejection', onUnhandled);
@@ -407,7 +423,11 @@ describe('ItemDetail: reads start by what they need, not one after another', () 
     const row = deferred<unknown>();
     control.get = () => row.promise;
 
-    const rendering = ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' });
+    const rendering = ItemDetail({
+      id: ITEM_ID,
+      backHref: '/dashboard/inventory',
+      backLabel: 'Back',
+    });
     await flush();
 
     expect(started).toContain('get');
@@ -468,7 +488,11 @@ describe('ItemDetail: reads start by what they need, not one after another', () 
     const slowLocations = deferred<unknown[]>();
     control.locations = () => slowLocations.promise;
 
-    const rendering = ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' });
+    const rendering = ItemDetail({
+      id: ITEM_ID,
+      backHref: '/dashboard/inventory',
+      backLabel: 'Back',
+    });
     await flush();
     await flush();
 
@@ -489,7 +513,12 @@ describe('ItemDetail: reads start by what they need, not one after another', () 
     };
 
     await expect(
-      ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'activity' }),
+      ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'activity',
+      }),
     ).rejects.toThrow('notFound');
     await flush();
     await flush();
@@ -508,7 +537,11 @@ describe('ItemDetail: reads start by what they need, not one after another', () 
     };
 
     render(
-      await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back to items' }),
+      await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back to items',
+      }),
     );
     await flush();
 
@@ -580,7 +613,9 @@ describe('ItemDetail: a failed activity feed is a could-not-load state on its ta
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toMatch(/Could not load this item.s stock movements/);
-    expect(screen.getByRole('link', { name: 'Try again' }).getAttribute('href')).toBe('?tab=movements');
+    expect(screen.getByRole('link', { name: 'Try again' }).getAttribute('href')).toBe(
+      '?tab=movements',
+    );
     expect(screen.queryByTestId('activity-panel')).toBeNull();
     // The rest of the page is there.
     expect(screen.getByText(/Last updated by Dana Editor/)).toBeTruthy();
@@ -623,7 +658,12 @@ describe('ItemDetail: a failed activity feed is a could-not-load state on its ta
       throw redirect;
     };
     await expect(
-      ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'movements' }),
+      ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'movements',
+      }),
     ).rejects.toBe(redirect);
     expect(reportError).not.toHaveBeenCalled();
     await flush();
@@ -632,7 +672,12 @@ describe('ItemDetail: a failed activity feed is a could-not-load state on its ta
 
   it('a feed that loads renders the panel, with no could-not-load state', async () => {
     render(
-      await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'activity' }),
+      await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'activity',
+      }),
     );
     expect(screen.getByTestId('activity-panel')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -647,7 +692,6 @@ describe('ItemDetail: a failed activity feed is a could-not-load state on its ta
     expect(reportError).not.toHaveBeenCalled();
   });
 });
-
 
 // ── The verification card is OFF the critical path (F1-3) ──────────────────
 
@@ -721,7 +765,11 @@ describe('ItemDetail: the verification card is off the critical path (F1-3)', ()
   });
 
   it('the card sits inside its own Suspense boundary, with the card skeleton as the fallback', async () => {
-    const tree = await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' });
+    const tree = await ItemDetail({
+      id: ITEM_ID,
+      backHref: '/dashboard/inventory',
+      backLabel: 'Back',
+    });
     const all = elements(tree);
     const cards = all.filter((e) => e.el.type === ItemVerificationCard);
     expect(cards).toHaveLength(1);
@@ -750,11 +798,19 @@ describe('ItemDetail: the verification card is off the critical path (F1-3)', ()
     verificationItem.mockImplementation(async () => {
       throw new ServiceError('internal_error', 'rpc exploded');
     });
-    const tree = await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' });
+    const tree = await ItemDetail({
+      id: ITEM_ID,
+      backHref: '/dashboard/inventory',
+      backLabel: 'Back',
+    });
     // The page resolved without the read; the card element it placed makes
     // the read when React renders it, and answers with the unavailable state.
     const card = elements(tree).find((e) => e.el.type === ItemVerificationCard)!;
-    render(await ItemVerificationCard(card.el.props as unknown as Parameters<typeof ItemVerificationCard>[0]));
+    render(
+      await ItemVerificationCard(
+        card.el.props as unknown as Parameters<typeof ItemVerificationCard>[0],
+      ),
+    );
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain("Couldn't load verification");
     expect(screen.queryByText('No physical count on record.')).toBeNull();
@@ -767,9 +823,17 @@ describe('ItemDetail: the verification card is off the critical path (F1-3)', ()
   });
 
   it('the card element the page placed renders the summary when the read answers', async () => {
-    const tree = await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' });
+    const tree = await ItemDetail({
+      id: ITEM_ID,
+      backHref: '/dashboard/inventory',
+      backLabel: 'Back',
+    });
     const card = elements(tree).find((e) => e.el.type === ItemVerificationCard)!;
-    render(await ItemVerificationCard(card.el.props as unknown as Parameters<typeof ItemVerificationCard>[0]));
+    render(
+      await ItemVerificationCard(
+        card.el.props as unknown as Parameters<typeof ItemVerificationCard>[0],
+      ),
+    );
     expect(screen.getByTestId('verification-headline')).toHaveTextContent(
       'Last physical count: Sep 12, 2026 · CC-000031',
     );
@@ -779,7 +843,12 @@ describe('ItemDetail: the verification card is off the critical path (F1-3)', ()
   it('a Movements or Activity render has no card and makes no verification read', async () => {
     for (const tab of ['movements', 'activity']) {
       started.length = 0;
-      const tree = await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab });
+      const tree = await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab,
+      });
       expect(elements(tree).some((e) => e.el.type === ItemVerificationCard)).toBe(false);
       render(tree);
       await flush();
@@ -808,7 +877,9 @@ describe('ItemDetail: the verification card is off the critical path (F1-3)', ()
 describe('ItemDetail: the feed prints in the organization zone (L7)', () => {
   for (const tab of ['movements', 'activity'] as const) {
     it(`the ${tab} tab hands the panel the org's zone`, async () => {
-      render(await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab }));
+      render(
+        await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab }),
+      );
       expect(screen.getByTestId('activity-panel')).toBeTruthy();
       expect(panelProps.at(-1)).toMatchObject({ timeZone: 'Asia/Tokyo' });
     });
@@ -818,7 +889,14 @@ describe('ItemDetail: the feed prints in the organization zone (L7)', () => {
     orgRow.answer = async () => {
       throw new Error('org row read failed');
     };
-    render(await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'movements' }));
+    render(
+      await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'movements',
+      }),
+    );
     expect(screen.getByTestId('activity-panel')).toBeTruthy();
     expect(panelProps.at(-1)).toMatchObject({ timeZone: 'America/Los_Angeles' });
     await flush();
@@ -830,12 +908,19 @@ describe('ItemDetail: the feed prints in the organization zone (L7)', () => {
     });
   });
 
-  it("a redirect from the zone read is not swallowed into the default zone", async () => {
+  it('a redirect from the zone read is not swallowed into the default zone', async () => {
     orgRow.answer = async () => {
-      throw Object.assign(new Error('NEXT_REDIRECT'), { digest: 'NEXT_REDIRECT;replace;/login;307;' });
+      throw Object.assign(new Error('NEXT_REDIRECT'), {
+        digest: 'NEXT_REDIRECT;replace;/login;307;',
+      });
     };
     await expect(
-      ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'movements' }),
+      ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'movements',
+      }),
     ).rejects.toThrow('NEXT_REDIRECT');
     await flush();
     expect(unhandled).toEqual([]);
@@ -847,7 +932,80 @@ describe('ItemDetail: the feed prints in the organization zone (L7)', () => {
 
   it('an unknown stored zone prints in the default zone too', async () => {
     orgRow.answer = async () => ({ timezone: 'Mars/Olympus' });
-    render(await ItemDetail({ id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back', tab: 'activity' }));
+    render(
+      await ItemDetail({
+        id: ITEM_ID,
+        backHref: '/dashboard/inventory',
+        backLabel: 'Back',
+        tab: 'activity',
+      }),
+    );
     expect(panelProps.at(-1)).toMatchObject({ timeZone: 'America/Los_Angeles' });
+  });
+});
+
+describe('ItemDetail: warehouse names for the Transfer stock grid (review 1070, 4 and 5)', () => {
+  const place = (id: string, warehouse_id: string | null, kind: string | null = 'rack') => ({
+    id,
+    name: id,
+    kind,
+    warehouse_id,
+    type: 'rack',
+  });
+  const TWO_WAREHOUSES = [place('a', 'wh-1'), place('b', 'wh-2')];
+  const props = { id: ITEM_ID, backHref: '/dashboard/inventory', backLabel: 'Back' };
+
+  it('hands the dialog the names, keyed by warehouse id, when the places span two warehouses', async () => {
+    control.permissions = ['items:update', 'stock:transfer'];
+    control.locations = async () => TWO_WAREHOUSES;
+    control.warehouseNames = async () => [
+      { id: 'wh-1', name: 'Main' },
+      { id: 'wh-2', name: 'Big' },
+    ];
+    render(await ItemDetail(props));
+    expect(transferProps.length).toBeGreaterThan(0);
+    expect(transferProps.at(-1)!.warehouseNames).toEqual({ 'wh-1': 'Main', 'wh-2': 'Big' });
+    expect(started.filter((r) => r === 'warehouseNames')).toHaveLength(1);
+  });
+
+  it('makes no names read for a member without stock:transfer', async () => {
+    control.locations = async () => TWO_WAREHOUSES;
+    render(await ItemDetail(props));
+    expect(started).not.toContain('warehouseNames');
+    expect(transferProps).toHaveLength(0);
+  });
+
+  it('makes no names read when the places are in one warehouse, even with a warehouse-less Site', async () => {
+    control.permissions = ['items:update', 'stock:transfer'];
+    control.locations = async () => [
+      place('a', 'wh-1'),
+      place('b', 'wh-1'),
+      place('s', null, null),
+      place('stg', 'wh-2', 'staging'),
+    ];
+    render(await ItemDetail(props));
+    expect(started).not.toContain('warehouseNames');
+    expect(transferProps.at(-1)!.warehouseNames).toEqual({});
+  });
+
+  it('a failed names read still renders the page and the dialog', async () => {
+    control.permissions = ['items:update', 'stock:transfer'];
+    control.locations = async () => TWO_WAREHOUSES;
+    control.warehouseNames = async () => {
+      throw new Error('names failed');
+    };
+    render(await ItemDetail(props));
+    expect(screen.getByText(/Last updated by Dana Editor/)).toBeTruthy();
+    expect(transferProps.at(-1)!.warehouseNames).toEqual({});
+    await flush();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('a serial item the member can edit and transfer reads the names once, shared', async () => {
+    control.permissions = ['items:update', 'stock:transfer'];
+    control.locations = async () => TWO_WAREHOUSES;
+    control.get = async () => itemRow({ tracking_type: 'serial' });
+    render(await ItemDetail(props));
+    expect(started.filter((r) => r === 'warehouseNames')).toHaveLength(1);
   });
 });

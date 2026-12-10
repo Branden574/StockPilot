@@ -55,8 +55,10 @@ export interface LocationGridSection {
 /** What the grid shows for places that belong to no warehouse (N102). */
 export const NO_WAREHOUSE_TITLE = 'No warehouse';
 /** A warehouse whose name the viewer's list does not hold (N102). */
-export const UNKNOWN_WAREHOUSE_TITLE = 'Another warehouse';
-const NO_WAREHOUSE_KEY = '__none__';
+export const UNKNOWN_WAREHOUSE_TITLE = 'Warehouse name not available';
+/** The key a place with no warehouse groups under; pass it as `firstWarehouseId`
+ *  when a move's source has no warehouse. */
+export const NO_WAREHOUSE_KEY = '__none__';
 
 export interface LocationGridLayoutOptions {
   /** Warehouse id -> name, for the headings used when places span warehouses. */
@@ -188,8 +190,13 @@ export function buildLocationGrid(
 ): LocationGridSection[] {
   const shown = options.filter((o) => sectionOf(o) !== null);
   const keyOf = (o: LocationGridOption) => o.warehouseId ?? NO_WAREHOUSE_KEY;
+  // Group only when the places span two or more REAL warehouses: a warehouse-
+  // less place (every organization's default Site) is not a second warehouse.
+  const realWarehouses = new Set(
+    shown.map((o) => o.warehouseId).filter((id): id is string => !!id),
+  );
+  if (realWarehouses.size <= 1) return buildSections(options);
   const warehouses = new Set(shown.map(keyOf));
-  if (warehouses.size <= 1) return buildSections(options);
 
   const names = layout.warehouseNames ?? {};
   const titleOf = (key: string) =>
@@ -279,7 +286,11 @@ function placementKindWord(option: LocationGridOption, name: string): string {
  * "Site North Building", "Unplaced, off the rack, stock kept", with ", 12 here"
  * when the item already has stock there.
  */
-export function locationTileName(option: LocationGridOption, quantityHere?: number): string {
+export function locationTileName(
+  option: LocationGridOption,
+  quantityHere?: number,
+  warehouseTitle?: string,
+): string {
   let label: string;
   switch (sectionOf(option)) {
     case 'unplaced':
@@ -296,7 +307,10 @@ export function locationTileName(option: LocationGridOption, quantityHere?: numb
     default:
       label = placementKindWord(option, option.name);
   }
-  return quantityHere && quantityHere > 0 ? `${label}, ${quantityHere} here` : label;
+  // The warehouse only when the grid is grouped, so same-named tiles in two
+  // warehouses are told apart when a screen reader reads the cell (N102).
+  const named = warehouseTitle ? `${label}, ${warehouseTitle}` : label;
+  return quantityHere && quantityHere > 0 ? `${named}, ${quantityHere} here` : named;
 }
 
 /** Sum already-loaded holdings into the grid's quantity-by-place map. */

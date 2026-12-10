@@ -60,7 +60,7 @@ import {
   type CrateSwitch,
 } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
-import { quantitiesByLocation } from '@/lib/locations/location-grid';
+import { NO_WAREHOUSE_KEY, quantitiesByLocation } from '@/lib/locations/location-grid';
 import {
   destinationFromFields,
   destinationIsRecordedStorage,
@@ -850,7 +850,7 @@ export function StockTransferDialog({
                 disabledIds={gridDisabledIds}
                 quantities={quantitiesHere}
                 warehouseNames={warehouseNames}
-                firstWarehouseId={fromLoc?.warehouse_id ?? null}
+                firstWarehouseId={fromLoc ? (fromLoc.warehouse_id ?? NO_WAREHOUSE_KEY) : null}
                 newAction={!isBook && canCreateHere ? NEW_LOCATION_ACTION : undefined}
               />
               {isBook && selectedOption && (
