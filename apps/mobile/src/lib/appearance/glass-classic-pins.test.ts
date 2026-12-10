@@ -358,8 +358,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Unplaced per warehouse and other warehouses' racks; a pick outside the new holding's warehouse
   // is cleared when the FROM chip changes; no new words; owner's delegation 2026-12-08). Before
   // this the pin was e4072238...781d.
+  // Re-pinned for N89 (Classic is meant to change: when the FROM chip moves a book to another
+  // warehouse, the rack and crate boxes a chip filled in are cleared with the dropped pick, so
+  // Move stock stays off until a place in the new warehouse is chosen; no new words; owner's
+  // delegation 2026-12-08). Before this the pin was 21de7fb6...4aa8.
   'src/components/move-stock-modal.tsx':
-    '21de7fb652f2f461b64a8c339838574591dc1ceb0852df71695eb9a677fc4aa8',
+    '80b449878a8d01efd2fe9275fe2100998605066d20c4a9952d4ab82b4761f9d1',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
   // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid

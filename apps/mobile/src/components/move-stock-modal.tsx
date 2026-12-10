@@ -23,6 +23,7 @@ import {
   bookDestination,
   bookDestinationIsRecordedStorage,
   bookDestinationNeedsMint,
+  fieldsAfterFromSwitch,
   bookRackRefusal,
   crateSyncWarning,
   decideNewRackPlacement,
@@ -1097,7 +1098,13 @@ export function MoveStockModal({
                                       picked,
                                       moveDestinationScope(source, h),
                                     ))));
-                            if (stale) setToId('');
+                            if (stale) {
+                              setToId('');
+                              // N89: a book's chip also filled the boxes.
+                              setFields((prev) =>
+                                fieldsAfterFromSwitch({ isBook, fields: prev, picked, stale }),
+                              );
+                            }
                           }}
                         />
                       ))}
