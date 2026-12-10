@@ -111,7 +111,7 @@ export function UpdateCard({
       aria-label="Product update"
       data-update-notice
       className={cn(
-        'bg-card text-card-foreground border-line-strong pointer-events-auto relative w-full rounded-lg border p-4 font-sans shadow-[0_10px_30px_rgba(0,0,0,0.25)] duration-200 animate-in fade-in slide-in-from-bottom-2 sm:w-[400px]',
+        'bg-card text-card-foreground border-line-strong pointer-events-auto relative max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-lg border p-4 font-sans shadow-[0_10px_30px_rgba(0,0,0,0.25)] duration-200 animate-in fade-in slide-in-from-bottom-2 sm:w-[400px] [@media(max-height:480px)]:p-3',
         className,
       )}
     >
@@ -124,7 +124,7 @@ export function UpdateCard({
             You have unsaved changes in {blockedBy.map((b) => b.label).join(', ')}. Save your work
             before refreshing to avoid losing those changes.
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2 [@media(max-height:480px)]:mt-2">
             <Button
               ref={keepWorkingRef}
               size="sm"
@@ -161,12 +161,22 @@ export function UpdateCard({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm font-semibold tracking-tight">{copy.title}</h2>
-              <p className="text-muted-foreground mt-1 text-sm leading-relaxed">{body}</p>
+              <p
+                className={cn(
+                  'text-muted-foreground mt-1 text-sm leading-relaxed',
+                  // Folded away in a short window only where What's New (the full text) is one press away.
+                  // The restored-version, did-not-load and no-release notices keep their sentence: it is
+                  // their only explanation.
+                  release && '[@media(max-height:480px)]:sr-only',
+                )}
+              >
+                {body}
+              </p>
               {release ? (
                 // The DATE never truncates; a long release title does. With no
                 // version label the title stands in for it, and a title can be
                 // a whole sentence.
-                <p className="mt-2 flex min-w-0 items-baseline gap-1.5 text-[12px] text-[var(--ed-ink-3)]">
+                <p className="mt-2 flex min-w-0 items-baseline gap-1.5 text-[12px] text-[var(--ed-ink-3)] [@media(max-height:480px)]:hidden">
                   <span className="text-foreground/80 min-w-0 truncate font-medium">
                     {release.version ?? release.title}
                   </span>
@@ -182,7 +192,7 @@ export function UpdateCard({
               ) : null}
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2 [@media(max-height:480px)]:mt-2">
             {release ? (
               <Button size="sm" onClick={onWhatsNew} className={TOUCH_TARGET}>
                 <Gift className="size-3.5" aria-hidden /> What’s New

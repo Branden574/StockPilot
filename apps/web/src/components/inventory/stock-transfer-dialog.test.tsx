@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -1117,5 +1117,113 @@ describe('StockTransferDialog when the transfer gets no answer', () => {
     expect(mockToast.error).toHaveBeenCalledWith(UNCONFIRMED);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /transfer stock/i })).toBeEnabled();
+  });
+});
+
+// N102: Transfer stock may cross warehouses (the dialog says so and the server
+// allows it for a member who works in both), so the grid keeps every
+// warehouse's places but groups them under the warehouse's name.
+describe('StockTransferDialog: places grouped by warehouse (N102)', () => {
+  const LOCS = [
+    { id: 'm-unp', name: 'Unplaced', kind: 'unplaced', warehouse_id: 'wh-main' },
+    { id: 'm-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-main' },
+    { id: 'm-3b', name: '3-B', kind: 'rack', warehouse_id: 'wh-main' },
+    { id: 'b-unp', name: 'Unplaced', kind: 'unplaced', warehouse_id: 'wh-big' },
+    { id: 'b-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-big' },
+    { id: 'b-3b', name: '3-B', kind: 'rack', warehouse_id: 'wh-big' },
+  ];
+  const HOLDINGS = [
+    { locationId: 'm-3a', name: '3-A', kind: 'rack', warehouseId: 'wh-main', quantity: 12 },
+    { locationId: 'b-3b', name: '3-B', kind: 'rack', warehouseId: 'wh-big', quantity: 4 },
+  ];
+
+  function renderTwo() {
+    return render(
+      <StockTransferDialog
+        itemId="item-1"
+        itemName="Made-up Lamp"
+        currentQuantity={16}
+        currentLocationId={null}
+        locations={LOCS as never}
+        holdings={HOLDINGS as never}
+        warehouseNames={{ 'wh-main': 'Main', 'wh-big': 'Big' }}
+        itemType="asset"
+      />,
+    );
+  }
+
+  it('puts each warehouse under its own heading, the FROM warehouse first, so identical names are told apart', async () => {
+    const user = userEvent.setup();
+    renderTwo();
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(
+      within(grid)
+        .getAllByTestId('loc-grid-warehouse')
+        .map((h) => h.textContent),
+    ).toEqual(['Main', 'Big']);
+    const main = within(grid).getByRole('rowgroup', { name: 'Main, Racks' });
+    const big = within(grid).getByRole('rowgroup', { name: 'Big, Racks' });
+    expect(
+      within(main)
+        .getAllByRole('gridcell')
+        .map((c) => c.getAttribute('aria-label')),
+    ).toEqual(['Rack 3-A, Main, 12 here', 'Rack 3-B, Main']);
+    expect(
+      within(big)
+        .getAllByRole('gridcell')
+        .map((c) => c.getAttribute('aria-label')),
+    ).toEqual(['Rack 3-A, Big', 'Rack 3-B, Big, 4 here']);
+  });
+
+  it('choosing FROM in the other warehouse moves that warehouse to the top', async () => {
+    const user = userEvent.setup();
+    renderTwo();
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    await user.click(screen.getByRole('combobox', { name: 'From location' }));
+    await user.click(await screen.findByRole('option', { name: /3-B/ }));
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(
+      within(grid)
+        .getAllByTestId('loc-grid-warehouse')
+        .map((h) => h.textContent),
+    ).toEqual(['Big', 'Main']);
+  });
+  it('a source with no warehouse puts "No warehouse" first (N102 follow-up, A)', async () => {
+    const user = userEvent.setup();
+    const locs = [
+      { id: 'site-1', name: 'Front Site', kind: null, warehouse_id: null },
+      { id: 'm-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-main' },
+      { id: 'b-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-big' },
+    ];
+    render(
+      <StockTransferDialog
+        itemId="item-1"
+        itemName="Made-up Lamp"
+        currentQuantity={5}
+        currentLocationId={null}
+        locations={locs as never}
+        holdings={
+          [
+            {
+              locationId: 'site-1',
+              name: 'Front Site',
+              kind: null,
+              warehouseId: null,
+              quantity: 5,
+            },
+          ] as never
+        }
+        warehouseNames={{ 'wh-main': 'Main', 'wh-big': 'Big' }}
+        itemType="asset"
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(
+      within(grid)
+        .getAllByTestId('loc-grid-warehouse')
+        .map((h) => h.textContent),
+    ).toEqual(['No warehouse', 'Big', 'Main']);
   });
 });

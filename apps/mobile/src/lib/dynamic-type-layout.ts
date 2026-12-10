@@ -366,3 +366,29 @@ export function countFooterNoteScrolls(
 export function scrollsPinnedChrome(fontScale: number | null | undefined): boolean {
   return shouldStackRow(fontScale);
 }
+
+/**
+ * Should the Items and Books select bar fold its secondary actions (Clear,
+ * Group, Ungroup, Start an order) into one More button?
+ *
+ * WHY (walk T9, row N9, iPhone SE, largest size). Five actions in a wrapping
+ * bar stood four lines tall at AX5 and covered nearly the whole list and the
+ * Table/Grid switch, leaving about 20pt of rows to tick. From the first
+ * accessibility size up (shouldStackRow's rule) the bar keeps the count and
+ * Review and puts the rest in a More menu, so it is two lines at most. Every
+ * ordinary size keeps the bar as it was. A bad scale is the default size.
+ */
+export function selectBarCollapses(fontScale: number | null | undefined): boolean {
+  return shouldStackRow(fontScale);
+}
+
+/**
+ * Should the Group review's heading (title and intro) scroll with the records
+ * instead of standing pinned above them? At AX5 on the iPhone SE the pinned
+ * heading and the pinned footer left the scroll no height, so the Group name
+ * field could not be reached (walk T9, row N9). Same threshold as a stacked
+ * row; a bad scale is the default size.
+ */
+export function groupHeadScrolls(fontScale: number | null | undefined): boolean {
+  return shouldStackRow(fontScale);
+}

@@ -180,6 +180,9 @@ export default async function OrderPrintPage({
             color: black !important;
             height: auto !important;
             overflow: visible !important;
+            /* The shell locks the body with an inline position: fixed (N103). A fixed box is one page
+               high and repeats on every page, so a slip of more than one page was cut to its first. */
+            position: static !important;
           }
 
           /* Strip the dashboard shell's flex / h-dvh / overflow-hidden

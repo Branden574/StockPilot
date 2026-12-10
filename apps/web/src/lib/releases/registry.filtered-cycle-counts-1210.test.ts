@@ -41,7 +41,13 @@ const TONIGHT_AT = '2026-12-10T08:24:00Z';
 const phoneTonightRead = { release_id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
 // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the newest-notice read set without the filtered counts phone release): that release is published at 2026-12-10T10:05:00Z, directly below the phone release above it, so its read comes right after.
 const poImportRead = { release_id: 'po-import-long-descriptions-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T11:03:00Z', read_at: '2026-12-10T11:03:00Z' };
+// Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
 const phoneOneColumnRead = { release_id: 'phone-grid-one-column-at-the-largest-text-sizes-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T17:33:00Z', read_at: '2026-12-10T17:33:00Z' };
+const noticePrintRead = { release_id: 'notice-print-and-label-sheet-pages-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
+const phoneSignOutRead = { release_id: 'phone-sign-out-ends-this-phone-only-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
+const rackCountsRead = { release_id: 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
+const notificationSwitchesRead = { release_id: 'notification-switches-stop-in-app-and-push-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
+const portalAccessRead = { release_id: 'portal-says-when-access-could-not-be-checked-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
 // Re-pinned by wn/phone-n93-published (2026-12-10; was: the Grid one-column phone release a draft below the filtered counts release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder and above the PO import review release, so it is the newest published release and its read comes first.
 const phoneFilteredRead = { release_id: 'phone-filtered-counts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
 const costHistoryRead = { release_id: 'cost-history-days-portal-orders-and-count-alerts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T08:25:00Z', read_at: '2026-12-10T08:25:00Z' };
@@ -73,6 +79,7 @@ const viewerWithRead: ReleaseViewer = { role: 'viewer', permissions: ['cycle_cou
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the newest-notice read set without the phone release): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so its read comes first.
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the two filtered cycle counts releases: order, status and date', () => {
   it('sit below the Liquid Glass draft, the published phone release and the three newer web releases, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
@@ -82,9 +89,9 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[3]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
-    expect(RELEASES[4]?.id).toBe(PHONE_ID);
-    expect(RELEASES[10]?.id).toBe(WEB_ID);
-    expect(RELEASES[11]?.id).toBe('rack-grid-2026-12');
+    expect(RELEASES[9]?.id).toBe(PHONE_ID);
+    expect(RELEASES[13]?.id).toBe(WEB_ID);
+    expect(RELEASES[14]?.id).toBe('rack-grid-2026-12');
     expect(web_().revision).toBe(1);
     expect(phone_().revision).toBe(1);
     expect(web_().audience).toBeUndefined();
@@ -100,11 +107,11 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T03:16:22Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[7]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[11]!.publishedAt));
+    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[14]!.publishedAt));
     // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toBe(TONIGHT_AT), '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: toBe('2026-12-10T10:05:00Z')): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T21:25:00Z');
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(TONIGHT_AT));
   });
 
@@ -139,16 +146,16 @@ describe('the phone release is offered to the readers its entries reach, and is 
     for (const viewer of [everything, staff, viewerWithRead]) {
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(PHONE_ID);
       // Re-pinned by wn/phone-n93-published (2026-12-10; was: without it): the Grid one-column phone release is published above the PO import review release, so a reader reads it first too.
-      const list = buildReleaseList(RELEASES, viewer, [phoneOneColumnRead, poImportRead, phoneTonightRead], null);
+      const list = buildReleaseList(RELEASES, viewer, [noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead, poImportRead, phoneTonightRead], null);
       expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
       expect(list.latestUnread?.id).toBe(PHONE_ID);
       // Re-pinned by wn/phone-n93-published (2026-12-10; was: legacyAnnouncementsFor(RELEASES, viewer, {})): an old phone lists at most three unread releases, newest first, and the Grid one-column phone release now comes before the PO import review release, the phone release and this one, so it is marked as seen.
-      expect(legacyAnnouncementsFor(RELEASES, viewer, { 'phone-grid-one-column-at-the-largest-text-sizes-2026-12': true }).map((a) => a.id)).toContain(PHONE_ID);
+      expect(legacyAnnouncementsFor(RELEASES, viewer, { 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true, 'notification-switches-stop-in-app-and-push-2026-12': true, 'portal-says-when-access-could-not-be-checked-2026-12': true, 'phone-grid-one-column-at-the-largest-text-sizes-2026-12': true }).map((a) => a.id)).toContain(PHONE_ID);
     }
     // A reader without the Cycle counts module is offered it nowhere: both entries name the module.
     expect(visibleReleases(RELEASES, noModule).map((r) => r.id)).not.toContain(PHONE_ID);
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: without it): the Grid one-column phone release is published above the PO import review release, so a reader reads it first too.
-    const noModuleList = buildReleaseList(RELEASES, noModule, [phoneOneColumnRead, poImportRead, phoneTonightRead], null);
+    const noModuleList = buildReleaseList(RELEASES, noModule, [noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead, poImportRead, phoneTonightRead], null);
     expect(noModuleList.releases.map((r) => r.id)).not.toContain(PHONE_ID);
     expect(noModuleList.latestUnread?.id).not.toBe(PHONE_ID);
     expect(legacyAnnouncementsFor(RELEASES, noModule, {}).map((a) => a.id)).not.toContain(PHONE_ID);
@@ -162,7 +169,7 @@ describe('the phone release is offered to the readers its entries reach, and is 
   });
 
   it('the web release is the newest notice for a manager and reaches the right readers', () => {
-    expect(buildReleaseList(RELEASES, everything, [phoneOneColumnRead, poImportRead, phoneTonightRead, phoneFilteredRead, costHistoryRead, printedRead, tonightRead], null).latestUnread?.id).toBe(WEB_ID);
+    expect(buildReleaseList(RELEASES, everything, [noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead, poImportRead, phoneTonightRead, phoneFilteredRead, costHistoryRead, printedRead, tonightRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([startEntry().id, sheetEntry().id]);
     expect(ids(noModule)).toEqual([]);

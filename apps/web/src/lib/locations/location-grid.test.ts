@@ -4,10 +4,12 @@ import {
   buildLocationGrid,
   filterLocationGrid,
   locationTileName,
+  NO_WAREHOUSE_KEY,
   naturalCompare,
   quantitiesByLocation,
   rackAisle,
   type LocationGridOption,
+  UNKNOWN_WAREHOUSE_TITLE,
 } from './location-grid';
 
 function rack(name: string, extra: Partial<LocationGridOption> = {}): LocationGridOption {
@@ -170,6 +172,22 @@ describe('quantitiesByLocation (N64)', () => {
   });
 });
 
+describe('locationTileName with a warehouse (review 1070, 3)', () => {
+  it('names the warehouse after the place and before the quantity', () => {
+    expect(locationTileName(rack('3-A'), 12, 'Big')).toBe('Rack 3-A, Big, 12 here');
+    expect(locationTileName(rack('3-A'), undefined, 'Big')).toBe('Rack 3-A, Big');
+  });
+  it('is unchanged without a warehouse', () => {
+    expect(locationTileName(rack('3-A'), 12)).toBe('Rack 3-A, 12 here');
+  });
+});
+
+describe('the unnamed-warehouse wording (review 1070, 6)', () => {
+  it('does not claim a different warehouse, since it can head the source', () => {
+    expect(UNKNOWN_WAREHOUSE_TITLE).toBe('Warehouse name not available');
+  });
+});
+
 describe('locationTileName (N64)', () => {
   it('names a rack "Rack 28-A", never "Rack Rack 5"', () => {
     expect(locationTileName(rack('28-A'))).toBe('Rack 28-A');
@@ -212,5 +230,117 @@ describe('locationTileName (N64)', () => {
 
   it('adds the quantity of this item already there', () => {
     expect(locationTileName(rack('28-A'), 12)).toBe('Rack 28-A, 12 here');
+  });
+});
+
+describe('buildLocationGrid across warehouses (N102)', () => {
+  const unp = (wh: string | null, id: string): LocationGridOption => ({
+    id,
+    name: 'Unplaced',
+    kind: 'unplaced',
+    warehouseId: wh,
+  });
+  const inWh = (name: string, wh: string | null): LocationGridOption =>
+    rack(name, { id: `${wh}-${name}`, warehouseId: wh });
+  const NAMES = { 'wh-main': 'Main', 'wh-big': 'Big' };
+
+  it('one warehouse (or none named): the same sections as before, no warehouse fields', () => {
+    const grid = buildLocationGrid([inWh('3-A', 'wh-main'), inWh('3-B', 'wh-main')], {
+      warehouseNames: NAMES,
+    });
+    expect(grid).toHaveLength(1);
+    expect(grid[0]!.warehouseKey).toBeUndefined();
+    expect(grid[0]!.warehouseTitle).toBeUndefined();
+  });
+
+  it('one real warehouse plus a place with no warehouse (a default Site) is still one warehouse: no grouping (review 1070, 1)', () => {
+    const site: LocationGridOption = {
+      id: 's1',
+      name: 'Main Warehouse',
+      kind: '',
+      type: 'warehouse',
+      warehouseId: null,
+    };
+    const options = [unp('wh-main', 'u1'), inWh('3-A', 'wh-main'), site];
+    const grid = buildLocationGrid(options, { warehouseNames: NAMES });
+    expect(grid.some((s) => s.warehouseKey !== undefined || s.warehouseTitle !== undefined)).toBe(
+      false,
+    );
+    expect(grid.map((s) => s.key)).toEqual(['unplaced', 'racks', 'sites']);
+  });
+
+  it('a place with no warehouse and no real warehouse at all is not grouped either', () => {
+    const grid = buildLocationGrid([inWh('1-A', null), inWh('2-A', null)]);
+    expect(grid.every((s) => s.warehouseKey === undefined)).toBe(true);
+  });
+
+  it('several warehouses: each gets its own sections and rows, so 3-A twice is two rows under two headings', () => {
+    const grid = buildLocationGrid(
+      [
+        inWh('3-A', 'wh-main'),
+        inWh('3-A', 'wh-big'),
+        inWh('3-B', 'wh-big'),
+        unp('wh-main', 'u1'),
+        unp('wh-big', 'u2'),
+      ],
+      { warehouseNames: NAMES },
+    );
+    expect(grid.map((s) => [s.warehouseTitle, s.key])).toEqual([
+      ['Big', 'unplaced'],
+      ['Big', 'racks'],
+      ['Main', 'unplaced'],
+      ['Main', 'racks'],
+    ]);
+    const bigRacks = grid.find((s) => s.warehouseTitle === 'Big' && s.key === 'racks')!;
+    expect(bigRacks.rows[0]!.options.map((o) => o.name)).toEqual(['3-A', '3-B']);
+    const mainRacks = grid.find((s) => s.warehouseTitle === 'Main' && s.key === 'racks')!;
+    expect(mainRacks.rows[0]!.options.map((o) => o.name)).toEqual(['3-A']);
+  });
+
+  it("the first warehouse asked for (the move's source) leads; a place with no warehouse comes last", () => {
+    const grid = buildLocationGrid(
+      [inWh('1-A', 'wh-big'), inWh('1-A', 'wh-main'), inWh('9-Z', null)],
+      { warehouseNames: NAMES, firstWarehouseId: 'wh-main' },
+    );
+    expect(grid.map((s) => s.warehouseTitle)).toEqual(['Main', 'Big', 'No warehouse']);
+  });
+
+  it('a warehouse whose name is not known is still told apart', () => {
+    const grid = buildLocationGrid([inWh('1-A', 'wh-main'), inWh('1-A', 'wh-x')], {
+      warehouseNames: NAMES,
+    });
+    expect(grid.map((s) => s.warehouseTitle)).toEqual(['Main', UNKNOWN_WAREHOUSE_TITLE]);
+  });
+
+  it('two unreadable warehouses are numbered so they differ; one stays plain (N102 follow-up, C)', () => {
+    const grid = buildLocationGrid(
+      [inWh('1-A', 'wh-main'), inWh('1-A', 'wh-y'), inWh('1-A', 'wh-x')],
+      { warehouseNames: NAMES },
+    );
+    expect(grid.map((s) => s.warehouseTitle)).toEqual([
+      'Main',
+      `${UNKNOWN_WAREHOUSE_TITLE} (1)`,
+      `${UNKNOWN_WAREHOUSE_TITLE} (2)`,
+    ]);
+    expect(grid.map((s) => s.warehouseKey)).toEqual(['wh-main', 'wh-x', 'wh-y']);
+  });
+
+  it('a source with no warehouse leads when asked for by NO_WAREHOUSE_KEY (review 1070, 7)', () => {
+    const grid = buildLocationGrid(
+      [inWh('1-A', 'wh-main'), inWh('9-Z', null), inWh('1-A', 'wh-big')],
+      {
+        warehouseNames: NAMES,
+        firstWarehouseId: NO_WAREHOUSE_KEY,
+      },
+    );
+    expect(grid.map((s) => s.warehouseTitle)).toEqual(['No warehouse', 'Big', 'Main']);
+  });
+
+  it('search keeps the warehouse on the sections it leaves', () => {
+    const grid = buildLocationGrid([inWh('3-A', 'wh-main'), inWh('4-A', 'wh-big')], {
+      warehouseNames: NAMES,
+    });
+    const found = filterLocationGrid(grid, '4-a');
+    expect(found.map((s) => s.warehouseTitle)).toEqual(['Big']);
   });
 });

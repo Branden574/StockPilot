@@ -60,7 +60,7 @@ import {
   type CrateSwitch,
 } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
-import { quantitiesByLocation } from '@/lib/locations/location-grid';
+import { NO_WAREHOUSE_KEY, quantitiesByLocation } from '@/lib/locations/location-grid';
 import {
   destinationFromFields,
   destinationIsRecordedStorage,
@@ -167,6 +167,13 @@ interface StockTransferDialogProps {
    * unrestricted (managers and above, and all-warehouse members).
    */
   writableWarehouseIds?: readonly string[] | null;
+  /**
+   * Warehouse id -> name, so the place grid can head each warehouse's places
+   * with its name (N102). Transfer may cross warehouses, so the grid offers
+   * every warehouse's places; without the names the groups read "Another
+   * warehouse".
+   */
+  warehouseNames?: Readonly<Record<string, string>>;
   trigger?: React.ReactNode;
 }
 
@@ -181,6 +188,7 @@ export function StockTransferDialog({
   canMintDestination = false,
   elsewhere,
   writableWarehouseIds = null,
+  warehouseNames,
   trigger,
 }: StockTransferDialogProps) {
   // Each field's label names it (its accessible name), one id set per dialog.
@@ -335,7 +343,11 @@ export function StockTransferDialog({
   // Staging source is never shown (it is never a destination either).
   const sourceInGrid = fromLoc && fromLoc.kind !== 'staging' ? fromLoc : null;
   const gridOptions = React.useMemo(
-    () => (sourceInGrid ? [...destinationLocations, sourceInGrid] : destinationLocations),
+    () =>
+      (sourceInGrid ? [...destinationLocations, sourceInGrid] : destinationLocations).map((l) => ({
+        ...l,
+        warehouseId: l.warehouse_id,
+      })),
     [destinationLocations, sourceInGrid],
   );
   const sourceGridId = sourceInGrid?.id ?? null;
@@ -837,6 +849,8 @@ export function StockTransferDialog({
                 onChange={pickDestination}
                 disabledIds={gridDisabledIds}
                 quantities={quantitiesHere}
+                warehouseNames={warehouseNames}
+                firstWarehouseId={fromLoc ? (fromLoc.warehouse_id ?? NO_WAREHOUSE_KEY) : null}
                 newAction={!isBook && canCreateHere ? NEW_LOCATION_ACTION : undefined}
               />
               {isBook && selectedOption && (

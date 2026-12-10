@@ -184,7 +184,7 @@ export function UpdateCenter({
       {model ? (
         <div
           ref={cardRef}
-          className="pointer-events-none fixed inset-x-4 bottom-4 z-40 flex justify-end sm:inset-x-auto sm:bottom-6 sm:right-6"
+          className="pointer-events-none fixed inset-x-4 bottom-4 z-40 flex justify-end sm:inset-x-auto sm:bottom-6 sm:right-6 print:!hidden"
         >
           <UpdateCard
             model={model}

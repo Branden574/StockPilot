@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -51,7 +52,7 @@ import {
   reviewRecordDetail,
   type GroupingIdentity,
 } from '@/lib/display-groups';
-import { footerReservation } from '@/lib/dynamic-type-layout';
+import { footerReservation, groupHeadScrolls } from '@/lib/dynamic-type-layout';
 import { isOnline } from '@/lib/sync';
 import { FONT } from '@/lib/theme';
 import {
@@ -303,6 +304,33 @@ function UngroupSelectedReview({ params: routeParams }: { params: UngroupSelecte
     (plan?.split.groups ?? []).filter((g) => g.allSelected).map((g) => g.selected[0]?.id),
   );
 
+  // N105: at the accessibility sizes the heading scrolls with the records, as on
+  // the Group review; pinned, it left the scroll no height on the iPhone SE.
+  const { fontScale } = useWindowDimensions();
+  const headScrolls = groupHeadScrolls(fontScale);
+  const head = (
+    <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
+      {/* Liquid Glass: the record head (iOS-Item): the title at 26/31, the
+          eyebrow's words under it. */}
+      {lg ? null : <Eyebrow>{view === 'books' ? 'BOOKS · UNGROUP' : 'ITEMS · UNGROUP'}</Eyebrow>}
+      <Display
+        size={lg ? 26 : 30}
+        style={lg ? GLASS_ITEM.name : { marginTop: 12 }}
+        accessibilityRole={lg ? 'header' : undefined}
+      >
+        {UNGROUP_COPY.selectedTitle}
+      </Display>
+      {lg ? (
+        <GlassSubline style={GLASS_LIST.sub}>
+          {view === 'books' ? 'Books · Ungroup' : 'Items · Ungroup'}
+        </GlassSubline>
+      ) : null}
+      <Body muted size={13.5} style={{ marginTop: 8 }}>
+        {UNGROUP_COPY.selectedIntro}
+      </Body>
+    </View>
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -310,26 +338,7 @@ function UngroupSelectedReview({ params: routeParams }: { params: UngroupSelecte
         <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={close} accessibilityLabel="Back" minTap />
         </View>
-        <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
-          {/* Liquid Glass: the record head (iOS-Item): the title at 26/31, the
-              eyebrow's words under it. */}
-          {lg ? null : <Eyebrow>{view === 'books' ? 'BOOKS · UNGROUP' : 'ITEMS · UNGROUP'}</Eyebrow>}
-          <Display
-            size={lg ? 26 : 30}
-            style={lg ? GLASS_ITEM.name : { marginTop: 12 }}
-            accessibilityRole={lg ? 'header' : undefined}
-          >
-            {UNGROUP_COPY.selectedTitle}
-          </Display>
-          {lg ? (
-            <GlassSubline style={GLASS_LIST.sub}>
-              {view === 'books' ? 'Books · Ungroup' : 'Items · Ungroup'}
-            </GlassSubline>
-          ) : null}
-          <Body muted size={13.5} style={{ marginTop: 8 }}>
-            {UNGROUP_COPY.selectedIntro}
-          </Body>
-        </View>
+        {headScrolls ? null : head}
       </SafeAreaView>
 
       <ScrollView
@@ -342,6 +351,7 @@ function UngroupSelectedReview({ params: routeParams }: { params: UngroupSelecte
           gap: 16,
         }}
       >
+        {headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}
         {!params ? (
           <Body muted size={13.5}>
             {GROUPING_ERROR_WORDS.invalid}

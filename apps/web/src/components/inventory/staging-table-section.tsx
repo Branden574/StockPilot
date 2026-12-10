@@ -194,17 +194,21 @@ export async function StagingTableSection({
   // itemId → its placed holdings, only in locations that are offered as
   // destinations (the destinations list is the filter: a holding in a location
   // this member cannot see is never sent), and only for the rows shown.
-  // Only crates matter to the switch (it looks for a crate on a rack), so a
-  // holding on a bare rack is not sent either.
+  // Racks and crates are both sent (N101): the crate switch looks for a crate
+  // on a rack, and every tile in the place grid says how many of THIS item are
+  // already there ("12 here"), racks included.
   const offeredIds = new Set<string>();
   for (const dests of Object.values(destinationsMap)) {
-    for (const d of dests) if (d.kind === 'crate') offeredIds.add(d.id);
+    for (const d of dests) offeredIds.add(d.id);
   }
   const shownItemIds = new Set(rows.map((r) => r.itemId));
   const placedHoldingsByItem: Record<string, Array<{ locationId: string; quantity: number }>> = {};
   for (const h of placedRows) {
     if (!shownItemIds.has(h.itemId) || !offeredIds.has(h.locationId)) continue;
-    (placedHoldingsByItem[h.itemId] ??= []).push({ locationId: h.locationId, quantity: h.quantity });
+    (placedHoldingsByItem[h.itemId] ??= []).push({
+      locationId: h.locationId,
+      quantity: h.quantity,
+    });
   }
 
   // The chip. An order that is not there (or Orders is off) has nothing to go
