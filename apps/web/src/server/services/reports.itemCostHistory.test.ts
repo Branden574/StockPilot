@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
+import { orgDayOf } from '@/lib/reports/org-day';
+
 import { ReportsService } from './reports';
 import { ServiceError } from './context';
 
@@ -12,7 +14,7 @@ import { ServiceError } from './context';
  * assert the merge/sort/aggregation logic and the org-scoping filters.
  */
 describe('ReportsService.itemCostHistory', () => {
-  const ITEM = 'item-1';
+  const ITEM = '11111111-2222-4333-8444-555555555555';
 
   it('asks for PO lines and receipt lines together, not one after the other', async () => {
     // A lazy PostgREST-like builder: a read starts when awaited (.then), and
@@ -515,6 +517,7 @@ describe('ReportsService.itemCostHistory', () => {
     function poStub(timezone: string | null, orderedAt: string[]) {
       return makeSupabaseStub({
         'organizations.select': { data: timezone === null ? null : { timezone }, error: null },
+        'inventory_items.select': { data: { id: ITEM }, error: null },
         'purchase_order_items.select': {
           data: orderedAt.map((at, i) => ({
             unit_cost: i + 1,
@@ -610,6 +613,25 @@ describe('ReportsService.itemCostHistory', () => {
       const svc = new ReportsService(makeServiceContext(stub.client));
       await svc.itemCostHistory(ITEM);
       expect(stub.fromCalls).not.toContain('organizations');
+    });
+
+
+    it('the report read always carries the zone, and the range and the printed day agree (N90)', async () => {
+      const stub = poStub('America/New_York', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistoryReport('11111111-2222-4333-8444-555555555555', { until: '2026-12-09' });
+      expect(r.timeZone).toBe('America/New_York');
+      expect(costs(r)).toEqual([1]);
+      expect(orgDayOf(r.series[0]!.points[0]!.date, r.timeZone)).toBe('2026-12-09');
+    });
+
+    it('the report read with no bound still reads the zone; the plain read does not', async () => {
+      const stub = poStub('Australia/Sydney', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistoryReport('11111111-2222-4333-8444-555555555555');
+      expect(r.timeZone).toBe('Australia/Sydney');
+      expect(orgDayOf(r.series[0]!.points[0]!.date, r.timeZone)).toBe('2026-12-10');
+      expect((await svc.itemCostHistory(ITEM)).timeZone).toBeUndefined();
     });
   });
 });

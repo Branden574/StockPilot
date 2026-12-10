@@ -119,3 +119,31 @@ describe('GET /api/reports/item-cost-history/csv: the page order', () => {
     ]);
   });
 });
+
+describe('GET /api/reports/item-cost-history/csv: the Date column (N90)', () => {
+  it('prints the organization zone day: an 8 pm Eastern receipt is Dec 09, and the range keeps it', async () => {
+    signIn({
+      'organizations.select': { data: { timezone: 'America/New_York' }, error: null },
+      'inventory_items.select': { data: { id: ITEM }, error: null },
+      'purchase_order_items.select': { data: [], error: null },
+      'receipt_lines.select': {
+        data: [
+          {
+            unit_cost: 5,
+            item_id: ITEM,
+            receipt: {
+              id: 'rc-1',
+              organization_id: 'org-test',
+              status: 'posted',
+              received_at: '2026-12-10T01:00:00Z', // 8 pm on Dec 9 in New York
+              po: { supplier_id: 's-acme', supplier: { name: 'Acme' } },
+            },
+          },
+        ],
+        error: null,
+      },
+    });
+    const body = await csv('item-cost-history', `?itemId=${ITEM}&until=2026-12-09`);
+    expect(body.trim().split(/\r?\n/).slice(1)).toEqual(['Acme,2026-12-09,Receipt,5.0000']);
+  });
+});

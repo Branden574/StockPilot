@@ -24,6 +24,7 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 import { formatCurrency, formatNumber } from '@/lib/utils';
 import { reportPageGate } from '@/lib/reports/report-page-gate';
+import { orgDayOf } from '@/lib/reports/org-day';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { ReportsService } from '@/server/services/reports';
 
@@ -312,7 +313,7 @@ export default async function ItemCostHistoryPage({
               <TableRow key={i}>
                 <TableCell className="max-w-[200px] truncate font-medium">{p.supplier}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">
-                  {p.date.slice(0, 10)}
+                  {orgDayOf(p.date, data.timeZone)}
                 </TableCell>
                 <TableCell>
                   <Badge variant={p.source === 'receipt' ? 'success' : 'secondary'}>
