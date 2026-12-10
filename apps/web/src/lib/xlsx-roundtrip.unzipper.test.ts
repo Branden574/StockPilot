@@ -92,3 +92,14 @@ describe('xlsx read and write with unzipper 0.12 under exceljs', () => {
     expect(users).toEqual([]);
   });
 });
+
+describe('the web build leaves exceljs to Node (N95)', () => {
+  // unzipper 0.12 (under exceljs) has an S3 helper that requires
+  // @aws-sdk/client-s3 inside a function nobody calls. Bundled, the build
+  // still had to resolve it and failed (CI Build on #1065, 2026-12-10).
+  // Loaded by Node at run time, the require only runs if the helper is called.
+  it('next.config.ts lists exceljs in serverExternalPackages', () => {
+    const config = readFileSync(join(__dirname, '..', '..', 'next.config.ts'), 'utf8');
+    expect(config).toMatch(/serverExternalPackages:\s*\[[^\]]*'exceljs'[^\]]*\]/);
+  });
+});
