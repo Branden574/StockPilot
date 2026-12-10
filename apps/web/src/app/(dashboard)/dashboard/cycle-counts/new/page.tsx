@@ -24,7 +24,11 @@ import '@/styles/liquid-glass/pages/counts.css';
  *  shell's loading skeleton draw. */
 const PAGE = 'mx-auto flex w-full max-w-[1320px] flex-col gap-4 px-4 pb-16 pt-6 sm:px-8 sm:pt-7';
 
-export default async function NewCycleCountPage() {
+export default async function NewCycleCountPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ mode?: string | string[] }>;
+} = {}) {
   // Submit asserts stock:adjust. Without this gate viewers/staff
   // would land on the form and only learn they can't submit when
   // they click Start. Matches the sibling /cycle-counts list page.
@@ -74,6 +78,13 @@ export default async function NewCycleCountPage() {
     getModulesForRequest(ctx.organizationId),
   ]);
   const sportsEnabled = enabledModules.has('sports');
+  // Filter inventory offers books only with the Books module on (the server
+  // refuses books without it).
+  const booksEnabled = enabledModules.has('books');
+  // ?mode=filter opens Filter inventory (F14-5); anything else keeps the
+  // switch's own default.
+  const mode = (await searchParams)?.mode;
+  const initialMode = mode === 'filter' ? ('filter' as const) : undefined;
 
   // Manager+ can assign a count to a teammate at creation time. Only
   // fetch the member list when they actually can (mirrors the detail page).
@@ -94,7 +105,7 @@ export default async function NewCycleCountPage() {
           </PageHeaderBackLink>
         }
         title="Start a count"
-        subline="Pick the exact items to count below, or snapshot a whole warehouse. Starting the count records each item's current quantity-on-hand so we can compute variance later."
+        subline="Pick the exact items to count, filter a warehouse by type and quantity, or snapshot a whole warehouse. Starting the count records each item's current quantity on hand so we can work out the difference later."
         className="max-w-[880px]"
       />
       {/* One form card at a reading width (the shared form pattern): the scope
@@ -114,6 +125,8 @@ export default async function NewCycleCountPage() {
             members={members}
             canAssign={canAssign}
             sportsEnabled={sportsEnabled}
+            booksEnabled={booksEnabled}
+            initialMode={initialMode}
           />
         </div>
       </section>

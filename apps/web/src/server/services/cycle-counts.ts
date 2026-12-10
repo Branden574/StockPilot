@@ -130,8 +130,12 @@ export interface CycleCountStartResult {
   items?: number;
   /** True when this answer is the earlier start of the same retry key. */
   replay?: boolean;
-  /** Why the assignment failed after the count was made (the count is kept). */
+  /** Why the assignment failed after the count was made (the count is kept).
+   *  Set only when a read after the failure found nobody holding the count. */
   assignError?: string;
+  /** The assignment failed and who holds the count could not be read either:
+   *  the answer claims neither that someone was assigned nor that nobody was. */
+  assignUnconfirmed?: boolean;
 }
 
 export const COUNT_FILTER_BOOKS_OFF_COPY =
@@ -1788,6 +1792,27 @@ export class CycleCountsService {
   }
 
   /**
+   * Who holds an open or closed count now (null: nobody), for the panel after
+   * a filtered start: after an assignment that failed or got no answer, it
+   * says who actually holds the count rather than guessing (REVIEW-1031).
+   * For someone who may assign counts; the count read rule of the table
+   * applies, and a count this organization does not have is not_found.
+   */
+  async currentAssignee(id: string): Promise<string | null> {
+    assertModuleEnabled(this.ctx, 'cycle_counts');
+    assertPermission(this.ctx, 'cycle_counts:assign');
+    const { data, error } = await this.ctx.supabase
+      .from('cycle_counts')
+      .select('assigned_to')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (!data) throw new ServiceError('not_found', 'Cycle count not found.');
+    return (data as { assigned_to: string | null }).assigned_to ?? null;
+  }
+
+  /**
    * The checks a filtered count's preview and start both run before any
    * database call that reads stock: the start floors (module, step-up,
    * manager, cycle_counts:assign, stock:adjust), the Books module when books
@@ -1926,21 +1951,38 @@ export class CycleCountsService {
 
     let assignedTo: string | null = null;
     let assignError: string | undefined;
+    let assignUnconfirmed = false;
     const tryAssign = async (userId: string) => {
       try {
         const assigned = await this.assign(ccId, userId);
         assignedTo = assigned.assigned_to ?? userId;
       } catch (e) {
-        // The count is KEPT; the manager is told why and can try again.
-        assignError =
-          e instanceof ServiceError && e.code !== 'internal_error'
-            ? e.message
-            : 'The assignment could not be saved.';
         void reportError(e, {
           tag: 'cycle_counts.start_filtered.assign_failed',
           level: 'warning',
           extra: { cycleCountId: ccId },
         });
+        // A failed call is not proof that nobody holds the count: an answer
+        // lost after the database committed, or another manager assigning
+        // meanwhile. Read who holds it before saying anything (REVIEW-1031).
+        let holder: string | null;
+        try {
+          holder = await this.currentAssignee(ccId);
+        } catch {
+          // Neither "assigned" nor "nobody was notified" can be said.
+          assignUnconfirmed = true;
+          return;
+        }
+        if (holder) {
+          assignedTo = holder;
+          return;
+        }
+        // Confirmed unassigned: the count is KEPT; the manager is told why
+        // and can try again.
+        assignError =
+          e instanceof ServiceError && e.code !== 'internal_error'
+            ? e.message
+            : 'The assignment could not be saved.';
       }
     };
 
@@ -1985,6 +2027,7 @@ export class CycleCountsService {
       skipped: 0,
       assignedTo,
       ...(assignError ? { assignError } : {}),
+      ...(assignUnconfirmed ? { assignUnconfirmed } : {}),
       criteria,
       books: Number(out.books) || 0,
       items: Number(out.items) || 0,

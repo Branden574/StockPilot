@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COUNT_START_MANAGER_ONLY_COPY, DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
 
-import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
+import { makeServiceContext, makeSupabaseStub, type MockCall, type QueryResult } from '@/test/supabase-mock';
 
 // Services call the warehouse helpers directly. Default = full access.
 vi.mock('@/lib/auth/warehouse', () => ({
@@ -256,6 +256,81 @@ describe('CycleCountsService.start (scope filter)', () => {
     expect(result.assignError).toBe(
       "That member doesn't work in every warehouse this count includes, so they can't count all of it. Choose someone else, or ask an admin to give them the warehouse.",
     );
+  });
+
+  // REVIEW-1031 finding 1: a failed assign call is not proof that nobody holds
+  // the count (a lost answer after the database committed, or another manager
+  // assigning meanwhile). The start reads who holds it before answering.
+  describe('after a failed assignment, who holds the count is read again', () => {
+    function stubWith(header: () => QueryResult) {
+      let reads = 0;
+      return makeSupabaseStub({
+        'organization_members.select': { data: { id: 'm-1' }, error: null },
+        'rpc:cycle_count_assignee_block': { data: null, error: null },
+        'rpc:start_filtered_cycle_count': { data: started(), error: null },
+        'cycle_counts.select': () => {
+          reads += 1;
+          // The first read is assign()'s own; the second is the re-read.
+          return reads === 1
+            ? { data: { status: 'in_progress', assigned_to: null, assignment_version: 0 }, error: null }
+            : header();
+        },
+        'rpc:assign_cycle_count': { data: null, error: { message: 'connection reset' } },
+      });
+    }
+
+    it('answers the person who holds it, with no error, when the assignment landed after all', async () => {
+      const stub = stubWith(() => ({ data: { assigned_to: DANA }, error: null }));
+      const svc = new CycleCountsService(managerCtx(stub.client));
+      const result = await svc.start({ scope: 'filter', filter: FILTER, assignedTo: DANA, idempotencyKey: KEY });
+      expect(result.assignedTo).toBe(DANA);
+      expect(result.assignError).toBeUndefined();
+      expect(result.assignUnconfirmed).toBeUndefined();
+    });
+
+    it('keeps the error only when the read confirms nobody holds it', async () => {
+      const stub = stubWith(() => ({ data: { assigned_to: null }, error: null }));
+      const svc = new CycleCountsService(managerCtx(stub.client));
+      const result = await svc.start({ scope: 'filter', filter: FILTER, assignedTo: DANA, idempotencyKey: KEY });
+      expect(result.assignedTo).toBeNull();
+      expect(result.assignError).toBe('The assignment could not be saved.');
+      expect(result.assignUnconfirmed).toBeUndefined();
+    });
+
+    it('says it could not confirm when the read fails too', async () => {
+      const stub = stubWith(() => ({ data: null, error: { message: 'timeout' } }));
+      const svc = new CycleCountsService(managerCtx(stub.client));
+      const result = await svc.start({ scope: 'filter', filter: FILTER, assignedTo: DANA, idempotencyKey: KEY });
+      expect(result.assignedTo).toBeNull();
+      expect(result.assignUnconfirmed).toBe(true);
+    });
+  });
+
+  describe('currentAssignee', () => {
+    it('reads who holds a count of this organization', async () => {
+      const stub = makeSupabaseStub({ 'cycle_counts.select': { data: { assigned_to: DANA }, error: null } });
+      const svc = new CycleCountsService(managerCtx(stub.client));
+      await expect(svc.currentAssignee(CC)).resolves.toBe(DANA);
+      expect(stub.chainArgs.get('cycle_counts.select')).toEqual(
+        expect.arrayContaining([['organization_id', 'org-test'], ['id', CC]]),
+      );
+    });
+
+    it('answers null for an unassigned count and not_found for a missing one', async () => {
+      let stub = makeSupabaseStub({ 'cycle_counts.select': { data: { assigned_to: null }, error: null } });
+      await expect(new CycleCountsService(managerCtx(stub.client)).currentAssignee(CC)).resolves.toBeNull();
+      stub = makeSupabaseStub({ 'cycle_counts.select': { data: null, error: null } });
+      await expect(new CycleCountsService(managerCtx(stub.client)).currentAssignee(CC)).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    });
+
+    it('is for someone who may assign counts', async () => {
+      const stub = makeSupabaseStub({ 'cycle_counts.select': { data: { assigned_to: null }, error: null } });
+      const svc = new CycleCountsService(managerCtx(stub.client, { role: 'staff' }));
+      await expect(svc.currentAssignee(CC)).rejects.toMatchObject({ code: 'forbidden' });
+      expect(stub.fromCalls).toEqual([]);
+    });
   });
 
   describe('replay (same retry key)', () => {
