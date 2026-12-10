@@ -1321,6 +1321,10 @@ const TABLE_WRITES: Record<string, ClassifiedWrite> = {
     'not_org_data',
     "Test helper for the rate limit buckets; no organization's row.",
   ],
+  'lib/export-rate-limit.ts#noteCountSheetPrinted::rate_limit_buckets.upsert': [
+    'not_org_data',
+    "Rate limit buckets (N72): the caller's own record that they paid for one count's sheet parts this hour, keyed by the active organization, the caller and the count; no organization's row.",
+  ],
   'lib/rate-limit.ts#releaseRateLimitClaim::rate_limit_buckets.delete': [
     'not_org_data',
     "Gives back one finalize claim (a rate limit bucket keyed by the upload's name); no organization's row.",
@@ -3575,11 +3579,13 @@ describe('every table write in apps/web/src stays in the active organization and
     // to take it (releaseRateLimitClaim, a rate limit bucket). The 66th: an
     // invite acceptance giving back its own claim on the invite when the
     // membership write failed (releaseInviteClaim; the claim itself replaced
-    // the earlier mark-used write, so it is not a new entry).
+    // the earlier mark-used write, so it is not a new entry). The 67th: the
+    // caller's own record that they paid for one count's sheet parts this
+    // hour (noteCountSheetPrinted, N72, a rate limit bucket).
     // A new one is added here on purpose, with its reason, never to quiet a
     // failure.
     expect(stated.filter(([k]) => k === 'row_in_hand')).toHaveLength(5);
-    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(66);
+    expect(stated.filter(([k]) => k === 'not_org_data')).toHaveLength(67);
     expect(Object.keys(ROW_PROOF_EXEMPT)).toHaveLength(8);
     // One write serves several tables, and no query builder is kept in a
     // variable.

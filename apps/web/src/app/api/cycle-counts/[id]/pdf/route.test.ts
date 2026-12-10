@@ -8,7 +8,11 @@ import {
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { ForbiddenError } from '@/lib/auth/warehouse';
-import { exportRateLimited } from '@/lib/export-rate-limit';
+import {
+  countSheetPartAlreadyPaid,
+  exportRateLimited,
+  noteCountSheetPrinted,
+} from '@/lib/export-rate-limit';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { ProductGroupsService } from '@/server/services/product-groups';
 import { WarehousesService } from '@/server/services/warehouses';
@@ -17,7 +21,12 @@ import { makeSupabaseStub } from '@/test/supabase-mock';
 import type { CycleCountPdfLine } from '@/lib/pdf/cycle-count';
 
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
-vi.mock('@/lib/export-rate-limit', () => ({ exportRateLimited: vi.fn() }));
+vi.mock('@/lib/export-rate-limit', () => ({
+  exportRateLimited: vi.fn(),
+  // N72: nothing already paid unless a test says so.
+  countSheetPartAlreadyPaid: vi.fn(async () => false),
+  noteCountSheetPrinted: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/server/services/cycle-counts', () => ({ CycleCountsService: vi.fn() }));
 vi.mock('@/server/services/product-groups', () => ({ ProductGroupsService: vi.fn() }));
@@ -576,6 +585,50 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     expect(exportRateLimited).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(1);
     expect(renderToStream).not.toHaveBeenCalled();
+  });
+
+  it('a part past the end records nothing as paid', async () => {
+    serve(Array.from({ length: 1_001 }, (_, i) => plainLine(i + 1)));
+    await GET(reqWith('?part=3'), await paramsFor(CC_ID));
+    expect(noteCountSheetPrinted).not.toHaveBeenCalled();
+  });
+
+  // N72 (REVIEW-1020 finding 1): one export unit per count per hour.
+  it('a malformed part never asks whether a part was paid for', async () => {
+    serve([plainLine(1)]);
+    await GET(reqWith('?part=abc'), await paramsFor(CC_ID));
+    expect(countSheetPartAlreadyPaid).not.toHaveBeenCalled();
+  });
+
+  it('a charged part of a 2,001-line count records the count as paid, with its 3 parts', async () => {
+    serve(Array.from({ length: 2_001 }, (_, i) => plainLine(i + 1)));
+    const res = await GET(reqWith('?part=2'), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    expect(countSheetPartAlreadyPaid).toHaveBeenCalledWith(
+      expect.anything(),
+      'user-1',
+      expect.any(String),
+      CC_ID,
+      2,
+    );
+    expect(exportRateLimited).toHaveBeenCalledTimes(1);
+    expect(noteCountSheetPrinted).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(noteCountSheetPrinted).mock.calls[0]!.slice(2)).toEqual([CC_ID, 2, 3]);
+    // Recorded after the one read, never before it.
+    expect(get.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(noteCountSheetPrinted).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a part already paid for prints without spending a unit, and records nothing again', async () => {
+    serve(Array.from({ length: 2_001 }, (_, i) => plainLine(i + 1)));
+    vi.mocked(countSheetPartAlreadyPaid).mockResolvedValueOnce(true);
+    const res = await GET(reqWith('?part=3'), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    expect(exportRateLimited).not.toHaveBeenCalled();
+    expect(noteCountSheetPrinted).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(captured().part).toMatchObject({ part: 3, parts: 3 });
   });
 
   it('?part=2 of a one-part count says it prints in 1 part', async () => {

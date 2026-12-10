@@ -15,7 +15,11 @@ import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { forbiddenOrInternalResponse } from '@/server/lib/api-error-response';
 import { apiReadContext } from '@/server/lib/api-read-context';
-import { exportRateLimited } from '@/lib/export-rate-limit';
+import {
+  countSheetPartAlreadyPaid,
+  exportRateLimited,
+  noteCountSheetPrinted,
+} from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
 import { countSheetLocationLabel } from '@/lib/pdf/count-sheet-location';
 import { countSheetPart, orderCountSheetLines } from '@/lib/pdf/count-sheet-parts';
@@ -82,9 +86,22 @@ export async function GET(
     }
 
     // The export budget is spent only once the caller may have this export
-    // (a refused caller must not spend it or trip the abuse alert).
-    const limited = await exportRateLimited(req, ctx.userId, ctx.organizationId);
-    if (limited) return limited;
+    // (a refused caller must not spend it or trip the abuse alert). A part of
+    // a count this person already paid for in the last hour is not charged
+    // again, once per part (N72: one unit per count per hour, so a count of
+    // more than 40 parts prints in one sitting; export-rate-limit.ts).
+    const partNumber = partForm.part ?? 1;
+    const alreadyPaid = await countSheetPartAlreadyPaid(
+      req,
+      ctx.userId,
+      ctx.organizationId,
+      id,
+      partNumber,
+    );
+    if (!alreadyPaid) {
+      const limited = await exportRateLimited(req, ctx.userId, ctx.organizationId);
+      if (limited) return limited;
+    }
 
     const ccSvc = new CycleCountsService(ctx);
     const warehousesSvc = new WarehousesService(ctx);
@@ -150,7 +167,7 @@ export async function GET(
       lineRows,
       isVarianceReport ? 'variance_report' : 'count_sheet',
     );
-    const part = countSheetPart(ordered, partForm.part ?? 1);
+    const part = countSheetPart(ordered, partNumber);
     if (!part) {
       const parts = countSheetPart(ordered, 1)!.parts;
       return NextResponse.json(
@@ -162,6 +179,12 @@ export async function GET(
       );
     }
     const partLines = part.lines;
+    // A charged print of a part that exists pays for the count's other parts
+    // for the hour. Written only now, after the read: an id that is not a
+    // count this reader can read, or a part past the end, makes nothing free.
+    if (!alreadyPaid) {
+      await noteCountSheetPrinted(ctx.userId, ctx.organizationId, id, part.part, part.parts);
+    }
 
     const criteria = parseCountFilterCriteria(
       (header as { filter_criteria?: unknown }).filter_criteria ?? null,

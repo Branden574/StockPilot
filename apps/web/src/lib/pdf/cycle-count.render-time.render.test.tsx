@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vitest';
 
-import { CC_DESCRIPTION_MAX_CHARS, CycleCountSheetPdf, type CycleCountPdfLine } from './cycle-count';
+import { PDF_MAX_LINES } from './count-sheet-cap';
+import {
+  CC_DESCRIPTION_MAX_CHARS,
+  CC_LOCATION_MAX_CHARS,
+  CC_SKU_MAX_CHARS,
+  CycleCountSheetPdf,
+  type CycleCountPdfLine,
+} from './cycle-count';
 
 /**
  * N63: the count sheet's render time grew with the square of its row count
@@ -81,21 +88,22 @@ describe('count sheet render time (N63)', () => {
   });
 
   it(
-    'renders 3,000 rows in well under the old time',
+    'a full 1,000-row part renders in well under the old time, every row once, the header and footer on every page',
     async () => {
-      // Before N63 this took about 55 s on a developer Mac; now about 3 s.
-      // The bound leaves room for a busy machine.
+      // This used to be a separate "renders 3,000 rows" timing test, but the
+      // sheet renders at most PDF_MAX_LINES (1,000) rows when no part is
+      // given, so it only ever timed 1,000 rows. 1,000 is the most one sheet
+      // holds (a part), so that is the size timed here, and the rows are
+      // checked so the time is for a real, whole sheet. Above about 2,900
+      // such rows react-pdf puts the table on one page without an error
+      // (N72 measurement), so a larger figure would not be a real result.
+      // Before N63 a 1,000-row sheet took several seconds and grew with the
+      // square of the rows; now about 1 to 3 s. The bound leaves room for a
+      // busy machine.
       const t = Date.now();
-      await render(3_000);
+      const pdf = await render(1_000);
       expect(Date.now() - t).toBeLessThan(25_000);
-    },
-    120_000,
-  );
-
-  it(
-    'a 1,000-row sheet prints every row once, and the header and footer on every page',
-    async () => {
-      const pages = await pagesOf(await render(1_000));
+      const pages = await pagesOf(pdf);
       expect(pages.length).toBeGreaterThan(30);
       const skus = pages.flat().filter((s) => /^LW-\d{5}$/.test(s));
       expect(skus).toEqual(Array.from({ length: 1_000 }, (_, i) => sku(i + 1)));
@@ -153,5 +161,68 @@ describe('count sheet render time (N63)', () => {
     },
     120_000,
   );
-});
 
+  // KNOWN FAILURE, kept as it.fails so it turns red the day it is fixed
+  // (then make it a plain it). The N72 measurement (2026-12-10) found the
+  // sheet correct at 1,000 rows at the cell caps and collapsing past about
+  // 1,100. With these rows (every cell at its cap, made of short words) the
+  // collapse comes much earlier: 300 rows print correctly on 101 pages, 350
+  // rows come out as 4 pages with every row on one page and off the paper,
+  // and 1,000 rows (one full part) the same. With one long unbroken word per
+  // cell it comes between 100 and 200 rows. react-pdf throws nothing. So a
+  // part of long-text rows can print wrong today; the cause needs its own
+  // deep dive (N72 follow-up). Measured 2026-12-09 on this file's renderer.
+  it.fails(
+    'a full part with every cell at its cap (N72): every SKU prints once, in order, on a plausible number of pages',
+    async () => {
+      // The worst case one part can hold: PDF_MAX_LINES rows, each with a
+      // description, location and SKU at their caps. A correct sheet is
+      // about 3 rows a page; the collapse puts every row on one page of a
+      // 3 or 4 page PDF. Made-up words, wrapping like real text.
+      const fill = (prefix: string, max: number) => {
+        let out = prefix;
+        for (let w = 0; out.length < max; w++) out += ` qz${w % 10}`;
+        return out.slice(0, max);
+      };
+      const lines: CycleCountPdfLine[] = Array.from({ length: PDF_MAX_LINES }, (_, i) => ({
+        sku: fill(sku(i + 1), CC_SKU_MAX_CHARS),
+        name: fill(`Lab Widget ${i + 1}`, CC_DESCRIPTION_MAX_CHARS),
+        unitOfMeasure: 'each',
+        location: fill(`Rack ${i + 1}`, CC_LOCATION_MAX_CHARS),
+        expectedQuantity: 77_777,
+      }));
+      for (const l of lines) {
+        expect(l.sku).toHaveLength(CC_SKU_MAX_CHARS);
+        expect(l.name).toHaveLength(CC_DESCRIPTION_MAX_CHARS);
+        expect(l.location).toHaveLength(CC_LOCATION_MAX_CHARS);
+      }
+      const pdf = await renderToBuffer(
+        <CycleCountSheetPdf
+          cycle={{
+            id: 'cc-1',
+            countNumber: 7,
+            warehouseId: 'w-1',
+            scope: 'warehouse',
+            warehouseName: 'North Annex',
+            notes: null,
+            startedAt: '2026-11-03T16:00:00Z',
+            status: 'in_progress',
+          }}
+          lines={lines}
+          org={{ name: 'Brightwater Learning Co', logoUrl: null }}
+        />,
+      );
+      const pages = await pagesOf(pdf);
+      expect(pages.length).toBeGreaterThan(PDF_MAX_LINES / 10);
+      const skus = pages.flat().flatMap((s) => s.match(/LW-\d{5}/g) ?? []);
+      expect(skus).toEqual(Array.from({ length: PDF_MAX_LINES }, (_, i) => sku(i + 1)));
+      // No page holds more rows than fit on one.
+      for (const [i, p] of pages.entries()) {
+        const onPage = p.flatMap((s) => s.match(/LW-\d{5}/g) ?? []).length;
+        expect(onPage, `page ${i + 1}`).toBeLessThan(40);
+      }
+      expect(pages.at(-1)!.join(' ')).toContain(`Page ${pages.length} of ${pages.length}`);
+    },
+    240_000,
+  );
+});
