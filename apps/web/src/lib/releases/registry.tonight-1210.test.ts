@@ -154,7 +154,7 @@ describe('the phone release is offered to the readers its entries reach, and is 
       expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((x) => x.id)).toContain(PHONE_ID);
     }
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: startsWith(PHONE_ID@1:published|)): the fingerprint starts with the PO import review release, then this one, then the filtered counts phone release.
-    expect(registryFingerprint(RELEASES)).toContain(`po-import-long-descriptions-2026-12@1:published|${PHONE_ID}@1:published|phone-filtered-counts-2026-12@1:published|`);
+    expect(registryFingerprint(RELEASES).startsWith(`po-import-long-descriptions-2026-12@1:published|${PHONE_ID}@1:published|phone-filtered-counts-2026-12@1:published|`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
   });
 
@@ -173,6 +173,7 @@ describe('the phone release is offered to the readers its entries reach, and is 
   });
 });
 
+  // The filtered counts phone release reached phones with the same update (group a325cf4c) and is published next, in its own What's New pull request; until then it is a draft and a draft is offered to nobody.
 describe('the filtered counts phone release is published, and the N93 phone draft stays out', () => {
   // Re-pinned by wn/whats-new-1210d (2026-12-10; was: describe 'the older phone drafts stay out', the filtered counts phone release a draft offered to nobody and not in registryFingerprint): it is published at 2026-12-10T10:05:00Z, directly below this release, so it is offered to the readers its entries reach and is in the fingerprint; the draft left is the N93 phone release.
   it('the filtered counts phone release is published and offered, and the N93 phone draft is offered to nobody and is not in the key /api/version serves', () => {

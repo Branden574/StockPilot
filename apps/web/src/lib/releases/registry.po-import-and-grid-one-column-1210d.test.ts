@@ -19,7 +19,7 @@ import { RELEASES } from './registry';
  *   deployment of #1059 (N91, merged 7960348e7 at 10:59:56Z) was live (11:01:45Z). Its sentences are pinned to
  *   components/po-imports/po-import-detail.tsx on main.
  * - PHONE release `phone-grid-one-column-at-the-largest-text-sizes-2026-12`, a DRAFT until the phone update that carries #1060
- *   (N93). Its sentences are pinned to apps/mobile on #1060's branch (n93-ax-one-column): these pins fail until #1060 is on main.
+ *   (N93, merged acf0934e6 at 2026-12-10T11:15:07Z). Its sentences are pinned to apps/mobile on main.
  *   When the phone update is published: status 'published', publishedAt the whole minute after the update, the placeholder to the
  *   same minute, and the tests below that say "draft" edited, not loosened.
  */
@@ -60,6 +60,15 @@ describe('the PO import release: order, status and date', () => {
     expect(RELEASES[0]!.publishedAt).toBe(WEB_AT);
     expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(WEB_ID);
     expect(web_().entries.map((e) => e.id)).toEqual([WEB_ENTRY]);
+    expect(web_().title).toBe('Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen');
+    expect(phone_().title).toBe('Phone: the Items and Books Grid is one card per row at the largest text sizes');
+    for (const viewer of [noModule, noPermission]) {
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases.map((r) => r.id)).not.toContain(WEB_ID);
+      expect(list.latestUnread?.id).not.toBe(WEB_ID);
+      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(WEB_ID);
+    }
+    expect(visibleReleases(RELEASES, noPermission).map((r) => r.id)).not.toContain(WEB_ID);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 });
@@ -80,7 +89,7 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
     expect(detail()).toContain('className="line-clamp-3 max-w-[200px] break-words"');
     expect(detail()).toContain('title={l.description ?? undefined}');
     expect(detail()).not.toContain('max-w-[280px] truncate');
-    expect(webEntry().whatChanged).toContain('the Internal item picker and its Create button are now fully on screen');
+    expect(webEntry().whatChanged).toContain('a long description no longer pushes the Internal item picker and its Create button past the right edge');
     expect(detail()).toContain('<div className="flex min-w-[180px] flex-col gap-1.5">');
     expect(detail()).toContain('className="min-w-[180px]"');
     expect(detail()).toContain('<Plus className="h-3.5 w-3.5" /> Create');
@@ -88,8 +97,10 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
   });
 
   it('the table still scrolls sideways in its named box on narrower windows, and the entry says so', () => {
-    expect(webEntry().howItAffectsYou).toContain('On narrower windows the table still scrolls sideways');
+    expect(webEntry().howItAffectsYou).toContain('The table can still scroll sideways on narrower windows, or when another column is wide');
     expect(detail()).toContain('<Table scrollLabelledBy="po-import-title">');
+    expect(detail()).toContain('<TableCell className="text-ink-2 whitespace-nowrap font-mono text-[12px]">');
+    expect(detail()).toContain('<TableCell className="text-ink-2 max-w-[180px] truncate text-[12.5px]">');
     expect(webEntry().howItAffectsYou).toContain('in the Classic design at 1280 pixels the Skip column can still need a small scroll');
     expect(webEntry().howItAffectsYou).toContain('The phone is unchanged.');
   });
@@ -143,7 +154,7 @@ describe('the N93 phone release: a draft that never leaves the server', () => {
   });
 });
 
-describe('the N93 phone entry: the words are pinned to the code on the branch of #1060', () => {
+describe('the N93 phone entry: the words are pinned to the code on main (#1060)', () => {
   const lib = () => mobileSrc('src/lib/list-view-mode.ts');
 
   it('says version 1.5.0 and later, fixed, Items and Books, and goes to whoever can read items', () => {
@@ -171,6 +182,7 @@ describe('the N93 phone entry: the words are pinned to the code on the branch of
 
   it('the card photo stops at 160 points in the one-column view and keeps the card width otherwise', () => {
     expect(phoneEntry().howItAffectsYou).toContain('it stops at 160 points wide instead of filling the card');
+    expect(phoneEntry().howItAffectsYou).toContain('this does not change the Table view');
     expect(lib()).toContain('export const STACKED_THUMB_MAX = 160;');
     expect(lib()).toContain('return args.stacked ? Math.min(args.room, STACKED_THUMB_MAX) : args.room;');
     expect(mobileSrc('src/components/photo-grid-cell.tsx')).toContain('size={gridThumbSize({ room: width - PAD * 2 - 2, stacked })}');

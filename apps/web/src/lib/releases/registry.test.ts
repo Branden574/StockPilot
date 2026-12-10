@@ -7479,6 +7479,45 @@ describe('placing an order in the mobile app (phone ordering PO-4) is published'
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-po-access (2026-12-04; was: without it): the purchase orders following warehouse access release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picking-rack-choice (2026-12-04; was: without it): the choosing the rack when picking release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-workspaces (2026-12-04; was: without it): the phone workspaces and unsent work release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: without it): the phone sync label release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-audit-and-refusals (2026-12-03; was: without it): the clearer refusals and audit details release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-admin-permissions (2026-12-03; was: without it): the Admin screens release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: without it): the paused key list release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picture-limits (2026-12-03; was: without it): the photo uploads release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: without it): the sign-in alert network mark release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: without it): the stock entry guards release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: without it): the policy sign-off release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: without it): the upload checks release is published later, at the top, directly below the Liquid Glass draft.
+      // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: the statuses without it): the Blocked activity release is published later, at the top.
+      // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: the statuses without it): the phone large text release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the Blocked activity current password and set-up code release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the sign-in alerts release is published later, at the top, above it.
+      // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: the statuses without it): the phone screens by access release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: the statuses without them): the count read rule and email change releases are published later, at the top.
+      // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: the statuses without them): the settings and module check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: the statuses without it): the navigation release is published later, at the top.
+      // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: the statuses without it): the invitation audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: the statuses without it): the API key audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: the statuses without it): the authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: the statuses without it): the delete account release is published later, at the top.
+      // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: the statuses without it): the Integrations and schedule event release is published later, at the top.
+      // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: the statuses without it): the emptied fields and schedule completion release is published later, at the top.
+      // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: the statuses without it): the Low + critical pages and list value release is published later, at the top.
+      // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: the statuses without it): the receiving release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: the statuses without it): the phone authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: the statuses without it): the count start access check release is published later, at the top.
+      // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: the statuses without it): the export, receipt and access release is published later, at the top.
       'published',
       'published',
       'published',
@@ -7494,15 +7533,38 @@ describe('placing an order in the mobile app (phone ordering PO-4) is published'
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: the statuses without them): the phone authenticator code and access check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: the statuses without it): the order request alerts release is published later, at the top.
+      // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: the statuses without it): the emailed links release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: the statuses without them): the Release count, AI Assistant and not found releases are published later, at the top.
+      // Re-pinned by lg/s5-flag-home (2026-11-09; was: every pinned position one place higher, and no draft): the Liquid Glass release is held as a draft at the top until G5, so every position below it moves down by one and it is the one draft.
+      // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: the statuses without it): the S2 release is published later, at the top.
+      // Re-pinned by feat/order-add-all (2026-11-10; was: the statuses without it): the Add all release is published later, at the top.
+      // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: the statuses without it): the returns request and names release is published later, at the top.
+      // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: the statuses without it): the phone appearance and returns release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: the statuses without it): the count sheet release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: the statuses without them): the Export items, phone update, clearer web messages and QW1 releases are published later, at the top.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-2026-11-02c (2026-11-02; was: the statuses without them): the web fixes and archived charters releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: 'draft', the B44 phone update draft): the draft is folded into the update-ready-and-fixes release, published directly below the lists-delivery-sites-and-fixes release, so every release above this one is published and the list keeps its length.
+      // Re-pinned by docs/whats-new-s43a-2026-11 (2026-11-02; was: the statuses without them): the authenticator code and integration retries releases are published directly below the B44 phone update draft, so two more releases above this one are published.
+      // Re-pinned by docs/whats-new-2026-11-02b (2026-11-02; was: the statuses without it): the lists-delivery-sites-and-fixes release is published directly below the B44 phone update draft, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 for export-fixes-2026-10 (2026-10-31; was: the statuses without it): the export fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 (2026-10-31; was: 'draft'): the small-fixes-8 release at the top is published, so every release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-30 (2026-10-30; was: the statuses without it): the manage-order-items-and-app-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-26 (2026-10-26; was: the statuses without it): the ended-session-group-page-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-25 (2026-10-25; was: the statuses without it): the unsubscribe-rack-question-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-redesign-2026-10 (2026-10-20; was: the statuses without them): the three redesign releases and the parked ai-search-finds-every-item release (#367) are published at the top, so four more releases above this one are published.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-pages-keep-groups-whole (2026-10-12; was: the statuses without it): the pages-keep-groups-whole release is published at the top, so one more release above this one is published.
       'published',
+      // Re-pinned by docs/whats-new-ungroup-follow-ups (2026-10-12): the Ungroup follow-ups release is published at the top and reaches this reader, so it is read or seen here too and the order this test checks holds.
       'published',
       'published',
       'published',
@@ -9352,6 +9414,45 @@ describe('the small fixes release (slice 1) is published', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-po-access (2026-12-04; was: without it): the purchase orders following warehouse access release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picking-rack-choice (2026-12-04; was: without it): the choosing the rack when picking release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-workspaces (2026-12-04; was: without it): the phone workspaces and unsent work release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: without it): the phone sync label release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-audit-and-refusals (2026-12-03; was: without it): the clearer refusals and audit details release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-admin-permissions (2026-12-03; was: without it): the Admin screens release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: without it): the paused key list release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picture-limits (2026-12-03; was: without it): the photo uploads release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: without it): the sign-in alert network mark release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: without it): the stock entry guards release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: without it): the policy sign-off release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: without it): the upload checks release is published later, at the top, directly below the Liquid Glass draft.
+      // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: the statuses without it): the Blocked activity release is published later, at the top.
+      // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: the statuses without it): the phone large text release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the Blocked activity current password and set-up code release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the sign-in alerts release is published later, at the top, above it.
+      // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: the statuses without it): the phone screens by access release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: the statuses without them): the count read rule and email change releases are published later, at the top.
+      // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: the statuses without them): the settings and module check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: the statuses without it): the navigation release is published later, at the top.
+      // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: the statuses without it): the invitation audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: the statuses without it): the API key audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: the statuses without it): the authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: the statuses without it): the delete account release is published later, at the top.
+      // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: the statuses without it): the Integrations and schedule event release is published later, at the top.
+      // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: the statuses without it): the emptied fields and schedule completion release is published later, at the top.
+      // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: the statuses without it): the Low + critical pages and list value release is published later, at the top.
+      // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: the statuses without it): the receiving release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: the statuses without it): the phone authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: the statuses without it): the count start access check release is published later, at the top.
+      // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: the statuses without it): the export, receipt and access release is published later, at the top.
       'published',
       'published',
       'published',
@@ -9367,15 +9468,38 @@ describe('the small fixes release (slice 1) is published', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: the statuses without them): the phone authenticator code and access check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: the statuses without it): the order request alerts release is published later, at the top.
+      // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: the statuses without it): the emailed links release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: the statuses without them): the Release count, AI Assistant and not found releases are published later, at the top.
+      // Re-pinned by lg/s5-flag-home (2026-11-09; was: every pinned position one place higher, and no draft): the Liquid Glass release is held as a draft at the top until G5, so every position below it moves down by one and it is the one draft.
+      // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: the statuses without it): the S2 release is published later, at the top.
+      // Re-pinned by feat/order-add-all (2026-11-10; was: the statuses without it): the Add all release is published later, at the top.
+      // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: the statuses without it): the returns request and names release is published later, at the top.
+      // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: the statuses without it): the phone appearance and returns release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: the statuses without it): the count sheet release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: the statuses without them): the Export items, phone update, clearer web messages and QW1 releases are published later, at the top.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-2026-11-02c (2026-11-02; was: the statuses without them): the web fixes and archived charters releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: 'draft', the B44 phone update draft): the draft is folded into the update-ready-and-fixes release, published directly below the lists-delivery-sites-and-fixes release, so every release above this one is published and the list keeps its length.
+      // Re-pinned by docs/whats-new-s43a-2026-11 (2026-11-02; was: the statuses without them): the authenticator code and integration retries releases are published directly below the B44 phone update draft, so two more releases above this one are published.
+      // Re-pinned by docs/whats-new-2026-11-02b (2026-11-02; was: the statuses without it): the lists-delivery-sites-and-fixes release is published directly below the B44 phone update draft, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 for export-fixes-2026-10 (2026-10-31; was: the statuses without it): the export fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 (2026-10-31; was: 'draft'): the small-fixes-8 release at the top is published, so every release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-30 (2026-10-30; was: the statuses without it): the manage-order-items-and-app-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-26 (2026-10-26; was: the statuses without it): the ended-session-group-page-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-25 (2026-10-25; was: the statuses without it): the unsubscribe-rack-question-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-redesign-2026-10 (2026-10-20; was: the statuses without them): the three redesign releases and the parked ai-search-finds-every-item release (#367) are published at the top, so four more releases above this one are published.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-pages-keep-groups-whole (2026-10-12; was: the statuses without it): the pages-keep-groups-whole release is published at the top, so one more release above this one is published.
       'published',
+      // Re-pinned by docs/whats-new-ungroup-follow-ups (2026-10-12): the Ungroup follow-ups release is published at the top and reaches this reader, so it is read or seen here too and the order this test checks holds.
       'published',
       'published',
       'published',
@@ -10086,6 +10210,45 @@ describe('the weekly digest and fixes release', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-po-access (2026-12-04; was: without it): the purchase orders following warehouse access release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picking-rack-choice (2026-12-04; was: without it): the choosing the rack when picking release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-workspaces (2026-12-04; was: without it): the phone workspaces and unsent work release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: without it): the phone sync label release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-audit-and-refusals (2026-12-03; was: without it): the clearer refusals and audit details release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-admin-permissions (2026-12-03; was: without it): the Admin screens release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: without it): the paused key list release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picture-limits (2026-12-03; was: without it): the photo uploads release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: without it): the sign-in alert network mark release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: without it): the stock entry guards release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: without it): the policy sign-off release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: without it): the upload checks release is published later, at the top, directly below the Liquid Glass draft.
+      // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: the statuses without it): the Blocked activity release is published later, at the top.
+      // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: the statuses without it): the phone large text release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the Blocked activity current password and set-up code release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the sign-in alerts release is published later, at the top, above it.
+      // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: the statuses without it): the phone screens by access release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: the statuses without them): the count read rule and email change releases are published later, at the top.
+      // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: the statuses without them): the settings and module check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: the statuses without it): the navigation release is published later, at the top.
+      // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: the statuses without it): the invitation audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: the statuses without it): the API key audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: the statuses without it): the authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: the statuses without it): the delete account release is published later, at the top.
+      // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: the statuses without it): the Integrations and schedule event release is published later, at the top.
+      // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: the statuses without it): the emptied fields and schedule completion release is published later, at the top.
+      // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: the statuses without it): the Low + critical pages and list value release is published later, at the top.
+      // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: the statuses without it): the receiving release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: the statuses without it): the phone authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: the statuses without it): the count start access check release is published later, at the top.
+      // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: the statuses without it): the export, receipt and access release is published later, at the top.
       'published',
       'published',
       'published',
@@ -10101,15 +10264,38 @@ describe('the weekly digest and fixes release', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: the statuses without them): the phone authenticator code and access check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: the statuses without it): the order request alerts release is published later, at the top.
+      // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: the statuses without it): the emailed links release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: the statuses without them): the Release count, AI Assistant and not found releases are published later, at the top.
+      // Re-pinned by lg/s5-flag-home (2026-11-09; was: every pinned position one place higher, and no draft): the Liquid Glass release is held as a draft at the top until G5, so every position below it moves down by one and it is the one draft.
+      // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: the statuses without it): the S2 release is published later, at the top.
+      // Re-pinned by feat/order-add-all (2026-11-10; was: the statuses without it): the Add all release is published later, at the top.
+      // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: the statuses without it): the returns request and names release is published later, at the top.
+      // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: the statuses without it): the phone appearance and returns release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: the statuses without it): the count sheet release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: the statuses without them): the Export items, phone update, clearer web messages and QW1 releases are published later, at the top.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-2026-11-02c (2026-11-02; was: the statuses without them): the web fixes and archived charters releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: 'draft', the B44 phone update draft): the draft is folded into the update-ready-and-fixes release, published directly below the lists-delivery-sites-and-fixes release, so every release above this one is published and the list keeps its length.
+      // Re-pinned by docs/whats-new-s43a-2026-11 (2026-11-02; was: the statuses without them): the authenticator code and integration retries releases are published directly below the B44 phone update draft, so two more releases above this one are published.
+      // Re-pinned by docs/whats-new-2026-11-02b (2026-11-02; was: the statuses without it): the lists-delivery-sites-and-fixes release is published directly below the B44 phone update draft, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 for export-fixes-2026-10 (2026-10-31; was: the statuses without it): the export fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 (2026-10-31; was: 'draft'): the small-fixes-8 release at the top is published, so every release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-30 (2026-10-30; was: the statuses without it): the manage-order-items-and-app-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-26 (2026-10-26; was: the statuses without it): the ended-session-group-page-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-25 (2026-10-25; was: the statuses without it): the unsubscribe-rack-question-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-redesign-2026-10 (2026-10-20; was: the statuses without them): the three redesign releases and the parked ai-search-finds-every-item release (#367) are published at the top, so four more releases above this one are published.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-pages-keep-groups-whole (2026-10-12; was: the statuses without it): the pages-keep-groups-whole release is published at the top, so one more release above this one is published.
       'published',
+      // Re-pinned by docs/whats-new-ungroup-follow-ups (2026-10-12): the Ungroup follow-ups release is published at the top and reaches this reader, so it is read or seen here too and the order this test checks holds.
       'published',
       'published',
       'published',
@@ -11063,6 +11249,45 @@ describe('the Items first-paint release', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-po-access (2026-12-04; was: without it): the purchase orders following warehouse access release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picking-rack-choice (2026-12-04; was: without it): the choosing the rack when picking release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-workspaces (2026-12-04; was: without it): the phone workspaces and unsent work release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-phone-sync-label (2026-12-03; was: without it): the phone sync label release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-audit-and-refusals (2026-12-03; was: without it): the clearer refusals and audit details release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-admin-permissions (2026-12-03; was: without it): the Admin screens release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: without it): the paused key list release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-picture-limits (2026-12-03; was: without it): the photo uploads release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-sign-in-alert-network-mark (2026-12-02; was: without it): the sign-in alert network mark release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list takes it too.
+      // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: without it): the rack and crate release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-stock-guards (2026-12-01; was: without it): the stock entry guards release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+      // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: without it): the bundle component search release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: without it): the phone item photos release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-policy-signoff (2026-11-28; was: without it): the policy sign-off release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-vendor-risk (2026-11-28; was: without it): the vendor risk reviews release is published at the top, below the Liquid Glass draft, so the statuses take it too.
+      // Re-pinned by docs/whats-new-upload-checks (2026-11-28; was: without it): the upload checks release is published later, at the top, directly below the Liquid Glass draft.
+      // Re-pinned by docs/whats-new-recovery-code (2026-11-23; was: without it): the recovery code release is published at the top, below the Liquid Glass draft, so the list takes one more.
+      // Re-pinned by docs/whats-new-blocked-activity (2026-11-21; was: the statuses without it): the Blocked activity release is published later, at the top.
+      // Re-pinned by docs/whats-new-phone-large-text (2026-11-23; was: the statuses without it): the phone large text release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the Blocked activity current password and set-up code release is published later, at the top.
+      // Re-pinned by docs/whats-new-sign-in-alerts-and-reader (2026-11-22; was: the statuses without it): the sign-in alerts release is published later, at the top, above it.
+      // Re-pinned by docs/whats-new-phone-screens-by-access (2026-11-14; was: the statuses without it): the phone screens by access release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-read-rule (2026-11-15; was: the statuses without them): the count read rule and email change releases are published later, at the top.
+      // Re-pinned by docs/whats-new-unreadable-access-and-settings (2026-11-15; was: the statuses without them): the settings and module check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-navigation-keeps-choices (2026-11-15; was: the statuses without it): the navigation release is published later, at the top.
+      // Re-pinned by docs/whats-new-invitation-audit (2026-11-15; was: the statuses without it): the invitation audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-api-key-audit (2026-11-15; was: the statuses without it): the API key audit release is published later, at the top.
+      // Re-pinned by docs/whats-new-authenticator-set-up-first (2026-11-15; was: the statuses without it): the authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-delete-account-confirm (2026-11-16; was: the statuses without it): the delete account release is published later, at the top.
+      // Re-pinned by docs/whats-new-integrations-message-and-api-key-rows (2026-11-16; was: the statuses without it): the Integrations and schedule event release is published later, at the top.
+      // Re-pinned by docs/whats-new-emptied-fields-and-schedule-completion (2026-11-16; was: the statuses without it): the emptied fields and schedule completion release is published later, at the top.
+      // Re-pinned by docs/releases-low-critical-pages (2026-11-18; was: the statuses without it): the Low + critical pages and list value release is published later, at the top.
+      // Re-pinned by docs/whats-new-receiving-shown-to-managers (2026-11-19; was: the statuses without it): the receiving release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: the statuses without it): the phone authenticator set-up release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: the statuses without it): the count start access check release is published later, at the top.
+      // Re-pinned by docs/whats-new-small-fixes-1119 (2026-11-19; was: the statuses without it): the export, receipt and access release is published later, at the top.
       'published',
       'published',
       'published',
@@ -11078,15 +11303,38 @@ describe('the Items first-paint release', () => {
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whatsnew-phone-code-and-access-check (2026-11-13; was: the statuses without them): the phone authenticator code and access check releases are published later, at the top.
+      // Re-pinned by docs/whats-new-order-request-alerts (2026-11-14; was: the statuses without it): the order request alerts release is published later, at the top.
+      // Re-pinned by docs/whatsnew-emailed-links-1113 (2026-11-13; was: the statuses without it): the emailed links release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-13 (2026-11-13; was: the statuses without them): the Release count, AI Assistant and not found releases are published later, at the top.
+      // Re-pinned by lg/s5-flag-home (2026-11-09; was: every pinned position one place higher, and no draft): the Liquid Glass release is held as a draft at the top until G5, so every position below it moves down by one and it is the one draft.
+      // Re-pinned by docs/whats-new-2026-11-05 (2026-11-05; was: the statuses without it): the S2 release is published later, at the top.
+      // Re-pinned by feat/order-add-all (2026-11-10; was: the statuses without it): the Add all release is published later, at the top.
+      // Re-pinned by docs/whatsnew-returns-1112 (2026-11-12; was: the statuses without it): the returns request and names release is published later, at the top.
+      // Re-pinned by docs/whatsnew-phone-1112 (2026-11-12; was: the statuses without it): the phone appearance and returns release is published later, at the top.
+      // Re-pinned by docs/whats-new-count-sheet-long-names (2026-11-10; was: the statuses without it): the count sheet release is published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02d (2026-11-02; was: the statuses without them): the Export items, phone update, clearer web messages and QW1 releases are published later, at the top.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-2026-11-02c (2026-11-02; was: the statuses without them): the web fixes and archived charters releases are published later, at the top.
+      // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: 'draft', the B44 phone update draft): the draft is folded into the update-ready-and-fixes release, published directly below the lists-delivery-sites-and-fixes release, so every release above this one is published and the list keeps its length.
+      // Re-pinned by docs/whats-new-s43a-2026-11 (2026-11-02; was: the statuses without them): the authenticator code and integration retries releases are published directly below the B44 phone update draft, so two more releases above this one are published.
+      // Re-pinned by docs/whats-new-2026-11-02b (2026-11-02; was: the statuses without it): the lists-delivery-sites-and-fixes release is published directly below the B44 phone update draft, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 for export-fixes-2026-10 (2026-10-31; was: the statuses without it): the export fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-small-fixes-8 (2026-10-31; was: 'draft'): the small-fixes-8 release at the top is published, so every release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-30 (2026-10-30; was: the statuses without it): the manage-order-items-and-app-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-26 (2026-10-26; was: the statuses without it): the ended-session-group-page-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-2026-10-25 (2026-10-25; was: the statuses without it): the unsubscribe-rack-question-fixes release is published at the top, so one more release above this one is published.
+      // Re-pinned by docs/whats-new-redesign-2026-10 (2026-10-20; was: the statuses without them): the three redesign releases and the parked ai-search-finds-every-item release (#367) are published at the top, so four more releases above this one are published.
       'published',
       'published',
       'published',
       'published',
+      // Re-pinned by docs/whats-new-pages-keep-groups-whole (2026-10-12; was: the statuses without it): the pages-keep-groups-whole release is published at the top, so one more release above this one is published.
       'published',
+      // Re-pinned by docs/whats-new-ungroup-follow-ups (2026-10-12): the Ungroup follow-ups release is published at the top and reaches this reader, so it is read or seen here too and the order this test checks holds.
       'published',
       'published',
       'published',

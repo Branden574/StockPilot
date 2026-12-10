@@ -102,6 +102,7 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(TONIGHT_AT));
   });
 
+    // DRAFT TEST: the update carrying #1032 is out (group a325cf4c); when the next What's New pull request publishes this release, it says 'published' and the date is that pull request's minute.
   it('the phone release is PUBLISHED at the whole minute after its update was created (2026-12-10T10:04:20.967Z), in the past, so the dates still run newest first', () => {
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: 'DRAFT TEST', status 'draft', publishedAt WEB_AT, held at the web release minute): the update carrying #1032 is out (group a325cf4c, update 01a25f69-3867-7c06-bee1-f985ed99b327, created 2026-12-10T10:04:20.967Z).
     expect(phone_().status).toBe('published');
@@ -136,7 +137,17 @@ describe('the phone release is offered to the readers its entries reach, and is 
       expect(list.latestUnread?.id).toBe(PHONE_ID);
       expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).toContain(PHONE_ID);
     }
+    // A reader without the Cycle counts module is offered it nowhere: both entries name the module.
     expect(visibleReleases(RELEASES, noModule).map((r) => r.id)).not.toContain(PHONE_ID);
+    const noModuleList = buildReleaseList(RELEASES, noModule, [poImportRead, phoneTonightRead], null);
+    expect(noModuleList.releases.map((r) => r.id)).not.toContain(PHONE_ID);
+    expect(noModuleList.latestUnread?.id).not.toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, noModule, {}).map((a) => a.id)).not.toContain(PHONE_ID);
+    const phoneIds = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === PHONE_ID)?.entries.map((e) => e.id) ?? [];
+    expect(phoneIds(everything)).toEqual([phoneStart().id, phonePrint().id]);
+    expect(phoneIds(staff)).toEqual([phonePrint().id]);
+    expect(phoneIds(viewerWithRead)).toEqual([phonePrint().id]);
+    expect(phoneIds(noModule)).toEqual([]);
     expect(registryFingerprint(RELEASES)).toContain(`${PHONE_ID}@1:published|`);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
   });

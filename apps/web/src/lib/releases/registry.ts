@@ -368,7 +368,7 @@ export const RELEASES: Release[] = [
   // Description cell of the purchase order import review table wraps inside a 200 px cap (three lines, the whole text in the
   // cell's title) and the Internal item column asks for 180 px, so a long description no longer pushes the Internal item picker
   // off the right edge at a 1280 px window (found in the N55 walk; browser check in docket walk-n91: Liquid Glass 1280 and
-  // Classic 1280 show the picker and Create without scrolling; Classic 1280 leaves the Skip column 20 px of scroll). Every
+  // Classic 1280 show the picker and Create without scrolling; Classic 1280 leaves the Skip column 20 px of scroll; the walked lines had no group, no variant and Result Ready, and the other columns still take their natural widths). Every
   // claim was read against po-import-detail.tsx on main (7960348e7). Published by wn/whats-new-1210d.
   // Who is told: the import review page is under the imports layout (purchase_orders:manage) and the page's own module gate
   // (po_imports).
@@ -378,7 +378,7 @@ export const RELEASES: Release[] = [
     status: 'published',
     title: 'Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen',
     summary:
-      'On the purchase order import review page, a long item description now wraps onto up to three lines instead of stretching the table, so at a 1280 pixel wide window the Internal item picker and its Create button are fully on screen. On narrower windows the table still scrolls sideways. The phone is unchanged.',
+      'On the purchase order import review page, a long item description now wraps onto up to three lines instead of stretching the table, so at a 1280 pixel wide window it no longer pushes the Internal item picker and its Create button past the right edge. The table can still scroll sideways when its other columns need more room than the window has. The phone is unchanged.',
     publishedAt: '2026-12-10T11:02:00Z',
     entries: [
       {
@@ -387,11 +387,11 @@ export const RELEASES: Release[] = [
         area: 'Purchase orders',
         title: 'Long item descriptions no longer push the Internal item picker off the screen on PO imports',
         whatChanged:
-          'On the purchase order import review page, a long item description now wraps onto up to three lines, with the full text shown when you hover over it, instead of stretching the table. At a 1280 pixel wide window the Internal item picker and its Create button are now fully on screen, so you can map a line without scrolling sideways.',
+          'On the purchase order import review page, a long item description now wraps onto up to three lines, with the full text shown when you hover over it, instead of stretching the table. At a 1280 pixel wide window a long description no longer pushes the Internal item picker and its Create button past the right edge.',
         whyItMatters:
           'Before, a long description made the table so wide that, at a 1280 pixel wide window, the Internal item picker sat past the right edge and you had to scroll sideways to map the line.',
         howItAffectsYou:
-          'On narrower windows the table still scrolls sideways, and in the Classic design at 1280 pixels the Skip column can still need a small scroll. The phone is unchanged.',
+          'When the other columns are short you can map a line at a 1280 pixel wide window without scrolling sideways. The table can still scroll sideways on narrower windows, or when another column is wide (a long vendor number or a product group name, for example), and in the Classic design at 1280 pixels the Skip column can still need a small scroll. The phone is unchanged.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
       },
@@ -555,7 +555,7 @@ export const RELEASES: Release[] = [
   // 2026-12-10T10:04:20.967Z, the same update as the release above, so publishedAt is the same first whole minute after it
   // (two releases may share a minute; the order written here is the order shown). Runtime 1.4.0 got no update, which is what
   // the summary's sentence about older versions says. Published by wn/whats-new-1210d (was: a draft with publishedAt
-  // 2026-12-10T03:17:00Z, below the web release of that minute). Every sentence was read again against apps/mobile at
+  // 2026-12-10T03:17:00Z, above the web release of that minute). Every sentence was read again against apps/mobile at
   // c483ec2a5 (count-filter.ts, count-filter-form.tsx, count-sheet-print.ts, app/cycle-count/new.tsx and [id].tsx) and
   // none needed a change.
   // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
@@ -607,10 +607,10 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: N93 (#1060, branch n93-ax-one-column): at the largest text sizes (a text scale above 1.4, the accessibility sizes)
+  // DRAFT: N93 (#1060, merged acf0934e6 at 2026-12-10T11:15:07Z): at the largest text sizes (a text scale above 1.4, the accessibility sizes)
   // the Items and Books Grid is one full-width column instead of two to four, so names and locations wrap at spaces and not in
   // the middle of a word, and the card's photo stops at 160 pt (STACKED_THUMB_MAX) instead of the width of the screen. It
-  // reaches phones with the NEXT phone update (runtime 1.5.0; #1060 is not on main yet), so it stays a draft, and a draft
+  // reaches phones with the NEXT phone update (runtime 1.5.0; #1060 merged after the update of 2026-12-10T10:04Z, so no phone has it), so it stays a draft, and a draft
   // never leaves the server (logic.ts visibleReleases and registryFingerprint). TO PUBLISH, when that update is live (check
   // the update group with `eas update:list`, and that its head has #1060):
   //   1. change `status: 'draft'` to `status: 'published'`;
@@ -641,7 +641,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the Grid kept two or more cards in a row at these sizes, so a card was too narrow for its words and a name could break in the middle of a word.',
         howItAffectsYou:
-          'The card\'s photo is smaller in this one-column view: it stops at 160 points wide instead of filling the card. At the other text sizes nothing changes, and this does not change the Table view.',
+          'In this one-column view the card\'s photo does not grow to the width of the card: it stops at 160 points wide instead of filling the card. At the other text sizes nothing changes, and this does not change the Table view.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
       },
