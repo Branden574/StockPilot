@@ -390,6 +390,9 @@ select is(
   'ledger.kit_hand_out_key_begin(uuid,text,text):definer\n'
   'ledger.kit_hand_out_key_done(uuid,text,uuid):definer\n'
   'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text):flag\n'
+  -- Added by 0536: the filtered count start (SECURITY INVOKER, manager
+  -- floors) raises the flag around its own key insert and update (0536 I1).
+  'start_filtered_cycle_count(uuid,uuid,text,numeric,text,text):flag\n'
   'start_targeted_recount(uuid,uuid[],uuid[],text,text):flag',
   'G8: every function that writes idempotency_keys is SECURITY DEFINER owned by postgres (the guard does not hold it) or raises the flag around its key writes; a new writer is a reviewed change here');
 
