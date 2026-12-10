@@ -106,6 +106,9 @@ const SCREENS: readonly Screen[] = [
       k('BookGroupHeaderCard', 'row'),
       k('BookGroupHeaderCard', 'row'),
       k('BookCard', 'row'),
+      // N83: the list's own header at the accessibility text sizes.
+      k('Eyebrow', 'eyebrow'),
+      k('Display', 'title'),
       k('Eyebrow', 'eyebrow'),
       k('Display', 'title'),
       k('View', 'search'),

@@ -236,6 +236,25 @@ const BOOK_COLUMNS = `id, name, sku, barcode, quantity_on_hand, reorder_point, s
 /** One definition of the Books tab, shared with the web list. */
 const BOOKS_VIEW = inventoryViewPredicate('books');
 
+/**
+ * The list is a prefix of the matching placements: say so, with both numbers
+ * from the same population. One place for the words, pinned above the list or,
+ * at the accessibility sizes, at its top (N83).
+ */
+function TruncatedNote({
+  loadedRowCount,
+  serverRowCount,
+}: {
+  loadedRowCount: number;
+  serverRowCount: number | null;
+}) {
+  return (
+    <Body muted size={11.5} style={{ marginTop: 8 }}>
+      {`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} placements. Search or filter to narrow — grouped totals below cover only the loaded rows.`}
+    </Body>
+  );
+}
+
 export default function BooksScreen() {
   const router = useRouter();
   // Org + warehouse both come from the workspace switcher so they stay in
@@ -265,6 +284,10 @@ export default function BooksScreen() {
   // user actually changes Larger Text.
   const { fontScale } = useWindowDimensions();
   const stackRows = shouldStackRow(fontScale);
+  // N83 (the Items fix, N79): at the accessibility sizes the eyebrow, the
+  // title and the "Showing the first 1,000" note scroll with the list as its
+  // header. Pinned, they took the whole screen and the list got no room.
+  const headScrolls = stackRows;
   // After a live text-size change a Text keeps its old measurement, so the head
   // and rows are keyed on the size and measured afresh (the Items twin does the same).
   const scaleKey = fontScaleKey(fontScale);
@@ -1188,6 +1211,32 @@ export default function BooksScreen() {
     ],
   );
 
+  // N83: the list's own header at the accessibility sizes: the eyebrow, the
+  // title and the truncation note, in the words and order they have pinned.
+  const scrollingHead = React.useMemo(
+    () => (
+      <View style={lg ? GLASS_LOOKUP.head : styles.head}>
+        {lg ? null : (
+          <Eyebrow key={`eyebrow-${scaleKey}`}>
+            {listFailed
+              ? 'INVENTORY · PLACEMENTS'
+              : `INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`}
+          </Eyebrow>
+        )}
+        <Display
+          key={`title-${scaleKey}`}
+          size={34}
+          style={lg ? GLASS_LOOKUP.title : { marginTop: 12 }}
+          accessibilityRole={lg ? 'header' : undefined}
+        >
+          Book {lg ? 'catalog' : <Em>catalog.</Em>}
+        </Display>
+        {truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}
+      </View>
+    ),
+    [lg, scaleKey, listFailed, datasetRowCount, truncated, loadedRowCount, serverRowCount],
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -1229,33 +1278,35 @@ export default function BooksScreen() {
             ) : null}
           </View>
         </View>
-        <View style={lg ? GLASS_LOOKUP.head : styles.head}>
-          {/* Counts inventory_items ROWS, and under Model B one title is one
-              row PER charter/rack — so calling it "BOOKS" claimed a title
-              count the list itself contradicts the moment a collapse happens
-              (47 rows rendering as 19 cards on the owner org). Same word the
-              collapsed headers use, so the two read as one vocabulary. The
-              list now holds the whole set, so this is an exact count of it —
-              except when truncated, where it quotes the server's count and the
-              line below says the list is showing less than that. A failed
-              read holds no rows, so it quotes no count rather than "0". */}
-          {/* Liquid Glass says the count under the search field, as the board. */}
-          {lg ? null : (
-            <Eyebrow key={`eyebrow-${scaleKey}`}>
-              {listFailed
-                ? 'INVENTORY · PLACEMENTS'
-                : `INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`}
-            </Eyebrow>
-          )}
-          <Display
-            key={`title-${scaleKey}`}
-            size={34}
-            style={lg ? GLASS_LOOKUP.title : { marginTop: 12 }}
-            accessibilityRole={lg ? 'header' : undefined}
-          >
-            Book {lg ? 'catalog' : <Em>catalog.</Em>}
-          </Display>
-        </View>
+        {headScrolls ? null : (
+          <View style={lg ? GLASS_LOOKUP.head : styles.head}>
+            {/* Counts inventory_items ROWS, and under Model B one title is one
+                row PER charter/rack — so calling it "BOOKS" claimed a title
+                count the list itself contradicts the moment a collapse happens
+                (47 rows rendering as 19 cards on the owner org). Same word the
+                collapsed headers use, so the two read as one vocabulary. The
+                list now holds the whole set, so this is an exact count of it —
+                except when truncated, where it quotes the server's count and the
+                line below says the list is showing less than that. A failed
+                read holds no rows, so it quotes no count rather than "0". */}
+            {/* Liquid Glass says the count under the search field, as the board. */}
+            {lg ? null : (
+              <Eyebrow key={`eyebrow-${scaleKey}`}>
+                {listFailed
+                  ? 'INVENTORY · PLACEMENTS'
+                  : `INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`}
+              </Eyebrow>
+            )}
+            <Display
+              key={`title-${scaleKey}`}
+              size={34}
+              style={lg ? GLASS_LOOKUP.title : { marginTop: 12 }}
+              accessibilityRole={lg ? 'header' : undefined}
+            >
+              Book {lg ? 'catalog' : <Em>catalog.</Em>}
+            </Display>
+          </View>
+        )}
 
         <View
           key={`search-${scaleKey}`}
@@ -1337,10 +1388,8 @@ export default function BooksScreen() {
               every collapsed header, instead of quietly showing short totals.
               Unreachable at today's volumes — it exists so it never becomes
               reachable silently. */}
-          {truncated ? (
-            <Body muted size={11.5} style={{ marginTop: 8 }}>
-              {`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} placements. Search or filter to narrow — grouped totals below cover only the loaded rows.`}
-            </Body>
+          {truncated && !headScrolls ? (
+            <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} />
           ) : null}
 
           {/* A READ that failed is not an empty shelf. */}
@@ -1391,6 +1440,7 @@ export default function BooksScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink} />
           }
+          ListHeaderComponent={headScrolls ? scrollingHead : undefined}
           ListEmptyComponent={
             /* A failed read leaves no rows. Saying "No books match." under the
                failure notice would contradict it. */
