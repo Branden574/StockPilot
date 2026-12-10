@@ -144,7 +144,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'push_cycle_count',
     label: 'Cycle count assigned to me',
-    hint: 'In-app notification when a cycle count is assigned to you.',
+    hint: 'In-app and push alert when a cycle count is assigned to you. Turn off to stop these alerts.',
     group: 'push',
   },
 ];

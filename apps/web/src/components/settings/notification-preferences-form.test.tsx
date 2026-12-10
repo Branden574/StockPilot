@@ -142,7 +142,7 @@ describe('NotificationPreferencesForm — Cycle count assigned to me (N82)', () 
     render(<NotificationPreferencesForm initial={allOnPrefs()} />);
     expect(screen.getByText('Cycle count assigned to me')).toBeInTheDocument();
     expect(
-      screen.getByText('In-app notification when a cycle count is assigned to you.'),
+      screen.getByText('In-app and push alert when a cycle count is assigned to you. Turn off to stop these alerts.'),
     ).toBeInTheDocument();
     const pushSection = screen.getByText('In-app notifications').closest('section');
     expect(pushSection).toHaveTextContent('Cycle count assigned to me');
