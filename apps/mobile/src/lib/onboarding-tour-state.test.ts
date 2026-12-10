@@ -28,6 +28,20 @@ const hold = vi.hoisted(() => ({ value: null as 'owed' | 'unknown' | null }));
 const setUpHoldIn = vi.hoisted(() => vi.fn((_userId: string | null | undefined) => hold.value));
 vi.mock('./set-up-hold', () => ({ setUpHoldIn }));
 
+const store = vi.hoisted(() => ({ items: new Map<string, string>(), failWrite: false }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (k: string) => store.items.get(k) ?? null,
+    setItem: async (k: string, v: string) => {
+      if (store.failWrite) throw new Error('disk');
+      store.items.set(k, v);
+    },
+    removeItem: async (k: string) => {
+      store.items.delete(k);
+    },
+  },
+}));
+
 const db = vi.hoisted(() => ({
   row: null as { completed_tours: unknown; dismissed_tours: unknown } | null,
   fail: false,
@@ -42,6 +56,8 @@ const supabaseMock = vi.hoisted(() => ({
 vi.mock('./supabase', () => ({ supabase: supabaseMock }));
 
 beforeEach(() => {
+  store.items.clear();
+  store.failWrite = false;
   scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: false };
   hold.value = null;
   db.row = null;
@@ -164,15 +180,18 @@ describe('readTourStateForOffer: a failed read is "could not read", never "nothi
     await expect(readTourStateForOffer()).resolves.toBeNull();
   });
 
-  it('nobody signed in, the code owed, or held: nothing seen without a request, as before', async () => {
+  // N69: "nothing seen" for an account not known yet offered a tour already
+  // waved off, once the app opened (the offer was set while the code was
+  // still owed or before the account was read, and never read again).
+  it('nobody signed in, the code owed, or held: null (offer nothing) without a request', async () => {
     const { readTourStateForOffer } = await import('./onboarding');
     scope.live = { orgId: null, userId: null, stepUpOwed: false };
-    await expect(readTourStateForOffer()).resolves.toEqual(NOTHING_SEEN);
+    await expect(readTourStateForOffer()).resolves.toBeNull();
     scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: true };
-    await expect(readTourStateForOffer()).resolves.toEqual(NOTHING_SEEN);
+    await expect(readTourStateForOffer()).resolves.toBeNull();
     scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: false };
     hold.value = 'owed';
-    await expect(readTourStateForOffer()).resolves.toEqual(NOTHING_SEEN);
+    await expect(readTourStateForOffer()).resolves.toBeNull();
     expect(supabaseMock.from).not.toHaveBeenCalled();
   });
 });
@@ -186,9 +205,8 @@ describe('the tour offer, as the component runs it', () => {
    * tour, and an offer is held off the screen while offline.
    */
   async function screen(seenBefore: boolean) {
-    const { readTourStateForOffer, tourOfferHeld, tourSeen, tourStateReadDue } = await import(
-      './onboarding'
-    );
+    const { readTourStateForOffer, tourOfferHeld, tourSeen, tourStateReadDue } =
+      await import('./onboarding');
     db.row = seenBefore
       ? { completed_tours: { 'mobile-home': { v: 1 } }, dismissed_tours: {} }
       : null;
@@ -288,7 +306,10 @@ describe('the tour offer, as the component runs it', () => {
 // functions above, in that order.
 describe('mobile-tour.tsx runs the offer through them', () => {
   const MOBILE_ROOT = path.resolve(__dirname, '../..');
-  const tour = readFileSync(path.join(MOBILE_ROOT, 'src/components/onboarding/mobile-tour.tsx'), 'utf8')
+  const tour = readFileSync(
+    path.join(MOBILE_ROOT, 'src/components/onboarding/mobile-tour.tsx'),
+    'utf8',
+  )
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
     .replace(/\s+/g, ' ');
@@ -298,19 +319,17 @@ describe('mobile-tour.tsx runs the offer through them', () => {
     expect(tour).not.toContain('getTourState');
     expect(tour).toContain('const offline = isOfflineState(useNetworkState());');
     expect(tour).toContain(
-      'if (!tourStateReadDue(stateRead, offline)) return; let cancelled = false; void readTourStateForOffer().then((state) => { if (cancelled || state === null) return; setStateRead(true); if (!tourSeen(state, tour.id, tour.version)) setPhase((p) => (p === \'idle\' ? \'offer\' : p)); });',
+      "if (!tourStateReadDue(stateRead, offline)) return; let cancelled = false; void readTourStateForOffer().then((state) => { if (cancelled || state === null) return; setStateRead(true); if (!tourSeen(state, tour.id, tour.version)) setPhase((p) => (p === 'idle' ? 'offer' : p)); });",
     );
-    expect(tour).toContain('}, [tour.id, tour.version, stateRead, offline]);');
+    expect(tour).toContain('}, [tour.id, tour.version, stateRead, offline, gateKey]);');
   });
 
   // Mutation caught: an offer drawn offline, or holding the What's New slot.
-  it('an offer held offline is neither drawn nor holds the What\'s New slot', () => {
+  it("an offer held offline is neither drawn nor holds the What's New slot", () => {
     expect(tour).toContain('const offerHeld = tourOfferHeld(phase, offline);');
     expect(tour).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
     expect(tour).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
-    expect(tour).toContain(
-      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
-    );
+    expect(tour).toContain('visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}');
   });
 });
 
@@ -359,5 +378,90 @@ describe('recordTourOutcome: read and saved only for the account the app is open
     await recordTourOutcome('mobile-home', 1, 'dismissed');
     expect(supabaseMock.from).not.toHaveBeenCalled();
     expect(supabaseMock.auth.getUser).not.toHaveBeenCalled();
+  });
+});
+
+// N69 (simulator walk C, 2026-12-09): a tour waved off came back after a
+// restart. The answer is kept on this phone for the account too, so the offer
+// never depends on the server write alone.
+describe('the answer is kept on this phone for the account that gave it (N69)', () => {
+  it('a waved-off tour is not offered again when the saved row does not have it', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    db.row = null; // the server row was not written (or not yet read back)
+    const state = await readTourStateForOffer();
+    expect(state).not.toBeNull();
+    expect(tourSeen(state!, 'mobile-home', 1)).toBe(true);
+  });
+
+  it('a finished tour too, and the saved row still counts', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    await recordTourOutcome('mobile-inventory', 2, 'completed');
+    db.row = { completed_tours: {}, dismissed_tours: { 'mobile-orders': { v: 1 } } };
+    const state = (await readTourStateForOffer())!;
+    expect(tourSeen(state, 'mobile-inventory', 2)).toBe(true);
+    expect(tourSeen(state, 'mobile-orders', 1)).toBe(true);
+    expect(tourSeen(state, 'mobile-home', 1)).toBe(false);
+  });
+
+  it('a newer version of the tour is offered again', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    const state = (await readTourStateForOffer())!;
+    expect(tourSeen(state, 'mobile-home', 2)).toBe(false);
+  });
+
+  it('it is kept per account: another account on the phone is still offered the tour', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    scope.live = { orgId: 'org-1', userId: 'user-2', stepUpOwed: false };
+    const state = (await readTourStateForOffer())!;
+    expect(tourSeen(state, 'mobile-home', 1)).toBe(false);
+  });
+
+  it('kept on the phone before the server is asked, and a server failure does not lose it', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    db.fail = true;
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    db.fail = false;
+    const state = (await readTourStateForOffer())!;
+    expect(tourSeen(state, 'mobile-home', 1)).toBe(true);
+  });
+
+  it('a phone record that cannot be read or written changes nothing else', async () => {
+    const { recordTourOutcome, readTourStateForOffer } = await import('./onboarding');
+    store.failWrite = true;
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    expect(db.calls).toContain('upsert:user_id=user-1');
+    store.items.set('stockpilot.tour-seen.user-1.v1', 'not json');
+    await expect(readTourStateForOffer()).resolves.toEqual(NOTHING_SEEN);
+  });
+
+  it('nothing is kept while the code is owed, while held, or with nobody signed in', async () => {
+    const { recordTourOutcome } = await import('./onboarding');
+    scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: true };
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    scope.live = { orgId: null, userId: null, stepUpOwed: false };
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    scope.live = { orgId: 'org-1', userId: 'user-1', stepUpOwed: false };
+    hold.value = 'owed';
+    await recordTourOutcome('mobile-home', 1, 'dismissed');
+    expect(store.items.size).toBe(0);
+  });
+});
+
+describe('mobile-tour.tsx reads again when the account or its gate changes (N69)', () => {
+  const MOBILE_ROOT = path.resolve(__dirname, '../..');
+  const tour = readFileSync(
+    path.join(MOBILE_ROOT, 'src/components/onboarding/mobile-tour.tsx'),
+    'utf8',
+  )
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/\s+/g, ' ');
+  it('an unread state is read again once the account is known, the code entered and the lock lifted', () => {
+    expect(tour).toContain('const { user: authUser, mfaRequired, locked } = useAuth();');
+    expect(tour).toContain("const gateKey = `${authUser?.id ?? ''}|${mfaRequired}|${locked}`;");
+    expect(tour).toContain('}, [tour.id, tour.version, stateRead, offline, gateKey]);');
   });
 });

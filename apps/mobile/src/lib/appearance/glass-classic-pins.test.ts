@@ -605,8 +605,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
   // exits the tour, as a tap does; the background's existing label is unchanged; owner's yes
   // 2026-12-08). Before this the pin was d7d76676...c030.
+  // Re-pinned for N69 (Classic is meant to change: the tour's saved answers are read again when the
+  // account, its authenticator code or the lock changes, and an account not known yet is offered
+  // nothing, so a tour finished or waved off is not offered again after a restart; nothing is drawn
+  // differently and no new words; owner's delegation 2026-12-08). Before this the pin was
+  // 2e060b84...9626.
   'src/components/onboarding/mobile-tour.tsx':
-    '2e060b846d3d107e3db917b6735bec86f822097370082fb54e65123a5b309626',
+    'd66a91f2bc257dc1a77d75c3af2ed11eee144de62533113bd2ff0f293aa41d44',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
