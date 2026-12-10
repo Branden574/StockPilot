@@ -7,13 +7,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeSupabaseStub, servedLikePostgrest } from '@/test/supabase-mock';
 
-const { createAdminClientMock, unstableCacheMock } = vi.hoisted(() => ({
+const { createAdminClientMock, unstableCacheMock, reportError } = vi.hoisted(() => ({
   createAdminClientMock: vi.fn(),
+  reportError: vi.fn(async (..._args: unknown[]) => {}),
   unstableCacheMock: vi.fn((fn: unknown, _keys?: unknown, _opts?: unknown) => fn),
 }));
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ unstable_cache: unstableCacheMock, revalidateTag: vi.fn() }));
+vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: createAdminClientMock }));
 
 import {
@@ -228,12 +230,28 @@ describe('loadPhoneThumbMapCached', () => {
       data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}?token=${long}`, error: null })),
       error: null,
     }));
-    await loadPhoneThumbMapCached(ORG, WH);
+    const map = await loadPhoneThumbMapCached(ORG, WH);
     expect(console.warn).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`${WH}: 2700 entries`)));
+    // F11-3: and one report to the error reporter, ids and numbers only.
+    await vi.waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
+    expect(reportError.mock.calls[0]?.[1]).toEqual({
+      tag: 'cache_entry_size.orders_phone_thumbmap',
+      level: 'warning',
+      organizationId: ORG,
+      extra: {
+        entry: 'orders_phone_thumbmap',
+        bytes: JSON.stringify(map).length,
+        limitBytes: 2 * 1024 * 1024,
+        warehouseId: WH,
+        count: 2700,
+      },
+    });
     vi.mocked(console.warn).mockClear();
+    reportError.mockClear();
     mapClient(big.slice(0, 100));
     await loadPhoneThumbMapCached(ORG, WH);
     expect(console.warn).not.toHaveBeenCalled();
+    expect(reportError).not.toHaveBeenCalled();
   });
 });
 
@@ -307,4 +325,8 @@ describe('orders-phone-catalog.ts source', () => {
   });
 });
 
-const PHONE_THUMB_MAP_PIN = '55b42f273cf3a91716bbbca6356b959f9152ebc748a3e2e75eccdf7a8601a71b';
+// Re-pinned 2026-12-10 (F11-3): the builder also reports its size to the error
+// reporter past 75 % of Next's 2 MB entry limit. The map's answer is unchanged
+// and the key stays orders-phone-thumbmap-v1 (it is a stated constant, so this
+// edit rotates nothing).
+const PHONE_THUMB_MAP_PIN = '68c658289ab13d512530a4753a5d5289ea53935ff7150fac84113ef83649d1a7';

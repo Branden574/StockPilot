@@ -18,6 +18,12 @@ import { describe, expect, it } from 'vitest';
 const FILE = path.resolve(__dirname, 'orders-new-catalog.ts');
 
 const PINS: Record<string, string> = {
+  // Re-pinned 2026-12-10 (F11-3, cache size tripwires): the thumb map and the
+  // delivery sites callbacks each report their own size to the error reporter
+  // when it passes 75 % of Next's 2 MB entry limit (server/services/lib/
+  // cache-entry-size.ts). The value, the key parts, the TTLs and the tags are
+  // unchanged; the callback edit rotates each implicit key once on deploy (one
+  // cache miss per entry; the prewarm cron refills them).
   // Re-pinned 2026-12-09: a comment inside loadCatalogThumbMapCached named a real
   // warehouse and now says Warehouse A. Code, key parts and value shape are
   // unchanged; the key rotates once on deploy (one cache miss).
@@ -33,7 +39,7 @@ const PINS: Record<string, string> = {
   // parts + arguments) is too and no warm entry goes cold on deploy; tags are
   // checked at read time from the call site's list.
   loadCatalogItemsCached: '44e54eeed6837b7fca2492c2bfa3ced644137e2d05630a37fb4d84295a3ce142',
-  loadCatalogThumbMapCached: '62ddfae0a82c0b3d316c520b9494adda9710185b1181af31b6ba908a5aaf16d0',
+  loadCatalogThumbMapCached: 'fc692d600b0e4978293bd1888e5249620d2843cb363af67699dd1e72179b9aeb',
   // Re-pinned 2026-11-01 (B47 part B): the warehouse's links are read page by
   // page, ordered by charter, and a failed page names its PostgREST cause, so
   // a warehouse past 1000 links lists every delivery site (here and in the
@@ -52,7 +58,7 @@ const PINS: Record<string, string> = {
   // ships in one deploy, so it still rotates only once. Shape and key parts
   // unchanged.
   loadChartersForWarehouseCached:
-    '6c1bcb8667e5c395d5c8886b9f99d56e1d614658781708f0b42f633916ae2878',
+    'cf5879eb03ec42f1e8085db0ad6e6a3f553319300c251cc7e3b993f2359fc99b',
 };
 
 function initializerHashes(): Record<string, string> {
