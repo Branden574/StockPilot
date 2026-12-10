@@ -15,8 +15,13 @@ import { RELEASES } from './registry';
 /**
  * Added by release-notes/tonight-1210 (2026-12-10): the What's New for the docket items N42, N59, N60 and N63 (web, published)
  * and N65, N67, N68, N69, N70 and N71 (phone, DRAFT until the next phone update). N41 (the "(Edit item)" movement note, the
- * other half of #986) is a stored note and has no entry; N66 (Grid keeps its place) is NOT in this update and is not
- * mentioned. Every sentence the entries quote is pinned to the file that shows it.
+ * other half of #986) is a stored note and has no entry. Every sentence the entries quote is pinned to the file that shows it.
+ *
+ * Re-pinned by release-notes/tonight-1210b (2026-12-10; was: the phone draft held N65, N67 to N71 only, N66 was "NOT in
+ * this update and not mentioned", and the web release was directly below the Liquid Glass draft): the draft now also has
+ * N66 (#1028), N79 (#1042) and the changed Move stock entry (N78, #1041), so it has eight entries and the test that said
+ * N66 is not mentioned says each of the three is; the newer web release (registry.printed-pdf-dates-1210b.test.ts) is
+ * published above this web release, so every position moves down by one and the placeholder takes 2026-12-10T06:28:00Z.
  *
  * When the phone update is published, the flip is written in registry.ts above the draft: status 'published', publishedAt the
  * minute the update went live, the Liquid Glass placeholder to the same minute, and the tests below that say "draft" edited,
@@ -25,6 +30,8 @@ import { RELEASES } from './registry';
 const WEB_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
 const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
 const AT = '2026-12-10T05:03:00Z';
+const NEWEST_AT = '2026-12-10T06:28:00Z';
+const NEWEST_ID = 'printed-pdf-dates-and-count-sheet-parts-2026-12';
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
 const w = (id: string) => web_().entries.find((e) => e.id === id)!;
@@ -47,14 +54,15 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const staffNoPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 describe('the web release and the phone draft: order, status and date', () => {
-  it('sit directly below the Liquid Glass draft, the web release first and the phone draft under it, above the filtered counts draft, and the registry validates', () => {
+  it('sit below the Liquid Glass draft and the newer web release, the web release first and the phone draft under it, above the filtered counts draft, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(WEB_ID);
-    expect(RELEASES[2]?.id).toBe(PHONE_ID);
-    expect(RELEASES[3]?.id).toBe('phone-filtered-counts-2026-12');
-    expect(RELEASES[4]?.id).toBe('filtered-cycle-counts-2026-12');
+    expect(RELEASES[1]?.id).toBe(NEWEST_ID);
+    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    expect(RELEASES[3]?.id).toBe(PHONE_ID);
+    expect(RELEASES[4]?.id).toBe('phone-filtered-counts-2026-12');
+    expect(RELEASES[5]?.id).toBe('filtered-cycle-counts-2026-12');
     expect(web_().revision).toBe(1);
     expect(phone_().revision).toBe(1);
     expect(web_().audience).toBeUndefined();
@@ -74,6 +82,8 @@ describe('the web release and the phone draft: order, status and date', () => {
       'phone-unsent-work-lists-only-your-own-changes',
       'phone-grid-size-run-cards-list-their-racks',
       'phone-move-stock-places-in-rows-by-aisle',
+      'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
+      'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
     ]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
@@ -85,15 +95,16 @@ describe('the web release and the phone draft: order, status and date', () => {
     // #1021 (N63), the last of the four web pull requests, merged at 2026-12-10T01:47:27Z.
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:47:27Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: RELEASES[0]!.publishedAt toBe AT, '2026-12-10T05:03:00Z'): the newer web release is dated 2026-12-10T06:28:00Z, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe(NEWEST_AT);
   });
 
   it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
     // DRAFT TEST: when the phone update is published, this says 'published' and the date is the minute the update went live.
     expect(phone_().status).toBe('draft');
     expect(phone_().publishedAt).toBe(AT);
-    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[4]!.publishedAt));
   });
 
   it('the registry carries the flip, in words, above the phone draft', () => {
@@ -104,6 +115,8 @@ describe('the web release and the phone draft: order, status and date', () => {
     expect(block).toContain('set `publishedAt` to the whole minute at or after the update went live');
     expect(block).toContain("Liquid Glass placeholder's `publishedAt`");
     expect(block).toContain('N66');
+    expect(block).toContain('N78');
+    expect(block).toContain('N79');
   });
 });
 
@@ -119,8 +132,11 @@ describe('the phone draft never leaves the server', () => {
     expect(registryFingerprint(RELEASES)).not.toContain(PHONE_ID);
   });
 
-  it('the web release is the newest notice for an owner, and reaches the right readers', () => {
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(WEB_ID);
+  it('the web release is the newest notice for an owner once the newer web release is read, and reaches the right readers', () => {
+    // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: buildReleaseList(RELEASES, everything, [], null)): the newer web release is the newest notice, so this one is the newest once that one is read.
+    const newestRead = { release_id: NEWEST_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T06:29:00Z', read_at: '2026-12-10T06:29:00Z' };
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(NEWEST_ID);
+    expect(buildReleaseList(RELEASES, everything, [newestRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual(web_().entries.map((e) => e.id));
     expect(ids(noModule)).toEqual(['edit-item-emptied-size-clears-the-size']);
@@ -164,7 +180,7 @@ describe('who is told', () => {
     expect(webSrc('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain("if (!can(ctx, 'cycle_counts:read') && !can(ctx, 'stock:adjust'))");
   });
 
-  it('the phone entries: sign-in, lock, tour and Unsent work reach every member; the Grid names items:read; Move stock names stock:transfer', () => {
+  it('the phone entries: sign-in, lock, tour and Unsent work reach every member; the Grid, the Grid keeping its place and the Items heading name items:read; Move stock names stock:transfer', () => {
     for (const id of [
       'phone-touch-id-iphones-are-told-about-touch-id',
       'phone-lock-sheet-use-password-instead-goes-to-sign-in',
@@ -176,6 +192,8 @@ describe('who is told', () => {
     }
     expect(p('phone-grid-size-run-cards-list-their-racks').audience).toEqual({ anyPermission: ['items:read'] });
     expect(p('phone-move-stock-places-in-rows-by-aisle').audience).toEqual({ anyPermission: ['stock:transfer'] });
+    expect(p('phone-items-and-books-grid-keep-their-place-at-a-new-text-size').audience).toEqual({ anyPermission: ['items:read'] });
+    expect(p('phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes').audience).toEqual({ anyPermission: ['items:read'] });
     expect(PERMISSIONS).toContain('items:read');
     expect(PERMISSIONS).toContain('stock:transfer');
     expect(mobileSrc('app/item/[id].tsx')).toContain("const canTransfer = showWriteCtaForRole(role, permissions, 'stock:transfer');");
@@ -303,15 +321,71 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('"Racks A3, B1", or "Racks A3, B1 +2" when there are four');
   });
 
-  it('Move stock: Unplaced first, rows by aisle, Other, Crates, and "+ New rack…" last', () => {
+  it('Move stock: one warehouse\'s places (N78), Unplaced first, rows by aisle, Other, Crates, and "+ New rack…" last', () => {
     const rows = mobileSrc('src/lib/location-chip-rows.ts');
     expect(rows).toContain("export const OTHER_ROW_HEADER = 'Other';");
     expect(rows).toContain("export const CRATES_ROW_HEADER = 'Crates';");
-    expect(mobileSrc('src/components/move-stock-modal.tsx')).toContain('const destChipRows = buildLocationChipRows(destChoices);');
-    expect(mobileSrc('src/components/move-stock-modal.tsx')).toContain('"+ New rack…"');
+    const modal = mobileSrc('src/components/move-stock-modal.tsx');
+    expect(modal).toContain('const destChipRows = buildLocationChipRows(destChoices);');
+    expect(modal).toContain('"+ New rack…"');
+    // N78 (#1041): free-form Move stock narrows to the warehouse of the holding chosen under FROM, and a pick outside it is cleared.
+    expect(modal).toContain('scope: source ? moveDestinationScope(source, selected) : { kind: \'none\' },');
+    expect(modal).toContain('moveDestinationScope(source, h),');
+    expect(modal).toContain('if (stale) setToId(\'\');');
+    expect(modal).toContain('FROM');
+    const form = mobileSrc('src/lib/move-stock-form.ts');
+    expect(form).toContain("if (source.mode === 'choice') return { kind: 'all' };");
+    expect(form).toContain("case 'warehouse':\n      return destination.warehouseId === scope.warehouseId;");
+    // Unplaced is not offered off Staging or Unplaced (SP-053), and only those two.
+    expect(mobileSrc('src/components/move-stock-destinations.ts')).toContain("if (opts.fixedPutAway || awaitingPutAway(source)) return [...PLACEMENT_ONLY];");
     const e = p('phone-move-stock-places-in-rows-by-aisle');
+    expect(e.whatChanged).toContain('Move stock from an item now offers only the places in the warehouse of the holding chosen under FROM.');
     expect(e.whatChanged).toContain('"+ New rack…" comes last on its own');
-    expect(e.whatChanged).toContain('"3" with 3-A and 3-B, then "28" with 28-A and 28-C');
+    expect(e.whatChanged).toContain('In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced).');
+    expect(e.whatChanged).toContain('"3" with 3-A and 3-B comes before "28"');
+    expect(e.howItAffectsYou).toContain('switches the list to that holding\'s warehouse');
+    // A book: switching FROM only un-selects the chip, and the four rack and crate boxes are not emptied (N89 is a separate fix).
+    expect(e.howItAffectsYou).toContain('is no longer selected');
+    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.');
+    expect(e.howItAffectsYou).toContain('Put-away is unchanged');
+    // The sentence that said the places offered are unchanged is gone: N78 changes them.
+    expect(text({ summary: '', entries: [e] })).not.toMatch(/so are the places offered|places offered are unchanged/i);
+  });
+
+  it('the Grid keeps its place at a new text size (N66): the Grid list is keyed by the text size, the Table is not, and a failed jump goes by the average card height', () => {
+    expect(mobileSrc('app/(drawer)/(tabs)/inventory.tsx')).toContain("`list-${gridMode ? `grid-${gridColumns}-${scaleKey}` : 'list'}`");
+    expect(mobileSrc('app/(drawer)/(tabs)/books.tsx')).toContain("`list-${gridMode ? `grid-${gridColumns}-${scaleKey}` : 'list'}`");
+    const anchor = mobileSrc('src/lib/grid-place-anchor.ts');
+    expect(anchor).toContain('const offset = info.averageItemLength * info.index;');
+    expect(anchor).toContain('return row !== null && row > 0;');
+    const hook = mobileSrc('src/lib/use-keep-grid-place.ts');
+    expect(hook).toContain("scrollToIndex({ index: next.row, animated: false, viewPosition: 0 })");
+    expect(hook).toContain('enabled: boolean;');
+    const e = p('phone-items-and-books-grid-keep-their-place-at-a-new-text-size');
+    expect(e.whatChanged).toContain('goes back to the row of cards that was first on screen');
+    expect(e.whatChanged).toContain('This includes the last rows of a page.');
+    expect(e.whyItMatters).toBe('Before, after a text size change the Grid showed other cards.');
+    expect(text({ summary: '', entries: [e] })).not.toMatch(/six to nine|long page/i);
+    expect(e.howItAffectsYou).toContain('The Table is unchanged, and so is a Grid at the top of its list.');
+  });
+
+  it('Items at the largest text sizes (N79): the heading, the title and the note are the list\'s header; the search, Table and Grid, the filter pill and the tour stay pinned', () => {
+    const inv = mobileSrc('app/(drawer)/(tabs)/inventory.tsx');
+    expect(inv).toContain('const headScrolls = stackRows;');
+    expect(inv).toContain('ListHeaderComponent={headScrolls ? scrollingHead : listHeader}');
+    expect(inv).toContain('`INVENTORY · ${datasetRowCount.toLocaleString()} ITEMS`');
+    expect(inv).toContain('Items\n            <Em>.</Em>');
+    expect(inv).toContain('`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} items.');
+    expect(inv).toContain('{lg ? null : headScrolls ? null : (');
+    expect(inv).toContain('{truncated && !headScrolls ? (');
+    expect(inv).toContain('{inventoryTour ? <MobileTour tour={inventoryTour} /> : null}');
+    expect(inv).toContain('{loading && !noWorkspace ? (');
+    expect(mobileSrc('src/lib/dynamic-type-layout.ts')).toContain('export const ROW_STACK_FONT_SCALE = 1.4;');
+    const e = p('phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes');
+    expect(e.whatChanged).toContain('"INVENTORY · 1,306 ITEMS"');
+    expect(e.whatChanged).toContain('the title "Items."');
+    expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,306 items."');
+    expect(e.whyItMatters).toContain('Before, at the very largest text size with more than 1,000 items,');
   });
 });
 
@@ -323,11 +397,14 @@ describe('the wording rules', () => {
     expect(text(phone_())).not.toMatch(banned);
   });
 
-  it('every phone entry says it is the iPhone app, and none mentions the Grid keeping its place (N66, not in this update)', () => {
+  it('every phone entry says it is the iPhone app, and the Grid keeping its place (N66) and the Items heading scrolling away (N79) are in the update', () => {
+    // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: none of the entries mentions the Grid keeping its place or scrolling, N66 not being in this update): N66 and N79 are in this update now.
     for (const e of phone_().entries) {
       expect(e.whatChanged.startsWith('In the iPhone app')).toBe(true);
     }
-    expect(text(phone_())).not.toMatch(/keeps? its place|scroll|N66/i);
+    expect(text(phone_())).toMatch(/keep their place/i);
+    expect(text(phone_())).toMatch(/scroll away/i);
+    expect(phone_().entries).toHaveLength(8);
     expect(phone_().summary.startsWith('In the iPhone app')).toBe(true);
   });
 

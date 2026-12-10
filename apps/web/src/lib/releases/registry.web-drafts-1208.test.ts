@@ -10,6 +10,7 @@ import {
 } from '@stockpilot/core';
 import { modulePlanRefusalMessage } from '@/lib/modules/module-plan';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/tonight-1210b (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the release of printed PDF dates and count sheet parts, and the Liquid Glass placeholder minute 2026-12-10T05:03:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T06:28:00Z. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the release of Edit item, Receive items, link removal and count sheet speed and the phone draft of Touch ID, lock, tour, Unsent work and rack rows, and the Liquid Glass placeholder minute 2026-12-10T03:17:00Z): the web release is published at the top, below the Liquid Glass draft, with the phone draft under it, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T05:03:00Z. Nothing is loosened.
 // Re-pinned by release-notes/whats-new-f14-7 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the filtered cycle counts release, and the Liquid Glass placeholder minute 2026-12-10T01:47:00Z): that release is published at the top, below the Liquid Glass draft, with the phone filtered counts draft between them, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T03:17:00Z.
 // Re-pinned by release-notes/whats-new-n64 (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the rack grid release, and the Liquid Glass placeholder minute 2026-12-09T23:16:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T01:47:00Z.
@@ -45,9 +46,9 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
     expect(RELEASES.filter((r) => r.id === A_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === B_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[12]?.id).toBe(B_ID);
-    expect(RELEASES[13]?.id).toBe(A_ID);
-    expect(RELEASES[14]?.id).toBe(PLAIN_ID);
+    expect(RELEASES[13]?.id).toBe(B_ID);
+    expect(RELEASES[14]?.id).toBe(A_ID);
+    expect(RELEASES[15]?.id).toBe(PLAIN_ID);
     for (const r of [releaseA(), releaseB()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);
@@ -58,10 +59,10 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are dated whole minutes in the past, each after the release below, and the Liquid Glass placeholder takes the newest minute', () => {
     expect(releaseA().publishedAt).toBe(A_AT);
     expect(releaseB().publishedAt).toBe(B_AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T05:03:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
     expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
-    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[14]!.publishedAt));
+    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[15]!.publishedAt));
   });
 
   it('carry entries 1 to 9 in the first release and entries 10 to 17 and the portal plan rule in the second, in order', () => {

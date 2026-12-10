@@ -1,0 +1,200 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  audienceIncludes,
+  MODULE_REGISTRY,
+  PERMISSIONS,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { buildReleaseList, legacyAnnouncementsFor, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/tonight-1210b (2026-12-10): the What's New for N73 (#1038, the date in the header of printed PDFs
+ * uses the organization's time zone) and N72b (#1043, the other parts of a long count sheet take no more of the export
+ * limit). Web only, published. Every sentence is pinned to the file that shows it.
+ *
+ * Re-pinned by release-notes/tonight-1210b (2026-12-10; was: two entries, the dates in one entry for six permissions and no module): REVIEW-1050 found three of the six printing paths also check a module, so the dates are four entries, each with its own permission and module, the "report table" words are "report PDF", the Inventory valuation and Reorder forecast "as of" lines are said to be still Pacific (N88), and the parts entry says what happens when a part is opened early and that the count sheet and variance report share one part.
+ */
+const ID = 'printed-pdf-dates-and-count-sheet-parts-2026-12';
+const AT = '2026-12-10T06:28:00Z';
+const PO = 'printed-purchase-order-dates-use-the-organizations-time-zone';
+const SHEET = 'printed-count-sheet-date-uses-the-organizations-time-zone';
+const REPORTS = 'printed-report-and-inventory-pdf-dates-use-the-organizations-time-zone';
+const ORDERS = 'printed-orders-export-date-uses-the-organizations-time-zone';
+const DATES_IDS_ORDERS = ORDERS;
+const PARTS = 'count-sheet-parts-take-one-export-per-count';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const webSrc = (path: string) => source(`../../${path}`);
+
+const everything: ReleaseViewer = {
+  role: 'owner',
+  permissions: [...PERMISSIONS],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
+const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
+
+describe('the printed PDF dates and count sheet parts release: order, status and date', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the Edit item, Receive items release, with five entries, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('size-receive-headings-link-removal-and-count-sheet-speed-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => e.id)).toEqual([PO, SHEET, REPORTS, ORDERS, PARTS]);
+    expect(release().entries.length).toBeLessThanOrEqual(12);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('is dated on a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(Date.parse(AT) % 60_000).toBe(0);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    // #1043, the later of the two pull requests, merged 7ea565e12 well before this minute.
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+  });
+
+  it('is the newest notice for an owner, and whoever it does not reach is not offered it', () => {
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(ID);
+    const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === ID)?.entries.map((e) => e.id) ?? [];
+    expect(ids(everything)).toEqual([PO, SHEET, REPORTS, ORDERS, PARTS]);
+    // With no module on, only the entry with no module gate is told.
+    expect(ids(noModule)).toEqual([REPORTS]);
+    expect(ids(nothing)).toEqual([]);
+  });
+});
+
+describe('who is told', () => {
+  it('each dates entry names the permission its route checks and the module its service checks', () => {
+    // Purchase order PDF: the route and PurchaseOrdersService.get.
+    expect(webSrc('app/api/purchase-orders/[id]/pdf/route.tsx')).toContain("can(ctx, 'purchase_orders:read')");
+    expect(webSrc('server/services/purchase-orders.ts')).toContain("'purchase_orders'");
+    // Count sheet and variance report: the route and CycleCountsService.get.
+    expect(webSrc('app/api/cycle-counts/[id]/pdf/route.tsx')).toContain("can(ctx, 'cycle_counts:read') ? 'cycle_counts:read' : 'stock:adjust'");
+    expect(webSrc('server/services/cycle-counts.ts')).toContain("'cycle_counts'");
+    // Orders export: the route and OrderRequestsService.exportRows.
+    expect(webSrc('app/api/orders/export.pdf/route.tsx')).toContain("can(ctx, 'orders:approve')");
+    expect(webSrc('server/services/order-requests.ts')).toContain("'orders'");
+    // Inventory snapshot, report PDFs and inventory export: a permission each, no module.
+    expect(webSrc('app/api/reports/inventory-snapshot/pdf/route.tsx')).toContain("assertPermission(ctx, 'reports:export')");
+    expect(webSrc('app/api/reports/[slug]/pdf/route.tsx')).toContain("assertPermission(ctx, 'reports:export')");
+    expect(webSrc('app/api/inventory/export/route.tsx')).toContain("can(ctx, 'items:export')");
+    for (const permission of ['purchase_orders:read', 'cycle_counts:read', 'stock:adjust', 'reports:export', 'items:export', 'orders:approve']) {
+      expect(PERMISSIONS).toContain(permission);
+    }
+    for (const moduleId of ['purchase_orders', 'cycle_counts', 'orders']) expect(Object.keys(MODULE_REGISTRY)).toContain(moduleId);
+    expect(entry(PO).audience).toEqual({ anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] });
+    expect(entry(SHEET).audience).toEqual({ anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] });
+    expect(entry(REPORTS).audience).toEqual({ anyPermission: ['reports:export', 'items:export'] });
+    expect(entry(ORDERS).audience).toEqual({ anyPermission: ['orders:approve'], modules: ['orders'] });
+    // A viewer with only purchase_orders:read in an organization with Purchase orders off is not told the purchase order entry.
+    const viewerNoPo: ReleaseViewer = { role: 'viewer', permissions: ['purchase_orders:read'], enabledModules: [] };
+    expect(audienceIncludes(entry(PO).audience, viewerNoPo)).toBe(false);
+    expect(audienceIncludes(entry(PO).audience, { ...viewerNoPo, enabledModules: ['purchase_orders'] })).toBe(true);
+    expect(audienceIncludes(entry(SHEET).audience, { role: 'staff', permissions: ['stock:adjust'], enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(entry(ORDERS).audience, { role: 'manager', permissions: ['orders:approve'], enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(entry(REPORTS).audience, { role: 'staff', permissions: ['items:export'], enabledModules: [] })).toBe(true);
+    expect(audienceIncludes(entry(REPORTS).audience, nothing)).toBe(false);
+  });
+
+  it('the parts entry: whoever can open a count (read or adjust) with Cycle counts on, as the count sheet route checks', () => {
+    expect(entry(PARTS).audience).toEqual({ anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] });
+    expect(webSrc('app/api/cycle-counts/[id]/pdf/route.tsx')).toContain("can(ctx, 'cycle_counts:read') ? 'cycle_counts:read' : 'stock:adjust'");
+    expect(audienceIncludes(entry(PARTS).audience, noModule)).toBe(false);
+  });
+});
+
+describe('the words are pinned to the code', () => {
+  it('the dates: the header prints in the organization\'s time zone, and so do the PO "Created", the receipts and the snapshot "as of"', () => {
+    const branding = webSrc('lib/pdf/branding.tsx');
+    expect(branding).toContain('const dateLabel = formatDateForPdf(documentDate ?? new Date(), timeZone);');
+    expect(branding).toContain('  timeZone: string;');
+    const po = webSrc('lib/pdf/po.tsx');
+    expect(po).toContain('subtitle={po.createdAt ? `Created ${formatDateForPdf(po.createdAt, timeZone)}` : undefined}');
+    expect(po).toContain('{formatDateForPdf(r.receivedAt, timeZone)}');
+    expect(po).toContain("<Text>{formatDateForPdf(po.expectedAt, 'UTC')}</Text>");
+    const snapshot = webSrc('lib/pdf/inventory-snapshot.tsx');
+    expect(snapshot).toContain('const generated = formatDateForPdf(asOf, timeZone);');
+    expect(snapshot).toContain('`${org.name} · as of ${generated}`');
+    expect(webSrc('app/api/reports/inventory-snapshot/pdf/route.tsx')).toContain('const stamp = asOf.slice(0, 10);');
+    expect(webSrc('lib/pdf/cycle-count.tsx')).toContain('const madeLabel = `Made ${formatDateTimeForPdf(generatedAt, cycle.timeZone)}`;');
+    for (const file of ['lib/pdf/po.tsx', 'lib/pdf/cycle-count.tsx', 'lib/pdf/inventory-snapshot.tsx', 'lib/pdf/inventory-export-pdf.tsx', 'lib/pdf/orders-export-pdf.tsx', 'lib/pdf/report-table.tsx']) {
+      expect(webSrc(file)).toContain('timeZone={');
+    }
+    for (const file of ['server/lib/purchase-order-pdf.tsx', 'app/api/cycle-counts/[id]/pdf/route.tsx', 'app/api/reports/inventory-snapshot/pdf/route.tsx', 'app/api/inventory/export/route.tsx', 'app/api/orders/export.pdf/route.tsx', 'app/api/reports/[slug]/pdf/route.tsx']) {
+      expect(webSrc(file)).toContain('resolveOrgTimezone(');
+      expect(webSrc(file)).toContain('timezone');
+    }
+    // The Inventory valuation and Reorder forecast "as of" lines are still Pacific (N88 fixes them): the entry must say so, not claim they moved.
+    expect(webSrc('app/api/reports/[slug]/pdf/route.tsx')).toContain('as of ${formatDateForPdf(new Date())}');
+    const po_ = entry(PO);
+    expect(po_.whatChanged).toContain('the "Created" date and each receipt date');
+    expect(po_.howItAffectsYou).toContain('The expected delivery date is a calendar date and is not moved.');
+    const sheet = entry(SHEET);
+    expect(sheet.whyItMatters).toContain('"Made" date in the footer');
+    const rep = entry(REPORTS);
+    expect(rep.whatChanged).toContain('Inventory snapshot (the PDF button at the top of Reports)');
+    expect(rep.whatChanged).toContain('"as of" date on the Inventory snapshot');
+    expect(rep.howItAffectsYou).toContain('On the Inventory valuation and Reorder forecast report PDFs, the "as of" line under the title is still in Pacific time');
+    expect(rep.howItAffectsYou).toContain('The file name of an Inventory snapshot still takes its date from UTC.');
+    expect(webSrc('app/(dashboard)/dashboard/reports/page.tsx')).toContain('<PdfDownloadDropdown baseUrl="/api/reports/inventory-snapshot/pdf" />');
+    for (const e of release().entries.slice(0, 4)) {
+      expect(e.howItAffectsYou).toContain('Settings, Organization, Timezone');
+      expect(e.whatToDo).toContain('ask an owner or admin');
+    }
+    expect(entry(DATES_IDS_ORDERS).whatChanged).toContain('(Export, then PDF (print), on Orders)');
+    expect(webSrc('app/(dashboard)/dashboard/settings/organization/page.tsx')).toContain('title="Timezone"');
+    expect(webSrc('app/(dashboard)/dashboard/settings/organization/page.tsx')).toContain('title="Organization"');
+    expect(release().summary).toContain('orders export or report PDF now uses');
+    expect(release().summary).not.toMatch(/report table/);
+  });
+
+  it('the parts: a count over 1,000 lines prints in parts, the paid record is written after the count is read, each other part is free once for an hour, within a 40 an hour limit', () => {
+    const limit = webSrc('lib/export-rate-limit.ts');
+    expect(limit).toContain("const rl = await checkRateLimit(`export:${userId}`, 40, 60 * 60 * 1000, 'closed');");
+    expect(limit).toContain('const COUNT_SHEET_PAID_WINDOW_MS = 60 * 60 * 1000;');
+    expect(limit).toContain('if (!(parts > 1)) return;');
+    expect(limit).toContain('// Each part once an hour: the same part again is charged.');
+    expect(limit).toContain('if (!(part >= 1 && part <= Number(row.count))) return false;');
+    // One key per part number, with no document type, so a count sheet part and the variance report part are the same part.
+    expect(limit).toContain('`export-count-sheet-part:${organizationId}:${userId}:${countId.toLowerCase()}:${part}`');
+    const route = webSrc('app/api/cycle-counts/[id]/pdf/route.tsx');
+    expect(route).toContain('countSheetPartAlreadyPaid(');
+    expect(route).toContain('await noteCountSheetPrinted(ctx.userId, ctx.organizationId, id, part.part, part.parts);');
+    // The record is written after the count was read.
+    expect(route.indexOf('await noteCountSheetPrinted(')).toBeGreaterThan(route.indexOf('countSheetPart(ordered, partNumber)'));
+    const button = webSrc('components/cycle-counts/count-sheet-print-button.tsx');
+    expect(button).toContain("const label = kind === 'count_sheet' ? 'Print count sheet' : 'Variance report PDF';");
+    expect(button).toContain('if (parts <= 1) {');
+    const e = entry(PARTS);
+    expect(e.whatChanged).toContain('A count of more than 1,000 lines prints in numbered parts.');
+    expect(e.whatChanged).toContain('Once that part has opened, each other part of the same count takes none for the next hour.');
+    expect(e.whatChanged).toContain('This is the same for a count sheet and for a variance report.');
+    expect(e.whyItMatters).toContain('a count of 41 parts or more could not be printed in one hour');
+    expect(e.howItAffectsYou).toContain('So does a part you open before the first one has opened.');
+    expect(e.howItAffectsYou).toContain('Part 2 of the count sheet and part 2 of the variance report of one count are the same part.');
+    expect(e.howItAffectsYou).toContain('The limit is still 40 exports an hour');
+  });
+});
+
+describe('the wording rules', () => {
+  const banned = /\bbook(ed)? (on hand|quantity)|\bbook quantity|workspace|[\u{1F300}-\u{1FAFF}]|iPhone|phone app/u;
+  it('no emoji, no "workspace", never "book" for a recorded quantity, and nothing about the phone', () => {
+    const all = [release().title, release().summary, ...release().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo])].join(' ');
+    expect(all).not.toMatch(banned);
+    for (const e of release().entries) {
+      for (const field of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) expect(field.trim().length).toBeGreaterThan(0);
+    }
+  });
+});
