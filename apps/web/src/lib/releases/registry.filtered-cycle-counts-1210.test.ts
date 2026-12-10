@@ -35,6 +35,10 @@ import { RELEASES } from './registry';
 const WEB_ID = 'filtered-cycle-counts-2026-12';
 const PHONE_ID = 'phone-filtered-counts-2026-12';
 const WEB_AT = '2026-12-10T03:17:00Z';
+// Re-pinned by release-notes/tonight-1210: the placeholder and the newest published release now carry the later release written that night.
+const TONIGHT_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
+const TONIGHT_AT = '2026-12-10T05:03:00Z';
+const tonightRead = { release_id: TONIGHT_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T04:01:00Z', read_at: '2026-12-10T04:01:00Z' };
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
 const startEntry = () => web_().entries.find((e) => e.id === 'start-a-count-from-a-filter')!;
@@ -60,13 +64,13 @@ const staff: ReleaseViewer = { role: 'staff', permissions: ['stock:adjust'], ena
 const viewerWithRead: ReleaseViewer = { role: 'viewer', permissions: ['cycle_counts:read'], enabledModules: ['cycle_counts'] };
 
 describe('the two filtered cycle counts releases: order, status and date', () => {
-  it('sit below the Liquid Glass draft, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
+  it('sit below the Liquid Glass draft, the tonight web release and the tonight phone draft, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(PHONE_ID);
-    expect(RELEASES[2]?.id).toBe(WEB_ID);
-    expect(RELEASES[3]?.id).toBe('rack-grid-2026-12');
+    expect(RELEASES[3]?.id).toBe(PHONE_ID);
+    expect(RELEASES[4]?.id).toBe(WEB_ID);
+    expect(RELEASES[5]?.id).toBe('rack-grid-2026-12');
     expect(web_().revision).toBe(1);
     expect(phone_().revision).toBe(1);
     expect(web_().audience).toBeUndefined();
@@ -76,13 +80,13 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('the web release is published on the whole minute after #1031 went live (2026-12-10T03:16:22Z), in the past, and the Liquid Glass placeholder takes the same minute', () => {
+  it('the web release is published on the whole minute after #1031 went live (2026-12-10T03:16:22Z), in the past, and the Liquid Glass placeholder takes the later minute of the tonight web release', () => {
     expect(web_().status).toBe('published');
     expect(web_().publishedAt).toBe(WEB_AT);
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T03:16:22Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
-    expect(RELEASES[0]!.publishedAt).toBe(WEB_AT);
+    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    expect(RELEASES[0]!.publishedAt).toBe(TONIGHT_AT);
   });
 
   it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
@@ -116,7 +120,7 @@ describe('the phone draft never leaves the server', () => {
   });
 
   it('the web release is the newest notice for a manager and reaches the right readers', () => {
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(WEB_ID);
+    expect(buildReleaseList(RELEASES, everything, [tonightRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([startEntry().id, sheetEntry().id]);
     expect(ids(noModule)).toEqual([]);

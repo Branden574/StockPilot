@@ -263,7 +263,10 @@ export const RELEASES: Release[] = [
     // Moved again by release-notes/whats-new-f14-7 (2026-12-10; was: '2026-12-10T01:47:00Z'): the filtered cycle counts
     // release below is dated 2026-12-10T03:17:00Z, so the placeholder is that same minute. The phone draft just below
     // it holds the same minute until it is published (the flip is written beside it).
-    publishedAt: '2026-12-10T03:17:00Z',
+    // Moved again by release-notes/tonight-1210 (2026-12-10; was: '2026-12-10T03:17:00Z'): the Edit item Size, Receive items
+    // headings, link removal and count sheet speed release below is dated 2026-12-10T05:03:00Z, so the placeholder is that
+    // same minute. The phone draft below it holds the same minute until it is published.
+    publishedAt: '2026-12-10T05:03:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -348,6 +351,190 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12',
+    revision: 1,
+    // Web only. Four web pull requests merged since the filtered cycle counts release was drafted, none with an entry:
+    // #986 (N42; its other half, N41, is a movement note and is left out), #1014 (N59), #1013 (N60) and #1021 (N63). All
+    // are live on the website (each deploys on merge). Left out on purpose: #1022 and #1020 already have entries.
+    // publishedAt is the whole minute this release was written (2026-12-10T05:03:00Z), after the filtered cycle counts
+    // release below it; the Liquid Glass placeholder takes the same minute. Who is told: the Edit item page checks
+    // items:update; Receive items is offered when canPostReceipt holds (manager or above, stock:adjust, Receiving on);
+    // the link editor page checks public_links:manage with Public requests on; the count sheet entry names what the
+    // count page and the sheet's route check. An audience lists any-of values within a dimension, so each names the
+    // permission its screen asks for and links no page.
+    status: 'published',
+    title: 'Emptied Size, Receive items headings, link removal counts and faster count sheets',
+    summary:
+      'On Edit item, emptying the Size box now clears the size. On Receive items, the size run column headings no longer overlap. When removing items from a public request link stops part-way, the message counts only the items that were on the link. A long count\'s sheet or variance report is made much faster.',
+    publishedAt: '2026-12-10T05:03:00Z',
+    entries: [
+      {
+        id: 'edit-item-emptied-size-clears-the-size',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Emptying the Size box on Edit item clears the size',
+        whatChanged:
+          'On Edit item, emptying the Size box of an item that has a size and saving now clears the size. If the item\'s category requires a size, "Enter a size." shows under the box and nothing is saved.',
+        whyItMatters: 'Before, the page said "Item updated." but kept the old size.',
+        howItAffectsYou:
+          'Emptying the Jersey number box already cleared the number, and now the Size box does the same. An item whose Size box you leave as it was saves as before.',
+        whatToDo: 'To remove a size, empty the Size box on Edit item and save.',
+        audience: { anyPermission: ['items:update'] },
+      },
+      {
+        id: 'receive-items-size-run-headings-fit',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Receive items: the size run headings no longer run into each other',
+        whatChanged:
+          'On Receive items for a purchase order with a size run, the column headings (Size, Ordered, Already, Receiving, Accepted, Rejected and Variance) no longer overlap at a window 1280 pixels wide or narrower. Each figure now has a full share of the row. If a heading is still too narrow, it ends in an ellipsis inside its own column and shows in full when you point at it.',
+        whyItMatters: 'Before, "Ordered" touched "Already" and "Rejected" covered the end of "Accepted".',
+        howItAffectsYou:
+          'Only the headings and the column widths changed. The figures, Receive all ordered and what is posted are the same. On a narrow window each size still stacks, with every figure labelled.',
+        whatToDo: 'No action needed.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['stock:adjust'],
+          modules: ['receiving'],
+        },
+      },
+      {
+        id: 'public-link-removal-counts-what-was-on-the-link',
+        category: 'fixed',
+        area: 'Public request links',
+        title: 'Removing items from a public request link counts only what was on the link',
+        whatChanged:
+          'When removing items from a public request link\'s catalog stops part-way because of an error, "Removed N items" now counts only the items that were on the link. The audit log lists those same items.',
+        whyItMatters:
+          'Before, items you had selected that were not on the link were counted as removed, so the message could say "Removed 100 items" when only 50 of them had been on the link.',
+        howItAffectsYou:
+          'The sentence is the same: "Removed N items. M items were not removed because of an error. Run it again to finish." M counts the selected items whose removal did not run, so it can be larger than the number still on the link.',
+        whatToDo: 'If you see that message, choose the Remove button in the same window again to finish.',
+        audience: { anyPermission: ['public_links:manage'], modules: ['public_requests'] },
+      },
+      {
+        id: 'count-sheet-is-made-in-step-with-its-lines',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'A long count\'s sheet or variance report is made much faster',
+        whatChanged:
+          'The count sheet and the variance report are now made in time that grows in step with the number of lines. A description longer than 500 characters, a location longer than 300 or a SKU longer than 100 is cut and ends in "…".',
+        whyItMatters:
+          'Before, the time grew faster than the number of lines, so the sheet of a long count could take minutes to make.',
+        howItAffectsYou:
+          'Apart from that cut, nothing printed changes: the same lines, pages and footer, with "Page N of M" on every page. The cut only applies to text longer than the limits above.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  // DRAFT: the phone half of tonight's fixes (N65, N67, N68, N69, N70, N71; PRs #1025, #1027, #1026, #1029, #1024 and #1023,
+  // all merged 2026-12-10 between 02:49Z and 03:36Z). They reach phones with the NEXT phone update (an OTA for runtime
+  // 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
+  // registryFingerprint). N66 (Items Grid keeps its place on a text size change, #1028) is NOT in this update and has no
+  // entry. N65 is the only change here to the Grid; it adds to the Grid racks entry already published.
+  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute at or after the update went live (it may not be in the future);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute (dates may not increase going down), and
+  //      move this release above the web release if its minute is later;
+  //   4. add the "Re-pinned by" lines in the release tests (the draft's own tests are in
+  //      registry.tonight-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
+  //   5. read each sentence below against the code at the head the update was built from.
+  // Who is told: stock:transfer is what the item screen and Staging check for Move stock and put-away; items:read is what the
+  // Grid entry names (as the published Grid entries do); the sign-in, lock, tour and Unsent work entries reach every member.
+  {
+    id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Phone: Touch ID wording, the lock sheet, the tour, Unsent work, and racks in rows',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, and Move stock shows its places in rows by aisle.',
+    publishedAt: '2026-12-10T05:03:00Z',
+    entries: [
+      {
+        id: 'phone-touch-id-iphones-are-told-about-touch-id',
+        category: 'fixed',
+        area: 'Signing in',
+        title: 'A Touch ID iPhone is told about Touch ID, not Face ID',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, an iPhone with Touch ID now says Touch ID. The lock screen says "Use Touch ID to unlock." with the button "Unlock with Touch ID", Sign in shows "Sign in with Touch ID", and Settings shows "Touch ID unlock". Before you have turned it on, Sign in says "Sign in with your password first, then enable Touch ID in Settings." or "Enable Touch ID for this account in Settings · Security first."',
+        whyItMatters:
+          'Before, a Touch ID iPhone was told "Look at your screen to unlock." and to "enable Face ID in Settings", and its buttons said Fingerprint.',
+        howItAffectsYou:
+          'Only the words changed. What unlocks the app and when the prompt shows are the same. An iPhone with Face ID reads as before. While the phone is still reading which one it has, the lock screen says "Confirm it’s you to unlock." An Android phone with a fingerprint reader is told the same, and its button still says Fingerprint.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-lock-sheet-use-password-instead-goes-to-sign-in',
+        category: 'fixed',
+        area: 'Signing in',
+        title: 'The lock sheet\'s "Use password instead" goes to sign-in',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, on the lock screen, the "Use password instead" button on the system\'s fingerprint or face sheet now does what the app\'s own "Use password instead" does. The phone signs out on this device only and opens sign-in.',
+        whyItMatters:
+          'Before, that button closed the sheet and the lock screen said "That didn\'t verify. Try again.", so you had to tap the app\'s own button as well.',
+        howItAffectsYou:
+          'Only a check that passes unlocks the app, and a check that does not match still says "That didn\'t verify. Try again." If the system or the app closes the sheet, for example when the app goes to the background, the phone does not sign out. Changes waiting to be sent stay on the phone for the account that made them.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-tour-stays-answered-after-a-restart',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'A tour you finished or waved off stays answered after a restart',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, once you finish a tour or tap "No thanks", it is not offered to you again on this phone, even when StockPilot could not save your answer to your account. Another account on the same phone is still offered its tours, and a newer version of a tour is offered again.',
+        whyItMatters:
+          'Before, "New here? Take a quick tour." could come back on Home and Items after the app was restarted, though you had answered it.',
+        howItAffectsYou:
+          'The answer is kept on the phone for your account only. It is saved when you answer while signed in and, if your account uses an authenticator, after you have entered its code.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-unsent-work-lists-only-your-own-changes',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Unsent work lists only your own changes',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, Settings, Unsent work lists only your own changes. When another account saved changes on this phone that are still waiting, one line says "Changes saved by another account on this phone are waiting for that account." There is no list, no kind, no age and no Discard button for them.',
+        whyItMatters:
+          'Before, on a phone shared by two accounts, the other account\'s waiting change was listed as a row, "Queued by another account", with a Discard button.',
+        howItAffectsYou:
+          'Those changes stay on the phone, untouched, and are sent when that account signs in here again. "Nothing was left unsent." is decided on your own changes only, so it can show under the one line. The Settings row that leads here still counts "from another account".',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-grid-size-run-cards-list-their-racks',
+        category: 'improved',
+        area: 'Items',
+        title: 'Size-run cards on the Items Grid list their racks',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, on the Items Grid a size-run card (one card for every size of a style) now lists the racks its sizes sit on, for example "Racks A3, B1", or "Racks A3, B1 +2" when there are four. A crate on a rack counts as that rack. At the largest text sizes the line wraps instead of being cut off.',
+        whyItMatters:
+          'Before, a size-run card showed its name, how many sizes it had and the total, but not where the stock sat.',
+        howItAffectsYou:
+          'The other group cards already listed their racks. Books has no size runs, so it is unchanged, and so is the Table view.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-move-stock-places-in-rows-by-aisle',
+        category: 'improved',
+        area: 'Items',
+        title: 'Move stock and put-away show their places in rows by aisle',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, the place chips in Move stock and in put-away come in rows. In Move stock, Unplaced is first, with no heading (put-away has no Unplaced). Then comes one row for each aisle, in number order, for example "3" with 3-A and 3-B, then "28" with 28-A and 28-C, so 3 comes before 28. Racks whose names fit no aisle go in a row headed Other, and crates in a row headed Crates. Where you may add racks, "+ New rack…" comes last on its own.',
+        whyItMatters:
+          'Before, the chips were one long wrap in text order, so 3-A came after 29-C.',
+        howItAffectsYou:
+          'What a tap does is unchanged, and so are the places offered. Only the order and the rows are new.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:transfer'] },
       },
     ],
   },
