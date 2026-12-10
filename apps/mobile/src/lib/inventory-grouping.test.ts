@@ -640,11 +640,38 @@ describe('buildGroupedRows — a grouped card names where its placements sit (N5
     expect(header.places).toBe('Racks A3, B1');
   });
 
+  it('hands a size-run header its members, as the other group cards (N65)', () => {
+    const rows = buildGroupedRows(
+      [
+        item({ id: 'a', sku: 'A', name: 'Peg', group_id: 'grp-1', variant_size: '9' }),
+        item({ id: 'b', sku: 'B', name: 'Peg', group_id: 'grp-1', variant_size: '10' }),
+      ],
+      { ...NONE, groupPlacesFor: placesFor },
+    );
+    const header = rows.find((r) => r.kind === 'header') as Extract<
+      GroupedRow<GroupableItem>,
+      { kind: 'header' }
+    >;
+    expect(header.places).toBe('Racks A3, B1');
+  });
+
   it('is null on every header when the screen gives no reader', () => {
     const rows = buildGroupedRows(
       [item({ id: 'a', sku: 'SKU-1' }), item({ id: 'b', sku: 'SKU-1' })],
       NONE,
     );
     expect(skuHeader(rows).places).toBeNull();
+    const runRows = buildGroupedRows(
+      [
+        item({ id: 'a', sku: 'A', name: 'Peg', group_id: 'grp-1', variant_size: '9' }),
+        item({ id: 'b', sku: 'B', name: 'Peg', group_id: 'grp-1', variant_size: '10' }),
+      ],
+      NONE,
+    );
+    const run = runRows.find((r) => r.kind === 'header') as Extract<
+      GroupedRow<GroupableItem>,
+      { kind: 'header' }
+    >;
+    expect(run.places).toBeNull();
   });
 });

@@ -1220,6 +1220,8 @@ export default function Inventory() {
             groupKey={row.styleKey}
             name={row.baseName}
             subtitle={sizeRunSubtitle(row.groupId, row.countingUnit, row.sizeCount, row.total)}
+            places={row.places}
+            stacked={stackRows}
             imageUrl={row.coverUrl}
             icon={Layers}
             total={row.total}

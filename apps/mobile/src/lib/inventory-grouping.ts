@@ -131,6 +131,8 @@ export type GroupedRow<T extends GroupableItem> =
       countingUnit: string | null;
       /** First member, in listed order, with a picture (N54); null: none. */
       coverUrl: string | null;
+      /** Where its sizes sit ("Racks A3, B1 +2"), from `groupPlacesFor` (N65); null when unknown. */
+      places: string | null;
     }
   // Model B same-SKU collapse header (new). `reorderPoint` is the SUM of the
   // group's placements' reorder points (see `emitEntry` for why), so the
@@ -456,6 +458,7 @@ export function buildGroupedRows<T extends GroupableItem>(
         groupId: g.groupId,
         countingUnit: g.countingUnit,
         coverUrl: groupCoverRow(g.members, (r) => r.imageUrl)?.imageUrl ?? null,
+        places: groupPlacesFor?.(g.members) ?? null,
       });
       continue;
     }

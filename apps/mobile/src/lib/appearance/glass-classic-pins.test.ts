@@ -109,8 +109,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // cards are mounted afresh and measure at the new size, as the Table's rows already were; they
   // kept the old size and clipped every line; owner's delegation 2026-12-08). Before this the pin
   // was 23eb22e3...7f4f.
+  // Re-pinned for N65 (Classic is meant to change: on the Items Grid a size-run card lists the
+  // racks its sizes sit on, "Racks A3, B1 +2", the line the other group cards already show, and it
+  // wraps at the largest text sizes; no new words; owner's delegation 2026-12-08). Before this the
+  // pin was 2fcf89c1...826e.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '2fcf89c13ab9c00c0b64991786d06c16f1130127d694a73656fe54643105826e',
+    '606df0f46c308b997f3dadfa449f26505d117322275a5b90f46a617f93842461',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
