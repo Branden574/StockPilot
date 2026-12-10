@@ -53,6 +53,7 @@ import {
   decideDestinationPick,
   type CrateOnRackSwitch,
 } from '@/lib/move-stock-destinations';
+import { buildLocationChipRows } from '@/lib/location-chip-rows';
 import {
   destinationAllowedForSource,
   placementDestinationsForSource,
@@ -90,7 +91,8 @@ const NO_ELSEWHERE: ItemElsewhere = { status: 'none' };
 const UNRESTRICTED: DestinationWarehouseScope = { writableIds: null, unreadable: false };
 
 /** What the free-form sheet said, and still says, for an item with no stock. */
-const NO_STOCK_ANYWHERE = 'This item has no stock in any location yet — receive or add stock first.';
+const NO_STOCK_ANYWHERE =
+  'This item has no stock in any location yet — receive or add stock first.';
 
 /** Sentinel `toId` value for the inline "create a new rack" branch. */
 const NEW_RACK = '__new__';
@@ -514,7 +516,10 @@ export function MoveStockModal({
         // Unplaced FIRST, not buried at "U" in a 48-rack alphabetical list —
         // the whole point is that the non-destructive way off a rack is the
         // easy one to reach.
-        ds = [...ds.filter((d) => d.kind === 'unplaced'), ...ds.filter((d) => d.kind !== 'unplaced')];
+        ds = [
+          ...ds.filter((d) => d.kind === 'unplaced'),
+          ...ds.filter((d) => d.kind !== 'unplaced'),
+        ];
       }
 
       // The BOOK's recorded storage — the seed for the four fields. The
@@ -623,6 +628,8 @@ export function MoveStockModal({
     selected,
     { fixedPutAway: !!putAwaySourceLocationId },
   );
+  // N71: the same chips, laid out in aisle rows in natural order.
+  const destChipRows = buildLocationChipRows(destChoices);
   const selectedChip = isBook ? (destChoices.find((d) => d.id === toId) ?? null) : null;
   // Derived from what is ACTUALLY on screen, not from the mode, so the heading
   // can never promise a chip the list does not contain (or omit one it does).
@@ -832,7 +839,6 @@ export function MoveStockModal({
    * the source warehouse gets an explicit confirmation before it is minted.
    */
   function confirmCreationThenMove(input: NewRackInput, newRack: NewRack) {
-
     // The decision (and its copy) come from the shared core builder, so the
     // phone shows the same words as web. An EXISTING label is reused
     // server-side and is not a creation, so it proceeds straight through.
@@ -869,7 +875,12 @@ export function MoveStockModal({
           d.name.trim().toLowerCase() === label.trim().toLowerCase(),
       );
       return match
-        ? [{ text: `Use ${label} instead`, onPress: () => void performMove({ toLocationId: match.id }) }]
+        ? [
+            {
+              text: `Use ${label} instead`,
+              onPress: () => void performMove({ toLocationId: match.id }),
+            },
+          ]
         : [];
     });
 
@@ -980,14 +991,14 @@ export function MoveStockModal({
               // falling back to another of this item's holdings is what armed a
               // one-tap whole-holding move of an unrelated pile.
               <Mono size={13} color={c.ink3} style={{ marginTop: 18, lineHeight: 20 }}>
-                This stock is no longer in that location — someone may have already placed
-                it. Close this and pull down to refresh the worklist.
+                This stock is no longer in that location — someone may have already placed it. Close
+                this and pull down to refresh the worklist.
               </Mono>
             ) : fixedSource && !fixedSource.warehouseId ? (
               // Same refusal, same words, as the web table's disabled Place.
               <Mono size={13} color={c.ink3} style={{ marginTop: 18, lineHeight: 20 }}>
-                No warehouse — cannot place. This holding is not attached to a warehouse, so
-                there is no rack it belongs in.
+                No warehouse — cannot place. This holding is not attached to a warehouse, so there
+                is no rack it belongs in.
               </Mono>
             ) : holdings.length === 0 ? (
               <Mono size={13} color={c.ink3} style={{ marginTop: 18, lineHeight: 20 }}>
@@ -1107,50 +1118,66 @@ export function MoveStockModal({
                         ? 'TO RACK / CRATE — TAP TO FILL IN'
                         : 'TO RACK / CRATE'}
                   </Mono>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {destChoices.map((d) => (
-                      <SheetChip
-                        key={d.id}
-                        label={d.name}
-                        // For a BOOK a chip is a shortcut that FILLS the four
-                        // fields; it stays lit only while the fields still
-                        // equal it (bookDest resolves to it by id).
-                        active={
-                          isBook
-                            ? bookDest?.mode === 'existing' && bookDest.destination.id === d.id
-                            : d.id === toId
-                        }
-                        onPress={() => {
-                          const pick = decideDestinationPick({
-                            pickedId: d.id,
-                            all: destinations,
-                            choices: destChoices,
-                            holdings,
-                            fromId,
-                            keptRackIds,
-                            current: crateSwitch,
-                          });
-                          const target = pick.kind === 'switch' ? pick.crate : d;
-                          if (pick.kind !== 'plain') {
-                            setKeptRackIds((prev) => new Set(prev).add(d.id));
-                          }
-                          setCrateSwitch(pick.kind === 'switch' ? pick.notice : null);
-                          setToId(target.id);
-                          if (isBook) {
-                            setFields(fieldsFromDestination(target));
-                            setUnknownCrateColor(null);
-                          }
-                        }}
-                      />
-                    ))}
-                    {!isBook && canCreateLocation ? (
+                  {/* N71: the chips in aisle rows ("3-A, 3-B" then "28-A"), in
+                      natural order, as the web's rack grid lays them out
+                      (lib/location-chip-rows.ts); Unplaced first, then the
+                      aisles, other rack names, crates. Every offered chip is
+                      kept, once; only the order and the rows are new. */}
+                  {destChipRows.map((row) => (
+                    <View key={row.key} style={{ gap: 6 }}>
+                      {row.header !== null ? (
+                        <Mono size={10} tracking={0.12} upper color={c.ink3}>
+                          {row.header}
+                        </Mono>
+                      ) : null}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        {row.options.map((d) => (
+                          <SheetChip
+                            key={d.id}
+                            label={d.name}
+                            // For a BOOK a chip is a shortcut that FILLS the four
+                            // fields; it stays lit only while the fields still
+                            // equal it (bookDest resolves to it by id).
+                            active={
+                              isBook
+                                ? bookDest?.mode === 'existing' && bookDest.destination.id === d.id
+                                : d.id === toId
+                            }
+                            onPress={() => {
+                              const pick = decideDestinationPick({
+                                pickedId: d.id,
+                                all: destinations,
+                                choices: destChoices,
+                                holdings,
+                                fromId,
+                                keptRackIds,
+                                current: crateSwitch,
+                              });
+                              const target = pick.kind === 'switch' ? pick.crate : d;
+                              if (pick.kind !== 'plain') {
+                                setKeptRackIds((prev) => new Set(prev).add(d.id));
+                              }
+                              setCrateSwitch(pick.kind === 'switch' ? pick.notice : null);
+                              setToId(target.id);
+                              if (isBook) {
+                                setFields(fieldsFromDestination(target));
+                                setUnknownCrateColor(null);
+                              }
+                            }}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+                  {!isBook && canCreateLocation ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                       <SheetChip
                         label="+ New rack…"
                         active={isNewRack}
                         onPress={() => setToId(NEW_RACK)}
                       />
-                    ) : null}
-                  </View>
+                    </View>
+                  ) : null}
                   {crateSwitch && toId === crateSwitch.crateId ? (
                     <Mono size={11} color={c.ink3} style={{ lineHeight: 16 }}>
                       {crateOnRackNotice(crateSwitch.crateName)}
@@ -1222,8 +1249,8 @@ export function MoveStockModal({
                         {unknownCrateColor ? (
                           <Mono size={10.5} color={c.ink3} style={{ lineHeight: 15 }}>
                             This book’s recorded crate color, “{unknownCrateColor}”, is not one of
-                            the crate colors, so it could not be filled in. Pick the nearest one,
-                            or leave it blank to record no color.
+                            the crate colors, so it could not be filled in. Pick the nearest one, or
+                            leave it blank to record no color.
                           </Mono>
                         ) : null}
                       </View>
