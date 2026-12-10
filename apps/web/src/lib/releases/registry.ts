@@ -416,7 +416,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, these dates were always in Pacific time, so for an organization in another time zone they could show the day before or the day after.',
         howItAffectsYou:
-          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too. The file name of an Inventory snapshot still takes its date from UTC.',
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too. The date in the file name of these PDFs still comes from UTC.',
         whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
         audience: { anyPermission: ['reports:export', 'items:export'] },
       },

@@ -150,7 +150,7 @@ describe('the words are pinned to the code', () => {
     expect(rep.whatChanged).toContain('Inventory snapshot (the PDF button at the top of Reports)');
     expect(rep.whatChanged).toContain('"as of" date on the Inventory snapshot');
     expect(rep.howItAffectsYou).toContain('On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too.');
-    expect(rep.howItAffectsYou).toContain('The file name of an Inventory snapshot still takes its date from UTC.');
+    expect(rep.howItAffectsYou).toContain('The date in the file name of these PDFs still comes from UTC.');
     expect(webSrc('app/(dashboard)/dashboard/reports/page.tsx')).toContain('<PdfDownloadDropdown baseUrl="/api/reports/inventory-snapshot/pdf" />');
     for (const e of release().entries.slice(0, 4)) {
       expect(e.howItAffectsYou).toContain('Settings, Organization, Timezone');
