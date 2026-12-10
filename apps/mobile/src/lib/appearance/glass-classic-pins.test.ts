@@ -118,7 +118,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // cards; the Table is unchanged; no new words; owner's delegation 2026-12-08), on top of N65.
   // Before this the pin was 606df0f4...2461.
   'app/(drawer)/(tabs)/inventory.tsx':
-    'PENDING_N66',
+    '6adc033c7205b89d166af41d08921d53dc35fa56e51d4c1389bbaa27ea372c24',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
