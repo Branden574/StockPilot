@@ -336,14 +336,17 @@ describe('the phone words are pinned to the code', () => {
     const form = mobileSrc('src/lib/move-stock-form.ts');
     expect(form).toContain("if (source.mode === 'choice') return { kind: 'all' };");
     expect(form).toContain("case 'warehouse':\n      return destination.warehouseId === scope.warehouseId;");
-    // Unplaced is not offered off Staging or Unplaced (SP-053), which the entry words as "off a rack or a crate".
+    // Unplaced is not offered off Staging or Unplaced (SP-053), and only those two.
     expect(mobileSrc('src/components/move-stock-destinations.ts')).toContain("if (opts.fixedPutAway || awaitingPutAway(source)) return [...PLACEMENT_ONLY];");
     const e = p('phone-move-stock-places-in-rows-by-aisle');
     expect(e.whatChanged).toContain('Move stock from an item now offers only the places in the warehouse of the holding chosen under FROM.');
     expect(e.whatChanged).toContain('"+ New rack…" comes last on its own');
-    expect(e.whatChanged).toContain('In Move stock, off a rack or a crate, Unplaced is first, with no heading (put-away has no Unplaced).');
-    expect(e.whatChanged).toContain('"3" with 3-A and 3-B, then "28" with 28-A and 28-C');
+    expect(e.whatChanged).toContain('In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced).');
+    expect(e.whatChanged).toContain('"3" with 3-A and 3-B comes before "28"');
     expect(e.howItAffectsYou).toContain('switches the list to that holding\'s warehouse');
+    // A book: switching FROM only un-selects the chip, and the four rack and crate boxes are not emptied (N89 is a separate fix).
+    expect(e.howItAffectsYou).toContain('is no longer selected');
+    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.');
     expect(e.howItAffectsYou).toContain('Put-away is unchanged');
     // The sentence that said the places offered are unchanged is gone: N78 changes them.
     expect(text({ summary: '', entries: [e] })).not.toMatch(/so are the places offered|places offered are unchanged/i);
@@ -360,6 +363,9 @@ describe('the phone words are pinned to the code', () => {
     expect(hook).toContain('enabled: boolean;');
     const e = p('phone-items-and-books-grid-keep-their-place-at-a-new-text-size');
     expect(e.whatChanged).toContain('goes back to the row of cards that was first on screen');
+    expect(e.whatChanged).toContain('This includes the last rows of a page.');
+    expect(e.whyItMatters).toBe('Before, after a text size change the Grid showed other cards.');
+    expect(text({ summary: '', entries: [e] })).not.toMatch(/six to nine|long page/i);
     expect(e.howItAffectsYou).toContain('The Table is unchanged, and so is a Grid at the top of its list.');
   });
 
@@ -379,6 +385,7 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('"INVENTORY · 1,306 ITEMS"');
     expect(e.whatChanged).toContain('the title "Items."');
     expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,306 items."');
+    expect(e.whyItMatters).toContain('Before, at the very largest text size with more than 1,000 items,');
   });
 });
 
