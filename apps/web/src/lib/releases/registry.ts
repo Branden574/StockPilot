@@ -266,7 +266,10 @@ export const RELEASES: Release[] = [
     // Moved again by release-notes/tonight-1210 (2026-12-10; was: '2026-12-10T03:17:00Z'): the Edit item Size, Receive items
     // headings, link removal and count sheet speed release below is dated 2026-12-10T05:03:00Z, so the placeholder is that
     // same minute. The phone draft below it holds the same minute until it is published.
-    publishedAt: '2026-12-10T05:03:00Z',
+    // Moved again by release-notes/tonight-1210b (2026-12-10; was: '2026-12-10T05:03:00Z'): the printed PDF dates and count
+    // sheet parts release below is dated 2026-12-10T06:28:00Z, so the placeholder is that same minute. The two phone drafts
+    // keep their own minutes until they are published.
+    publishedAt: '2026-12-10T06:28:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -355,6 +358,99 @@ export const RELEASES: Release[] = [
     ],
   },
   {
+    id: 'printed-pdf-dates-and-count-sheet-parts-2026-12',
+    revision: 1,
+    // Web only. Two web pull requests merged since the Edit item, Receive items, link removal and count sheet speed release:
+    // #1038 (N73, merged 1cea3d289) and #1043 (N72b, merged 7ea565e12). Both are live on the website (each deploys on merge).
+    // publishedAt is the whole minute this release was written (2026-12-10T06:28:00Z), after the release below it; the Liquid
+    // Glass placeholder takes the same minute. Who is told: the dates are four entries, one for each gate, because an
+    // audience is any-of the permissions AND any-of the modules and cannot pair each permission with its own module. The
+    // purchase order PDF needs purchase_orders:read and the Purchase orders module (PurchaseOrdersService.get); the count sheet
+    // and variance report need cycle_counts:read or stock:adjust and the Cycle counts module; the orders export needs
+    // orders:approve and the Orders module (exportRows); the Inventory snapshot, report PDFs and inventory export name
+    // reports:export or items:export and no module. A member with reports:export but not reports:read is told and cannot
+    // print the report PDFs (the schema cannot say so). The parts entry names what the count sheet route checks, with Cycle
+    // counts on. No entry links a page. The "as of" line under the title of the Inventory valuation and Reorder forecast
+    // report PDFs, and the dates in the report PDFs' rows, moved to the organization's time zone with N88 (this entry says so).
+    status: 'published',
+    title: 'Printed PDF dates use your organization\'s time zone, and a long count sheet\'s parts share one export',
+    summary:
+      'The date in the header of a printed purchase order, count sheet, variance report, inventory snapshot, inventory export, orders export or report PDF now uses your organization\'s time zone, not always Pacific time. Printing the other parts of a long count sheet within an hour no longer takes one of your 40 exports an hour for each part.',
+    publishedAt: '2026-12-10T06:28:00Z',
+    entries: [
+      {
+        id: 'printed-purchase-order-dates-use-the-organizations-time-zone',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'The dates on a printed purchase order use your organization\'s time zone',
+        whatChanged:
+          'On a printed purchase order, the date in the header, the "Created" date and each receipt date are now dates in your organization\'s time zone.',
+        whyItMatters:
+          'Before, these dates were always in Pacific time, so for an organization in another time zone they could show the day before or the day after.',
+        howItAffectsYou:
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". The expected delivery date is a calendar date and is not moved.',
+        whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
+        audience: { anyPermission: ['purchase_orders:read'], modules: ['purchase_orders'] },
+      },
+      {
+        id: 'printed-count-sheet-date-uses-the-organizations-time-zone',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The date on a printed count sheet uses your organization\'s time zone',
+        whatChanged:
+          'The date in the header of a printed count sheet or variance report is now the date in your organization\'s time zone.',
+        whyItMatters:
+          'Before, it was always the date in Pacific time, so for an organization in another time zone it could differ from the "Made" date in the footer of the same page, which already used the organization\'s time zone.',
+        howItAffectsYou:
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026".',
+        whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'printed-report-and-inventory-pdf-dates-use-the-organizations-time-zone',
+        category: 'fixed',
+        area: 'Reports',
+        title: 'The date on a printed report or inventory PDF uses your organization\'s time zone',
+        whatChanged:
+          'The date in the header of the Inventory snapshot (the PDF button at the top of Reports), of a report PDF and of an inventory export PDF is now the date in your organization\'s time zone, and so is the "as of" date on the Inventory snapshot.',
+        whyItMatters:
+          'Before, these dates were always in Pacific time, so for an organization in another time zone they could show the day before or the day after.',
+        howItAffectsYou:
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too. The date in the file name of these PDFs still comes from UTC.',
+        whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
+        audience: { anyPermission: ['reports:export', 'items:export'] },
+      },
+      {
+        id: 'printed-orders-export-date-uses-the-organizations-time-zone',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'The date on a printed orders export uses your organization\'s time zone',
+        whatChanged:
+          'The date in the header of the orders export PDF (Export, then PDF (print), on Orders) is now the date in your organization\'s time zone.',
+        whyItMatters:
+          'Before, these dates were always in Pacific time, so for an organization in another time zone they could show the day before or the day after.',
+        howItAffectsYou:
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026".',
+        whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
+        audience: { anyPermission: ['orders:approve'], modules: ['orders'] },
+      },
+      {
+        id: 'count-sheet-parts-take-one-export-per-count',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'Printing the parts of a long count sheet no longer takes an export for each part',
+        whatChanged:
+          'A count of more than 1,000 lines prints in numbered parts. The first part you print takes one of your exports as before. Once that part has opened, each other part of the same count takes none for the next hour. This is the same for a count sheet and for a variance report.',
+        whyItMatters:
+          'Before, every part took one of the 40 exports an hour you are allowed, so a count of 41 parts or more could not be printed in one hour.',
+        howItAffectsYou:
+          'Each other part is free once. Printing the same part again, printing a part of a different count, and printing after the hour each take one export, as before. So does a part you open before the first one has opened. Part 2 of the count sheet and part 2 of the variance report of one count are the same part. The limit is still 40 exports an hour for you, shared by every export you make. A count of 1,000 lines or fewer prints as one sheet and is not affected.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  {
     id: 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12',
     revision: 1,
     // Web only. Four web pull requests merged since the filtered cycle counts release was drafted, none with an entry:
@@ -433,10 +529,15 @@ export const RELEASES: Release[] = [
     ],
   },
   // DRAFT: the phone half of tonight's fixes (N65, N67, N68, N69, N70, N71; PRs #1025, #1027, #1026, #1029, #1024 and #1023,
-  // all merged 2026-12-10 between 02:49Z and 03:36Z). They reach phones with the NEXT phone update (an OTA for runtime
-  // 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
-  // registryFingerprint). N66 (Items Grid keeps its place on a text size change, #1028) is NOT in this update and has no
-  // entry. N65 is the only change here to the Grid; it adds to the Grid racks entry already published.
+  // all merged 2026-12-10 between 02:49Z and 03:36Z), with N66 (the Items and Books Grid keep their place when the text
+  // size changes, #1028, merged 0b80d0ad5), N78 (Move stock offers only the places in the warehouse of the holding chosen
+  // under FROM, #1041, merged b937aea72) and N79 (the Items heading, title and "first 1,000" note scroll away with the list
+  // at the largest text sizes, #1042, merged de1e6b726) added by release-notes/tonight-1210b. N78 changed the Move stock
+  // entry (it no longer says the places offered are unchanged). They reach phones with the NEXT phone update (an OTA for
+  // runtime 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
+  // registryFingerprint). N65 is the only change here to the Grid racks; it adds to the Grid racks entry already published.
+  // Before publishing, check the update was built from a head that has all of #1028, #1041 and #1042 (git merge-base
+  // --is-ancestor <PR merge commit> <head the update was built from>); drop any entry whose change is not in it.
   // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
   //   1. change `status: 'draft'` to `status: 'published'`;
   //   2. set `publishedAt` to the whole minute at or after the update went live (it may not be in the future);
@@ -451,9 +552,9 @@ export const RELEASES: Release[] = [
     id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
     revision: 1,
     status: 'draft',
-    title: 'Phone: Touch ID wording, the lock sheet, the tour, Unsent work, and racks in rows',
+    title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock and Items at large text sizes',
     summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, and Move stock shows its places in rows by aisle.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place when the text size changes, and the Items title and note scroll away at the largest sizes.',
     publishedAt: '2026-12-10T05:03:00Z',
     entries: [
       {
@@ -526,15 +627,43 @@ export const RELEASES: Release[] = [
         id: 'phone-move-stock-places-in-rows-by-aisle',
         category: 'improved',
         area: 'Items',
-        title: 'Move stock and put-away show their places in rows by aisle',
+        title: 'Move stock offers one warehouse\'s places, and its places come in rows by aisle',
         whatChanged:
-          'In the iPhone app, version 1.5.0 and later, the place chips in Move stock and in put-away come in rows. In Move stock, Unplaced is first, with no heading (put-away has no Unplaced). Then comes one row for each aisle, in number order, for example "3" with 3-A and 3-B, then "28" with 28-A and 28-C, so 3 comes before 28. Racks whose names fit no aisle go in a row headed Other, and crates in a row headed Crates. Where you may add racks, "+ New rack…" comes last on its own.',
+          'In the iPhone app, version 1.5.0 and later, Move stock from an item now offers only the places in the warehouse of the holding chosen under FROM. The place chips in Move stock and in put-away come in rows. In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced). Then comes one row for each aisle, in number order, so "3" with 3-A and 3-B comes before "28". Racks whose names fit no aisle go in a row headed Other, and crates in a row headed Crates. Where you may add racks, "+ New rack…" comes last on its own.',
         whyItMatters:
-          'Before, the chips were one long wrap in text order, so 3-A came after 29-C.',
+          'Before, the chips were one long wrap in text order, so 3-A came after 29-C. Move stock from an item also offered one Unplaced for every warehouse, all with the same name, and the racks of other warehouses.',
         howItAffectsYou:
-          'What a tap does is unchanged, and so are the places offered. Only the order and the rows are new.',
+          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes keep what that place filled in, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['stock:transfer'] },
+      },
+      {
+        id: 'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'The Items and Books Grid keep their place when the text size changes',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, when you change the text size while the Grid is open on Items or Books, the Grid goes back to the row of cards that was first on screen, so you are looking at the same cards. This includes the last rows of a page. A card that was partly in view at the top comes fully into view.',
+        whyItMatters:
+          'Before, after a text size change the Grid showed other cards.',
+        howItAffectsYou:
+          'The Table is unchanged, and so is a Grid at the top of its list. If the row is too near the end of the list to reach the top of the screen, the Grid stops as near to it as it can.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Items',
+        title: 'At the largest text sizes, the Items heading, title and note scroll away with the list',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items heading ("INVENTORY · 1,306 ITEMS" for 1,306 items), the title "Items." and the note that begins "Showing the first 1,000 of 1,306 items." are at the top of the list and scroll away with it. The search field, Table and Grid, the filter pill and the tour stay where they are. With the Liquid Glass look, whose title is in the top bar, only the note moves.',
+        whyItMatters:
+          'Before, at the very largest text size with more than 1,000 items, the heading, title and note filled the whole screen, and the list had no room to show or scroll.',
+        howItAffectsYou:
+          'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
       },
     ],
   },

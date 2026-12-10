@@ -471,7 +471,7 @@ function orderHandle(orderNumber: number | null, orderId: string): string {
   return formatOrderNumber(orderNumber) ?? orderId.replace(/-/g, '').slice(0, 8);
 }
 
-/** "ALP Elmont (ALP-CLO)" / "Mendota" — never "Mendota ()". */
+/** "ALP Elmont (ALP-ELM)" / "Larkfield" — never "Larkfield ()". */
 function siteLabel(site: DeliveryRequestSite): string {
   const name = toPlainTextLine(site.name);
   const code = site.code ? toPlainTextLine(site.code) : '';

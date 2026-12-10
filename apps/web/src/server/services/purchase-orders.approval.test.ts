@@ -187,7 +187,7 @@ describe('PurchaseOrdersService.updateStatus — cancelled is terminal', () => {
   function cancelledStub() {
     return makeSupabaseStub({
       'purchase_orders.select': {
-        data: { id: 'po-1', po_number: 'MLA-001071', status: 'cancelled', total: 0, destination: null },
+        data: { id: 'po-1', po_number: 'TRN-001071', status: 'cancelled', total: 0, destination: null },
         error: null,
       },
       'purchase_order_items.select': { data: [], error: null },

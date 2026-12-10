@@ -53,7 +53,7 @@ function TypeBoard(){
     'Status pill': <ESPill T={ST} s="ok">Approved</ESPill>,
     'Button': <span style={{fontSize:13.5,fontWeight:500}}>Track this order →</span>,
     'Big operational number': <span style={{fontSize:30,fontWeight:600,letterSpacing:'-0.02em'}}>46</span>,
-    'Order number': <span style={{fontFamily:ES.MONO,fontSize:10.5}}>ISR-CVW-MANCHESTER-04292026</span>,
+    'Order number': <span style={{fontFamily:ES.MONO,fontSize:10.5}}>ISR-ALP-BROOKFIELD-04292026</span>,
     'Date / time': <span style={{fontSize:12.5,color:ST.ink3}}>Apr 29, 2:12 PM PT</span>,
     'Table heading': <span style={{fontFamily:ES.MONO,fontSize:9,letterSpacing:'0.18em',textTransform:'uppercase',color:ST.ink3}}>Item · SKU · Qty</span>,
     'Table value': <span style={{fontSize:12.5}}>Insulated Bottle 24 oz</span>,
@@ -124,11 +124,11 @@ function ComponentsBoard(){
         <div style={{display:'grid',gap:8}}>
           <ESBanner T={ST} s="ok" title="All clear.">Nothing needs your attention this week.</ESBanner>
           <ESBanner T={ST} s="warn" title="Signature required at the dock office">Whoever picks up signs against the work-order ID.</ESBanner>
-          <ESBanner T={ST} s="err" title="Reason — from D. Reyes · Regional ops">Quarterly budget cap reached for CVW — Manchester.</ESBanner>
+          <ESBanner T={ST} s="err" title="Reason — from D. Reyes · Regional ops">Quarterly budget cap reached for ALP — Brookfield.</ESBanner>
         </div>
       </G>
       <G label="Detail grid · rows">
-        <ESDetailGrid T={ST} rows={[['Order','WO-04292026','ISR-CVW-MANCHESTER-04292026','mono'],['Contents','46 units · 5 lines','Ships from DCIV — Fresno']]}></ESDetailGrid>
+        <ESDetailGrid T={ST} rows={[['Order','WO-04292026','ISR-ALP-BROOKFIELD-04292026','mono'],['Contents','46 units · 5 lines','Ships from WHA — Ashton']]}></ESDetailGrid>
       </G>
       <G label="Item table — with per-line status">
         <ESItemTable T={ST} items={ES.W.items.slice(0,3)} tagOf={(it)=>it.sku==='DRK-BTL-024'?['warn','8 backordered']:['ok','Delivered']}></ESItemTable>
@@ -158,7 +158,7 @@ function FootersBoard(){
       <BoardTitle sub="Four footers, matched to the catalog’s real preference behavior — no fake unsubscribe on essential mail, no jargon for external recipients.">Footer variants</BoardTitle>
       <F label="Essential transactional — security, invites, confirmations, receipts" kind="ess" reason="Sent to owner@example.com because a password reset was requested for this account."></F>
       <F label="Preference-controlled — order status, schedule, digest" kind="pref" reason="Order-status updates for requests placed by owner@example.com."></F>
-      <F label="External recipient — portal invite, signer receipt" kind="ext" reason="You’re receiving this because L4L North Region uses StockPilot to run their supplier portal. No StockPilot account is required."></F>
+      <F label="External recipient — portal invite, signer receipt" kind="ext" reason="You’re receiving this because ACE North Region uses StockPilot to run their supplier portal. No StockPilot account is required."></F>
       <F label="Internal — support tickets" kind="int" reason="Routed to the support queue by ticket rules (High → immediate)."></F>
     </Board>);
 }

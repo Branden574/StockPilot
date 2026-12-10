@@ -30,7 +30,9 @@ import { ServiceError } from '../context';
  * add_order_request_lines, so its busy answer is now always true.)
  */
 export function isOrderBusyError(error: { code?: string | null } | null | undefined): boolean {
-  const code = (error?.code ?? '').toUpperCase();
+  // Read as text: an error body that did not come from the database can
+  // carry a code that is a number or an object.
+  const code = String(error?.code ?? '').toUpperCase();
   return code === '55P03' || code === '57014' || code === '40P01';
 }
 

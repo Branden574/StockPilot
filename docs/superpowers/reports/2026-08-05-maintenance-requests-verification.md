@@ -259,8 +259,8 @@ target list, which returned zero matches. **No rewrite was required.**
 
 | Contract value | Literal pin (file:line) |
 |---|---|
-| `to` address `wh-a@sampleorg.test` | `packages/core/src/maintenance/constants.test.ts:23` — `expect(L4L_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test')` |
-| `cc` address `jstone@site1.test` | `packages/core/src/maintenance/constants.test.ts:24` — `expect(L4L_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test')` |
+| `to` address `wh-a@sampleorg.test` | `packages/core/src/maintenance/constants.test.ts:23` — `expect(ACE_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test')` |
+| `cc` address `jstone@site1.test` | `packages/core/src/maintenance/constants.test.ts:24` — `expect(ACE_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test')` |
 | Compose base URL `https://outlook.cloud.microsoft/mail/deeplink/compose` | `packages/core/src/email/outlook-compose.test.ts:45` — `expect(OUTLOOK_COMPOSE_BASE).toBe('https://outlook.cloud.microsoft/mail/deeplink/compose')` |
 | `1800` (`DRAFT_URL_LIMIT`) | `packages/core/src/email/outlook-compose.test.ts:47` — `expect(DRAFT_URL_LIMIT).toBe(1800)` |
 | Subject prefix `[StockPilot Maintenance <MR-number>]` | `packages/core/src/maintenance/email.test.ts:109` — `expect(draft.subject).toBe('[StockPilot Maintenance MR-2026-000123] Air conditioner is not working in Room 204')` |
@@ -392,7 +392,7 @@ No email was sent or could have been sent.
    shown ("Outlook opened with your maintenance request...").
    Intercepted URL (share-link token REDACTED to its first 6 chars):
 
-   `https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AWarehouse%2520A%2520Delivery%2520%253Cwh-a%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000001%255D%2520Walk%2520E2E%253A%2520HVAC%2520compressor%2520rattling%2520loudly%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000001%250A%250AREQUESTER%250A%250AName%253A%2520Walk%2520Requester%250ASite%253A%2520Desert%2520Cove%2520High%2520-%2520DC4%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520rooftop%2520HVAC%2520compressor%2520above%2520Building%2520C%2520...%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttp%253A%252F%252Flocalhost%253A3000%252Fm%252Fbe79e0[REDACTED]%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000001`
+   `https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AWarehouse%2520A%2520Delivery%2520%253Cwh-a%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000001%255D%2520Walk%2520E2E%253A%2520HVAC%2520compressor%2520rattling%2520loudly%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000001%250A%250AREQUESTER%250A%250AName%253A%2520Walk%2520Requester%250ASite%253A%2520Desert%2520Cove%2520High%2520-%2520WHA%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520rooftop%2520HVAC%2520compressor%2520above%2520Building%2520C%2520...%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttp%253A%252F%252Flocalhost%253A3000%252Fm%252Fbe79e0[REDACTED]%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000001`
 
 10. **To is double-encoded** — PASS. The URL contains, verbatim:
     `wh-a%2540sampleorg.test` (inside
@@ -458,7 +458,7 @@ No email was sent or could have been sent.
     and the privacy note ("Internal notes are never shown here").
     Screenshot: scratchpad `walk-23-share-page.png`.
 24. **Email input reality** — PASS. The intercepted URL's body carries the
-    REAL site name (`Site%253A%2520Desert%2520Cove%2520High%2520-%2520DC4`)
+    REAL site name (`Site%253A%2520Desert%2520Cove%2520High%2520-%2520WHA`)
     and the REAL MR number (`MR-2026-000001`) straight from the database
     through the 2-hop PostgREST embeds — no nulls, values match the DB rows
     exactly.
@@ -684,7 +684,7 @@ All times UTC. Sequence per the ship checklist; no-send rules held throughout (z
 2. PR #73 opened; CI rollup ALL GREEN (Vercel, GitGuardian, Preview Comments); merged as 95ba14da (merge commit, repo convention).
 3. Deploy verified live via the new cron route (404 before, 401 after — auth guard working). Canonical domain stockpilotusa.com; curl 429s on other routes are the known bot-protection edge challenge, not the app.
 4. Mobile OTA published via `pnpm release:ota` (production channel) + Sentry source maps uploaded. Pre-flight confirmed EXPO_PUBLIC_SUPABASE_URL in the release env points at prod.
-5. L4L enable: NOT run by the controller — organization_modules row for 63c13e64-92a6-4ea4-9936-6a2c26a85b4a ("L4L North Region", prod-verified as the org owning the Warehouse A sites) was found already enabled at 18:04:45 UTC, ~7 minutes after the migration seeded it false. Enabled by the owner via the UI. jstone@site1.test confirmed an accepted admin; admin role defaults include submit/read_all/manage (configure is owner-only by design), so no per-user grant was needed.
+5. ACE enable: NOT run by the controller — organization_modules row for 63c13e64-92a6-4ea4-9936-6a2c26a85b4a ("ACE North Region", prod-verified as the org owning the Warehouse A sites) was found already enabled at 18:04:45 UTC, ~7 minutes after the migration seeded it false. Enabled by the owner via the UI. jstone@site1.test confirmed an accepted admin; admin role defaults include submit/read_all/manage (configure is owner-only by design), so no per-user grant was needed.
 6. Demo Co prod walk (module temp-enabled 18:52:30, SQL recorded):
    - Module nav + list page render; first-visit tour auto-offer appeared; tour started, advanced steps 1-4, gracefully skipped the rowless step-5 target and completed (runtime tour proof on prod).
    - Request created via the real form: MR-2026-000001, site North Campus, review screen shows subject/site/To/CC read-only.
@@ -693,6 +693,6 @@ All times UTC. Sequence per the ship checklist; no-send rules held throughout (z
    - Copy Email Details: clipboard payload verified (To wh-a@sampleorg.test, CC jstone@site1.test, MR number, subject, /m/ share link; 1,070 chars); honest "copied" toast; no window opened.
    - Request CANCELLED (status Cancelled) BEFORE the module disable, per the final review's cron amendment.
    - Module disabled (SQL recorded): nav entry gone, route shows the module-not-enabled fallback.
-7. Not exercised in prod, by rule: Open in Outlook, the mailto path, any real send. Covered by string-level tests, the local intercepted walk, and Task 14 component tests. Owner hand-test on the live L4L tenant remains the final step (step 8): one real request, owner reviews the draft and decides whether to send.
+7. Not exercised in prod, by rule: Open in Outlook, the mailto path, any real send. Covered by string-level tests, the local intercepted walk, and Task 14 component tests. Owner hand-test on the live ACE tenant remains the final step (step 8): one real request, owner reviews the draft and decides whether to send.
 
 Open post-ship items: fast-follow PR (serializable Pagination for movements + purchase-orders/imports, module-enabled filter on the reminder cron, mobile blocked-copy wording); device checks (OTA pickup, notification tap-through); first cron firing after 16:00 UTC tomorrow.

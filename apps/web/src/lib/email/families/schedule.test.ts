@@ -23,7 +23,7 @@ const BASE: ScheduleReminderParams = {
   startTime: '9:00 AM',
   timeLabel: '9:00 AM – 11:00 AM',
   whenLabel: 'Thu, Jun 11, 9:00 AM',
-  location: 'DCIV — Ashton',
+  location: 'WHA — Ashton',
   details: 'Full count of bin locations A4-01 through A4-36.',
   assignedToYou: true,
   firstName: 'Theo',
@@ -133,7 +133,7 @@ describe('sched-tmrw', () => {
     expect(html).toContain('>11</div>');
     expect(html).toContain('>Thu</div>');
     expect(html).toContain('9:00 AM – 11:00 AM');
-    expect(html).toContain('DCIV — Ashton &middot; Assigned to you');
+    expect(html).toContain('WHA — Ashton &middot; Assigned to you');
     expect(html).toContain('Full count of bin locations A4-01 through A4-36.');
     expect(html).toContain('Open schedule &rarr;');
     expect(html).toContain('https://stockpilotusa.com/dashboard/schedule/ev-1');
@@ -141,7 +141,7 @@ describe('sched-tmrw', () => {
 
   it('uses the registry preheader when location exists and the recipient is the assignee', () => {
     const { html } = renderSchedTomorrow(BASE);
-    expect(html).toContain('Thu, Jun 11, 9:00 AM · DCIV — Ashton. Assigned to you.');
+    expect(html).toContain('Thu, Jun 11, 9:00 AM · WHA — Ashton. Assigned to you.');
   });
 
   it('renders the day word the SENDER computed, in all four places', () => {
@@ -195,7 +195,7 @@ describe('sched-hour', () => {
     expect(html).toContain('class="warnpill"');
     expect(html).toContain('&#9679; Starts in 1 hour');
     expect(html).toContain('Starting soon.');
-    expect(html).toContain('9:00 AM &middot; DCIV — Ashton.');
+    expect(html).toContain('9:00 AM &middot; WHA — Ashton.');
     expect(html).toContain('https://stockpilotusa.com/email/motion/clock@2x.gif');
     // Compact card: no details row even though details exist.
     expect(html).not.toContain('Full count of bin locations');
@@ -206,7 +206,7 @@ describe('sched-hour', () => {
   });
 
   it('preheader follows the registry shape with optional parts', () => {
-    expect(renderSchedHour(BASE).html).toContain('Starts 9:00 AM &middot; DCIV — Ashton.');
+    expect(renderSchedHour(BASE).html).toContain('Starts 9:00 AM &middot; WHA — Ashton.');
     expect(renderSchedHour({ ...BASE, location: null }).html).toContain('Starts 9:00 AM.');
   });
 });

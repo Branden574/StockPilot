@@ -8,7 +8,8 @@ import {
   compareWarehouseRollups,
 } from '@/lib/reports/row-order';
 
-import { isPastExpectedDay, isUuid } from '@stockpilot/core';
+import { isPastExpectedDay, isUuid, resolveOrgTimezone } from '@stockpilot/core';
+import { orgDayOf } from '@/lib/reports/org-day';
 
 import {
   assertModuleEnabled,
@@ -201,6 +202,9 @@ export interface ItemCostHistory {
   avgUnitCost: number | null;
   /** Total number of price observations across all suppliers. */
   pointCount: number;
+  /** The organization's zone the range days were read in. Set by the report read
+   *  (itemCostHistoryReport) so the printed Date column uses the same zone (N90). */
+  timeZone?: string;
 }
 
 /**
@@ -1134,6 +1138,25 @@ export class ReportsService {
     itemId: string,
     opts?: { since?: string; until?: string },
   ): Promise<ItemCostHistory> {
+    return this.costHistory(itemId, opts, false);
+  }
+
+  /** `alwaysZone`: read the zone even with no bound (the report read, which prints days in it). */
+  private async costHistory(
+    itemId: string,
+    opts: { since?: string; until?: string } | undefined,
+    alwaysZone: boolean,
+  ): Promise<ItemCostHistory> {
+    // N90: a bound is a calendar day in the ORGANIZATION'S zone (the zone the
+    // report rows print in), so the zone is read, concurrently with the data,
+    // only when a bound was given. orgTimeZoneFor never throws.
+    const isoDay = /^\d{4}-\d{2}-\d{2}/;
+    const sinceDay = opts?.since && isoDay.test(opts.since) ? opts.since.slice(0, 10) : null;
+    const untilDay = opts?.until && isoDay.test(opts.until) ? opts.until.slice(0, 10) : null;
+    const zonePromise =
+      alwaysZone || sinceDay || untilDay
+        ? orgTimeZoneFor(this.ctx, 'reports.item_cost_history.org_timezone')
+        : null;
     // ── 1. PO lines: unit_cost committed at order time ──────────────────
     // purchase_order_items.organization_id is the authoritative org scope;
     // we embed the parent PO purely for its date + supplier attribution.
@@ -1269,22 +1292,20 @@ export class ReportsService {
       return entry;
     };
 
-    // Inclusive calendar-day window (since/until are YYYY-MM-DD). Applied in JS
-    // so it works uniformly for both sources (PO ordered_at / receipt
-    // received_at) and so the running stats below reflect the window.
-    // Only honor well-formed YYYY-MM-DD (or longer ISO) bounds; ignore garbage
-    // so a malformed query param degrades to "no filter" rather than silently
-    // returning an empty report.
-    const isoDay = /^\d{4}-\d{2}-\d{2}/;
-    const sinceDay = opts?.since && isoDay.test(opts.since) ? opts.since.slice(0, 10) : null;
-    const untilDay = opts?.until && isoDay.test(opts.until) ? opts.until.slice(0, 10) : null;
+    // Inclusive calendar-day window (since/until are YYYY-MM-DD days in the
+    // organization's zone, N90). Applied in JS so it works uniformly for both
+    // sources (PO ordered_at / receipt received_at) and so the running stats
+    // below reflect the window. Only well-formed bounds are honored (above);
+    // garbage degrades to "no filter" rather than an empty report.
+    const zone = zonePromise ? await zonePromise : null;
+    const dayOf = (iso: string): string => orgDayOf(iso, zone);
     let sum = 0;
     let count = 0;
     let lastDate: string | null = null;
     let lastUnitCost: number | null = null;
     const observe = (point: CostHistoryPoint, supplierId: string | null, supplierName: string | null) => {
       if (!Number.isFinite(point.unitCost)) return;
-      const day = (point.date ?? '').slice(0, 10);
+      const day = dayOf(point.date ?? '');
       if (sinceDay && day < sinceDay) return;
       if (untilDay && day > untilDay) return;
       ensure(supplierId, supplierName).points.push(point);
@@ -1345,6 +1366,7 @@ export class ReportsService {
       lastUnitCost,
       avgUnitCost: count > 0 ? sum / count : null,
       pointCount: count,
+      ...(zone ? { timeZone: resolveOrgTimezone(zone) } : {}),
     };
   }
 
@@ -1373,7 +1395,7 @@ export class ReportsService {
       .maybeSingle();
     if (error) throw new ServiceError('internal_error', error.message);
     if (!data) throw new ServiceError('not_found', 'Item not found.');
-    return this.itemCostHistory(itemId, opts);
+    return this.costHistory(itemId, opts, true);
   }
 
   /** Every row of the out-movement aggregate (one per item), all pages. */

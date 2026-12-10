@@ -27,7 +27,7 @@
 -- FIXTURES
 --   Org A: two warehouses (A1, A2). One PO per warehouse, plus one PO with NO
 --          destination and one whose destination is an org-level location with
---          warehouse_id IS NULL (the L4L "Warehouse A" shape).
+--          warehouse_id IS NULL (the ACE "Warehouse A" shape).
 --   Org B: one warehouse, one PO — the cross-tenant control.
 --   Users:
 --     u_staff  org A staff, assigned warehouse A1 ONLY -> the scoped member.

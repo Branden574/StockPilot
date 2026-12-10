@@ -7,6 +7,7 @@ import {
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
+import { stampIntervalPassed, stampNow, type IntervalStamp } from './monotonic-clock';
 import { signInNoticeOwed } from './sign-in-notice';
 
 /**
@@ -420,6 +421,15 @@ export function shouldRunProbeNow(
 }
 
 /**
+ * The probe window, one stamp per clock (N80): open when either clock says
+ * the interval has passed (a phone that slept stops the monotonic one), or the
+ * wall stamp is in the future (a clock set back).
+ */
+function probeWindowOpen(last: IntervalStamp | null, now?: number): boolean {
+  return last === null || stampIntervalPassed(last, PROBE_MIN_INTERVAL_MS, now);
+}
+
+/**
  * A probe must be BOUNDED. React Native's fetch has no default timeout and
  * neither does gotrue-js, so a captive portal that accepts the connection and
  * never answers would leave the caller waiting forever — and one of those
@@ -471,8 +481,8 @@ export interface UnauthorizedSignal {
 }
 
 let unauthorizedHandler: ((signal: UnauthorizedSignal) => void) | null = null;
-let lastNotifiedAt: number | null = null;
-let lastDisabledNotifiedAt: number | null = null;
+let lastNotifiedAt: IntervalStamp | null = null;
+let lastDisabledNotifiedAt: IntervalStamp | null = null;
 
 /**
  * Registered once by RootGate. api.ts calls `notifyUnauthorized` from a plain
@@ -502,7 +512,7 @@ export function saysAccountDisabled(err: unknown): boolean {
  * probe it started, never hold it back; every other 401 shares the probe's.
  * Nothing here ever asks for a session refresh.
  */
-export function notifyUnauthorized(err: unknown, now: number = Date.now()): void {
+export function notifyUnauthorized(err: unknown, now?: number): void {
   if (!shouldProbeAfterFailure(err)) return;
   // No handler mounted yet — do NOT burn the window, or the first 401 after
   // launch would silence the first real probe.
@@ -511,11 +521,11 @@ export function notifyUnauthorized(err: unknown, now: number = Date.now()): void
   const userId = typeof rawUserId === 'string' && rawUserId ? rawUserId : null;
   const accountDisabled = userId !== null && saysAccountDisabled(err);
   if (accountDisabled) {
-    if (!shouldRunProbeNow(now, lastDisabledNotifiedAt)) return;
-    lastDisabledNotifiedAt = now;
+    if (!probeWindowOpen(lastDisabledNotifiedAt, now)) return;
+    lastDisabledNotifiedAt = stampNow(now);
   } else {
-    if (!shouldRunProbeNow(now, lastNotifiedAt)) return;
-    lastNotifiedAt = now;
+    if (!probeWindowOpen(lastNotifiedAt, now)) return;
+    lastNotifiedAt = stampNow(now);
   }
   try {
     unauthorizedHandler({ accountDisabled, userId });

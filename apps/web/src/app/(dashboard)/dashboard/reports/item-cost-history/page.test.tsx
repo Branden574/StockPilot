@@ -153,4 +153,23 @@ describe('Item cost history', () => {
     expect(screen.getByText('Receipt')).toBeInTheDocument();
     expect(screen.getByText('PO')).toBeInTheDocument();
   });
+
+  it('prints each row\'s Date as the day in the report zone (N90): 8 pm Eastern on Dec 9 is 2026-12-09', async () => {
+    itemCostHistoryReport.mockResolvedValue({
+      lastUnitCost: 5,
+      avgUnitCost: 5,
+      pointCount: 1,
+      timeZone: 'America/New_York',
+      series: [
+        {
+          supplierId: 's1',
+          supplierName: 'Fernwood Paper Works',
+          points: [{ date: '2026-12-10T01:00:00Z', unitCost: 5, source: 'receipt' }],
+        },
+      ],
+    });
+    await renderPage({ itemId: 'item-1' });
+    expect(screen.getByText('2026-12-09')).toBeInTheDocument();
+    expect(screen.queryByText('2026-12-10')).toBeNull();
+  });
 });

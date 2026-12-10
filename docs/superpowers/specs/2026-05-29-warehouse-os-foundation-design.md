@@ -8,7 +8,7 @@
 
 ## Goal
 
-Introduce the **entitlement axis** — a third authorization dimension (orthogonal to roles and RLS tenancy) that answers *"which modules exist for this org at all"* — as pure foundation. Ship the shared module registry, the `organization_modules` table, the `module_enabled()` helper, the grandfather migration, the `assertModuleEnabled` service guard, and **derive web sidebar + mobile drawer from the registry**, with **zero user-visible change** for the existing org (L4L Fresno).
+Introduce the **entitlement axis** — a third authorization dimension (orthogonal to roles and RLS tenancy) that answers *"which modules exist for this org at all"* — as pure foundation. Ship the shared module registry, the `organization_modules` table, the `module_enabled()` helper, the grandfather migration, the `assertModuleEnabled` service guard, and **derive web sidebar + mobile drawer from the registry**, with **zero user-visible change** for the existing org (ACE Ashton).
 
 The composition rule is a strict AND that can only *reduce* surface area:
 
@@ -45,10 +45,10 @@ An entitlement never *grants* anything; disabling a module can only remove surfa
 
 ## Success criteria (definition of done)
 
-- L4L's web sidebar, mobile drawer, and bottom tabs render **byte-identical** before/after (snapshot-tested for every role).
+- ACE's web sidebar, mobile drawer, and bottom tabs render **byte-identical** before/after (snapshot-tested for every role).
 - Setting an `organization_modules` row to `enabled=false` (by hand in the DB) makes that module disappear from the web sidebar, mobile drawer, and tab bar, and its optional/premium service entry points + v1 routes return `module_disabled`/403.
 - `nav.test.ts` passes (updated to drive `navForRole(role, enabledModules)`).
-- The grandfather migration is idempotent and verified on a DB copy; L4L ends with the full module set + `domain_pack='charter_school'`.
+- The grandfather migration is idempotent and verified on a DB copy; ACE ends with the full module set + `domain_pack='charter_school'`.
 - No existing write path breaks (no RLS gating added in Phase 1; the guard no-ops for grandfathered orgs).
 
 ---
@@ -179,7 +179,7 @@ create policy org_modules_admin on organization_modules
           with check ((select has_org_role(organization_id,'admin')));
 ```
 
-**`0145_grandfather_existing_orgs.sql`:** stamp `domain_pack='charter_school'` for existing orgs; insert the full charter module set (core + all optional + the premium L4L exercises: `lot_serial`, `ai_assistant`, `ai_shelf_scan`, `reports_advanced`) for every existing org, `on conflict do nothing`. Net-new/integration modules are NOT inserted (no current behavior to preserve). New orgs seed from `modulesForPack(domain_pack)` at create time.
+**`0145_grandfather_existing_orgs.sql`:** stamp `domain_pack='charter_school'` for existing orgs; insert the full charter module set (core + all optional + the premium ACE exercises: `lot_serial`, `ai_assistant`, `ai_shelf_scan`, `reports_advanced`) for every existing org, `on conflict do nothing`. Net-new/integration modules are NOT inserted (no current behavior to preserve). New orgs seed from `modulesForPack(domain_pack)` at create time.
 
 > No RLS `module_enabled()` predicates on module-owned tables in Phase 1 (deferred to Phase 1.5 after the axis is proven). The grandfather insert runs before any future predicate ships.
 
@@ -194,7 +194,7 @@ create policy org_modules_admin on organization_modules
       throw new ServiceError('module_disabled', `Module not enabled: ${moduleId}`);
   }
   ```
-- **Coverage:** call `assertModuleEnabled` first in the entry-point methods of optional/premium module services (orders, rentals, bundles, cycle_counts, procedures, schedule, public_requests, ai, shipments, po_imports). Core modules are not gated. Add a thin path→module middleware in `withApiContext` for the v1 routes that exist (account, ai, books, bundles, cycle-counts, items, mobile, po, public, push) — note orders live at `/api/orders` (Server Action territory), so its guard lives in the service method, not v1 middleware. Since everything is grandfathered ON, all asserts are no-ops for L4L.
+- **Coverage:** call `assertModuleEnabled` first in the entry-point methods of optional/premium module services (orders, rentals, bundles, cycle_counts, procedures, schedule, public_requests, ai, shipments, po_imports). Core modules are not gated. Add a thin path→module middleware in `withApiContext` for the v1 routes that exist (account, ai, books, bundles, cycle-counts, items, mobile, po, public, push) — note orders live at `/api/orders` (Server Action territory), so its guard lives in the service method, not v1 middleware. Since everything is grandfathered ON, all asserts are no-ops for ACE.
 
 ### Nav derivation
 
@@ -218,7 +218,7 @@ All existing orgs wake up with every module enabled + `domain_pack='charter_scho
 - **Resolver (unit):** `resolveSurface` drops a module when `!enabledModules.has(id)`; core modules always present; permission/admin gates respected; sections sorted/pruned.
 - **Snapshot (`nav.test.ts`):** for each role, `navForRole(role, fullModuleSet)` equals today's static output.
 - **Service guard (integration):** `assertModuleEnabled` throws `module_disabled` when off; a representative v1 route returns 403; an optional service method 403s.
-- **Migration:** apply `0144`+`0145` to a copy; assert L4L has the full module set + `domain_pack`; re-running is a no-op.
+- **Migration:** apply `0144`+`0145` to a copy; assert ACE has the full module set + `domain_pack`; re-running is a no-op.
 - **Manual/e2e:** flip `organization_modules.enabled=false` for `rentals` → gone from web sidebar + mobile drawer; flip `books` → gone from drawer + tab.
 
 ## Files touched

@@ -1,6 +1,6 @@
 # StockPilot progress update — warehouse and inventory
 
-*Learn4Life · Prepared August 17, 2026 · Covers August 11–17*
+*Brightpath · Prepared August 17, 2026 · Covers August 11–17*
 
 A plain-language summary of what Warehouse A staff and site requesters can now do that they could not a week ago, and what is coming next.
 
@@ -56,7 +56,7 @@ Two items that are invisible day to day but worth knowing about.
 
 **A security audit sweep** ran across the platform this week: access tokens are now stored only in protected form, staff who have enrolled in two-factor sign-in are held to it everywhere, and stock operations refuse to overdraw. Automated dependency scanning reports zero open findings.
 
-**Email routing is now per-organization.** The warehouse and maintenance addresses that requests go to are configured for Learn4Life specifically rather than built into the software. Learn4Life's addresses are unchanged; this is groundwork that keeps other organizations' requests from ever reaching Warehouse A's inbox by mistake.
+**Email routing is now per-organization.** The warehouse and maintenance addresses that requests go to are configured for Brightpath specifically rather than built into the software. Brightpath's addresses are unchanged; this is groundwork that keeps other organizations' requests from ever reaching Warehouse A's inbox by mistake.
 
 ## Coming next (in progress)
 
@@ -70,4 +70,4 @@ Every change this week went through automated testing on the code, an independen
 
 ---
 
-*Prepared by Branden Vincent-Walker for the Learn4Life leadership team. Questions or requests for a walkthrough are welcome.*
+*Prepared by Branden Vincent-Walker for the Brightpath leadership team. Questions or requests for a walkthrough are welcome.*

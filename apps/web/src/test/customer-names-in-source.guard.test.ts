@@ -21,6 +21,11 @@ import { CUSTOMER_NAMES } from './customer-identity';
  * Every name is built from pieces here so this file never holds one and a
  * search of the repository for one never lands here.
  *
+ * The second test (docket N81) reads every other tracked text file the same
+ * way: docs, plans, specs, runbooks, the storefront design handoff, scripts,
+ * READMEs, database tests and repairs. Only supabase/migrations (applied
+ * history, never edited) and pnpm-lock.yaml are left out.
+ *
  * A failure names the file and line only. IF THIS FAILS: use a made-up name
  * (Acme, Springfield, Site A) in the comment, test or fixture.
  */
@@ -44,6 +49,18 @@ const MORE: readonly (readonly string[])[] = [
   ['crescent', ' view'],
   ['cv', 's', 'ii'],
   ['cv', 'ly', 'ii'],
+  // The region, district and campus names of the rollout plan (docket N81).
+  ['central', ' valley', ' west'],
+  ['kv', 'a'],
+  ['m', 'la'],
+  ['cv', 's'],
+  ['amb', ' sanchez'],
+  ['tul', 'are'],
+  ['men', 'dota'],
+  // Three people's names (docket N81): first and last name as a pair.
+  ['maria', ' gutierrez'],
+  ['alyssa', ' tran'],
+  ['hern', 'andez'],
 ];
 
 const ALL = [...FROM_IDENTITY, ...MORE.map((p) => p.join(''))];
@@ -99,6 +116,12 @@ const KEPT: readonly { file: string; text: string }[] = [
     file: 'apps/web/src/components/orders/storefront/storefront-logic.test.ts',
     text: "glyphFor('" + ['L4', 'L'].join('') + " Water Bottle')",
   },
+  // An internationalized domain name (the punycode of a German word) in an
+  // address-validation test; its last letters happen to spell one of the names.
+  {
+    file: 'packages/core/src/orders/place-order.test.ts',
+    text: 'xn--bcher-' + ['kv', 'a'].join(''),
+  },
 ];
 
 const SOURCE_FILE = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/;
@@ -112,6 +135,26 @@ function trackedSourceFiles(): string[] {
   return out
     .split('\0')
     .filter((f) => f && SOURCE_FILE.test(f) && SOURCE_ROOT.test(f) && !f.includes('node_modules/'));
+}
+
+// Every other tracked text file: whatever is not in the source set above,
+// minus the applied migrations, the lock file and binary files.
+const NOT_SCANNED = /^(?:supabase\/migrations\/|pnpm-lock\.yaml$)/;
+
+function trackedOtherFiles(): string[] {
+  const out = execFileSync('git', ['ls-files', '-z'], {
+    cwd: REPO_ROOT,
+    maxBuffer: 256 * 1024 * 1024,
+  }).toString('utf8');
+  return out
+    .split('\0')
+    .filter(
+      (f) =>
+        f &&
+        !f.includes('node_modules/') &&
+        !NOT_SCANNED.test(f) &&
+        !(SOURCE_FILE.test(f) && SOURCE_ROOT.test(f)),
+    );
 }
 
 function hit(file: string, line: string): boolean {
@@ -132,6 +175,27 @@ describe('no real customer or site name in source text', () => {
       lines.forEach((line, i) => {
         if (hit(file, line)) hits.push(`${file}:${i + 1}`);
       });
+    }
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('no real customer or site name in the other tracked files (docket N81)', () => {
+  it('reads files', () => {
+    expect(trackedOtherFiles().length).toBeGreaterThan(500);
+  });
+
+  it('finds none in docs, plans, specs, runbooks, handoffs, scripts, READMEs and database tests', () => {
+    const hits: string[] = [];
+    for (const file of trackedOtherFiles()) {
+      const raw = readFileSync(join(REPO_ROOT, file));
+      if (raw.includes(0)) continue; // binary
+      raw
+        .toString('utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          if (hit(file, line)) hits.push(`${file}:${i + 1}`);
+        });
     }
     expect(hits).toEqual([]);
   });

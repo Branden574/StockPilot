@@ -90,7 +90,7 @@ const ROUTED_VALID: OrgEmailRoutingReadState = { state: 'valid', recipients: CON
 const SITE = {
   id: 'ch-1',
   name: 'ALP Elmont',
-  code: 'ALP-CLO',
+  code: 'ALP-ELM',
   address: {
     line1: '1234 Herndon Ave',
     city: 'Elmont',

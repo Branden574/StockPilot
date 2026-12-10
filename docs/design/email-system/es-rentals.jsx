@@ -27,7 +27,7 @@ function RentalOutEmail({T=ES.TH.light, M=false}){
       <ESPad T={T} M={M} top={M?28:36} bottom={24}>
         <ESPill T={T} s="info">Checked out</ESPill>
         <ESH1 T={T} M={M} sub={`Due back ${RR.due.replace(', 2026','')}.`}>{RR.name} is yours.</ESH1>
-        <ESBody T={T} M={M}>Hi {RW.invitee.name} — both units are checked out to you. Bring them back to the <strong style={{fontWeight:600,color:T.ink}}>equipment cage at {RW.wh.replace(' — Fresno','')} — Fresno</strong> by the due date and you’re square.</ESBody>
+        <ESBody T={T} M={M}>Hi {RW.invitee.name} — both units are checked out to you. Bring them back to the <strong style={{fontWeight:600,color:T.ink}}>equipment cage at {RW.wh.replace(' — Ashton','')} — Ashton</strong> by the due date and you’re square.</ESBody>
       </ESPad>
       <ESPad T={T} M={M}><ESHeroBox T={T} M={M} h={140}><HeroTag T={T}></HeroTag></ESHeroBox></ESPad>
       <ESPad T={T} M={M}><RentalCard T={T} M={M}></RentalCard></ESPad>

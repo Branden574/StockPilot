@@ -184,7 +184,7 @@ Recorded here so a green run is never read as coverage it cannot give.
   suite is read-only and Demo Co held no completed order with a closed
   return at ship time, so it cannot render one either. OWED: a simulator
   hand-test on Demo Co (`71b27a4a-7948-4638-bc3f-535974713bd2`, fenced from
-  L4L — never fixture the live org): complete an order, create a return
+  ACE — never fixture the live org): complete an order, create a return
   against it, approve / receive / close it with a note, then open the order
   on the phone and check the three surfaces above. When such an order
   exists in Demo Co, a read-only `order-returns` flow can be added here.

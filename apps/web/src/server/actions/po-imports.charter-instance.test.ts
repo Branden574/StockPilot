@@ -62,13 +62,13 @@ const LINE_ID_2 = '22222222-2222-2222-2222-222222222223';
 const VENDOR_ID = '33333333-3333-3333-3333-333333333333';
 const WAREHOUSE_ID = '44444444-4444-4444-4444-444444444444';
 const LOCATION_ID = '66666666-6666-6666-6666-666666666666';
-// Two distinct charters standing in for the owner's real KVA/ALP/DEF example:
-// a KVA import must never land on an existing ALP item just because a
+// Two distinct charters standing in for the owner's real GRV/ALP/DEF example:
+// a GRV import must never land on an existing ALP item just because a
 // barcode matches.
-const CHARTER_KVA = '55555555-5555-5555-5555-555555555555';
+const CHARTER_GRV = '55555555-5555-5555-5555-555555555555';
 const CHARTER_DEF = '55555555-5555-5555-5555-555555555556';
 // Pre-existing item belonging to a DIFFERENT charter (stands in for the
-// owner's "ALP" item) whose barcode happens to match the KVA import line.
+// owner's "ALP" item) whose barcode happens to match the GRV import line.
 const ITEM_ALP_ID = '99999999-9999-9999-9999-999999999999';
 
 function baseLine(overrides: Record<string, unknown> = {}) {
@@ -116,9 +116,9 @@ beforeEach(() => {
 });
 
 describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)', () => {
-  it('TC2: a KVA import whose barcode matches an existing ALP item creates a NEW KVA item; ALP item untouched', async () => {
+  it('TC2: a GRV import whose barcode matches an existing ALP item creates a NEW GRV item; ALP item untouched', async () => {
     const stub = installStub({
-      charterRow: { id: CHARTER_KVA },
+      charterRow: { id: CHARTER_GRV },
       // existing item ITEM_ALP_ID shares this line's barcode but belongs to a
       // different charter (ALP) — a hit here must be advisory only.
       lines: [baseLine({ vendor_item_number: 'BC-CHROME', description: 'Chromebook' })],
@@ -130,7 +130,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       lineIds: [LINE_ID],
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
-      charterId: CHARTER_KVA,
+      charterId: CHARTER_GRV,
       locationId: LOCATION_ID,
     });
 
@@ -140,11 +140,11 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       expect(result.data.linked).toBe(0);
     }
 
-    // A new item is created under KVA — the ALP barcode match never auto-links.
+    // A new item is created under GRV — the ALP barcode match never auto-links.
     // Second arg: PO-born items carry awaitingFirstReceipt (mig 0277).
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ charterId: CHARTER_KVA }),
+      expect.objectContaining({ charterId: CHARTER_GRV }),
       { awaitingFirstReceipt: true, source: 'import' },
     );
 
@@ -159,13 +159,13 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
-  it('TC5: two lines, same SKU, charters KVA and DEF → two separate items, each under its own charter', async () => {
+  it('TC5: two lines, same SKU, charters GRV and DEF → two separate items, each under its own charter', async () => {
     // The action's charterId is a per-call parameter (not per-line), so two
     // charters on the same vendor SKU means two separate approval calls —
     // exactly what happens when the same vendor part is ordered for two
     // different charter schools.
     installStub({
-      charterRow: { id: CHARTER_KVA },
+      charterRow: { id: CHARTER_GRV },
       lines: [baseLine({ id: LINE_ID, vendor_item_number: 'SKU-X' })],
       inventoryItems: [],
     });
@@ -174,7 +174,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       lineIds: [LINE_ID],
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
-      charterId: CHARTER_KVA,
+      charterId: CHARTER_GRV,
     });
     expect(result1.ok).toBe(true);
 
@@ -194,7 +194,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
 
     // Both PO-born instances carry awaitingFirstReceipt (mig 0277).
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ charterId: CHARTER_KVA }),
+      expect.objectContaining({ charterId: CHARTER_GRV }),
       { awaitingFirstReceipt: true, source: 'import' },
     );
     expect(mockCreate).toHaveBeenCalledWith(
@@ -206,10 +206,10 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
 
   it('use_existing under the SAME charter links the chosen item directly (no create)', async () => {
     const stub = installStub({
-      charterRow: { id: CHARTER_KVA },
+      charterRow: { id: CHARTER_GRV },
       lines: [baseLine({ vendor_item_number: 'BC-CHROME' })],
-      // The chosen item already belongs to the selected charter (KVA).
-      inventoryItems: [{ id: ITEM_ALP_ID, sku: 'SKU-X', charter_id: CHARTER_KVA }],
+      // The chosen item already belongs to the selected charter (GRV).
+      inventoryItems: [{ id: ITEM_ALP_ID, sku: 'SKU-X', charter_id: CHARTER_GRV }],
     });
 
     const result = await createItemsFromPoLinesAction({
@@ -217,7 +217,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       lineIds: [LINE_ID],
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
-      charterId: CHARTER_KVA,
+      charterId: CHARTER_GRV,
       decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
@@ -233,15 +233,15 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
   });
 
   it('use_existing under a DIFFERENT charter creates a separate instance under the SELECTED charter (dropdown wins)', async () => {
-    // The chosen item is under ALP (CHARTER_DEF), but the import selected KVA.
+    // The chosen item is under ALP (CHARTER_DEF), but the import selected GRV.
     // Owner decision: the selected charter wins — a NEW same-SKU instance is
-    // created under KVA and the ALP item is left untouched. The two
-    // inventory_items.select calls (existing fetch, then the KVA-sibling
+    // created under GRV and the ALP item is left untouched. The two
+    // inventory_items.select calls (existing fetch, then the GRV-sibling
     // lookup) are modeled statefully: the sibling doesn't exist yet.
     let sel = 0;
     const stub = makeSupabaseStub({
       'po_imports.select': { data: { id: PO_IMPORT_ID }, error: null },
-      'charters.select': { data: { id: CHARTER_KVA }, error: null },
+      'charters.select': { data: { id: CHARTER_GRV }, error: null },
       'locations.select': { data: { id: 'loc-1' }, error: null },
       'po_import_lines.select': {
         data: [baseLine({ vendor_item_number: 'BC-CHROME' })],
@@ -271,7 +271,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
               ],
               error: null,
             }
-          : { data: [], error: null }; // no KVA sibling yet → create one
+          : { data: [], error: null }; // no GRV sibling yet → create one
       },
     });
     mockSupabaseRef.client = stub.client;
@@ -281,7 +281,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       lineIds: [LINE_ID],
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
-      charterId: CHARTER_KVA,
+      charterId: CHARTER_GRV,
       decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
@@ -290,27 +290,27 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       expect(result.data.created).toBe(1);
       expect(result.data.linked).toBe(0);
     }
-    // A NEW item is created under KVA, copying the ALP item's SKU/name.
+    // A NEW item is created under GRV, copying the ALP item's SKU/name.
     // Second arg: the PO-born sibling instance is also awaitingFirstReceipt
     // (mig 0277) — it has never received stock under ITS charter.
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ charterId: CHARTER_KVA, sku: 'SKU-X', name: 'Chromebook' }),
+      expect.objectContaining({ charterId: CHARTER_GRV, sku: 'SKU-X', name: 'Chromebook' }),
       { awaitingFirstReceipt: true, source: 'import' },
     );
     const upd = stub.chainArgs.get('po_import_lines.update')?.[0]?.[0] as Record<string, unknown>;
-    expect(upd.item_id).toBe('new-item-1'); // the created KVA sibling
+    expect(upd.item_id).toBe('new-item-1'); // the created GRV sibling
     expect(upd.item_id).not.toBe(ITEM_ALP_ID); // never the ALP item
     expect(upd.item_created).toBe(true);
   });
 
   it('use_existing under a DIFFERENT charter LINKS an already-existing sibling under the selected charter (no duplicate create)', async () => {
-    // Same as above but a KVA sibling already exists → link it, don't create.
-    const KVA_SIBLING = '99999999-9999-9999-9999-99999999aaaa';
+    // Same as above but a GRV sibling already exists → link it, don't create.
+    const GRV_SIBLING = '99999999-9999-9999-9999-99999999aaaa';
     let sel = 0;
     const stub = makeSupabaseStub({
       'po_imports.select': { data: { id: PO_IMPORT_ID }, error: null },
-      'charters.select': { data: { id: CHARTER_KVA }, error: null },
+      'charters.select': { data: { id: CHARTER_GRV }, error: null },
       'locations.select': { data: { id: 'loc-1' }, error: null },
       'po_import_lines.select': {
         data: [baseLine({ vendor_item_number: 'BC-CHROME' })],
@@ -321,7 +321,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
         sel += 1;
         return sel === 1
           ? { data: [{ id: ITEM_ALP_ID, sku: 'SKU-X', charter_id: CHARTER_DEF }], error: null }
-          : { data: [{ id: KVA_SIBLING }], error: null }; // KVA sibling already exists
+          : { data: [{ id: GRV_SIBLING }], error: null }; // GRV sibling already exists
       },
     });
     mockSupabaseRef.client = stub.client;
@@ -331,7 +331,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       lineIds: [LINE_ID],
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
-      charterId: CHARTER_KVA,
+      charterId: CHARTER_GRV,
       decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
@@ -342,7 +342,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
     }
     expect(mockCreate).not.toHaveBeenCalled();
     const upd = stub.chainArgs.get('po_import_lines.update')?.[0]?.[0] as Record<string, unknown>;
-    expect(upd.item_id).toBe(KVA_SIBLING);
+    expect(upd.item_id).toBe(GRV_SIBLING);
     expect(upd.item_created).toBe(false);
   });
 });

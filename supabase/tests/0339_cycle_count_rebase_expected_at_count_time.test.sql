@@ -5,7 +5,7 @@
 -- twice. post_cycle_count v4 supersedes 0327 IN FULL, so every 0327 guard
 -- is re-pinned here too.
 --
--- The scenario that found the bug ("Maus I", L4L, 2026-07-23), as literals:
+-- The scenario that found the bug ("Maus I", ACE, 2026-07-23), as literals:
 --   snapshot 124 -> order pick -15 (live 109) -> counter enters 89 -> post.
 --   v3 wrote adjust -35 / previous 124 / new 89 (the pick subtracted twice on
 --   the ledger, chain broken: prior row's new_quantity was 109).

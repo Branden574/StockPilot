@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { renderToStream } from '@react-pdf/renderer';
+import { renderToBuffer } from '@react-pdf/renderer';
 
 import {
   can,
@@ -21,6 +21,7 @@ import {
   noteCountSheetPrinted,
 } from '@/lib/export-rate-limit';
 import { reportError } from '@/lib/error-reporter';
+import { countSheetMinPages, pdfPageCount } from '@/lib/pdf/count-sheet-pages';
 import { countSheetLocationLabel } from '@/lib/pdf/count-sheet-location';
 import { countSheetPart, orderCountSheetLines } from '@/lib/pdf/count-sheet-parts';
 import { CycleCountSheetPdf, type CycleCountPdfLine } from '@/lib/pdf/cycle-count';
@@ -314,7 +315,7 @@ export async function GET(
     // value in logo_url.
     const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
 
-    const stream = await renderToStream(
+    const pdf = await renderToBuffer(
       <CycleCountSheetPdf
         cycle={{
           id: header.id,
@@ -345,6 +346,22 @@ export async function GET(
       />,
     );
 
+    // N84: refuse a sheet that came out with fewer pages than its rows can
+    // fit on. react-pdf can put a long table on one page without an error, and
+    // rows printed off the paper are rows nobody counts. The sheet is built to
+    // avoid it (CC_ROWS_PER_CHUNK); this is the alarm if it ever happens
+    // again (a react-pdf upgrade, a style change): the report reaches Sentry
+    // through the 500 below, and no broken file is sent. The page count is a
+    // floor (count-sheet-pages.ts), so a correct sheet never trips it.
+    const pages = pdfPageCount(pdf);
+    const minPages = countSheetMinPages(printLines.length);
+    if (pages < minPages) {
+      throw new ServiceError(
+        'internal_error',
+        `Count sheet came out with ${pages} pages for ${printLines.length} rows (at least ${minPages} needed): count ${id}, part ${part.part} of ${part.parts}`,
+      );
+    }
+
     // Block on the audit write so a render-then-process-exit (Vercel
     // can terminate the request after the response stream resolves)
     // doesn't drop the log row. audit() is best-effort internally —
@@ -372,7 +389,7 @@ export async function GET(
     const base = reference ? `cycle-count-${reference}` : `cycle-count-${id.slice(0, 8)}`;
     const filename =
       part.parts > 1 ? `${base}-part-${part.part}-of-${part.parts}.pdf` : `${base}.pdf`;
-    return new NextResponse(stream as unknown as ReadableStream<Uint8Array>, {
+    return new NextResponse(new Uint8Array(pdf), {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',

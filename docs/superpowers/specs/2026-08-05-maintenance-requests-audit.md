@@ -12,12 +12,12 @@ inline as RESOLVED). All line numbers were verified against the working tree at 
 **What exists and is reusable.** The hard, owner-tested part of this feature — the Outlook compose
 transport — is already shipped and byte-pinned in the delivery-request assistant:
 `OUTLOOK_COMPOSE_BASE = 'https://outlook.cloud.microsoft/mail/deeplink/compose'`, the single
-`mailtouri=` param form (plain `cc=` is silently dropped by OWA — owner-tested on the live L4L
+`mailtouri=` param form (plain `cc=` is silently dropped by OWA — owner-tested on the live ACE
 tenant 2026-08-01), %20-based `encodeDraftQuery` (never URLSearchParams), name-addr display chips,
 `DRAFT_URL_LIMIT = 1800`, and the full fallback-chain component (popup-blocked mailto, clipboard,
 selectable textarea, duplicate-draft warning, dual aria-live regions)
 (`apps/web/src/components/orders/storefront/storefront-logic.ts:577-789`,
-`delivery-request-action.tsx:158-224`). The L4L recipient addresses the maintenance module needs
+`delivery-request-action.tsx:158-224`). The ACE recipient addresses the maintenance module needs
 (`wh-a@sampleorg.test` / `jstone@site1.test`) already live as frozen constants in
 `apps/web/src/lib/site.ts:48-51`. Module gating (`organization_modules` + MODULE_REGISTRY +
 resolveSurface), the configurable-permission system (registry + role/user overrides + realtime
@@ -124,10 +124,10 @@ one hardcoded call site.
 - New-module migration recipe = the sports template
   (`supabase/migrations/0297_sports_module.sql`): grandfather enabled=false rows for every org;
   rewrite `seed_org_modules()` WHOLESALE from the latest body + the new row; seed
-  `role_default_permissions`; flip enabled=true for one org (0174 pattern). L4L org id is
+  `role_default_permissions`; flip enabled=true for one org (0174 pattern). ACE org id is
   `63c13e64-92a6-4ea4-9936-6a2c26a85b4a` — verified in two independent sources
   (`apps/web/src/app/api/cron/prewarm-orders-catalog/org-sweep.ts:18` and
-  `supabase/migrations/0031_reset_l4l_fresno_test_data.sql:3,31`); one-line prod confirm still
+  `supabase/migrations/0031_reset_ace_ashton_test_data.sql:3,31`); one-line prod confirm still
   advisable before hardcoding into the migration.
 - Permission system: `PERMISSIONS` + `ROLE_PERMISSIONS` + `effectivePermissions` (owner
   short-circuit) + `FULLY_GRANTABLE_PERMISSIONS` + `PERMISSION_META`
@@ -145,7 +145,7 @@ one hardcoded call site.
   `apps/mobile/src/lib/use-permissions-realtime.ts:23-56`) — brief §6's
   no-re-login requirement is already solved.
 - A true platform super-admin exists (`/platform`, STOCKPILOT_PLATFORM_ADMIN_EMAILS + AAL2), but
-  per-user grants are org-level — brief §6's "God Admin" maps to the L4L owner using the per-user
+  per-user grants are org-level — brief §6's "God Admin" maps to the ACE owner using the per-user
   exceptions UI, not `/platform`.
 - No existing RLS policy calls `module_enabled()` — module gating today is app-layer only; RLS-level
   module gating is technically possible (function is SECURITY DEFINER, granted) but new ground.
@@ -268,10 +268,10 @@ one hardcoded call site.
   registered as Drawer.Screen or they auto-append under the raw file path —
   `(drawer)/_layout.tsx:32-109`), root stack routes for detail/new screens registered in
   `app/_layout.tsx:226-241`.
-- The **zendesk module** is the exact L4L-only optional-module precedent: tier `'optional'`,
+- The **zendesk module** is the exact ACE-only optional-module precedent: tier `'optional'`,
   `defaultOnFor: []`, mobile_drawer placement (`registry.ts:651-665`); it never enters
   `DEFAULT_MODULE_IDS`, so the permissive while-loading drawer default cannot flash it into
-  non-L4L orgs.
+  non-ACE orgs.
 - Bearer pattern: `api()` attaches `Authorization: Bearer` + `X-Organization-Id`
   (`apps/mobile/src/lib/api.ts:89-130`); the support feature is the complete route-pair template
   (mobile form + camera/library + arrayBuffer upload + path-only POST ↔
@@ -359,7 +359,7 @@ one hardcoded call site.
 
 | Brief § | Requirement | Existing system | File(s) |
 |---|---|---|---|
-| 4 | L4L-only optional module | organization_modules + MODULE_REGISTRY + resolveSurface; zendesk = off-by-default template; sports = migration template | `packages/core/src/modules/registry.ts:651-665`; `supabase/migrations/0297_sports_module.sql`; `0174_enable_returns_module.sql`; `0144_org_modules_entitlements.sql` |
+| 4 | ACE-only optional module | organization_modules + MODULE_REGISTRY + resolveSurface; zendesk = off-by-default template; sports = migration template | `packages/core/src/modules/registry.ts:651-665`; `supabase/migrations/0297_sports_module.sql`; `0174_enable_returns_module.sql`; `0144_org_modules_entitlements.sql` |
 | 4 | Hidden nav when disabled (web+mobile) | resolveSurface filtering; drawer auto-derives | `packages/core/src/modules/resolve.ts:63-106`; `apps/mobile/src/lib/drawer-nav.ts:63-78` |
 | 4 | Rejected by server actions/APIs when disabled | checkModuleAccess (pages) + assertModuleEnabled (services/APIs) | `apps/web/src/lib/modules/module-gate.ts:18-33`; `apps/web/src/server/services/context.ts:208-227` |
 | 5 | Four permissions, defaults, grantability | PERMISSIONS registry + ROLE_PERMISSIONS + FULLY_GRANTABLE + 0207 SQL mirror | `packages/core/src/constants/permissions.ts`; `supabase/migrations/0207_permission_overrides.sql` |
@@ -379,7 +379,7 @@ one hardcoded call site.
 | 11 | Request number | 0254 advisory-lock trigger + core formatter | `0254_order_request_numbers.sql:38-67`; `packages/core/src/orders/order-number.ts:6-9` |
 | 11, 21 | Draft-opened recording | recordDeliveryRequestDraftedAction + audit event precedent | `server/actions/delivery-request.ts:47-78`; `services/audit.ts:160-172` |
 | 12, 16-19 | Review screen + Outlook/mailto/copy/fallbacks | delivery-request transport + component (extract per §30) | `storefront-logic.ts:577-789`; `delivery-request-action.tsx:158-224,277-291,372-503` |
-| 13 | Frozen recipient constants (same addresses) | DELIVERY_REQUEST_EMAIL pattern — mint a SEPARATE L4L_MAINTENANCE_EMAIL (delivery tests pin two-keys/delivery semantics) | `apps/web/src/lib/site.ts:48-92`; `site.test.ts:11-80` |
+| 13 | Frozen recipient constants (same addresses) | DELIVERY_REQUEST_EMAIL pattern — mint a SEPARATE ACE_MAINTENANCE_EMAIL (delivery tests pin two-keys/delivery semantics) | `apps/web/src/lib/site.ts:48-92`; `site.test.ts:11-80` |
 | 15 | Record links in body | appUrl convention (Resend emails) | `lib/email/order-requests.ts:259`; `order-requests.ts:2302` |
 | 22 | List + filters + badges + empty states | returns/cycle-counts list conventions | `returns/page.tsx:27-170`; `cycle-counts/page.tsx:100-160`; `ui/empty-state.tsx` |
 | 23 | Detail + StockPilot-only timeline | returns/[id] layout + OrderTimeline label-map | `returns/[id]/page.tsx:94-294`; `order-timeline.tsx:44,127` |
@@ -477,7 +477,7 @@ one hardcoded call site.
     Write policies stay ADDITIVE (`has_org_role('manager') OR has_permission(...)`); requester-scoped
     rows invert to `requester_user_id = auth.uid() OR has_permission(read_all/manage)`; the 0310
     has_permission already excludes disabled accounts.
-19. **Strict L4L-only is NOT achievable with a plain optional module**: Settings→Modules lists
+19. **Strict ACE-only is NOT achievable with a plain optional module**: Settings→Modules lists
     every registry entry and any org's `organization:update` holder can self-enable an optional
     module (`modules/page.tsx:28-32`; RLS 0219 only plan-gates premium). See open question Q2.
 20. **Storage policies need the 0312 inline disabled-account guard** (`account_is_disabled()` is
@@ -541,7 +541,7 @@ one hardcoded call site.
     routes in app/_layout. Simulator hand-test after any mobile change (owner rule).
 36. **Site pickers must stay sites-only**: `locations.kind` NULL + site-ish type IS the Site
     encoding — never backfill `kind`, never write a rack id into `primary_location_id`
-    (memory: L4L Warehouse A is 413 items' primary).
+    (memory: ACE Warehouse A is 413 items' primary).
 
 ### Test harness
 
@@ -572,7 +572,7 @@ one hardcoded call site.
 2. **Tables**: `maintenance_requests`, `maintenance_request_attachments`,
    `maintenance_request_notes` (+ share-links table if adopted, Q7) — with organization_id, RLS
    (requester-own OR has_permission; child tables EXISTS-join parent), explicit grants, indexes;
-   one migration also grandfathers module rows, rewrites seed_org_modules, enables for L4L
+   one migration also grandfathers module rows, rewrites seed_org_modules, enables for ACE
    (63c13e64-92a6-4ea4-9936-6a2c26a85b4a), seeds role defaults. Migrations land BEFORE code
    (guards fail closed; `supabase db push --linked` after merge is the assistant's job).
 3. **MR numbering**: clone 0254 (advisory-lock trigger + unique index) +
@@ -631,11 +631,11 @@ because mobile's only shared workspace dependency is `@stockpilot/core`
 delegating wrappers in storefront-logic.ts (same names/signatures) so all four pinning test files
 stay green unchanged; the byte-level pins are all reachable through the wrappers.
 
-**Q2. How is "L4L-only" reconciled with self-serve Settings→Modules?**
+**Q2. How is "ACE-only" reconciled with self-serve Settings→Modules?**
 Recommendation: tier `'optional'` + `defaultOnFor: []`, exactly like zendesk (registry.ts:651-665) —
 the brief explicitly wants future enablement for other orgs, and premium/minPlan gating or a new
 allowlist mechanism is over-engineering. Accept that another org's admin could self-enable; the
-residual risk (their drafts would target the L4L addresses) is bounded because recipients live in
+residual risk (their drafts would target the ACE addresses) is bounded because recipients live in
 constants/settings the plan can later make org-configurable (brief §13 anticipates this). Note the
 risk explicitly in the plan.
 
@@ -692,7 +692,7 @@ downloadAsync (already in the 1.1.0 binary) to fetch via the share/API endpoint.
 **Q10. E2E posture for §31's 20-step web E2E?**
 Recommendation: follow the delivery precedent — exhaustive component tests (window.open
 interception, decodeCompose assertions, fallback branches) + a scripted manual authed browser walk
-in the Demo/L4L org recorded in the engineering report. Playwright is not a CI gate and
+in the Demo/ACE org recorded in the engineering report. Playwright is not a CI gate and
 location.assign is unstubbable in real Chromium; a new non-CI Playwright smoke spec is optional,
 not load-bearing. State this explicitly in the plan so "E2E passes" is honestly defined.
 

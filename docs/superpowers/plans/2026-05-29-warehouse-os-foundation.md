@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add an org-level **entitlement axis** (which modules exist for an org) plus a shared **module registry** that web + mobile navigation derive from — pure foundation, zero user-visible change for the existing org (L4L Fresno).
+**Goal:** Add an org-level **entitlement axis** (which modules exist for an org) plus a shared **module registry** that web + mobile navigation derive from — pure foundation, zero user-visible change for the existing org (ACE Ashton).
 
 **Architecture:** A new `MODULE_REGISTRY` in `packages/core` is the single catalog of modules (entitlement metadata + per-surface nav placements). A new `organization_modules` table + `module_enabled()` SQL helper store per-org on/off state. `ServiceContext` gains `enabledModules`; `assertModuleEnabled()` is the service-layer gate. Web sidebar and mobile drawer are rebuilt to derive from the registry via a shared pure resolver; mobile bottom tabs stay the same 5 files but gate visibility. A grandfather migration enables every module for existing orgs so behavior is identical.
 
@@ -475,7 +475,7 @@ git commit -m "feat(db): organization_modules + module_enabled() + domain_pack (
 **Files:**
 - Create: `supabase/migrations/0145_grandfather_existing_orgs.sql`
 
-The full charter set = every `core` module + the optional + the premium L4L already uses (`lot_serial`, `ai_shelf_scan`, `reports_advanced`). Keep this list in sync with `MODULE_REGISTRY` tiers from Task 1.
+The full charter set = every `core` module + the optional + the premium ACE already uses (`lot_serial`, `ai_shelf_scan`, `reports_advanced`). Keep this list in sync with `MODULE_REGISTRY` tiers from Task 1.
 
 - [ ] **Step 1: Write the migration**
 
@@ -501,7 +501,7 @@ cross join (values
   ('cycle_counts','optional'),('procedures','optional'),('purchase_orders','optional'),
   ('receiving','optional'),('po_imports','optional'),('suppliers','optional'),
   ('schedule','optional'),('ai','optional'),('public_requests','optional'),
-  -- premium L4L already exercises
+  -- premium ACE already exercises
   ('lot_serial','premium'),('ai_shelf_scan','premium'),('reports_advanced','premium')
 ) as m(module_id, tier)
 on conflict (organization_id, module_id) do nothing;
@@ -535,9 +535,9 @@ create trigger trg_seed_org_modules
   for each row execute function public.seed_org_modules();
 ```
 
-- [ ] **Step 2: Apply + verify** — re-run `supabase db reset` (or push). Verify L4L has the full set:
+- [ ] **Step 2: Apply + verify** — re-run `supabase db reset` (or push). Verify ACE has the full set:
 ```bash
-supabase db execute "select count(*) from public.organization_modules om join public.organizations o on o.id=om.organization_id where o.name ilike '%L4L%' and om.enabled;"
+supabase db execute "select count(*) from public.organization_modules om join public.organizations o on o.id=om.organization_id where o.name ilike '%ACE%' and om.enabled;"
 ```
 Expected: 27 (12 core + 12 optional + 3 premium). Re-running the migration is a no-op (`on conflict do nothing`).
 
@@ -838,9 +838,9 @@ export function drawerSectionsFor(role: Role, enabledModules: Set<ModuleId>): Dr
 
 - [ ] **Step 4: Update `drawer-content.tsx`** — READ it; it currently maps `DRAWER_SECTIONS` and filters admin by role. Replace with `drawerSectionsFor(role, enabledModules)` (role from auth/snapshot; `enabledModules` from the persisted snapshot, defaulting to `new Set(DEFAULT_MODULE_IDS)` while loading so the drawer is never empty offline). Render `NAV_ICONS[item.iconName]`.
 
-- [ ] **Step 5: Gate the bottom tabs** — in `_layout.tsx`, read the persisted `enabledModules` (hook), then set `href: enabledModules.has('books') ? undefined : null` on the `books` `Tabs.Screen` (and similarly `receive`→`receiving`, `scan`→`scan`). `index`/`inventory` are core → never gated. Layout otherwise unchanged. Default to "enabled" while the snapshot is loading so tabs never flicker out for L4L.
+- [ ] **Step 5: Gate the bottom tabs** — in `_layout.tsx`, read the persisted `enabledModules` (hook), then set `href: enabledModules.has('books') ? undefined : null` on the `books` `Tabs.Screen` (and similarly `receive`→`receiving`, `scan`→`scan`). `index`/`inventory` are core → never gated. Layout otherwise unchanged. Default to "enabled" while the snapshot is loading so tabs never flicker out for ACE.
 
-- [ ] **Step 6: Verify** — `cd apps/mobile && npx tsc --noEmit` → no errors. Run the app (dev client): drawer + tabs render identical to before for the L4L account.
+- [ ] **Step 6: Verify** — `cd apps/mobile && npx tsc --noEmit` → no errors. Run the app (dev client): drawer + tabs render identical to before for the ACE account.
 
 - [ ] **Step 7: Commit**
 
@@ -856,9 +856,9 @@ git commit -m "feat(mobile): derive drawer from registry + gate tabs + snapshot 
 - [ ] `cd packages/core && npx vitest run` → all PASS.
 - [ ] `cd apps/web && npx vitest run && npx tsc --noEmit` → all PASS, no type errors.
 - [ ] `cd apps/mobile && npx tsc --noEmit` → no errors.
-- [ ] Migrations applied to a DB copy; L4L has 27 enabled rows + `domain_pack='charter_school'`; re-apply is a no-op.
-- [ ] Manual: web sidebar + mobile drawer + tabs render identical for L4L (every role).
-- [ ] Manual: set `update organization_modules set enabled=false where module_id='rentals'` for L4L → Rentals disappears from web sidebar + mobile drawer; an `orders`-gated service still works; a `rentals` service entry point returns `module_disabled`. Revert the row.
+- [ ] Migrations applied to a DB copy; ACE has 27 enabled rows + `domain_pack='charter_school'`; re-apply is a no-op.
+- [ ] Manual: web sidebar + mobile drawer + tabs render identical for ACE (every role).
+- [ ] Manual: set `update organization_modules set enabled=false where module_id='rentals'` for ACE → Rentals disappears from web sidebar + mobile drawer; an `orders`-gated service still works; a `rentals` service entry point returns `module_disabled`. Revert the row.
 - [ ] Push: `git push origin main`. (Migrations 0144/0145 must be applied to prod via `supabase db push` — flag to the user before applying.)
 
 ---

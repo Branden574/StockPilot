@@ -7,7 +7,7 @@
 
 ## Problem
 
-Cycle counting books at L4L's primary warehouse takes 2–3 hours of two people walking the shelves with a barcode scanner. That manual time is the single biggest ops cost for the team, and the same friction repeats at every prospective customer who runs a similar catalog.
+Cycle counting books at ACE's primary warehouse takes 2–3 hours of two people walking the shelves with a barcode scanner. That manual time is the single biggest ops cost for the team, and the same friction repeats at every prospective customer who runs a similar catalog.
 
 Closest competitors in retail-audit CV (TraxRetail, Pensa Systems) target enterprise at $50k+/yr and don't integrate with an SMB inventory product. The gap is real.
 

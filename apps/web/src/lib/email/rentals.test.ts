@@ -73,7 +73,7 @@ function stubFor(overrides: Partial<Record<keyof typeof RENTAL_ROW, unknown>> = 
       error: null,
     },
     'organizations.select': { data: [{ name: 'ACE North Region' }], error: null },
-    'warehouses.select': { data: [{ name: 'DCIV — Ashton' }], error: null },
+    'warehouses.select': { data: [{ name: 'WHA — Ashton' }], error: null },
   });
 }
 
@@ -93,7 +93,7 @@ describe('rental email dispatch', () => {
     expect(args.from).toBe('StockPilot <rentals@stockpilotusa.com>');
     expect(args.headers).toBeUndefined();
     expect(args.html).toContain('Handheld Scanner Z-220');
-    expect(args.html).toContain('DCIV — Ashton');
+    expect(args.html).toContain('WHA — Ashton');
     // Signed-in borrower → CTA links the rental detail page.
     expect(args.html).toContain(
       `https://stockpilotusa.com/dashboard/rentals/${RENTAL_ROW.id}`,

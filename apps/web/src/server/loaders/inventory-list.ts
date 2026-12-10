@@ -116,6 +116,7 @@ import {
   inventoryListTag,
   revalidateInventoryList,
 } from '@/server/services/lib/inventory-list-cache';
+import { cacheEntryBytes, tripCacheEntrySize } from '@/server/services/lib/cache-entry-size';
 import { displayGroupFields, readDisplayGroupsForOrg } from '@/server/services/lib/display-groups';
 import { fetchAllRowsByIds, rawErrorText } from '@/server/services/lib/fetch-by-ids';
 import { LOOKUP_ROW_CEILING, reportLookupCeiling } from '@/server/services/lib/lookup-ceiling';
@@ -547,6 +548,33 @@ export async function loadInventoryList(
   };
 }
 
+/**
+ * F11-3 tripwire for the four large entries below (rows, dataset, lookups and
+ * trend buckets). Next stores no unstable_cache entry over 2 MB and says
+ * nothing; each uncached body hands its answer through here on a recompute (a
+ * hit never runs it), and past 75 % of the limit a warning goes to the error
+ * reporter, once an hour per entry, organization and warehouse. The answer is
+ * returned as it came: no cache key, TTL or tag is touched. `warehouseKey` is
+ * null for the entries that are per organization.
+ */
+function watchEntrySize<T>(
+  entry: string,
+  value: T,
+  organizationId: string,
+  warehouseKey: string | null,
+  count: number,
+): T {
+  const bytes = cacheEntryBytes(value);
+  void tripCacheEntrySize({
+    entry,
+    bytes,
+    organizationId,
+    warehouseId: warehouseKey,
+    count,
+  });
+  return value;
+}
+
 /** Cached rows + placement for the exact default view. */
 async function loadInventoryRows(
   organizationId: string,
@@ -974,14 +1002,20 @@ async function loadInventoryRowsUncached(
     displayGroups,
   );
 
-  return {
-    items,
-    total,
-    placement,
-    expectedCount,
-    // "Showing 1–N" counts the rows this payload really carries.
-    firstPage: plan.firstPage ? { ...plan.firstPage, pageItemCount: items.length } : null,
-  };
+  return watchEntrySize(
+    'items_list_rows',
+    {
+      items,
+      total,
+      placement,
+      expectedCount,
+      // "Showing 1–N" counts the rows this payload really carries.
+      firstPage: plan.firstPage ? { ...plan.firstPage, pageItemCount: items.length } : null,
+    },
+    organizationId,
+    warehouseKey,
+    items.length,
+  );
 }
 
 /** A main-query row before the derived placement/image fields land. */
@@ -1346,12 +1380,13 @@ async function loadInventoryDatasetUncached(
     readDisplayGroupsForOrg(admin, organizationId),
   ]);
 
-  return assembleInventoryRows(
+  const dataset = assembleInventoryRows(
     rows,
     levelsAll.filter((l) => ids.has(l.item_id)),
     imagesAll.filter((img) => ids.has(img.item_id)),
     displayGroups,
   );
+  return watchEntrySize('items_list_dataset', dataset, organizationId, warehouseKey, dataset.items.length);
 }
 
 /**
@@ -1504,7 +1539,7 @@ async function loadInventoryLookupsUncached(organizationId: string): Promise<Inv
     ),
   ]);
 
-  return {
+  const lookups: InventoryListLookups = {
     categories: categoryRows.map((c) => ({
       id: c.id as string,
       name: c.name as string,
@@ -1531,6 +1566,13 @@ async function loadInventoryLookupsUncached(organizationId: string): Promise<Inv
       status: c.status as 'inactive' | 'archived',
     })),
   };
+  return watchEntrySize(
+    'items_list_lookups',
+    lookups,
+    organizationId,
+    null,
+    lookups.categories.length + lookups.locations.length + lookups.suppliers.length + lookups.tags.length + lookups.charters.length + lookups.unlistedCharters.length,
+  );
 }
 
 /**
@@ -1652,7 +1694,14 @@ async function loadInventoryTrendBucketsUncached(
     throw new Error(`inventory-list trend-buckets rpc failed: ${error.message}`);
   }
 
-  return bucketsFromTrendAggregates((data ?? []) as TrendAggregateRow[]);
+  const buckets = bucketsFromTrendAggregates((data ?? []) as TrendAggregateRow[]);
+  return watchEntrySize(
+    'items_list_trend_buckets',
+    buckets,
+    organizationId,
+    null,
+    Object.keys(buckets).length,
+  );
 }
 
 /**

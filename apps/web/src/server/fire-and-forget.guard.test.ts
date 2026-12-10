@@ -51,6 +51,7 @@ const KEEPS_ITSELF_ALIVE: Record<string, readonly string[]> = {
   'server/services/integration-events': ['dispatchEvent'],
   'server/services/audit': ['audit', 'auditMany', 'insertAuditRowReported'],
   'server/lib/org-logo-object': ['removePreviousOrgLogo'],
+  'server/services/lib/cache-entry-size': ['tripCacheEntrySize'],
   'lib/realtime/broadcast': [
     'broadcastToChannel',
     'broadcastOrderChanged',

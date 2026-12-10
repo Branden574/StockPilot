@@ -37,7 +37,16 @@ vi.mock('@/server/services/rack-holdings', () => ({
 vi.mock('@/server/services/audit', () => ({ audit: vi.fn() }));
 vi.mock('@react-pdf/renderer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@react-pdf/renderer')>();
-  return { ...actual, renderToStream: vi.fn(async () => ({}) as never) };
+  return { ...actual, renderToBuffer: vi.fn(async (el: unknown) => {
+      // A stand-in PDF with as many pages as the rows need, so the route's
+      // own page-count check (N84) passes; a test of that check overrides it.
+      const rows = (el as { props?: { lines?: unknown[] } }).props?.lines?.length ?? 0;
+      const { countSheetMinPages } = await import('@/lib/pdf/count-sheet-pages');
+      return Buffer.from(
+        '%PDF-1.3\n/Type /Pages\n' + '/Type /Page\n'.repeat(countSheetMinPages(rows)),
+        'latin1',
+      ) as never;
+    }) };
 });
 // The header logo: the sheet must get only what this answers.
 vi.mock('@/lib/pdf/image-prefetch', async (importOriginal) => ({
@@ -46,7 +55,7 @@ vi.mock('@/lib/pdf/image-prefetch', async (importOriginal) => ({
 }));
 
 // Imported AFTER the mocks above so the route picks them up.
-import { renderToStream } from '@react-pdf/renderer';
+import { renderToBuffer } from '@react-pdf/renderer';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import { GET } from './route';
 
@@ -62,7 +71,7 @@ import { GET } from './route';
  * module check.
  *
  * These tests capture the props the route hands to <CycleCountSheetPdf/> by
- * mocking `renderToStream` — react-pdf never actually renders, so the real
+ * mocking `renderToBuffer` — react-pdf never actually renders, so the real
  * PDF byte stream is never built; the element's `.props` are inspected
  * directly instead.
  */
@@ -154,7 +163,7 @@ async function paramsFor(id: string) {
 }
 
 function capturedLines(): CycleCountPdfLine[] {
-  const call = vi.mocked(renderToStream).mock.calls[0];
+  const call = vi.mocked(renderToBuffer).mock.calls[0];
   const element = call?.[0] as unknown as { props: { lines: CycleCountPdfLine[] } };
   return element.props.lines;
 }
@@ -333,7 +342,7 @@ describe('GET /api/cycle-counts/[id]/pdf — the location lookup batches', () =>
     const res = await GET(req(), await paramsFor(CC_ID));
 
     expect(res.status).toBe(500);
-    expect(renderToStream).not.toHaveBeenCalled();
+    expect(renderToBuffer).not.toHaveBeenCalled();
     expect(vi.mocked(reportError)).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -363,7 +372,7 @@ describe('GET /api/cycle-counts/[id]/pdf — the reference and scope label', () 
   });
 
   function capturedCycle(): Record<string, unknown> {
-    const call = vi.mocked(renderToStream).mock.calls[0];
+    const call = vi.mocked(renderToBuffer).mock.calls[0];
     return (call?.[0] as unknown as { props: { cycle: Record<string, unknown> } }).props.cycle;
   }
 
@@ -417,7 +426,7 @@ describe('GET /api/cycle-counts/[id]/pdf — the header logo', () => {
   }
 
   function capturedOrg(): { name: string; logoUrl: string | null } {
-    const call = vi.mocked(renderToStream).mock.calls[0];
+    const call = vi.mocked(renderToBuffer).mock.calls[0];
     return (call?.[0] as unknown as { props: { org: { name: string; logoUrl: string | null } } })
       .props.org;
   }
@@ -489,7 +498,7 @@ describe('GET /api/cycle-counts/[id]/pdf — warehouse access that could not be 
       error: 'check_failed',
       message: "We couldn't check your warehouse access. Try again in a moment.",
     });
-    expect(renderToStream).not.toHaveBeenCalled();
+    expect(renderToBuffer).not.toHaveBeenCalled();
   });
 });
 
@@ -531,7 +540,7 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     cycle: Record<string, unknown>;
     part: Record<string, unknown> | null;
   } {
-    const call = vi.mocked(renderToStream).mock.calls.at(-1);
+    const call = vi.mocked(renderToBuffer).mock.calls.at(-1);
     return (call?.[0] as unknown as { props: never }).props;
   }
 
@@ -562,7 +571,7 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
       });
       expect(exportRateLimited).not.toHaveBeenCalled();
       expect(get).not.toHaveBeenCalled();
-      expect(renderToStream).not.toHaveBeenCalled();
+      expect(renderToBuffer).not.toHaveBeenCalled();
     });
   }
 
@@ -584,7 +593,7 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     });
     expect(exportRateLimited).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(1);
-    expect(renderToStream).not.toHaveBeenCalled();
+    expect(renderToBuffer).not.toHaveBeenCalled();
   });
 
   it('a part past the end records nothing as paid', async () => {
@@ -766,7 +775,7 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     await GET(reqWith(''), await paramsFor(CC_ID));
     expect(captured().cycle).toMatchObject({ assigned: true, assigneeName: 'Dana Reyes' });
 
-    vi.mocked(renderToStream).mockClear();
+    vi.mocked(renderToBuffer).mockClear();
     serve([plainLine(1)], { assigned_to: null });
     await GET(reqWith(''), await paramsFor(CC_ID));
     expect(captured().cycle).toMatchObject({ assigned: false, assigneeName: null });
@@ -779,5 +788,32 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     const made = Date.parse(String(captured().cycle.generatedAt));
     expect(made).toBeGreaterThanOrEqual(before - 1000);
     expect(made).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it('N84: a sheet with fewer pages than its rows can fit on is a 500 with a report, never a file', async () => {
+    serve(Array.from({ length: 300 }, (_, i) => plainLine(i + 1)));
+    const { reportError } = await import('@/lib/error-reporter');
+    // 300 rows need at least 9 pages; this PDF has 2 (the collapse).
+    vi.mocked(renderToBuffer).mockResolvedValueOnce(
+      Buffer.from('%PDF-1.3\n/Type /Pages\n/Type /Page\n/Type /Page\n', 'latin1') as never,
+    );
+    const res = await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(res.status).toBe(500);
+    expect(res.headers.get('Content-Type')).not.toBe('application/pdf');
+    expect(vi.mocked(reportError)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        tag: 'pdf.cycle_count',
+        extra: { detail: expect.stringContaining('2 pages for 300 rows (at least 9 needed)') },
+      }),
+    );
+  });
+
+  it('N84: a sheet with enough pages is sent as the PDF bytes', async () => {
+    serve(Array.from({ length: 300 }, (_, i) => plainLine(i + 1)));
+    const res = await GET(reqWith(''), await paramsFor(CC_ID));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('application/pdf');
+    expect(Buffer.from(await res.arrayBuffer()).toString('latin1')).toMatch(/^%PDF-1\.3/);
   });
 });

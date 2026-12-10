@@ -483,8 +483,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N66 after simulator walk D (Classic is meant to change: the Grid's list is new
   // at each text size, so the jump back to the same cards measures only cards of the new size;
   // the kept list fell 6 to 9 rows short at the end of a page). Before this the pin was c2a710c8...fbcd.
+  // Re-pinned for N83 (Classic is meant to change: at the accessibility text sizes the eyebrow, the
+  // title and the "Showing the first 1,000" note scroll with the list instead of filling the fixed
+  // block, as Items does since N79; no new words, nothing capped; owner's delegation 2026-12-08).
+  // Before this the pin was e00374a5...4f62.
   'app/(drawer)/(tabs)/books.tsx':
-    'e00374a5374a754b1578b74fb193c77aca08b1c78f7db721f7e60dab570a4f62',
+    '37ddeb12c9392a3487925d5b7694071e528d749e714f2a17ee8b787abd52cbb8',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.

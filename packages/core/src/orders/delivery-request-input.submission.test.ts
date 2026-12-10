@@ -30,7 +30,7 @@ const RECIPIENTS = deliveryRequestRecipients({
 const SITE = {
   id: 'c0c0c0c0-0000-4000-8000-000000000001',
   name: 'ALP Elmont',
-  code: 'ALP-CLO',
+  code: 'ALP-ELM',
   address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
 };
 

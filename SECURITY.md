@@ -13,7 +13,7 @@ Do not file public GitHub issues for vulnerabilities.
 
 ## Threat model
 
-StockPilot is an **invite-only internal tool** for L4L Fresno and
+StockPilot is an **invite-only internal tool** for ACE Ashton and
 similar partner organizations. The threat actors we design against
 are, in priority order:
 
@@ -151,7 +151,7 @@ file. Customer data is **never** sent to a third party other than
 the ones below.
 
 - Region: configured in Supabase project settings; choose us-east
-  for L4L Fresno alignment.
+  for ACE Ashton alignment.
 - Backups: Supabase managed, daily; restore via support.
 
 ### Resend (transactional email)
@@ -166,7 +166,7 @@ denied, packaging, ready, delivered), weekly inventory digest.
 - Stored at Resend: 7-day delivery log retention by default.
   Adjust in Resend dashboard.
 
-### Stripe (billing, deferred — currently quiet for L4L Fresno)
+### Stripe (billing, deferred — currently quiet for ACE Ashton)
 
 Used for: subscription checkout, customer portal, webhook events.
 
@@ -229,7 +229,7 @@ Honest list:
   audits + offensive sweep have caught a lot, but a paid pentester
   with Burp will probably find more. Schedule one if revenue or
   regulatory requirements warrant.
-- **No SOC 2 / ISO 27001 process.** Not relevant at L4L Fresno
+- **No SOC 2 / ISO 27001 process.** Not relevant at ACE Ashton
   scale; revisit if commercial customers ever appear.
 - **No bug bounty program.** Reporting goes through the email at
   the top of this file.

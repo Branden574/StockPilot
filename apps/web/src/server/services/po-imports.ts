@@ -1910,7 +1910,7 @@ export class PoImportsService {
         // RE-CHARTER in place rather than spawn a sibling — otherwise the
         // create-items-then-approve flow leaves a Generic orphan next to the
         // charter instance (the duplicate the owner caught 2026-07-10). Only a
-        // PRE-EXISTING item under a different charter gets a sibling (the KVA
+        // PRE-EXISTING item under a different charter gets a sibling (the GRV
         // "use existing" case — never re-charter stock we didn't just create).
         const importCreatedItemIds = new Set(
           inventoryLines

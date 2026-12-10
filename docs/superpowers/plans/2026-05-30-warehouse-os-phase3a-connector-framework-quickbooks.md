@@ -334,7 +334,7 @@ select o.id, 'integrations', false, 'optional', now()
 from public.organizations o
 on conflict (organization_id, module_id) do nothing;
 ```
-Apply + verify L4L has an `integrations` row with `enabled=false`.
+Apply + verify ACE has an `integrations` row with `enabled=false`.
 
 - [ ] **Step 5: Commit.**
 ```bash
@@ -626,8 +626,8 @@ export const quickbooksConnector: Connector = {
 
 ## Final verification (DoD)
 - [ ] `cd packages/core && npx vitest run` + `cd apps/web && npx vitest run` → all PASS; `npx tsc --noEmit` clean in `packages/core` and `apps/web`; `cd apps/mobile && npx tsc --noEmit` clean (mobile untouched but confirm core export changes didn't break it).
-- [ ] Migrations `0146`+`0147` apply cleanly on a copy; `connector_secret_get` NOT executable by `authenticated`; L4L has `integrations` enabled=false.
-- [ ] L4L with `integrations` off: no Integrations tile; `/dashboard/settings/integrations` redirects; drainer no-ops (no active connection); receiving/items/books unchanged.
+- [ ] Migrations `0146`+`0147` apply cleanly on a copy; `connector_secret_get` NOT executable by `authenticated`; ACE has `integrations` enabled=false.
+- [ ] ACE with `integrations` off: no Integrations tile; `/dashboard/settings/integrations` redirects; drainer no-ops (no active connection); receiving/items/books unchanged.
 - [ ] Sandbox e2e (manual, needs Intuit creds): connect a QBO sandbox company → status active; post a receipt → a Bill appears in QBO with the right vendor + amount; re-run the drainer → no duplicate Bill; trigger/await a valuation JE → balanced JE appears.
 - [ ] Migrations `0146`/`0147` must be applied to prod (flag to user). Web ships via Vercel on merge; no mobile changes.
 

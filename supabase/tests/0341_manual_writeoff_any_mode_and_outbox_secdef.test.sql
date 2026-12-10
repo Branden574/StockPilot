@@ -1,7 +1,7 @@
 -- supabase/tests/0341_manual_writeoff_any_mode_and_outbox_secdef.test.sql
 -- pgTAP proof for migration 0341.
 --
--- Fixture = the exact L4L shape of 2026-08-17: one item, on_hand 3, held as
+-- Fixture = the exact ACE shape of 2026-08-17: one item, on_hand 3, held as
 -- 2 on a rack + 1 in the warehouse's Staging bucket. Manager caller.
 --
 -- Asserts (14, numbered by claim):
@@ -69,7 +69,7 @@ insert into public.warehouses (id, organization_id, name, code, status)
 insert into public.locations (id, organization_id, warehouse_id, name, type, kind)
   values (:rack, :org, :wh, '17-A', 'shelf', 'rack') on conflict (id) do nothing;
 
--- item: on_hand 3 = rack 2 + Staging 1 (the L4L polo).
+-- item: on_hand 3 = rack 2 + Staging 1 (the ACE polo).
 insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, tracking_type)
   values (:item, :org, :wh, 'MW-0341', 'Polo S', 3, 'active', 'none')

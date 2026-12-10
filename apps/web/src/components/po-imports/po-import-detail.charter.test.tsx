@@ -54,7 +54,7 @@ const HEADER: PoImportRow = {
 } as PoImportRow;
 
 const CHARTERS = [
-  { id: 'chr-kva', name: 'KVA' },
+  { id: 'chr-grv', name: 'GRV' },
   { id: 'chr-bill', name: 'Bill Co' },
 ];
 const LOCATIONS = [{ id: 'loc-1', name: 'Dock A', warehouseId: 'wh-1' }];
@@ -220,7 +220,7 @@ describe('PoImportDetail charter routing (item-charter -> create, bill-to -> app
     await pickFromSelect(user, /pick vendor/i, 'Acme');
 
     // Pick the item-charter — distinct from the bill-to charter picked below.
-    await pickFromTrigger(user, getSelectTriggerByLabel(/charter for items/i), 'KVA');
+    await pickFromTrigger(user, getSelectTriggerByLabel(/charter for items/i), 'GRV');
     await pickFromTrigger(user, getSelectTriggerByLabel(/bill to charter/i), 'Bill Co');
 
     // Both lines are still unresolved (SUGGESTED_LINE's suggestion was never
@@ -237,7 +237,7 @@ describe('PoImportDetail charter routing (item-charter -> create, bill-to -> app
       charterId: string | null;
       lineIds: string[];
     };
-    expect(call.charterId).toBe('chr-kva');
+    expect(call.charterId).toBe('chr-grv');
     expect(new Set(call.lineIds)).toEqual(new Set(['l-plain', 'l-suggested']));
   });
 
@@ -250,7 +250,7 @@ describe('PoImportDetail charter routing (item-charter -> create, bill-to -> app
     await pickFromSelect(user, /pick vendor/i, 'Acme');
     await pickFromSelect(user, /pick warehouse/i, 'Main');
     await pickFromSelect(user, /pick a location/i, 'Dock A');
-    await pickFromTrigger(user, getSelectTriggerByLabel(/charter for items/i), 'KVA');
+    await pickFromTrigger(user, getSelectTriggerByLabel(/charter for items/i), 'GRV');
     await pickFromTrigger(user, getSelectTriggerByLabel(/bill to charter/i), 'Bill Co');
 
     await user.click(screen.getByRole('button', { name: /review & approve/i }));
@@ -265,14 +265,14 @@ describe('PoImportDetail charter routing (item-charter -> create, bill-to -> app
     // Bill-to charter reaches purchase_orders.charter_id...
     expect(call.charterId).toBe('chr-bill');
     // ...and the item-charter (a distinct value) is never the value sent.
-    expect(call.charterId).not.toBe('chr-kva');
+    expect(call.charterId).not.toBe('chr-grv');
     // The ownership charter now travels to approve() too, on its OWN key.
     // (This line previously asserted `not.toHaveProperty('itemCharterId')` —
     // it was pinning the defect: because the ownership choice never reached
     // approve, the server had nothing to use and fell back to the bill-to
     // value, silently re-chartering the stock. Two independent keys, carrying
     // two independent values, is the stronger contract.)
-    expect(call.itemCharterId).toBe('chr-kva');
+    expect(call.itemCharterId).toBe('chr-grv');
   });
 
   it('omits itemCharterId entirely when the ownership select is left on "Keep" — a bill-to pick alone rewrites no ownership', async () => {

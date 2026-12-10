@@ -10,7 +10,7 @@
 
 ## Why this plan exists (read before starting)
 
-The spec's original P1-P4 described building the portal from scratch. **That work is already shipped.** Verified 2026-07-24 in production: all five tables exist, `b2b_portal` is ENABLED for `L4L North Region` and `StockPilot Demo Co`, and Demo Co has a live customer, customer user and price list.
+The spec's original P1-P4 described building the portal from scratch. **That work is already shipped.** Verified 2026-07-24 in production: all five tables exist, `b2b_portal` is ENABLED for `ACE North Region` and `StockPilot Demo Co`, and Demo Co has a live customer, customer user and price list.
 
 The blocker is one line — `apps/web/src/server/services/portal.ts`:
 
@@ -19,7 +19,7 @@ export async function portalCatalog(ctx: PortalContext): Promise<PortalCatalogIt
   if (!ctx.priceListId) return [];
 ```
 
-L4L does not charge, so it has no price list, so its portal renders an empty catalog. That is why the module is switched on and unused.
+ACE does not charge, so it has no price list, so its portal renders an empty catalog. That is why the module is switched on and unused.
 
 ## Global Constraints
 
@@ -31,7 +31,7 @@ L4L does not charge, so it has no price list, so its portal renders an empty cat
 - Settings live in `organization_modules.settings` jsonb keyed per module — the same pattern as `autoArchiveOnZeroStock` (see `apps/web/src/server/services/auto-archive.ts:12-17`).
 - Cost price is NEVER exposed in either mode.
 - No emojis in code, copy, or commit messages. No Claude co-author trailer.
-- Live verification in production against **L4L North Region** (the org this unblocks) and **StockPilot Demo Co** (the org with an existing price list, to prove no regression in `priced` mode).
+- Live verification in production against **ACE North Region** (the org this unblocks) and **StockPilot Demo Co** (the org with an existing price list, to prove no regression in `priced` mode).
 
 ---
 
@@ -97,7 +97,7 @@ Expected: FAIL — cannot resolve `./pricing-mode`.
 ```ts
 /**
  * How an organisation's B2B portal treats money. Some orgs sell to their
- * customers; others (L4L North Region distributing to its schools) hand stock
+ * customers; others (ACE North Region distributing to its schools) hand stock
  * out at no cost, where a price column, a request-quote action and an order
  * total are all meaningless.
  *
@@ -331,7 +331,7 @@ both modes. Cost and bin stay org-internal."
 
 1. `:168` renders `${item.unitPrice.toFixed(2)}`. `unitPrice` is now `number | null`, so this throws `Cannot read properties of null` the moment a no-charge or quotable item renders. This is the highest-risk line in the task.
 2. `:85-86` sums the cart with `(byId.get(id)?.unitPrice ?? 0)` — already null-safe, but in `no_charge` the resulting total must not be RENDERED at all (`:324`), not merely rendered as `$0.00`.
-3. `:145` currently reads "Your catalog is empty right now — your supplier hasn't priced…". That copy is exactly what L4L sees today and becomes wrong once a no-charge org has a populated catalog. In `no_charge` the empty state must instead say the supplier has not added items to this account's catalog yet.
+3. `:145` currently reads "Your catalog is empty right now — your supplier hasn't priced…". That copy is exactly what ACE sees today and becomes wrong once a no-charge org has a populated catalog. In `no_charge` the empty state must instead say the supplier has not added items to this account's catalog yet.
 
 Also note the component consumes `item.inStock` (a boolean) at `:159`. Task 2 replaces that projection with `quantityAvailable`; keep `inStock` on the type only if something else still reads it, otherwise remove it in the same change so there is one availability concept, not two.
 
@@ -540,7 +540,7 @@ git commit -m "feat(b2b): per-org pricing mode setting, and rename the nav to Ac
 
 ---
 
-## Task 5: Live verification and L4L setup
+## Task 5: Live verification and ACE setup
 
 **Files:** none — this task is verification against production.
 
@@ -548,17 +548,17 @@ git commit -m "feat(b2b): per-org pricing mode setting, and rename the nav to Ac
 
 In **StockPilot Demo Co** (which has a live customer, customer user and price list, and must remain in `priced` mode): open the portal as that customer, confirm prices still render for priced items, confirm a previously-hidden unpriced allowlisted item now appears as "Request quote", and confirm the real quantity shows.
 
-- [ ] **Step 2: Set L4L to no-charge and create a real Account**
+- [ ] **Step 2: Set ACE to no-charge and create a real Account**
 
-In **L4L North Region**: set the mode to no-charge, create an Account for one school, add a handful of items to its catalog, and invite a user. Confirm the invite email arrives through the existing `generateLink` + Resend path (NEVER `inviteUserByEmail`).
+In **ACE North Region**: set the mode to no-charge, create an Account for one school, add a handful of items to its catalog, and invite a user. Confirm the invite email arrives through the existing `generateLink` + Resend path (NEVER `inviteUserByEmail`).
 
 - [ ] **Step 3: Walk the customer flow end to end**
 
-Accept the invite, sign in to the portal, confirm the catalog is NOT empty (the bug this plan fixes), confirm no price or total appears anywhere, place an order, and confirm it lands in L4L's normal approval queue as an ordinary `order_request` alongside internal requests.
+Accept the invite, sign in to the portal, confirm the catalog is NOT empty (the bug this plan fixes), confirm no price or total appears anywhere, place an order, and confirm it lands in ACE's normal approval queue as an ordinary `order_request` alongside internal requests.
 
 - [ ] **Step 4: Confirm the public link is untouched**
 
-Load L4L's existing `/r/[token]` page and confirm it still works exactly as before, with no prices. Both external paths must coexist.
+Load ACE's existing `/r/[token]` page and confirm it still works exactly as before, with no prices. Both external paths must coexist.
 
 - [ ] **Step 5: Record the outcome**
 
@@ -568,7 +568,7 @@ Append the verified results to the SDD ledger, and update the outstanding-tasks 
 
 ## Out of scope
 
-Anything requiring a charging customer org: per-customer price list assignment UI beyond what exists, quote workflows beyond the display affordance, payments or invoicing. The public `/r/[token]` link. Mobile parity for Accounts management (the portal itself is web-first by design; revisit once L4L is actually using it).
+Anything requiring a charging customer org: per-customer price list assignment UI beyond what exists, quote workflows beyond the display affordance, payments or invoicing. The public `/r/[token]` link. Mobile parity for Accounts management (the portal itself is web-first by design; revisit once ACE is actually using it).
 
 ## Risks
 

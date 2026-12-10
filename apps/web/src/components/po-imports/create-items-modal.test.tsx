@@ -18,7 +18,7 @@ import type { PoImportLineRow } from '@/server/services/po-imports';
 // The line whose vendor part number matches an existing ALP-charter item's
 // barcode. Every item this feature creates sets barcode = vendor_item_number,
 // so the NEXT time anyone orders the same part (even under a different
-// charter, e.g. KVA), the duplicate scan comes back with a 'barcode' hit
+// charter, e.g. GRV), the duplicate scan comes back with a 'barcode' hit
 // against that pre-existing item. Matching must stay advisory: left at its
 // default, this line must still CREATE a new item under the chosen charter,
 // not silently link to (merge into) the other charter's item.
@@ -54,7 +54,7 @@ function renderModal() {
       poImportId="imp-1"
       vendorId="sup-1"
       warehouseId="wh-1"
-      charterId="chr-kva"
+      charterId="chr-grv"
       locationId={null}
       itemType="product"
       lines={[LINE]}
@@ -106,7 +106,7 @@ describe('CreateItemsModal duplicate matching stays advisory', () => {
       charterId: string | null;
       decisions?: Record<string, { mode: string; itemId?: string }>;
     };
-    expect(call.charterId).toBe('chr-kva');
+    expect(call.charterId).toBe('chr-grv');
     const decision = call.decisions?.[LINE.id];
     // Must be absent or explicitly 'create' — never 'use_existing', and
     // never pointing at the pre-existing item's id.

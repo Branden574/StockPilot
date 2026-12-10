@@ -61,7 +61,7 @@ A **charter** is a billing/ownership entity attached to stock and purchase order
 - A purchase order's **bill-to charter** (who's invoiced — appears on the PO's "Bill to").
 - An item's **ownership charter** (who owns the stock).
 
-These can differ — e.g., items owned by "Marconi" but billed under "CVS." Keep them independent; don't merge them.
+These can differ — e.g., items owned by "Marconi" but billed under "PNE." Keep them independent; don't merge them.
 
 - **Purpose:** support reseller / managed-inventory arrangements where the payer and the owner aren't the same.
 

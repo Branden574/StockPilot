@@ -247,7 +247,7 @@ describe('back-shipped (Backordered Items Shipped)', () => {
       recipientFirstName: 'Dana',
       recipientEmail: 'dana@example.com',
       unitsShipped: 8,
-      warehouse: 'DCIV — Ashton',
+      warehouse: 'WHA — Ashton',
       shipDate: 'May 8',
       method: 'ground',
       destination: 'ALP — Brookfield',
@@ -261,9 +261,9 @@ describe('back-shipped (Backordered Items Shipped)', () => {
     expect(r.subject).toBe(def.subject({ orderNumber: '#7741-2205' }));
     expect(r.subject).toBe('Order #7741-2205: backordered items shipped');
     expect(r.preheader).toBe(
-      def.preheader({ units: 8, warehouse: 'DCIV — Ashton', shipDate: 'May 8', method: 'ground' }),
+      def.preheader({ units: 8, warehouse: 'WHA — Ashton', shipDate: 'May 8', method: 'ground' }),
     );
-    expect(r.preheader).toBe('The remaining 8 units left DCIV — Ashton May 8 via ground.');
+    expect(r.preheader).toBe('The remaining 8 units left WHA — Ashton May 8 via ground.');
     expectClean(r);
   });
 
@@ -528,7 +528,7 @@ describe('greeting contract: a full name is always greeted by first name', () =>
       recipientFirstName: 'Dana Fulton',
       recipientEmail: 'dana@example.com',
       unitsShipped: 8,
-      warehouse: 'DCIV — Ashton',
+      warehouse: 'WHA — Ashton',
       shipDate: 'May 8',
       method: 'ground',
       destination: 'ALP — Brookfield',

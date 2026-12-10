@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@react-pdf/renderer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@react-pdf/renderer')>()),
-  renderToStream: vi.fn(),
+  renderToBuffer: vi.fn(),
 }));
 
 import * as shared from '../../../../cycle-counts/[id]/pdf/route';

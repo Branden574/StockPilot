@@ -1,8 +1,8 @@
-# L4L Maintenance Requests — Implementation Plan
+# ACE Maintenance Requests — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the L4L-only Maintenance Requests module end-to-end — form, saved request with a stable `MR-2026-000123` number, photo uploads with server-side verification, a review screen that opens a fully prefilled Outlook Web draft to `wh-a@sampleorg.test` CC `jstone@site1.test` (with mailto and clipboard fallbacks and duplicate-draft protection), revocable share links for photos, list/detail on web AND mobile, permissions + RLS, notifications, and honest status language throughout — with zero Zendesk API surface.
+**Goal:** Build the ACE-only Maintenance Requests module end-to-end — form, saved request with a stable `MR-2026-000123` number, photo uploads with server-side verification, a review screen that opens a fully prefilled Outlook Web draft to `wh-a@sampleorg.test` CC `jstone@site1.test` (with mailto and clipboard fallbacks and duplicate-draft protection), revocable share links for photos, list/detail on web AND mobile, permissions + RLS, notifications, and honest status language throughout — with zero Zendesk API surface.
 
 **Architecture:** The owner-tested Outlook transport is extracted from `apps/web/src/components/orders/storefront/storefront-logic.ts` into `packages/core/src/email/outlook-compose.ts` (the only workspace package mobile can import), with the delivery-request exports kept as byte-identical delegating wrappers so all four existing pinning test suites stay green unchanged. Everything maintenance-shaped is net-new but built on named house patterns: migration 0314 clones the 0297 module recipe + the 0254 advisory-lock numbering trigger + the 0261 share-token shape; the server layer is `ServiceContext` services behind `assertModuleEnabled` + `has_permission()` RLS; web routes follow the cycle-counts/returns page conventions and mobile follows the support-feature Bearer route-pair, shipping pure-JS OTA onto the live 1.1.0 binary. StockPilot records only what it can observe — a request was Saved, a draft was Opened — and Outlook/Zendesk own everything after that.
 
@@ -17,7 +17,7 @@ Binding on every task. "Brief §n" = `.superpowers/sdd/maintenance-requests-brie
 1. **Outlook transport = the tenant-verified mechanics, verbatim.** `OUTLOOK_COMPOSE_BASE = 'https://outlook.cloud.microsoft/mail/deeplink/compose'` (never `outlook.office.com` — the domain-migration redirect eats the compose path); a SINGLE `mailtouri=` param wrapping an inner `mailto:` URI (plain `to=/cc=/subject=/body=` params are asserted ABSENT — OWA silently drops plain `cc=`); `encodeDraftQuery` = `k + '=' + encodeURIComponent(v)` joined with `&` — `%20` for spaces, NEVER URLSearchParams (`+` renders literally in RFC 6068 clients); `DRAFT_URL_LIMIT = 1800`; `window.open(url, '_blank')` with NO features string (`'noopener'` returns null even on success — the exact blocked-popup signal) and the component severs `opened.opener = null` manually in try/catch. Brief §16's conceptual snippet (office.com + URLSearchParams + noopener features) is ADJUDICATED OUT — recorded in the brief file itself at lines 258-262.
 2. **NO-SEND PROHIBITION.** `wh-a@sampleorg.test` and `jstone@site1.test` are sample addresses on a reserved domain. The organization's stored routing (`organizations.email_routing`) reaches a live Zendesk intake and a real person. Every test STRING-ASSERTS URLs and bodies; no test, no manual step, and no verification walk may EVER open a real compose window against them, navigate a `mailto:`, or exercise the popup-blocked path in a real browser (`window.location.assign` is unstubbable in Chromium — component tests only, via `Object.defineProperty`). The Task 25 manual walk stops at the review screen and inspects URLs via DevTools copy, never by clicking Open.
 3. **Shared utility lives in `packages/core`** (`packages/core/src/email/outlook-compose.ts` — plain TS, no `'use server'`/`'server-only'`), because `apps/mobile/package.json:29` shows mobile's ONLY workspace dependency is `@stockpilot/core`. Delivery-request keeps delegating wrappers in `storefront-logic.ts` with the SAME exported names and signatures so `storefront-logic.test.ts`, `delivery-request-action.test.tsx`, `site.test.ts`, and `storefront-overlays.test.tsx` stay green BYTE-IDENTICAL (zero edits to those four files; Task 5 runs them as its gate).
-4. **Module gating = `organization_modules` + `MODULE_REGISTRY`**, id `maintenance_requests`, tier `'optional'`, `defaultOnFor: []` (the zendesk shape, registry.ts:651-665). The L4L org id is resolved from PROD DATA at ship time: the Task 26 ship checklist runs `select id, name from organizations where name ilike '%learn%'` against prod, confirms `63c13e64-92a6-4ea4-9936-6a2c26a85b4a` (already double-sourced at `org-sweep.ts:18` and `0031_reset_l4l_fresno_test_data.sql:3`), and then runs a one-off enable UPDATE. NEVER name-matching, NEVER hardcoded in a migration — migration 0314 only grandfathers `enabled=false` rows.
+4. **Module gating = `organization_modules` + `MODULE_REGISTRY`**, id `maintenance_requests`, tier `'optional'`, `defaultOnFor: []` (the zendesk shape, registry.ts:651-665). The ACE org id is resolved from PROD DATA at ship time: the Task 26 ship checklist runs `select id, name from organizations where name ilike '%learn%'` against prod, confirms `63c13e64-92a6-4ea4-9936-6a2c26a85b4a` (already double-sourced at `org-sweep.ts:18` and `0031_reset_ace_ashton_test_data.sql:3`), and then runs a one-off enable UPDATE. NEVER name-matching, NEVER hardcoded in a migration — migration 0314 only grandfathers `enabled=false` rows.
 5. **4 new permissions bump the 0207-mirror pgTAP count 111 → 119.** Verified: `supabase/tests/0207_permission_overrides.test.sql:41-45` pins `role_default_permissions` at exactly 111 rows today. 0314 seeds 8 rows (`submit` × admin/manager/staff/viewer + `read_all` × admin/manager + `manage` × admin/manager; `configure` seeds ZERO rows — owner-only via the has_permission owner short-circuit) and Task 1 edits the literal AND appends to the itemized provenance message in the same format.
 6. **Every maintenance table carries `organization_id` + RLS** per the audit recipe: `enable row level security` PLUS explicit `grant select, insert, update, delete ... to authenticated` (or everything 42501s); write policies ADDITIVE (`has_org_role(organization_id, 'manager') or has_permission(organization_id, '...')`); requester-scoped SELECT inverts to `requester_user_id = auth.uid() or has_permission(...)`; child tables gate through an EXISTS join to the parent. `(select public.module_enabled(organization_id, 'maintenance_requests'))` appears on INSERT/UPDATE (write) policies ONLY — never on SELECT — so disabling the module stops new writes without hiding history (audit Q3).
 7. **MIGRATIONS BEFORE WEB DEPLOY at ship.** Guards fail closed; code deployed before 0314/0315 are pushed = total feature outage (the account-disable program proved this). Ship order in Task 26: `supabase db push --linked` FIRST, then merge/deploy, then OTA.
@@ -33,7 +33,7 @@ Binding on every task. "Brief §n" = `.superpowers/sdd/maintenance-requests-brie
 17. **No emojis anywhere** (code, copy, commits, docs). **No Claude/Anthropic co-author trailer** on any commit — history is `Branden574` only. Plain professional prose in all user-facing copy.
 18. **Web test-harness idioms are mandatory:** `DialogContent` bakes `max-w-lg` — wide dialogs override per call site via className, never by editing `ui/dialog.tsx`; happy-dom lacks ARIAMixin — assert aria via `toHaveAttribute('aria-live', 'polite')` attribute form; `supabase-mock.ts` replays canned `'<table>.<op>'` data and IGNORES filters — pin query shapes via `chains`/`chainArgs` call-recording assertions AND pgTAP; `Object.defineProperty` (not `vi.stubGlobal`) for `window.location`/`navigator.clipboard`, restoring captured descriptors in `beforeEach`; definite-assignment (`let release!: () => void`) under strict tsconfig; decode inner `mailtouri` by slicing at the first `?` (opaque-path scheme), never `new URL().searchParams`; `makeServiceContext` defaults to the FULL `DEFAULT_MODULE_IDS` — gate tests use a ctx WITHOUT `maintenance_requests`.
 19. **TEST-TAUTOLOGY RULE.** Every cross-task contract value (recipient addresses, compose base, URL limit, subject prefix, status labels, route paths, pref keys, permission strings, bucket id, share expiry) gets a LITERAL-pin test — assert against the literal string `'wh-a@sampleorg.test'`, never against the same live constant the implementation reads (8 tautologies shipped in the export-builder program before this rule). Where a test imports a constant, it must ALSO pin the literal at least once per suite.
-20. **LOCAL COMMITS ONLY during execution** on branch `feat/maintenance-requests`. Never push, never merge, never `supabase db push`, never OTA — the controller ships at the end via the Task 26 checklist (db push → merge → OTA → L4L enable SQL → prod verify → Warehouse A lead grant via UI).
+20. **LOCAL COMMITS ONLY during execution** on branch `feat/maintenance-requests`. Never push, never merge, never `supabase db push`, never OTA — the controller ships at the end via the Task 26 checklist (db push → merge → OTA → ACE enable SQL → prod verify → Warehouse A lead grant via UI).
 21. **Pattern #24:** never `alter policy ... with check` when touching both clauses — drop + recreate the policy verbatim. **Pattern #23:** `requireOrgContext` throws NEXT_REDIRECT in /api routes — API routes use `withApiContext`; best-effort actions use plain `createClient` reads; `audit()` from Bearer routes MUST pass `ctx`. PostgREST `not.in` drops NULL rows — lifecycle filters stay JS-side; SQL uses `is distinct from`.
 22. **`seed_org_modules()` is rewritten WHOLESALE**: 0314 copies the 0297:26-87 body byte-for-byte and appends ONLY the `('maintenance_requests','optional', false)` row. An omission silently stops seeding for every future org.
 23. **Notifications:** `createNotification()` is the ONE code insert path; the 0028 AFTER-INSERT trigger is the ONE push path (never also push from code). Pref keys live in the regular module `lib/notification-prefs.ts` (never a `'use server'` file); gates are fail-OPEN (only explicit `false` mutes). Maintenance audiences resolve from EFFECTIVE PERMISSION GRANTS (`effectivePermissions(role, roleOverrides, userOverrides)`) — never widen `_notify_recipients()`. Reminder cron stamps its dedupe column FIRST via `.is(guard, null)` guarded update.
@@ -41,7 +41,7 @@ Binding on every task. "Brief §n" = `.superpowers/sdd/maintenance-requests-brie
 25. **Nav gating uses `requiresAnyOf`** (not `requires`) so read_all/manage-only users still see the entry; the `workspace` section is already in SECTION_ORDER. Hand-maintained registries touched explicitly: settings hub tiles (`settings/page.tsx:13-129`), `ALL_TOURS`, `TOUR_ROUTES`, announcements-at-TOP, `EXPO_ROUTES` in `registry.test.ts`, `vercel.json` crons.
 26. **E2E posture (audit Q10):** Playwright is NOT a CI gate and `location.assign` is unstubbable in real Chromium. Brief §31's 20-step web E2E is satisfied per the delivery precedent — exhaustive component tests (window.open interception, decodeCompose assertions, every fallback branch) + the Task 25 scripted manual authed browser walk, recorded in the §33 report. "E2E passes" means exactly that and the report says so.
 27. **Never log** Outlook compose URLs, share tokens, signed storage URLs, or full request descriptions. Audit metadata is an explicit allow-list (the `delivery-request.ts:47-78` recorder is the template; recipient addresses are recorded as `recipient_type: 'warehouse-a-maintenance-request'`, never copied).
-28. **Site pickers stay sites-only / charter-based.** The site selector reuses the charter list (delivery-request precedent). Never backfill `locations.kind`; never write a rack id into `primary_location_id` (L4L Warehouse A is 413 items' primary).
+28. **Site pickers stay sites-only / charter-based.** The site selector reuses the charter list (delivery-request precedent). Never backfill `locations.kind`; never write a rack id into `primary_location_id` (ACE Warehouse A is 413 items' primary).
 
 ### Controller adjudications beyond audit Q1-Q14 (binding, and reported in §33)
 
@@ -83,7 +83,7 @@ Binding on every task. "Brief §n" = `.superpowers/sdd/maintenance-requests-brie
 | `packages/core/src/email/outlook-compose.ts` | NEW — the shared transport: base, limit, encodeDraftQuery, composeOutlookWebUrl/composeMailtoUrl/composeClipboardText, createOutlookComposeEmail, assertSafeDisplayName | 4 |
 | `packages/core/src/email/outlook-compose.test.ts` | NEW — transport pins incl. cc-optional | 4 |
 | `apps/web/src/components/orders/storefront/storefront-logic.ts` | MODIFIED — transport internals replaced by delegating wrappers; same exports, same bytes out | 5 |
-| `packages/core/src/maintenance/constants.ts` | NEW — L4L_MAINTENANCE_EMAIL(+NAMES), categories, priorities, caps, CC notice | 6 |
+| `packages/core/src/maintenance/constants.ts` | NEW — ACE_MAINTENANCE_EMAIL(+NAMES), categories, priorities, caps, CC notice | 6 |
 | `packages/core/src/maintenance/mr-number.ts` | NEW — formatMaintenanceRequestNumber / parseMaintenanceRequestNumber | 6 |
 | `packages/core/src/maintenance/text.ts` | NEW — sanitizeSubjectLine / sanitizeDescriptionBlock | 6 |
 | `packages/core/src/maintenance/{constants,mr-number,text}.test.ts` | NEW | 6 |
@@ -346,7 +346,7 @@ Expected: `0314_maintenance_requests.test.sql` FAILS with `ERROR:  relation "pub
 ```sql
 -- 0314_maintenance_requests.sql
 --
--- L4L Maintenance Requests module: tables + RLS + permissions + module rows +
+-- ACE Maintenance Requests module: tables + RLS + permissions + module rows +
 -- MR numbering + notification-pref columns.
 --
 -- DELIBERATE DEVIATIONS FROM THE BRIEF SKETCH (§27), each adjudicated in the
@@ -354,9 +354,9 @@ Expected: `0314_maintenance_requests.test.sql` FAILS with `ERROR:  relation "pub
 -- order_requests is *_order_request_id); no asset_tag column (no such data
 -- exists anywhere); explicit `status` column backing the four §20 states.
 --
--- L4L ENABLEMENT IS NOT HERE. This migration only grandfathers enabled=false
+-- ACE ENABLEMENT IS NOT HERE. This migration only grandfathers enabled=false
 -- rows for every org. The one-off enable UPDATE runs at ship time against the
--- prod-verified L4L org id (plan Task 26) — never name-matching, never
+-- prod-verified ACE org id (plan Task 26) — never name-matching, never
 -- hardcoded here.
 
 -- ── 1) Permission default rows (TS mirror: packages/core permissions.ts) ────
@@ -431,7 +431,7 @@ begin
     ('zendesk','optional', false),
     -- sports: self-contained premium module, OFF by default (0297)
     ('sports','premium', false),
-    -- maintenance requests: L4L-only for now, OFF by default (this migration)
+    -- maintenance requests: ACE-only for now, OFF by default (this migration)
     ('maintenance_requests','optional', false)
   ) as m(module_id, tier, enabled)
   on conflict (organization_id, module_id) do nothing;
@@ -485,7 +485,7 @@ create table if not exists public.maintenance_requests (
 );
 
 comment on table public.maintenance_requests is
-  'L4L maintenance requests. StockPilot records Saved / Email draft opened / Archived / Cancelled ONLY — it can never observe whether the employee pressed Send or whether Zendesk created a ticket. No ticket-sync fields, ever.';
+  'ACE maintenance requests. StockPilot records Saved / Email draft opened / Archived / Cancelled ONLY — it can never observe whether the employee pressed Send or whether Zendesk created a ticket. No ticket-sync fields, ever.';
 
 -- MR numbering: 0254 clone. Single per-org counter; the year in the display
 -- handle (MR-2026-000123) is cosmetic, derived from created_at at format time.
@@ -945,7 +945,7 @@ Expected: FAIL — `maintenance_requests` not in MODULE_REGISTRY; `'maintenance_
 (a) Append to `PERMISSIONS` (before the closing `] as const;`):
 
 ```ts
-  // Maintenance requests (maintenance_requests module — L4L only for now).
+  // Maintenance requests (maintenance_requests module — ACE only for now).
   // submit: create + view own + reopen own draft + add photos pre-archive.
   // read_all: see every request in the org (NOT internal notes, NOT config).
   // manage: assign a local StockPilot owner, internal notes, archive/correct.
@@ -1204,7 +1204,7 @@ Expected: FAIL — module `./outlook-compose` does not exist.
 /**
  * Shared Outlook Web compose transport — extracted VERBATIM from the
  * delivery-request assistant (apps/web storefront-logic.ts), where every
- * mechanic below was owner-tested against the live L4L Microsoft 365 tenant:
+ * mechanic below was owner-tested against the live ACE Microsoft 365 tenant:
  *
  *  - outlook.cloud.microsoft, never outlook.office.com (2026-08-02: the
  *    office.com domain-migration redirect DROPS the compose path — bare
@@ -1429,8 +1429,8 @@ git commit -m "refactor(orders): delivery compose delegates to the shared core t
 
 **Interfaces:**
 - Produces (consumed by Tasks 7-21):
-  - `L4L_MAINTENANCE_EMAIL: Readonly<{ to: 'wh-a@sampleorg.test'; cc: 'jstone@site1.test' }>`
-  - `L4L_MAINTENANCE_EMAIL_NAMES: Readonly<{ to: 'Warehouse A Delivery'; cc: 'Jordan Stone' }>`
+  - `ACE_MAINTENANCE_EMAIL: Readonly<{ to: 'wh-a@sampleorg.test'; cc: 'jstone@site1.test' }>`
+  - `ACE_MAINTENANCE_EMAIL_NAMES: Readonly<{ to: 'Warehouse A Delivery'; cc: 'Jordan Stone' }>`
   - `MAINTENANCE_CC_NOTICE: string`
   - `MAINTENANCE_CATEGORIES: readonly string[]` (the Brief §7 twelve)
   - `MAINTENANCE_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const` + `MaintenancePriority`
@@ -1509,8 +1509,8 @@ describe('sanitizeDescriptionBlock (newline-PRESERVING — audit Q14)', () => {
 ```ts
 import { describe, expect, it } from 'vitest';
 import {
-  L4L_MAINTENANCE_EMAIL,
-  L4L_MAINTENANCE_EMAIL_NAMES,
+  ACE_MAINTENANCE_EMAIL,
+  ACE_MAINTENANCE_EMAIL_NAMES,
   MAINTENANCE_CC_NOTICE,
   MAINTENANCE_CATEGORIES,
   MAINTENANCE_PRIORITIES,
@@ -1522,15 +1522,15 @@ import {
 
 describe('maintenance recipient constants', () => {
   it('pins the exact addresses (LITERALS — Global Constraint 19)', () => {
-    expect(L4L_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test');
-    expect(L4L_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
-    expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL)).toBe(true);
+    expect(ACE_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test');
+    expect(ACE_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
+    expect(Object.isFrozen(ACE_MAINTENANCE_EMAIL)).toBe(true);
   });
   it('display names are free of RFC 5322 specials', () => {
-    for (const name of Object.values(L4L_MAINTENANCE_EMAIL_NAMES)) {
+    for (const name of Object.values(ACE_MAINTENANCE_EMAIL_NAMES)) {
       expect(name).not.toMatch(/[<>,"@;]/);
     }
-    expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL_NAMES)).toBe(true);
+    expect(Object.isFrozen(ACE_MAINTENANCE_EMAIL_NAMES)).toBe(true);
   });
   it('CC notice promises only what StockPilot can observe', () => {
     expect(MAINTENANCE_CC_NOTICE).toBe(
@@ -1591,14 +1591,14 @@ Expected: FAIL — modules do not exist.
  * verification step may ever open a compose window or navigate a mailto
  * against them — string assertions only (plan Global Constraint 2).
  */
-export const L4L_MAINTENANCE_EMAIL = Object.freeze({
+export const ACE_MAINTENANCE_EMAIL = Object.freeze({
   to: 'wh-a@sampleorg.test',
   cc: 'jstone@site1.test',
 } as const);
 
 /** Cosmetic OWA chip names — same values the delivery assistant verified on
  *  the live tenant. Must stay free of RFC 5322 specials (< > , " @ ;). */
-export const L4L_MAINTENANCE_EMAIL_NAMES = Object.freeze({
+export const ACE_MAINTENANCE_EMAIL_NAMES = Object.freeze({
   to: 'Warehouse A Delivery',
   cc: 'Jordan Stone',
 } as const);
@@ -1812,7 +1812,7 @@ const FULL_INPUT: MaintenanceEmailInput = {
   requesterName: 'Jane Smith',
   requesterEmail: 'jane.smith@sampleorg.test',
   requesterPhone: '(555) 555-0199',
-  siteName: 'Fresno Learning Center',
+  siteName: 'Ashton Learning Center',
   department: 'Operations',
   building: 'Main Building',
   roomOrArea: 'Room 204',
@@ -1867,7 +1867,7 @@ describe('buildMaintenanceEmailDraft — body blocks', () => {
   });
   it('(6) requester name; (7) site; (8) building and room', () => {
     expect(body).toContain('Name: Jane Smith');
-    expect(body).toContain('Site: Fresno Learning Center');
+    expect(body).toContain('Site: Ashton Learning Center');
     expect(body).toContain('Building: Main Building');
     expect(body).toContain('Room or Area: Room 204');
   });
@@ -1970,7 +1970,7 @@ describe('prepareMaintenanceEmail — condense policy (audit Q13)', () => {
     const b = prepared.draft.body;
     expect(b).toContain('StockPilot Request: MR-2026-000123');
     expect(b).toContain('Name: Jane Smith');
-    expect(b).toContain('Site: Fresno Learning Center');
+    expect(b).toContain('Site: Ashton Learning Center');
     expect(b).toContain('View request photos:\nhttps://stockpilotusa.com/m/abcdef1234567890');
     expect(b).not.toContain('Building:');
     expect(b).not.toContain('RELATED STOCKPILOT RECORD');
@@ -2009,7 +2009,7 @@ Expected: FAIL — `./email` does not exist.
 ```ts
 /**
  * Pure maintenance email builder. No React, no DOM, no network, no clock.
- * Takes NO recipient argument — it reads L4L_MAINTENANCE_EMAIL — so there is
+ * Takes NO recipient argument — it reads ACE_MAINTENANCE_EMAIL — so there is
  * no parameter through which client data could redirect the mail (the
  * delivery-request invariant, storefront-logic.ts:421-428).
  */
@@ -2020,8 +2020,8 @@ import {
   DRAFT_URL_LIMIT,
 } from '../email/outlook-compose';
 import {
-  L4L_MAINTENANCE_EMAIL,
-  L4L_MAINTENANCE_EMAIL_NAMES,
+  ACE_MAINTENANCE_EMAIL,
+  ACE_MAINTENANCE_EMAIL_NAMES,
   type MaintenancePriority,
 } from './constants';
 import { sanitizeSubjectLine, sanitizeDescriptionBlock } from './text';
@@ -2197,8 +2197,8 @@ export function buildMaintenanceEmailDraft(
     .join('\n\n');
 
   return {
-    to: L4L_MAINTENANCE_EMAIL.to,
-    cc: L4L_MAINTENANCE_EMAIL.cc,
+    to: ACE_MAINTENANCE_EMAIL.to,
+    cc: ACE_MAINTENANCE_EMAIL.cc,
     subject,
     body,
     condensed,
@@ -2209,7 +2209,7 @@ function urlsFor(draft: MaintenanceEmailDraft): { outlookUrl: string; mailtoUrl:
   return {
     outlookUrl: composeOutlookWebUrl({
       to: draft.to, cc: draft.cc, subject: draft.subject, body: draft.body,
-      toName: L4L_MAINTENANCE_EMAIL_NAMES.to, ccName: L4L_MAINTENANCE_EMAIL_NAMES.cc,
+      toName: ACE_MAINTENANCE_EMAIL_NAMES.to, ccName: ACE_MAINTENANCE_EMAIL_NAMES.cc,
     }),
     mailtoUrl: composeMailtoUrl(draft),
   };
@@ -4110,7 +4110,7 @@ vi.mock('@/server/actions/maintenance-requests', () => ({
 
 import { MaintenanceRequestForm } from './maintenance-request-form';
 
-const SITES = [{ id: '44444444-4444-4444-4444-444444444444', name: 'Fresno Learning Center' }];
+const SITES = [{ id: '44444444-4444-4444-4444-444444444444', name: 'Ashton Learning Center' }];
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -4137,7 +4137,7 @@ describe('MaintenanceRequestForm', () => {
 
   it('(3) site defaults from the provided default charter', () => {
     renderForm({ charterId: '44444444-4444-4444-4444-444444444444' });
-    expect(screen.getByText('Fresno Learning Center')).toBeInTheDocument();
+    expect(screen.getByText('Ashton Learning Center')).toBeInTheDocument();
   });
 
   it('(4) related item prepopulates from launch-point defaults and is shown to the user', () => {
@@ -4525,7 +4525,7 @@ const INPUT: MaintenanceEmailInput = {
   description: 'Warm air only.',
   category: null, priority: 'high', submittedAtDisplay: 'August 5, 2026 at 9:15 AM',
   requesterName: 'Jane Smith', requesterEmail: null, requesterPhone: null,
-  siteName: 'Fresno Learning Center', department: null, building: null, roomOrArea: null,
+  siteName: 'Ashton Learning Center', department: null, building: null, roomOrArea: null,
   accessInstructions: null, relatedItem: null, relatedOrder: null, relatedRental: null,
   photoCount: 0, shareUrl: null,
 };
@@ -4860,7 +4860,7 @@ git commit -m "feat(maintenance): settings page - categories, audiences, share-l
 
 **Interfaces:**
 - Consumes: Task 13's `new` page prefill searchParams contract (`itemId` / `orderRequestId` / `rentalId` / `charterId`).
-- Produces: `ReportProblemButton({ moduleEnabled, prefill }: { moduleEnabled: boolean; prefill: { itemId?: string; orderRequestId?: string; rentalId?: string } })` — renders NOTHING when the module is disabled (nav-invisible for non-L4L orgs), else a Link button `Report a problem` to `/dashboard/maintenance/new?...`.
+- Produces: `ReportProblemButton({ moduleEnabled, prefill }: { moduleEnabled: boolean; prefill: { itemId?: string; orderRequestId?: string; rentalId?: string } })` — renders NOTHING when the module is disabled (nav-invisible for non-ACE orgs), else a Link button `Report a problem` to `/dashboard/maintenance/new?...`.
 
 - [ ] **Step 1: Failing tests:**
 
@@ -5469,7 +5469,7 @@ git commit -m "docs(maintenance): manual walk record for the E2E checklist"
 **Files:**
 - Create: `docs/superpowers/reports/2026-08-05-maintenance-requests-report.md`
 
-- [ ] **Step 1: Write the Brief §33 report** with these sections, each grounded in the built code: Repository inspection (systems reused, with file:line); User workflow; **Zendesk boundary** (the email to Warehouse A creates the ticket via Zendesk email intake; Outlook/Zendesk own replies; StockPilot never knows whether Send was clicked, the ticket number, status, or comments; replying to the thread keeps updates on the same ticket per the org's Zendesk email configuration); Photo behavior (storage, magic-byte verification, share-link generation, download, why Outlook cannot auto-attach); Permissions (requester / read_all / manage / owner-configure / the Warehouse A lead's per-user grant path); Files changed; Data model (tables, indexes, RLS policies verbatim); Tests (EVERY command + actual result, lifted from the verification log); Limitations (no direct Zendesk integration; no confirmed ticket creation; no status tracking; no comment sync; no automatic attachment insertion; photo links require the share link or app access; users must click Send; Q2 residual risk: another org's admin could self-enable the optional module — drafts would still target the L4L constants; C4/C8/C10 scope cuts); Future option (an approved Zendesk API integration could create tickets directly, attach photos, return ticket numbers, sync status, display comments, allow in-app replies — explicitly not in this phase).
+- [ ] **Step 1: Write the Brief §33 report** with these sections, each grounded in the built code: Repository inspection (systems reused, with file:line); User workflow; **Zendesk boundary** (the email to Warehouse A creates the ticket via Zendesk email intake; Outlook/Zendesk own replies; StockPilot never knows whether Send was clicked, the ticket number, status, or comments; replying to the thread keeps updates on the same ticket per the org's Zendesk email configuration); Photo behavior (storage, magic-byte verification, share-link generation, download, why Outlook cannot auto-attach); Permissions (requester / read_all / manage / owner-configure / the Warehouse A lead's per-user grant path); Files changed; Data model (tables, indexes, RLS policies verbatim); Tests (EVERY command + actual result, lifted from the verification log); Limitations (no direct Zendesk integration; no confirmed ticket creation; no status tracking; no comment sync; no automatic attachment insertion; photo links require the share link or app access; users must click Send; Q2 residual risk: another org's admin could self-enable the optional module — drafts would still target the ACE constants; C4/C8/C10 scope cuts); Future option (an approved Zendesk API integration could create tickets directly, attach photos, return ticket numbers, sync status, display comments, allow in-app replies — explicitly not in this phase).
 
 - [ ] **Step 2: Append the SHIP CHECKLIST for the controller** (LOCAL work ends here — GC 20; order is BINDING, GC 7):
 
@@ -5479,9 +5479,9 @@ git commit -m "docs(maintenance): manual walk record for the E2E checklist"
    Vercel deploys on push — do NOT also POST /v13/deployments.
 3. Prod verify: dashboard loads; /dashboard/maintenance 404-free but module-gated.
 4. Mobile OTA: cd apps/mobile && pnpm release:ota   (never raw `eas update`)
-5. L4L enable — PROD DATA resolution, never name-matching, never a migration:
+5. ACE enable — PROD DATA resolution, never name-matching, never a migration:
      select id, name from public.organizations where id = '63c13e64-92a6-4ea4-9936-6a2c26a85b4a';
-   -- confirm the row is Learn4Life, then:
+   -- confirm the row is Brightpath, then:
      update public.organization_modules set enabled = true, enabled_at = now()
       where organization_id = '63c13e64-92a6-4ea4-9936-6a2c26a85b4a'
         and module_id = 'maintenance_requests';
@@ -5495,7 +5495,7 @@ git commit -m "docs(maintenance): manual walk record for the E2E checklist"
    per-user exceptions -> grant maintenance_requests:read_all + :manage to
    the Warehouse A lead's member row; confirm their session updates WITHOUT re-login
    (broadcastPermissionsChanged) on web and mobile.
-8. Owner hand-test on the live L4L tenant: one real request, owner reviews
+8. Owner hand-test on the live ACE tenant: one real request, owner reviews
    the Outlook draft and decides whether to press Send. StockPilot's job
    ended at the draft.
 ```
@@ -5515,7 +5515,7 @@ git commit -m "docs(maintenance): engineering report and ship checklist"
 
 | # | Criterion | Task(s) |
 |---|---|---|
-| 1 | Enabled only for L4L | 1 (grandfather OFF), 3 (defaultOnFor []), 26 step 5 (prod-verified enable); Q2 residual risk in report |
+| 1 | Enabled only for ACE | 1 (grandfather OFF), 3 (defaultOnFor []), 26 step 5 (prod-verified enable); Q2 residual risk in report |
 | 2 | Web and mobile versions exist | 12-17 (web), 18-20 (mobile) |
 | 3 | Employees enter their own subject | 6 (schema), 13 (form test 1) |
 | 4 | Detailed issue description | 6, 13 (form test 2) |
@@ -5563,7 +5563,7 @@ git commit -m "docs(maintenance): engineering report and ship checklist"
 | 1 Objective | 13 (prefill kills re-entry), 14 (one-click draft) |
 | 2 Scope | GC 8/9; controller adjudications C1-C10 |
 | 3 Inspect first | The Phase 1 audit; every task cites file:line |
-| 4 L4L-only module | 1, 3, 26; Q2/landmine 19 risk recorded |
+| 4 ACE-only module | 1, 3, 26; Q2/landmine 19 risk recorded |
 | 5 Permission model | 1 (seeds + RLS), 3 (registry/meta) |
 | 6 God Admin config | 3 (C2 owner-only configure), 16 (settings + matrix link), 26 step 7; live propagation pre-exists (audit 2.2) |
 | 7 Form | 6 (schema/sanitizers), 13 (labels/placeholders asserted) |
@@ -5616,7 +5616,7 @@ git commit -m "docs(maintenance): engineering report and ship checklist"
 | 16 seed_org_modules wholesale | GC 22; Task 1 Step 3 (0297 body verbatim + one row) |
 | 17 pgTAP 111 -> N | GC 5 (=119); Task 1 Steps 4-5 (real failure text then bump) |
 | 18 grants + additive policies + disabled-excluded | GC 6; Task 1 (grants + policy shapes) |
-| 19 strict L4L-only unachievable | GC 4 + Q2 acceptance; Task 26 report Limitations |
+| 19 strict ACE-only unachievable | GC 4 + Q2 acceptance; Task 26 report Limitations |
 | 20 0312 inline storage guard | GC 24; Task 2 policy |
 | 21 EXPO_ROUTES dead-tap | Task 3 (adds '/maintenance' with the warning), Task 18 (ships the screen), Task 24 Step 2 (existence check) |
 | 22 DEFAULT_MODULE_IDS / ctxWithout | Task 3 test; Task 8 module-off test; GC 18 |
@@ -5655,7 +5655,7 @@ git commit -m "docs(maintenance): engineering report and ship checklist"
 | Name | Defined | Consumed |
 |---|---|---|
 | `composeOutlookWebUrl / composeMailtoUrl / composeClipboardText / createOutlookComposeEmail / ComposeInput / ComposedEmail / OUTLOOK_COMPOSE_BASE / DRAFT_URL_LIMIT / encodeDraftQuery / assertSafeDisplayName` | 4 | 5, 7 |
-| `L4L_MAINTENANCE_EMAIL(_NAMES) / MAINTENANCE_* constants / MaintenanceStatus / MaintenancePriority` | 6 | 7, 8, 12, 13, 14, 16, 18, 20 |
+| `ACE_MAINTENANCE_EMAIL(_NAMES) / MAINTENANCE_* constants / MaintenanceStatus / MaintenancePriority` | 6 | 7, 8, 12, 13, 14, 16, 18, 20 |
 | `formatMaintenanceRequestNumber / parseMaintenanceRequestNumber` | 6 | 8, 12, 18 |
 | `sanitizeSubjectLine / sanitizeDescriptionBlock` | 6 | 7 |
 | `maintenanceRequestFormSchema / MaintenanceRequestFormValues` | 6 | 8, 13, 18, 19 |

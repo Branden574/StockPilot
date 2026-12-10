@@ -81,7 +81,7 @@ const PLANNER = item('0b0b0b0b-0000-4000-8000-00000000000b', 'ACE Weekly Planner
 const SITE: StorefrontCharter = {
   id: 'c0c0c0c0-0000-4000-8000-000000000001',
   name: 'ALP Elmont',
-  code: 'ALP-CLO',
+  code: 'ALP-ELM',
   address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
 };
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;

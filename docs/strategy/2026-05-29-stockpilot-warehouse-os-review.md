@@ -14,14 +14,14 @@ The single thing blocking "configurable warehouse OS" is **product composition c
 
 1. **A third authorization axis — entitlements — kept orthogonal to roles and tenancy.** Tenancy (RLS) answers *whose rows*; permissions answer *what may this user do*; **entitlements answer *which modules exist for this org at all***. The composition is a strict AND that can only *reduce* surface area, never expand it — so it is security-conservative by construction.
 2. **A single shared module registry in `packages/core`** that every surface reads from: it declares each module's id, tier (core / optional / premium), dependencies, permissions, owned tables, API prefixes, settings schema, and its nav placements across all five surfaces. Web nav, mobile drawer, mobile tabs, and dashboard widgets become *derived*, not authored — killing the documented web↔mobile drift.
-3. **Domain packs as presets over the common core** — Charter Education (what L4L Fresno already is), General Distribution, and Agriculture/Food — each a named bundle of default-on modules + terminology + workflow policies. Packs are config, never forks.
+3. **Domain packs as presets over the common core** — Charter Education (what ACE Ashton already is), General Distribution, and Agriculture/Food — each a named bundle of default-on modules + terminology + workflow policies. Packs are config, never forks.
 4. **A connector framework** that keeps StockPilot the system of record for physical stock + warehouse execution while external systems own storefront/POS/payments/accounting/parcel — with Square first (catalog/locations pull, bi-directional inventory reconciliation, webhook order ingestion), then Shopify, QuickBooks, and carriers, all draining the existing `outbox_events`.
 
 **Highest-leverage missing warehouse capabilities** (build as optional modules, not forks): cross-warehouse **transfers with an in-transit state**, **returns/RMA**, **quality/QA holds**, and **outbound FEFO/expiry enforcement** (the lot data is captured on receipt but never enforced on the way out). Wave/task orchestration, yard/dock, labor standards, and license plates are real but "grow-into-later" for the small/mid-market target.
 
 **Preserved as strategic strengths:** the immutable ledger, the reservation model, the service-layer architecture, and DB-enforced RLS. Every recommendation here is additive to them.
 
-**The path** is five phases — Foundation (entitlements + registry + nav manifest, grandfathering L4L Fresno so day-one behavior is identical) → Modularization (owner control plane; custom fields/statuses/templates) → Integrations (connector framework + Square) → Vertical Packs (charter → agriculture → distribution) → Enterprise depth (transfers, returns, quality, traceability). Phase 1 is the unlock; everything else composes on top.
+**The path** is five phases — Foundation (entitlements + registry + nav manifest, grandfathering ACE Ashton so day-one behavior is identical) → Modularization (owner control plane; custom fields/statuses/templates) → Integrations (connector framework + Square) → Vertical Packs (charter → agriculture → distribution) → Enterprise depth (transfers, returns, quality, traceability). Phase 1 is the unlock; everything else composes on top.
 
 One strategic caveat surfaced by the audit and reconciled below: `plans.ts` shows billing was **deliberately neutered** after the 2026-05-04 pivot to an invite-only internal tool. The entitlement axis below is therefore an **owner-toggle, decoupled from billing** — `minPlan` tiering is reserved as a dormant hook for if SaaS returns, not active gating. (See *Open questions* for the pricing decision this defers.)
 
@@ -54,8 +54,8 @@ The two foundational workstreams ("Proposed Modular Architecture" and "Navigatio
 - **Canonical pack id lives in a new constrained column `organizations.domain_pack`** with values `charter_school | distribution | agriculture_food | retail_backroom | light_3pl`. The existing free-text `organizations.industry` is **migrated into it** (then kept as a display alias or dropped). The Nav section's reuse of `industry` and its `agriculture` (vs `agriculture_food`) key are **superseded** — one canonical id, `agriculture_food`.
 - Packs resolve to a default module set via `modulesForPack(pack)` (core ∪ `defaultOnFor`).
 
-### F. Grandfathering L4L Fresno (corrected)
-- Identify pre-existing orgs **explicitly**, not by `created_at < now()` (which matches everything). L4L Fresno is confirmed the seed tenant (`0031_reset_l4l_fresno_test_data.sql`). The grandfather migration enables the **full charter_school module set** (incl. the premium modules L4L already exercises — AI, lot/serial capture) for all existing orgs, stamps `domain_pack='charter_school'`, and seeds `organization_nav_overrides` mobile tab slots to today's exact order (Home, Items, Books, POs, Scan). RLS predicates (`0147`) ship **after** the grandfather insert so no current write path breaks.
+### F. Grandfathering ACE Ashton (corrected)
+- Identify pre-existing orgs **explicitly**, not by `created_at < now()` (which matches everything). ACE Ashton is confirmed the seed tenant (`0031_reset_ace_ashton_test_data.sql`). The grandfather migration enables the **full charter_school module set** (incl. the premium modules ACE already exercises — AI, lot/serial capture) for all existing orgs, stamps `domain_pack='charter_school'`, and seeds `organization_nav_overrides` mobile tab slots to today's exact order (Home, Items, Books, POs, Scan). RLS predicates (`0147`) ship **after** the grandfather insert so no current write path breaks.
 
 ### G. Owner-config scope is phased (resolving the "simple vs rich" conflict)
 - **Phase 1 (Foundation) ships the simple control plane:** module on/off (with `dependsOn` enforcement both directions), show/hide nav items, reorder (`sort_order`), and **mobile tab-slot assignment** (cap 5). This is the union of the Modular section's toggles + the essential Nav controls.
@@ -690,7 +690,7 @@ export type Surface = 'web' | 'mobile' | 'api';
 /** Domain packs are the "manifests over forks" mechanism: each industry
  *  is a named bundle of default-on modules + default terminology. */
 export type DomainPack =
-  | 'charter_school'   // L4L Fresno, the incumbent
+  | 'charter_school'   // ACE Ashton, the incumbent
   | 'distribution'
   | 'agriculture_food'
   | 'retail_backroom'
@@ -1033,9 +1033,9 @@ Rationale anchors: **core** = the immutable stock engine + tenancy primitives th
 
 ---
 
-### Part 5 — Backwards-compatibility / grandfathering L4L Fresno
+### Part 5 — Backwards-compatibility / grandfathering ACE Ashton
 
-The incumbent org (L4L Fresno) must wake up with **every module it uses already enabled** and zero behavior change. The migration runs immediately after `0144` and is idempotent.
+The incumbent org (ACE Ashton) must wake up with **every module it uses already enabled** and zero behavior change. The migration runs immediately after `0144` and is idempotent.
 
 **`0145_grandfather_existing_orgs.sql`:**
 
@@ -1063,7 +1063,7 @@ cross join (values
   ('bundles','optional'),('rentals','optional'),('schedule','optional'),
   ('procedures','optional'),('books','optional'),('public_requests','optional'),
   ('shipments','optional'),('charters','optional'),
-  -- premium that L4L already exercises (AI + lot/serial capture)
+  -- premium that ACE already exercises (AI + lot/serial capture)
   ('lot_serial','premium'),('ai_assistant','premium'),
   ('ai_shelf_scan','premium'),('reports_advanced','premium')
 ) as m(module_id, tier)
@@ -1073,7 +1073,7 @@ on conflict (organization_id, module_id) do nothing;
 
 Backwards-compat guarantees:
 
-1. **No nav change for L4L** — every previously visible item maps to a now-enabled module; `navForRole(role, enabledModules)` yields the identical sidebar/drawer.
+1. **No nav change for ACE** — every previously visible item maps to a now-enabled module; `navForRole(role, enabledModules)` yields the identical sidebar/drawer.
 2. **No write breaks** — the RLS entitlement predicates (Part 3, Layer 2) ship in `0146` *after* `0145` has populated `organization_modules`, so every existing write path already satisfies `module_enabled()`.
 3. **No service-guard breaks** — `assertModuleEnabled` reads the same populated rows; existing automated flows (the receipt→auto-unarchive in commit `0ab4307`, cycle-count sync) keep passing.
 4. **New orgs** pick a pack at creation (`createOrganizationAction`); a post-insert trigger seeds `organization_modules` from `modulesForPack(domain_pack)`. New orgs that aren't charter schools get a *leaner* nav out of the box — the whole point of the pivot.
@@ -2089,9 +2089,9 @@ These are the new modules/extensions the packs assume. Anything beyond what the 
 
 ---
 
-### Pack 1 — Charter Education (must map L4L Fresno exactly as-is)
+### Pack 1 — Charter Education (must map ACE Ashton exactly as-is)
 
-This pack is the **identity preset**: it must equal current behavior so the existing L4L Fresno org maps onto it with `enabledModules = everything`, no terminology overrides (defaults `Charter`/`Warehouse` already match `DEFAULT_TERMINOLOGY`), and no new policies. Everything below is confirmed-existing (`item_type='book'` 0020, public links 0044, AI shelf scan 0124 books-only, bundles 0040, signatures `order_request.signature_data_url` per memory + 0142 attachments).
+This pack is the **identity preset**: it must equal current behavior so the existing ACE Ashton org maps onto it with `enabledModules = everything`, no terminology overrides (defaults `Charter`/`Warehouse` already match `DEFAULT_TERMINOLOGY`), and no new policies. Everything below is confirmed-existing (`item_type='book'` 0020, public links 0044, AI shelf scan 0124 books-only, bundles 0040, signatures `order_request.signature_data_url` per memory + 0142 attachments).
 
 ```json
 {
@@ -2139,7 +2139,7 @@ This pack is the **identity preset**: it must equal current behavior so the exis
 }
 ```
 
-**New modules required:** none. This is the regression baseline — `mobileTabs` reproduces today's exact 5-tab set (`Home, Items, Books, POs(receive), Scan`) from `_layout.tsx`, and `webSidebar` reproduces `BASE_NAV`'s Inventory section order. Cycle-count AI scan stays books-only exactly as `cycle_count_ai_scans` filters today (0124). **Validation gate for the whole project:** dump current L4L behavior and assert this pack produces an identical nav/perm/RPC surface before any other pack ships.
+**New modules required:** none. This is the regression baseline — `mobileTabs` reproduces today's exact 5-tab set (`Home, Items, Books, POs(receive), Scan`) from `_layout.tsx`, and `webSidebar` reproduces `BASE_NAV`'s Inventory section order. Cycle-count AI scan stays books-only exactly as `cycle_count_ai_scans` filters today (0124). **Validation gate for the whole project:** dump current ACE behavior and assert this pack produces an identical nav/perm/RPC surface before any other pack ships.
 
 ---
 
@@ -2289,9 +2289,9 @@ The most demanding pack: it hard-requires lot/expiry/QA-hold policies and adds t
 | FEFO/FIFO pick allocation | no | FIFO | **FEFO** | **[NEW]** — no pick-strategy logic |
 | Traceability / recall / compliance | no | no | **required** | **[NEW]** — built on `stock_movements` ledger |
 
-**Implementation order that respects the brief's "preset over existing engine" constraint:** (1) ship the module registry + extended terminology + field-schema registry (pure config layer, zero engine risk), (2) author the Charter Education pack and prove byte-for-byte parity with live L4L Fresno, (3) General Distribution unlocks transfers/returns/carrier, (4) Agriculture/Food last because it requires the deepest engine extensions (QA-hold state, outbound lot/expiry enforcement, FEFO). The immutable ledger, `stock_reservations` soft-holds, security-definer RPCs, and DB-enforced RLS are preserved untouched as the foundation every pack composes against.
+**Implementation order that respects the brief's "preset over existing engine" constraint:** (1) ship the module registry + extended terminology + field-schema registry (pure config layer, zero engine risk), (2) author the Charter Education pack and prove byte-for-byte parity with live ACE Ashton, (3) General Distribution unlocks transfers/returns/carrier, (4) Agriculture/Food last because it requires the deepest engine extensions (QA-hold state, outbound lot/expiry enforcement, FEFO). The immutable ledger, `stock_reservations` soft-holds, security-definer RPCs, and DB-enforced RLS are preserved untouched as the foundation every pack composes against.
 
-**Assumption flags:** I did not re-read the live `organizations` row for L4L Fresno, so the Charter Ed pack assumes its terminology is still the unmodified `DEFAULT_TERMINOLOGY` (`Charter`/`Warehouse`) — verify before declaring parity. The mobile tab IDs (`home/items/books/receive/scan`) are taken from the current `_layout.tsx` description in the audit and the `inTabs` flags in `drawer-nav.ts` (Home, Items, Books, Receive POs, Scan); confirm against the file if exact `Tabs.Screen` names differ. `catchWeightEnabled` and FEFO are the only items requiring real schema columns (not just `custom_fields` jsonb) — everything else fits the existing jsonb + policy-resolver model.
+**Assumption flags:** I did not re-read the live `organizations` row for ACE Ashton, so the Charter Ed pack assumes its terminology is still the unmodified `DEFAULT_TERMINOLOGY` (`Charter`/`Warehouse`) — verify before declaring parity. The mobile tab IDs (`home/items/books/receive/scan`) are taken from the current `_layout.tsx` description in the audit and the `inTabs` flags in `drawer-nav.ts` (Home, Items, Books, Receive POs, Scan); confirm against the file if exact `Tabs.Screen` names differ. `catchWeightEnabled` and FEFO are the only items requiring real schema columns (not just `custom_fields` jsonb) — everything else fits the existing jsonb + policy-resolver model.
 
 Key files to touch: `packages/core/src/constants/terminology.ts`, new `packages/core/src/constants/modules.ts` + `packs/*.ts`, `apps/web/src/components/dashboard/nav.ts`, `apps/mobile/src/lib/drawer-nav.ts`, `apps/mobile/app/(drawer)/(tabs)/_layout.tsx`, `apps/web/src/server/services/context.ts`, `apps/web/src/lib/auth/api-context.ts`, `apps/web/src/server/services/receiving.ts` (RPC + outbox), and new migrations extending `post_receipt_v2` (after 0069), adding `quality_holds`, `return_orders`, `carrier_shipments`, `trace_events`, and `organization_packs`/`item_field_schemas`.
 
@@ -2782,7 +2782,7 @@ Grounding facts confirmed by reading the tree:
 - `PLANS` (`packages/core/src/constants/plans.ts`) is a hard-coded 4-tier record; the comment at line 32 confirms the SaaS gating is intentionally inert post-pivot. The `customRoles`/`apiAccess` booleans are aspirational ("the architecture is there if SaaS comes back").
 - Mobile snapshot is hard-coded to `{warehouses, items, openPOs, openCycleCounts, bundles}` (`apps/mobile/src/lib/sync.ts:20`, served by `apps/web/src/app/api/v1/mobile/snapshot/route.ts`).
 
-The reference org for "zero regression" acceptance is **L4L Fresno** (the live charter warehouse currently in production).
+The reference org for "zero regression" acceptance is **ACE Ashton** (the live charter warehouse currently in production).
 
 ---
 
@@ -2828,7 +2828,7 @@ export function assertModule(ctx: ServiceContext, moduleId: ModuleId): void {
 
 ### Phase 1 — Foundation: entitlements + module registry + nav manifest + grandfather
 
-**Goal:** Introduce the config substrate with **zero behavior change** for existing orgs. An owner can toggle a module off and it disappears from all four surfaces (web sidebar, mobile drawer, mobile tabs, and the API/snapshot) without a code change. Nothing about L4L Fresno's experience changes because they are grandfathered into "everything enabled."
+**Goal:** Introduce the config substrate with **zero behavior change** for existing orgs. An owner can toggle a module off and it disappears from all four surfaces (web sidebar, mobile drawer, mobile tabs, and the API/snapshot) without a code change. Nothing about ACE Ashton's experience changes because they are grandfathered into "everything enabled."
 
 #### Workstreams
 
@@ -2858,7 +2858,7 @@ export function assertModule(ctx: ServiceContext, moduleId: ModuleId): void {
 - Migrations applied; every existing org has all modules in `enabled_modules`.
 - `navForRole` and mobile drawer both read from the single `nav-manifest.ts` (the two arrays are deleted/derived).
 - Flipping `enabled_modules` for a *test* org (manually in DB) hides the module from web sidebar, mobile drawer, mobile tabs, and removes its API-route access (`assertModule` returns 403) and its snapshot slice — verified end-to-end.
-- L4L Fresno: nav, tabs, snapshot, and every workflow are byte-identical to pre-change (visual + API diff).
+- ACE Ashton: nav, tabs, snapshot, and every workflow are byte-identical to pre-change (visual + API diff).
 
 #### Success metrics / acceptance criteria
 
@@ -2867,7 +2867,7 @@ export function assertModule(ctx: ServiceContext, moduleId: ModuleId): void {
 | Grandfather correctness | 100% of existing orgs retain full module set; **zero** new "module_disabled" errors in logs for grandfathered orgs over 14 days |
 | Single-source nav | `nav.ts` BASE_NAV/ADMIN_NAV and `drawer-nav.ts` DRAWER_SECTIONS contain **no hand-authored item lists** — both derive from `nav-manifest.ts` (enforced by a unit test asserting parity) |
 | 4-surface disable | Disabling `rentals` for a test org removes it from web sidebar **and** mobile drawer **and** mobile tabs **and** returns 403 from `/api/v1/...rentals...` — **no code deploy** |
-| L4L Fresno regression | Playwright smoke (`everything-claude-code:e2e`) over Fresno's core flows (receive PO, cycle count, order approve, stock adjust) passes with **0 diffs** vs. baseline |
+| ACE Ashton regression | Playwright smoke (`everything-claude-code:e2e`) over Ashton's core flows (receive PO, cycle count, order approve, stock adjust) passes with **0 diffs** vs. baseline |
 | Perf budget | Added entitlement lookup adds **< 5ms p95** to `withContext` (it rides the same cached request as the existing plan query at `context.ts:210`) |
 
 ---
@@ -2911,7 +2911,7 @@ Requires Phase 1 entitlements + manifest. Custom fields (#2) and templates (#4) 
 | Custom fields w/o migration | A new item attribute is added **config-only** (no migration, no deploy) and round-trips web↔mobile↔DB with validation |
 | Status relabel | Renaming an order status label changes **display only**; `order_state_machine.ts` transitions and the `0109` DB trigger are unchanged (unit test asserts machine immutability) |
 | Template override | Custom PO template renders; falling back to code default when no template row exists (no broken docs) |
-| L4L Fresno regression | Fresno operates on the **charter pack defaults** (seeded book fields, charter terminology) with **0 workflow diffs** vs. Phase 1 |
+| ACE Ashton regression | Ashton operates on the **charter pack defaults** (seeded book fields, charter terminology) with **0 workflow diffs** vs. Phase 1 |
 
 ---
 
@@ -2975,7 +2975,7 @@ Requires Phase 1 (so `integrations` is a toggleable module). Outbox drainer (#1)
 }
 ```
 
-2. **Charter pack (refactor-in-place).** Extract the *current* hard-coded charter behavior (book item_type branches in `inventory.ts`, charter/warehouse terminology, ISBN lookup, rentals) into `packs/charter.ts`. **L4L Fresno is migrated to the charter pack** — this is the critical regression boundary. The charter pack must reproduce today's behavior exactly.
+2. **Charter pack (refactor-in-place).** Extract the *current* hard-coded charter behavior (book item_type branches in `inventory.ts`, charter/warehouse terminology, ISBN lookup, rentals) into `packs/charter.ts`. **ACE Ashton is migrated to the charter pack** — this is the critical regression boundary. The charter pack must reproduce today's behavior exactly.
 
 3. **Agriculture pack.** Lot-centric: leans on existing `tracking_type='lot'` + `receipt_line_lots.expiration_date` (migration `0015`). Disables `books`/`rentals`. Adds harvest/expiry custom fields. (Note: outbound expiry *enforcement* is a known engine gap — flagged here, delivered in Phase 5 traceability, not as pack config.)
 
@@ -2986,14 +2986,14 @@ Requires Phases 1–2 (entitlements, custom fields, terminology v2, status label
 
 #### Definition of Done
 - Three packs exist as pure config; selecting one at onboarding produces a fully-configured org with **0 lines of per-pack application code** beyond the generic installer.
-- L4L Fresno runs on `packs/charter.ts` with no behavioral change.
+- ACE Ashton runs on `packs/charter.ts` with no behavioral change.
 
 #### Success metrics / acceptance criteria
 
 | Criterion | Target |
 |---|---|
 | Config-only pack | A **4th** vertical (e.g., retail backroom) can be added by writing a new `packs/*.ts` + JSON pack — **no service/migration/UI code** (this is the headline thesis test) |
-| Charter parity | L4L Fresno on the charter pack: full e2e suite **0 regressions**; book ISBN lookup, rentals, charter terminology all intact |
+| Charter parity | ACE Ashton on the charter pack: full e2e suite **0 regressions**; book ISBN lookup, rentals, charter terminology all intact |
 | Pack install correctness | Installing the agriculture pack on a fresh org yields correct modules, terminology, lot tracking default, and expiry custom field — verified by a fixture test |
 | Pack switch safety | Switching an org's pack **never deletes inventory or ledger rows**; only entitlements/labels/defs change (existing data preserved) |
 | Surface coverage | Every pack's terminology + module set renders correctly on **both** web and mobile from the single manifest |
@@ -3032,7 +3032,7 @@ Requires Phases 1–4. `transfers` and `quality` build on the ledger directly an
 | Expiry enforcement | Picking an expired lot is **blocked at the RPC** (not just a UI warning); enforcement is org-opt-in via the `traceability` module |
 | Wave completeness | `picked_at`/`packed_at`/`staged_at` columns (migration `0109`) are populated by real RPCs; a wave of 10 orders transitions in **one batched operation** |
 | API keys | A scoped service-account key authenticates to API v1 with **module + permission** scopes, honoring the same `assertModule`/`assertPermission` gates as a user token |
-| Opt-in isolation | Orgs **without** an advanced module enabled see **zero** new nav/columns/perf cost; charter pack orgs (Fresno) are unaffected |
+| Opt-in isolation | Orgs **without** an advanced module enabled see **zero** new nav/columns/perf cost; charter pack orgs (Ashton) are unaffected |
 
 ---
 
@@ -3044,11 +3044,11 @@ Requires Phases 1–4. `transfers` and `quality` build on the ledger directly an
 | **Web/mobile parity** | Nav, terminology, modules, and snapshot derive from the **one** `nav-manifest.ts` + entitlements; a parity unit test fails CI if web and mobile diverge |
 | **Zero-fork guarantee** | No per-customer or per-industry branch/fork is ever merged; new verticals = new `packs/*.ts` only |
 | **Ledger sanctity** | Across all phases, **every** stock mutation still flows through `adjust_stock`/`transfer_stock`/`post_receipt_v2`/`post_cycle_count`; direct `stock_movements` writes remain RLS-forbidden (no regressions to migration `0140` RLS) |
-| **Grandfather invariant** | L4L Fresno (and any pre-existing org) experiences **0 workflow regressions** at every phase boundary, verified by the e2e suite |
+| **Grandfather invariant** | ACE Ashton (and any pre-existing org) experiences **0 workflow regressions** at every phase boundary, verified by the e2e suite |
 | **Small-team realism** | Each phase ships in **additive migrations** (`0144+`) with feature flags; no big-bang rewrite; every phase is independently shippable and reversible (toggle off) |
 
 ### Assumptions stated explicitly (not confirmed in the audit)
-- **L4L Fresno is the live charter org** used as the regression baseline — inferred from MEMORY (`unarchive-lenovo` scripts, "L4L Fresno workflows" in the brief); confirm the exact `organization_id` before writing the grandfather backfill (`0145`).
+- **ACE Ashton is the live charter org** used as the regression baseline — inferred from MEMORY (`unarchive-lenovo` scripts, "ACE Ashton workflows" in the brief); confirm the exact `organization_id` before writing the grandfather backfill (`0145`).
 - **Vercel Cron / Supabase Edge Functions** are the assumed runtime for the Phase-3 outbox drainer; the audit confirms *no* worker exists today ("No active outbox event draining"), so the runtime choice is open.
 - **Supabase Vault** for connector secrets is assumed available; if not, an encrypted column + KMS is the fallback.
 - The `org_module_settings` per-module-config table is proposed as *optional*; the simpler `organization_entitlements.enabled_modules text[]` is sufficient for Phases 1–4 and is the recommended starting point.
@@ -3070,7 +3070,7 @@ The single most important real-world precedent for this whole design is migratio
 
 ---
 
-### 1. Backwards-compatibility for L4L Fresno (the existing org)
+### 1. Backwards-compatibility for ACE Ashton (the existing org)
 
 The existing org currently relies on three things being implicitly true: every module is on; the nav is the static array; terminology is the 4-key `charter_*`/`warehouse_*` override (or defaults). The migration must make all three *explicit* without changing observed behavior on the next request.
 
@@ -3127,9 +3127,9 @@ set entitlements = (
 where o.entitlements = '{}'::jsonb;
 ```
 
-Nav manifest seeding is best done **out of SQL** by a one-shot script (`apps/web/scripts/seed-nav-manifests.mjs` **[ASSUMED new]**) that imports `BASE_NAV`/`ADMIN_NAV` and `DRAWER_SECTIONS` and writes the JSONB rows verbatim — keeping the seed identical to the code today instead of re-typing the nav in SQL and drifting. Critically: if `org_nav_manifest` has **no row** for an org/surface, the renderer must **fall back to the static array** (`navForRole()`), not to an empty nav. That single rule means L4L Fresno is correct even if the seed script hasn't run yet, and a failed seed degrades to "exactly today," not "blank sidebar."
+Nav manifest seeding is best done **out of SQL** by a one-shot script (`apps/web/scripts/seed-nav-manifests.mjs` **[ASSUMED new]**) that imports `BASE_NAV`/`ADMIN_NAV` and `DRAWER_SECTIONS` and writes the JSONB rows verbatim — keeping the seed identical to the code today instead of re-typing the nav in SQL and drifting. Critically: if `org_nav_manifest` has **no row** for an org/surface, the renderer must **fall back to the static array** (`navForRole()`), not to an empty nav. That single rule means ACE Ashton is correct even if the seed script hasn't run yet, and a failed seed degrades to "exactly today," not "blank sidebar."
 
-Terminology: no migration needed for the existing 4 keys; they already merge via `resolveTerminology()`. Extending the interface (`OrgTerminology` in `packages/core/src/constants/terminology.ts`) to add keys like `item_singular`, `location_singular`, `movement_singular`, `lot_singular` is purely additive because `resolveTerminology()` does `{...DEFAULT_TERMINOLOGY, ...input}` — unknown-but-unset keys fall back to defaults, so L4L sees "Item", "Location", etc. unchanged.
+Terminology: no migration needed for the existing 4 keys; they already merge via `resolveTerminology()`. Extending the interface (`OrgTerminology` in `packages/core/src/constants/terminology.ts`) to add keys like `item_singular`, `location_singular`, `movement_singular`, `lot_singular` is purely additive because `resolveTerminology()` does `{...DEFAULT_TERMINOLOGY, ...input}` — unknown-but-unset keys fall back to defaults, so ACE sees "Item", "Location", etc. unchanged.
 
 #### 1.2 Rollback path
 
@@ -3272,7 +3272,7 @@ The combined guarantee: forging past the nav (Layer absent) hits a 404 at the ro
 | Web/mobile nav drift | Today the two navs are hand-synced (audit). Does the manifest become the single source feeding both, or do we seed two manifests and keep drifting? | A shared manifest is the chance to kill the drift gap; punting keeps it. |
 | Terminology depth | Extending `OrgTerminology` is additive, but every hard-coded label ("Item", "Movements", "Lot", "Crop") not yet in the interface still requires touching source. How far does v1 go? | Determines scope; full label externalization is large. Recommend the high-traffic nav labels first. |
 
-**Bottom line:** the architecture has the right seams — `withContext`/`ServiceContext` to carry a resolved entitlement set, `assertPermission` as the single choke point, `organizations` JSONB for additive config, `outbox_events` for connectors, and a fail-closed precedent in `resolveMfaState`. The two things that will bite the team if rushed are (1) enforcing entitlements only in TypeScript while mobile writes straight to PostgREST (the exact `0143`/`0080` regression class), and (2) treating nav-manifest cache staleness as an access control rather than backing it with server-side route enforcement. Both are avoided by pushing the disabled-module guarantee down to RLS with the `0140` InitPlan-wrapped helper, and by making every fallback default to "today's behavior" so L4L Fresno is correct even mid-migration.
+**Bottom line:** the architecture has the right seams — `withContext`/`ServiceContext` to carry a resolved entitlement set, `assertPermission` as the single choke point, `organizations` JSONB for additive config, `outbox_events` for connectors, and a fail-closed precedent in `resolveMfaState`. The two things that will bite the team if rushed are (1) enforcing entitlements only in TypeScript while mobile writes straight to PostgREST (the exact `0143`/`0080` regression class), and (2) treating nav-manifest cache staleness as an access control rather than backing it with server-side route enforcement. Both are avoided by pushing the disabled-module guarantee down to RLS with the `0140` InitPlan-wrapped helper, and by making every fallback default to "today's behavior" so ACE Ashton is correct even mid-migration.
 
 ---
 

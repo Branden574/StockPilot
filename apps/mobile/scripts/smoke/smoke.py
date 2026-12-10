@@ -781,7 +781,7 @@ def flow_delivery_section():
     if not find_all(DELIVERY_RECIPIENT, els):
         return False, f"recipients line does not name {DELIVERY_RECIPIENT}"
     # The routing-regression guard. This flow FAILED here on 2026-08-21 for the
-    # opposite reason — it still expected the L4L pair after 0337 gave Demo Co
+    # opposite reason — it still expected the ACE pair after 0337 gave Demo Co
     # its own routing. The absence check is the half that matters in prod.
     if find_all(DELIVERY_FORBIDDEN_RECIPIENT, els, visible=False):
         return False, (

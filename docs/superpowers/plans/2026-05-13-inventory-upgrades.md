@@ -1131,7 +1131,7 @@ describe('InventoryService.bulkCreateSizedVariants', () => {
     } as any);
 
     const res = await svc.bulkCreateSizedVariants({
-      baseName: 'L4L Black T-Shirt',
+      baseName: 'ACE Black T-Shirt',
       baseSku: 'SP-OKX68-UAA',
       baseBarcode: null,
       description: null,
@@ -1151,11 +1151,11 @@ describe('InventoryService.bulkCreateSizedVariants', () => {
     });
 
     expect(inserted).toHaveLength(2);
-    expect(inserted[0].name).toBe('L4L Black T-Shirt - S');
+    expect(inserted[0].name).toBe('ACE Black T-Shirt - S');
     expect(inserted[0].sku).toBe('SP-OKX68-UAA-S');
     expect(inserted[0].quantity_on_hand).toBe(3);
     expect((inserted[0].custom_fields as Record<string, unknown>).size).toBe('S');
-    expect(inserted[1].name).toBe('L4L Black T-Shirt - M');
+    expect(inserted[1].name).toBe('ACE Black T-Shirt - M');
     expect(inserted[1].sku).toBe('SP-OKX68-UAA-M');
     expect(res).toHaveLength(2);
   });
