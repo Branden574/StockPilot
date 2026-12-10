@@ -43,7 +43,8 @@ describe('the stock entry guards release', () => {
     // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the rack and crate release.
     // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === MAINT_ID)!.publishedAt),

@@ -41,7 +41,8 @@ describe('the phone lists and text size release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: AT): the paused key list release is published directly below the draft, so the placeholder takes its minute, 2026-12-02T22:15:00Z.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === CLEARER_ID)!.publishedAt),

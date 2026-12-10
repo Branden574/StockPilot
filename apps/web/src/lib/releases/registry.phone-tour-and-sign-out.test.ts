@@ -43,7 +43,8 @@ describe('the phone tour and sign-out release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: AT): the placeholder moved to the minute of the picking, permissions and clearer messages release.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONE_SI_ID)!.publishedAt),

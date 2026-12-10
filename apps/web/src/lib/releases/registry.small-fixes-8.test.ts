@@ -114,6 +114,8 @@ const NEWER_IDS = [
   // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by wn/whats-new-1210d (2026-12-10; was: without them): the PO import review release is published at the top and the filtered counts phone release directly below the phone release, so a list of newer releases takes both.
+  // Re-pinned by wn/phone-n93-published (2026-12-10; was: the list without it): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is the newest of the releases listed here.
+  'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
   'po-import-long-descriptions-2026-12',
   'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
   'phone-filtered-counts-2026-12',
@@ -442,7 +444,7 @@ describe('the small fixes slice 8 release', () => {
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
       // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the filtered counts phone release as the second draft): it is published, and the N93 phone draft is the one draft after the Liquid Glass placeholder.
       'liquid-glass-2026-11',
-      'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
+      // Re-pinned by wn/phone-n93-published (2026-12-10; was: the N93 phone draft as the one draft after the Liquid Glass placeholder): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is published and only the placeholder is a draft.
     ]);
   });
 

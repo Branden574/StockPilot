@@ -133,6 +133,8 @@ const NIGHT_IDS = [
   // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by wn/whats-new-1210d (2026-12-10; was: without them): the PO import review release is published at the top and the filtered counts phone release directly below the phone release, so a list of newer releases takes both.
+  // Re-pinned by wn/phone-n93-published (2026-12-10; was: the list without it): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is the newest of the releases listed here.
+  'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
   'po-import-long-descriptions-2026-12',
   'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
   'phone-filtered-counts-2026-12',
@@ -517,7 +519,8 @@ describe('the lists, delivery sites and fixes release (2026-11-02)', () => {
         // Re-pinned by docs/whats-new-count-screen-large-text (2026-12-02; was: .slice(53, 56)): the open cycle count at the largest text sizes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
         // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: .slice(56, 59)): the paused key list release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
         // Re-pinned by wn/whats-new-1210d (2026-12-10; was: .slice(96, 99)): two more releases are published above these (the PO import review release and the filtered counts phone release), so the slice moves down by two.
-        .slice(98, 101)
+        // Re-pinned by wn/phone-n93-published (2026-12-10; was: slice(98, 101)): the Grid one-column phone release is published above these (its read comes first in a list of newer reads), so the slice takes one more.
+        .slice(99, 102)
         .map((r) => r.id),
     ).toEqual([AUTH_CODE_ID, RETRIES_ID, ID]);
   });
