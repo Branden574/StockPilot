@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSIONS, releaseRegistrySchema } from '@stockpilot/core';
 import { RELEASES } from './registry';
 
+// Re-pinned by release-notes/whats-new-f14-7 (2026-12-10; was: published directly below the Liquid Glass draft at position 1, the phone Grid racks release at 2, and the Liquid Glass placeholder at this release's own minute 2026-12-10T01:47:00Z): the phone filtered counts draft and the filtered cycle counts release are above it, so it moves down by two and the placeholder takes 2026-12-10T03:17:00Z. Nothing is loosened: this release is still at revision 1, published, dated its own minute, and below the placeholder.
 /**
  * Added by release-notes/whats-new-n64 (2026-12-09): the What's New entry for the rack grid (N64, #1022), published after the web
  * deploy that carries #1022 went live. Every sentence the entry quotes is pinned to the file that shows it.
@@ -17,11 +18,11 @@ const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
 const web = (path: string) => source(`../../${path}`);
 
 describe('the rack grid release is published with one entry', () => {
-  it('is in the registry once, at revision 1, published directly below the Liquid Glass draft and above the phone Grid racks release, and the registry validates', () => {
+  it('is in the registry once, at revision 1, published below the Liquid Glass draft, the phone filtered counts draft and the filtered cycle counts release, and above the phone Grid racks release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -31,10 +32,10 @@ describe('the rack grid release is published with one entry', () => {
 
   it('is dated the whole minute after #1022 went live (build 060d00d8b, 2026-12-10T01:46:34Z), in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T03:17:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:46:34Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
   });
 
   it('is for whoever may place or transfer stock, names no page, and uses no banned wording', () => {
