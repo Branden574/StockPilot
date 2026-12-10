@@ -224,7 +224,7 @@ export function makeWorld() {
     const sig = createHmac('sha256', JWT_KEY).update(`${header}.${payload}`).digest('base64url');
     // A tampered signature must differ from the real one: a fixed 'AA' ending
     // left it unchanged whenever the real one already ended in 'AA' (about one
-    // run in 4,096), and the tampered-token tests then saw a valid token.
+    // token in 1,024: the last character has only 16 possible values), and the tampered-token tests then saw a valid token.
     const tampered = sig.slice(0, -2) + (sig.endsWith('AA') ? 'BB' : 'AA');
     return `${header}.${payload}.${tamper ? tampered : sig}`;
   }
