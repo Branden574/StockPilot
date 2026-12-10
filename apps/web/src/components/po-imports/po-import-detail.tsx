@@ -921,12 +921,20 @@ export function PoImportDetail({
                   <TableCell className="font-mono text-[12.5px] tabular-nums">
                     {l.line_number}
                   </TableCell>
-                  <TableCell className="max-w-[280px] truncate">
-                    {l.description}
+                  <TableCell>
+                    {/* N91: the words wrap inside a 200 px cap (three lines,
+                        the whole text in the title) so a long description no
+                        longer pushes Internal item off the card's edge. */}
+                    <div
+                      className="line-clamp-3 max-w-[200px] break-words"
+                      title={l.description ?? undefined}
+                    >
+                      {l.description}
+                    </div>
                     {conf != null && conf < 0.85 && (
                       <Badge
                         variant={conf < 0.7 ? 'destructive' : 'warning'}
-                        className="ml-2 align-middle"
+                        className="mt-1"
                         title={`Vision-model confidence: ${Math.round(conf * 100)}%`}
                       >
                         {Math.round(conf * 100)}%
@@ -981,13 +989,13 @@ export function PoImportDetail({
                   </TableCell>
                   <TableCell>
                     {l.line_type === 'inventory' ? (
-                      <div className="flex min-w-[220px] flex-col gap-1.5">
-                        <div className="flex items-center gap-2">
+                      <div className="flex min-w-[180px] flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <ItemCombobox
                             items={comboOptionsFor(effectiveItemId ?? null)}
                             value={effectiveItemId ?? null}
                             onChange={(id) => setLineItem(l.id, id)}
-                            className="min-w-[200px]"
+                            className="min-w-[180px]"
                             // Once the import is approved/canceled the mapping is
                             // final (the PO already exists) — show it read-only.
                             disabled={!canApprove}
