@@ -271,7 +271,9 @@ export const RELEASES: Release[] = [
     // keep their own minutes until they are published.
     // Moved again by release-notes/tonight-1210c (2026-12-10; was: '2026-12-10T06:28:00Z'): the Item cost history, portal order
     // and count assignment alerts release below is dated 2026-12-10T08:24:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T08:24:00Z',
+    // Moved again by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release (Touch ID wording to the Counter
+    // help line) is published at 2026-12-10T10:05:00Z, directly below this one, above the Item cost history release, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T10:05:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -359,13 +361,164 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // PUBLISHED 2026-12-10T10:05:00Z: the phone half of tonight's fixes (N65, N67, N68, N69, N70, N71; PRs #1025, #1027, #1026,
+  // #1029, #1024 and #1023, all merged 2026-12-10 between 02:49Z and 03:36Z), with N66 (the Items and Books Grid keep their
+  // place when the text size changes, #1028), N78 (Move stock offers only the places in the warehouse of the holding chosen
+  // under FROM, #1041), N79 (the Items heading, title and "first 1,000" note scroll away with the list at the largest text
+  // sizes, #1042, extended to Books by N83, #1054), N89 (a book's Move stock boxes, #1055, merged c483ec2a5) and N75 (the help
+  // line under Counter and Assign to, #1040). They reached phones with the OTA for runtime 1.5.0 built from c483ec2a5, which
+  // has all of #1028, #1041, #1042, #1054 and #1055: update group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, update id
+  // 01a25f69-3867-7c06-bee1-f985ed99b327, created 2026-12-10T10:04:20.967Z, so publishedAt is the first whole minute after it.
+  // Published by wn/phone-1210-n83-n89 (was: a draft with publishedAt 2026-12-10T05:03:00Z, below the web release); it is now
+  // the newest release, directly below the Liquid Glass placeholder, which holds the same minute. N65 is the only change here
+  // to the Grid racks; it adds to the Grid racks entry already published.
+  // Who is told: stock:transfer is what the item screen and Staging check for Move stock and put-away; items:read is what the
+  // Grid entry names (as the published Grid entries do); the sign-in, lock, tour and Unsent work entries reach every member;
+  // the N75 line reaches who can start a count (manager or above, cycle_counts:assign, Cycle counts on). Runtime 1.4.0 got
+  // no update (refused by the native check), which is what the summary's sentence about older versions says.
+  {
+    id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock, and Items and Books at large text sizes',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place at a new text size, and the Items and Books headings and notes scroll away at the largest sizes.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'phone-touch-id-iphones-are-told-about-touch-id',
+        category: 'fixed',
+        area: 'Signing in',
+        title: 'A Touch ID iPhone is told about Touch ID, not Face ID',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, an iPhone with Touch ID now says Touch ID. The lock screen says "Use Touch ID to unlock." with the button "Unlock with Touch ID", Sign in shows "Sign in with Touch ID", and Settings shows "Touch ID unlock". Before you have turned it on, Sign in says "Sign in with your password first, then enable Touch ID in Settings." or "Enable Touch ID for this account in Settings · Security first."',
+        whyItMatters:
+          'Before, a Touch ID iPhone was told "Look at your screen to unlock." and to "enable Face ID in Settings", and its buttons said Fingerprint.',
+        howItAffectsYou:
+          'Only the words changed. What unlocks the app and when the prompt shows are the same. An iPhone with Face ID reads as before. While the phone is still reading which one it has, the lock screen says "Confirm it’s you to unlock." An Android phone with a fingerprint reader is told the same, and its button still says Fingerprint.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-lock-sheet-use-password-instead-goes-to-sign-in',
+        category: 'fixed',
+        area: 'Signing in',
+        title: 'The lock sheet\'s "Use password instead" goes to sign-in',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, on the lock screen, the "Use password instead" button on the system\'s fingerprint or face sheet now does what the app\'s own "Use password instead" does. The phone signs out on this device only and opens sign-in.',
+        whyItMatters:
+          'Before, that button closed the sheet and the lock screen said "That didn\'t verify. Try again.", so you had to tap the app\'s own button as well.',
+        howItAffectsYou:
+          'Only a check that passes unlocks the app, and a check that does not match still says "That didn\'t verify. Try again." If the system or the app closes the sheet, for example when the app goes to the background, the phone does not sign out. Changes waiting to be sent stay on the phone for the account that made them.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-tour-stays-answered-after-a-restart',
+        category: 'fixed',
+        area: 'App tour',
+        title: 'A tour you finished or waved off stays answered after a restart',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, once you finish a tour or tap "No thanks", it is not offered to you again on this phone, even when StockPilot could not save your answer to your account. Another account on the same phone is still offered its tours, and a newer version of a tour is offered again.',
+        whyItMatters:
+          'Before, "New here? Take a quick tour." could come back on Home and Items after the app was restarted, though you had answered it.',
+        howItAffectsYou:
+          'The answer is kept on the phone for your account only. It is saved when you answer while signed in and, if your account uses an authenticator, after you have entered its code.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-unsent-work-lists-only-your-own-changes',
+        category: 'improved',
+        area: 'Settings',
+        title: 'Unsent work lists only your own changes',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, Settings, Unsent work lists only your own changes. When another account saved changes on this phone that are still waiting, one line says "Changes saved by another account on this phone are waiting for that account." There is no list, no kind, no age and no Discard button for them.',
+        whyItMatters:
+          'Before, on a phone shared by two accounts, the other account\'s waiting change was listed as a row, "Queued by another account", with a Discard button.',
+        howItAffectsYou:
+          'Those changes stay on the phone, untouched, and are sent when that account signs in here again. "Nothing was left unsent." is decided on your own changes only, so it can show under the one line. The Settings row that leads here still counts "from another account".',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-grid-size-run-cards-list-their-racks',
+        category: 'improved',
+        area: 'Items',
+        title: 'Size-run cards on the Items Grid list their racks',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, on the Items Grid a size-run card (one card for every size of a style) now lists the racks its sizes sit on, for example "Racks A3, B1", or "Racks A3, B1 +2" when there are four. A crate on a rack counts as that rack. At the largest text sizes the line wraps instead of being cut off.',
+        whyItMatters:
+          'Before, a size-run card showed its name, how many sizes it had and the total, but not where the stock sat.',
+        howItAffectsYou:
+          'The other group cards already listed their racks. Books has no size runs, so it is unchanged, and so is the Table view.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-move-stock-places-in-rows-by-aisle',
+        category: 'improved',
+        area: 'Items',
+        title: 'Move stock offers one warehouse\'s places, and its places come in rows by aisle',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, Move stock from an item now offers only the places in the warehouse of the holding chosen under FROM. The place chips in Move stock and in put-away come in rows. In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced). Then comes one row for each aisle, in number order, so "3" with 3-A and 3-B comes before "28". Racks whose names fit no aisle go in a row headed Other, and crates in a row headed Crates. Where you may add racks, "+ New rack…" comes last on its own.',
+        whyItMatters:
+          'Before, the chips were one long wrap in text order, so 3-A came after 29-C. Move stock from an item also offered one Unplaced for every warehouse, all with the same name, and the racks of other warehouses.',
+        howItAffectsYou:
+          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you pick or type a place in the new warehouse. If you had picked no place, or had typed or changed a box yourself, the boxes are kept, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:transfer'] },
+      },
+      {
+        id: 'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'The Items and Books Grid keep their place when the text size changes',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, when you change the text size while the Grid is open on Items or Books, the Grid goes back to the row of cards that was first on screen, so you are looking at the same cards. This includes the last rows of a page. A card that was partly in view at the top comes fully into view.',
+        whyItMatters:
+          'Before, after a text size change the Grid showed other cards.',
+        howItAffectsYou:
+          'The Table is unchanged, and so is a Grid at the top of its list. If the row is too near the end of the list to reach the top of the screen, the Grid stops as near to it as it can.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the Items and Books heading, title and note scroll away with the list',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items heading ("INVENTORY · 1,306 ITEMS" for 1,306 items), the title "Items." and the note that begins "Showing the first 1,000 of 1,306 items." are at the top of the list and scroll away with it. The search field, Table and Grid, the filter pill and the tour stay where they are. With the Liquid Glass look, whose title is in the top bar, only the note moves. On Books the same happens to "INVENTORY · 1,180 PLACEMENTS", the title "Book catalog." and the note that begins "Showing the first 1,000 of 1,180 placements."',
+        whyItMatters:
+          'Before, at the very largest text size with more than 1,000 items, or more than 1,000 placements on Books, the heading, title and note filled the whole screen, and the list had no room to show or scroll.',
+        howItAffectsYou:
+          'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does. On Books the search field, Table and Grid and the filter pill stay where they are, and with the Liquid Glass look the title, "Book catalog", moves with the note and there is no heading line. Books is a tab only where Books is turned on.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The help line under Counter and Assign to no longer says every assignee is notified',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, when you choose a member as the Counter on New count, and under Assign to in the Recount sheet, the help line now reads "The assignee is notified to start the count, unless they turned off cycle count notifications."',
+        whyItMatters:
+          'It used to read "The assignee gets a notification to start the count.", which was not true for an assignee who had turned the alert off.',
+        howItAffectsYou: 'Nothing about assigning a count changes.',
+        whatToDo: 'No action needed.',
+        // Who sees the line: New count shows the Counter only when countStartManagerOnly is false and the Recount sheet opens
+        // only when the server says canRecount (countStartBlock), both the manager role with cycle_counts:assign and
+        // stock:adjust (core countStartAllowed) and the Cycle counts module. An audience cannot say "both permissions", so it
+        // names cycle_counts:assign, as the Counter entry above does.
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
   {
     id: 'cost-history-days-portal-orders-and-count-alerts-2026-12',
     revision: 1,
     // Web only. Four web pull requests merged since the printed PDF dates release, none with an entry: #1053 (N90, merged
     // 982655463, deployed 2026-12-10T08:22Z), #1048 (B135, 03685c351), #1046 (N82, d13809c10) and #1040 (N75, ca670e404; its
     // phone half is quoted in the published phone entry phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12, which phones
-    // show once a phone update carrying #1040 goes out). All are live on the website (each deploys on
+    // show since the update of 2026-12-10T10:04Z (group a325cf4c); the phone entry for it is in the phone release above). All are live on the website (each deploys on
     // merge). Not here, on purpose: #1045 (N80, the phone's role re-read, last-seen report and sign-in probe waits no longer
     // depend on the phone clock: nothing on screen changes), #1047 (N81, made-up names in docs and tests), #1049 (N84, a count sheet
     // part collapsed only when its rows averaged over about 65 pt, which no real count reaches; nothing a reader has seen changes) and #1051 (F11-3, a report to Sentry). publishedAt is a whole minute after the
@@ -613,148 +766,10 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: the phone half of tonight's fixes (N65, N67, N68, N69, N70, N71; PRs #1025, #1027, #1026, #1029, #1024 and #1023,
-  // all merged 2026-12-10 between 02:49Z and 03:36Z), with N66 (the Items and Books Grid keep their place when the text
-  // size changes, #1028, merged 0b80d0ad5), N78 (Move stock offers only the places in the warehouse of the holding chosen
-  // under FROM, #1041, merged b937aea72) and N79 (the Items heading, title and "first 1,000" note scroll away with the list
-  // at the largest text sizes, #1042, merged de1e6b726) added by release-notes/tonight-1210b. N78 changed the Move stock
-  // entry (it no longer says the places offered are unchanged). They reach phones with the NEXT phone update (an OTA for
-  // runtime 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
-  // registryFingerprint). N65 is the only change here to the Grid racks; it adds to the Grid racks entry already published.
-  // Before publishing, check the update was built from a head that has all of #1028, #1041 and #1042 (git merge-base
-  // --is-ancestor <PR merge commit> <head the update was built from>); drop any entry whose change is not in it.
-  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute at or after the update went live (it may not be in the future);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute (dates may not increase going down), and
-  //      move this release above the web release if its minute is later;
-  //   4. add the "Re-pinned by" lines in the release tests (the draft's own tests are in
-  //      registry.tonight-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
-  //   5. read each sentence below against the code at the head the update was built from.
-  // Who is told: stock:transfer is what the item screen and Staging check for Move stock and put-away; items:read is what the
-  // Grid entry names (as the published Grid entries do); the sign-in, lock, tour and Unsent work entries reach every member.
-  {
-    id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock and Items at large text sizes',
-    summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place when the text size changes, and the Items title and note scroll away at the largest sizes.',
-    publishedAt: '2026-12-10T05:03:00Z',
-    entries: [
-      {
-        id: 'phone-touch-id-iphones-are-told-about-touch-id',
-        category: 'fixed',
-        area: 'Signing in',
-        title: 'A Touch ID iPhone is told about Touch ID, not Face ID',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, an iPhone with Touch ID now says Touch ID. The lock screen says "Use Touch ID to unlock." with the button "Unlock with Touch ID", Sign in shows "Sign in with Touch ID", and Settings shows "Touch ID unlock". Before you have turned it on, Sign in says "Sign in with your password first, then enable Touch ID in Settings." or "Enable Touch ID for this account in Settings · Security first."',
-        whyItMatters:
-          'Before, a Touch ID iPhone was told "Look at your screen to unlock." and to "enable Face ID in Settings", and its buttons said Fingerprint.',
-        howItAffectsYou:
-          'Only the words changed. What unlocks the app and when the prompt shows are the same. An iPhone with Face ID reads as before. While the phone is still reading which one it has, the lock screen says "Confirm it’s you to unlock." An Android phone with a fingerprint reader is told the same, and its button still says Fingerprint.',
-        whatToDo: 'No action needed.',
-      },
-      {
-        id: 'phone-lock-sheet-use-password-instead-goes-to-sign-in',
-        category: 'fixed',
-        area: 'Signing in',
-        title: 'The lock sheet\'s "Use password instead" goes to sign-in',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, on the lock screen, the "Use password instead" button on the system\'s fingerprint or face sheet now does what the app\'s own "Use password instead" does. The phone signs out on this device only and opens sign-in.',
-        whyItMatters:
-          'Before, that button closed the sheet and the lock screen said "That didn\'t verify. Try again.", so you had to tap the app\'s own button as well.',
-        howItAffectsYou:
-          'Only a check that passes unlocks the app, and a check that does not match still says "That didn\'t verify. Try again." If the system or the app closes the sheet, for example when the app goes to the background, the phone does not sign out. Changes waiting to be sent stay on the phone for the account that made them.',
-        whatToDo: 'No action needed.',
-      },
-      {
-        id: 'phone-tour-stays-answered-after-a-restart',
-        category: 'fixed',
-        area: 'App tour',
-        title: 'A tour you finished or waved off stays answered after a restart',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, once you finish a tour or tap "No thanks", it is not offered to you again on this phone, even when StockPilot could not save your answer to your account. Another account on the same phone is still offered its tours, and a newer version of a tour is offered again.',
-        whyItMatters:
-          'Before, "New here? Take a quick tour." could come back on Home and Items after the app was restarted, though you had answered it.',
-        howItAffectsYou:
-          'The answer is kept on the phone for your account only. It is saved when you answer while signed in and, if your account uses an authenticator, after you have entered its code.',
-        whatToDo: 'No action needed.',
-      },
-      {
-        id: 'phone-unsent-work-lists-only-your-own-changes',
-        category: 'improved',
-        area: 'Settings',
-        title: 'Unsent work lists only your own changes',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, Settings, Unsent work lists only your own changes. When another account saved changes on this phone that are still waiting, one line says "Changes saved by another account on this phone are waiting for that account." There is no list, no kind, no age and no Discard button for them.',
-        whyItMatters:
-          'Before, on a phone shared by two accounts, the other account\'s waiting change was listed as a row, "Queued by another account", with a Discard button.',
-        howItAffectsYou:
-          'Those changes stay on the phone, untouched, and are sent when that account signs in here again. "Nothing was left unsent." is decided on your own changes only, so it can show under the one line. The Settings row that leads here still counts "from another account".',
-        whatToDo: 'No action needed.',
-      },
-      {
-        id: 'phone-grid-size-run-cards-list-their-racks',
-        category: 'improved',
-        area: 'Items',
-        title: 'Size-run cards on the Items Grid list their racks',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, on the Items Grid a size-run card (one card for every size of a style) now lists the racks its sizes sit on, for example "Racks A3, B1", or "Racks A3, B1 +2" when there are four. A crate on a rack counts as that rack. At the largest text sizes the line wraps instead of being cut off.',
-        whyItMatters:
-          'Before, a size-run card showed its name, how many sizes it had and the total, but not where the stock sat.',
-        howItAffectsYou:
-          'The other group cards already listed their racks. Books has no size runs, so it is unchanged, and so is the Table view.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['items:read'] },
-      },
-      {
-        id: 'phone-move-stock-places-in-rows-by-aisle',
-        category: 'improved',
-        area: 'Items',
-        title: 'Move stock offers one warehouse\'s places, and its places come in rows by aisle',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, Move stock from an item now offers only the places in the warehouse of the holding chosen under FROM. The place chips in Move stock and in put-away come in rows. In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced). Then comes one row for each aisle, in number order, so "3" with 3-A and 3-B comes before "28". Racks whose names fit no aisle go in a row headed Other, and crates in a row headed Crates. Where you may add racks, "+ New rack…" comes last on its own.',
-        whyItMatters:
-          'Before, the chips were one long wrap in text order, so 3-A came after 29-C. Move stock from an item also offered one Unplaced for every warehouse, all with the same name, and the racks of other warehouses.',
-        howItAffectsYou:
-          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes keep what that place filled in, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['stock:transfer'] },
-      },
-      {
-        id: 'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
-        category: 'fixed',
-        area: 'Items and Books',
-        title: 'The Items and Books Grid keep their place when the text size changes',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, when you change the text size while the Grid is open on Items or Books, the Grid goes back to the row of cards that was first on screen, so you are looking at the same cards. This includes the last rows of a page. A card that was partly in view at the top comes fully into view.',
-        whyItMatters:
-          'Before, after a text size change the Grid showed other cards.',
-        howItAffectsYou:
-          'The Table is unchanged, and so is a Grid at the top of its list. If the row is too near the end of the list to reach the top of the screen, the Grid stops as near to it as it can.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['items:read'] },
-      },
-      {
-        id: 'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
-        category: 'fixed',
-        area: 'Items',
-        title: 'At the largest text sizes, the Items heading, title and note scroll away with the list',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items heading ("INVENTORY · 1,306 ITEMS" for 1,306 items), the title "Items." and the note that begins "Showing the first 1,000 of 1,306 items." are at the top of the list and scroll away with it. The search field, Table and Grid, the filter pill and the tour stay where they are. With the Liquid Glass look, whose title is in the top bar, only the note moves.',
-        whyItMatters:
-          'Before, at the very largest text size with more than 1,000 items, the heading, title and note filled the whole screen, and the list had no room to show or scroll.',
-        howItAffectsYou:
-          'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['items:read'] },
-      },
-    ],
-  },
-  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 2026-12-10T03:17:15Z). It reaches phones with the
-  // NEXT phone update (an OTA for runtime 1.5.0, JS only), so it stays a draft: a draft never leaves the server
-  // (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
+  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 7a030e055 at 2026-12-10T03:17:15Z). It reached
+  // phones with the update of 2026-12-10T10:04:20Z (runtime 1.5.0, group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, built from
+  // c483ec2a5, which has #1032), so it is due to be published in its own pull request, the next What's New. Until then it stays
+  // a draft, and a draft never leaves the server (logic.ts visibleReleases and registryFingerprint).
   // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
   //   1. change `status: 'draft'` to `status: 'published'`;
   //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the web
@@ -763,7 +778,7 @@ export const RELEASES: Release[] = [
   //   4. add the "Re-pinned by" lines in the release tests, as #1030 did (the draft's own tests are in
   //      registry.filtered-cycle-counts-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
   //   5. read each sentence below against the code at the head the update was built from.
-  // The release is already in the position it will keep: directly below the Liquid Glass draft, above the web release.
+  // When published it moves up, to directly below the Liquid Glass placeholder: its minute is 2026-12-10T10:05:00Z or later.
   // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
   // (countStartAllowed: manager or above, cycle_counts:assign, stock:adjust, Cycle counts on; an audience lists any-of
   // permissions, so it names cycle_counts:assign, the permission the start is named for); the print entry names what

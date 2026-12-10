@@ -91,6 +91,7 @@ const NEWER_IDS_1113 = [
   // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
+  'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
   'cost-history-days-portal-orders-and-count-alerts-2026-12',
   'printed-pdf-dates-and-count-sheet-parts-2026-12',
   'size-receive-headings-link-removal-and-count-sheet-speed-2026-12',
@@ -261,6 +262,7 @@ const UPDATE_WORDS =
   'To load the latest update, tap Restart now when the app says Update ready, or close the app completely and open it again.';
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder and above the cost history release, so every list of newer releases, reads or published ones takes it first, the lists of drafts lose it, and the Liquid Glass placeholder minute is 2026-12-10T10:05:00Z where pinned.
 describe('the phone appearance and returns release: order, status and date', () => {
   it('is published once, as revision 1, directly below the Liquid Glass draft at the top, above the returns request and names release, and no draft but the Liquid Glass release is left', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -423,11 +425,10 @@ describe('the phone appearance and returns release: order, status and date', () 
       // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
       // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: without it): the PO import number release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
       // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
-      'cost-history-days-portal-orders-and-count-alerts-2026-12',
+      'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
     );
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
       'liquid-glass-2026-11',
-    'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
     'phone-filtered-counts-2026-12',
     ]);
     // Permanent, unused anywhere else, and ends in the month it went out.

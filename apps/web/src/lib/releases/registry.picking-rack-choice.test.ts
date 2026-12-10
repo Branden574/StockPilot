@@ -25,7 +25,8 @@ const ID = 'picking-rack-choice-2026-12';
 const PHONE_WS_ID = 'phone-workspaces-and-unsent-work-2026-12';
 const AT = '2026-12-04T02:58:00Z';
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-10T08:24:00Z';
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the Liquid Glass placeholder takes its minute.
+const PLACEHOLDER_AT = '2026-12-10T10:05:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.

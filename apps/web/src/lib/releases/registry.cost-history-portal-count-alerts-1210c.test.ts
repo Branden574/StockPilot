@@ -27,6 +27,9 @@ import { REPORT_MODULES } from '../reports/report-access';
  */
 const ID = 'cost-history-days-portal-orders-and-count-alerts-2026-12';
 const AT = '2026-12-10T08:24:00Z';
+const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
+const PHONE_AT = '2026-12-10T10:05:00Z';
+const phoneRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
 const COST = 'item-cost-history-ranges-follow-the-organizations-time-zone';
 const PORTAL = 'portal-place-order-again-finishes-the-same-order';
 const SWITCH = 'cycle-count-assigned-to-me-switch';
@@ -46,12 +49,14 @@ const everything: ReleaseViewer = {
 const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: this release at RELEASES[1], the release below it at RELEASES[2], the Liquid Glass placeholder at its own minute, and the release the newest notice with nothing read): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so every position below it moves down by one, the placeholder takes that minute, and this release is the newest notice once the phone release is read.
 describe('the cost history, portal order and count alerts release: order, status and date', () => {
-  it('is published once, at revision 1, directly below the Liquid Glass draft and above the printed PDF dates release, with four entries, and the registry validates', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft and the phone release and above the printed PDF dates release, with four entries, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -64,15 +69,17 @@ describe('the cost history, portal order and count alerts release: order, status
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT) % 60_000).toBe(0);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
     // #1053, the last of the four to merge, merged 982655463 at 2026-12-10T08:21:02Z, and its production deployment completed at
     // 08:22:09Z, before this minute.
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T08:22:09Z'));
-    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
+    expect(RELEASES[1]!.publishedAt).toBe(PHONE_AT);
   });
 
   it('is the newest notice for an owner, and whoever an entry does not reach is not offered it', () => {
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(PHONE_ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneRead], null).latestUnread?.id).toBe(ID);
     expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([COST, PORTAL, SWITCH, HELP]);

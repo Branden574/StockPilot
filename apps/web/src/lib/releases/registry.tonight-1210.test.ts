@@ -23,13 +23,14 @@ import { RELEASES } from './registry';
  * N66 is not mentioned says each of the three is; the newer web release (registry.printed-pdf-dates-1210b.test.ts) is
  * published above this web release, so every position moves down by one and the placeholder takes 2026-12-10T06:28:00Z.
  *
- * When the phone update is published, the flip is written in registry.ts above the draft: status 'published', publishedAt the
- * minute the update went live, the Liquid Glass placeholder to the same minute, and the tests below that say "draft" edited,
- * not loosened, to say published.
+ * Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the N79 entry named Items only and the Move stock entry said a book's boxes keep what a place filled in): the N79 entry now also covers Books (N83, #1054, merged) and the Move stock entry says a book's boxes are emptied (N89, #1055, merged c483ec2a5, so the N89 source pins read its code on main). The review (REVIEW-1058) then changed the Move stock sentence again (a book whose boxes were never picked keeps them), the summary clause, the release title and the publish checklist, and N75 (#1040) got its own phone entry, so the draft now has nine entries.
+ *
+ * Published by wn/phone-1210-n83-n89 (2026-12-10): the phone update went out at 2026-12-10T10:04:20.967Z (runtime 1.5.0, group a325cf4c, update 01a25f69, built from c483ec2a5), so the phone release is status 'published' at 2026-12-10T10:05:00Z, the Liquid Glass placeholder holds the same minute, and the tests below that said "draft" now say published.
  */
 const WEB_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
 const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
 const AT = '2026-12-10T05:03:00Z';
+const PHONE_AT = '2026-12-10T10:05:00Z';
 const NEWEST_ID = 'printed-pdf-dates-and-count-sheet-parts-2026-12';
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
@@ -53,15 +54,16 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const staffNoPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-describe('the web release and the phone draft: order, status and date', () => {
-  it('sit below the Liquid Glass draft and the two newer web releases, the web release first and the phone draft under it, above the filtered counts draft, and the registry validates', () => {
+describe('the web release and the phone release: order, status and date', () => {
+  it('sit below the Liquid Glass draft: the phone release first, then the two newer web releases and this web release, above the filtered counts draft, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
-    expect(RELEASES[2]?.id).toBe(NEWEST_ID);
-    expect(RELEASES[3]?.id).toBe(WEB_ID);
-    expect(RELEASES[4]?.id).toBe(PHONE_ID);
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: RELEASES[1] the cost history release, [2] NEWEST_ID, [3] WEB_ID, [4] PHONE_ID): the phone release is published, directly below the Liquid Glass placeholder.
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
+    expect(RELEASES[3]?.id).toBe(NEWEST_ID);
+    expect(RELEASES[4]?.id).toBe(WEB_ID);
     expect(RELEASES[5]?.id).toBe('phone-filtered-counts-2026-12');
     expect(RELEASES[6]?.id).toBe('filtered-cycle-counts-2026-12');
     expect(web_().revision).toBe(1);
@@ -85,6 +87,7 @@ describe('the web release and the phone draft: order, status and date', () => {
       'phone-move-stock-places-in-rows-by-aisle',
       'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
       'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
+      'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off',
     ]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
@@ -98,47 +101,88 @@ describe('the web release and the phone draft: order, status and date', () => {
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
     // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: RELEASES[0]!.publishedAt toBe AT, '2026-12-10T05:03:00Z'): the newer web release is dated 2026-12-10T06:28:00Z, so the placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toBe('2026-12-10T08:24:00Z')): the phone release is published at 2026-12-10T10:05:00Z, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
   });
 
-  it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
-    // DRAFT TEST: when the phone update is published, this says 'published' and the date is the minute the update went live.
-    expect(phone_().status).toBe('draft');
-    expect(phone_().publishedAt).toBe(AT);
-    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[5]!.publishedAt));
+  it('the phone release is PUBLISHED at the first whole minute after its update was created, in the past, and is the newest release', () => {
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a DRAFT, status 'draft', publishedAt AT, held at the web release minute): the phone update (update id 01a25f69-3867-7c06-bee1-f985ed99b327, group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, built from c483ec2a5) was created at 2026-12-10T10:04:20.967Z.
+    expect(phone_().status).toBe('published');
+    expect(phone_().publishedAt).toBe(PHONE_AT);
+    expect(Date.parse(PHONE_AT) % 60_000).toBe(0);
+    expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse('2026-12-10T10:04:20.967Z'));
+    expect(Date.parse(PHONE_AT) - Date.parse('2026-12-10T10:04:20.967Z')).toBeLessThan(60_000);
+    expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(PHONE_ID);
   });
 
-  it('the registry carries the flip, in words, above the phone draft', () => {
+  it('the registry says, above the phone release, which update it went out with and which pull requests it holds', () => {
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the flip written in words above the draft, "change `status: 'draft'` to `status: 'published'`", "set `publishedAt` to the whole minute at or after the update went live" and "Liquid Glass placeholder's `publishedAt`"): the release is published, and the comment records the update and the minute.
     const t = source('registry.ts');
     const at = t.indexOf(`id: '${PHONE_ID}'`);
     const block = t.slice(Math.max(0, at - 3000), at);
-    expect(block).toContain("change `status: 'draft'` to `status: 'published'`");
-    expect(block).toContain('set `publishedAt` to the whole minute at or after the update went live');
-    expect(block).toContain("Liquid Glass placeholder's `publishedAt`");
+    expect(block).toContain('PUBLISHED 2026-12-10T10:05:00Z');
+    expect(block).toContain('update group a325cf4c-5bdb-4752-a2e4-b5fc200d1973');
+    expect(block).toContain('01a25f69-3867-7c06-bee1-f985ed99b327');
+    expect(block).toContain('created 2026-12-10T10:04:20.967Z');
+    expect(block).toContain('the Liquid Glass placeholder, which holds the same minute');
     expect(block).toContain('N66');
     expect(block).toContain('N78');
     expect(block).toContain('N79');
+    expect(block).toContain('built from c483ec2a5, which\n  // has all of #1028, #1041, #1042, #1054 and #1055');
+    expect(phone_().title).toBe('Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock, and Items and Books at large text sizes');
   });
 });
 
-describe('the phone draft never leaves the server', () => {
-  it('is offered to no reader: not in any list, notice or old phone announcement, and not in the key /api/version serves', () => {
+describe('the phone release is offered to the readers its entries reach, and is in the key /api/version serves', () => {
+  // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: describe 'the phone draft never leaves the server', an assertion that the draft is offered to no reader, in no list, notice or old phone announcement, and not in registryFingerprint): the release is published, so a draft's rule no longer applies; the same four surfaces are checked the other way round for the same three readers (four entries name no audience, so every member is offered the release), and the key /api/version hashes holds it first.
+  it('is offered to each of the three readers, in the list, as the newest notice and in the old phone announcements, and is first in the fingerprint', () => {
     for (const viewer of [everything, noModule, staffNoPermission]) {
-      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(PHONE_ID);
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(PHONE_ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases.map((r) => r.id)).not.toContain(PHONE_ID);
-      expect(list.latestUnread?.id).not.toBe(PHONE_ID);
-      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(PHONE_ID);
+      expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
+      expect(list.latestUnread?.id).toBe(PHONE_ID);
+      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((x) => x.id)).toContain(PHONE_ID);
     }
-    expect(registryFingerprint(RELEASES)).not.toContain(PHONE_ID);
+    expect(registryFingerprint(RELEASES).startsWith(`${PHONE_ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
   });
 
+  it('shows a reader with no module only the entries that name no module, and a reader with no permission the entries that name none', () => {
+    const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === PHONE_ID)?.entries.map((e) => e.id) ?? [];
+    expect(ids(everything)).toEqual(phone_().entries.map((e) => e.id));
+    const noAudience = phone_().entries.filter((e) => e.audience === undefined).map((e) => e.id);
+    expect(noAudience).toEqual([
+      'phone-touch-id-iphones-are-told-about-touch-id',
+      'phone-lock-sheet-use-password-instead-goes-to-sign-in',
+      'phone-tour-stays-answered-after-a-restart',
+      'phone-unsent-work-lists-only-your-own-changes',
+    ]);
+    expect(ids(staffNoPermission)).toEqual(noAudience);
+    expect(ids(noModule)).toEqual(phone_().entries.map((e) => e.id).filter((id) => id !== 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off'));
+  });
+});
+
+describe('the older phone drafts stay out', () => {
+  // The filtered counts phone release reached phones with the same update (group a325cf4c) and is published next, in its own What's New pull request; until then it is a draft and a draft is offered to nobody.
+  it('the filtered counts phone release is still a draft, to be published in the next What\'s New pull request, and is offered to nobody', () => {
+    for (const viewer of [everything, noModule, staffNoPermission]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain('phone-filtered-counts-2026-12');
+    }
+    expect(registryFingerprint(RELEASES)).not.toContain('phone-filtered-counts-2026-12');
+  });
+});
+
+describe('the web release is the newest notice once the newer releases are read', () => {
   it('the web release is the newest notice for an owner once the newer web release is read, and reaches the right readers', () => {
     // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: buildReleaseList(RELEASES, everything, [], null)): the newer web release is the newest notice, so this one is the newest once that one is read.
     const costHistoryRead = { release_id: 'cost-history-days-portal-orders-and-count-alerts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T08:25:00Z', read_at: '2026-12-10T08:25:00Z' };
     const newestRead = { release_id: NEWEST_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T06:29:00Z', read_at: '2026-12-10T06:29:00Z' };
-    expect(buildReleaseList(RELEASES, everything, [costHistoryRead], null).latestUnread?.id).toBe(NEWEST_ID);
-    expect(buildReleaseList(RELEASES, everything, [costHistoryRead, newestRead], null).latestUnread?.id).toBe(WEB_ID);
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: [costHistoryRead] and [costHistoryRead, newestRead] only): the phone release is published above them, so its read comes first.
+    const phoneRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
+    expect(buildReleaseList(RELEASES, everything, [phoneRead, costHistoryRead], null).latestUnread?.id).toBe(NEWEST_ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneRead, costHistoryRead, newestRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual(web_().entries.map((e) => e.id));
     expect(ids(noModule)).toEqual(['edit-item-emptied-size-clears-the-size']);
@@ -347,9 +391,17 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('In Move stock, Unplaced is first, with no heading, unless the stock chosen under FROM is in Staging or Unplaced (put-away has no Unplaced).');
     expect(e.whatChanged).toContain('"3" with 3-A and 3-B comes before "28"');
     expect(e.howItAffectsYou).toContain('switches the list to that holding\'s warehouse');
-    // A book: switching FROM only un-selects the chip, and the four rack and crate boxes are not emptied (N89 is a separate fix).
+    // A book (N89, #1055): switching FROM un-selects the chip and empties the rack and crate boxes that chip filled in, only while they still equal it; hand-typed boxes are kept.
     expect(e.howItAffectsYou).toContain('is no longer selected');
-    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.');
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.')): N89 empties them.
+    expect(e.howItAffectsYou).not.toContain('keep what that place filled in');
+    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you pick or type a place in the new warehouse. If you had picked no place, or had typed or changed a box yourself, the boxes are kept, so check them before you move.');
+    expect(modal).toContain('const seeded = seedDestinationFromStorage(recorded);');
+    expect(modal).toContain('fieldsAfterFromSwitch({ isBook, fields: prev, picked, stale }),');
+    expect(form).toContain('export function fieldsAfterFromSwitch(args: {');
+    expect(form).toContain('if (!isBook || !stale || !picked) return fields;');
+    expect(form).toContain('return destinationMatchesOption(fields, picked) ? { ...EMPTY_DESTINATION_FIELDS } : fields;');
+    expect(modal).toContain('const canSubmit = !!fromId && destChosen && qtyValid && !submitting && !destinationsUnreadable;');
     expect(e.howItAffectsYou).toContain('Put-away is unchanged');
     // The sentence that said the places offered are unchanged is gone: N78 changes them.
     expect(text({ summary: '', entries: [e] })).not.toMatch(/so are the places offered|places offered are unchanged/i);
@@ -390,6 +442,74 @@ describe('the phone words are pinned to the code', () => {
     expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,306 items."');
     expect(e.whyItMatters).toContain('Before, at the very largest text size with more than 1,000 items,');
   });
+
+  it('Books at the largest text sizes (N83, #1054): the heading, the title and the note are the list\'s header; the search, Table and Grid and the filter pill stay pinned; Books is a module tab', () => {
+    const books = mobileSrc('app/(drawer)/(tabs)/books.tsx');
+    expect(books).toContain('const headScrolls = stackRows;');
+    expect(books).toContain('const stackRows = shouldStackRow(fontScale);');
+    expect(books).toContain('ListHeaderComponent={headScrolls ? scrollingHead : undefined}');
+    expect(books).toContain('{headScrolls ? null : (');
+    expect(books).toContain('{truncated && !headScrolls ? (');
+    expect(books).toContain('`INVENTORY · ${datasetRowCount.toLocaleString()} PLACEMENTS`');
+    expect(books).toContain('Book {lg ? \'catalog\' : <Em>catalog.</Em>}');
+    expect(books).toContain('`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} placements. Search or filter to narrow');
+    // With Liquid Glass the heading line is not drawn, and the title and the note are in the scrolling head.
+    expect(books).toContain('{lg ? null : (\n          <Eyebrow key={`eyebrow-${scaleKey}`}>');
+    expect(books).toContain('{truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}');
+    expect(books).toContain('{loading && !noWorkspace ? (\n        <BookListSkeleton count={6} />');
+    expect(mobileSrc('src/lib/dynamic-type-layout.ts')).toContain('export const ROW_STACK_FONT_SCALE = 1.4;');
+    expect(mobileSrc('src/lib/tab-config.ts')).toContain("{ id: 'books', title: 'Books', settingsLabel: 'Books', gate: { kind: 'module', moduleId: 'books' } },");
+    const e = p('phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes');
+    expect(e.whatChanged).toContain('"INVENTORY · 1,180 PLACEMENTS"');
+    expect(e.whatChanged).toContain('the title "Book catalog."');
+    expect(e.whatChanged).toContain('"Showing the first 1,000 of 1,180 placements."');
+    expect(e.howItAffectsYou).toContain('the title, "Book catalog", moves with the note and there is no heading line');
+    expect(e.howItAffectsYou).toContain('On Books the search field, Table and Grid and the filter pill stay where they are');
+    expect(e.whyItMatters).toContain('or more than 1,000 placements on Books');
+    expect(e.howItAffectsYou).toContain('Books is a tab only where Books is turned on.');
+    // The entry stays one entry, named for both lists, with the Items audience (Books is a tab of the same list screens).
+    expect(e.title).toBe('At the largest text sizes, the Items and Books heading, title and note scroll away with the list');
+    expect(e.area).toBe('Items and Books');
+    expect(e.audience).toEqual({ anyPermission: ['items:read'] });
+    expect(phone_().summary).toContain('Items and Books headings and notes scroll away at the largest sizes');
+    expect(phone_().entries).toHaveLength(9);
+  });
+});
+
+describe('N75 (#1040): the help line under Counter and Assign to', () => {
+  const E = 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off';
+  const LINE = 'The assignee is notified to start the count, unless they turned off cycle count notifications.';
+  it('both phone screens show the words the entry quotes, only the Counter row for someone else, and the old words are gone from the entry\'s present tense', () => {
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain(LINE);
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('{value !== null && value !== COUNTER_NONE ? (');
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).toContain(LINE);
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).toContain('ASSIGN TO (OPTIONAL)');
+    expect(mobileSrc('app/cycle-count/new.tsx')).not.toContain('gets a notification to start the count');
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).not.toContain('gets a notification to start the count');
+    const e = p(E);
+    expect(e.whatChanged).toContain(`"${LINE}"`);
+    expect(e.whyItMatters).toContain('"The assignee gets a notification to start the count."');
+    expect(e.whatChanged.startsWith('In the iPhone app')).toBe(true);
+  });
+
+  it('is told to who can reach either screen: a manager or above with Cycle counts on and cycle_counts:assign, as the Counter entry and the code say', () => {
+    expect(p(E).audience).toEqual({ roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    expect(RELEASES.flatMap((r) => r.entries).find((x) => x.id === 'phone-new-count-counter-and-large-text')?.audience).toEqual(p(E).audience);
+    // New count draws the Counter only for someone who may start a count; the Recount sheet opens only when the server says canRecount.
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('{managerOnly ? null : (\n          <CounterPicker');
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('const managerOnly = countStartManagerOnly({ role, permissions });');
+    const rule = coreSrc('warehouse/exception-recount.ts');
+    expect(rule).toContain("return isManagerOrAbove(input.role) && can(ctx, 'cycle_counts:assign') && can(ctx, 'stock:adjust');");
+    expect(rule).toContain('if (!input.role || !input.cycleCountsEnabled) return false;');
+    expect(webSrc('server/services/verification.ts')).toContain('canRecount: block === null,');
+    expect(webSrc('server/services/lib/count-start-preflight.ts')).toContain('assertCountStartFloors(ctx);');
+    expect(PERMISSIONS).toContain('cycle_counts:assign');
+    const ok = { role: 'manager' as const, permissions: ['cycle_counts:assign'] as never, enabledModules: ['cycle_counts'] as ModuleId[] };
+    expect(audienceIncludes(p(E).audience, ok)).toBe(true);
+    expect(audienceIncludes(p(E).audience, { ...ok, role: 'staff' })).toBe(false);
+    expect(audienceIncludes(p(E).audience, { ...ok, enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(p(E).audience, { ...ok, permissions: [] })).toBe(false);
+  });
 });
 
 describe('the wording rules', () => {
@@ -407,7 +527,7 @@ describe('the wording rules', () => {
     }
     expect(text(phone_())).toMatch(/keep their place/i);
     expect(text(phone_())).toMatch(/scroll away/i);
-    expect(phone_().entries).toHaveLength(8);
+    expect(phone_().entries).toHaveLength(9);
     expect(phone_().summary.startsWith('In the iPhone app')).toBe(true);
   });
 

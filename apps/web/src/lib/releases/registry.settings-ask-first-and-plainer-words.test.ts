@@ -21,7 +21,8 @@ const ID = 'settings-ask-first-and-plainer-words-2026-12';
 const AT = '2026-12-07T06:20:00Z';
 // Re-pinned by docs/whats-new-messages-and-access-1207 (2026-12-07; was: AT): the Liquid Glass placeholder takes the minute of the newest release above this one, the more screens say what did not happen release.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-10T08:24:00Z';
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the Liquid Glass placeholder takes its minute.
+const PLACEHOLDER_AT = '2026-12-10T10:05:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
