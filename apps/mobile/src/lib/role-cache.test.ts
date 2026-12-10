@@ -41,7 +41,7 @@ describe('role cache', () => {
   });
 
   it('SIGN-OUT clears it: signing back in reads the role again', () => {
-    storeRole(U, ORG, 'manager', Date.now());
+    storeRole(U, ORG, 'manager');
     clearRoleCache();
     expect(cachedRoleFor(U, ORG)).toBeNull();
     expect(roleNeedsRead(U, ORG)).toBe(true);

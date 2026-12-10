@@ -1,4 +1,5 @@
 import { api, orgHeader } from './api';
+import { stampIntervalPassed, stampNow, type IntervalStamp } from './monotonic-clock';
 
 /**
  * Mobile half of the "last seen" signal (web: components/activity-beacon.tsx;
@@ -24,8 +25,13 @@ export function isSeenReportDue(now: number, last: number | undefined): boolean 
   return last === undefined || now - last >= BEACON_MIN_INTERVAL_MS;
 }
 
+/** The same, for a stamp per clock (N80): due when either clock says so. */
+function stampReportDue(last: IntervalStamp | undefined, now?: number): boolean {
+  return last === undefined || stampIntervalPassed(last, BEACON_MIN_INTERVAL_MS, now);
+}
+
 /** Last successful (or in-flight) report per `${userId}:${orgId}`, this process only. */
-const lastReported = new Map<string, number>();
+const lastReported = new Map<string, IntervalStamp>();
 
 /** Test seam. The map is process state and would otherwise leak between tests. */
 export function resetSeenBeaconForTests(): void {
@@ -36,22 +42,23 @@ export function resetSeenBeaconForTests(): void {
  * Report presence if one is due. Never throws and never surfaces anything: it
  * is telemetry, and the shell must not care whether it worked.
  */
-export async function reportSeen(userId: string, now: number = Date.now()): Promise<void> {
+export async function reportSeen(userId: string, now?: number): Promise<void> {
   try {
     const org = (await orgHeader(userId))['X-Organization-Id'] ?? 'default';
     const key = `${userId}:${org}`;
-    if (!isSeenReportDue(now, lastReported.get(key))) return;
+    if (!stampReportDue(lastReported.get(key), now)) return;
 
     // Claim the slot before the request so a foreground event and a navigation
     // in the same tick send one report, not two.
-    lastReported.set(key, now);
+    const stamp = stampNow(now);
+    lastReported.set(key, stamp);
     try {
       await api('/api/v1/me/seen', { method: 'POST' });
     } catch {
       // Release the slot so the next moment retries. Offline is the common
       // cause on a warehouse floor, and a missed stamp there is exactly the one
       // worth retrying.
-      if (lastReported.get(key) === now) lastReported.delete(key);
+      if (lastReported.get(key) === stamp) lastReported.delete(key);
     }
   } catch {
     // orgHeader() reads AsyncStorage; a storage fault must not reach the shell.
