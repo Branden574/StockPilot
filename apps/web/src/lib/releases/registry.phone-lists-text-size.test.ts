@@ -30,8 +30,9 @@ describe('the phone lists and text size release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the clearer messages release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[42]?.id).toBe(ID);
-    expect(RELEASES[43]?.id).toBe(CLEARER_ID);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[42]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[44]?.id).toBe(ID);
+    expect(RELEASES[45]?.id).toBe(CLEARER_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -39,7 +40,8 @@ describe('the phone lists and text size release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: AT): the paused key list release is published directly below the draft, so the placeholder takes its minute, 2026-12-02T22:15:00Z.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === CLEARER_ID)!.publishedAt),

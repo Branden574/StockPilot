@@ -30,6 +30,9 @@ const AT = '2026-12-10T08:24:00Z';
 const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
 const PHONE_AT = '2026-12-10T10:05:00Z';
 const phoneRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
+// Re-pinned by wn/whats-new-1210d (2026-12-10; was: only the phone release read): the PO import review release (N91) and the filtered counts phone release are published above the releases these tests read, so their reads come first.
+const poImportRead = { release_id: 'po-import-long-descriptions-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T11:03:00Z', read_at: '2026-12-10T11:03:00Z' };
+const phoneFilteredRead = { release_id: 'phone-filtered-counts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T11:03:00Z', read_at: '2026-12-10T11:03:00Z' };
 const COST = 'item-cost-history-ranges-follow-the-organizations-time-zone';
 const PORTAL = 'portal-place-order-again-finishes-the-same-order';
 const SWITCH = 'cycle-count-assigned-to-me-switch';
@@ -54,9 +57,10 @@ describe('the cost history, portal order and count alerts release: order, status
   it('is published once, at revision 1, below the Liquid Glass draft and the phone release and above the printed PDF dates release, with four entries, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(PHONE_ID);
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[1]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[2]?.id).toBe(PHONE_ID);
+    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -69,18 +73,22 @@ describe('the cost history, portal order and count alerts release: order, status
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT) % 60_000).toBe(0);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[3]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
     // #1053, the last of the four to merge, merged 982655463 at 2026-12-10T08:21:02Z, and its production deployment completed at
     // 08:22:09Z, before this minute.
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T08:22:09Z'));
-    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
-    expect(RELEASES[1]!.publishedAt).toBe(PHONE_AT);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: toBe(PHONE_AT), '2026-12-10T10:05:00Z'): the PO import review release is published at 2026-12-10T11:02:00Z, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[1]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[2]!.publishedAt).toBe(PHONE_AT);
   });
 
   it('is the newest notice for an owner, and whoever an entry does not reach is not offered it', () => {
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(PHONE_ID);
-    expect(buildReleaseList(RELEASES, everything, [phoneRead], null).latestUnread?.id).toBe(ID);
-    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(ID);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('po-import-long-descriptions-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [poImportRead, phoneRead, phoneFilteredRead], null).latestUnread?.id).toBe(ID);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: legacyAnnouncementsFor(RELEASES, everything, {})): an old phone lists at most three unread releases, newest first, and the PO import review release, the phone release and the filtered counts phone release now come before this one, so they are marked as seen.
+    expect(legacyAnnouncementsFor(RELEASES, everything, { 'po-import-long-descriptions-2026-12': true, [PHONE_ID]: true, 'phone-filtered-counts-2026-12': true }).map((a) => a.id)).toContain(ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([COST, PORTAL, SWITCH, HELP]);
     expect(ids(noModule)).toEqual([]);

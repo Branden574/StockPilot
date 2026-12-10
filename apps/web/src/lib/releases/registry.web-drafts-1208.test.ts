@@ -48,9 +48,10 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
     expect(RELEASES.filter((r) => r.id === A_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === B_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[14]?.id).toBe(B_ID);
-    expect(RELEASES[15]?.id).toBe(A_ID);
-    expect(RELEASES[16]?.id).toBe(PLAIN_ID);
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[14]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[16]?.id).toBe(B_ID);
+    expect(RELEASES[17]?.id).toBe(A_ID);
+    expect(RELEASES[18]?.id).toBe(PLAIN_ID);
     for (const r of [releaseA(), releaseB()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);
@@ -61,10 +62,12 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are dated whole minutes in the past, each after the release below, and the Liquid Glass placeholder takes the newest minute', () => {
     expect(releaseA().publishedAt).toBe(A_AT);
     expect(releaseB().publishedAt).toBe(B_AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
-    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[16]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[16]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[18]!.publishedAt));
   });
 
   it('carry entries 1 to 9 in the first release and entries 10 to 17 and the portal plan rule in the second, in order', () => {

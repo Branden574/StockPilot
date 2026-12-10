@@ -26,8 +26,9 @@ describe('the phone delete account and iPad cards release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the email changes release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[24]?.id).toBe(ID);
-    expect(RELEASES[25]?.id).toBe('email-change-own-record-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[24]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[26]?.id).toBe(ID);
+    expect(RELEASES[27]?.id).toBe('email-change-own-record-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -35,9 +36,11 @@ describe('the phone delete account and iPad cards release', () => {
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the minute of the release above it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[25]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[25]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[27]!.publishedAt));
   });
 
   it('has its three entries, for every member', () => {

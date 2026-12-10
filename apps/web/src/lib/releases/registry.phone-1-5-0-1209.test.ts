@@ -82,8 +82,9 @@ describe('the phone release of 2026-12-09', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the sports sizes release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[9]?.id).toBe(ID);
-    expect(RELEASES[10]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[9]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[11]?.id).toBe(ID);
+    expect(RELEASES[12]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -91,10 +92,12 @@ describe('the phone release of 2026-12-09', () => {
 
   it('is dated after the phone update went out (19:37Z), in the past, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-09T19:37:00Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[10]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[10]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[12]!.publishedAt));
   });
 
   it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {

@@ -27,8 +27,9 @@ describe('the clearer confirmations and messages release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[22]?.id).toBe(ID);
-    expect(RELEASES[23]?.id).toBe('cycle-count-access-2026-12');
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[22]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(RELEASES[24]?.id).toBe(ID);
+    expect(RELEASES[25]?.id).toBe('cycle-count-access-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -36,7 +37,8 @@ describe('the clearer confirmations and messages release', () => {
   it('is dated a whole minute in the past and after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[23]!.publishedAt));
+    // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[23]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[25]!.publishedAt));
   });
 
   it('has the twelve entries, each told only to the people who can use the page', () => {
