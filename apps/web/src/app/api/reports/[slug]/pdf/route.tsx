@@ -170,8 +170,8 @@ export async function GET(
         suffix = 'charter';
       }
       subtitle = charterLabel
-        ? `as of ${formatDateForPdf(new Date())} · Charter: ${charterLabel}`
-        : `as of ${formatDateForPdf(new Date())}`;
+        ? `as of ${formatDateForPdf(new Date(), orgTimeZone)} · Charter: ${charterLabel}`
+        : `as of ${formatDateForPdf(new Date(), orgTimeZone)}`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -231,7 +231,7 @@ export async function GET(
     } else if (slug === 'reorder-forecast') {
       const data = await reportsSvc.reorderForecast();
       title = 'Reorder forecast';
-      subtitle = `as of ${formatDateForPdf(new Date())}`;
+      subtitle = `as of ${formatDateForPdf(new Date(), orgTimeZone)}`;
       const itemIds = photosDisabled ? [] : data.rows.map((r) => r.itemId);
       const thumbs = await primaryThumbsByItemId(imagesSvc, itemIds, request.signal);
       sections = [
@@ -275,7 +275,7 @@ export async function GET(
               lead: r.avgLeadDays == null ? '—' : `${r.avgLeadDays.toFixed(1)}d`,
               fill: r.fillRate == null ? '—' : `${(r.fillRate * 100).toFixed(1)}%`,
               last: r.lastReceivedAt
-                ? formatDateForPdf(new Date(r.lastReceivedAt))
+                ? formatDateForPdf(new Date(r.lastReceivedAt), orgTimeZone)
                 : '—',
             },
           })),
@@ -315,7 +315,7 @@ export async function GET(
               unit: formatCurrencyForPdf(r.unitCost),
               units_out: formatNumberForPdf(r.unitsOut),
               value_out: formatCurrencyForPdf(r.valueOut),
-              last_out: r.lastOutAt ? formatDateForPdf(new Date(r.lastOutAt)) : '—',
+              last_out: r.lastOutAt ? formatDateForPdf(new Date(r.lastOutAt), orgTimeZone) : '—',
             },
           })),
         },
@@ -366,7 +366,7 @@ export async function GET(
               kits: formatNumberForPdf(r.kitsOut),
               value: formatCurrencyForPdf(r.componentValueOut),
               top: r.topWarehouseName ?? '—',
-              last: r.lastRunAt ? formatDateForPdf(new Date(r.lastRunAt)) : '—',
+              last: r.lastRunAt ? formatDateForPdf(new Date(r.lastRunAt), orgTimeZone) : '—',
             },
           })),
         },
@@ -390,7 +390,7 @@ export async function GET(
               item: r.itemName,
               events: formatNumberForPdf(r.events),
               short: formatNumberForPdf(r.unitsShort),
-              last: r.lastShortAt ? formatDateForPdf(new Date(r.lastShortAt)) : '—',
+              last: r.lastShortAt ? formatDateForPdf(new Date(r.lastShortAt), orgTimeZone) : '—',
             },
           })),
         },
@@ -410,7 +410,7 @@ export async function GET(
           rows: data.rows.map((r): ReportRow => ({
             imageUrl: thumbs.get(r.itemId) ?? null,
             cells: {
-              when: formatDateForPdf(new Date(r.createdAt)),
+              when: formatDateForPdf(new Date(r.createdAt), orgTimeZone),
               sku: r.sku,
               item: r.itemName,
               units: formatNumberForPdf(r.quantityChange),
@@ -464,7 +464,7 @@ export async function GET(
           rows: allPoints.map((p): ReportRow => ({
             cells: {
               supplier: p.supplier,
-              date: formatDateForPdf(new Date(p.date)),
+              date: formatDateForPdf(new Date(p.date), orgTimeZone),
               unit: formatCurrencyForPdf(p.unitCost),
               source: p.source === 'receipt' ? 'Receipt' : 'PO',
             },

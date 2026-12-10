@@ -371,7 +371,7 @@ export const RELEASES: Release[] = [
     // reports:export or items:export and no module. A member with reports:export but not reports:read is told and cannot
     // print the report PDFs (the schema cannot say so). The parts entry names what the count sheet route checks, with Cycle
     // counts on. No entry links a page. The "as of" line under the title of the Inventory valuation and Reorder forecast
-    // report PDFs, and the dates in the report PDFs' rows, are still Pacific (N88 is a separate fix) and no entry says they moved.
+    // report PDFs, and the dates in the report PDFs' rows, moved to the organization's time zone with N88 (this entry says so).
     status: 'published',
     title: 'Printed PDF dates use your organization\'s time zone, and a long count sheet\'s parts share one export',
     summary:
@@ -416,7 +416,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, these dates were always in Pacific time, so for an organization in another time zone they could show the day before or the day after.',
         howItAffectsYou:
-          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". On the Inventory valuation and Reorder forecast report PDFs, the "as of" line under the title is still in Pacific time, and so are the dates in the rows of the report PDFs. The file name of an Inventory snapshot still takes its date from UTC.',
+          'An organization set to Pacific time sees no change. The time zone is the one an owner or admin sets in Settings, Organization, Timezone, and the date looks the same as before, for example "Dec 10, 2026". On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too. The date in the file name of these PDFs still comes from UTC.',
         whatToDo: 'If a printed date shows the wrong day, ask an owner or admin to check the time zone in Settings, Organization, Timezone.',
         audience: { anyPermission: ['reports:export', 'items:export'] },
       },

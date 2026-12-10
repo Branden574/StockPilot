@@ -17,6 +17,7 @@ import { RELEASES } from './registry';
  * uses the organization's time zone) and N72b (#1043, the other parts of a long count sheet take no more of the export
  * limit). Web only, published. Every sentence is pinned to the file that shows it.
  *
+ * Re-pinned by fix/n88-report-pdf-dates (N88, 2026-12-10): the Inventory valuation and Reorder forecast "as of" lines and the report PDFs' row dates are no longer Pacific; the entry says they use the organization's time zone and the route is pinned to pass it.
  * Re-pinned by release-notes/tonight-1210b (2026-12-10; was: two entries, the dates in one entry for six permissions and no module): REVIEW-1050 found three of the six printing paths also check a module, so the dates are four entries, each with its own permission and module, the "report table" words are "report PDF", the Inventory valuation and Reorder forecast "as of" lines are said to be still Pacific (N88), and the parts entry says what happens when a part is opened early and that the count sheet and variance report share one part.
  */
 const ID = 'printed-pdf-dates-and-count-sheet-parts-2026-12';
@@ -136,8 +137,10 @@ describe('the words are pinned to the code', () => {
       expect(webSrc(file)).toContain('resolveOrgTimezone(');
       expect(webSrc(file)).toContain('timezone');
     }
-    // The Inventory valuation and Reorder forecast "as of" lines are still Pacific (N88 fixes them): the entry must say so, not claim they moved.
-    expect(webSrc('app/api/reports/[slug]/pdf/route.tsx')).toContain('as of ${formatDateForPdf(new Date())}');
+    // N88: the Inventory valuation and Reorder forecast "as of" lines and the report PDFs' row dates use the organization's zone too.
+    const reportRoute = webSrc('app/api/reports/[slug]/pdf/route.tsx');
+    expect(reportRoute).toContain('as of ${formatDateForPdf(new Date(), orgTimeZone)}');
+    expect(reportRoute).not.toMatch(/formatDateForPdf\(new Date\([\w.]*\)\)/);
     const po_ = entry(PO);
     expect(po_.whatChanged).toContain('the "Created" date and each receipt date');
     expect(po_.howItAffectsYou).toContain('The expected delivery date is a calendar date and is not moved.');
@@ -146,8 +149,8 @@ describe('the words are pinned to the code', () => {
     const rep = entry(REPORTS);
     expect(rep.whatChanged).toContain('Inventory snapshot (the PDF button at the top of Reports)');
     expect(rep.whatChanged).toContain('"as of" date on the Inventory snapshot');
-    expect(rep.howItAffectsYou).toContain('On the Inventory valuation and Reorder forecast report PDFs, the "as of" line under the title is still in Pacific time');
-    expect(rep.howItAffectsYou).toContain('The file name of an Inventory snapshot still takes its date from UTC.');
+    expect(rep.howItAffectsYou).toContain('On the report PDFs, the "as of" line under the title (Inventory valuation and Reorder forecast) and the dates in the rows are in your organization\'s time zone too.');
+    expect(rep.howItAffectsYou).toContain('The date in the file name of these PDFs still comes from UTC.');
     expect(webSrc('app/(dashboard)/dashboard/reports/page.tsx')).toContain('<PdfDownloadDropdown baseUrl="/api/reports/inventory-snapshot/pdf" />');
     for (const e of release().entries.slice(0, 4)) {
       expect(e.howItAffectsYou).toContain('Settings, Organization, Timezone');
