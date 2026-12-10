@@ -39,12 +39,15 @@ const NO_PORTAL_ACCESS_COPY = 'Your account does not have portal access.';
  * resolvePortalContext() is asked FIRST, before anything else is read or
  * written, and it answers in three ways:
  *   - a context: the signed-in customer's own;
- *   - null: not a portal user (signed out, a disabled account, the supplier's
- *     portal switched off). The action says so;
+ *   - null: not a portal user (signed out, a disabled account, no customer
+ *     mapping, the supplier's portal switched off or on a plan without it).
+ *     A definite answer: every read behind it answered, none failed. The
+ *     action says so;
  *   - a throw: a redirect to the code page (Next control flow, thrown again
  *     first, so it still gets out), or a check
- *     that could not be read (the account's status, the supplier's portal
- *     module). A check that could not be read is not "no portal access": the
+ *     that could not be read (the sign-in check, the customer mapping, the
+ *     account's status, the supplier's portal module or organization row).
+ *     A check that could not be read is not "no portal access": the
  *     action answers its try-again sentence as a RESULT the page can show,
  *     reported as a warning, instead of rejecting the call. A rejected call
  *     gives the page nothing to show.
@@ -78,12 +81,12 @@ export async function submitPortalOrderAction(
   input: PortalSubmitInput,
 ): Promise<ActionResult<{ id: string; replay: boolean }>> {
   const resolved = await portalContextFor('actions.portal.submit_portal_order');
-  // The access refusal carries NO outcome. resolvePortalContext answers null
-  // for a real "no portal access" and also when the sign-in check, the
-  // customer mapping or the organization read fails without throwing, so the
-  // words cannot say the cart was definitely refused. With no outcome the shop
-  // keeps an earlier unknown send held under its key; a first send is
-  // unchanged.
+  // The access refusal carries NO outcome: it is answered before any order
+  // work, so it says nothing about an earlier send of the same cart. With no
+  // outcome the shop keeps an earlier unknown send held under its key; a first
+  // send is unchanged. (resolvePortalContext answers null only for a real "no
+  // portal access": a read that fails throws, and the catch above answers the
+  // try-again sentence as a result instead.)
   if ('refusal' in resolved) return resolved.refusal;
   const { ctx } = resolved;
   let created: Awaited<ReturnType<typeof portalSubmitOrder>>;
