@@ -280,7 +280,9 @@ export const RELEASES: Release[] = [
     // review release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1210f (2026-12-10; was: '2026-12-10T17:32:00Z'): five releases are published directly below this one, the newest
     // (the What's New notice and label sheet release) at 2026-12-10T21:25:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T21:25:00Z',
+    // Moved again by wn/phone-n105-published (2026-12-10; was: '2026-12-10T21:25:00Z'): the phone release for the select bar More button (N105) is
+    // published at 2026-12-10T22:37:00Z, directly below this one, above the What's New notice and label sheet release, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T22:37:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -365,6 +367,63 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T22:37:00Z: N105 (#1072, merged e9341f1a8 at 2026-12-10T22:00Z; docket walk T9, row N9). It reached phones with the OTA for runtime 1.5.0 built
+  // from main 24c9af92a (update group 63a5f0b7-2d16-48ab-8d53-e74f3bb8f518, update id 01a26219-dea7-7d19-a89b-b31ddbbf99fd, created 2026-12-10T22:36:32Z), so publishedAt is the
+  // first whole minute after it. Runtime 1.4.0 got no update (refused by the native check), which is what the summary's sentence about older versions says.
+  // Published by wn/phone-n105-published. Claims, each read against the code on main 24c9af92a and against simulator walk SIM-WALK-2026-12-10-N105:
+  // - From a text scale above 1.4 (selectBarCollapses, apps/mobile/src/lib/dynamic-type-layout.ts, the same rule as a stacked row: the accessibility sizes) the select bar
+  //   (components/count-select-bar.tsx, mounted by the Items tab and the Books tab) shows the count, a More button and Review, and Clear, Group, Ungroup and Start an order
+  //   are the choices of the menu More opens (openMore, ActionSheetIOS on the iPhone). The fold follows the text size alone, so an iPad at those sizes folds too.
+  // - Who sees which choice (src/lib/select-bar-more.ts selectBarMoreChoices): Clear always; Group selected only where the inline Group button was offered (canGroup),
+  //   Ungroup only where the inline Ungroup button was offered (a grouped record is ticked and the member may ungroup), Start an order only where the inline button was
+  //   offered (Orders on and orders:request). Review stays beside More for a member who is offered it. Walk: manager Clear, Group selected, Start an order, plus Ungroup;
+  //   staff Clear, Group selected, Start an order (no Review, as at the default size); viewer Clear and Start an order only.
+  // - More is dimmed (disabled) while nothing is ticked. A tap outside the menu closes it with no choice. On an iPhone SE at the largest size, with four choices the menu's
+  //   Cancel row is below the screen (walk), so the sentence says to tap outside it.
+  // - The Group review (app/group-selected.tsx) and the Ungroup review (app/ungroup-selected.tsx) draw their heading inside the scroll, as its first child, when
+  //   groupHeadScrolls(fontScale) is true, and above it otherwise; the footer stays pinned. The Group name box is in the Group review only when "A new group" is chosen
+  //   (mode === 'new'); in the walk the Books Group review showed no name box, so no sentence says there is one there.
+  // - Every word in the bar has the same text-size ceiling now (capTo(size, TYPE_CEILING.control)), which is why the bar is shorter; nothing else about the words changes.
+  // Who is told: the select bar is on the Items tab, which items:read opens, and on Books where Books is on (as the Grid release below, which names items:read alone).
+  {
+    id: 'phone-select-bar-more-at-the-largest-text-sizes-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: at the largest text sizes the select bar has a More button',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the select bar on Items and Books keeps the count and Review and puts Clear, Group, Ungroup and Start an order under a More button, so more of the list stays visible. At those sizes the heading of the Group and Ungroup reviews scrolls with the records, so the records can be reached.',
+    publishedAt: '2026-12-10T22:37:00Z',
+    entries: [
+      {
+        id: 'phone-select-bar-more-button-at-the-largest-text-sizes',
+        category: 'improved',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the select bar keeps the count and Review and puts the other actions under More',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the bar that appears when you select items on Items or Books now shows the count, a More button and Review. Clear, Group selected, Ungroup and Start an order are in the menu that More opens, in that order, and each one does what its button did before. The menu shows only what you were offered before: Group selected where you can group, Ungroup when a grouped record is ticked, and Start an order where your account can order.',
+        whyItMatters:
+          'Before, the five actions wrapped onto several lines at these sizes, so the bar stood about four lines tall on an iPhone SE and left only a strip of the list above it to tick from.',
+        howItAffectsYou:
+          'More is dimmed until something is ticked. Review stays beside it for those who are offered Review. Tap outside the menu to close it without choosing; on a small phone at the largest size the menu is taller than the screen, so that is how to close it. The bar changes with the text size alone, so an iPad at these sizes has More too, with one extra tap for Clear, Group selected, Ungroup and Start an order. At the other text sizes nothing changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-group-and-ungroup-reviews-heading-scrolls-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the heading of the Group and Ungroup reviews scrolls with the records',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the title and the sentence under it in the Group review and in the Ungroup review now scroll up with the records instead of staying fixed above them.',
+        whyItMatters:
+          'Before, on a small phone the fixed heading and the fixed buttons at the bottom left the list almost no room, so the records could not be reached.',
+        howItAffectsYou:
+          'The records, and the Group name box where the Group review has one, can now be reached by scrolling. The buttons at the bottom stay where they were. At the other text sizes nothing changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:update'] },
       },
     ],
   },
