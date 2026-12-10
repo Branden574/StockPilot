@@ -411,6 +411,27 @@ describe('the answer is kept on this phone for the account that gave it (N69)', 
     expect(tourSeen(state, 'mobile-home', 2)).toBe(false);
   });
 
+  // Review of #1029: the server's older entry hid a newer answer kept here.
+  it('the higher version wins per tour, whichever side holds it', async () => {
+    const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
+    db.row = {
+      completed_tours: { 'mobile-orders': { v: 1 } },
+      dismissed_tours: { 'mobile-home': { v: 1 } },
+    };
+    db.fail = true; // the server write of version 2 fails
+    await recordTourOutcome('mobile-home', 2, 'dismissed');
+    await recordTourOutcome('mobile-orders', 2, 'completed');
+    db.fail = false;
+    const state = (await readTourStateForOffer())!;
+    expect(tourSeen(state, 'mobile-home', 2)).toBe(true);
+    expect(tourSeen(state, 'mobile-orders', 2)).toBe(true);
+    expect(state.dismissed['mobile-home']).toEqual({ v: 2 });
+    // A newer server entry still wins over an older one kept here.
+    db.row = { completed_tours: {}, dismissed_tours: { 'mobile-home': { v: 3, at: 'x' } } };
+    const later = (await readTourStateForOffer())!;
+    expect(later.dismissed['mobile-home']).toEqual({ v: 3, at: 'x' });
+  });
+
   it('it is kept per account: another account on the phone is still offered the tour', async () => {
     const { recordTourOutcome, readTourStateForOffer, tourSeen } = await import('./onboarding');
     await recordTourOutcome('mobile-home', 1, 'dismissed');

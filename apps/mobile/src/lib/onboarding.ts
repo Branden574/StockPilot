@@ -77,14 +77,14 @@ export async function readTourStateForOffer(): Promise<MobileTourState | null> {
     if (error) return null;
     const kept = await readKeptAnswers(userId);
     return {
-      completed: {
-        ...kept.completed,
-        ...((data?.completed_tours as MobileTourState['completed']) ?? {}),
-      },
-      dismissed: {
-        ...kept.dismissed,
-        ...((data?.dismissed_tours as MobileTourState['dismissed']) ?? {}),
-      },
+      completed: mergeByVersion(
+        kept.completed,
+        (data?.completed_tours as MobileTourState['completed']) ?? {},
+      ),
+      dismissed: mergeByVersion(
+        kept.dismissed,
+        (data?.dismissed_tours as MobileTourState['dismissed']) ?? {},
+      ),
     };
   } catch {
     return null;
@@ -97,8 +97,22 @@ export async function readTourStateForOffer(): Promise<MobileTourState | null> {
  * 2026-12-09); the server write is best effort, so the offer no longer
  * depends on it alone. One record per account (the key names the account),
  * so another account on a shared phone is still offered its tours. Merged
- * under the saved row: a version in either one counts (tourSeen).
+ * with the saved row per tour: the higher version wins, whichever side
+ * holds it (on a tie the saved row's entry is kept).
  */
+/** Per tour id, keep the entry with the higher version (review of #1029). */
+function mergeByVersion(
+  kept: MobileTourState['completed'],
+  server: MobileTourState['completed'],
+): MobileTourState['completed'] {
+  const out: MobileTourState['completed'] = { ...server };
+  for (const [id, entry] of Object.entries(kept)) {
+    const theirs = out[id];
+    if (!theirs || (entry?.v ?? 0) > (theirs?.v ?? 0)) out[id] = entry;
+  }
+  return out;
+}
+
 export function keptTourAnswersKey(userId: string): string {
   return `stockpilot.tour-seen.${userId}.v1`;
 }
