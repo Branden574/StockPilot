@@ -598,7 +598,7 @@ export function describeBookCrateConflict(
  * single rack/crate; a book whose stock is split across two placements is left
  * alone, because stamping the newest crate would assert something false about
  * the other half. For this org that skip is the COMMON outcome, not the rare
- * one — 405 units sit directly on Site DC4 (migration 0292), a NULL-kind
+ * one — 405 units sit directly on Site Warehouse A (migration 0292), a NULL-kind
  * location that is a perfectly real second placement.
  *
  * The gate therefore has to ask the same question the sync will answer, or it

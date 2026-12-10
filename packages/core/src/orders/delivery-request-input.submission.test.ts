@@ -56,7 +56,7 @@ function setup(
   patch: Partial<DeliveryRequestSubmissionSetup> = {},
 ): DeliveryRequestSubmissionSetup {
   return {
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: SITE,
     viewerLabel: 'Carsten Hartley-Fowler',
     viewerEmail: 'carsten@example.org',
@@ -88,7 +88,7 @@ describe('deliveryRequestInputFromSubmission', () => {
       orderId: 'b3f1c2d4-1111-4222-8333-444455556666',
       orderNumber: 49,
       fulfillmentType: 'delivery',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       destination: SITE,
       requestedFor: 'Carsten Hartley-Fowler',
       requesterEmail: 'carsten@example.org',

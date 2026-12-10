@@ -186,9 +186,9 @@ const getCachedOrgTimezoneMock = vi.fn(async (_orgId: string) => 'America/Chicag
 const getOrgEmailRoutingMock = vi.fn(async (_orgId: string, _feature: string) => ({
   state: 'valid' as const,
   recipients: {
-    to: 'dc4@sampleorg.test',
+    to: 'wh-a@sampleorg.test',
     cc: 'jstone@site1.test',
-    toName: 'Fresno Warehouse DC4',
+    toName: 'Warehouse A Delivery',
     ccName: 'Jordan Stone',
   },
 }));

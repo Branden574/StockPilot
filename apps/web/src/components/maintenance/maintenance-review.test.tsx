@@ -23,9 +23,9 @@ import { MaintenanceReview } from './maintenance-review';
 const VALID_ROUTING: OrgEmailRoutingState = {
   state: 'valid',
   recipients: {
-    to: 'dc4@sampleorg.test',
+    to: 'wh-a@sampleorg.test',
     cc: 'jstone@site1.test',
-    toName: 'Fresno Warehouse DC4',
+    toName: 'Warehouse A Delivery',
     ccName: 'Jordan Stone',
   },
 };
@@ -149,7 +149,7 @@ describe('MaintenanceReview x email routing states', () => {
     );
     expect(
       screen.getByText(
-        'This request will be emailed to dc4@sampleorg.test. A copy will also be sent to jstone@site1.test.',
+        'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open in Outlook/i })).toBeInTheDocument();

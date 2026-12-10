@@ -472,9 +472,9 @@ describe('placeStockAction: out of the organization-level bucket (B38)', () => {
 // Site (no racks) could not put it back. Place now offers the Site, and the
 // stock moves through the same transfer_stock path. What must NOT happen is the
 // label stamp: stampPlacementBin would write the Site's NAME ("Main
-// Distribution Center", "DC4") over bin_location, the rack label every pick
+// Distribution Center", "Warehouse A") over bin_location, the rack label every pick
 // slip prints, and a Site name in the rack column is the "items went under rack
-// DC4" confusion of 2026-09-24. A Site is kind NULL with a site-ish type; a
+// Warehouse A" confusion of 2026-09-24. A Site is kind NULL with a site-ish type; a
 // NULL-kind row typed shelf/bin is a legacy PLACEMENT and keeps its stamp, so
 // the destination read must carry `type`. The answer below hands back only the
 // columns the query SELECTED, as PostgREST does, so a read that forgets `type`

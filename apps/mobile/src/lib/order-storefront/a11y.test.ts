@@ -366,6 +366,6 @@ describe('a missing value is spoken as a word (PO-4 review)', () => {
   it('the dash is shown, "None" is heard; anything else is heard as shown', () => {
     expect(a11y.MISSING_VALUE).toBe('—');
     expect(spokenValue('—')).toBe('None');
-    expect(spokenValue('DC4')).toBe('DC4');
+    expect(spokenValue('Warehouse A')).toBe('Warehouse A');
   });
 });

@@ -103,7 +103,7 @@ type Fixture = {
 };
 
 /**
- * A warehouse shaped like L4L's DC4: 400 orderable items (320 with an
+ * A warehouse shaped like L4L's Warehouse A: 400 orderable items (320 with an
  * uploaded photo, 20 with a book cover URL, 60 with neither), 2 bundles, and
  * 7 rental items (4 photos, 1 cover, 1 with nothing, and 1 rental that is also
  * a bundle, with a photo). Each run gets its own ids, so the service's

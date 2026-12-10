@@ -53,7 +53,7 @@ function record(n: number, over: Record<string, unknown> = {}) {
     displayGroup: null,
     writable: true,
     charterName: null,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     placementLabel: `${n}-A`,
     imageUrl: null,
     ...over,
@@ -165,7 +165,7 @@ describe('UngroupSelectedDialog', () => {
       // The record's own line: SKU, size, charter, rack, warehouse, on hand.
       expect(
         within(row(n)).getByText(
-          `SKU SKU-${n} · Size S · No charter · ${n}-A · DC4 · ${n} on hand`,
+          `SKU SKU-${n} · Size S · No charter · ${n}-A · Warehouse A · ${n} on hand`,
         ),
       ).toBeInTheDocument();
     }
@@ -397,7 +397,7 @@ describe('UngroupSelectedDialog', () => {
           inFamily: true,
           name: 'Tee - M',
           placementLabel: '7-A',
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
           quantityOnHand: 3,
         }),
       ],
@@ -417,7 +417,7 @@ describe('UngroupSelectedDialog', () => {
     expect(row).toHaveTextContent(UNGROUP_COPY.familySkuWith);
     const sib = within(row).getByTestId(`ungroup-selected-sibling-${id(2)}`);
     expect(sib).toHaveTextContent('Tee - M');
-    expect(sib).toHaveTextContent('7-A · DC4 · 3 on hand');
+    expect(sib).toHaveTextContent('7-A · Warehouse A · 3 on hand');
     expect(screen.getByText(UNGROUP_COPY.familySkuNote)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: UNGROUP_COPY.confirm(2) })).toBeInTheDocument();
   });
@@ -511,10 +511,10 @@ describe('UngroupSelectedDialog', () => {
     // The visible words are the record's name and line, as before.
     expect(within(row(1)).getByText('Wireless Mouse')).toBeInTheDocument();
     expect(
-      within(row(1)).getByText('SKU WM-1 · No charter · A-1 · DC4 · 4 on hand'),
+      within(row(1)).getByText('SKU WM-1 · No charter · A-1 · Warehouse A · 4 on hand'),
     ).toBeInTheDocument();
     expect(
-      within(row(3)).getByText('SKU WM-1 · No charter · C-3 · DC4 · 0 on hand'),
+      within(row(3)).getByText('SKU WM-1 · No charter · C-3 · Warehouse A · 0 on hand'),
     ).toBeInTheDocument();
     // Choosing another record moves the check and the outcome; the names stay.
     await userEvent.click(c3);
@@ -559,7 +559,7 @@ describe('UngroupSelectedDialog', () => {
     // Both rows show the same words as before.
     for (const n of [1, 2]) {
       expect(
-        within(row(n)).getByText('SKU WM-1 · No charter · A-1 · DC4 · 4 on hand'),
+        within(row(n)).getByText('SKU WM-1 · No charter · A-1 · Warehouse A · 4 on hand'),
       ).toBeInTheDocument();
     }
   });

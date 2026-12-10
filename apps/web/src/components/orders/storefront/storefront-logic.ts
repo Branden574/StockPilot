@@ -61,7 +61,7 @@ export { cartTotals, type CartTotals } from '@stockpilot/core';
  * delivery requests since 2026-08-01; the mobile order screen is about to. Two
  * copies of a message builder drift — recurring pattern #26, and the exact
  * failure class this codebase has been fighting all week. Drift here is
- * especially expensive because it is SILENT: a request that reaches DC4 with a
+ * especially expensive because it is SILENT: a request that reaches Warehouse A with a
  * stale row format, a shortened body that no longer discloses what it dropped,
  * or without the mandatory CC still looks sent to the employee who sent it.
  * Mobile cannot import from `apps/web`; its only workspace dependency is

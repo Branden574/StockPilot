@@ -10,7 +10,7 @@
  * class this codebase has been fighting all week (recurring pattern #26: a fix
  * applied to one copy of a duplicated function is not a fix). The observable
  * cost of drift here is unusually high, because the failure is SILENT: a
- * delivery request that reaches DC4 with a stale item format, a shortened body
+ * delivery request that reaches Warehouse A with a stale item format, a shortened body
  * that no longer discloses what it dropped, or — worst — without the mandatory
  * CC, still looks like a delivered message to the employee who sent it.
  *
@@ -287,7 +287,7 @@ export interface DeliveryRequestInput {
   destination: DeliveryRequestSite | null;
   /** Who the order is for — on-behalf-of name, else the viewer's name, else their email. */
   requestedFor: string;
-  /** The requester's email when known. The one contact DC4 can actually reach. */
+  /** The requester's email when known. The one contact Warehouse A can actually reach. */
   requesterEmail: string | null;
   /** Raw `datetime-local` value ('YYYY-MM-DDTHH:mm') or ''. NOT an ISO instant. */
   neededByLocal: string;
@@ -354,7 +354,7 @@ const CONDENSED_DISCLOSURE = `${SHORTENED_LEAD} The complete order is in StockPi
 /**
  * What the body says about what it left out.
  *
- * ACCURACY IS THE WHOLE POINT (SO-000080, 2026-08-12): DC4 received a delivery
+ * ACCURACY IS THE WHOLE POINT (SO-000080, 2026-08-12): Warehouse A received a delivery
  * request whose item section was the heading `ITEMS (11 lines, 295 units)` and
  * nothing else. The disclosure must name the shortfall precisely — how many
  * lines are here, how many are not, and where the rest live — because the
@@ -362,7 +362,7 @@ const CONDENSED_DISCLOSURE = `${SHORTENED_LEAD} The complete order is in StockPi
  *
  * It must NOT instruct the requester to go and paste the list in by hand. That
  * is an available choice (the clipboard path always carries everything) but it
- * is not the only one: the body names the order, and DC4 are org members who
+ * is not the only one: the body names the order, and Warehouse A are org members who
  * can open it in StockPilot — the owner's own position, 2026-08-01.
  *
  * LENGTH IS A REAL COST. Measured 2026-08-13 through both encoding layers, one
@@ -526,7 +526,7 @@ function neededByLine(neededByLocal: string, tz: string): string | null {
  *
  * `maxRows` (condensed only) is the degradation LADDER, added 2026-08-13 after
  * SO-000080. Condensing used to be all-or-nothing: the caller asked for it and
- * every item row vanished, so an 11-line order reached DC4 as the bare heading
+ * every item row vanished, so an 11-line order reached Warehouse A as the bare heading
  * `ITEMS (11 lines, 295 units)`. Most of those rows would have fit; nothing
  * ever tried. `maxRows` lets `prepareDeliveryRequest` fit as many as the
  * MEASURED url allows and say honestly how many did not — a partial list beats
@@ -570,7 +570,7 @@ export function buildDeliveryRequestDraft(
   // location is ALWAYS the origin warehouse (a pickup order's charter is NULL
   // by CHECK constraint — see `site` above), so the subject names where the
   // requester will collect from. Anyone changing either literal first reads
-  // docs/integrations/zendesk-dc4-intake.md: a Zendesk-side trigger matching
+  // docs/integrations/zendesk-warehouse-a-intake.md: a Zendesk-side trigger matching
   // the old wording is unobservable from here, and the pickup rewording is
   // flagged there as needing confirmation with the Zendesk administrator.
   // Composed ONCE, here, for every rung of the condense ladder and every
@@ -670,7 +670,7 @@ export function buildDeliveryRequestDraft(
       //   `1. Name — SKU x12`                           ->  6 of 11 lines
       //   `1. Name x12`             (this one)          -> 10 of 11 lines
       //
-      // That is the whole argument for dropping the SKU here. DC4 picks by
+      // That is the whole argument for dropping the SKU here. Warehouse A picks by
       // NAME off a shelf, and a SKU cannot disambiguate a line that is not in
       // the message at all — carrying SKUs would cost five of the ten names
       // that now arrive. Two similar titles are a real risk, so it is paid for
@@ -754,7 +754,7 @@ export function buildDeliveryRequestDraft(
  * same `mailtouri` parser handles name-addr forms ("Name <addr>") cleanly IN
  * THE PATH POSITION — his test URL produced one OWA compose chip per
  * recipient, each the display name over its address (shaped like 'Fresno
- * Warehouse DC4 <dc4@sampleorg.test>' (To) and 'Jordan Stone
+ * Warehouse Warehouse A <wh-a@sampleorg.test>' (To) and 'Jordan Stone
  * <jstone@site1.test>' (Cc)), correct addresses underneath.
  *
  * CORRECTION on the RFC: name-addr itself is RFC 5322 mailbox syntax, not RFC
@@ -801,7 +801,7 @@ export function buildDeliveryRequestOutlookUrl(draft: DeliveryRequestDraft): str
  * mandatory CC, same `%20` encoder: only the transport differs.
  *
  * BARE ADDRESSES, deliberately. The name-addr compose chips
- * (`Fresno Warehouse DC4 <dc4@sampleorg.test>`) are a VERIFIED OWA-Web
+ * (`Warehouse A Delivery <wh-a@sampleorg.test>`) are a VERIFIED OWA-Web
  * `mailtouri` parser extension and stop at that boundary — the native app is a
  * different, unverified parser, and a name-addr it mis-splits costs exactly the
  * silent CC drop this whole feature is built around. `composeOutlookMobileUrl`
@@ -869,7 +869,7 @@ export function buildDeliveryRequestClipboardText(draft: DeliveryRequestDraft): 
  * it. `prepareDeliveryRequest` fitted every rung against the WEB url, but a
  * phone with Outlook installed opens `ms-outlook://` — so on that 25-line order
  * the ladder stopped at 7 rows with 497 characters of native headroom left
- * unused, and DC4 received a delivery request naming 7 items when 15 would have
+ * unused, and Warehouse A received a delivery request naming 7 items when 15 would have
  * fitted. That is the same complaint that started this work (SO-000080), one
  * layer down: rows dropped because nothing measured the transport that opens.
  *
@@ -960,7 +960,7 @@ export interface PreparedDeliveryRequest {
  *
  * A DEGRADATION LADDER, NOT A CLIFF (2026-08-13, SO-000080). This used to be
  * two rungs: the full body, else a body with the heading and no rows at all.
- * A site requester's 11-line order took the second and DC4 received a request
+ * A site requester's 11-line order took the second and Warehouse A received a request
  * naming no items — while, measured, six of those rows would have fitted and
  * the shortened row format fits all eleven. Nothing ever tried. The rungs now:
  *

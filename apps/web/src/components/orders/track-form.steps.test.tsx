@@ -35,7 +35,7 @@ function result(extra: Record<string, unknown>) {
     id: '11111111-1111-1111-1111-111111111111',
     status: 'approved',
     requesterName: 'Reggie Requester',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     fulfillmentType: 'delivery',
     lines: [{ itemName: 'Polo S', quantityRequested: 2, quantityFulfilled: 0 }],
     createdAt: T.created,

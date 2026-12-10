@@ -181,7 +181,7 @@ export type MeasuredOpenResult =
  *
  * Measured before this existed: two `openDeliveryRequestDraft` calls fired in
  * the same frame BOTH opened — two openURL invocations, two counted drafts,
- * and for DC4 two real delivery requests. The screens' `disabled` props
+ * and for Warehouse A two real delivery requests. The screens' `disabled` props
  * demonstrably do not close that window (React state has not flushed within
  * the frame), so the guard lives HERE, in the tested module, on the only
  * path that reaches openURL.
@@ -283,7 +283,7 @@ export async function nativeOutlookAvailable(): Promise<boolean> {
  * is attempted, ever. Auto-retrying (or cascading to a second transport on
  * failure) is what produced duplicate compose screens — and a duplicate
  * compose screen is a duplicate ticket, or a duplicate delivery request to
- * DC4. Re-opening is a decision only the employee makes, by pressing the
+ * Warehouse A. Re-opening is a decision only the employee makes, by pressing the
  * button again.
  *
  * NEVER log `plan.url`: across both features it carries requester name, email,
@@ -309,7 +309,7 @@ export async function runPlan(plan: OutlookOpenPlan): Promise<'opened' | 'blocke
  * would strand someone whose first draft was closed by accident, which is the
  * commoner case, while a duplicate is the noisier one and gets a visible
  * warning. What a duplicate COSTS differs per feature (a duplicate Zendesk
- * ticket; a duplicate delivery request to DC4), so the warning TEXT stays
+ * ticket; a duplicate delivery request to Warehouse A), so the warning TEXT stays
  * per-feature — only this predicate is shared.
  */
 export function shouldConfirmBeforeOpening(openCount: number): boolean {

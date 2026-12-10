@@ -23,7 +23,7 @@ import {
 
 /** Warn before a SECOND draft for the same order, never block it. Shared
  *  predicate — see `./outlook-transport`; the warning text is per-feature
- *  because what a duplicate costs differs (here: a duplicate request to DC4). */
+ *  because what a duplicate costs differs (here: a duplicate request to Warehouse A). */
 export { shouldConfirmBeforeOpening } from './outlook-transport';
 
 /**
@@ -46,7 +46,7 @@ export { shouldConfirmBeforeOpening } from './outlook-transport';
  * input and picks a transport; it composes no body, no subject, no disclosure,
  * and no recipient of its own. A second body builder is exactly the drift the
  * core extraction exists to prevent (recurring pattern #26), and the failure
- * would be silent: a delivery request that reaches DC4 with a stale format —
+ * would be silent: a delivery request that reaches Warehouse A with a stale format —
  * or without the mandatory CC — still looks delivered to whoever sent it.
  */
 
@@ -140,7 +140,7 @@ export interface DeliveryRequestGateInput {
  * The requester-only rule is worth stating because it is easy to read as an
  * oversight: a warehouse manager looking at someone else's delivery order does
  * NOT get this button, on either surface. Widening it on the phone alone would
- * mean the two surfaces disagree about who may mail DC4, which is a policy
+ * mean the two surfaces disagree about who may mail Warehouse A, which is a policy
  * change wearing a bug fix's clothes — it belongs to the owner, not to this
  * task. Flagged in the hand-off rather than decided here.
  *
@@ -178,7 +178,7 @@ export function canRequestDelivery(gate: DeliveryRequestGateInput): boolean {
  * function here instead of a status list retyped inline in the screen (which is
  * what it was, and is recurring pattern #26): a fetch gate NARROWER than the
  * display gate shows the button on an order whose destination and timezone were
- * never loaded, and the employee mails DC4 a draft that silently omits the
+ * never loaded, and the employee mails Warehouse A a draft that silently omits the
  * delivery site. `canRequestDelivery` is now defined in terms of this, so the
  * two cannot drift apart by construction, and the implication is asserted over
  * the whole input space in the tests.
@@ -267,7 +267,7 @@ export function buildDeliveryRequestInput(
  * double-encoded inner mailto onto a 52-character https base. Measured on a
  * realistic 25-line order, the web-fitted ladder stopped at 7 rows and left the
  * native url at 1303 of 1800 characters: 497 characters of headroom, about
- * eight item rows, thrown away. DC4 got a delivery request naming 7 items when
+ * eight item rows, thrown away. Warehouse A got a delivery request naming 7 items when
  * 15 fitted. That is the same complaint that started this feature — rows
  * dropped that did not need to be — one layer down.
  *
@@ -328,7 +328,7 @@ export type DeliveryEmailTransport = 'outlook' | 'mailto';
  *  anything that did not open — so no caller can report a blocked attempt as
  *  a particular app having opened. `in_flight` is the double-tap swallow —
  *  a call that arrived while an earlier open was unresolved fired no openURL
- *  and no `onOpened` (so no counted draft, and no second request to DC4);
+ *  and no `onOpened` (so no counted draft, and no second request to Warehouse A);
  *  see `composeOpenInFlight` in ./outlook-transport.
  *
  *  AN ALIAS of the shared `MeasuredOpenResult`, deliberately (verifier
@@ -381,7 +381,7 @@ export interface DeliveryDraftToOpen extends OutlookTransportUrls {
  * worst case); it is now called in exactly one place, `prepareOrderDeliveryRequest`.
  *
  * Refuses everything when `!prepared.linkFits`: past roughly 2,000 characters
- * both transports truncate SILENTLY, so opening would hand DC4 a delivery
+ * both transports truncate SILENTLY, so opening would hand Warehouse A a delivery
  * request cut off mid-sentence with no signal to anyone. The copy panel, which
  * always carries the complete uncondensed body, is the honest transport there.
  *
@@ -431,7 +431,7 @@ export function shouldShowCondensedNotice(prepared: PreparedDeliveryRequest): bo
  * Here rather than as a `> 1` written into the JSX, because a bare numeric
  * comparison in a `.tsx` under `app/` is unreachable by this repo's mobile
  * vitest — and an off-by-one between these two thresholds is invisible on
- * screen until someone mails DC4 twice.
+ * screen until someone mails Warehouse A twice.
  *
  * CALLED BY `app/order/[id].tsx`, and it must stay that way. Until 2026-08-13
  * this was exported, documented exactly as above, and imported by nothing,
@@ -492,7 +492,7 @@ export function deliverySuccessMessageFor(used: OpenedTransport | null): string 
 /**
  * The standing honesty line, rendered before any tap — not a toast, which
  * disappears. StockPilot opens a draft; it does not send it and cannot observe
- * whether DC4's intake ever received anything, so it must never claim either.
+ * whether Warehouse A's intake ever received anything, so it must never claim either.
  * Same position web's `delivery-request-notice` paragraph takes.
  */
 export const HONESTY_NOTICE =

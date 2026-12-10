@@ -363,7 +363,7 @@ describe('bulkUpdate set_rack — Unit B: moves a single existing rack/crate hol
   });
 });
 
-// Owner report 2026-08-03: three DC4 items with 2/2/3 units unplaced stayed
+// Owner report 2026-08-03: three Warehouse A items with 2/2/3 units unplaced stayed
 // "Unplaced/awaiting put-away" after running Set rack '28-A'. Root cause:
 // the holdings query used to filter `.in('locations.kind', ['staging',
 // 'unplaced', 'rack', 'crate'])` — `kind IN (...)` is never true for a NULL
@@ -377,13 +377,13 @@ describe('bulkUpdate set_rack — NULL-kind (site) holdings are "not yet placed"
     const stub = makeSupabaseStub({
       'inventory_items.select': { data: [{ id: 'item-1', warehouse_id: 'wh-1' }], error: null },
       'rpc:inventory_set_rack': { data: 1, error: null },
-      // item-1's stock sits directly on the DC4 SITE — kind NULL, not the
+      // item-1's stock sits directly on the Warehouse A SITE — kind NULL, not the
       // dedicated 'unplaced' bucket. This is the exact shape that no-opped.
       'item_stock_levels.select': {
         data: [
           {
             item_id: 'item-1',
-            location_id: 'dc4-site',
+            location_id: 'warehouse-a-site',
             quantity: 2,
             locations: { kind: null, type: null, warehouse_id: 'wh-1' },
           },
@@ -407,7 +407,7 @@ describe('bulkUpdate set_rack — NULL-kind (site) holdings are "not yet placed"
     expect(transfer).toBeDefined();
     expect(transfer!.args).toMatchObject({
       p_item_id: 'item-1',
-      p_from_location_id: 'dc4-site',
+      p_from_location_id: 'warehouse-a-site',
       p_to_location_id: 'rack-28a',
       p_quantity: 2,
     });
@@ -433,7 +433,7 @@ describe('bulkUpdate set_rack — NULL-kind (site) holdings are "not yet placed"
         data: [
           {
             item_id: 'item-unplaced',
-            location_id: 'dc4-site',
+            location_id: 'warehouse-a-site',
             quantity: 3,
             locations: { kind: null, type: null, warehouse_id: 'wh-1' },
           },
@@ -467,7 +467,7 @@ describe('bulkUpdate set_rack — NULL-kind (site) holdings are "not yet placed"
     expect(transfers).toHaveLength(1);
     expect(transfers[0]!.args).toMatchObject({
       p_item_id: 'item-unplaced',
-      p_from_location_id: 'dc4-site',
+      p_from_location_id: 'warehouse-a-site',
       p_to_location_id: 'rack-28a',
     });
     // item-split's two holdings are a split placement — neither moves.
@@ -485,7 +485,7 @@ describe('bulkUpdate set_rack — NULL-kind (site) holdings are "not yet placed"
         data: [
           {
             item_id: 'item-1',
-            location_id: 'dc4-site',
+            location_id: 'warehouse-a-site',
             quantity: 2,
             locations: { kind: null, type: null, warehouse_id: 'wh-1' },
           },

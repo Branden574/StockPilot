@@ -136,7 +136,7 @@ export async function GET(req: NextRequest) {
   //
   // Every row, paged past PostgREST's 1000-row max_rows, to the same ceiling
   // as the page: a 500-row limit here left photos off whatever sorted after
-  // row 500 (the Orders catalog lost 65 DC4 items to its own 500-row limit,
+  // row 500 (the Orders catalog lost 65 Warehouse A items to its own 500-row limit,
   // 2026-09-25).
   let rentalRows: Array<{ id: string }>;
   try {

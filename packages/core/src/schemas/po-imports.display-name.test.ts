@@ -39,13 +39,13 @@ describe('poImportDisplayNameSchema', () => {
   });
 
   it('accepts an ordinary name and trims it', () => {
-    expect(poImportDisplayNameSchema.parse('  August DC4 Book Order  ')).toBe(
-      'August DC4 Book Order',
+    expect(poImportDisplayNameSchema.parse('  August Warehouse A Book Order  ')).toBe(
+      'August Warehouse A Book Order',
     );
   });
 
   it("PRESERVES the punctuation real import names use: - _ & ' ( ) # . , /", () => {
-    const name = "Follett & Sons - Jordan's re-order (DC4) #12_final v1.2, a/b";
+    const name = "Follett & Sons - Jordan's re-order (Warehouse A) #12_final v1.2, a/b";
     expect(poImportDisplayNameSchema.parse(name)).toBe(name);
   });
 
@@ -73,7 +73,7 @@ describe('poImportDisplayNameSchema', () => {
 
   it('rejects ASCII control characters (NUL, TAB, LF, CR, ESC, US, DEL)', () => {
     for (const cp of CONTROL_CODEPOINTS) {
-      const r = poImportDisplayNameSchema.safeParse(`August${ch(cp)}DC4`);
+      const r = poImportDisplayNameSchema.safeParse(`August${ch(cp)}WarehouseA`);
       expect(r.success).toBe(false);
       expect(r.success === false && r.error.issues[0]!.message).toBe(UNSAFE_MESSAGE);
     }
@@ -83,7 +83,7 @@ describe('poImportDisplayNameSchema', () => {
     // U+202A..U+202E and U+2066..U+2069 — a name carrying one of these renders
     // right-to-left and can make one import LOOK like another in a table row.
     for (const cp of BIDI_CODEPOINTS) {
-      const r = poImportDisplayNameSchema.safeParse(`August${ch(cp)}DC4`);
+      const r = poImportDisplayNameSchema.safeParse(`August${ch(cp)}WarehouseA`);
       expect(r.success).toBe(false);
       expect(r.success === false && r.error.issues[0]!.message).toBe(UNSAFE_MESSAGE);
     }
@@ -91,7 +91,7 @@ describe('poImportDisplayNameSchema', () => {
 
   it('is stateless across calls — the character class carries no /g lastIndex', () => {
     // A global regex would alternate false/true/false across these three.
-    const spoof = `August${ch(0x202e)}DC4`;
+    const spoof = `August${ch(0x202e)}WarehouseA`;
     expect(poImportDisplayNameSchema.safeParse(spoof).success).toBe(false);
     expect(poImportDisplayNameSchema.safeParse(spoof).success).toBe(false);
     expect(poImportDisplayNameSchema.safeParse(spoof).success).toBe(false);
@@ -108,10 +108,10 @@ describe('optionalPoImportDisplayNameSchema — absent/null/blank all mean "no n
   });
 
   it('applies the full rules to a name that IS supplied', () => {
-    expect(optionalPoImportDisplayNameSchema.parse(' August DC4 ')).toBe('August DC4');
+    expect(optionalPoImportDisplayNameSchema.parse(' August Warehouse A ')).toBe('August Warehouse A');
     expect(optionalPoImportDisplayNameSchema.safeParse('x'.repeat(161)).success).toBe(false);
     expect(
-      optionalPoImportDisplayNameSchema.safeParse(`August${ch(0x202e)}DC4`).success,
+      optionalPoImportDisplayNameSchema.safeParse(`August${ch(0x202e)}WarehouseA`).success,
     ).toBe(false);
   });
 });
@@ -119,13 +119,13 @@ describe('optionalPoImportDisplayNameSchema — absent/null/blank all mean "no n
 describe('stripUnsafeDisplayNameChars — the SUGGESTION-side counterpart', () => {
   it('removes every control codepoint the rules refuse', () => {
     for (const cp of CONTROL_CODEPOINTS) {
-      expect(stripUnsafeDisplayNameChars(`August${ch(cp)}DC4`)).toBe('AugustDC4');
+      expect(stripUnsafeDisplayNameChars(`August${ch(cp)}WarehouseA`)).toBe('AugustWarehouseA');
     }
   });
 
   it('removes every bidi override and isolate the rules refuse', () => {
     for (const cp of BIDI_CODEPOINTS) {
-      expect(stripUnsafeDisplayNameChars(`August${ch(cp)}DC4`)).toBe('AugustDC4');
+      expect(stripUnsafeDisplayNameChars(`August${ch(cp)}WarehouseA`)).toBe('AugustWarehouseA');
     }
   });
 
@@ -136,33 +136,33 @@ describe('stripUnsafeDisplayNameChars — the SUGGESTION-side counterpart', () =
   });
 
   it('is stateless across calls — a /g regex reused would skip every other hit', () => {
-    const spoof = `August${ch(0x202e)}DC4`;
-    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustDC4');
-    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustDC4');
-    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustDC4');
+    const spoof = `August${ch(0x202e)}WarehouseA`;
+    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustWarehouseA');
+    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustWarehouseA');
+    expect(stripUnsafeDisplayNameChars(spoof)).toBe('AugustWarehouseA');
   });
 
   it('leaves ordinary text — punctuation, accents, spaces — completely alone', () => {
-    const name = "Follett & Sons - Jordan's re-order (DC4) #12_final v1.2, a/b";
+    const name = "Follett & Sons - Jordan's re-order (Warehouse A) #12_final v1.2, a/b";
     expect(stripUnsafeDisplayNameChars(name)).toBe(name);
-    expect(stripUnsafeDisplayNameChars('Août — DC4 ✓')).toBe('Août — DC4 ✓');
+    expect(stripUnsafeDisplayNameChars('Août — Warehouse A ✓')).toBe('Août — Warehouse A ✓');
   });
 
   it('produces something the rules ACCEPT (that is the entire contract)', () => {
-    expect(stripUnsafeDisplayNameChars(`August${ch(0x202e)}DC4`)).toBe('AugustDC4');
-    expect(poImportDisplayNameError('AugustDC4')).toBeNull();
+    expect(stripUnsafeDisplayNameChars(`August${ch(0x202e)}WarehouseA`)).toBe('AugustWarehouseA');
+    expect(poImportDisplayNameError('AugustWarehouseA')).toBeNull();
   });
 
   it('is NOT wired into the typed-name path — typed input is still refused', () => {
     // The strip is for machine-derived suggestions only. If it ever leaked into
     // the schema, this spoof would start passing.
-    expect(poImportDisplayNameSchema.safeParse(`August${ch(0x202e)}DC4`).success).toBe(false);
+    expect(poImportDisplayNameSchema.safeParse(`August${ch(0x202e)}WarehouseA`).success).toBe(false);
   });
 });
 
 describe('normalizePoImportDisplayName', () => {
   it('trims, and returns null when nothing is left', () => {
-    expect(normalizePoImportDisplayName('  August DC4  ')).toBe('August DC4');
+    expect(normalizePoImportDisplayName('  August Warehouse A  ')).toBe('August Warehouse A');
     expect(normalizePoImportDisplayName('   ')).toBeNull();
     expect(normalizePoImportDisplayName(null)).toBeNull();
     expect(normalizePoImportDisplayName(undefined)).toBeNull();

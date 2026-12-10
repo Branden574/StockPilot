@@ -90,7 +90,7 @@ vi.mock('@/server/services/context', async (importOriginal) => ({
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: {
-    forCurrentUser: vi.fn(async () => ({ listNames: async () => [{ id: 'wh-1', name: 'DC4' }] })),
+    forCurrentUser: vi.fn(async () => ({ listNames: async () => [{ id: 'wh-1', name: 'Warehouse A' }] })),
   },
 }));
 vi.mock('@/server/services/rentals', () => ({

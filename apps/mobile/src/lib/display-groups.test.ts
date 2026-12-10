@@ -477,11 +477,11 @@ describe('reviewRecordDetail', () => {
           variantSize: 'XL',
           charterName: 'North',
           placementLabel: 'Rack 3-A',
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
         }),
         'items',
       ),
-    ).toBe('SKU POLO-1 · Size XL · North · Rack 3-A · DC4 · 4 on hand');
+    ).toBe('SKU POLO-1 · Size XL · North · Rack 3-A · Warehouse A · 4 on hand');
     expect(reviewRecordDetail(rec({}), 'items')).toBe(
       'SKU POLO-1 · No charter · No rack · 4 on hand',
     );

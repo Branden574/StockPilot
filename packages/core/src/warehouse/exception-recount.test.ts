@@ -228,7 +228,7 @@ describe('varianceDestination (mirrors post_cycle_count routing, 0342/0343)', ()
       varianceDestination({
         countedQuantity: 3,
         expectedQuantity: 1,
-        countedLocation: { name: 'Unplaced (DC4)', kind: 'unplaced' },
+        countedLocation: { name: 'Unplaced (Warehouse A)', kind: 'unplaced' },
       }),
     ).toEqual({ kind: 'adds_to_location', location: 'Unplaced' });
   });

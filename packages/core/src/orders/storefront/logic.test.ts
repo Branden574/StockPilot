@@ -354,14 +354,14 @@ describe('successRefLine', () => {
   });
 
   it('prints the CANONICAL order number, zero-padded, exactly as every other surface does', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7)).toBe(
-      'SO-000049 · DC4 · 7 units',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7)).toBe(
+      'SO-000049 · Warehouse A · 7 units',
     );
   });
 
   it('singularizes one unit', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-000049 · DC4 · 1 unit',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-000049 · Warehouse A · 1 unit',
     );
   });
 
@@ -369,20 +369,20 @@ describe('successRefLine', () => {
     // The old orderRef() produced "SO-B3F1C2D4", which looks canonical and is
     // not. When the number is genuinely unavailable we fall back to a handle
     // that is visibly NOT an SO number, so nobody searches for it.
-    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7);
-    expect(line).toBe('Order b3f1c2d4 · DC4 · 7 units');
+    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7);
+    expect(line).toBe('Order b3f1c2d4 · Warehouse A · 7 units');
     expect(line).not.toContain('SO-');
   });
 
   it('treats 0 as missing — order_number is a 1-based sequence', () => {
-    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 2)).toBe(
-      'Order b3f1c2d4 · DC4 · 2 units',
+    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 2)).toBe(
+      'Order b3f1c2d4 · Warehouse A · 2 units',
     );
   });
 
   it('pads a large number without truncating it', () => {
-    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-1234567 · DC4 · 1 unit',
+    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-1234567 · Warehouse A · 1 unit',
     );
   });
 });

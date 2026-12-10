@@ -59,13 +59,13 @@ describe('PoScanForm — one name, one import', () => {
   it('a single file sends the one typed name', async () => {
     render(<PoScanForm />);
     await userEvent.upload(screen.getByTestId('po-scan-file-input'), pdf('image.jpg'));
-    await userEvent.type(screen.getByLabelText('PO name'), 'August DC4 Book Order');
+    await userEvent.type(screen.getByLabelText('PO name'), 'August Warehouse A Book Order');
     await userEvent.click(screen.getByRole('button', { name: /Extract with AI/i }));
 
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(postedForm()).toEqual({
       files: ['image.jpg'],
-      names: ['August DC4 Book Order'],
+      names: ['August Warehouse A Book Order'],
       mode: 'combined',
     });
   });
@@ -149,7 +149,7 @@ describe('PoScanForm — separate mode gives each file its own name, index-align
       pdf('page1.pdf'),
       pdf('page2.pdf'),
     ]);
-    await userEvent.type(screen.getByLabelText('PO name for page1.pdf'), 'August DC4 Book Order');
+    await userEvent.type(screen.getByLabelText('PO name for page1.pdf'), 'August Warehouse A Book Order');
 
     await userEvent.click(screen.getByRole('button', { name: /One multi-page PO/i }));
     await userEvent.click(screen.getByRole('button', { name: /Extract with AI/i }));
@@ -157,7 +157,7 @@ describe('PoScanForm — separate mode gives each file its own name, index-align
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(postedForm()).toEqual({
       files: ['page1.pdf', 'page2.pdf'],
-      names: ['August DC4 Book Order'],
+      names: ['August Warehouse A Book Order'],
       mode: 'combined',
     });
   });

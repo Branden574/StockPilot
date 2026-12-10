@@ -27,7 +27,7 @@
 -- FIXTURES
 --   Org A: two warehouses (A1, A2). One PO per warehouse, plus one PO with NO
 --          destination and one whose destination is an org-level location with
---          warehouse_id IS NULL (the L4L "DC4" shape).
+--          warehouse_id IS NULL (the L4L "Warehouse A" shape).
 --   Org B: one warehouse, one PO — the cross-tenant control.
 --   Users:
 --     u_staff  org A staff, assigned warehouse A1 ONLY -> the scoped member.
@@ -114,7 +114,7 @@ insert into public.user_permission_overrides
   (organization_id, user_id, permission, granted) values
   (:orgA, :u_norev, 'purchase_orders:read', false);
 
--- locOrg is the "DC4 shape": an org-level location with NO warehouse_id.
+-- locOrg is the "Warehouse A shape": an org-level location with NO warehouse_id.
 insert into public.locations (id, organization_id, warehouse_id, name, type, kind) values
   (:locA1,  :orgA, :whA1, 'WC0322 Bin A1',  'bin',       null),
   (:locA2,  :orgA, :whA2, 'WC0322 Bin A2',  'bin',       null),
@@ -543,7 +543,7 @@ select is(
 
 -- LEGITIMATE CASE STILL WORKS: their own warehouse's PO, the PO with no
 -- destination, and the PO whose destination has no warehouse. The last two are
--- the outage this policy was shaped to avoid (the "DC4" shape).
+-- the outage this policy was shaped to avoid (the "Warehouse A" shape).
 select is(
   (select count(*) from public.purchase_orders where id = :poA1),
   1::bigint,
@@ -557,7 +557,7 @@ select is(
 select is(
   (select count(*) from public.purchase_orders where id = :'orgloc_po_id'),
   1::bigint,
-  'MED-16 legit: a PO whose destination has warehouse_id IS NULL stays visible (the DC4 shape)'
+  'MED-16 legit: a PO whose destination has warehouse_id IS NULL stays visible (the Warehouse A shape)'
 );
 select is(
   (select count(*) from public.purchase_orders where organization_id = :orgA),

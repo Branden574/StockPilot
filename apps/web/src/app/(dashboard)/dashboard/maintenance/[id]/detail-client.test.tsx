@@ -37,12 +37,12 @@ afterEach(() => vi.unstubAllGlobals());
 // DialogContent from the DOM entirely while `open` is false, so a
 // document.body sweep that never opens the dialog first cannot see its
 // copy — that is precisely why mutation 9 (injecting "Ticket assigned to
-// DC4" into the Cancel dialog's own description) survived all 304 of Task
+// Warehouse A" into the Cancel dialog's own description) survived all 304 of Task
 // 15's original tests. The tests below OPEN each dialog before sweeping.
 const FORBIDDEN = [
   'Ticket created',
   'Request submitted to Zendesk',
-  'DC4 notified',
+  'Warehouse A notified',
   'Ticket assigned',
   'Email sent',
   'Zendesk comment',

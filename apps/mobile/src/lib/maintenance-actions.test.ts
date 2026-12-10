@@ -247,7 +247,7 @@ describe('exported copy — forbidden vocabulary sweep (§GC-4)', () => {
   const FORBIDDEN = [
     'Ticket created',
     'Request submitted to Zendesk',
-    'DC4 notified',
+    'Warehouse A notified',
     'Ticket assigned',
     'Email sent',
     'Ticket closed',

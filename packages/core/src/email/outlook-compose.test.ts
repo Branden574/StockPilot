@@ -153,7 +153,7 @@ describe('outlook-compose transport', () => {
   });
 
   it('assertSafeDisplayName rejects RFC 5322 specials (a comma splits recipients)', () => {
-    expect(assertSafeDisplayName('Fresno Warehouse DC4')).toBe('Fresno Warehouse DC4');
+    expect(assertSafeDisplayName('Warehouse A Delivery')).toBe('Warehouse A Delivery');
     for (const bad of ['A, B', 'A <B>', 'A "B"', 'A @ B', 'A; B']) {
       expect(() => assertSafeDisplayName(bad)).toThrow();
     }
@@ -347,7 +347,7 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
     ['whitespace only', '   '],
   ] as const;
 
-  const GOOD = { to: 'dc4@example.test', cc: 'jstone@example.test', subject: 'S', body: 'B' };
+  const GOOD = { to: 'wh-a@example.test', cc: 'jstone@example.test', subject: 'S', body: 'B' };
 
   const TRANSPORTS = [
     ['outlook web', composeOutlookWebUrl],
@@ -375,7 +375,7 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
       // Without this every test above is satisfied by a function that throws
       // unconditionally.
       const out = compose(GOOD);
-      expect(out).toContain('dc4');
+      expect(out).toContain('wh-a');
       expect(out).toContain('jstone');
     });
   }
@@ -390,7 +390,7 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
     }
     // and the practical set it keeps, so this is a narrowing and not a ban
     for (const ok of [
-      'dc4@sampleorg.test',
+      'wh-a@sampleorg.test',
       'jstone@site1.test',
       'user+tag@sampleorg.test',
       'first.last@sub.domain.example',
@@ -432,7 +432,7 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
     // what ships. It does not: the accepted grammar is a strict subset of the
     // path-safe set.
     for (const address of [
-      'dc4@sampleorg.test',
+      'wh-a@sampleorg.test',
       'jstone@site1.test',
       'user+tag@sampleorg.test',
       'first.last@sub.domain.example',
@@ -441,8 +441,8 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
       expect(encodeMailtoPathAddress(assertRoutableAddress('to', address))).toBe(address);
     }
 
-    expect(composeMailtoUrl({ to: 'dc4@sampleorg.test', cc: 'jstone@site1.test', subject: 'S', body: 'B' })).toBe(
-      'mailto:dc4@sampleorg.test?cc=jstone%40site1.test&subject=S&body=B',
+    expect(composeMailtoUrl({ to: 'wh-a@sampleorg.test', cc: 'jstone@site1.test', subject: 'S', body: 'B' })).toBe(
+      'mailto:wh-a@sampleorg.test?cc=jstone%40site1.test&subject=S&body=B',
     );
   });
 
@@ -479,8 +479,8 @@ describe('a poisoned recipient cannot inject a second recipient or subject, on a
     // tenant-verified it — so the refusals above mean something and the fusion
     // changed no output.
     expect(
-      composeMailtoUrl({ to: 'dc4@sampleorg.test', cc: 'jstone@site1.test', subject: 'S', body: 'B' }),
-    ).toBe('mailto:dc4@sampleorg.test?cc=jstone%40site1.test&subject=S&body=B');
+      composeMailtoUrl({ to: 'wh-a@sampleorg.test', cc: 'jstone@site1.test', subject: 'S', body: 'B' }),
+    ).toBe('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test&subject=S&body=B');
   });
 
   /**

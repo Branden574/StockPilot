@@ -126,7 +126,7 @@ describe('configure gate (C2 — mutation self-check 1: admin without the grant 
     expect(screen.getByTestId('maintenance-settings-panel')).toBeInTheDocument();
   });
 
-  it('an admin WITH an explicit configure override (the real DC4-lead grant path, in reverse) also loads the page', async () => {
+  it('an admin WITH an explicit configure override (the real Warehouse A-lead grant path, in reverse) also loads the page', async () => {
     setCtx('admin', [
       'maintenance_requests:submit',
       'maintenance_requests:read_all',

@@ -1032,7 +1032,7 @@ export interface ManualPlacementOutcome {
 /**
  * A duplicated book whose stock could not be moved to Unplaced (B28): it is
  * still where the seed trigger put it. `locationName` names that place (a site
- * such as "DC4"); null when where the stock is is not known: the holdings read
+ * such as "Warehouse A"); null when where the stock is is not known: the holdings read
  * failed, or the caller's reads do not account for all of it (stock out of
  * the caller's view, see moveSeededStockToUnplaced).
  */
@@ -3374,7 +3374,7 @@ export class InventoryService {
     }>) {
       // A NULL `locations.kind` IS the Site encoding — 0292/0331 and
       // reference_locations_kind_null_is_a_site: Site rows are created without a
-      // kind and are NEVER backfilled (L4L's DC4 holds hundreds of units that
+      // kind and are NEVER backfilled (L4L's Warehouse A holds hundreds of units that
       // way; most of Demo Co's active locations are NULL-kind). Coalescing NULL
       // to 'unplaced' here printed the word "Unplaced" for stock the SAME row's
       // summary counts as PLACED (derivePlacement subtracts only staged +
@@ -3384,7 +3384,7 @@ export class InventoryService {
       // 'site' is its own kind, labelled with the location's real name and
       // ranked with the racks below.
       // 2026-09-24, twin of the loader's rule (pattern #26): only the
-      // warehouse's own BUILDING row (type 'warehouse', e.g. "DC4") is 'site'
+      // warehouse's own BUILDING row (type 'warehouse', e.g. "Warehouse A") is 'site'
       // and reads "No rack"; other NULL-kind places (shelves, bins, rooms,
       // vehicles) are 'location' and keep printing their name.
       const kind =
@@ -3779,9 +3779,9 @@ export class InventoryService {
     // rule tg_seed_initial_level had, which open_item_stock shares). The
     // pickers offer only SITES (the warehouse building, rooms,
     // vehicles), so an item added from the phone or web with PRIMARY LOCATION
-    // "DC4" and no rack had its stock recorded at the DC4 site: counted as
+    // "Warehouse A" and no rack had its stock recorded at the Warehouse A site: counted as
     // placed, missing from the put-away list, and printed in the Items Rack
-    // column as if "DC4" were a rack. 67 items at L4L on 2026-09-23/24.
+    // column as if "Warehouse A" were a rack. 67 items at L4L on 2026-09-23/24.
     // The owner's rule: stock added without a rack lands in Unplaced, awaiting
     // put-away, and the primary location stays a label. So a manual create
     // inserts WITHOUT the primary location (the opening then lands in the
@@ -4281,9 +4281,9 @@ export class InventoryService {
 
     // ═══ PUT THE COPY ON THE RACK THE DIALOG ASKED FOR (2026-09-24) ═══
     // duplicate_inventory_item (0299) copies the original's primary location
-    // (a SITE such as "DC4"), and tg_seed_initial_level seeds the copy's stock
+    // (a SITE such as "Warehouse A"), and tg_seed_initial_level seeds the copy's stock
     // AT that site: counted as placed, missing from the put-away list, and
-    // shown as "No rack" — the owner's DC4 report, on the Duplicate button.
+    // shown as "No rack" — the owner's Warehouse A report, on the Duplicate button.
     // The dialog REQUIRES a rack, and nothing ever moved the stock onto it.
     // Same fix as a manual create: move whatever was seeded onto the typed
     // rack with the shared placement helper. Books keep their crate-aware
@@ -4351,7 +4351,7 @@ export class InventoryService {
    * book half B28, 2026-10-25).
    *
    * duplicate_inventory_item (0299) copies the original's primary location (a
-   * SITE such as "DC4", the only kind of place the primary-location picker
+   * SITE such as "Warehouse A", the only kind of place the primary-location picker
    * offers), and tg_seed_initial_level (0199) seeds the copy's opening stock AT
    * that site: counted as placed, never on the put-away list, and shown as "No
    * rack". A product copy is then moved onto the rack its dialog names. A book
@@ -6367,7 +6367,7 @@ export class InventoryService {
     //
     // It did not, and that was the whole bug (owner report, 2026-08-20, "6 foot
     // table"): typing 7 / B here wrote bin_location '7-B' and
-    // custom_fields.rack_number/_row, the detail page then read "DC4 7-B", and
+    // custom_fields.rack_number/_row, the detail page then read "Warehouse A 7-B", and
     // all ten units stayed in Unplaced with no movement written. The label said
     // one thing and the stock said another.
     //
@@ -7933,7 +7933,7 @@ export class InventoryService {
 
   /**
    * Remove (write off) a quantity of one item from ONE specific location,
-   * leaving its stock in every OTHER location untouched. THE tool a DC4
+   * leaving its stock in every OTHER location untouched. THE tool a Warehouse A
    * manager needed when they consolidated a rack and reached for archive
    * instead: archive hides the whole item (all locations); this clears exactly
    * one holding.
@@ -9008,7 +9008,7 @@ export class InventoryService {
    * different location, and STALE means someone else's edit won. Skipping is
    * not an error, yet a silent skip is indistinguishable from a silent
    * success — and split holdings are the COMMON case for an org whose books
-   * also sit directly on a Site (405 units on DC4 alone, per migration 0292),
+   * also sit directly on a Site (405 units on Warehouse A alone, per migration 0292),
    * so "worked, changed nothing, said nothing" would be the normal outcome.
    * This deliberately does NOT follow stampPlacementBin's console.warn-and-
    * forget.
@@ -9312,7 +9312,7 @@ export class InventoryService {
       //     own position (a crate SITS ON a rack: one place, two keys);
       //   • all stock on a plain RACK          -> the pair is that rack;
       //   • all stock on a NULL-kind SITE      -> in no crate and on no rack,
-      //     so both pairs clear. That holding is REAL (405 units on DC4 per
+      //     so both pairs clear. That holding is REAL (405 units on Warehouse A per
       //     migration 0292) and is never filtered out of the read above —
       //     recurring pattern #23, which has bitten this exact area.
       //   • SPLIT or UNPLACED                  -> handled above; neither pair
@@ -9614,8 +9614,8 @@ export class InventoryService {
    *    OR a plain SITE holding — `locations.kind` NULL, per
    *    `isRackShelfLocation`/groups.ts) — the item's NOT-YET-PLACED stock.
    *    Always moved (this was the original fix — Set rack used to only
-   *    write the label). Owner report 2026-08-03: three DC4 items with
-   *    2/2/3 units sitting directly on the DC4 SITE (a NULL-kind location,
+   *    write the label). Owner report 2026-08-03: three Warehouse A items with
+   *    2/2/3 units sitting directly on the Warehouse A SITE (a NULL-kind location,
    *    not the dedicated 'unplaced' bucket) stayed put after "Set rack
    *    28-A" — the query used to filter `.in('locations.kind', ['staging',
    *    'unplaced', 'rack', 'crate'])`, which silently drops NULL-kind rows
@@ -10204,7 +10204,7 @@ export class InventoryService {
     }
   }
 
-  /** The warehouse's name for the new-rack sentence ("in DC4"), or null. Fail-soft. */
+  /** The warehouse's name for the new-rack sentence ("in Warehouse A"), or null. Fail-soft. */
   private async warehouseNameOf(warehouseId: string): Promise<string | null> {
     const { data, error } = await this.ctx.supabase
       .from('warehouses')

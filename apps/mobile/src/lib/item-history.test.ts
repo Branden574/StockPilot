@@ -187,7 +187,7 @@ const INCIDENT_ROWS = [
     actorName: 'Jordan Stone',
     actorEmail: 'jstone@site1.test',
     fromLocationName: null,
-    toLocationName: 'DC4',
+    toLocationName: 'Warehouse A',
     note: null,
     receiptNumber: null,
     receiptStatus: null,
@@ -565,7 +565,7 @@ describe('the owner’s reported history, as the sheet renders it', () => {
     // no reason at all. Both must show no note — not a token, not a uuid.
     expect(rows[7]!.title).toBe('Opening count');
     expect(rows[7]!.noteLabel).toBeNull();
-    expect(rows[7]!.routeLabel).toBe('-> DC4');
+    expect(rows[7]!.routeLabel).toBe('-> Warehouse A');
     expect(rows[6]!.noteLabel).toBeNull();
   });
 

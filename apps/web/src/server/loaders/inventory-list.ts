@@ -1083,7 +1083,7 @@ function assembleInventoryRows(
     //
     // A NULL `locations.kind` IS the Site encoding — 0292/0331 and
     // reference_locations_kind_null_is_a_site: Site rows are created without a
-    // kind and are NEVER backfilled (L4L's DC4 holds hundreds of units that
+    // kind and are NEVER backfilled (L4L's Warehouse A holds hundreds of units that
     // way; most of Demo Co's active locations are NULL-kind). Coalescing NULL
     // to 'unplaced' printed the word "Unplaced" for stock the SAME row's
     // summary counts as PLACED (the branch above adds a NULL-kind holding to
@@ -1096,7 +1096,7 @@ function assembleInventoryRows(
     // Pattern #26: the sibling is InventoryService.placementBreakdown — change
     // one and inventory-list.test.ts's line-for-line parity guard fails.
     // 2026-09-24: a NULL kind is the Site encoding, but only the warehouse's
-    // own BUILDING row (type 'warehouse', e.g. "DC4") is "the site" a picker
+    // own BUILDING row (type 'warehouse', e.g. "Warehouse A") is "the site" a picker
     // cannot walk to. Shelves, bins, rooms, vehicles and job sites are also
     // stored with a NULL kind and ARE places: they keep printing their name
     // (kind 'location'). Only 'site' reads "No rack" in the Items table.

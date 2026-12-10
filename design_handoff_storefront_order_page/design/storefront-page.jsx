@@ -32,7 +32,7 @@ function StorefrontPage() {
   const persisted = useRef(loadPersisted()).current;
 
   // ---- order setup ----
-  const [warehouse, setWarehouse] = useState(() => DATA.WAREHOUSES.find(w => w.id === (persisted.wh || "DC4")) || DATA.WAREHOUSES[0]);
+  const [warehouse, setWarehouse] = useState(() => DATA.WAREHOUSES.find(w => w.id === (persisted.wh || "Warehouse A")) || DATA.WAREHOUSES[0]);
   const [person, setPerson] = useState(() => DATA.PEOPLE.find(p => p.id === (persisted.person || "you")) || DATA.PEOPLE[0]);
   const [method, setMethod] = useState(persisted.method || "pickup");
   const [site, setSite] = useState(() => DATA.SITES.find(s => s.id === (persisted.site || "fresno-main")) || DATA.SITES[0]);

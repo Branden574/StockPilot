@@ -22,7 +22,7 @@ import { LocationsService } from './locations';
 // name vanishes from every list. Nothing anywhere then shows where they are.
 //
 // And it sits directly in the path of the incident that motivated it. Rack
-// 100-A was created at DC4 as a test, has 22 real units on it today, and the
+// 100-A was created at Warehouse A as a test, has 22 real units on it today, and the
 // obvious reaction to "this rack should not exist" is to delete it. Without
 // this guard, doing so converts a visible problem into an invisible one — and
 // the units are unreachable afterwards, because every picker, transfer source

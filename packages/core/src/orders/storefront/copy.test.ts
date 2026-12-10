@@ -117,9 +117,9 @@ describe('the templated sentences', () => {
     expect(copy.storefrontNothingMatchesCopy('')).toBe('Nothing matches those filters');
     expect(copy.frequentlyOrderedTagCopy(1, 12)).toBe('#1 · in 12 orders');
     expect(copy.frequentlyOrderedTagCopy(2, 1)).toBe('#2 · in 1 order');
-    expect(copy.storefrontWillCallDeskCopy('DC4')).toBe('DC4 will-call desk');
-    expect(copy.storefrontPickupHintCopy('DC4')).toBe(
-      "Collect it at the DC4 will-call desk once it's ready.",
+    expect(copy.storefrontWillCallDeskCopy('Warehouse A')).toBe('Warehouse A will-call desk');
+    expect(copy.storefrontPickupHintCopy('Warehouse A')).toBe(
+      "Collect it at the Warehouse A will-call desk once it's ready.",
     );
     // A warehouse with no name (no longer listed): never "at the  will-call desk".
     expect(copy.storefrontPickupHintCopy('')).toBe("Collect it at the will-call desk once it's ready.");
@@ -243,7 +243,7 @@ describe('the words rules (plan section 6)', () => {
       name: 'Pixie Quill',
       email: 'pixie@example.org',
     }),
-    copy.storefrontPickupHintCopy('DC4'),
+    copy.storefrontPickupHintCopy('Warehouse A'),
     copy.kitsLoadFailedCopy('web'),
   ];
 

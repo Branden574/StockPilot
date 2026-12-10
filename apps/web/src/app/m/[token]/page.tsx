@@ -106,7 +106,7 @@ function PhotoGrid({
 }
 
 /**
- * Public, unauthenticated maintenance-request share page — the "L4L/DC4 has
+ * Public, unauthenticated maintenance-request share page — the "L4L/Warehouse A has
  * no StockPilot account but needs to see the photos" surface (maintenance
  * brief section 10). THE MOST DANGEROUS SURFACE IN THIS FEATURE: it renders
  * only what `resolveMaintenanceShareToken` hands back (an explicit allow-list

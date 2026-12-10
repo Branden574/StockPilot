@@ -180,8 +180,8 @@ export function isSiteOption(option: DestinationOption): boolean {
  *
  * A typed rack or crate resolves on the server only among rows of that kind
  * (`LocationsService.findRackOrCrate` filters by kind, and 0270's unique index
- * is partial over rack/crate), so a Site named "DC4" never answers a typed
- * "DC4": the server mints a real rack DC4 and stamps the item's rack label with
+ * is partial over rack/crate), so a Site named "Warehouse A" never answers a typed
+ * "Warehouse A": the server mints a real rack Warehouse A and stamps the item's rack label with
  * it. The destination lists now carry the warehouse's Site (L121), and the
  * Transfer dialog has always carried every location, so every client name
  * check (the existing labels, needs-mint, "Create new rack X?", the near-match

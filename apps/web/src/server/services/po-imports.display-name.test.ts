@@ -129,10 +129,10 @@ beforeEach(() => {
 describe('createFromUpload — display_name is persisted independently of file_name', () => {
   it('writes the name to display_name and leaves every identity/document column alone', async () => {
     const stub = stubFor();
-    await svc(stub).createFromUpload({ ...UPLOAD, displayName: 'August DC4 Book Order' });
+    await svc(stub).createFromUpload({ ...UPLOAD, displayName: 'August Warehouse A Book Order' });
 
     const row = insertedRow(stub);
-    expect(row.display_name).toBe('August DC4 Book Order');
+    expect(row.display_name).toBe('August Warehouse A Book Order');
     // Literal pins — the values spelled out, not read back off the subject.
     expect(row.file_name).toBe('image.jpg');
     expect(row.sha256).toBe('a'.repeat(64));
@@ -163,16 +163,16 @@ describe('createFromUpload — display_name is persisted independently of file_n
 
   it('trims a name before storing it', async () => {
     const stub = stubFor();
-    await svc(stub).createFromUpload({ ...UPLOAD, displayName: '  August DC4 Book Order  ' });
-    expect(insertedRow(stub).display_name).toBe('August DC4 Book Order');
+    await svc(stub).createFromUpload({ ...UPLOAD, displayName: '  August Warehouse A Book Order  ' });
+    expect(insertedRow(stub).display_name).toBe('August Warehouse A Book Order');
   });
 
   it("PRESERVES ordinary punctuation — & ' ( ) # - _ survive intact", async () => {
     const stub = stubFor();
-    const name = "Follett & Sons - Jordan's re-order (DC4) #12_final";
+    const name = "Follett & Sons - Jordan's re-order (Warehouse A) #12_final";
     await svc(stub).createFromUpload({ ...UPLOAD, displayName: name });
     expect(insertedRow(stub).display_name).toBe(
-      "Follett & Sons - Jordan's re-order (DC4) #12_final",
+      "Follett & Sons - Jordan's re-order (Warehouse A) #12_final",
     );
   });
 
@@ -195,7 +195,7 @@ describe('createFromUpload — display_name is persisted independently of file_n
     for (const cp of [0x00, 0x1b, 0x202e, 0x2066]) {
       const stub = stubFor();
       await expect(
-        svc(stub).createFromUpload({ ...UPLOAD, displayName: `August${ch(cp)}DC4` }),
+        svc(stub).createFromUpload({ ...UPLOAD, displayName: `August${ch(cp)}Warehouse A` }),
       ).rejects.toBeInstanceOf(ServiceError);
       expect(stub.chainArgs.get('po_imports.insert')).toBeUndefined();
     }
@@ -223,7 +223,7 @@ describe('createFromUpload — the name is NOT part of duplicate identity', () =
       [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
       [{ id: 'po-1', status: 'cancelled', po_number: 'DEMO-002200' }],
     );
-    const res = await svc(stub).createFromUpload({ ...UPLOAD, displayName: 'Redo of DC4' });
+    const res = await svc(stub).createFromUpload({ ...UPLOAD, displayName: 'Redo of Warehouse A' });
 
     expect(res.reimportOfCancelled).toEqual({
       predecessorImportId: 'old-import',
@@ -232,7 +232,7 @@ describe('createFromUpload — the name is NOT part of duplicate identity', () =
     });
     const row = insertedRow(stub);
     expect(row.reimported_from_id).toBe('old-import');
-    expect(row.display_name).toBe('Redo of DC4');
+    expect(row.display_name).toBe('Redo of Warehouse A');
     expect(row.sha256).toBe('a'.repeat(64));
   });
 });
@@ -244,11 +244,11 @@ describe('createFromScan — display_name is persisted independently of file_nam
     const stub = stubFor();
     await svc(stub).createFromScan({
       files: SCAN_FILES,
-      displayName: 'August DC4 Book Order',
+      displayName: 'August Warehouse A Book Order',
     });
 
     const row = insertedRow(stub);
-    expect(row.display_name).toBe('August DC4 Book Order');
+    expect(row.display_name).toBe('August Warehouse A Book Order');
     expect(row.file_name).toBe('image.jpg');
     expect(row.source_type).toBe('scan');
     expect(row.file_mime_type).toBe('image/jpeg');
@@ -310,12 +310,12 @@ function updatePayload(stub: ReturnType<typeof makeSupabaseStub>): Record<string
 describe('PoImportsService.rename', () => {
   it('sets display_name and writes NOTHING else — no approved_po_id, no status, no file_name', async () => {
     const stub = renameStub({ id: 'imp-1', display_name: null, file_name: 'image.jpg' });
-    const res = await svc(stub).rename('imp-1', '  August DC4 Book Order ');
+    const res = await svc(stub).rename('imp-1', '  August Warehouse A Book Order ');
 
-    expect(res).toEqual({ id: 'imp-1', displayName: 'August DC4 Book Order' });
+    expect(res).toEqual({ id: 'imp-1', displayName: 'August Warehouse A Book Order' });
     // The ENTIRE update payload, pinned. A future edit that smuggles another
     // column in here fails this test rather than shipping.
-    expect(updatePayload(stub)).toEqual({ display_name: 'August DC4 Book Order' });
+    expect(updatePayload(stub)).toEqual({ display_name: 'August Warehouse A Book Order' });
     // purchase_orders is never even opened, so no po_number can be reached.
     expect(stub.fromCalls).not.toContain('purchase_orders');
   });
@@ -346,7 +346,7 @@ describe('PoImportsService.rename', () => {
     // filter). PostgREST returns no row; without the guard this returned ok
     // and audited a rename that never happened.
     const stub = renameStub({ id: 'imp-1', display_name: null, file_name: 'f.csv' }, null);
-    await expect(svc(stub).rename('imp-1', 'August DC4')).rejects.toMatchObject({
+    await expect(svc(stub).rename('imp-1', 'August Warehouse A')).rejects.toMatchObject({
       code: 'not_found',
     });
     expect(mockAudit).not.toHaveBeenCalled();
@@ -358,7 +358,7 @@ describe('PoImportsService.rename', () => {
       display_name: 'July order',
       file_name: 'image.jpg',
     });
-    await svc(stub).rename('imp-1', 'August DC4 Book Order');
+    await svc(stub).rename('imp-1', 'August Warehouse A Book Order');
 
     expect(mockAudit).toHaveBeenCalledTimes(1);
     const entry = (mockAudit.mock.calls[0] as unknown as unknown[])[0] as Record<
@@ -369,18 +369,18 @@ describe('PoImportsService.rename', () => {
     expect(entry.entityType).toBe('po_import');
     expect(entry.entityId).toBe('imp-1');
     expect(entry.before).toEqual({ displayName: 'July order' });
-    expect(entry.after).toEqual({ displayName: 'August DC4 Book Order' });
+    expect(entry.after).toEqual({ displayName: 'August Warehouse A Book Order' });
     expect(entry.extra).toEqual({ fileName: 'image.jpg' });
   });
 
   it('is a no-op when the name is unchanged: no UPDATE, no audit row', async () => {
     const stub = renameStub({
       id: 'imp-1',
-      display_name: 'August DC4 Book Order',
+      display_name: 'August Warehouse A Book Order',
       file_name: 'image.jpg',
     });
-    const res = await svc(stub).rename('imp-1', 'August DC4 Book Order');
-    expect(res.displayName).toBe('August DC4 Book Order');
+    const res = await svc(stub).rename('imp-1', 'August Warehouse A Book Order');
+    expect(res.displayName).toBe('August Warehouse A Book Order');
     expect(stub.chainArgs.get('po_imports.update')).toBeUndefined();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -388,7 +388,7 @@ describe('PoImportsService.rename', () => {
   it('REFUSES a caller without purchase_orders:manage', async () => {
     const stub = renameStub({ id: 'imp-1', display_name: null, file_name: 'f.csv' });
     await expect(
-      svc(stub, { role: 'viewer' }).rename('imp-1', 'August DC4'),
+      svc(stub, { role: 'viewer' }).rename('imp-1', 'August Warehouse A'),
     ).rejects.toMatchObject({ code: 'forbidden' });
     expect(stub.fromCalls).toHaveLength(0);
   });
@@ -396,13 +396,13 @@ describe('PoImportsService.rename', () => {
   it('REFUSES when the po_imports module is not enabled for the org', async () => {
     const stub = renameStub({ id: 'imp-1', display_name: null, file_name: 'f.csv' });
     await expect(
-      svc(stub, { enabledModules: new Set<ModuleId>([]) }).rename('imp-1', 'August DC4'),
+      svc(stub, { enabledModules: new Set<ModuleId>([]) }).rename('imp-1', 'August Warehouse A'),
     ).rejects.toMatchObject({ code: 'module_disabled' });
     expect(stub.fromCalls).toHaveLength(0);
   });
 
   it('REFUSES an empty, oversized or control-character name before touching the row', async () => {
-    for (const bad of ['   ', 'x'.repeat(161), `August${ch(0x202e)}DC4`]) {
+    for (const bad of ['   ', 'x'.repeat(161), `August${ch(0x202e)}Warehouse A`]) {
       const stub = renameStub({ id: 'imp-1', display_name: null, file_name: 'f.csv' });
       await expect(svc(stub).rename('imp-1', bad)).rejects.toMatchObject({
         code: 'validation_error',

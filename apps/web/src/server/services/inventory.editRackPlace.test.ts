@@ -6,7 +6,7 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 // SETTING A RACK ON THE EDIT FORM MUST MOVE THE STOCK — owner report 2026-08-20
 //
 // It did not. Typing 7 / B on the "6 foot table" wrote bin_location '7-B' and
-// custom_fields.rack_number/_row, the detail page then read "DC4 7-B", and all
+// custom_fields.rack_number/_row, the detail page then read "Warehouse A 7-B", and all
 // ten units stayed in Unplaced with no movement written. The label said one
 // thing and the stock said another, and the Exceptions page correctly refused
 // to clear the row because it reads HOLDINGS, not labels.

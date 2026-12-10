@@ -279,7 +279,7 @@ const FORBIDDEN_PHRASES = [
   'Email sent',
   'Ticket created',
   'Request submitted to Zendesk',
-  'DC4 notified',
+  'Warehouse A notified',
   'Ticket assigned',
   'Ticket closed',
   'Ticket resolved',

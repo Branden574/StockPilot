@@ -659,7 +659,7 @@ describe('GET /api/items/search — ?rank=relevance (best match first)', () => {
           item_type: 'product',
           quantity_on_hand: 4,
           awaiting_first_receipt: false,
-          warehouse_name: 'DC4',
+          warehouse_name: 'Warehouse A',
           match: 'exact',
         },
       ],

@@ -14,7 +14,7 @@
 // ═══ ONE COMPONENT, EVERY RACK OF ITS SKU ═══
 //
 // A bundle component names ONE item row (bundle_components.item_id), and an
-// item row sits on one rack. DC4 keeps the New Hire backpack (SKU SP-X6IN2-E84)
+// item row sits on one rack. Warehouse A keeps the New Hire backpack (SKU SP-X6IN2-E84)
 // as two rows: 16-B with 134 and 18-A with 60, and the bundle names 18-A. The
 // owner's rule (2026-09-27): inside the kit, a component counts the TOTAL of
 // every orderable row with the same SKU at this warehouse, the way a person

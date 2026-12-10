@@ -76,7 +76,7 @@ describe('BundleForm components: the search picker', () => {
             item_type: 'product',
             quantity_on_hand: 40,
             awaiting_first_receipt: false,
-            warehouse_name: 'DC4',
+            warehouse_name: 'Warehouse A',
             match: 'prefix',
           },
         ],

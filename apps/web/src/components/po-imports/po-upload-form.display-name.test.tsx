@@ -80,10 +80,10 @@ describe('PoUploadForm — the PO name field', () => {
 
     await userEvent.upload(
       screen.getByLabelText('PO file (PDF or CSV)'),
-      csv('Aug_2026-DC4_book_order.csv'),
+      csv('Aug_2026-Warehouse A_book_order.csv'),
     );
 
-    await waitFor(() => expect(nameField.value).toBe('Aug 2026 DC4 book order'));
+    await waitFor(() => expect(nameField.value).toBe('Aug 2026 Warehouse A book order'));
   });
 
   it('sends the EDITED name as displayName while fileName stays the real uploaded filename', async () => {
@@ -92,11 +92,11 @@ describe('PoUploadForm — the PO name field', () => {
 
     const nameField = screen.getByLabelText('PO name');
     await userEvent.clear(nameField);
-    await userEvent.type(nameField, 'August DC4 Book Order');
+    await userEvent.type(nameField, 'August Warehouse A Book Order');
     await userEvent.click(screen.getByRole('button', { name: /Upload & parse/i }));
 
     await waitFor(() => expect(recordPoUploadAction).toHaveBeenCalledTimes(1));
-    expect(recordArg().displayName).toBe('August DC4 Book Order');
+    expect(recordArg().displayName).toBe('August Warehouse A Book Order');
     // The file itself was NOT renamed.
     expect(recordArg().fileName).toBe('image.csv');
   });
@@ -137,7 +137,7 @@ describe('PoUploadForm — the PO name field', () => {
 
     const nameField = screen.getByLabelText('PO name');
     await userEvent.clear(nameField);
-    await userEvent.paste(`August${String.fromCodePoint(0x202e)}DC4`);
+    await userEvent.paste(`August${String.fromCodePoint(0x202e)}Warehouse A`);
     await userEvent.click(screen.getByRole('button', { name: /Upload & parse/i }));
 
     await waitFor(() =>

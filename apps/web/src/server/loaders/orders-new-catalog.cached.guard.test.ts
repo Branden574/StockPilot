@@ -18,6 +18,9 @@ import { describe, expect, it } from 'vitest';
 const FILE = path.resolve(__dirname, 'orders-new-catalog.ts');
 
 const PINS: Record<string, string> = {
+  // Re-pinned 2026-12-09: a comment inside loadCatalogThumbMapCached named a real
+  // warehouse and now says Warehouse A. Code, key parts and value shape are
+  // unchanged; the key rotates once on deploy (one cache miss).
   // Re-pinned 2026-10-26 (ordering visibility, migration 0413, design 7.2): the
   // wrapper is now made per call so its entry carries the organization's tag
   // (orders-new-v2-catalog:<org>, expired with { expire: 0 } by Show or Hide),
@@ -30,7 +33,7 @@ const PINS: Record<string, string> = {
   // parts + arguments) is too and no warm entry goes cold on deploy; tags are
   // checked at read time from the call site's list.
   loadCatalogItemsCached: '44e54eeed6837b7fca2492c2bfa3ced644137e2d05630a37fb4d84295a3ce142',
-  loadCatalogThumbMapCached: '0ee26062232644ab2e21a3379c154d2333b751409951bc58cc1bff90218a3708',
+  loadCatalogThumbMapCached: '62ddfae0a82c0b3d316c520b9494adda9710185b1181af31b6ba908a5aaf16d0',
   // Re-pinned 2026-11-01 (B47 part B): the warehouse's links are read page by
   // page, ordered by charter, and a failed page names its PostgREST cause, so
   // a warehouse past 1000 links lists every delivery site (here and in the

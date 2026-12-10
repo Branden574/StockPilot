@@ -156,7 +156,7 @@ describe('mobile email actions (string assertions ONLY — never a real open in 
       used: 'default-mail',
     });
     const url = vi.mocked(Linking.openURL).mock.calls[0]![0] as string;
-    expect(url.startsWith('mailto:dc4@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
+    expect(url.startsWith('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
   });
 
   it('linkFits=false refuses to open either transport', async () => {
@@ -615,7 +615,7 @@ describe('exported copy is the literal, brief-pinned text', () => {
     const FORBIDDEN = [
       'Ticket created',
       'Request submitted to Zendesk',
-      'DC4 notified',
+      'Warehouse A notified',
       'Ticket assigned',
       'Email sent',
     ];

@@ -146,7 +146,7 @@ export function filterCatalog<T extends StorefrontItem>(
 /**
  * A catalog with each row's search text and status worked out once (added for
  * the phone, PO-1). A phone re-filters on every keystroke over every orderable
- * row (571 at DC4); building the lowercase haystack and the status per row per
+ * row (571 at Warehouse A); building the lowercase haystack and the status per row per
  * keystroke is the work this saves. Build it once per catalog answer.
  */
 export interface PreparedCatalog<T extends StorefrontItem> {
@@ -278,14 +278,14 @@ export function buildQtyMap(lines: readonly CartLineState[]): Map<string, number
 }
 
 /**
- * Success-state reference line, e.g. "SO-000049 · DC4 · 7 units".
+ * Success-state reference line, e.g. "SO-000049 · Warehouse A · 7 units".
  *
  * This used to be `orderRef()`, which rendered `SO-` plus the first 8 hex
  * characters of the order UUID. That string is visually indistinguishable from
  * the canonical `formatOrderNumber()` output but exists NOWHERE else in the
  * product — not in the orders list, not on the detail page, not in any email,
  * not on a pick or packing slip. An employee who quoted it (and, once the
- * delivery-request assistant ships, an employee who mails it to DC4) quoted a
+ * delivery-request assistant ships, an employee who mails it to Warehouse A) quoted a
  * number nobody can look up.
  *
  * The canonical number now reaches the client (createOrderRequestAction returns

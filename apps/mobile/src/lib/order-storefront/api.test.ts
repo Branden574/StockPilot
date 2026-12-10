@@ -36,7 +36,7 @@ const STOREFRONT = {
   organizationId: ORG,
   enabled: true,
   serverNow: '2026-10-04T12:00:00.000Z',
-  warehouses: [{ id: WH, name: 'DC4' }],
+  warehouses: [{ id: WH, name: 'Warehouse A' }],
   viewer: { userId: USER, role: 'manager', name: 'Pat', email: 'pat@example.org', canOrderOnBehalf: true, canApproveOrders: true },
   kitsEnabled: true,
   orgTimezone: 'America/Los_Angeles',

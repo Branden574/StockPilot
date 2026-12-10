@@ -160,7 +160,7 @@ describe('SP-040: inventory aggregation tools page past the 1000-row clamp', () 
     const { client, rangeCalls } = makeSupabase({
       inventory_items: itemPages,
       warehouses: [
-        { id: 'w1', name: 'DC4' },
+        { id: 'w1', name: 'Warehouse A' },
         { id: 'w2', name: 'North' },
       ],
     });
@@ -397,7 +397,7 @@ describe('SP-119: exportInventory advertises a count the CSV can actually match'
     const { client } = makeSupabase({});
 
     const res = (await TOOL_CATALOG.exportInventory!.execute(
-      { warehouseId: 'wh-dc4' },
+      { warehouseId: 'wh-warehouse-a' },
       ctxWith(client),
     )) as { count: number; url: string; warning?: string };
 
@@ -407,7 +407,7 @@ describe('SP-119: exportInventory advertises a count the CSV can actually match'
     expect(inventoryListMock).toHaveBeenCalledWith(
       expect.objectContaining({ warehouseId: null }),
     );
-    expect(res.url).not.toContain('wh-dc4');
+    expect(res.url).not.toContain('wh-warehouse-a');
     expect(typeof res.warning).toBe('string');
     expect(res.warning).toMatch(/warehouse/i);
   });

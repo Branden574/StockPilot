@@ -87,7 +87,7 @@ const RAW_RENTAL = {
   return_notes: null,
   notes: 'Field day',
   overdue_reminder_sent_at: null,
-  warehouse: { name: 'DC4' },
+  warehouse: { name: 'Warehouse A' },
   lines: [
     { id: 'l-1', item_id: 'i-1', quantity: '2', notes: null, item: { name: 'Canopy', sku: 'C-1' } },
     { id: 'l-2', item_id: 'i-2', quantity: 1, notes: 'blue', item: null },
@@ -160,7 +160,7 @@ describe('loadRentalDetail', () => {
     expect(res.rental).toMatchObject({
       id: RID,
       borrower_name: 'Pat from Site 4',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       overdue_reminder_sent_at: null,
     });
     expect(res.rental.lines).toEqual([

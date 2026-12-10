@@ -144,9 +144,9 @@ describe('maintenanceRelatedRows (F1-5: the request detail shows its item and lo
       relatedItemId: ITEM,
       relatedLocationId: LOC,
       relatedItem: { name: 'Atlas', sku: 'A1' },
-      relatedLocation: { name: 'Staging', warehouseName: 'DC4' },
+      relatedLocation: { name: 'Staging', warehouseName: 'Warehouse A' },
     });
-    expect(rows.location).toEqual({ value: 'Staging (DC4)', href: `/location/${LOC}` });
+    expect(rows.location).toEqual({ value: 'Staging (Warehouse A)', href: `/location/${LOC}` });
     expect(rows.item).toEqual({ value: 'Atlas (A1)', href: `/item/${ITEM}` });
   });
 
@@ -171,7 +171,7 @@ describe('maintenanceRelatedRows (F1-5: the request detail shows its item and lo
         relatedItemId: ITEM,
         relatedLocationId: LOC,
         relatedItem: { name: '  ', sku: 'A1' },
-        relatedLocation: { name: '', warehouseName: 'DC4' },
+        relatedLocation: { name: '', warehouseName: 'Warehouse A' },
       }),
     ).toEqual({ item: null, location: null });
   });

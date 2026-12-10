@@ -46,7 +46,7 @@ describe('ItemCombobox search haystack (issue: on-hand counts polluted matching)
 // lit up together and Enter could only ever pick the first one.
 describe('ItemCombobox with two records that share a SKU and a name', () => {
   const TWINS: ComboboxItem[] = [
-    { id: 'dc4', sku: 'POLO-M', name: 'Polo shirt', detail: '12 on hand' },
+    { id: 'warehouse-a', sku: 'POLO-M', name: 'Polo shirt', detail: '12 on hand' },
     { id: 'cvw', sku: 'POLO-M', name: 'Polo shirt', detail: '3 on hand' },
   ];
 

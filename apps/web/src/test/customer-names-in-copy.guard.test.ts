@@ -78,26 +78,6 @@ type Allowed = { file: string; sha256: string; why: string };
 
 const ALLOWED: readonly Allowed[] = [
   {
-    file: 'packages/core/src/maintenance/constants.ts',
-    sha256: 'dcc90e29c5b97495ad95f1756106c66ea5a23719e487f2b96cda84d3826b98a9',
-    why: "the compiled sample recipient's address (synthetic since S15): only the fallback reaches it, when the 0337 column is missing, which no database has, and the tests share it",
-  },
-  {
-    file: 'packages/core/src/maintenance/constants.ts',
-    sha256: '2183faf8d13375e43f8de2778f94b22519dd23595aa23fc89c0b6346db79d5c7',
-    why: "the compiled sample recipient's display name: the same fallback and the same tests as its address",
-  },
-  {
-    file: 'packages/core/src/orders/delivery-request-recipients.ts',
-    sha256: 'dcc90e29c5b97495ad95f1756106c66ea5a23719e487f2b96cda84d3826b98a9',
-    why: "the delivery twin of the sample recipient's address: the same fallback (no 0337 column) and the same tests",
-  },
-  {
-    file: 'packages/core/src/orders/delivery-request-recipients.ts',
-    sha256: '2183faf8d13375e43f8de2778f94b22519dd23595aa23fc89c0b6346db79d5c7',
-    why: "the delivery twin of the sample recipient's display name: the same fallback and the same tests",
-  },
-  {
     file: 'apps/web/src/server/actions/delivery-request.ts',
     sha256: 'e045115eaebeabba999e1d5bf89f63f6e14d837f67d01ec2e5ba1962dc194dfb',
     why: "the delivery-request audit label kept in audit_logs: renaming it would split the audit history, and only the platform admin's raw event view prints it",

@@ -36,7 +36,7 @@ describe('InventoryService.placementBreakdown', () => {
 
   // ── NULL locations.kind IS the Site encoding ────────────────────────────
   // 0292/0331 + reference_locations_kind_null_is_a_site: a Site row is stored
-  // with kind NULL and is never backfilled (L4L's DC4 holds 405 units that
+  // with kind NULL and is never backfilled (L4L's Main Warehouse holds 405 units that
   // way; 5 of Demo Co's 8 active locations are NULL-kind). The row SUMMARY
   // already counts those units as PLACED (derivePlacement subtracts only
   // staged + unplaced), but this breakdown coalesced NULL → 'unplaced' and
@@ -50,7 +50,7 @@ describe('InventoryService.placementBreakdown', () => {
       'item_stock_levels.select': {
         data: [
           { item_id: ITEM, location_id: 'stg', quantity: 50, locations: { name: 'PO Buffer', kind: 'staging' } },
-          { item_id: ITEM, location_id: 'site', quantity: 405, locations: { name: 'DC4', kind: null, type: 'warehouse' } },
+          { item_id: ITEM, location_id: 'site', quantity: 405, locations: { name: 'Main Warehouse', kind: null, type: 'warehouse' } },
           { item_id: ITEM, location_id: 'shelf', quantity: 5, locations: { name: 'Shelf 7', kind: null, type: 'shelf' } },
           { item_id: ITEM, location_id: 'r1', quantity: 10, locations: { name: '1-A', kind: 'rack' } },
         ],
@@ -61,14 +61,14 @@ describe('InventoryService.placementBreakdown', () => {
     const rows = (await svc.placementBreakdown([ITEM])).get(ITEM)!;
 
     expect(rows.find((r) => r.locationId === 'site')).toMatchObject({
-      label: 'DC4',
+      label: 'Main Warehouse',
       kind: 'site',
       quantity: 405,
     });
     // A NULL-kind SHELF is a place, not the building: its name, kind 'location'.
     expect(rows.find((r) => r.locationId === 'shelf')).toMatchObject({ label: 'Shelf 7', kind: 'location' });
     // Ranked with the real placements (before Staging), not with Unplaced.
-    expect(rows.map((r) => r.label)).toEqual(['1-A', 'DC4', 'Shelf 7', 'Staging']);
+    expect(rows.map((r) => r.label)).toEqual(['1-A', 'Main Warehouse', 'Shelf 7', 'Staging']);
   });
 
   it('returns an empty map for an empty id list (no round-trip)', async () => {

@@ -127,12 +127,12 @@ describe('POST /api/po-imports/scan — separate mode pairs name[i] with file[i]
     const res = await POST(
       scanRequest([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')], {
         mode: 'separate',
-        names: ['August DC4 Book Order', 'September Follett Restock', 'Uniform reorder'],
+        names: ['August Warehouse A Book Order', 'September Follett Restock', 'Uniform reorder'],
       }),
     );
     expect(res.status).toBe(200);
     expect(pairs()).toEqual([
-      ['a.pdf', 'August DC4 Book Order'],
+      ['a.pdf', 'August Warehouse A Book Order'],
       ['b.pdf', 'September Follett Restock'],
       ['c.pdf', 'Uniform reorder'],
     ]);
@@ -202,7 +202,7 @@ describe('POST /api/po-imports/scan — combined mode is ONE import with ONE nam
     const res = await POST(
       scanRequest([pdf('page1.pdf'), pdf('page2.pdf'), pdf('page3.pdf')], {
         mode: 'combined',
-        names: ['August DC4 Book Order'],
+        names: ['August Warehouse A Book Order'],
       }),
     );
     expect(res.status).toBe(200);
@@ -212,7 +212,7 @@ describe('POST /api/po-imports/scan — combined mode is ONE import with ONE nam
       displayName: string | null;
     };
     expect(arg.files.map((f) => f.fileName)).toEqual(['page1.pdf', 'page2.pdf', 'page3.pdf']);
-    expect(arg.displayName).toBe('August DC4 Book Order');
+    expect(arg.displayName).toBe('August Warehouse A Book Order');
   });
 
   it('REFUSES a per-file array in combined mode — one import takes one name', async () => {
@@ -231,15 +231,15 @@ describe('POST /api/po-imports/scan — combined mode is ONE import with ONE nam
   });
 
   it('a single file is always combined and takes the one name', async () => {
-    await POST(scanRequest([pdf('image.jpg')], { names: ['August DC4 Book Order'] }));
-    expect(pairs()).toEqual([['image.jpg', 'August DC4 Book Order']]);
+    await POST(scanRequest([pdf('image.jpg')], { names: ['August Warehouse A Book Order'] }));
+    expect(pairs()).toEqual([['image.jpg', 'August Warehouse A Book Order']]);
   });
 
   it("mode='separate' with only ONE file falls back to combined and still takes one name", async () => {
     await POST(
-      scanRequest([pdf('image.jpg')], { mode: 'separate', names: ['August DC4 Book Order'] }),
+      scanRequest([pdf('image.jpg')], { mode: 'separate', names: ['August Warehouse A Book Order'] }),
     );
-    expect(pairs()).toEqual([['image.jpg', 'August DC4 Book Order']]);
+    expect(pairs()).toEqual([['image.jpg', 'August Warehouse A Book Order']]);
   });
 });
 
@@ -314,7 +314,7 @@ describe('POST /api/po-imports/scan — old clients and rejected names', () => {
   it('REFUSES a bidi-override name with 400 and never calls the service', async () => {
     // U+202E built by codepoint — a raw one here would visually reverse this
     // line in a diff viewer, which is the whole reason the rule exists.
-    const spoof = `August${String.fromCodePoint(0x202e)}DC4`;
+    const spoof = `August${String.fromCodePoint(0x202e)}Warehouse A`;
     const res = await POST(scanRequest([pdf('a.pdf')], { names: [spoof] }));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({

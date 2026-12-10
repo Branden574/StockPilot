@@ -175,7 +175,7 @@ const FORBIDDEN = [
   'ticket assigned',
   'request submitted',
   'zendesk',
-  'dc4 notified',
+  'warehouse-a notified',
   'general improvements',
   'various improvements',
   'bug fixes and improvements',
@@ -893,7 +893,7 @@ describe('release registry', () => {
     expect(hits).toEqual([]);
     // The shape check bites: a named person notified, whatever the name.
     expect(NAMED_PERSON_NOTIFIED.test('Your request is saved and Morgan notified.')).toBe(true);
-    expect(NAMED_PERSON_NOTIFIED.test('DC4 is not notified by StockPilot.')).toBe(false);
+    expect(NAMED_PERSON_NOTIFIED.test('Warehouse A is not notified by StockPilot.')).toBe(false);
   });
 
   it('uses no emoji and no exclamation marks: plain professional prose', () => {

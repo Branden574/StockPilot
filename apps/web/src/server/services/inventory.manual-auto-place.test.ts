@@ -309,7 +309,7 @@ describe('InventoryService.create — manual auto-place onto a typed rack', () =
 
   it('an explicit primaryLocationId is a LABEL: the insert omits it (stock seeds Unplaced), it is written straight after, and auto-place moves from Unplaced', async () => {
     // Owner decision 2026-09-24: a manual create never seeds stock AT the
-    // primary location (a SITE such as "DC4"); that printed "DC4" in the Items
+    // primary location (a SITE such as "Warehouse A"); that printed "Warehouse A" in the Items
     // Rack column and kept the stock out of the put-away list.
     const stub = buildStub({
       'locations.select': { data: [{ id: 'rack-28a', name: '28-A' }], error: null },
@@ -358,12 +358,12 @@ describe('InventoryService.create — manual auto-place onto a typed rack', () =
       },
       'inventory_items.update': () => {
         order.push('label');
-        return { data: { primary_location_id: 'site-dc4' }, error: null };
+        return { data: { primary_location_id: 'site-warehouse-a' }, error: null };
       },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
 
-    const created = (await svc.create({ ...BASE, primaryLocationId: 'site-dc4' })) as unknown as {
+    const created = (await svc.create({ ...BASE, primaryLocationId: 'site-warehouse-a' })) as unknown as {
       primary_location_id: string | null;
     };
 
@@ -371,7 +371,7 @@ describe('InventoryService.create — manual auto-place onto a typed rack', () =
     const args = stub.chainArgsAll.get('inventory_items.update')?.[0] ?? [];
     expect(args).toContainEqual(['id', 'item-new']);
     expect(args.some((a) => a[0] === 'organization_id')).toBe(true);
-    expect(created.primary_location_id).toBe('site-dc4');
+    expect(created.primary_location_id).toBe('site-warehouse-a');
   });
 
   it('a label write that fails never fails the create (the item and its stock are saved)', async () => {
@@ -381,15 +381,15 @@ describe('InventoryService.create — manual auto-place onto a typed rack', () =
       'inventory_items.update': { data: null, error: { message: 'permission denied for table inventory_items' } },
     });
     const svc = new InventoryService(makeServiceContext(stub.client));
-    await expect(svc.create({ ...BASE, primaryLocationId: 'site-dc4' })).resolves.toBeTruthy();
+    await expect(svc.create({ ...BASE, primaryLocationId: 'site-warehouse-a' })).resolves.toBeTruthy();
     expect(transferCall(stub)).toBeDefined();
   });
 
   it('a create with NO opening stock keeps the primary on the insert (the trigger seeds nothing) and writes no label', async () => {
     const stub = buildStub({});
     const svc = new InventoryService(makeServiceContext(stub.client));
-    await svc.create({ ...BASE, quantityOnHand: 0, binLocation: null, primaryLocationId: 'site-dc4' });
-    expect(insertedItemRow(stub).primary_location_id).toBe('site-dc4');
+    await svc.create({ ...BASE, quantityOnHand: 0, binLocation: null, primaryLocationId: 'site-warehouse-a' });
+    expect(insertedItemRow(stub).primary_location_id).toBe('site-warehouse-a');
     expect(stub.chainArgs.get('inventory_items.update')).toBeUndefined();
     expect(openedLines(stub)).toEqual([]);
   });

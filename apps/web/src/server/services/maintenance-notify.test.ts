@@ -125,7 +125,7 @@ beforeEach(() => {
 });
 
 describe('resolveMaintenanceAudience — permission resolution (never _notify_recipients)', () => {
-  it('permission test 10 (the DC4-lead case): a VIEWER granted read_all via user_permission_overrides IS included; a staff member with no grants is NOT', async () => {
+  it('permission test 10 (the Warehouse A-lead case): a VIEWER granted read_all via user_permission_overrides IS included; a staff member with no grants is NOT', async () => {
     buildAdmin({
       members: [
         { user_id: 'jordan', role: 'viewer' },
@@ -803,7 +803,7 @@ describe('§20 sweep — no false-confirmation language anywhere in this module\
 
     expect(/\bsent\b/i.test(src)).toBe(false);
     expect(/ticket created/i.test(src)).toBe(false);
-    expect(/notified dc4/i.test(src)).toBe(false);
+    expect(/notified warehouse-a/i.test(src)).toBe(false);
     // A named person notified, whatever the name (case-sensitive: `<Name> notified`).
     expect(/\b[A-Z][a-z]+ notified\b/.test(src)).toBe(false);
     expect(/ticket assigned/i.test(src)).toBe(false);

@@ -31,7 +31,7 @@ const cand = (id: string, over: Record<string, unknown> = {}) => ({
   binLocation: id === A ? '22-A' : '22-C',
   placementLabel: id === A ? '22-A' : '22-C',
   charterName: null,
-  warehouseName: 'DC4',
+  warehouseName: 'Warehouse A',
   quantityOnHand: id === A ? 9 : 4,
   status: 'active',
   ...over,

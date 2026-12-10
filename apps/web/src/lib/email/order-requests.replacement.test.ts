@@ -54,7 +54,7 @@ beforeEach(() => {
   adminHolder.client = makeSupabaseStub({
     'public_email_unsubscribes.select.maybeSingle': { data: null, error: null },
     'order_request_lines.select': { data: [], error: null },
-    'warehouses.select.maybeSingle': { data: { name: 'DC4' }, error: null },
+    'warehouses.select.maybeSingle': { data: { name: 'Warehouse A' }, error: null },
   }).client;
 });
 

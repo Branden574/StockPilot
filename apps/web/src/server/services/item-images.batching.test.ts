@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *
  * The catalog thumbnails pass up to 500 ids, exports and the reports PDF up to
  * 1000. One `.in()` past ~215 uuids answers 414 locally and fails as "fetch
- * failed" in production after ~7 s of retries, so a DC4-sized catalog lost
+ * failed" in production after ~7 s of retries, so a Warehouse A-sized catalog lost
  * every photo. Batching keeps the primary-first pick: all of one item's rows
  * sit in one batch.
  */

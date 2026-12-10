@@ -15,23 +15,23 @@ import {
   parseNewRackConfirmationDetail,
 } from './new-rack-confirmation';
 
-/** DC4's racks, as the phone guard's own test has them (create-rack-check.test.ts). */
-const DC4 = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
+/** Warehouse A's racks, as the phone guard's own test has them (create-rack-check.test.ts). */
+const WAREHOUSE_A = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
 
 describe('newRackConfirmationDetail', () => {
   it('words the 2026-09-24 incident exactly as the phone does, near-matches first', () => {
     const detail = newRackConfirmationDetail({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
     });
     expect(detail).toEqual({
       reason: NEW_RACK_REQUIRES_CONFIRMATION,
       label: '1-B',
       title: 'Create new rack 1-B?',
       message:
-        '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
       suggestions: ['17-B', '18-B'],
       canCreateRack: true,
     });
@@ -40,9 +40,9 @@ describe('newRackConfirmationDetail', () => {
   it('for a member whose yes cannot put the stock on the rack, says what saving does and marks it', () => {
     const detail = newRackConfirmationDetail({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
       blockedBy: 'create_rack',
     });
     expect(detail).toEqual({
@@ -50,7 +50,7 @@ describe('newRackConfirmationDetail', () => {
       label: '1-B',
       title: 'Rack 1-B does not exist',
       message:
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
       suggestions: ['17-B', '18-B'],
       canCreateRack: false,
     });
@@ -73,9 +73,9 @@ describe('newRackConfirmationDetail', () => {
     expect(
       newRackConfirmationDetail({
         label: '17-b ',
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         quantity: 5,
-        existingLabels: DC4,
+        existingLabels: WAREHOUSE_A,
       }),
     ).toBeNull();
   });
@@ -84,9 +84,9 @@ describe('newRackConfirmationDetail', () => {
 describe('parseNewRackConfirmationDetail', () => {
   const detail = newRackConfirmationDetail({
     label: '1-B',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     quantity: 130,
-    existingLabels: DC4,
+    existingLabels: WAREHOUSE_A,
   })!;
 
   it('reads back what the server sends, including over JSON', () => {
@@ -111,9 +111,9 @@ describe('parseNewRackConfirmationDetail', () => {
   it('reads whether the yes creates the rack, and only an explicit false says it does not', () => {
     const blocked = newRackConfirmationDetail({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
       blockedBy: 'move_stock',
     })!;
     expect(parseNewRackConfirmationDetail(JSON.parse(JSON.stringify(blocked)))).toEqual(blocked);

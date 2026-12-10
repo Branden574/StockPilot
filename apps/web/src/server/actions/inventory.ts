@@ -920,7 +920,7 @@ export async function transferStockAction(
       //
       // These two buckets were refused TOGETHER, and lumping them cost 220
       // books on 2026-07-23. A manager created a test rack (100-A, a rack number
-      // the DC4 floor does not have), moved 242 units onto it from Staging,
+      // the Warehouse A floor does not have), moved 242 units onto it from Staging,
       // and then had to get them off again. Every destination list filtered
       // BOTH buckets out, so the only two affordances were "transfer to
       // another REAL rack" and "Remove from rack" — which is a WRITE-OFF. They
@@ -1287,7 +1287,7 @@ export async function placeStockAction(
     // Stamp the placement label now that the stock physically sits here —
     // except on a SITE (L121). stampPlacementBin would write the Site's NAME
     // over bin_location, the rack label every pick slip and packing slip
-    // prints, and a Site name read as a rack is the "items went under rack DC4"
+    // prints, and a Site name read as a rack is the "items went under rack Warehouse A"
     // confusion (2026-09-24). Stock put back on the Site joins the rest of the
     // item there; the label still names the rack the item's placed stock is on.
     if (!destIsSite) await invSvc.stampPlacementBin([data.itemId], dest);

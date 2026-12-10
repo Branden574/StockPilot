@@ -112,7 +112,7 @@ describe('MaintenanceRequestForm', () => {
   it('(13) there is NO recipient field anywhere — To/CC are not user-editable', () => {
     renderForm();
     expect(screen.queryByLabelText(/to\b/i)).toBeNull();
-    expect(screen.queryByDisplayValue('dc4@sampleorg.test')).toBeNull();
+    expect(screen.queryByDisplayValue('wh-a@sampleorg.test')).toBeNull();
     expect(screen.queryByDisplayValue('jstone@site1.test')).toBeNull();
   });
 

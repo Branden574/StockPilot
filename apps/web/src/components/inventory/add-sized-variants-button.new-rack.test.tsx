@@ -49,7 +49,7 @@ const SOURCE = {
 function askedAbout(label: string, units: number, blockedBy: NewRackBlocker | null = null) {
   const detail = newRackConfirmationDetail({
     label,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     quantity: units,
     existingLabels: ['17-B', '18-B', '20-A'],
     blockedBy,
@@ -93,7 +93,7 @@ describe('AddSizedVariantsButton: the inherited rack does not exist', () => {
     expect(within(question).getByText('Create new rack 1-B?')).toBeInTheDocument();
     expect(
       within(question).getByText(
-        '1-B does not exist in DC4 yet. Continuing creates it and moves 5 units into it. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet. Continuing creates it and moves 5 units into it. Did you mean 17-B or 18-B?',
       ),
     ).toBeInTheDocument();
     expect(call(0)).not.toHaveProperty('confirmNewRack');
@@ -170,7 +170,7 @@ describe('AddSizedVariantsButton: the inherited rack does not exist', () => {
     expect(within(question).getByText('Rack 1-B does not exist')).toBeInTheDocument();
     expect(
       within(question).getByText(
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 5 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 5 units on a rack. Did you mean 17-B or 18-B?',
       ),
     ).toBeInTheDocument();
     expect(

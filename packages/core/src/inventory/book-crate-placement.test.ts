@@ -771,11 +771,11 @@ describe('bookCratePlacementWillSync — do not ask about a write that cannot ha
       }),
     ).toBe(true);
   });
-  it('stock also on a Site (migration 0292 DC4) → SPLIT, the sync skips', () => {
+  it('stock also on a Site (migration 0292 Warehouse A) → SPLIT, the sync skips', () => {
     expect(
       bookCratePlacementWillSync({
         ...base,
-        placedHoldings: [{ locationId: 'dc4', quantity: 405 }],
+        placedHoldings: [{ locationId: 'warehouse-a', quantity: 405 }],
       }),
     ).toBe(false);
   });

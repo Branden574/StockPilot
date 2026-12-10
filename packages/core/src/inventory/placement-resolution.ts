@@ -74,7 +74,7 @@
  *   2. `bin_location`, the free-text label. FRESH since 0335 (the put-away
  *      stamps it and nothing else), which is exactly why it now outranks
  *      nothing and is outranked by nothing above it.
- *   3. the primary location (SITE) name, e.g. "DC4".
+ *   3. the primary location (SITE) name, e.g. "Warehouse A".
  *   4. nothing is known.
  *
  * ───────────────────────────────────────────────────────────────────────────
@@ -121,7 +121,7 @@ export interface PlacementInput {
   customFields: Record<string, unknown> | null | undefined;
   /** `inventory_items.bin_location`. Omit when the caller does not select it. */
   binLocation?: string | null;
-  /** The item's primary location (SITE) name, e.g. "DC4". */
+  /** The item's primary location (SITE) name, e.g. "Warehouse A". */
   siteName?: string | null;
   /**
    * Rack/crate `item_stock_levels` rows for THIS item. Carry `kind` (both
@@ -236,7 +236,7 @@ export function holdingsContradictRack(
 
 /**
  * The resolution as ONE line — "38-A ×8 · Blue Shelf ×4", "Rack 39-B · Crate
- * Red 5", "Blue Shelf", "DC4". The render for any surface with a single cell
+ * Red 5", "Blue Shelf", "Warehouse A". The render for any surface with a single cell
  * to spend (the cycle-count sheet, the rental catalog card, a list row's
  * secondary line).
  *

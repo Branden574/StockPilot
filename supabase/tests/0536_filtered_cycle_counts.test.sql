@@ -105,8 +105,8 @@ insert into public.organization_modules (organization_id, module_id, tier, enabl
   on conflict (organization_id, module_id) do update set enabled = excluded.enabled;
 update public.organizations set all_modules_comp = false where id in (:orgA, :orgA2, :orgB);
 insert into public.warehouses (id, organization_id, name, code, status) values
-  (:w1,  :orgA,  'F14 DC-4',   'F14-DC4',  'active'),
-  (:w2,  :orgA,  'F14 DC-9',   'F14-DC9',  'active'),
+  (:w1,  :orgA,  'F14 Warehouse A',   'F14-Warehouse A',  'active'),
+  (:w2,  :orgA,  'F14 Warehouse C',   'F14-Warehouse C',  'active'),
   (:w3,  :orgA,  'F14 DC-BIG', 'F14-BIG',  'active'),
   (:wA2, :orgA2, 'F14 A2 Main', 'F14-A2',  'active'),
   (:wB,  :orgB,  'F14 B Main',  'F14-B',   'active');
@@ -336,7 +336,7 @@ select is(pg_temp.try(:mgr, pg_temp.st('both', '5'), pg_temp.brief_only(), 'sele
 select is(pg_temp.try(:mgr, pg_temp.st('both', '10'),
             pg_temp.brief_only() || $$; delete from public.item_stock_levels where item_id = 'f1453600-0000-4000-8000-0000000000d6'; update public.inventory_items set quantity_on_hand = 0, deleted_at = now() where id = 'f1453600-0000-4000-8000-0000000000d6'$$,
             'select pg_temp.lines_of(pg_temp.newest())'),
-  'b1=4,p1=9,p2=0', 'F6 the book at 2 in DC-9 changes nothing in DC-4 (with or without it)');
+  'b1=4,p1=9,p2=0', 'F6 the book at 2 in Warehouse C changes nothing in Warehouse A (with or without it)');
 select is(pg_temp.try(:mgr, pg_temp.st('both', '10'), pg_temp.brief_only(),
             $$select (select c.warehouse_id::text || ' ' || c.scope from public.cycle_counts c where c.id = pg_temp.newest())$$),
   'f1453600-0000-4000-8000-0000000000c1 selection', 'F6b a filtered count is a selection headed by its warehouse (D-2)');
@@ -384,7 +384,7 @@ select is(pg_temp.try(:mgr, format($q$select jsonb_array_length((%s)::jsonb -> '
   '0', 'V2e offset 100000 (the stop) answers an empty page');
 
 -- ══ Z. Nothing matched ═════════════════════════════════════════════════════
-select is(pg_temp.try(:mgr, pg_temp.st('books', '1')), 'P0001:cycle_count_no_items', 'Z1 books under 1 in DC-4: nothing matched, refused');
+select is(pg_temp.try(:mgr, pg_temp.st('books', '1')), 'P0001:cycle_count_no_items', 'Z1 books under 1 in Warehouse A: nothing matched, refused');
 select is(pg_temp.try(:mgr, format($q$select count(*)::text from public.cycle_counts where organization_id = %L$q$, 'f1453600-0000-4000-8000-00000000000a')),
   '0', 'Z1b no count of org A was left behind');
 select is(pg_temp.try(:mgr, format($q$select ((%s)::jsonb - 'rows')::text$q$, substr(pg_temp.pv('books', '1'), 8))),
@@ -429,7 +429,7 @@ select is(pg_temp.try(:mgr, pg_temp.st('both', '1000000001')), '22023:filter_thr
 select is(pg_temp.try(:mgr, pg_temp.st('both', '9.12345')),    '22023:filter_threshold_invalid', 'G3 five decimal places refused');
 select is(pg_temp.try(:mgr, pg_temp.pv('both', '0')),          '22023:filter_threshold_invalid', 'G3 the preview refuses the same');
 select is(pg_temp.try(:mgr, pg_temp.st('both', '1000000'), null, $$select (select count(*)::text from public.cycle_count_lines where cycle_count_id = pg_temp.newest())$$),
-  '7', 'G3 a million is accepted (every countable DC-4 record)');
+  '7', 'G3 a million is accepted (every countable Warehouse A record)');
 select is(pg_temp.try(:mgr, pg_temp.st('frogs', '10')),        '22023:invalid_argument', 'G4 an unknown type is refused');
 select is(pg_temp.try(:mgr, pg_temp.st('both', '10', null, null)), '22023:invalid_argument', 'G4 no warehouse is refused');
 select is(pg_temp.try(:mgr, pg_temp.st('both', '10', null, 'f1453600-0000-4000-8000-0000000000c1', 'f1453600-0000-4000-8000-00000000000a', repeat('n', 2001))),
@@ -486,7 +486,7 @@ select is((select (filter_criteria->'below')::text from public.cycle_counts wher
 select is((select string_agg(k, ',' order by k) from jsonb_object_keys((select filter_criteria from public.cycle_counts where id = :cF)) k),
   'below,kind,types,v,warehouseId,warehouseName', 'C3 the stored criteria hold exactly six keys and no totals');
 select is((select filter_criteria::text from public.cycle_counts where id = :cF),
-  '{"v": 1, "kind": "filter", "below": 10, "types": "both", "warehouseId": "f1453600-0000-4000-8000-0000000000c1", "warehouseName": "F14 DC-4"}',
+  '{"v": 1, "kind": "filter", "below": 10, "types": "both", "warehouseId": "f1453600-0000-4000-8000-0000000000c1", "warehouseName": "F14 Warehouse A"}',
   'C3 their values');
 select is((select scope || '/' || status || '/' || started_by::text from public.cycle_counts where id = :cF),
   'selection/in_progress/f1453600-0000-4000-8000-0000000000a1', 'C3 the header: a selection, open, started by the caller');
@@ -521,7 +521,7 @@ select is(pg_temp.try(:mgr, format($q$update public.cycle_counts set notes = 'sh
   '1', 'C1b the notes of a filtered count stay editable');
 select is(pg_temp.try(null, $$with d as (delete from public.warehouses where id = 'f1453600-0000-4000-8000-0000000000c1' returning 1) select count(*)::text from d$$, null,
             format($q$select coalesce(warehouse_id::text, 'null') || '/' || (filter_criteria->>'warehouseName') from public.cycle_counts where id = %L$q$, :cF), null),
-  'null/F14 DC-4', 'C1b deleting the warehouse (table owner) sets the header warehouse to null and keeps the criteria');
+  'null/F14 Warehouse A', 'C1b deleting the warehouse (table owner) sets the header warehouse to null and keeps the criteria');
 select is(pg_temp.try(:admA, $$with d as (delete from public.warehouses where id = 'f1453600-0000-4000-8000-0000000000c1' returning 1) select count(*)::text from d$$,
             'grant delete on public.warehouses to authenticated',
             format($q$select coalesce(warehouse_id::text, 'null') from public.cycle_counts where id = %L$q$, :cF)),
@@ -658,7 +658,7 @@ select is(pg_temp.try(:mgr, $$select coalesce(public.cycle_count_assignee_block(
 select is(pg_temp.try(:mgr, $$select coalesce(public.cycle_count_assignee_block(p_organization_id => 'f1453600-0000-4000-8000-00000000000a',
             p_user_id => 'f1453600-0000-4000-8000-0000000000a2', p_count_id => null,
             p_warehouse_ids => array['f1453600-0000-4000-8000-0000000000c1']::uuid[], p_unwarehoused => false), 'null')$$),
-  'null', 'A1 the staff member of DC-4 can');
+  'null', 'A1 the staff member of Warehouse A can');
 
 -- ══ L. More than 1,000 matches ═════════════════════════════════════════════
 select is(pg_temp.try(:mgr, format($q$select ((%s)::jsonb - 'rows')::text$q$, substr(pg_temp.pv('both', '10', 0, 25, 'f1453600-0000-4000-8000-0000000000c3'), 8))),

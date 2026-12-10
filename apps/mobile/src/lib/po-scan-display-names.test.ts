@@ -17,25 +17,25 @@ describe('buildDisplayNames — separate mode (one import per file)', () => {
   it('returns one entry per sent file, in file order', () => {
     expect(
       buildDisplayNames({
-        names: ['August DC4 Books', 'Sept Uniforms', 'Lab supplies'],
+        names: ['August Warehouse A Books', 'Sept Uniforms', 'Lab supplies'],
         sentIndices: [0, 1, 2],
         mode: 'separate',
       }),
-    ).toEqual(['August DC4 Books', 'Sept Uniforms', 'Lab supplies']);
+    ).toEqual(['August Warehouse A Books', 'Sept Uniforms', 'Lab supplies']);
   });
 
   it('a DROPPED MIDDLE FRAME takes its name with it — the surviving names stay on their own files', () => {
     // Frame 1 ("Sept Uniforms") failed to resize and was left out of the upload,
     // so two files travel. The array must be the names of THOSE two files.
     const built = buildDisplayNames({
-      names: ['August DC4 Books', 'Sept Uniforms', 'Lab supplies'],
+      names: ['August Warehouse A Books', 'Sept Uniforms', 'Lab supplies'],
       sentIndices: [0, 2],
       mode: 'separate',
     });
-    expect(built).toEqual(['August DC4 Books', 'Lab supplies']);
+    expect(built).toEqual(['August Warehouse A Books', 'Lab supplies']);
     // Spelled out because this is the whole point: NOT the captured order
     // truncated to length 2, which would name the second file "Sept Uniforms".
-    expect(built).not.toEqual(['August DC4 Books', 'Sept Uniforms']);
+    expect(built).not.toEqual(['August Warehouse A Books', 'Sept Uniforms']);
     expect(built).toHaveLength(2);
   });
 
@@ -82,11 +82,11 @@ describe('buildDisplayNames — combined mode (pages of one PO)', () => {
   it('returns EXACTLY ONE entry for four files', () => {
     expect(
       buildDisplayNames({
-        names: ['August DC4 Book Order'],
+        names: ['August Warehouse A Book Order'],
         sentIndices: [0, 1, 2, 3],
         mode: 'combined',
       }),
-    ).toEqual(['August DC4 Book Order']);
+    ).toEqual(['August Warehouse A Book Order']);
   });
 
   it('ignores per-page names — the merged import takes the single name field', () => {
@@ -141,11 +141,11 @@ describe('buildDisplayNames — normalization matches the shared schema', () => 
   it('trims, and a whitespace-only entry becomes null (never an empty string)', () => {
     expect(
       buildDisplayNames({
-        names: ['  August DC4  ', '   '],
+        names: ['  August Warehouse A  ', '   '],
         sentIndices: [0, 1],
         mode: 'separate',
       }),
-    ).toEqual(['August DC4', null]);
+    ).toEqual(['August Warehouse A', null]);
   });
 
   it('a name at the shared maximum length survives untouched', () => {

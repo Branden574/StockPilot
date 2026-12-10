@@ -13,7 +13,7 @@ import { SuppliersService } from './suppliers';
  * B158 (b): a supplier or location edit writes an audit row, as its archive
  * and restore do. The row holds the changed fields as they were (before) and
  * as they are now (after), so the Audit log's drawer lists each change, a
- * cleared field included ("Dana Reyes -> —"). Made-up data only.
+ * cleared field included ("Sam Taylor -> —"). Made-up data only.
  */
 
 const ID = '00000000-0000-4000-8000-0000000000b1';
@@ -42,7 +42,7 @@ describe('SuppliersService.update writes an audit row', () => {
         data: {
           id: ID,
           name: 'Harbor Paper Co',
-          contact_name: 'Dana Reyes',
+          contact_name: 'Sam Taylor',
           email: 'orders@harbor.example',
           phone: null,
           website: null,
@@ -72,7 +72,7 @@ describe('SuppliersService.update writes an audit row', () => {
     expect(row).toMatchObject({ event: 'supplier.updated', entityType: 'supplier', entityId: ID });
     expect(diffMetadataFields(row.before, row.after)).toEqual([
       { field: 'name', before: 'Harbor Paper Co', after: 'Harbor Paper Company' },
-      { field: 'contact_name', before: 'Dana Reyes', after: '—' },
+      { field: 'contact_name', before: 'Sam Taylor', after: '—' },
     ]);
   });
 

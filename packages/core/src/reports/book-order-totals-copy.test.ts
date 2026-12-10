@@ -40,7 +40,7 @@ const SHOWING_ANSWER = {
   range: { key: 'custom' as const, from: '2026-09-01', to: '2026-09-30' },
   summary: { firstOrderDate: '2026-09-03', lastOrderDate: '2026-09-18' },
   filters: {
-    warehouse: { id: W1, name: 'DC4', status: 'active' },
+    warehouse: { id: W1, name: 'Warehouse A', status: 'active' },
     charter: ALDER,
     noCharter: false,
   },
@@ -114,7 +114,7 @@ function rendered(): string[] {
     copy.bookReportRangeLine({ key: 'custom', from: '2026-09-01', to: '2026-09-28' }),
     copy.bookReportZoneLine({ timeZone: 'America/Los_Angeles', timeZoneFallback: true }),
     copy.bookReportInProgressDetail(guardLabels),
-    copy.bookReportWarehouseLine({ id: 'w', name: 'DC4', status: 'active' }, 'view'),
+    copy.bookReportWarehouseLine({ id: 'w', name: 'Warehouse A', status: 'active' }, 'view'),
     copy.bookReportWarehouseLine({ id: 'w', name: 'North', status: 'archived' }, 'explicit'),
     copy.bookReportWarehouseLine(null, 'all'),
     copy.bookReportCategoryLine({ id: 'c', name: 'Fiction', deleted: true }, false) ?? '',
@@ -158,9 +158,9 @@ function rendered(): string[] {
     copy.bookReportOfflineAsOf('2026-09-28 10:42'),
     copy.bookReportTableCaption('copies', 1, 2),
     copy.bookReportViewOrdersLabel('Book A'),
-    copy.bookReportViewChangedLine({ id: 'w5', name: 'DC5' }, 'DC4'),
-    copy.bookReportViewChangedLine({ id: 'w5', name: null }, 'DC4'),
-    copy.bookReportViewChangedLine({ id: null, name: null }, 'DC4'),
+    copy.bookReportViewChangedLine({ id: 'w5', name: 'DC5' }, 'Warehouse A'),
+    copy.bookReportViewChangedLine({ id: 'w5', name: null }, 'Warehouse A'),
+    copy.bookReportViewChangedLine({ id: null, name: null }, 'Warehouse A'),
     copy.bookReportShowViewLabel({ id: 'w5', name: 'DC5' }),
     copy.bookReportShowViewLabel({ id: 'w5', name: null }),
     copy.bookReportShowViewLabel({ id: null, name: null }),
@@ -196,11 +196,11 @@ function rendered(): string[] {
     ...Object.values(calendar.CALENDAR_COPY),
     copy.bookReportEmptyCharterHint({
       range: { key: 'all' },
-      filters: { charter: ALDER, warehouse: { id: W1, name: 'DC4', status: 'active' } },
+      filters: { charter: ALDER, warehouse: { id: W1, name: 'Warehouse A', status: 'active' } },
     }) ?? '',
     copy.bookReportEmptyCharterHint({
       range: { key: 'today' },
-      filters: { charter: ALDER, warehouse: { id: W1, name: 'DC4', status: 'active' } },
+      filters: { charter: ALDER, warehouse: { id: W1, name: 'Warehouse A', status: 'active' } },
     }) ?? '',
     copy.BOOK_REPORT_UI.warehouseView,
     copy.BOOK_REPORT_UI.choiceLoading,
@@ -389,15 +389,15 @@ describe('Book Order Totals wording', () => {
   });
 
   it('the warehouse view notice names the view it moved to, or says it changed', () => {
-    expect(copy.bookReportViewChangedLine({ id: 'w5', name: 'DC5' }, 'DC4')).toBe(
-      'Your warehouse view is now DC5. This report still shows DC4.',
+    expect(copy.bookReportViewChangedLine({ id: 'w5', name: 'DC5' }, 'Warehouse A')).toBe(
+      'Your warehouse view is now DC5. This report still shows Warehouse A.',
     );
     expect(copy.bookReportShowViewLabel({ id: 'w5', name: 'DC5' })).toBe('Show DC5');
-    expect(copy.bookReportViewChangedLine({ id: 'w5', name: null }, 'DC4')).toBe(
-      'Your warehouse view has changed. This report still shows DC4.',
+    expect(copy.bookReportViewChangedLine({ id: 'w5', name: null }, 'Warehouse A')).toBe(
+      'Your warehouse view has changed. This report still shows Warehouse A.',
     );
-    expect(copy.bookReportViewChangedLine({ id: null, name: null }, 'DC4')).toBe(
-      'Your warehouse view is now all warehouses. This report still shows DC4.',
+    expect(copy.bookReportViewChangedLine({ id: null, name: null }, 'Warehouse A')).toBe(
+      'Your warehouse view is now all warehouses. This report still shows Warehouse A.',
     );
     expect(copy.bookReportShowViewLabel({ id: null, name: 'ignored' })).toBe('Show all warehouses');
     expect(copy.bookReportTableCaption('title', 2, 44)).toBe(
@@ -499,7 +499,7 @@ describe('charter words (0382)', () => {
     expect(copy.bookReportOrderCharterText({ charterId: null }, labels)).toBe('No charter');
   });
   it('the empty hint for one charter at one warehouse names the dates only when dates are chosen', () => {
-    const wh = { id: W1, name: 'DC4', status: 'active' };
+    const wh = { id: W1, name: 'Warehouse A', status: 'active' };
     const hint = (key: string, charter: object | null, warehouse: object | null) =>
       copy.bookReportEmptyCharterHint({
         range: { key: key as never },
@@ -593,7 +593,7 @@ describe('Showing (brief 8)', () => {
     ).toEqual([
       { key: 'charter', text: 'Charter Alder · CH-A' },
       { key: 'range', text: 'Sep 1 – Sep 30, 2026' },
-      { key: 'warehouse', text: 'Warehouse: DC4 (your warehouse view)' },
+      { key: 'warehouse', text: 'Warehouse: Warehouse A (your warehouse view)' },
       { key: 'status', text: 'Eligible orders' },
     ]);
   });
@@ -602,7 +602,7 @@ describe('Showing (brief 8)', () => {
       { ...SHOWING_ANSWER, warehouse: { source: 'explicit' } },
       ['awaiting'],
     );
-    expect(explicit.find((p) => p.key === 'warehouse')?.text).toBe('Warehouse: DC4');
+    expect(explicit.find((p) => p.key === 'warehouse')?.text).toBe('Warehouse: Warehouse A');
     expect(explicit.find((p) => p.key === 'status')?.text).toBe('1 of 6 statuses');
     const all = copy.bookReportShowingParts(
       {

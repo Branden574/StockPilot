@@ -300,7 +300,7 @@ const baseItem = {
  * drift alone — recurring pattern #26.
  */
 const SITE_HOLDINGS_FIXTURE = [
-  { item_id: 'i1', location_id: 'L1', quantity: 4, locations: { name: 'DC4', kind: null, type: 'warehouse' } },
+  { item_id: 'i1', location_id: 'L1', quantity: 4, locations: { name: 'Warehouse A', kind: null, type: 'warehouse' } },
   { item_id: 'i1', location_id: 'L2', quantity: 3, locations: { name: 'Stage', kind: 'staging' } },
   { item_id: 'i1', location_id: 'L3', quantity: 2, locations: { name: '1-A', kind: 'rack' } },
 ];
@@ -454,7 +454,7 @@ describe('loadInventoryList (cached payload shape)', () => {
   // holding with the site NAME under a distinct 'site' kind. This loader
   // computes the SAME lines from the SAME rows for the cached default view,
   // and still printed "Unplaced" — so which of the two paths served the page
-  // decided whether L4L's DC4 stock looked misplaced. See the fix comment in
+  // decided whether L4L's Warehouse A stock looked misplaced. See the fix comment in
   // assembleInventoryRows.
   it('labels a NULL-kind SITE holding with the site NAME and a distinct "site" kind (parity with placementBreakdown)', async () => {
     createAdminClientMock.mockReturnValue(
@@ -477,7 +477,7 @@ describe('loadInventoryList (cached payload shape)', () => {
 
     expect(payload.placement['i1']).toEqual([
       { locationId: 'L3', label: '1-A', kind: 'rack', quantity: 2 },
-      { locationId: 'L1', label: 'DC4', kind: 'site', quantity: 4 },
+      { locationId: 'L1', label: 'Warehouse A', kind: 'site', quantity: 4 },
       { locationId: 'L2', label: 'Staging', kind: 'staging', quantity: 3 },
     ]);
     // The exact string that made a manager "put away" stock that was already

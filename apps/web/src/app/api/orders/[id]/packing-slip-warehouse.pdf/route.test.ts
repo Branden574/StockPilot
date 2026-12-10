@@ -83,7 +83,7 @@ function side(raw: string | null, error = false) {
 }
 
 function signIn(overrides: Parameters<typeof makeServiceContext>[1]) {
-  const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'DC4' }, error: null } });
+  const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'Warehouse A' }, error: null } });
   vi.mocked(withApiContext).mockResolvedValue(makeServiceContext(s.client, overrides) as never);
 }
 
@@ -170,7 +170,7 @@ describe('GET /api/orders/[id]/packing-slip-warehouse.pdf', () => {
   });
 
   it('F2: an entitled member who owes an MFA step-up gets 403 with the reason, no PDF, no export budget spent', async () => {
-    const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'DC4' }, error: null } });
+    const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'Warehouse A' }, error: null } });
     vi.mocked(withApiContext).mockResolvedValue({
       ...makeServiceContext(s.client, { role: 'admin', mfaRequired: true, mfaSatisfied: false }),
       mfaEnrolled: true,
@@ -190,7 +190,7 @@ describe('GET /api/orders/[id]/packing-slip-warehouse.pdf', () => {
   });
 
   it('F2: the assigned driver under a policy who has not enrolled gets 403 mfa_required', async () => {
-    const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'DC4' }, error: null } });
+    const s = makeSupabaseStub({ 'warehouses.select': { data: { name: 'Warehouse A' }, error: null } });
     vi.mocked(withApiContext).mockResolvedValue({
       ...makeServiceContext(s.client, { role: 'staff', userId: 'drv', mfaRequired: true, mfaSatisfied: false }),
       mfaEnrolled: false,
@@ -205,7 +205,7 @@ describe('GET /api/orders/[id]/packing-slip-warehouse.pdf', () => {
   describe("review 1: a staff approver needs write access to the order's warehouse (the mint's rule)", () => {
     function staffApproverIn(warehouses: string[]) {
       const s = makeSupabaseStub({
-        'warehouses.select': { data: { name: 'DC4' }, error: null },
+        'warehouses.select': { data: { name: 'Warehouse A' }, error: null },
         'user_warehouse_assignments.select': {
           data: warehouses.map((warehouse_id, i) => ({ warehouse_id, is_primary: i === 0 })),
           error: null,

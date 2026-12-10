@@ -202,8 +202,8 @@ describe('everything that is not a positioned crate keeps its name verbatim', ()
   });
 
   it('a SITE (kind NULL — never backfill it) is untouched', async () => {
-    const { inserted } = await create({ name: 'DC4 North', type: 'warehouse' });
-    expect(inserted?.name).toBe('DC4 North');
+    const { inserted } = await create({ name: 'Warehouse B', type: 'warehouse' });
+    expect(inserted?.name).toBe('Warehouse B');
   });
 });
 

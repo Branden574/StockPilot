@@ -140,9 +140,9 @@ const LOCATIONS: FakeRow[] = [
   })),
   // The warehouse's own building: a NULL kind is the Site encoding.
   {
-    id: 'loc-DC4',
+    id: 'loc-Warehouse A',
     organization_id: FIXTURE_ORG,
-    name: 'DC4',
+    name: 'Warehouse A',
     kind: null,
     type: 'warehouse',
     warehouse_id: WH_NORTH,
@@ -296,7 +296,7 @@ function itemSpecs(): ItemSpec[] {
     if (rank % 11 === 0)
       holdings = []; // no stock anywhere
     else if (rank % 7 === 0)
-      holdings = [{ location: 'loc-DC4', quantity: rank }]; // at the site
+      holdings = [{ location: 'loc-Warehouse A', quantity: rank }]; // at the site
     else if (rank % 13 === 0) holdings = [{ location: 'loc-staging', quantity: 2 }];
     else holdings = [rack(rank % 3 === 0 ? 'R-2' : 'R-1', rank)];
     add({

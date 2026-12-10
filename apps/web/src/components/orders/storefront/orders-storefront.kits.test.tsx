@@ -10,7 +10,7 @@ import type { CatalogItem } from '../v2/types';
 // A kit leads its category view and shows in search. A short component
 // disables it and is named; the items can still be added one by one. The
 // hard-coded "Add full kit" button, which added one of every in-stock item of a
-// category named like "new hire" (18 lines in DC4, polos included), is gone.
+// category named like "new hire" (18 lines in Warehouse A, polos included), is gone.
 // The kit card is rendered for real; the item cards are reduced to an Add
 // button, as in the warehouse-switch suite.
 
@@ -80,14 +80,14 @@ vi.mock('./storefront-overlays', () => ({
 import { OrdersStorefront, type StorefrontCatalogData } from './orders-storefront';
 import type { KitOffer, KitsResult } from './storefront-kits';
 
-const DC4 = 'wh-dc4';
+const WAREHOUSE_A = 'wh-warehouse-a';
 
 function item(id: string, name: string, over: Partial<CatalogItem> = {}): CatalogItem {
   return {
     id,
     sku: id.toUpperCase(),
     name,
-    warehouseId: DC4,
+    warehouseId: WAREHOUSE_A,
     quantityOnHand: 50,
     reservedQuantity: 0,
     itemType: null,
@@ -159,8 +159,8 @@ async function openPage(
   await act(async () => {
     render(
       <OrdersStorefront
-        warehouses={[{ id: DC4, name: 'DC4' }]}
-        warehouseId={DC4}
+        warehouses={[{ id: WAREHOUSE_A, name: 'Warehouse A' }]}
+        warehouseId={WAREHOUSE_A}
         catalogPromise={settled<StorefrontCatalogData>({ items, aisles: AISLES })}
         frequentlyOrderedPromise={settled([])}
         kitsPromise={kits instanceof Promise ? kits : settled(kits)}
@@ -207,7 +207,7 @@ describe('OrdersStorefront: kits', () => {
             orderNumber: 9,
             orderLabel: 'SO-000009',
             status: 'pending_approval',
-            warehouseId: DC4,
+            warehouseId: WAREHOUSE_A,
             fulfillmentType: 'pickup',
             deliveryCharterId: null,
             neededBy: null,

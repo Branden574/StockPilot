@@ -36,7 +36,7 @@ const baseProps = {
   recipients: TEST_ROUTING,
   orderId: '0000000f-0000-4000-8000-000000000001',
   orderNumber: 61,
-  warehouseName: 'DC4',
+  warehouseName: 'Warehouse A',
   destination: {
     id: 'c1',
     name: 'CVW Clovis',
@@ -72,7 +72,7 @@ describe('SendDeliveryRequestButton', () => {
       orderId: '0000000f-0000-4000-8000-000000000001',
       orderNumber: 61,
       fulfillmentType: 'delivery',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       destination: {
         id: 'c1',
         name: 'CVW Clovis',

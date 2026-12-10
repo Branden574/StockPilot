@@ -4,7 +4,7 @@
  * THE INCIDENT (2026-09-24). An operator added "Red Note Book" from the phone
  * meaning rack 17-B. The request the phone sent said "1-B". The server's
  * manual-create auto-place resolves-or-CREATES the typed rack, so it silently
- * minted a brand-new rack "1-B" in DC4 and moved all 130 units onto it. The
+ * minted a brand-new rack "1-B" in Warehouse A and moved all 130 units onto it. The
  * two creates before it that morning, also typed as 17-B, landed correctly.
  *
  * Every other place that can mint a rack already asks first (the 2026-07-23

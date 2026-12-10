@@ -155,7 +155,7 @@ values (:orgS, :u_lm, 'locations:manage', true);
 -- Bins are kind NULL (the 0292 placed shape). created_at is staggered so
 -- apply_level_delta's placed draw order (by created_at) is deterministic; the
 -- auto-created Staging/Unplaced rows carry now() and sort last anyway.
--- locN is an org-level location with NO warehouse (the DC4 Site shape).
+-- locN is an org-level location with NO warehouse (the Warehouse A Site shape).
 insert into public.locations (id, organization_id, warehouse_id, name, type, kind, created_at) values
   (:locW1,  :orgS, :whT1, 'Scope W1 0371',   'bin',       null, now() - interval '10 minutes'),
   (:locW1b, :orgS, :whT1, 'Scope W1b 0371',  'bin',       null, now() - interval '9 minutes'),

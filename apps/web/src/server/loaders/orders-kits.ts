@@ -33,7 +33,7 @@ import type { ModuleId } from '@stockpilot/core';
  *
  * A COMPONENT IS ITS SKU AT THIS WAREHOUSE (owner refinement 2026-09-27). The
  * bundle names one row; the component may use every catalog row with that
- * row's SKU and ownership charter, so the DC4 backpack counts 16-B (134) and
+ * row's SKU and ownership charter, so the Warehouse A backpack counts 16-B (134) and
  * 18-A (60). The named row does not have to be orderable itself: when it is
  * archived (for example auto-archived after running out) its SKU's other rows
  * still supply the kit. Rows owned by another charter are never mixed into a

@@ -52,7 +52,7 @@ describe('GET /api/reports/inventory-snapshot/pdf — locations', () => {
       name: `Item ${i}`,
       quantity_on_hand: 1,
       unit_cost: 2,
-      warehouse: { name: 'DC4' },
+      warehouse: { name: 'Warehouse A' },
       category: null,
       // Even rows carry a bin label; odd rows only a primary location.
       bin_location: i % 2 === 0 ? `R-${i}` : '  ',

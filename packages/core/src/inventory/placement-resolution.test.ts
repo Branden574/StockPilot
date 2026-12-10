@@ -16,7 +16,7 @@ describe('resolvePlacement — the precedence', () => {
         itemType: 'product',
         customFields: { rack_number: '38', rack_row: 'A' },
         binLocation: '38-A',
-        siteName: 'DC4',
+        siteName: 'Warehouse A',
       }),
     ).toEqual({ source: 'structured', rackLabel: '38-A', crateLabel: null });
   });
@@ -46,13 +46,13 @@ describe('resolvePlacement — the precedence', () => {
 
   it('falls to bin_location, then the site, then nothing', () => {
     const base = { itemType: 'product', customFields: {} } as const;
-    expect(resolvePlacement({ ...base, binLocation: 'Blue Shelf', siteName: 'DC4' })).toEqual({
+    expect(resolvePlacement({ ...base, binLocation: 'Blue Shelf', siteName: 'Warehouse A' })).toEqual({
       source: 'bin',
       binLocation: 'Blue Shelf',
     });
-    expect(resolvePlacement({ ...base, siteName: 'DC4' })).toEqual({
+    expect(resolvePlacement({ ...base, siteName: 'Warehouse A' })).toEqual({
       source: 'site',
-      siteName: 'DC4',
+      siteName: 'Warehouse A',
     });
     expect(resolvePlacement(base)).toEqual({ source: 'none' });
   });
@@ -109,7 +109,7 @@ describe('resolvePlacement — rule 0b: a CRATE outranks the item rack keys (033
       itemType: 'product',
       customFields: { rack_number: '38', rack_row: 'A' },
       binLocation: 'Blue Shelf',
-      siteName: 'DC4',
+      siteName: 'Warehouse A',
       holdings: [{ name: 'Blue Shelf', quantity: 12, kind: 'crate' }],
     };
     expect(resolvePlacement(input)).toMatchObject({ source: 'holdings', reason: 'crate' });
@@ -127,7 +127,7 @@ describe('resolvePlacement — rule 0b: a CRATE outranks the item rack keys (033
         book_crate_number: 'BIN',
       },
       binLocation: 'Gray #BIN',
-      siteName: 'DC4',
+      siteName: 'Warehouse A',
       holdings: [{ name: 'Gray #BIN', quantity: 5, kind: 'crate' }],
     };
     expect(label(input)).toBe('Gray #BIN ×5');
@@ -143,7 +143,7 @@ describe('resolvePlacement — rule 0b: a CRATE outranks the item rack keys (033
         itemType: 'book',
         customFields: { book_rack_number: '43', book_rack_row: 'B' },
         binLocation: 'Gray #BIN on rack 43-B',
-        siteName: 'DC4',
+        siteName: 'Warehouse A',
         holdings: [{ name: 'Gray #BIN on rack 43-B', quantity: 5, kind: 'crate' }],
       }),
     ).toBe('Gray #BIN on rack 43-B ×5');
@@ -193,7 +193,7 @@ describe('resolvePlacement — rule 0b: a CRATE outranks the item rack keys (033
         itemType: 'product',
         customFields: {},
         binLocation: 'Blue Shelf',
-        siteName: 'DC4',
+        siteName: 'Warehouse A',
         holdings: [{ name: 'Blue Shelf', quantity: 12, kind: 'crate' }],
       }),
     ).toBe('Blue Shelf ×12');

@@ -34,7 +34,7 @@ Everything runs in the cloud. There are no physical servers you have to maintain
 
 Forget code for a second. The system answers business questions like:
 
-- *"How many size-XL Stronger Than Ever t-shirts are in DC4 right now?"* → Inventory list, filtered by warehouse + category + size.
+- *"How many size-XL Stronger Than Ever t-shirts are in Warehouse A right now?"* → Inventory list, filtered by warehouse + category + size.
 - *"Mr. Hernandez ordered 30 World History textbooks for his class. Where in that workflow are we?"* → Orders detail page, status pill at the top.
 - *"Who currently has the canopy?"* → Rentals page, filter Out.
 - *"What's the total $ value of our inventory across all four warehouses?"* → Reports → Inventory Valuation.
@@ -245,7 +245,7 @@ The database is a Postgres instance hosted by Supabase. It contains 50+ tables. 
 | `organizations` | One row per organization (your L4L workspace is one row). Holds name, terminology, public-link token. |
 | `organization_members` | Joins users → organizations with a role (owner / admin / manager / staff / viewer). |
 | `user_profiles` | Per-user data (name, avatar, etc.). |
-| `warehouses` | A physical location (DC4/Roc, DC1/Fresno, etc.). Items belong to one warehouse. |
+| `warehouses` | A physical location (Warehouse A/Roc, DC1/Fresno, etc.). Items belong to one warehouse. |
 | `user_warehouse_assignments` | Which warehouses a staff/viewer is scoped to. |
 | `charters` | A school site (e.g. "Roc Fresno"). "Deliver to which site" picks from these. |
 
@@ -276,7 +276,7 @@ The database is a Postgres instance hosted by Supabase. It contains 50+ tables. 
 | `rentals` | Header per rental (borrower, warehouse, dates, status). NEW in 0131. |
 | `rental_lines` | Items + quantities per rental. NEW in 0131. |
 | `purchase_orders` + `purchase_order_lines` | Purchase orders to suppliers. |
-| `cycle_count_sessions` + `cycle_count_lines` | A counting audit ("count every item in DC4 today"). |
+| `cycle_count_sessions` + `cycle_count_lines` | A counting audit ("count every item in Warehouse A today"). |
 | `bundles` + `bundle_components` + `bundle_distributions` | Kit / box assembly tracking. |
 | `procedures` + `procedure_sections` | Standard operating procedures stored in-app. |
 | `schedule_events` | Calendar entries. |

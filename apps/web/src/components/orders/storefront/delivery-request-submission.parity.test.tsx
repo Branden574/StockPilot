@@ -128,9 +128,9 @@ function renderBoth(sub: Submission) {
     itemMap,
     notes: sub.notes,
     summary: {
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       method: sub.method,
-      deliverTo: sub.method === 'pickup' ? 'DC4 will-call desk' : SITE.name,
+      deliverTo: sub.method === 'pickup' ? 'Warehouse A will-call desk' : SITE.name,
       requestedFor: sub.onBehalfOf?.name ?? viewerLabel,
       requesterEmail: sub.onBehalfOf?.email ?? viewerEmail,
       orgTimezone: ZONE,
@@ -155,7 +155,7 @@ function renderBoth(sub: Submission) {
   const phone = deliveryRequestInputFromSubmission(
     summary,
     {
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       destination: SITE,
       viewerLabel,
       viewerEmail,
@@ -271,7 +271,7 @@ describe("the overlay reads the PLACED order, not the cart", () => {
         itemMap={itemMap}
         notes=""
         summary={{
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
           method: 'delivery',
           deliverTo: SITE.name,
           requestedFor: 'Carsten',
@@ -318,7 +318,7 @@ function inputBeforePo2(sub: Submission, viewerLabel: string, viewerEmail: strin
     orderId: 'b3f1c2d4-1111-4222-8333-444455556666',
     orderNumber: 49,
     fulfillmentType: sub.method,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: sub.method === 'delivery' ? SITE : null,
     requestedFor: sub.onBehalfOf?.name ?? viewerLabel,
     requesterEmail: sub.onBehalfOf?.email ?? viewerEmail,
