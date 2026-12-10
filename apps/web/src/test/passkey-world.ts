@@ -222,7 +222,11 @@ export function makeWorld() {
       }),
     );
     const sig = createHmac('sha256', JWT_KEY).update(`${header}.${payload}`).digest('base64url');
-    return `${header}.${payload}.${tamper ? sig.slice(0, -2) + 'AA' : sig}`;
+    // A tampered signature must differ from the real one: a fixed 'AA' ending
+    // left it unchanged whenever the real one already ended in 'AA' (about one
+    // token in 1,024: the last character has only 16 possible values), and the tampered-token tests then saw a valid token.
+    const tampered = sig.slice(0, -2) + (sig.endsWith('AA') ? 'BB' : 'AA');
+    return `${header}.${payload}.${tamper ? tampered : sig}`;
   }
   function claimsOf(token: string): Record<string, unknown> | null {
     const [h, p, s] = token.split('.');
