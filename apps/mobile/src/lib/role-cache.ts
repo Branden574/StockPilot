@@ -28,6 +28,8 @@
  */
 import type { Role } from '@stockpilot/core';
 
+import { monotonicNow } from './monotonic-clock';
+
 /** How old a cached role may be before a screen that asks re-reads it. */
 export const ROLE_REVALIDATE_MS = 30_000;
 
@@ -35,6 +37,11 @@ interface Entry {
   userId: string;
   orgId: string;
   role: Role;
+  /**
+   * When it was read, on monotonic-clock.ts: the entry lives in memory only,
+   * and a change of the phone's clock must neither stop the re-read (set
+   * back) nor bring it early (set forward) (N80).
+   */
   readAt: number;
 }
 
@@ -53,7 +60,7 @@ export function cachedRoleFor(userId: string, orgId: string): Role | null {
 }
 
 /** True when there is no role for this identity, or it is due a re-read. */
-export function roleNeedsRead(userId: string, orgId: string, now: number = Date.now()): boolean {
+export function roleNeedsRead(userId: string, orgId: string, now: number = monotonicNow()): boolean {
   if (!entry || entry.userId !== userId || entry.orgId !== orgId) return true;
   return now - entry.readAt >= ROLE_REVALIDATE_MS;
 }
@@ -67,7 +74,7 @@ export function storeRole(
   userId: string,
   orgId: string,
   role: Role | null,
-  now: number = Date.now(),
+  now: number = monotonicNow(),
 ): void {
   const before = cachedRoleFor(userId, orgId);
   entry = role ? { userId, orgId, role, readAt: now } : null;

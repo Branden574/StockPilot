@@ -1,4 +1,5 @@
 import { api, orgHeader } from './api';
+import { monotonicNow } from './monotonic-clock';
 
 /**
  * Mobile half of the "last seen" signal (web: components/activity-beacon.tsx;
@@ -36,7 +37,7 @@ export function resetSeenBeaconForTests(): void {
  * Report presence if one is due. Never throws and never surfaces anything: it
  * is telemetry, and the shell must not care whether it worked.
  */
-export async function reportSeen(userId: string, now: number = Date.now()): Promise<void> {
+export async function reportSeen(userId: string, now: number = monotonicNow()): Promise<void> {
   try {
     const org = (await orgHeader(userId))['X-Organization-Id'] ?? 'default';
     const key = `${userId}:${org}`;

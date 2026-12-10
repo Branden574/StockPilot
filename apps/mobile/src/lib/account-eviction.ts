@@ -7,6 +7,7 @@ import {
 import { SESSION_REVOKED_REASON_DISABLED } from '@stockpilot/core';
 
 import type { AccountGateState, DisableEvidence } from './account-disabled-state';
+import { monotonicNow } from './monotonic-clock';
 import { signInNoticeOwed } from './sign-in-notice';
 
 /**
@@ -502,7 +503,7 @@ export function saysAccountDisabled(err: unknown): boolean {
  * probe it started, never hold it back; every other 401 shares the probe's.
  * Nothing here ever asks for a session refresh.
  */
-export function notifyUnauthorized(err: unknown, now: number = Date.now()): void {
+export function notifyUnauthorized(err: unknown, now: number = monotonicNow()): void {
   if (!shouldProbeAfterFailure(err)) return;
   // No handler mounted yet — do NOT burn the window, or the first 401 after
   // launch would silence the first real probe.
