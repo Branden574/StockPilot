@@ -44,6 +44,8 @@ const WEB_SRC = path.resolve(__dirname, '../..');
 
 /** Call sites whose key is not a literal: file -> the prefixes its keys use. */
 const NON_LITERAL_CALL_SITES: Readonly<Record<string, readonly string[]>> = {
+  // countSheetPartKey, built in the same file (REVIEW-1043).
+  'lib/export-rate-limit.ts': ['export-count-sheet-part:'],
   // accountDeleteRateKey (server/lib/account-deletion.ts).
   'app/api/v1/account/delete/route.ts': ['account-delete:'],
   'server/actions/profile.ts': ['account-delete:'],
