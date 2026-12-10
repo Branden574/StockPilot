@@ -619,8 +619,7 @@ export const RELEASES: Release[] = [
   // under FROM, #1041, merged b937aea72) and N79 (the Items heading, title and "first 1,000" note scroll away with the list
   // at the largest text sizes, #1042, merged de1e6b726) added by release-notes/tonight-1210b. N78 changed the Move stock
   // entry (it no longer says the places offered are unchanged). Added by wn/phone-1210-n83-n89: N83 (#1054, merged
-  // f9291905a) extends the N79 entry to Books, and N89 (#1055, branch fix/n89-book-move-from-switch, NOT merged when
-  // this was written) changes the Move stock entry's sentence about a book's boxes. Before publishing, check #1055 is in
+  // f9291905a) extends the N79 entry to Books, and N89 (#1055, merged c483ec2a5) changes the Move stock entry's sentence about a book's boxes. Before publishing, check #1055 is in
   // the update's head, or put the old sentence back ("the rack and crate boxes keep what that place filled in"). They reach phones with the NEXT phone update (an OTA for
   // runtime 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
   // registryFingerprint). N65 is the only change here to the Grid racks; it adds to the Grid racks entry already published.
