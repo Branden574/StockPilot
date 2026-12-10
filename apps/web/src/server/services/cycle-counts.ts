@@ -2,6 +2,14 @@ import 'server-only';
 
 import {
   can,
+  COUNT_FILTER_PREVIEW_PAGE_SIZE,
+  COUNT_FILTER_STILL_STARTING_COPY,
+  COUNT_FILTER_THRESHOLD_COPY,
+  COUNT_START_MANAGER_ONLY_COPY,
+  countFilterNothingMatchedAtStart,
+  parseCountFilterCriteria,
+  type CountFilterCriteria,
+  type CountFilterTypes,
   CYCLE_COUNT_CANCEL_MANAGER_ONLY_COPY,
   CYCLE_COUNT_PAGE_SIZE,
   CYCLE_COUNT_POST_MANAGER_ONLY_COPY,
@@ -30,7 +38,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { audit } from './audit';
 import { dispatchEvent } from './integration-events';
 import { readCountScope } from './lib/count-read-scope';
-import { assigneeRefusalError } from './lib/count-assignee-refusal';
+import { assigneeRefusalError, type AssigneeRefusalReason } from './lib/count-assignee-refusal';
 import { assertAcceptedMember, assertCountStartFloors, gateCountItems } from './lib/count-start-preflight';
 import { scheduleExceptionSync } from './lib/exception-sync-schedule';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
@@ -41,6 +49,7 @@ import {
   assertModuleEnabled,
   assertPermission,
   mfaGateError,
+  moduleTurnedOffMessage,
   ServiceError,
   withContext,
   type ServiceContext,
@@ -70,7 +79,72 @@ export interface CycleCountRow {
   /** 'warehouse' (every active item in scope) or 'selection' (hand-picked;
    *  a group count is stored as a selection). Migration 0141. */
   scope?: 'warehouse' | 'selection' | null;
+  /** The filter a filtered count was started from (0536), as stored. Absent
+   *  on a database before 0536; null on every other count. Read `criteria`. */
+  filter_criteria?: unknown;
+  /** filter_criteria read by core (parseCountFilterCriteria): null for every
+   *  count that was not started from a filter. Set by get()/getDetailPage(). */
+  criteria?: CountFilterCriteria | null;
 }
+
+/** What a filtered count's start asks for (F14). */
+export interface CycleCountFilterInput {
+  warehouseId: string;
+  types: CountFilterTypes;
+  /** Fewer than this many on hand; null for any quantity. */
+  below: number | null;
+}
+
+/** One preview row (cycle_count_filter_preview, 0536). */
+export interface CycleCountFilterPreviewRow {
+  id: string;
+  name: string;
+  sku: string | null;
+  itemType: string;
+  quantityOnHand: number;
+  location: string | null;
+}
+
+/** One page of a filter's preview. The caller is a manager, so the totals
+ *  are the totals of the whole matching set. */
+export interface CycleCountFilterPreview {
+  total: number;
+  books: number;
+  items: number;
+  offset: number;
+  pageSize: number;
+  maxOffset: number;
+  rows: CycleCountFilterPreviewRow[];
+}
+
+/** What every start answers. The filtered start adds the optional fields. */
+export interface CycleCountStartResult {
+  id: string;
+  lineCount: number;
+  skipped: number;
+  /** Who the count actually ended up assigned to. Null = unassigned. */
+  assignedTo: string | null;
+  countNumber?: number | null;
+  criteria?: CountFilterCriteria | null;
+  books?: number;
+  items?: number;
+  /** True when this answer is the earlier start of the same retry key. */
+  replay?: boolean;
+  /** Why the assignment failed after the count was made (the count is kept). */
+  assignError?: string;
+}
+
+export const COUNT_FILTER_BOOKS_OFF_COPY =
+  'Books are turned off for your organization, so only items can be counted.';
+export const COUNT_FILTER_WAREHOUSE_REFUSED_COPY = 'You cannot count that warehouse.';
+/** A preview that ran into a lock or the statement timeout: nothing was
+ *  started, so it must not say a count is starting (that is the start's). */
+export const COUNT_FILTER_PREVIEW_BUSY_COPY =
+  'The preview took too long to load. Wait a moment, then try again.';
+/** details.reason of the preview's retryable busy error (the route answers it as 503). */
+export const COUNT_FILTER_PREVIEW_BUSY_REASON = 'preview_busy';
+export const COUNT_FILTER_KEY_CONFLICT_COPY =
+  'This start was already used with different filters. Reload the page and start again.';
 
 export interface CycleCountLineRow {
   id: string;
@@ -427,6 +501,49 @@ function mapStartCycleCountError(
     );
   }
   return new ServiceError('internal_error', message);
+}
+
+/** A database error as supabase-js hands it over. */
+type RpcError = { message?: string | null; code?: string | null; hint?: string | null };
+
+/**
+ * Maps a refusal from the filtered count functions (0536: the preview and
+ * the start) to the user's sentence. They raise with a stable HINT. For the
+ * START only (previewFilter answers these two itself): 55P03 (a
+ * concurrent start holding the same retry key past lock_timeout) and 57014
+ * (the role's statement_timeout) are not refusals: the whole start rolled
+ * back, so the same request with the same key is safe to send again.
+ * `noItems` builds the nothing-matched sentence (start only).
+ */
+function mapFilterCountError(error: RpcError, noItems?: () => string): ServiceError {
+  const code = error.code ?? '';
+  const hint = (error.hint ?? '').trim();
+  const msg = error.message ?? '';
+  const is = (h: string) => hint === h || msg === h;
+  if (code === '55P03' || code === '57014') {
+    return new ServiceError('conflict', COUNT_FILTER_STILL_STARTING_COPY);
+  }
+  if (noItems && is('cycle_count_no_items')) return new ServiceError('validation_error', noItems());
+  if (is('idempotency_conflict')) return new ServiceError('conflict', COUNT_FILTER_KEY_CONFLICT_COPY);
+  if (is('filter_threshold_invalid')) return new ServiceError('validation_error', COUNT_FILTER_THRESHOLD_COPY);
+  if (is('books_module_off')) return new ServiceError('validation_error', COUNT_FILTER_BOOKS_OFF_COPY);
+  if (is('invalid_warehouse')) return new ServiceError('forbidden', COUNT_FILTER_WAREHOUSE_REFUSED_COPY);
+  if (is('forbidden') || is('not_authenticated')) {
+    return new ServiceError('forbidden', COUNT_START_MANAGER_ONLY_COPY);
+  }
+  if (is('module_disabled')) {
+    return new ServiceError('module_disabled', moduleTurnedOffMessage('cycle_counts'));
+  }
+  if (is('notes_too_long')) {
+    return new ServiceError('validation_error', 'Notes can be at most 2,000 characters.');
+  }
+  return new ServiceError('internal_error', msg || 'Cycle count could not be started.');
+}
+
+/** A header as read, with its filter read by core. */
+function withCriteria(header: unknown): CycleCountRow {
+  const h = header as CycleCountRow;
+  return { ...h, criteria: parseCountFilterCriteria(h.filter_criteria ?? null) };
 }
 
 /** One added note: 1 to 1000 characters. */
@@ -969,7 +1086,7 @@ export class CycleCountsService {
     if (hErr) throw new ServiceError('internal_error', hErr.message);
     if (!header) throw new ServiceError('not_found', 'Cycle count not found');
 
-    const h = header as unknown as CycleCountRow;
+    const h = withCriteria(header);
     // The one count read rule (readCountScope), before any line is read. A
     // count the caller does not read answers 404, not 403, in the words of a
     // count that does not exist, so the answer says nothing about a count in
@@ -1066,7 +1183,7 @@ export class CycleCountsService {
     if (hErr) throw new ServiceError('internal_error', hErr.message);
     if (!header) throw new ServiceError('not_found', 'Cycle count not found');
 
-    const h = header as unknown as CycleCountRow;
+    const h = withCriteria(header);
     // Same read rule as get() and the list, before any line is read. 404 (not
     // 403) so we don't leak the existence of a count the caller does not read.
     await this.assertMayRead(h);
@@ -1434,24 +1551,32 @@ export class CycleCountsService {
    * were archived / deleted / not in the org by the time we snapshotted, or
    * are rental equipment or kit phantoms, which are never counted (0369).
    */
-  async start(input: {
-    scope?: 'warehouse' | 'selection' | 'group';
-    warehouseId: string | null;
-    itemIds?: string[];
-    /** Product groups to expand into their variants. Scope 'group' only. */
-    groupIds?: string[];
-    notes?: string | null;
-    assignedTo?: string | null;
-  }): Promise<{
-    id: string;
-    lineCount: number;
-    skipped: number;
-    /** Who the count actually ended up assigned to. Null = unassigned —
-     *  either none was requested, or the post-create assign failed (see the
-     *  assignment block at the end of this method). Callers MUST believe this
-     *  over what they asked for. */
-    assignedTo: string | null;
-  }> {
+  async start(
+    input:
+      | {
+          scope?: 'warehouse' | 'selection' | 'group';
+          warehouseId: string | null;
+          itemIds?: string[];
+          /** Product groups to expand into their variants. Scope 'group' only. */
+          groupIds?: string[];
+          notes?: string | null;
+          assignedTo?: string | null;
+        }
+      | {
+          /** A filtered count (F14): see startFiltered. */
+          scope: 'filter';
+          filter: CycleCountFilterInput;
+          notes?: string | null;
+          assignedTo?: string | null;
+          idempotencyKey: string;
+        },
+  ): Promise<CycleCountStartResult> {
+    // `assignedTo` in the answer is who the count actually ended up assigned
+    // to. Null = unassigned: either none was requested, or the post-create
+    // assign failed (see the assignment block at the end of this method).
+    // Callers MUST believe it over what they asked for.
+    if (input.scope === 'filter') return this.startFiltered(input);
+
     // The shared start preflight (lib/count-start-preflight.ts), in the same
     // order the Exception Center's recount runs it:
     //   1. module, cycle_counts:assign + stock:adjust, and the manager role.
@@ -1660,6 +1785,223 @@ export class CycleCountsService {
       skipped: scope === 'selection' ? requested - lineCount : 0,
       assignedTo,
     };
+  }
+
+  /**
+   * The checks a filtered count's preview and start both run before any
+   * database call that reads stock: the start floors (module, step-up,
+   * manager, cycle_counts:assign, stock:adjust), the Books module when books
+   * are asked for, then WRITE access to the warehouse. The preview route runs
+   * this before its rate limit, so a refused caller spends nothing.
+   */
+  async assertMayPreviewFilter(filter: Pick<CycleCountFilterInput, 'warehouseId' | 'types'>): Promise<void> {
+    assertCountStartFloors(this.ctx);
+    if (filter.types !== 'items' && !this.ctx.enabledModules.has('books')) {
+      throw new ServiceError('validation_error', COUNT_FILTER_BOOKS_OFF_COPY);
+    }
+    await assertWarehouseAccess(filter.warehouseId, 'write', this.ctx);
+  }
+
+  /**
+   * One page (25 rows, by name) of what a filtered count would hold, with the
+   * totals of the whole set: cycle_count_filter_preview (0536), the same
+   * predicate the start snapshots. SECURITY INVOKER: the caller's own item
+   * rules apply, and the function re-checks every floor.
+   */
+  async previewFilter(
+    input: CycleCountFilterInput & { offset: number },
+  ): Promise<CycleCountFilterPreview> {
+    await this.assertMayPreviewFilter(input);
+    const { data, error } = await this.ctx.supabase.rpc('cycle_count_filter_preview', {
+      p_org: this.ctx.organizationId,
+      p_warehouse_id: input.warehouseId,
+      p_types: input.types,
+      p_below: input.below,
+      p_offset: input.offset,
+      p_limit: COUNT_FILTER_PREVIEW_PAGE_SIZE,
+    });
+    if (error) {
+      // 55P03 / 57014 here mean the preview read ran out of time. Nothing was
+      // started: a retryable error of the preview's own, never the start's
+      // "still starting" sentence (which mapFilterCountError gives).
+      if (error.code === '55P03' || error.code === '57014') {
+        throw new ServiceError(
+          'internal_error',
+          `cycle_count_filter_preview_busy (${error.code}): ${error.message}`,
+          { retryable: true, reason: COUNT_FILTER_PREVIEW_BUSY_REASON },
+        );
+      }
+      throw mapFilterCountError(error);
+    }
+    const page = (data ?? null) as CycleCountFilterPreview | null;
+    if (!page || typeof page !== 'object') {
+      throw new ServiceError('internal_error', 'The preview answered nothing.');
+    }
+    return page;
+  }
+
+  /**
+   * Starts a FILTERED count (F14): every record in one warehouse that matches
+   * the type choice and "fewer than N on hand", frozen at the moment it
+   * starts. start_filtered_cycle_count (0536) writes the header, its filter
+   * and every line in one transaction, keyed by the client's retry key, so a
+   * double tap or a retry after a lost answer returns the same count.
+   *
+   * Order (design F14 4.2):
+   *   1. the start floors, and the Books module when books are asked for;
+   *   2. WRITE access to the warehouse, before any definer read about it;
+   *   3. the assignee, when one is asked for: accepted member, then the 0524
+   *      rule (cycle_count_assignee_block, by its own parameter names) for
+   *      this warehouse. A refusal creates nothing;
+   *   4. the start;
+   *   5. on a replay: assign only if asked and still unassigned; report who
+   *      holds it;
+   *   6. otherwise assign as a separate step (the 0042 trigger notifies); a
+   *      failure keeps the count and says why in assignError;
+   *   7. the started audit row (not on a replay).
+   */
+  private async startFiltered(input: {
+    scope: 'filter';
+    filter: CycleCountFilterInput;
+    notes?: string | null;
+    assignedTo?: string | null;
+    idempotencyKey: string;
+  }): Promise<CycleCountStartResult> {
+    const { warehouseId, types, below } = input.filter;
+    // 1 and 2.
+    await this.assertMayPreviewFilter(input.filter);
+
+    // 3.
+    if (input.assignedTo) {
+      await assertAcceptedMember(this.ctx, input.assignedTo);
+      const { data: reason, error: blockErr } = await this.ctx.supabase.rpc('cycle_count_assignee_block', {
+        p_organization_id: this.ctx.organizationId,
+        p_user_id: input.assignedTo,
+        p_count_id: null,
+        p_warehouse_ids: [warehouseId],
+        p_unwarehoused: false,
+      });
+      // Fail closed: a check that could not answer creates nothing.
+      if (blockErr) throw new ServiceError('internal_error', blockErr.message);
+      if (typeof reason === 'string' && reason) {
+        throw assigneeRefusalError({ hint: reason as AssigneeRefusalReason });
+      }
+    }
+
+    // 4.
+    const { data, error } = await this.ctx.supabase.rpc('start_filtered_cycle_count', {
+      p_org: this.ctx.organizationId,
+      p_warehouse_id: warehouseId,
+      p_types: types,
+      p_below: below,
+      p_notes: input.notes ?? null,
+      p_idempotency_key: input.idempotencyKey,
+    });
+    if (error) {
+      let name: string | null = null;
+      const hint = (error.hint ?? '').trim();
+      if (hint === 'cycle_count_no_items' || error.message === 'cycle_count_no_items') {
+        name = await this.warehouseName(warehouseId);
+      }
+      throw mapFilterCountError(error, () =>
+        countFilterNothingMatchedAtStart(name ?? 'this warehouse', types, below),
+      );
+    }
+    const out = (data ?? null) as {
+      cycleCountId?: string;
+      countNumber?: number | null;
+      lineCount?: number;
+      books?: number;
+      items?: number;
+      criteria?: unknown;
+      replay?: boolean;
+    } | null;
+    if (!out?.cycleCountId) {
+      throw new ServiceError('internal_error', 'Cycle count could not be started.');
+    }
+    const ccId = out.cycleCountId;
+    const replay = out.replay === true;
+    const lineCount = Number(out.lineCount) || 0;
+    const criteria = parseCountFilterCriteria(out.criteria ?? null);
+
+    let assignedTo: string | null = null;
+    let assignError: string | undefined;
+    const tryAssign = async (userId: string) => {
+      try {
+        const assigned = await this.assign(ccId, userId);
+        assignedTo = assigned.assigned_to ?? userId;
+      } catch (e) {
+        // The count is KEPT; the manager is told why and can try again.
+        assignError =
+          e instanceof ServiceError && e.code !== 'internal_error'
+            ? e.message
+            : 'The assignment could not be saved.';
+        void reportError(e, {
+          tag: 'cycle_counts.start_filtered.assign_failed',
+          level: 'warning',
+          extra: { cycleCountId: ccId },
+        });
+      }
+    };
+
+    if (replay) {
+      // 5. The first try may already have assigned it, to this person or
+      // (after a reassignment) to someone else: report who holds it.
+      const { data: cur, error: curErr } = await this.ctx.supabase
+        .from('cycle_counts')
+        .select('assigned_to')
+        .eq('organization_id', this.ctx.organizationId)
+        .eq('id', ccId)
+        .maybeSingle();
+      if (curErr) throw new ServiceError('internal_error', curErr.message);
+      const holder = (cur as { assigned_to?: string | null } | null)?.assigned_to ?? null;
+      if (holder) assignedTo = holder;
+      else if (input.assignedTo) await tryAssign(input.assignedTo);
+    } else {
+      // 6.
+      if (input.assignedTo) await tryAssign(input.assignedTo);
+      // 7.
+      await audit(
+        {
+          event: 'cycle_count.started',
+          entityType: 'cycle_count',
+          entityId: ccId,
+          after: {
+            scope: 'selection',
+            requestedScope: 'filter',
+            criteria,
+            warehouseId,
+            lineCount,
+          },
+        },
+        this.ctx,
+      );
+    }
+
+    return {
+      id: ccId,
+      countNumber: out.countNumber ?? null,
+      lineCount,
+      skipped: 0,
+      assignedTo,
+      ...(assignError ? { assignError } : {}),
+      criteria,
+      books: Number(out.books) || 0,
+      items: Number(out.items) || 0,
+      replay,
+    };
+  }
+
+  /** A warehouse's name in this organization, for a sentence; null when unread. */
+  private async warehouseName(warehouseId: string): Promise<string | null> {
+    const { data } = await this.ctx.supabase
+      .from('warehouses')
+      .select('name')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', warehouseId)
+      .maybeSingle();
+    const name = (data as { name?: string | null } | null)?.name?.trim();
+    return name || null;
   }
 
   /**

@@ -6,6 +6,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { CycleCountsService } from '@/server/services/cycle-counts';
+import { parseStartBody } from '@/server/lib/cycle-count-start-body';
 
 import { parseCycleCountStatusFilter } from '@stockpilot/core';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
@@ -95,6 +96,14 @@ export async function GET(req: NextRequest) {
  * starting a cycle count (whole-warehouse or hand-picked selection) goes
  * through here with the standard Bearer-token auth. Mirrors
  * startCycleCountAction on the web.
+ *
+ * A filtered count (F14) is `{ scope: 'filter', filter: { warehouseId, types,
+ * below }, notes?, assignedTo?, idempotencyKey }`, parsed by the shared filter
+ * schema; every other body parses through bodySchema exactly as before (no
+ * scope still means a selection). The 201 body for a filter adds countNumber,
+ * criteria, books, items, replay and, when the assignment failed after the
+ * count was made, assignError. A 409 that says the count is still starting
+ * means: send the same body with the same key again.
  */
 const bodySchema = z
   .object({
@@ -123,15 +132,26 @@ export async function POST(req: NextRequest) {
     if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
 
     const json = await req.json().catch(() => null);
-    const parsed = bodySchema.safeParse(json);
+    const parsed = parseStartBody(json, bodySchema);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: 'validation_error', message: parsed.error.issues[0]?.message ?? 'Invalid input' },
+        { error: 'validation_error', message: parsed.message },
         { status: 400 },
       );
     }
 
     const svc = new CycleCountsService(ctx);
+    if (parsed.data.scope === 'filter') {
+      const body = parsed.data;
+      const result = await svc.start({
+        scope: 'filter',
+        filter: body.filter,
+        notes: body.notes ?? null,
+        assignedTo: body.assignedTo ?? null,
+        idempotencyKey: body.idempotencyKey,
+      });
+      return NextResponse.json(result, { status: 201 });
+    }
     const result = await svc.start({
       scope: parsed.data.scope,
       warehouseId: parsed.data.warehouseId ?? null,

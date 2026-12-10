@@ -69,6 +69,11 @@ const OWN_ANSWERS: Record<string, { branches: number; reason: string }> = {
     reason:
       "The file parser's refusal is a 400 about the uploaded file; faults go to internalErrorResponse.",
   },
+  'v1/cycle-counts/filter-preview/route.ts': {
+    branches: 1,
+    reason:
+      "Answers only the preview's own busy error (a lock or the statement timeout; nothing was started) as a retryable 503 preview_busy with its sentence; every other error goes to serviceErrorResponse.",
+  },
   'v1/support/route.ts': {
     branches: 1,
     reason:

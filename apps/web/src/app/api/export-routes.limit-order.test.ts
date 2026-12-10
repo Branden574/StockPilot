@@ -277,6 +277,20 @@ const ROUTES: RouteCase[] = [
     permit: () => signIn(OWNER),
   },
   {
+    // F14: the phone prints the count sheet through /api/v1 (the firewall lets
+    // /api/v1* through for a native client). The file re-exports the GET
+    // above, so this runs the same handler through the v1 file.
+    name: 'cycle count PDF under /api/v1 (same handler)',
+    file: 'v1/cycle-counts/[id]/pdf/route.tsx',
+    load: () => import('./v1/cycle-counts/[id]/pdf/route'),
+    method: 'GET',
+    path: `/api/v1/cycle-counts/${CYCLE_COUNT_ID}/pdf`,
+    params: { id: CYCLE_COUNT_ID },
+    refuse: () => signIn({ ...BARE_VIEWER }),
+    refusedStatus: 403,
+    permit: () => signIn(OWNER),
+  },
+  {
     name: 'PO import CSV (purchase_orders:manage)',
     file: 'po-imports/[id]/export.csv/route.ts',
     load: () => import('./po-imports/[id]/export.csv/route'),
@@ -444,9 +458,36 @@ describe('every route that calls the export limiter is covered', () => {
     .map((f) => relative(API, f))
     .sort();
 
+  // A route file that only re-exports a limiter route's GET (its own segment
+  // config aside) calls no limiter itself; it is listed in ROUTES so the
+  // order is exercised through its own address.
+  const REEXPORT_ALIASES: Readonly<Record<string, string>> = {
+    'v1/cycle-counts/[id]/pdf/route.tsx': 'cycle-counts/[id]/pdf/route.tsx',
+  };
+
   it('lists exactly the routes that call it', () => {
-    const covered = [...new Set([...ROUTES.map((r) => r.file), ...REPORT_ROUTES_WITH_OWN_TESTS])].sort();
+    const covered = [
+      ...new Set([
+        ...ROUTES.map((r) => r.file).filter((f) => !(f in REEXPORT_ALIASES)),
+        ...REPORT_ROUTES_WITH_OWN_TESTS,
+      ]),
+    ].sort();
     expect(limiterRoutes).toEqual(covered);
+  });
+
+  it('each re-export alias re-exports only the GET of a limiter route', () => {
+    for (const [alias, target] of Object.entries(REEXPORT_ALIASES)) {
+      expect(limiterRoutes).toContain(target);
+      expect(ROUTES.map((r) => r.file)).toContain(alias);
+      const src = readFileSync(join(API, alias), 'utf8');
+      const targetModule = target.replace(/\.tsx?$/, '');
+      const exports = [...src.matchAll(/^export .*$/gm)].map((m) => m[0]);
+      expect(exports).toEqual([
+        "export const runtime = 'nodejs';",
+        "export const dynamic = 'force-dynamic';",
+        expect.stringMatching(new RegExp(`^export \\{ GET \\} from '(?:\\.\\./)+${targetModule.replace(/[[\]]/g, '\\$&')}';$`)),
+      ]);
+    }
   });
 
   // Static half of "handed the request the route was given", for every

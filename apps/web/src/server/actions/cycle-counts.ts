@@ -5,8 +5,9 @@ import { z } from 'zod';
 
 import { rethrowControlFlow } from '@/lib/control-flow';
 import { revalidateInventoryListForCurrentOrg } from '@/server/loaders/inventory-list';
-import { CycleCountsService } from '@/server/services/cycle-counts';
+import { CycleCountsService, type CycleCountStartResult } from '@/server/services/cycle-counts';
 import { actionErrorResult } from '@/server/lib/action-error-result';
+import { parseStartBody, type FilterStartBody } from '@/server/lib/cycle-count-start-body';
 
 import { err, ok, type ActionResult } from '@stockpilot/core';
 
@@ -35,19 +36,25 @@ const startSchema = z
     path: ['groupIds'],
   });
 
-export async function startCycleCountAction(input: {
-  scope?: 'warehouse' | 'selection' | 'group';
-  warehouseId: string | null;
-  itemIds?: string[];
-  groupIds?: string[];
-  notes?: string | null;
-  assignedTo?: string | null;
-}): Promise<
-  ActionResult<{ id: string; lineCount: number; skipped: number; assignedTo: string | null }>
-> {
-  const parsed = startSchema.safeParse(input);
-  if (!parsed.success)
-    return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
+/**
+ * Starts a count. Old bodies (whole warehouse, selection, group) parse
+ * through startSchema exactly as before; a `scope: 'filter'` body (F14) parses
+ * through the shared filter schema (server/lib/cycle-count-start-body.ts).
+ */
+export async function startCycleCountAction(
+  input:
+    | {
+        scope?: 'warehouse' | 'selection' | 'group';
+        warehouseId: string | null;
+        itemIds?: string[];
+        groupIds?: string[];
+        notes?: string | null;
+        assignedTo?: string | null;
+      }
+    | FilterStartBody,
+): Promise<ActionResult<CycleCountStartResult>> {
+  const parsed = parseStartBody(input, startSchema);
+  if (!parsed.success) return err('validation_error', parsed.message);
   try {
     const svc = await CycleCountsService.forCurrentUser();
     const result = await svc.start(parsed.data);

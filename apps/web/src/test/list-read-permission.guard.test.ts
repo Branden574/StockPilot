@@ -110,11 +110,16 @@ const RULES: Record<string, Rule> = {
     ],
   },
   'app/api/cycle-counts/[id]/pdf/route.tsx': {
-    because: "A count's sheet: it asks the count's own permission and names the items on the count.",
+    because:
+      "A count's sheet: it asks the count's own permission and names the items on the count. The phone reaches the same handler through /api/v1/cycle-counts/[id]/pdf, which re-exports this GET (F14).",
     evidence: [
       {
         file: 'app/api/cycle-counts/[id]/pdf/route.tsx',
         has: "can(ctx, 'cycle_counts:read') ? 'cycle_counts:read' : 'stock:adjust'",
+      },
+      {
+        file: 'app/api/v1/cycle-counts/[id]/pdf/route.tsx',
+        has: "export { GET } from '../../../../cycle-counts/[id]/pdf/route';",
       },
     ],
   },
