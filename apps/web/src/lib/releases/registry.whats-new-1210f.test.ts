@@ -173,13 +173,13 @@ describe('the rack counts and warehouses release (N101, N102): every sentence is
     expect(web('components/inventory/bulk-place-dialog.tsx')).not.toContain('quantities=');
     expect(web('components/inventory/staging-table.tsx')).toContain('Place selected');
   });
-  it('Transfer stock groups the places by warehouse only across two or more real warehouses, the move\'s own first, "No warehouse" last', () => {
+  it('Transfer stock groups the places by warehouse only across two or more real warehouses, the move\'s own first, "No warehouse" last unless the stock you are moving is in one', () => {
     const grid = web('lib/locations/location-grid.ts');
     expect(transfer().whatChanged).toContain('when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse, the one you are moving from first and the others by name.');
     expect(grid).toContain('if (realWarehouses.size <= 1) return buildSections(options);');
     expect(grid).toContain('if (a === first) return -1;');
     expect(grid).toContain('return naturalCompare(titleOf(a), titleOf(b)) || naturalCompare(a, b);');
-    expect(transfer().whatChanged).toContain('places that belong to no warehouse come last under "No warehouse"');
+    expect(transfer().whatChanged).toContain('Places that belong to no warehouse are under "No warehouse", which comes last, or first when the stock you are moving is in one of them.');
     expect(grid).toContain("export const NO_WAREHOUSE_TITLE = 'No warehouse';");
     expect(grid).toContain('if (a === NO_WAREHOUSE_KEY) return 1;');
     expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain('firstWarehouseId={fromLoc ? (fromLoc.warehouse_id ?? NO_WAREHOUSE_KEY) : null}');
@@ -190,7 +190,7 @@ describe('the rack counts and warehouses release (N101, N102): every sentence is
     expect(grid).toContain('buildSections(shown.filter((o) => keyOf(o) === key)).map((section) => ({');
     expect(grid).toContain('const named = warehouseTitle ? `${label}, ${warehouseTitle}` : label;');
     expect(web('components/inventory/location-grid-picker.tsx')).toContain('aria-label={locationTileName(option, qty, section.warehouseTitle)}');
-    expect(transfer().whatChanged).toContain('Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites');
+    expect(transfer().whatChanged).toContain('Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites.');
     expect(transfer().whatChanged).toContain("A screen reader reads a tile's warehouse after its name.");
   });
   it('moving stock to another warehouse still needs you to work in both', () => {

@@ -463,7 +463,7 @@ export const RELEASES: Release[] = [
   // staging-table-section.tsx:194-212 sends the item's holdings in every offered place, so rack tiles show "N here" (location-grid-picker.tsx:414-416);
   // place-from-staging-dialog.tsx:203,947,982 passes them and bulk-place-dialog.tsx has no quantities prop (Place selected shows no numbers; its button
   // text is staging-table.tsx:627). lib/locations/location-grid.ts:177-232 (buildLocationGrid groups only across two or more real warehouses, the
-  // move's own warehouse first via firstWarehouseId, the others by name, 'No warehouse' last (:56); each warehouse its own sections),
+  // move's own warehouse first via firstWarehouseId, the others by name, 'No warehouse' last (:56) unless the source has no warehouse; each warehouse its own sections),
   // location-grid.ts:289-314 (the tile's spoken name ends with the warehouse when grouped), stock-transfer-dialog.tsx:851-853 and :869 (the dialog
   // warns that both warehouses must be in your access scope), server/services/inventory.ts:429 and locations.ts:49 ("You can only move stock
   // between warehouses you work in."). Who is told: the Place and Transfer stock screens check 'stock:transfer', as the rack grid release does.
@@ -497,7 +497,7 @@ export const RELEASES: Release[] = [
         area: 'Items',
         title: 'Transfer stock: places are grouped by warehouse when they are in more than one',
         whatChanged:
-          'On the web, in Transfer stock, when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse, the one you are moving from first and the others by name. Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites, and places that belong to no warehouse come last under "No warehouse". A screen reader reads a tile\'s warehouse after its name.',
+          'On the web, in Transfer stock, when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse, the one you are moving from first and the others by name. Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites. Places that belong to no warehouse are under "No warehouse", which comes last, or first when the stock you are moving is in one of them. A screen reader reads a tile\'s warehouse after its name.',
         whyItMatters:
           'Before, racks with the same name in different warehouses shared one row, and the Unplaced tile of each warehouse looked the same.',
         howItAffectsYou:
