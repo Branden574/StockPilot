@@ -151,7 +151,8 @@ interface AuthState {
    * The deliberate sign-out (drawer, Settings). Tries to send unsynced work
    * first and asks before leaving any behind (sign-out-flow.ts). Call it with
    * no argument from a button: `onPress={() => void signOut()}`.
-   * `afterAccountDeleted` skips the question and discards the account's queued
+   * N77: ends THIS phone's session only (scope local); the person's other
+   * devices stay signed in. `afterAccountDeleted` skips the question and discards the account's queued
    * work, which can never be sent.
    */
   signOut: (opts?: { afterAccountDeleted?: boolean }) => Promise<void>;
@@ -759,8 +760,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const afterAccountDeleted = opts?.afterAccountDeleted === true;
     // This phone's own steps (S5, push-unbind.ts): while the session still
     // exists, hold push registration, delete this phone's push token row and
-    // tell the server (the Audit log row, and the account's other devices
-    // signed out at once); once the session's end is decided, release the
+    // tell the server (the Audit log row; N77: no other device is signed
+    // out, Sign out ends this phone only); once the session's end is decided, release the
     // hold, registering again if the session survived.
     const deviceSteps = deviceSignOutSteps({
       user: session?.user ?? null,
@@ -830,7 +831,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }),
           warn: (message, err) => console.warn(message, err),
         },
-        { discardWithoutAsking: afterAccountDeleted },
+        {
+          discardWithoutAsking: afterAccountDeleted,
+          scope: afterAccountDeleted ? 'global' : 'local',
+        },
       );
       // What Notification Center still shows of the account goes with it.
       if (outcome === 'signed-out') await clearDeliveredNotifications();
@@ -865,8 +869,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // This phone's push token row goes too (S5, push-unbind.ts), deleted
     // while the session still exists, with registration held until the
     // session's end is decided: whoever signs in next on this phone must not
-    // get this account's notifications. No note to the server: this is not
-    // the account signing out everywhere, and it writes no Audit log row.
+    // get this account's notifications. No note to the server: it writes no
+    // Audit log row.
     const deviceSteps = deviceSignOutSteps({
       user: session?.user ?? null,
       unbindTimeoutMs: FALLBACK_UNBIND_TIMEOUT_MS,

@@ -34,8 +34,9 @@ describe('the phone tour and sign-out release', () => {
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[9] and RELEASES[10]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[30]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
-    expect(RELEASES[33]?.id).toBe(ID);
-    expect(RELEASES[34]?.id).toBe(PHONE_SI_ID);
+    // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
+    expect(RELEASES[34]?.id).toBe(ID);
+    expect(RELEASES[35]?.id).toBe(PHONE_SI_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

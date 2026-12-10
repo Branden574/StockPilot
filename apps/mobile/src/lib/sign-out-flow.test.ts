@@ -86,21 +86,57 @@ const OFFLINE = Object.assign(new Error('Network request failed'), {
   name: 'AuthRetryableFetchError',
 });
 
+describe('runSignOutFlow — N77: Sign out ends THIS phone only', () => {
+  it('the default scope is local: the Auth server is never asked for a global logout', async () => {
+    const h = harness();
+    expect(await runSignOutFlow(h.deps)).toBe('signed-out');
+    expect(h.log).toEqual(['count', 'hold', 'signOut:local', 'wipe']);
+    expect(h.deps.signOut).not.toHaveBeenCalledWith('global');
+  });
+
+  it('a local sign-out that fails is not widened to a global one', async () => {
+    const h = harness({ localError: OFFLINE });
+    expect(await runSignOutFlow(h.deps)).toBe('still-signed-in');
+    expect(h.log).toEqual(['count', 'hold', 'signOut:local']);
+  });
+
+  it('only a caller that asks for scope global (an account deletion) gets one', async () => {
+    const h = harness();
+    expect(await runSignOutFlow(h.deps, { discardWithoutAsking: true, scope: 'global' })).toBe(
+      'signed-out',
+    );
+    expect(h.log).toEqual(['hold', 'signOut:global', 'discard', 'wipe']);
+  });
+
+  it('auth-context: Sign out is local unless the account was just deleted', () => {
+    const src = readFileSync(path.resolve(__dirname, './auth-context.tsx'), 'utf8');
+    expect(src.replace(/\s+/g, ' ')).toContain(
+      "{ discardWithoutAsking: afterAccountDeleted, scope: afterAccountDeleted ? 'global' : 'local', }",
+    );
+  });
+
+  it('auth-notes: the sign-out note says local, so the server revokes no other session', () => {
+    const src = readFileSync(path.resolve(__dirname, './auth-notes.ts'), 'utf8');
+    const body = src.slice(src.indexOf('export async function sendSignedOutNote'));
+    expect(body).toContain("body: { scope: 'local' }");
+  });
+});
+
 describe('runSignOutFlow — honour the result of signOut', () => {
-  it('a global sign-out error falls back to local; if the session survives NOTHING is wiped or discarded', async () => {
+  it('(deletion only) a global sign-out error falls back to local; if the session survives NOTHING is wiped or discarded', async () => {
     // Offline: auth-js keeps the session for BOTH scopes (a local sign-out
     // POSTs /logout too). The old code wiped the outbox and cache anyway and
     // left the user signed in on an empty cache.
     const h = harness({ globalError: OFFLINE, localError: OFFLINE });
-    expect(await runSignOutFlow(h.deps)).toBe('still-signed-in');
+    expect(await runSignOutFlow(h.deps, { scope: 'global' })).toBe('still-signed-in');
     expect(h.log).toEqual(['count', 'hold', 'signOut:global', 'signOut:local']);
     expect(h.deps.wipeCache).not.toHaveBeenCalled();
     expect(h.deps.discardUnsynced).not.toHaveBeenCalled();
   });
 
-  it('a global-only failure is rescued by the local sign-out, then the cache is cleared', async () => {
+  it('(deletion only) a global-only failure is rescued by the local sign-out, then the cache is cleared', async () => {
     const h = harness({ globalError: new Error('500'), localError: null });
-    expect(await runSignOutFlow(h.deps)).toBe('signed-out');
+    expect(await runSignOutFlow(h.deps, { scope: 'global' })).toBe('signed-out');
     expect(h.log).toEqual(['count', 'hold', 'signOut:global', 'signOut:local', 'wipe']);
   });
 
@@ -127,13 +163,13 @@ describe('runSignOutFlow — unsynced work is never lost silently', () => {
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
     expect(h.deps.drain).not.toHaveBeenCalled();
     expect(h.deps.confirmUnsynced).not.toHaveBeenCalled();
-    expect(h.log).toEqual(['count', 'hold', 'signOut:global', 'wipe']);
+    expect(h.log).toEqual(['count', 'hold', 'signOut:local', 'wipe']);
   });
 
   it('online with unsynced work: it tries to send it first; if that empties the queue there is no question', async () => {
     const h = harness({ unsynced: 3, afterDrain: 0 });
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
-    expect(h.log).toEqual(['count', 'drain', 'count', 'hold', 'signOut:global', 'wipe']);
+    expect(h.log).toEqual(['count', 'drain', 'count', 'hold', 'signOut:local', 'wipe']);
   });
 
   it('work still unsynced after the drain and the person stays: no sign-out, no hold, no wipe', async () => {
@@ -153,7 +189,7 @@ describe('runSignOutFlow — unsynced work is never lost silently', () => {
       'count',
       'confirm:2:can-discard',
       'hold',
-      'signOut:global',
+      'signOut:local',
       'wipe',
     ]);
     expect(h.deps.discardUnsynced).not.toHaveBeenCalled();
@@ -168,7 +204,7 @@ describe('runSignOutFlow — unsynced work is never lost silently', () => {
       'count',
       'confirm:2:can-discard',
       'hold',
-      'signOut:global',
+      'signOut:local',
       'discard',
       'wipe',
     ]);
@@ -206,12 +242,12 @@ describe('runSignOutFlow — unsynced work is never lost silently', () => {
   it('this account’s legacy rows are held for it BEFORE the session goes', async () => {
     const h = harness();
     await runSignOutFlow(h.deps);
-    expect(h.log.indexOf('hold')).toBeLessThan(h.log.indexOf('signOut:global'));
+    expect(h.log.indexOf('hold')).toBeLessThan(h.log.indexOf('signOut:local'));
   });
 
   it('after an in-app account deletion: nothing to ask, the queued work is discarded after sign-out', async () => {
     const h = harness({ unsynced: 5 });
-    expect(await runSignOutFlow(h.deps, { discardWithoutAsking: true })).toBe('signed-out');
+    expect(await runSignOutFlow(h.deps, { discardWithoutAsking: true, scope: 'global' })).toBe('signed-out');
     expect(h.deps.confirmUnsynced).not.toHaveBeenCalled();
     expect(h.log).toEqual(['hold', 'signOut:global', 'discard', 'wipe']);
   });
@@ -289,7 +325,7 @@ describe('a sign-out forgets the saved workspace, once the session is gone', () 
 
   it('after an in-app account deletion too', async () => {
     const h = harness();
-    expect(await runSignOutFlow(h.deps, { discardWithoutAsking: true })).toBe('signed-out');
+    expect(await runSignOutFlow(h.deps, { discardWithoutAsking: true, scope: 'global' })).toBe('signed-out');
     expect(h.deps.clearAccountStorage).toHaveBeenCalledTimes(1);
   });
 
@@ -323,10 +359,10 @@ describe('runSignOutFlow — this phone’s own steps around the session’s end
     return { h, before, after };
   }
 
-  it('beforeSessionEnds runs after the hold for this account and before signOut("global"); afterSessionEnd right after it answers', async () => {
+  it('beforeSessionEnds runs after the hold for this account and before signOut("local"); afterSessionEnd right after it answers', async () => {
     const { h } = withSteps();
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
-    expect(h.log).toEqual(['count', 'hold', 'before', 'signOut:global', 'after:true', 'wipe']);
+    expect(h.log).toEqual(['count', 'hold', 'before', 'signOut:local', 'after:true', 'wipe']);
   });
 
   it('afterSessionEnd hears false when the session survived and true when it ended', async () => {
@@ -338,7 +374,6 @@ describe('runSignOutFlow — this phone’s own steps around the session’s end
       'count',
       'hold',
       'before',
-      'signOut:global',
       'signOut:local',
       'after:false',
     ]);
@@ -353,7 +388,7 @@ describe('runSignOutFlow — this phone’s own steps around the session’s end
     before.mockImplementation(() => new Promise<void>(() => undefined));
     after.mockImplementation(() => new Promise<void>(() => undefined));
     expect(await runSignOutFlow(h.deps, { deviceStepTimeoutMs: 20 })).toBe('signed-out');
-    expect(h.log).toEqual(['count', 'hold', 'signOut:global', 'wipe']);
+    expect(h.log).toEqual(['count', 'hold', 'signOut:local', 'wipe']);
   });
 
   it('the cap is 6 s by default', async () => {
@@ -367,7 +402,7 @@ describe('runSignOutFlow — this phone’s own steps around the session’s end
       expect(h.deps.signOut).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(await run).toBe('signed-out');
-      expect(h.deps.signOut).toHaveBeenCalledWith('global');
+      expect(h.deps.signOut).toHaveBeenCalledWith('local');
     } finally {
       vi.useRealTimers();
     }
@@ -401,7 +436,7 @@ describe('runSignOutFlow — this phone’s own steps around the session’s end
     expect(stayed.after).not.toHaveBeenCalled();
 
     const deleted = withSteps({ unsynced: 3 });
-    expect(await runSignOutFlow(deleted.h.deps, { discardWithoutAsking: true })).toBe('signed-out');
+    expect(await runSignOutFlow(deleted.h.deps, { discardWithoutAsking: true, scope: 'global' })).toBe('signed-out');
     expect(deleted.before).not.toHaveBeenCalled();
     expect(deleted.after).not.toHaveBeenCalled();
     expect(deleted.h.log).toEqual(['hold', 'signOut:global', 'discard', 'wipe']);
@@ -483,7 +518,9 @@ describe('auth-context wiring', () => {
     expect(body).toMatch(
       /\.\.\.\(afterAccountDeleted\s*\?\s*\{\}\s*:\s*\{\s*beforeSessionEnds: deviceSteps\.beforeSessionEnds,/,
     );
-    expect(body).toContain('{ discardWithoutAsking: afterAccountDeleted }');
+    expect(body.replace(/\s+/g, ' ')).toContain(
+      "{ discardWithoutAsking: afterAccountDeleted, scope: afterAccountDeleted ? 'global' : 'local', }",
+    );
   });
 
   it('signOutToFallback unbinds before the local sign-out (runFallbackSignOut), registers again when the session survives, and writes no Audit log row', () => {
@@ -570,7 +607,7 @@ describe('runSignOutFlow — order requests sent but not confirmed', () => {
     });
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
     expect(orders.holdDevice).toHaveBeenCalledTimes(1);
-    expect(h.log.indexOf('orders:holdDevice')).toBeGreaterThan(h.log.indexOf('signOut:global'));
+    expect(h.log.indexOf('orders:holdDevice')).toBeGreaterThan(h.log.indexOf('signOut:local'));
     expect(h.log.indexOf('orders:holdDevice')).toBeLessThan(h.log.indexOf('clearAccountStorage'));
   });
 
@@ -605,7 +642,7 @@ describe('runSignOutFlow — order requests sent but not confirmed', () => {
     const { h, orders } = withOrders({ before: 1, afterSettle: 0, settledPlaced: ['SO-000123'] });
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
     expect(h.log).toContain('orders:reportPlaced:SO-000123');
-    expect(h.log.indexOf('orders:reportPlaced:SO-000123')).toBeLessThan(h.log.indexOf('signOut:global'));
+    expect(h.log.indexOf('orders:reportPlaced:SO-000123')).toBeLessThan(h.log.indexOf('signOut:local'));
     expect(orders.hold).not.toHaveBeenCalled();
   });
 
@@ -627,7 +664,7 @@ describe('runSignOutFlow — order requests sent but not confirmed', () => {
     const { h, orders } = withOrders({ before: 1, afterSettle: 1 }, { choice: 'sign-out' });
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
     expect(orders.withdraw).not.toHaveBeenCalled();
-    expect(h.log.indexOf('orders:hold')).toBeLessThan(h.log.indexOf('signOut:global'));
+    expect(h.log.indexOf('orders:hold')).toBeLessThan(h.log.indexOf('signOut:local'));
   });
 
   it('Don’t send it and sign out: withdraws first, reports what was already placed, holds only what stayed unknown', async () => {
@@ -635,7 +672,7 @@ describe('runSignOutFlow — order requests sent but not confirmed', () => {
     expect(await runSignOutFlow(h.deps)).toBe('signed-out');
     expect(h.log).toContain('orders:report:SO-000123:0');
     expect(orders.hold).not.toHaveBeenCalled();
-    expect(h.log.indexOf('orders:withdraw')).toBeLessThan(h.log.indexOf('signOut:global'));
+    expect(h.log.indexOf('orders:withdraw')).toBeLessThan(h.log.indexOf('signOut:local'));
   });
 
   it('a withdraw that could not reach the server: reported, and held like Sign out', async () => {

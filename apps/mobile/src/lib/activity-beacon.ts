@@ -20,11 +20,6 @@ import { stampIntervalPassed, stampNow, type IntervalStamp } from './monotonic-c
 /** Matches the floor inside touch_member_last_seen() and the web beacon. */
 export const BEACON_MIN_INTERVAL_MS = 5 * 60 * 1000;
 
-/** PURE: is a report due? `last` is undefined when none was ever sent. */
-export function isSeenReportDue(now: number, last: number | undefined): boolean {
-  return last === undefined || now - last >= BEACON_MIN_INTERVAL_MS;
-}
-
 /** The same, for a stamp per clock (N80): due when either clock says so. */
 function stampReportDue(last: IntervalStamp | undefined, now?: number): boolean {
   return last === undefined || stampIntervalPassed(last, BEACON_MIN_INTERVAL_MS, now);

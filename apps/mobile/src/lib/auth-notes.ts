@@ -10,8 +10,7 @@ import { getInstallId } from './install-id';
  *
  * The phone signs in and out against the Auth server directly, so no phone
  * sign-in or sign-out reached the Audit log, a new phone never sent the
- * new-device email the web sends, and a phone's Sign out did not tell the
- * account's other devices. Each note is one request through api(), bounded by
+ * new-device email the web sends, and a phone's Sign out was not in the log. Each note is one request through api(), bounded by
  * its timeout; a failure is only warned, and never holds a sign-in or a
  * sign-out.
  *
@@ -45,13 +44,13 @@ export async function sendSignedInNote(): Promise<void> {
   }
 }
 
-/** Just before the session ends: the Audit log row, and the account's other
- *  devices signed out at once. */
+/** Just before the session ends: the Audit log row. N77: scope 'local', so
+ *  the server signs no other device out (Sign out ends this phone only). */
 export async function sendSignedOutNote(): Promise<void> {
   try {
     await api('/api/v1/auth/signed-out', {
       method: 'POST',
-      body: {},
+      body: { scope: 'local' },
       timeoutMs: SIGNED_OUT_NOTE_TIMEOUT_MS,
     });
   } catch (e) {

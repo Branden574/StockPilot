@@ -86,12 +86,12 @@ describe('sendSignedInNote', () => {
 });
 
 describe('sendSignedOutNote', () => {
-  it('posts an empty body with a 6 s timeout', async () => {
+  it('posts scope local (N77: this phone only) with a 6 s timeout', async () => {
     await sendSignedOutNote();
     expect(SIGNED_OUT_NOTE_TIMEOUT_MS).toBe(6_000);
     expect(api).toHaveBeenCalledWith('/api/v1/auth/signed-out', {
       method: 'POST',
-      body: {},
+      body: { scope: 'local' },
       timeoutMs: 6_000,
     });
   });

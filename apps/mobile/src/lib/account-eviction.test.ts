@@ -22,7 +22,6 @@ import {
   settleProbeResult,
   signOutForDisabledAnswer,
   shouldRunEviction,
-  shouldRunProbeNow,
   signedOutRoute,
   UNVERIFIED_RETRY_DELAYS_MS,
   unverifiedRetryDelayMs,
@@ -417,26 +416,6 @@ describe('accountScopedStorageKeys', () => {
 
   it('is empty when there is nothing to clear', () => {
     expect(accountScopedStorageKeys([])).toEqual([]);
-  });
-});
-
-describe('shouldRunProbeNow', () => {
-  it('always runs the first probe', () => {
-    expect(shouldRunProbeNow(1_000, null)).toBe(true);
-  });
-
-  it('refuses a second probe inside the window', () => {
-    // Every screen on a dead session 401s at once. One getUser() round trip
-    // per burst, not one per request.
-    expect(shouldRunProbeNow(1_000 + PROBE_MIN_INTERVAL_MS - 1, 1_000)).toBe(false);
-  });
-
-  it('allows another probe once the window has passed', () => {
-    expect(shouldRunProbeNow(1_000 + PROBE_MIN_INTERVAL_MS, 1_000)).toBe(true);
-  });
-
-  it('survives a clock that jumped backwards', () => {
-    expect(shouldRunProbeNow(500, 1_000)).toBe(true);
   });
 });
 

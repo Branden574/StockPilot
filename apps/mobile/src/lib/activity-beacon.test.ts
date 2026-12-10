@@ -12,7 +12,6 @@ vi.mock('./api', () => ({
 
 import {
   BEACON_MIN_INTERVAL_MS,
-  isSeenReportDue,
   reportSeen,
   resetSeenBeaconForTests,
 } from './activity-beacon';
@@ -32,14 +31,6 @@ beforeEach(() => {
   orgHeader.mockReset();
   orgHeader.mockResolvedValue({ 'X-Organization-Id': 'org-1' });
   resetSeenBeaconForTests();
-});
-
-describe('isSeenReportDue', () => {
-  it('is due when nothing was ever reported, and again from exactly five minutes on', () => {
-    expect(isSeenReportDue(T0, undefined)).toBe(true);
-    expect(isSeenReportDue(T0 + BEACON_MIN_INTERVAL_MS - 1, T0)).toBe(false);
-    expect(isSeenReportDue(T0 + BEACON_MIN_INTERVAL_MS, T0)).toBe(true);
-  });
 });
 
 describe('reportSeen', () => {
