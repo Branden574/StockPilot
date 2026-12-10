@@ -512,6 +512,144 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // PUBLISHED 2026-12-10T10:05:00Z: the phone half of filtered cycle counts (F14-6, #1032, merged 7a030e055 at
+  // 2026-12-10T03:17:15Z). It reached phones with the OTA for runtime 1.5.0 built from c483ec2a5, which has #1032: update
+  // group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, update id 01a25f69-3867-7c06-bee1-f985ed99b327, created
+  // 2026-12-10T10:04:20.967Z, the same update as the release above, so publishedAt is the same first whole minute after it
+  // (two releases may share a minute; the order written here is the order shown). Runtime 1.4.0 got no update, which is what
+  // the summary's sentence about older versions says. Published by wn/whats-new-1210d (was: a draft with publishedAt
+  // 2026-12-10T03:17:00Z, below the web release of that minute). Every sentence was read again against apps/mobile at
+  // c483ec2a5 (count-filter.ts, count-filter-form.tsx, count-sheet-print.ts, app/cycle-count/new.tsx and [id].tsx) and
+  // none needed a change.
+  // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
+  // (countStartAllowed: manager or above, cycle_counts:assign, stock:adjust, Cycle counts on; an audience lists any-of
+  // permissions, so it names cycle_counts:assign, the permission the start is named for); the print entry names what
+  // the count screen and the sheet's route check (cycle_counts:read or stock:adjust, Cycle counts on).
+  {
+    id: 'phone-filtered-counts-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: start a count from a filter, and print or share a count sheet',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), New count can start a count for every record in a warehouse that matches a filter, and a count can be printed or shared as its count sheet. The website already has both.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'phone-start-a-count-from-a-filter',
+        category: 'new',
+        area: 'Cycle counts',
+        title: 'New count: Filter inventory',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, New count has a switch with Selected items and Filter inventory. Filter inventory counts every record in one warehouse that matches your choices: Items and books, Items only or Books only, and Any quantity or Less than a number of units (10 to start with). A preview says, for example, "18 records to count · 7 books and 11 items." and lists them 25 at a time with Show more. Start count then saves every matching record, not only the ones shown.',
+        whyItMatters:
+          'Before, the phone could start a count only from items you picked by hand, so counting everything under a quantity meant ticking each one.',
+        howItAffectsYou:
+          'After the start, the phone opens the count and says "Count CC-000123 started" with how many records were saved, the filter and who the count is assigned to. If stock changed between the preview and the start, it says so. A record at exactly the number, archived items and items still waiting for their first delivery are left out. Start count needs a connection. The Books choices appear only where Books is turned on.',
+        whatToDo:
+          'To use it, open New count and tap Filter inventory. Selected items works as before.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['cycle_counts:assign'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'phone-count-names-its-filter-and-prints',
+        category: 'new',
+        area: 'Cycle counts',
+        title: 'A count shows its filter and can be printed or shared',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, a count started from a filter shows the filter under its title, for example "Warehouse A · Books only · Under 10 units at start". An open count has a Print count sheet button and a closed count a Variance report button. Each opens the iPhone share sheet with the same PDF the website prints, so you can print it, save it to Files or send it by AirDrop. A count of more than 1,000 lines lets you choose a part, for example "Part 1 of 3 (lines 1 to 1,000)".',
+        whyItMatters:
+          'Before, the phone could not print or share a count sheet at all, and a count started from a filter showed only its warehouse.',
+        howItAffectsYou:
+          'While the file is made the button row says "Preparing the count sheet…". A long count lists its parts under "Print all parts together. Each part shows when it was made." The parts come from the lines this phone loaded for the count. If the file cannot be made, an alert says why. On Android the screen says "Print this count from the web."',
+        whatToDo:
+          'Open a count and tap Print count sheet. On a long count, print every part.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  // DRAFT: N91 (#1059, branch n91-po-import-columns): the Description cell of the purchase order import review table wraps
+  // inside a 200 px cap (three lines, the whole text in the cell's title) and the Internal item column asks for 180 px, so a
+  // long description no longer pushes the Internal item picker off the right edge at a 1280 px window (found in the N55 walk;
+  // browser check in docket walk-n91: Liquid Glass 1280 and Classic 1280 show the picker and Create without scrolling; Classic
+  // 1280 leaves the Skip column 20 px of scroll). TO PUBLISH, after #1059 is merged AND its production deployment is live
+  // (read the deployment's ready time, not the merge time):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute after that deployment went live (now a placeholder, see below), and move the
+  //      release to the top of the list, directly below the Liquid Glass placeholder (dates must not increase going down);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
+  //   4. add the "Re-pinned by" lines in the release tests (every pinned position moves down by one, as at #1056);
+  //   5. read the entry against po-import-detail.tsx on main once more.
+  // The placeholder date below is the newest published minute (2026-12-10T10:05:00Z) so the registry validates, and it sits
+  // below the two releases of that minute until it is published. Who is told: the import review page is under the imports
+  // layout (purchase_orders:manage) and the page's own module gate (po_imports).
+  {
+    id: 'po-import-long-descriptions-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen',
+    summary:
+      'On the purchase order import review page, a long item description now wraps onto up to three lines instead of stretching the table, so at a 1280 pixel wide window the Internal item picker and its Create button are fully on screen. On narrower windows the table still scrolls sideways. The phone is unchanged.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'po-import-long-description-keeps-internal-item-on-screen',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'Long item descriptions no longer push the Internal item picker off the screen on PO imports',
+        whatChanged:
+          'On the purchase order import review page, a long item description now wraps onto up to three lines, with the full text shown when you hover over it, instead of stretching the table. At a 1280 pixel wide window the Internal item picker and its Create button are now fully on screen, so you can map a line without scrolling sideways.',
+        whyItMatters:
+          'Before, a long description made the table so wide that, at a 1280 pixel wide window, the Internal item picker sat past the right edge and you had to scroll sideways to map the line.',
+        howItAffectsYou:
+          'On narrower windows the table still scrolls sideways, and in the Classic design at 1280 pixels the Skip column can still need a small scroll. The phone is unchanged.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+    ],
+  },
+  // DRAFT: N93 (#1060, branch n93-ax-one-column): at the largest text sizes (a text scale above 1.4, the accessibility sizes)
+  // the Items and Books Grid is one full-width column instead of two to four, so names and locations wrap at spaces and not in
+  // the middle of a word, and the card's photo stops at 160 pt (STACKED_THUMB_MAX) instead of the width of the screen. It
+  // reaches phones with the NEXT phone update (runtime 1.5.0; #1060 is not on main yet), so it stays a draft, and a draft
+  // never leaves the server (logic.ts visibleReleases and registryFingerprint). TO PUBLISH, when that update is live (check
+  // the update group with `eas update:list`, and that its head has #1060):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute at or after the update went live, and move the release to directly below the
+  //      Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase going down);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
+  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
+  //   5. read each sentence against apps/mobile at the head the update was built from.
+  // The placeholder date below is the newest published minute (2026-12-10T10:05:00Z) so the registry validates.
+  // Who is told: the Grid is on the Items tab, which items:read opens, and on Books where Books is on (as the N79 entry above,
+  // which names items:read alone).
+  {
+    id: 'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Phone: the Items and Books Grid is one card per row at the largest text sizes',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the Items and Books Grid show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'phone-grid-one-card-per-row-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the Items and Books Grid shows one card per row',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items and Books Grid now show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
+        whyItMatters:
+          'Before, the Grid kept two or more cards in a row at these sizes, so a card was too narrow for its words and a name could break in the middle of a word.',
+        howItAffectsYou:
+          'The card\'s photo is smaller in this one-column view: it stops at 160 points wide instead of filling the card. At the other text sizes nothing changes, and this does not change the Table view.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
   {
     id: 'cost-history-days-portal-orders-and-count-alerts-2026-12',
     revision: 1,
@@ -762,68 +900,6 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Apart from that cut, nothing printed changes: the same lines, pages and footer, with "Page N of M" on every page. The cut only applies to text longer than the limits above.',
         whatToDo: 'No action needed.',
-        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
-      },
-    ],
-  },
-  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 7a030e055 at 2026-12-10T03:17:15Z). It reached
-  // phones with the update of 2026-12-10T10:04:20Z (runtime 1.5.0, group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, built from
-  // c483ec2a5, which has #1032), so it is due to be published in its own pull request, the next What's New. Until then it stays
-  // a draft, and a draft never leaves the server (logic.ts visibleReleases and registryFingerprint).
-  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the web
-  //      release below, 2026-12-10T03:17:00Z, and may not be in the future);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute (dates may not increase going down);
-  //   4. add the "Re-pinned by" lines in the release tests, as #1030 did (the draft's own tests are in
-  //      registry.filtered-cycle-counts-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
-  //   5. read each sentence below against the code at the head the update was built from.
-  // When published it moves up, to directly below the Liquid Glass placeholder: its minute is 2026-12-10T10:05:00Z or later.
-  // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
-  // (countStartAllowed: manager or above, cycle_counts:assign, stock:adjust, Cycle counts on; an audience lists any-of
-  // permissions, so it names cycle_counts:assign, the permission the start is named for); the print entry names what
-  // the count screen and the sheet's route check (cycle_counts:read or stock:adjust, Cycle counts on).
-  {
-    id: 'phone-filtered-counts-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Phone: start a count from a filter, and print or share a count sheet',
-    summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), New count can start a count for every record in a warehouse that matches a filter, and a count can be printed or shared as its count sheet. The website already has both.',
-    publishedAt: '2026-12-10T03:17:00Z',
-    entries: [
-      {
-        id: 'phone-start-a-count-from-a-filter',
-        category: 'new',
-        area: 'Cycle counts',
-        title: 'New count: Filter inventory',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, New count has a switch with Selected items and Filter inventory. Filter inventory counts every record in one warehouse that matches your choices: Items and books, Items only or Books only, and Any quantity or Less than a number of units (10 to start with). A preview says, for example, "18 records to count · 7 books and 11 items." and lists them 25 at a time with Show more. Start count then saves every matching record, not only the ones shown.',
-        whyItMatters:
-          'Before, the phone could start a count only from items you picked by hand, so counting everything under a quantity meant ticking each one.',
-        howItAffectsYou:
-          'After the start, the phone opens the count and says "Count CC-000123 started" with how many records were saved, the filter and who the count is assigned to. If stock changed between the preview and the start, it says so. A record at exactly the number, archived items and items still waiting for their first delivery are left out. Start count needs a connection. The Books choices appear only where Books is turned on.',
-        whatToDo:
-          'To use it, open New count and tap Filter inventory. Selected items works as before.',
-        audience: {
-          roles: ['owner', 'admin', 'manager'],
-          anyPermission: ['cycle_counts:assign'],
-          modules: ['cycle_counts'],
-        },
-      },
-      {
-        id: 'phone-count-names-its-filter-and-prints',
-        category: 'new',
-        area: 'Cycle counts',
-        title: 'A count shows its filter and can be printed or shared',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, a count started from a filter shows the filter under its title, for example "Warehouse A · Books only · Under 10 units at start". An open count has a Print count sheet button and a closed count a Variance report button. Each opens the iPhone share sheet with the same PDF the website prints, so you can print it, save it to Files or send it by AirDrop. A count of more than 1,000 lines lets you choose a part, for example "Part 1 of 3 (lines 1 to 1,000)".',
-        whyItMatters:
-          'Before, the phone could not print or share a count sheet at all, and a count started from a filter showed only its warehouse.',
-        howItAffectsYou:
-          'While the file is made the button row says "Preparing the count sheet…". A long count lists its parts under "Print all parts together. Each part shows when it was made." The parts come from the lines this phone loaded for the count. If the file cannot be made, an alert says why. On Android the screen says "Print this count from the web."',
-        whatToDo:
-          'Open a count and tap Print count sheet. On a long count, print every part.',
         audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
