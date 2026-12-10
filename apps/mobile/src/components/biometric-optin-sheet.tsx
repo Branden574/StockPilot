@@ -61,7 +61,7 @@ export function BiometricOptInSheet({
     onDismiss();
   }
 
-  const isFingerprint = cap.label === 'Fingerprint';
+  const isFingerprint = cap.label === 'Fingerprint' || cap.label === 'Touch ID';
   const Icon = isFingerprint ? Fingerprint : ScanFace;
   const labelText = cap.label;
 

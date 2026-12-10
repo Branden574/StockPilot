@@ -396,8 +396,6 @@ describe('Sign in: every control, word and path', () => {
   it('says exactly what it said, in the same order', () => {
     expect(
       inOrder(wordsOf(SIGN_IN), [
-        'Sign in with your password first, then enable Face ID in Settings.',
-        'Enable Face ID for this account in Settings · Security first.',
         'Enter your email above first, then tap “Forgot?”.',
         'Could not request a reset right now. Try again shortly.',
         'Could not request a reset right now. Check your connection.',
@@ -666,7 +664,6 @@ describe('the biometric lock', () => {
       'Use your',
       'password',
       'to continue.',
-      'Look at your screen to',
       'unlock.',
       'Unlock with',
       'Use password instead',

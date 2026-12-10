@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { ArrowRight, Eye, EyeOff, Mail, ScanFace } from 'lucide-react-native';
+import { ArrowRight, Eye, EyeOff, Fingerprint, Mail, ScanFace } from 'lucide-react-native';
 import * as React from 'react';
 import {
   AccessibilityInfo,
@@ -28,6 +28,7 @@ import {
   isBiometricEnabledForUser,
   promptBiometric,
 } from '@/lib/biometric';
+import { enableFirstMessage, signInFirstMessage } from '@/lib/biometric-wording';
 import { API_BASE } from '@/lib/api';
 import {
   beginSignInVisit,
@@ -55,6 +56,8 @@ export default function SignIn() {
   const [showOptIn, setShowOptIn] = React.useState(false);
   const [bioCapable, setBioCapable] = React.useState(false);
   const [bioLabel, setBioLabel] = React.useState<'Face ID' | 'Touch ID' | 'Fingerprint' | 'Biometric'>('Face ID');
+  // The glyph follows the device type, as on the lock screen (review of #1027).
+  const BioIcon = bioLabel === 'Fingerprint' || bioLabel === 'Touch ID' ? Fingerprint : ScanFace;
 
   // Why the phone was signed out, when the server said this account is
   // disabled (sign-in-notice.ts): said here until the person tries to sign
@@ -102,12 +105,12 @@ export default function SignIn() {
     clearSignInNotice();
     const { data } = await supabase.auth.getSession();
     if (!data.session?.user) {
-      setError('Sign in with your password first, then enable Face ID in Settings.');
+      setError(signInFirstMessage(bioLabel));
       return;
     }
     const enabled = await isBiometricEnabledForUser(data.session.user.id);
     if (!enabled) {
-      setError('Enable Face ID for this account in Settings · Security first.');
+      setError(enableFirstMessage(bioLabel));
       return;
     }
     const ok = await promptBiometric(`Sign in to StockPilot with ${bioLabel}`);
@@ -321,7 +324,7 @@ export default function SignIn() {
                 block
                 variant="outline"
                 onPress={signInWithBiometric}
-                leading={<ScanFace size={20} color={c.ink} strokeWidth={1.4} />}
+                leading={<BioIcon size={20} color={c.ink} strokeWidth={1.4} />}
               >
                 {`Sign in with ${bioLabel}`}
               </Button>

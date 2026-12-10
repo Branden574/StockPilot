@@ -1,5 +1,6 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 /**
  * Thin wrapper around expo-local-authentication for the StockPilot
@@ -56,10 +57,11 @@ export async function getBiometricCapability(): Promise<BiometricCapability> {
   if (types.includes(T.FACIAL_RECOGNITION)) {
     label = 'Face ID';
   } else if (types.includes(T.FINGERPRINT)) {
-    // iOS: Touch ID. Android: Fingerprint. The OS prompt itself shows
+    // iOS: Touch ID, Apple's own name, so a Touch ID iPhone is never told
+    // about Face ID (N67). Android: Fingerprint. The OS prompt itself shows
     // the right system glyph; this label is just for our pre-prompt
     // copy in our own UI.
-    label = 'Fingerprint';
+    label = Platform.OS === 'ios' ? 'Touch ID' : 'Fingerprint';
   } else if (types.includes(T.IRIS)) {
     label = 'Iris';
   }
