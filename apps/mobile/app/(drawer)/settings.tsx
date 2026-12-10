@@ -187,8 +187,9 @@ export default function Settings() {
           console.warn('[settings] rejected count failed', e);
           failed = true;
         }
-        // Work queued here by ANOTHER account, held for them: only the Unsent
-        // work screen can discard it, so the row must not read "None" over it.
+        // Work queued here by ANOTHER account, held for them until they sign in
+        // here again (N70: no one else can discard it), so the row must not
+        // read "None" over it.
         try {
           const n = await countHeld();
           if (!cancelled) setHeldCount(n);

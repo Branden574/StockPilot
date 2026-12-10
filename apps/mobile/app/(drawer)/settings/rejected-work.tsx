@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ArrowLeft, CircleHelp, CircleX, UserRound } from 'lucide-react-native';
+import { ArrowLeft, CircleHelp, CircleX } from 'lucide-react-native';
 import * as React from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,10 +20,10 @@ import { GlassNavSpacer } from '@/components/ui/glass/screens/po';
 import { IconChip } from '@/components/ui/row';
 import { Body, Display, Em, Eyebrow, Mono } from '@/components/ui/text';
 import { isUnconfirmedAdjustRow } from '@/lib/adjust-outbox';
-import { discardHeldAction } from '@/lib/cycle-count-cache';
 import { cycleCountSync } from '@/lib/cycle-count-sync';
-import { clearRejected, listHeld, listRejected, type PendingActionRow } from '@/lib/queue';
+import { clearRejected, countHeld, listRejected, type PendingActionRow } from '@/lib/queue';
 import {
+  HELD_FOR_ANOTHER_ACCOUNT_LINE,
   pendingActionLabel,
   REJECTED_KEEP_MAX,
   REJECTED_RETENTION_DAYS,
@@ -49,12 +49,14 @@ import { useTheme } from '@/lib/use-theme';
  * on a phone. What the screen owes the user is the truth about what was not
  * sent, in their own vocabulary, with the reason and the date attached.
  *
- * SECOND SECTION: work HELD for another account (outbox-scope.ts). A change
- * queued on this device by someone else is never sent under the account
- * signed in now; it waits, untouched, for its owner to sign in here again.
- * It is listed as "Queued by another account" (kind and age only, never the
- * payload) with Discard, the one way to remove it when its owner is not
- * coming back. The rejected record, by contrast, is this account's own.
+ * WORK HELD for another account (outbox-scope.ts). A change queued on this
+ * device by someone else is never sent under the account signed in now; it
+ * waits, untouched, for its owner to sign in here again. The screen lists only
+ * the signed-in person's own rows (N70, 2026-12-09): another account's waiting
+ * rows are said in one line (HELD_FOR_ANOTHER_ACCOUNT_LINE), read as a count
+ * only, with no kind, no age and no way to remove them here. They are that
+ * account's to send or clear. The rejected record, by contrast, is this
+ * account's own.
  *
  * THIRD KIND: stock adjustments NOT CONFIRMED (adjust-outbox.ts). An
  * adjustment queued offline is sent at most once, because its route cannot
@@ -70,9 +72,8 @@ import { useTheme } from '@/lib/use-theme';
  *
  * The look (redesign P5.10): the device mode's palette; the times, key
  * prefixes and the retention line are the muted ink (AA), a not-confirmed
- * message the per-mode warning words, a refusal, Discard and Clear this list
- * the per-mode refusal red. Discard and Clear are named buttons, each at
- * least 44pt tall.
+ * message the per-mode warning words, a refusal and Clear this list the
+ * per-mode refusal red. Clear this list is a named button at least 44pt tall.
  */
 export default function RejectedWorkScreen() {
   const { c } = useTheme();
@@ -83,7 +84,8 @@ export default function RejectedWorkScreen() {
   const lg = useGlass();
   const router = useRouter();
   const [rows, setRows] = React.useState<PendingActionRow[] | null>(null);
-  const [held, setHeld] = React.useState<PendingActionRow[] | null>(null);
+  // How many rows another account left waiting on this phone; only a count.
+  const [heldCount, setHeldCount] = React.useState<number | null>(null);
   // The last read of either list failed: never "Nothing was left unsent".
   const [readFailed, setReadFailed] = React.useState(false);
 
@@ -107,10 +109,10 @@ export default function RejectedWorkScreen() {
       failed = true;
     }
     try {
-      setHeld(await listHeld(REJECTED_KEEP_MAX));
+      setHeldCount(await countHeld());
     } catch (e) {
       console.warn('[rejected-work] could not read the held work', e);
-      setHeld([]);
+      setHeldCount(0);
       failed = true;
     }
     setReadFailed(failed);
@@ -151,33 +153,9 @@ export default function RejectedWorkScreen() {
     );
   }
 
-  function confirmDiscard(row: PendingActionRow) {
-    Alert.alert(
-      'Discard this change?',
-      'It was saved on this device by another account and has not been sent. Discarding removes it for good: it will not be sent when that account signs in here again.',
-      [
-        { text: 'Keep', style: 'cancel' },
-        {
-          text: 'Discard',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              try {
-                await discardHeldAction(row.id);
-              } catch (e) {
-                console.warn('[rejected-work] discard failed', e);
-              }
-              await load();
-              void cycleCountSync.refreshPendingCount();
-            })();
-          },
-        },
-      ],
-    );
-  }
-
-  const nothing =
-    !readFailed && rows !== null && held !== null && rows.length === 0 && held.length === 0;
+  // Decided on the person's own rows: another account's waiting work is said
+  // in its own line, and is not this person's to send (N70).
+  const nothing = !readFailed && rows !== null && heldCount !== null && rows.length === 0;
   // The adjustments that MAY have been applied, listed apart from the rest.
   const unconfirmedRows = (rows ?? []).filter(isUnconfirmedAdjustRow);
   const neverSentRows = (rows ?? []).filter((r) => !isUnconfirmedAdjustRow(r));
@@ -237,68 +215,15 @@ export default function RejectedWorkScreen() {
           </Card>
         ) : null}
 
-        {held !== null && held.length > 0 ? (
-          <View style={{ marginTop: 18 }}>
-            {lg ? (
-              <GlassSyncSectionHead lg={lg} title="Queued by another account" count={held.length} />
-            ) : (
-              <View style={{ paddingHorizontal: 4, paddingBottom: 10 }}>
-                <Eyebrow>{`QUEUED BY ANOTHER ACCOUNT · ${held.length}`}</Eyebrow>
-              </View>
-            )}
-            <Card padding={0} style={lg ? GLASS_SYNC_LIST : undefined}>
-              {held.map((row, idx) =>
-                lg ? (
-                  <GlassSyncRecord
-                    key={row.id}
-                    lg={lg}
-                    icon={UserRound}
-                    tone="accent"
-                    title={pendingActionLabel(row.kind)}
-                    sub={rejectedWhen(row.createdAt, now)}
-                    message="Queued by another account. It sends when that account signs in on this device."
-                    action={{
-                      label: 'Discard',
-                      accessibilityLabel: `Discard ${pendingActionLabel(row.kind)} queued by another account`,
-                      onPress: () => confirmDiscard(row),
-                    }}
-                  />
-                ) : (
-                  <View key={row.id}>
-                    {idx > 0 ? <Hair /> : null}
-                    <View style={styles.row}>
-                      <View style={styles.rowHead}>
-                        <Body size={15.5} style={{ fontFamily: FONT.display, flexShrink: 1 }}>
-                          {pendingActionLabel(row.kind)}
-                        </Body>
-                        <Mono size={11} color={c.ink3}>
-                          {rejectedWhen(row.createdAt, now)}
-                        </Mono>
-                      </View>
-                      <Body muted size={13.5} style={{ marginTop: 4 }}>
-                        Queued by another account. It sends when that account signs in on this
-                        device.
-                      </Body>
-                      <Pressable
-                        onPress={() => confirmDiscard(row)}
-                        hitSlop={10}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Discard ${pendingActionLabel(row.kind)} queued by another account`}
-                        style={({ pressed }) => [styles.discard, { opacity: pressed ? 0.7 : 1 }]}
-                      >
-                        <Body size={14} color={c.critText} style={{ fontFamily: FONT.display }}>
-                          Discard
-                        </Body>
-                      </Pressable>
-                    </View>
-                  </View>
-                ),
-              )}
-            </Card>
-          </View>
+        {heldCount !== null && heldCount > 0 ? (
+          <Card padding={16} style={{ marginTop: 18 }}>
+            <Body muted size={14}>
+              {HELD_FOR_ANOTHER_ACCOUNT_LINE}
+            </Body>
+          </Card>
         ) : null}
 
-        {rows === null || held === null ? (
+        {rows === null || heldCount === null ? (
           <Card padding={0} style={{ marginTop: 18 }}>
             <View style={styles.empty}>
               <Body muted>Checking…</Body>
@@ -445,8 +370,8 @@ export default function RejectedWorkScreen() {
         ) : (
           <Mono size={10} tracking={0.1} color={c.ink3} style={{ marginTop: 18 }}>
             {/* Retention applies to this account's record only (never sent and
-                not confirmed): work held for another account is never removed
-                except by Discard. */}
+                not confirmed): work held for another account is not removed
+                by it. */}
             {`THESE RECORDS ARE KEPT FOR ${REJECTED_RETENTION_DAYS} DAYS, THEN REMOVED AUTOMATICALLY`}
           </Mono>
         )}
@@ -484,13 +409,6 @@ const styles = StyleSheet.create({
   clear: {
     paddingVertical: 14,
     paddingHorizontal: 4,
-    minHeight: MIN_TAP,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-  },
-  // A 44pt frame (it was the word and 10pt above it, about 31pt tall).
-  discard: {
-    marginTop: 2,
     minHeight: MIN_TAP,
     justifyContent: 'center',
     alignSelf: 'flex-start',

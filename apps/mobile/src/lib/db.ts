@@ -738,7 +738,8 @@ export async function deleteOrgData(): Promise<void> {
  * (outbox-scope.ts), so it can simply stay: held for that account, never sent
  * as anyone else, and sent when it signs in here again. The one explicit way to
  * drop it is "Sign out and discard" (sign-out-flow.ts, queue.ts
- * discardUnsyncedFor), or Discard in Unsent work.
+ * discardUnsyncedFor), by its own account (N70: Unsent work no longer
+ * offers a Discard for another account's rows).
  *
  * The account is leaving, so the record of whose cache this was goes too
  * (forgetCacheOwner): its caller clears the photos first (auth-context.tsx,

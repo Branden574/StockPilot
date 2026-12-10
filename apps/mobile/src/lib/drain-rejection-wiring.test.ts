@@ -197,8 +197,9 @@ describe('the local record survives', () => {
     expect(rejectedScreen).toContain('`NOT SENT · ${neverSentRows.length}`');
     expect(rejectedScreen).not.toContain('NEVER SENT');
     expect(rejectedScreen).not.toContain('those changes were never applied');
-    expect(rejectedScreen).toContain('listHeld(REJECTED_KEEP_MAX)');
-    expect(rejectedScreen).toContain('discardHeldAction(row.id)');
+    // Another account's waiting work is one line, read as a count (N70).
+    expect(rejectedScreen).toContain('setHeldCount(await countHeld())');
+    expect(rejectedScreen).toContain('{HELD_FOR_ANOTHER_ACCOUNT_LINE}');
     expect(settingsScreen).toContain("router.push('/settings/rejected-work' as never)");
     expect(rejectedScreen).toContain("from '@/lib/queue'");
     // Asks for the true retention ceiling (REJECTED_KEEP_MAX), not

@@ -22,8 +22,8 @@
  *     EACH send, not once per drain: a session can end or change mid-drain;
  *   - a row queued by another account is HELD: left exactly as it is (neither
  *     failed nor rejected, never deleted automatically) until that account
- *     signs in on this device again. Settings > Unsent work lists it as
- *     "Queued by another account" with Discard;
+ *     signs in on this device again. Settings > Unsent work says only that
+ *     such work is waiting, in one line, with no list and no Discard (N70);
  *   - a LEGACY row (NULL user, written by an older binary or bundle) belongs to
  *     whoever drains it first, as it always has, and is stamped with that
  *     account at its first send so it is never sent under a second one. This

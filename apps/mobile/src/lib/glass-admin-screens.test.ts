@@ -304,17 +304,16 @@ describe('Unsent work follows iOS-Sync for the parts that exist', () => {
   const code = flat(read('app/(drawer)/settings/rejected-work.tsx'));
 
   it('names each section as the board does, with its count', () => {
-    expect(code).toContain('title="Queued by another account" count={held.length}');
+    // N70: another account's waiting work is one line, with no section of its own.
+    expect(code).not.toContain('title="Queued by another account"');
     expect(code).toMatch(/title="Not confirmed" count=\{unconfirmedRows\.length\} tone="warn"/);
     expect(code).toMatch(/title="Not sent" count=\{neverSentRows\.length\} tone="danger"/);
   });
 
-  it('keeps Discard for work held for another account, with its words and its confirmation', () => {
-    expect(code).toContain("label: 'Discard',");
-    expect(code).toContain(
-      'accessibilityLabel: `Discard ${pendingActionLabel(row.kind)} queued by another account`',
-    );
-    expect(code).toContain('onPress: () => confirmDiscard(row),');
+  it('offers no Discard for work another account left waiting, only its one line (N70)', () => {
+    expect(code).not.toContain("label: 'Discard',");
+    expect(code).not.toContain('confirmDiscard');
+    expect(code).toContain('{HELD_FOR_ANOTHER_ACCOUNT_LINE}');
   });
 
   it('builds no per-row Remove and no combined Sync status (both [Proposed] on the board)', () => {

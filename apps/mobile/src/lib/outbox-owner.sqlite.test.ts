@@ -20,8 +20,8 @@ import { REPLACED_BY_LATER_COUNT, outboxSendDecision } from './outbox-scope';
  *   - every pending / badge / "Sync first" counter and the Unsent work lists
  *     see only the live account's rows (and legacy ones), never another's;
  *   - a legacy row is stamped at its first send, an owned row never re-stamped;
- *   - another account's held row is never deleted automatically, and only a
- *     held row can be discarded from Unsent work;
+ *   - another account's held row is never deleted automatically, and
+ *     Unsent work only counts it (N70: no Discard for another account's rows);
  *   - this code never writes a NULL owner, and a disabled account's eviction
  *     parks only that account's work (and legacy rows), never another's;
  *   - a new row is queued only under the workspace its own account saved:
@@ -199,12 +199,8 @@ describe("counters see the live account's rows only (the critic's correction 4)"
     expect(await queue.pendingCount()).toBe(2);
   });
 
-  it('the held rows are exactly the other account’s, listed and counted for Unsent work', async () => {
+  it('the held rows are exactly the other account’s, counted for Unsent work', async () => {
     expect(await queue.countHeld()).toBe(2);
-    expect((await queue.listHeld()).map((r) => [r.id, r.userId])).toEqual([
-      [4, 'u2'],
-      [3, 'u2'],
-    ]);
   });
 
   it('signed in as u2 the picture inverts; signed out only legacy rows count, and nothing is offered as "another account\'s"', async () => {
@@ -215,7 +211,6 @@ describe("counters see the live account's rows only (the critic's correction 4)"
     expect(await cache.totalPendingCount()).toBe(1);
     // With no account, another's work cannot be told from the person's own.
     expect(await queue.countHeld()).toBe(0);
-    expect(await queue.listHeld()).toEqual([]);
   });
 });
 
@@ -311,20 +306,6 @@ describe("another account's held row is never deleted automatically", () => {
     expect(await queue.countRejected()).toBe(0);
     live.userId = 'u2';
     expect(await queue.countRejected()).toBe(1);
-  });
-
-  it('discardHeldAction removes a held row (clearing its line flag) and refuses the live account’s own work', async () => {
-    cacheLine('l5', 1);
-    seed({ id: 1, user: 'u2', lineId: 'l5' });
-    seed({ id: 2, user: 'u1', lineId: 'l6' });
-
-    expect(await cache.discardHeldAction(2)).toBe(false);
-    expect(await cache.discardHeldAction(1)).toBe(true);
-
-    expect(raw.prepare('select id from pending_actions').all()).toEqual([{ id: 2 }]);
-    expect(raw.prepare("select local_dirty from cycle_count_lines where id = 'l5'").get()).toEqual({
-      local_dirty: 0,
-    });
   });
 });
 
@@ -747,8 +728,6 @@ describe('offline past token expiry (getSession() says "no session", the session
     expect(await cache.totalPendingCount()).toBe(2);
     expect(await cache.pendingCountFor('cc1')).toBe(2);
     expect(await queue.countHeld()).toBe(0);
-    const own = rows.find((r) => r.status === 'pending')!;
-    expect(await cache.discardHeldAction(own.id)).toBe(false);
   });
 });
 
@@ -795,14 +774,11 @@ describe('this code never writes a NULL-owner row', () => {
     });
   });
 
-  it('Unsent work offers nothing for Discard while the owner is unreadable', async () => {
+  it('Unsent work counts nothing as another account’s while the owner is unreadable', async () => {
     seed({ id: 1, user: 'u1' });
     seed({ id: 2, user: 'u2' });
     live.unreadable = true;
-    expect(await queue.listHeld()).toEqual([]);
     expect(await queue.countHeld()).toBe(0);
-    expect(await cache.discardHeldAction(1)).toBe(false);
-    expect(await cache.discardHeldAction(2)).toBe(false);
     expect(raw.prepare('select count(*) as n from pending_actions').get()).toEqual({ n: 2 });
   });
 });
