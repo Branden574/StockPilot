@@ -1,0 +1,127 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { PERMISSIONS, releaseRegistrySchema } from '@stockpilot/core';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-n64 (2026-12-09): the What's New entry for the rack grid (N64, #1022), published after the web
+ * deploy that carries #1022 went live. Every sentence the entry quotes is pinned to the file that shows it.
+ */
+const ID = 'rack-grid-2026-12';
+const AT = '2026-12-10T01:47:00Z';
+const ENTRY_ID = 'place-and-transfer-pick-the-rack-from-a-grid';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = () => release().entries.find((e) => e.id === ENTRY_ID)!;
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const web = (path: string) => source(`../../${path}`);
+
+describe('the rack grid release is published with one entry', () => {
+  it('is in the registry once, at revision 1, published directly below the Liquid Glass draft and above the phone Grid racks release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => e.id)).toEqual([ENTRY_ID]);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('is dated the whole minute after #1022 went live (build 060d00d8b, 2026-12-10T01:46:34Z), in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:46:34Z'));
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+  });
+
+  it('is for whoever may place or transfer stock, names no page, and uses no banned wording', () => {
+    expect(entry().audience).toEqual({ anyPermission: ['stock:transfer'] });
+    expect(PERMISSIONS).toContain('stock:transfer');
+    expect(entry().link).toBeUndefined();
+    // The three screens check the same permission.
+    expect(web('app/(dashboard)/dashboard/inventory/staging/page.tsx')).toContain("can(sessionCtx, 'stock:transfer')");
+    expect(web('components/inventory/item-detail.tsx')).toContain("const canTransferStock = can(ctx, 'stock:transfer');");
+    const all = `${release().summary} ${entry().whatChanged} ${entry().whyItMatters} ${entry().howItAffectsYou} ${entry().whatToDo}`;
+    expect(all).not.toMatch(/\bbook(ed)?\b on hand|workspace|[\u{1F300}-\u{1FAFF}]/u);
+  });
+});
+
+describe('the rack grid release: the words are pinned to the code', () => {
+  const grid = () => web('lib/locations/location-grid.ts');
+  const picker = () => web('components/inventory/location-grid-picker.tsx');
+  const t = () => entry().whatChanged;
+  const how = () => entry().howItAffectsYou;
+
+  it('the three dialogs choose the place with the grid, and each keeps the "+ New" button', () => {
+    expect(entry().whatChanged).toContain('In Place on a Staging line, the bulk Place and Transfer stock');
+    for (const f of [
+      'components/inventory/place-from-staging-dialog.tsx',
+      'components/inventory/bulk-place-dialog.tsx',
+      'components/inventory/stock-transfer-dialog.tsx',
+    ]) {
+      expect(web(f)).toContain('<LocationGridPicker');
+      expect(web(f)).toContain('onOpenAutoFocus={keepTouchKeyboardClosed}');
+    }
+    expect(web('components/inventory/place-from-staging-dialog.tsx')).toContain("label: '+ New rack / crate'");
+    expect(web('components/inventory/bulk-place-dialog.tsx')).toContain("label: '+ New rack'");
+    expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain("label: '+ New location…'");
+    expect(how()).toContain('its "+ New" button stays under the tiles');
+    expect(picker()).toContain('{newAction.label}');
+  });
+
+  it('racks sit in rows by aisle in number order, then crates, then the Site, under their headings', () => {
+    expect(t()).toContain('Racks sit in rows by aisle, so 28-A and 28-B share a row headed "28", and rows run in number order, 3 before 28.');
+    expect(grid()).toContain('"28-A" -> 28 / A');
+    expect(grid()).toContain('numeric: true');
+    expect(grid()).toContain("['unplaced', 'racks', 'crates', 'sites']");
+    expect(picker()).toContain('role="rowheader"');
+    expect(t()).toContain('Crates follow, each with the rack it sits on ("on rack 28-A"), then the Site.');
+    expect(grid()).toContain('return `on rack ${rack}`;');
+    expect(grid()).toContain("crates: 'Crates'");
+    expect(grid()).toContain("sites: 'Sites'");
+  });
+
+  it('the search box is named "Search racks" and narrows as you type', () => {
+    expect(t()).toContain('A "Search racks" box narrows the tiles as you type.');
+    expect(picker()).toContain("export const SEARCH_RACKS = 'Search racks';");
+    expect(picker()).toContain('onChange={(e) => setQuery(e.target.value)}');
+    expect(entry().whatToDo).toBe('Choose a tile, or type part of a rack name in "Search racks" to find it.');
+  });
+
+  it('a tile shows how many are already there in Place and Transfer stock, not in the bulk Place', () => {
+    expect(t()).toContain('In Place and Transfer stock, a tile shows "12 here" when the item already has 12 there.');
+    expect(grid()).toContain('`${label}, ${quantityHere} here`');
+    expect(picker()).toContain("`${qty} here`");
+    expect(web('components/inventory/place-from-staging-dialog.tsx')).toContain('quantities={quantitiesHere}');
+    expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain('quantities={quantitiesHere}');
+    expect(web('components/inventory/bulk-place-dialog.tsx')).not.toContain('quantities=');
+  });
+
+  it('in Transfer stock the source place is shown but cannot be chosen', () => {
+    expect(t()).toContain('In Transfer stock, the place the stock comes from is shown but cannot be chosen.');
+    const transfer = web('components/inventory/stock-transfer-dialog.tsx');
+    expect(transfer).toContain('disabledIds={gridDisabledIds}');
+    expect(transfer).toContain('[...destinationLocations, sourceInGrid]');
+    expect(picker()).toContain('if (disabled.has(id)) return;');
+  });
+
+  it('the keyboard, Escape and touch sentences', () => {
+    expect(how()).toContain('With the keyboard, the arrow keys move between tiles and Enter or Space chooses one.');
+    for (const key of ["case 'ArrowRight':", "case 'ArrowDown':", "case 'Enter':", "case ' ':"]) {
+      expect(picker()).toContain(key);
+    }
+    expect(how()).toContain('While the search box has text, Escape clears it before it closes the dialog.');
+    expect(picker()).toContain("event.key !== 'Escape' || !input || event.target !== input || input.value === ''");
+    expect(how()).toContain('On a touch screen the on-screen keyboard no longer opens by itself when the dialog opens.');
+    expect(picker()).toContain("matchMedia?.('(pointer: coarse)')");
+  });
+
+  it('the summary names the same three dialogs and the same parts', () => {
+    const s = release().summary;
+    expect(s).toContain('In Place on a Staging line, the bulk Place and Transfer stock');
+    expect(s).toContain('racks in rows by aisle, crates, the Site and a search box');
+  });
+});

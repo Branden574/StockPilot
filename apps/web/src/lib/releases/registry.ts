@@ -258,7 +258,9 @@ export const RELEASES: Release[] = [
     // Moved again by release-notes/whats-new-phone-1209b (2026-12-09; was: '2026-12-09T19:38:00Z'): the phone release for
     // the Grid racks update below is dated 2026-12-09T23:16:00Z, so the placeholder is that same minute (the
     // update, group b76bc9da, was published at about 23:16Z).
-    publishedAt: '2026-12-09T23:16:00Z',
+    // Moved again by release-notes/whats-new-n64 (2026-12-10; was: '2026-12-09T23:16:00Z'): the rack grid release below is
+    // dated 2026-12-10T01:47:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T01:47:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -343,6 +345,33 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  {
+    id: 'rack-grid-2026-12',
+    revision: 1,
+    // Web only. Live with #1022 (build 060d00d8b, 2026-12-10T01:46:34Z). Who is told: the Place and Transfer stock screens check
+    // 'stock:transfer' (Staging canPlace; item page canTransferStock), so the entry names it and links no page.
+    status: 'published',
+    title: 'Place and Transfer stock: choose the rack from a grid',
+    summary:
+      'In Place on a Staging line, the bulk Place and Transfer stock, the To location choice is now a grid of tiles with racks in rows by aisle, crates, the Site and a search box, instead of one long dropdown. Which places are offered, and what happens when you choose one, are unchanged. This is a web change.',
+    publishedAt: '2026-12-10T01:47:00Z',
+    entries: [
+      {
+        id: 'place-and-transfer-pick-the-rack-from-a-grid',
+        category: 'improved',
+        area: 'Items',
+        title: 'Place and Transfer stock: choose the rack from a grid',
+        whatChanged:
+          'In Place on a Staging line, the bulk Place and Transfer stock, the place you choose is now a grid of tiles instead of a dropdown. Racks sit in rows by aisle, so 28-A and 28-B share a row headed "28", and rows run in number order, 3 before 28. Crates follow, each with the rack it sits on ("on rack 28-A"), then the Site. A "Search racks" box narrows the tiles as you type. In Place and Transfer stock, a tile shows "12 here" when the item already has 12 there. In Transfer stock, the place the stock comes from is shown but cannot be chosen.',
+        whyItMatters:
+          'The places were one long dropdown, so a warehouse with many racks meant scrolling a single column to find yours.',
+        howItAffectsYou:
+          'Which places are offered, and what happens when you choose one, are unchanged; only how they are shown differs. Where a dialog lets you make a new place, its "+ New" button stays under the tiles. With the keyboard, the arrow keys move between tiles and Enter or Space chooses one. While the search box has text, Escape clears it before it closes the dialog. On a touch screen the on-screen keyboard no longer opens by itself when the dialog opens. This is a web change.',
+        whatToDo: 'Choose a tile, or type part of a rack name in "Search racks" to find it.',
+        audience: { anyPermission: ['stock:transfer'] },
       },
     ],
   },

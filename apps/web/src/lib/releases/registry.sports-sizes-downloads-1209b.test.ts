@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { requiredAttributeProblemFor } from '@stockpilot/core';
 import { PAGE_ORGANIZATION_CHANGED_COPY } from '@/lib/page-organization/header';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/whats-new-n64 (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the rack grid release, and the Liquid Glass placeholder minute 2026-12-09T23:16:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T01:47:00Z.
 // Re-pinned by release-notes/whats-new-phone-1209 (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of 2026-12-09, and the Liquid Glass placeholder minute 2026-12-09T12:00:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T19:38:00Z.
 // Re-pinned by release-notes/whats-new-phone-1209b (2026-12-09; was: every pinned position one place higher, the lists of newer releases and reads without the phone release of the Grid racks update, and the Liquid Glass placeholder minute 2026-12-09T19:38:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-09T23:16:00Z, the minute the update was published (group b76bc9da).
 
@@ -23,8 +24,8 @@ describe('the Sports size fields and stale-tab downloads release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the items, sites and returns release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[3]?.id).toBe(ID);
-    expect(RELEASES[4]?.id).toBe('items-sites-returns-and-plain-messages-2026-12');
+    expect(RELEASES[4]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe('items-sites-returns-and-plain-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -32,9 +33,9 @@ describe('the Sports size fields and stale-tab downloads release', () => {
 
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-09T23:16:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T01:47:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
   });
 
   it('carries three entries in order and nothing for the link warm-up change', () => {
