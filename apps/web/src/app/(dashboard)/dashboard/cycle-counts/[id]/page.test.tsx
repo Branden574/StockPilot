@@ -52,11 +52,14 @@ vi.mock('@/server/services/context', () => ({
   },
 }));
 
-const detailHolder = vi.hoisted(() => ({ header: {} as Record<string, unknown> }));
+const detailHolder = vi.hoisted(() => ({
+  header: {} as Record<string, unknown>,
+  summaryTotal: 2,
+}));
 const getDetailPage = vi.fn(async () => ({
   header: detailHolder.header,
   lines: [],
-  summary: { total: 2, counted: 1, varianceCount: 1, netDelta: -1 },
+  summary: { total: detailHolder.summaryTotal, counted: 1, varianceCount: 1, netDelta: -1 },
   total: 2,
   pageSize: 50,
   page: 1,
@@ -140,8 +143,9 @@ const HEADER = {
   completed_at: null,
 };
 
-async function renderPage(header: Record<string, unknown> = HEADER) {
+async function renderPage(header: Record<string, unknown> = HEADER, summaryTotal = 2) {
   detailHolder.header = header;
+  detailHolder.summaryTotal = summaryTotal;
   render(
     await CycleCountDetailPage({
       params: Promise.resolve({ id: CC_ID }),
@@ -204,6 +208,53 @@ describe('cycle count page header', () => {
       expect(screen.queryByRole('link', { name: 'Print count sheet' })).not.toBeInTheDocument();
     },
   );
+
+  // F14-5: a filtered count says what it was started from. The warehouse is
+  // named by the filter's own warehouse id (the name stored at start when it
+  // is not among the reader's warehouses), never by the header's.
+  it('a filtered count says its filter in place of the warehouse alone', async () => {
+    await renderPage({
+      ...HEADER,
+      scope: 'selection',
+      criteria: {
+        v: 1,
+        kind: 'filter',
+        warehouseId: 'wh-north',
+        warehouseName: 'Old name',
+        types: 'books',
+        below: 10,
+      },
+    });
+    expect(
+      screen.getByText('North DC · Books only · Under 10 units at start · Monthly count: North DC'),
+    ).toBeInTheDocument();
+  });
+
+  it("names the filter's warehouse by the filter, not by the count's warehouse", async () => {
+    await renderPage({
+      ...HEADER,
+      scope: 'selection',
+      notes: null,
+      criteria: {
+        v: 1,
+        kind: 'filter',
+        warehouseId: 'wh-not-listed',
+        warehouseName: 'Example West DC',
+        types: 'both',
+        below: null,
+      },
+    });
+    expect(
+      screen.getByText('Example West DC · Items and books · Any quantity'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/North DC/)).not.toBeInTheDocument();
+  });
+
+  it("prints a longer count in parts, counted from the reader's own lines", async () => {
+    await renderPage(HEADER, 2001);
+    expect(screen.queryByRole('link', { name: 'Print count sheet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Print count sheet/ })).toBeInTheDocument();
+  });
 
   it('never makes up a reference for a count without a number', async () => {
     await renderPage({ ...HEADER, count_number: null });

@@ -659,8 +659,13 @@ describe('the count sheet release: the code its words rest on', () => {
   const pdf = () => source('lib/pdf/cycle-count.tsx');
 
   it('names the two buttons as the count page shows them', () => {
+    // F14-5 moved the button into its own component (one link, or a menu of
+    // parts for a longer count); the page still picks it by the count's status.
     expect(source('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain(
-      "{header.status === 'in_progress' ? 'Print count sheet' : 'Variance report PDF'}",
+      "kind={header.status === 'in_progress' ? 'count_sheet' : 'variance_report'}",
+    );
+    expect(source('components/cycle-counts/count-sheet-print-button.tsx')).toContain(
+      "kind === 'count_sheet' ? 'Print count sheet' : 'Variance report PDF'",
     );
     expect(entry().whatChanged).toContain('Print count sheet and Variance report PDF');
   });

@@ -7,16 +7,14 @@ import { toast } from 'sonner';
 
 import { countStartedUnassignedNotice, cycleCountStartedMessage } from '@stockpilot/core';
 
+import {
+  COUNT_UNASSIGNED as UNASSIGNED,
+  CountAssigneeField,
+  type CountMember,
+} from '@/components/cycle-counts/count-assignee-select';
 import { CountItemPicker } from '@/components/cycle-counts/count-item-picker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { isControlFlow } from '@/lib/control-flow';
 import {
@@ -27,13 +25,7 @@ import {
 import { requestUnconfirmedMessage } from '@/lib/request-failure';
 import { startCycleCountAction } from '@/server/actions/cycle-counts';
 
-const UNASSIGNED = '__unassigned';
-
-export interface CountMember {
-  id: string;
-  name: string;
-  email: string;
-}
+export type { CountMember };
 
 /**
  * The "Selected items" scope: an embedded Inventory/Books picker (search,
@@ -65,7 +57,6 @@ export function SelectionConfirm({
   const [assignee, setAssignee] = React.useState<string>(UNASSIGNED);
   const [busy, setBusy] = React.useState(false);
   const notesId = React.useId();
-  const assignId = React.useId();
 
   const books = picks.filter((p) => p.itemType === 'book');
   const products = picks.filter((p) => p.itemType !== 'book');
@@ -142,28 +133,7 @@ export function SelectionConfirm({
       </div>
 
       {canAssign && (
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={assignId}>
-            Assign to
-            <span className="text-muted-foreground ml-1 font-normal">(optional)</span>
-          </Label>
-          <Select value={assignee} onValueChange={setAssignee}>
-            <SelectTrigger id={assignId} className="sm:max-w-[320px]">
-              <SelectValue placeholder="Unassigned" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
-              {members.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  {m.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-muted-foreground text-[12px]">
-            The assignee gets a notification to start the count.
-          </p>
-        </div>
+        <CountAssigneeField value={assignee} onValueChange={setAssignee} members={members} />
       )}
 
       <div className="border-border bg-card sticky bottom-0 z-10 -mx-[18px] -mb-[18px] flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t px-[18px] py-3">

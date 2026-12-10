@@ -71,7 +71,7 @@ describe('Start a count page', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Start a count' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Pick the exact items to count below, or snapshot a whole warehouse. Starting the count records each item's current quantity-on-hand so we can compute variance later.",
+        "Pick the exact items to count, filter a warehouse by type and quantity, or snapshot a whole warehouse. Starting the count records each item's current quantity on hand so we can work out the difference later.",
       ),
     ).toBeInTheDocument();
     const scope = screen.getByRole('region', { name: 'Scope' });
@@ -86,8 +86,23 @@ describe('Start a count page', () => {
         members: [{ id: 'u-leo', name: 'Leo Fairbanks', email: 'l@x' }],
         warehouses: [{ id: 'wh-1', name: 'North DC' }],
         sportsEnabled: false,
+        booksEnabled: false,
+        initialMode: undefined,
       }),
     );
+  });
+
+  it('the Books module offers books in Filter inventory (F14-5)', async () => {
+    modules.current = new Set(['cycle_counts', 'books']);
+    render(await NewCycleCountPage());
+    expect(shellProps).toHaveBeenCalledWith(expect.objectContaining({ booksEnabled: true }));
+  });
+
+  it('?mode=filter opens Filter inventory; any other mode is ignored', async () => {
+    render(await NewCycleCountPage({ searchParams: Promise.resolve({ mode: 'filter' }) }));
+    expect(shellProps).toHaveBeenLastCalledWith(expect.objectContaining({ initialMode: 'filter' }));
+    render(await NewCycleCountPage({ searchParams: Promise.resolve({ mode: 'bogus' }) }));
+    expect(shellProps).toHaveBeenLastCalledWith(expect.objectContaining({ initialMode: undefined }));
   });
 
   // B42: staff hold stock:adjust (this page's gate) but not
