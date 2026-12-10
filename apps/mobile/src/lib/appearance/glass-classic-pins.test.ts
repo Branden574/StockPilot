@@ -573,7 +573,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for the F14-6 review (Classic is meant to change: someone who cannot start a count is
   // back on Selected items even if Filter inventory was chosen before their role was known).
   // Before this the pin was 3b55220e...5bb0.
-  'app/cycle-count/new.tsx': 'cb6b7e335acf7ef267819dd316abdf5c9e24a46e9758f5763192d79d668b21f7',
+  // Re-pinned for N75 (Classic is meant to change: the New count help under Counter says the assignee
+  // is notified unless they turned off cycle count notifications; one sentence; owner's delegation
+  // 2026-12-08). Before this the pin was cb6b7e33...1f7.
+  'app/cycle-count/new.tsx': '4338a9ca8da77851ce0310a39cbb6624be9f9e8f97a29c1e05bfb0a757d43979',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the
@@ -808,8 +811,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     'e9a6c4972a61660387bbafd72ac1fa42ebe66805f15dcd1d5d628adf62b4f016',
   'src/components/exception-note-sheet.tsx':
     '795e9cb2b8d3d5ab74ae4b8cf9221a5483b3d130f28861834406a3742eaf767d',
+  // Re-pinned for N75 (Classic is meant to change: the recount sheet's Counter help says the assignee
+  // is notified unless they turned off cycle count notifications; one sentence; owner's delegation
+  // 2026-12-08). Before this the pin was f924ad9a...7b41.
   'src/components/exception-recount-sheet.tsx':
-    'f924ad9ab523b3639683cd64203819de09d8033cdc561e0acef2b7adcb997b41',
+    '39021538ce88b586e1a86183953e6d2a23bdbcdd4cdc132516e67e3fb74d09a5',
   'src/components/release-replacement-sheet.tsx':
     '3362738fd397318103cbc206abd417a888f9505b3bfbfbf31aa7838dd83a1569',
   // Re-pinned for B21 with the owner's yes 2026-12-08 (Classic is meant to change: a replacement
