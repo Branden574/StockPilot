@@ -2,7 +2,7 @@
 
 > Internal warehouse + inventory operations platform — web (Next.js 16) + iOS/Android (Expo) + Supabase Postgres backend.
 
-StockPilot is in production as the internal inventory system for L4L Fresno (a charter-school operation with four warehouses, ~10–20 staff). Pivoted 2026-05-04 from a public multi-tenant SaaS to an invite-only internal tool. Multi-tenant SaaS remains a path-B roadmap target — see [`docs/INVESTOR-MEETING-PREP.md`](./docs/INVESTOR-MEETING-PREP.md) for the current product positioning.
+StockPilot is in production as the internal inventory system for ACE Ashton (a charter-school operation with four warehouses, ~10–20 staff). Pivoted 2026-05-04 from a public multi-tenant SaaS to an invite-only internal tool. Multi-tenant SaaS remains a path-B roadmap target — see [`docs/INVESTOR-MEETING-PREP.md`](./docs/INVESTOR-MEETING-PREP.md) for the current product positioning.
 
 ## Stack
 

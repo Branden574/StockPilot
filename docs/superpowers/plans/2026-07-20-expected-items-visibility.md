@@ -2,7 +2,7 @@
 
 > Execute via SDD: Unit 1 (DB) first, then Units 2 (web) + 3 (mobile) in parallel worktrees, opus whole-branch review, ship + OTA. Base: main @ 309f350b.
 
-**Owner report (2026-07-20, screenshots):** items auto-created from expected/inbound POs (e.g. PD 8/7 Lanyard, PD 8/7 Sticker, Clear Backpack via CVW vendor-feed POs) show on the Items list as "Out of stock" and on ordering surfaces before anything has arrived — people see the SKU and think "oh, it got delivered." Established items that are merely out of stock (Dell XPS) must remain visible.
+**Owner report (2026-07-20, screenshots):** items auto-created from expected/inbound POs (e.g. PD 8/7 Lanyard, PD 8/7 Sticker, Clear Backpack via ALP vendor-feed POs) show on the Items list as "Out of stock" and on ordering surfaces before anything has arrived — people see the SKU and think "oh, it got delivered." Established items that are merely out of stock (Dell XPS) must remain visible.
 
 **Owner decisions (AskUserQuestion):** (1) hidden ONLY until first receipt — the moment ANY units are received (even into staging), the item appears; (2) while hidden, admins reach them via an "Expected" filter chip on Items (like Archived), and they're excluded from ordering surfaces.
 
@@ -27,4 +27,4 @@
 ## Global constraints
 - Assistant applies mig 0277 to prod via `supabase db push --linked` after merge. Local pgTAP needs `supabase db reset`.
 - Perf: no new per-row queries on the hot lists — the flag rides the existing selects; loaders stay module-level; instant-mode dataset carries the flag.
-- NO Claude/Anthropic co-author trailer. OTA after merge; sim + live Demo Co/L4L verify (the PD 8/7 phantoms must vanish from default Items + orders and appear under Expected; receiving any unit must surface the item).
+- NO Claude/Anthropic co-author trailer. OTA after merge; sim + live Demo Co/ACE verify (the PD 8/7 phantoms must vanish from default Items + orders and appear under Expected; receiving any unit must surface the item).

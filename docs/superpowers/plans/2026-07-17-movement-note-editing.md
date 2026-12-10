@@ -5,7 +5,7 @@ Base main. Owner-approved design: managers+ (via a NEW grantable permission `mov
 ## Global constraints
 - Migration to prod via `supabase db push --linked` after merge (assistant). Local pgTAP needs `supabase db reset` after new migs.
 - Additive permission gate (never lock a manager out): `has_org_role(org,'manager') OR has_permission(org,'movements:edit_notes')` — mirror mig 0208 pattern.
-- NO Claude/Anthropic co-author trailer. Web+mobile parity. Verify live in Demo Co / L4L.
+- NO Claude/Anthropic co-author trailer. Web+mobile parity. Verify live in Demo Co / ACE.
 - Ledger integrity: the RPC updates ONLY `stock_movements.notes`. Never previous_quantity/new_quantity/quantity_change/movement_type/reference_*/item_id/user_id/created_at.
 
 ### Unit 1 — Foundation: permission catalog + RPC + audit event + pgTAP

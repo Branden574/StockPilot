@@ -1267,9 +1267,9 @@ git commit -m "docs(maintenance): resolved program verification log and engineer
    resolution_email_sent_at stamped; the REAL email to demo@stockpilotusa.com
    is the ONE sanctioned live-send verification — inspect it for the honesty
    line, the verbatim note, the resolver name, and working proof-photo images.
-   NEVER resolve a request belonging to a real L4L requester during verification.
+   NEVER resolve a request belonging to a real ACE requester during verification.
 4. Mobile OTA: cd apps/mobile && pnpm release:ota   (never raw `eas update`;
    pure-JS verified by the empty package.json/lockfile diff).
-5. Owner hand-test on L4L when ready; the Warehouse A lead needs no new grants
+5. Owner hand-test on ACE when ready; the Warehouse A lead needs no new grants
    (read_all/manage already cover every new surface).
 ```

@@ -13,7 +13,7 @@ request when they need to. The two coexist — the portal serves known, repeat
 buyers who benefit from history and reorder; the public link serves one-off
 accountless requests.
 
-**Charging is per-organization, and many orgs do not charge at all.** L4L North
+**Charging is per-organization, and many orgs do not charge at all.** ACE North
 Region distributes to its schools at no cost. So price display is an ORG-LEVEL
 setting, not a product-wide default (section 4, decision 1). Anything that
 assumes "customer + catalog implies prices" is wrong for the no-charge case.
@@ -89,7 +89,7 @@ customer_catalog     (customer_id, item_id)                     -- allowlist; em
 1. **Pricing is an ORG-LEVEL MODE, not a product-wide default.** An org sets
    how its portal treats money, because some orgs charge and some do not:
    - `no_charge` — the portal shows NO prices anywhere and no cart totals.
-     Items are simply requestable. This is L4L North Region's mode: it
+     Items are simply requestable. This is ACE North Region's mode: it
      distributes to its schools at no cost, so a price column, a "request
      quote" action, and an order total would all be meaningless there.
      Per-customer price lists are inert in this mode.
@@ -115,7 +115,7 @@ customer_catalog     (customer_id, item_id)                     -- allowlist; em
 ## 4b. The public request link (unchanged, and why)
 
 The existing anonymous `/r/[token]` page keeps its current behaviour and shows
-NO prices. That is already the right shape for a no-charge org like L4L, whose
+NO prices. That is already the right shape for a no-charge org like ACE, whose
 entire model is accountless requesting at no cost, and it remains the deliberate
 leak-prevention posture for everyone else. Putting prices on the public link is
 NOT part of this work: an anonymous link has no customer identity, so there is

@@ -2,7 +2,7 @@
 
 > **⚠ SUPERSEDED 2026-05-04.** This blueprint describes the original
 > multi-tenant SaaS positioning written in April 2026 before the
-> product pivoted to an invite-only internal tool for L4L Fresno (the
+> product pivoted to an invite-only internal tool for ACE Ashton (the
 > founder's own organization). It remains in the repo as a record of
 > the original architectural plan and as the path-B roadmap if/when
 > StockPilot extends to other charter orgs. For current strategy and

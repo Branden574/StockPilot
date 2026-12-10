@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make PO-import matching *advisory* so an imported line never auto-merges into an existing item — it creates a new instance under the user's chosen charter by default — killing the "KVA import lands on the CVW-Manchester Chromebooks (500→600, wrong charter)" bug.
+**Goal:** Make PO-import matching *advisory* so an imported line never auto-merges into an existing item — it creates a new instance under the user's chosen charter by default — killing the "GRV import lands on the ALP-Brookfield Chromebooks (500→600, wrong charter)" bug.
 
 **Architecture:** Today a parse-time vendor-mapping match, or a barcode/ISBN match, *auto-links* an import line to an existing `inventory_items` row (setting `po_import_lines.item_id`), so receiving tops up that existing item and it keeps its own charter. Phase 1 rewrites those matches to populate a NEW advisory column `suggested_item_id` (never `item_id`) with `match_status='suggested'`. The user must explicitly accept a suggestion (`decision.mode='use_existing'`) to link; the default (`mode='create'`) always mints a new item carrying the import's chosen charter. No on-hand accounting changes (that's Phase 2). Server-side changes fix both web and mobile since both go through the same actions/service.
 
@@ -154,56 +154,56 @@ import { describe, it, expect } from 'vitest';
 // calls; `lineUpdates` captures po_import_lines.update payloads.)
 
 describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)', () => {
-  it('TC2: a KVA import whose barcode matches an existing CVW item creates a NEW KVA item; CVW item untouched', async () => {
+  it('TC2: a GRV import whose barcode matches an existing ALP item creates a NEW GRV item; ALP item untouched', async () => {
     const { createSpy, lineUpdates } = await runCreate({
-      charterId: 'chr-kva',
-      // existing item 'itm-cvw' has this barcode and charter 'chr-cvw'
+      charterId: 'chr-grv',
+      // existing item 'itm-alp' has this barcode and charter 'chr-alp'
       line: { vendor_item_number: 'BC-CHROME', description: 'Chromebook' },
-      barcodeMatchesItemId: 'itm-cvw',
+      barcodeMatchesItemId: 'itm-alp',
       decisions: {}, // no use_existing → default create
     });
-    // A new item is created under KVA...
+    // A new item is created under GRV...
     expect(createSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ charterId: 'chr-kva' }),
+      expect.objectContaining({ charterId: 'chr-grv' }),
     );
     // ...and the line points at the NEW item, flagged item_created,
-    // with the CVW item recorded only as a suggestion.
+    // with the ALP item recorded only as a suggestion.
     const upd = lineUpdates[0];
     expect(upd.item_created).toBe(true);
-    expect(upd.item_id).not.toBe('itm-cvw');
-    expect(upd.suggested_item_id).toBe('itm-cvw');
-    // The existing CVW item was never updated (no create/link against it).
+    expect(upd.item_id).not.toBe('itm-alp');
+    expect(upd.suggested_item_id).toBe('itm-alp');
+    // The existing ALP item was never updated (no create/link against it).
     expect(createSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('TC5: two lines, same SKU, charters KVA and DEF → two separate items, each its charter', async () => {
+  it('TC5: two lines, same SKU, charters GRV and DEF → two separate items, each its charter', async () => {
     const { createSpy } = await runCreate({
       // run twice with different charterId, same vendor number
       lines: [
-        { charterId: 'chr-kva', vendor_item_number: 'SKU-X' },
+        { charterId: 'chr-grv', vendor_item_number: 'SKU-X' },
         { charterId: 'chr-def', vendor_item_number: 'SKU-X' },
       ],
       decisions: {},
     });
-    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-kva' }));
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-grv' }));
     expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-def' }));
     expect(createSpy).toHaveBeenCalledTimes(2); // separate instances
   });
 
   it('explicit use_existing STILL links (opt-in) and does not create', async () => {
     const { createSpy, lineUpdates } = await runCreate({
-      charterId: 'chr-kva',
+      charterId: 'chr-grv',
       line: { vendor_item_number: 'BC-CHROME' },
-      decisions: { 'line-1': { mode: 'use_existing', itemId: 'itm-cvw' } },
+      decisions: { 'line-1': { mode: 'use_existing', itemId: 'itm-alp' } },
     });
     expect(createSpy).not.toHaveBeenCalled();
-    expect(lineUpdates[0].item_id).toBe('itm-cvw');
+    expect(lineUpdates[0].item_id).toBe('itm-alp');
     expect(lineUpdates[0].item_created).toBe(false);
   });
 });
 ```
 
-- [ ] **Step 2: Run, expect FAIL** — the barcode branch currently auto-links (`resolvedItemId = barcodeMatchItemId`), so TC2 fails (no create, links to itm-cvw).
+- [ ] **Step 2: Run, expect FAIL** — the barcode branch currently auto-links (`resolvedItemId = barcodeMatchItemId`), so TC2 fails (no create, links to itm-alp).
 
 - [ ] **Step 3: Implement** — in `po-imports.ts` action:
   1. Delete the two auto-link branches at lines 401-412 (the `else if (isbnMatchItemId)` and `else if (barcodeMatchItemId)` blocks) so control falls through to the `create` branch by default. Keep the `use_existing` branch (380-400) exactly as-is.
@@ -251,7 +251,7 @@ const { error: updErr } = await supabase
 - Test: `apps/web/src/components/po-imports/po-import-detail.suggest.test.tsx` (new)
 
 **Interfaces:**
-- Consumes: `line.suggested_item_id` + a `suggestionLabel` (e.g. `"Chromebook · SKU-X · charter CVW"`) resolved server-side in page.tsx from the items lookup + charter lookup.
+- Consumes: `line.suggested_item_id` + a `suggestionLabel` (e.g. `"Chromebook · SKU-X · charter ALP"`) resolved server-side in page.tsx from the items lookup + charter lookup.
 - Produces: a line whose default is create-new shows an inline advisory chip "Possible match: <label> — Use it?" with an "Use existing" button that sets `decision.mode='use_existing'` for that line; the `ItemCombobox` no longer pre-fills `item_id` from a match (it's empty unless the user picks/accepts). Stock-impact preview shows the create-new projection (0 → +qty) unless the user accepted the suggestion.
 
 - [ ] **Step 1: Write the failing test**
@@ -263,20 +263,20 @@ import userEvent from '@testing-library/user-event';
 // Render PoImportDetail with one inventory line carrying suggested_item_id +
 // suggestionLabel, item_id null.
 it('shows a "Possible match" chip and does NOT pre-select the item', () => {
-  renderDetail({ line: { id: 'l1', suggested_item_id: 'itm-cvw',
-    suggestionLabel: 'Chromebook · SKU-X · CVW', item_id: null } });
+  renderDetail({ line: { id: 'l1', suggested_item_id: 'itm-alp',
+    suggestionLabel: 'Chromebook · SKU-X · ALP', item_id: null } });
   expect(screen.getByText(/possible match/i)).toBeInTheDocument();
-  expect(screen.getByText(/Chromebook · SKU-X · CVW/)).toBeInTheDocument();
-  // The combobox trigger is empty (create-new default), not the CVW item.
+  expect(screen.getByText(/Chromebook · SKU-X · ALP/)).toBeInTheDocument();
+  // The combobox trigger is empty (create-new default), not the ALP item.
   expect(screen.queryByText(/Pick item|Select/i)).toBeInTheDocument();
 });
 
 it('clicking "Use existing" links the line to the suggested item', async () => {
   const user = userEvent.setup();
   const { decisionsRef } = renderDetail({ line: { id: 'l1',
-    suggested_item_id: 'itm-cvw', suggestionLabel: 'Chromebook · SKU-X · CVW', item_id: null } });
+    suggested_item_id: 'itm-alp', suggestionLabel: 'Chromebook · SKU-X · ALP', item_id: null } });
   await user.click(screen.getByRole('button', { name: /use existing/i }));
-  expect(decisionsRef.current['l1']).toEqual({ mode: 'use_existing', itemId: 'itm-cvw' });
+  expect(decisionsRef.current['l1']).toEqual({ mode: 'use_existing', itemId: 'itm-alp' });
 });
 ```
 
@@ -306,10 +306,10 @@ it('clicking "Use existing" links the line to the suggested item', async () => {
 ```tsx
 it('applies the chosen item-charter to created lines and keeps bill-to separate', async () => {
   const { createArgs, approveArgs } = await renderAndCreate({
-    itemCharterId: 'chr-kva', billToCharterId: 'chr-bill',
-    lines: [{ id: 'l1', suggested_item_id: 'itm-cvw' }],
+    itemCharterId: 'chr-grv', billToCharterId: 'chr-bill',
+    lines: [{ id: 'l1', suggested_item_id: 'itm-alp' }],
   });
-  expect(createArgs.charterId).toBe('chr-kva');
+  expect(createArgs.charterId).toBe('chr-grv');
   expect(approveArgs.charterId).toBe('chr-bill'); // bill-to, not item charter
 });
 ```
@@ -351,8 +351,8 @@ it('applies the chosen item-charter to created lines and keeps bill-to separate'
 **Files:** none (verification task).
 
 - [ ] **Step 1:** Owner applies `0232` to prod (`supabase db push --linked`); confirm the column exists.
-- [ ] **Step 2:** Deploy web; in the demo org, seed a fixture: an existing item under charter CVW with barcode `BC-CHROME`; a PO import with a Chromebook line whose vendor number is `BC-CHROME`.
-- [ ] **Step 3:** Verify **TC2** live: on the import review, the Chromebook line shows a "Possible match: … CVW" chip, is NOT pre-linked; set item-charter KVA, create → a NEW KVA item is created, the CVW item's qty and charter are unchanged; the stock-impact preview shows the new item (0 → +qty), not CVW 500→600.
+- [ ] **Step 2:** Deploy web; in the demo org, seed a fixture: an existing item under charter ALP with barcode `BC-CHROME`; a PO import with a Chromebook line whose vendor number is `BC-CHROME`.
+- [ ] **Step 3:** Verify **TC2** live: on the import review, the Chromebook line shows a "Possible match: … ALP" chip, is NOT pre-linked; set item-charter GRV, create → a NEW GRV item is created, the ALP item's qty and charter are unchanged; the stock-impact preview shows the new item (0 → +qty), not ALP 500→600.
 - [ ] **Step 4:** Verify **TC5** (two lines, same SKU, different charters → two items), **TC1/TC6** (selecting one line acts only on it).
 - [ ] **Step 5:** Delete the fixtures. Report the four test-case results with screenshots.
 

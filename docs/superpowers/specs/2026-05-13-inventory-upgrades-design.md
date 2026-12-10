@@ -133,7 +133,7 @@ New service method: `InventoryService.bulkCreateSizedVariants(input)`.
 Input shape (TypeScript):
 ```ts
 interface BulkCreateSizedVariantsInput {
-  baseName: string;        // "L4L Black T-Shirt"
+  baseName: string;        // "ACE Black T-Shirt"
   baseSku: string | null;  // null → auto-generate per variant
   baseBarcode: string | null;
   description: string | null;

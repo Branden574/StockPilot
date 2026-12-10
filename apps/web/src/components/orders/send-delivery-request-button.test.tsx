@@ -40,7 +40,7 @@ const baseProps = {
   destination: {
     id: 'c1',
     name: 'ALP Elmont',
-    code: 'ALP-CLO',
+    code: 'ALP-ELM',
     address: { line1: '1 Main St', city: 'Elmont' },
   },
   requestedFor: 'Lena Hale',
@@ -76,7 +76,7 @@ describe('SendDeliveryRequestButton', () => {
       destination: {
         id: 'c1',
         name: 'ALP Elmont',
-        code: 'ALP-CLO',
+        code: 'ALP-ELM',
         address: { line1: '1 Main St', city: 'Elmont' },
       },
       requestedFor: 'Lena Hale',

@@ -502,7 +502,7 @@ All times UTC. Binding order followed; no real email sent at any point (the reso
 4. Deploy verified reachable (the draft-reminder cron route answers 401 behind its auth guard; the dashboard route serves).
 5. Prod schema verified by query: all five resolution columns present, `maintenance_request_attachments.kind` present, `notification_preferences.push_maintenance_resolved` present, and the status CHECK now reads exactly `('saved','draft_opened','resolved','archived','cancelled')`.
 6. Mobile OTA published via `pnpm release:ota` (production channel) with Sentry source maps. Zero dependency changes across the whole branch, so the close-out actions ship to the installed 1.1.0 binary without an App Store build.
-7. L4L required no enable SQL — the module has been enabled for org 63c13e64-92a6-4ea4-9936-6a2c26a85b4a since the morning rollout.
+7. ACE required no enable SQL — the module has been enabled for org 63c13e64-92a6-4ea4-9936-6a2c26a85b4a since the morning rollout.
 
 Pre-PR history note: two commits carried a `Co-Authored-By` trailer in violation of the repository's authorship rule. They were stripped with `git filter-branch` over `main..HEAD` before the branch was pushed; the resulting tree hash is byte-identical to the pre-strip tree (b6dfa73e) and all 18 commits were preserved. Every SHA recorded in task reports written before the strip therefore refers to content that still exists under a different hash.
 

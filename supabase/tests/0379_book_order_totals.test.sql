@@ -946,8 +946,8 @@ select is(
 select is(
   (select string_agg(z || '>' || (r->>'time_zone') || ':' || (r->>'time_zone_fallback') || ':' || (r->>'starts_at'), ' ; ' order by z)
      from (select z, pg_temp.zone_range(:orgA, :mgr, z, '2026-02-01', '2026-02-28') r
-             from unnest(array['UTC+5', '', 'America/Fresno', 'PST', 'Not a zone; drop table x']) z) x),
-  '>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; America/Fresno>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; '
+             from unnest(array['UTC+5', '', 'America/Ashton', 'PST', 'Not a zone; drop table x']) z) x),
+  '>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; America/Ashton>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; '
   'Not a zone; drop table x>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; PST>America/Los_Angeles:true:2026-02-01T08:00:00+00:00 ; '
   'UTC+5>America/Los_Angeles:true:2026-02-01T08:00:00+00:00',
   'D10: a POSIX offset (never read with its inverted sign), a blank, an unknown IANA name, an abbreviation and junk fall back to Los Angeles days, flagged');

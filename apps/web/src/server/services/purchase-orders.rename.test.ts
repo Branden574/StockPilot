@@ -96,15 +96,15 @@ describe('PurchaseOrdersService.renamePoNumber — happy path', () => {
     const stub = makeRenameStub();
     const svc = new PurchaseOrdersService(makeServiceContext(stub.client) as never);
 
-    const result = await svc.renamePoNumber(PO_ID, '  MLA-001071  ');
+    const result = await svc.renamePoNumber(PO_ID, '  TRN-001071  ');
 
     // Trimmed value returned.
-    expect(result).toEqual({ id: PO_ID, poNumber: 'MLA-001071' });
+    expect(result).toEqual({ id: PO_ID, poNumber: 'TRN-001071' });
 
     // Header update carried the new number plus the cancelled-guard.
     const updateArgs = stub.chainArgs.get('purchase_orders.update');
     const payload = updateArgs?.[0]?.[0] as Record<string, unknown> | undefined;
-    expect(payload?.po_number).toBe('MLA-001071');
+    expect(payload?.po_number).toBe('TRN-001071');
     const updateChainArgs = (stub.chainArgsAll.get('purchase_orders.update') ?? []).flat(2);
     expect(updateChainArgs).toContain('cancelled'); // .neq('status','cancelled') guard
 
@@ -113,7 +113,7 @@ describe('PurchaseOrdersService.renamePoNumber — happy path', () => {
     const auditArg = (mockAudit.mock.calls[0] as unknown as [Record<string, unknown>])[0];
     expect(auditArg.event).toBe('purchase_order.updated');
     expect((auditArg.after as Record<string, unknown>).renamed).toBe(true);
-    expect((auditArg.after as Record<string, unknown>).po_number).toBe('MLA-001071');
+    expect((auditArg.after as Record<string, unknown>).po_number).toBe('TRN-001071');
   });
 
   it('works regardless of status — an ordered/received PO can still be renamed', async () => {

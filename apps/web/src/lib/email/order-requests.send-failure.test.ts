@@ -101,7 +101,7 @@ function wireAdmin(opts: { unsubscribed?: boolean } = {}): void {
       error: null,
     },
     'warehouses.select.maybeSingle': {
-      data: { name: 'Ashton DC', code: 'DCIV', address: { city: 'Ashton' } },
+      data: { name: 'Ashton DC', code: 'WHA', address: { city: 'Ashton' } },
       error: null,
     },
     'charters.select.maybeSingle': { data: { name: 'Brookfield', code: 'ALP' }, error: null },

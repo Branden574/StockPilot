@@ -13,7 +13,7 @@ migration 0337), not anything in this repository's code.
 
 ## Why this document exists
 
-Learn4Life's warehouse ticketing runs on Zendesk's **email intake**: mail sent
+Brightpath's warehouse ticketing runs on Zendesk's **email intake**: mail sent
 to `wh-a@sampleorg.test` becomes a Zendesk ticket. Two StockPilot features
 compose mail to that address — the **delivery-request assistant** (web
 storefront, web order-detail page, and the mobile order screen) and the
@@ -49,7 +49,7 @@ the reason the mandatory CC arrives at all:
    (`packages/core/src/email/outlook-compose.ts:48,323-339`). Two quirks are
    load-bearing and tenant-verified:
    - A plain `cc=` parameter on the compose deep link is **silently dropped**
-     by OWA (owner test against the live L4L Microsoft 365 tenant,
+     by OWA (owner test against the live ACE Microsoft 365 tenant,
      2026-08-01). The whole message therefore rides inside a single
      `mailtouri=` parameter, whose mailto parser honors `cc` per RFC 6068
      (`packages/core/src/orders/delivery-request.ts:701-755`).
@@ -132,7 +132,7 @@ Delivery Request — <location>     (delivery orders)
 Pickup Request — <warehouse>      (pickup orders)
 ```
 
-- Delivery order with a site: `Delivery Request — CVW Clovis`
+- Delivery order with a site: `Delivery Request — ALP Elmont`
   (pinned `storefront-logic.test.ts`, "carries just the destination for
   delivery").
 - Legacy delivery rows with no charter: the warehouse name —
@@ -189,9 +189,9 @@ FROM (WAREHOUSE)
 Warehouse A
 
 DELIVERY DESTINATION
-CVW Clovis (CVW-CLO)
+ALP Elmont (ALP-ELM)
 1200 Test Ave
-Fresno, California 93612
+Ashton, California 93612
 ```
 
 (Address lines only when the charter has an address — 4 of 16 prod charters do
@@ -215,8 +215,8 @@ unset — 70 of 78 prod orders have none), the item list, `ORDER NOTES`
 
 ```
 ITEMS (2 lines, 7 units)
-1. L4L Polo (Women's) — APP-POLO-W — qty 5
-2. L4L Water Bottle — GEN-BOTL — qty 2
+1. ACE Polo (Women's) — APP-POLO-W — qty 5
+2. ACE Water Bottle — GEN-BOTL — qty 2
 ```
 
 ### The shortened ladder — the body is not always complete

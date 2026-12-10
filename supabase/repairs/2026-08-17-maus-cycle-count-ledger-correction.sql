@@ -1,6 +1,6 @@
 -- supabase/repairs/2026-08-17-maus-cycle-count-ledger-correction.sql
 -- ============================================================================
--- ONE-OFF LEDGER CORRECTION — "Maus I, My Father Bleeds History" (L4L)
+-- ONE-OFF LEDGER CORRECTION — "Maus I, My Father Bleeds History" (ACE)
 -- Owner-authorised 2026-08-17. NOT a migration: run by hand, once, with psql.
 --
 -- WHAT IT CORRECTS

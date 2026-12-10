@@ -215,7 +215,7 @@ entire walk. No real email was sent, and no real address was ever a recipient.
    resolution_email_sent_at stamped; the REAL email to demo@stockpilotusa.com
    is the ONE sanctioned live-send verification — inspect it for the honesty
    line, the verbatim note, the resolver name, and working proof-photo images.
-   NEVER resolve a request belonging to a real L4L requester during verification.
+   NEVER resolve a request belonging to a real ACE requester during verification.
 
    TRAP (carried from the 0314 ship log): the draft-reminder cron is the one
    emit point with no module-enabled gate. CANCEL the Demo test request BEFORE
@@ -223,8 +223,8 @@ entire walk. No real email was sent, and no real address was ever a recipient.
    disable would require re-enabling. (The fast-follow adds the cron's module
    filter; until it lands, this trap is live.)
 
-   L4L NEEDS NO ENABLE SQL THIS TIME: org 63c13e64-92a6-4ea4-9936-6a2c26a85b4a
-   ("L4L North Region") was already enabled during the 0314 ship and stays on.
+   ACE NEEDS NO ENABLE SQL THIS TIME: org 63c13e64-92a6-4ea4-9936-6a2c26a85b4a
+   ("ACE North Region") was already enabled during the 0314 ship and stays on.
    The Warehouse A lead needs no new grants — admin defaults already cover read_all/manage,
    which is every new surface.
 
@@ -238,7 +238,7 @@ entire walk. No real email was sent, and no real address was ever a recipient.
    never run on a real device. Walk the resolve sheet, a proof upload, archive,
    assign owner, and notes while you are there.
 
-6. Owner hand-test on L4L when ready.
+6. Owner hand-test on ACE when ready.
 ```
 
 Recommended immediately post-merge fast-follow (all small, none blocking):

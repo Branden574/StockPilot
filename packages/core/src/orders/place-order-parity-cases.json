@@ -351,7 +351,7 @@
     {
       "id": "R25",
       "title": "a site id that is not a uuid",
-      "body": { "fulfillmentType": "delivery", "deliveryCharterId": "clovis" },
+      "body": { "fulfillmentType": "delivery", "deliveryCharterId": "elmont" },
       "core": { "reason": "invalid", "field": "deliveryCharterId" },
       "sql": { "sqlstate": "22023", "hint": "order_invalid", "field": "site" }
     },

@@ -85,7 +85,7 @@ function wire(
     'order_request_lines.select': { data: lines, error: null },
     'stock_reservations.select': holds as never,
     'warehouses.select.maybeSingle': {
-      data: { name: 'Ashton DC', code: 'DCIV', address: { city: 'Ashton' } },
+      data: { name: 'Ashton DC', code: 'WHA', address: { city: 'Ashton' } },
       error: null,
     },
     'user_profiles.select.maybeSingle': { data: { full_name: 'Morgan Diaz' }, error: null },
@@ -161,7 +161,7 @@ describe('order request emails for one unit on one line', () => {
   it('approved when the holds could not be read: "1 unit across 1 line"', async () => {
     wire([line(1)], { data: null, error: { message: 'timeout' } });
     const args = await send('approved');
-    expect(args.html).toContain('Approved. 1 unit across 1 line from DCIV');
+    expect(args.html).toContain('Approved. 1 unit across 1 line from WHA');
   });
 
   it('packing: "1 line is being picked" and "your 1 line now"', async () => {
@@ -169,7 +169,7 @@ describe('order request emails for one unit on one line', () => {
     const args = await send('packing_slip_generated', {
       packing_slip_generated_at: '2026-07-02T00:00:00Z',
     });
-    expect(args.html).toContain('1 line is being picked and packed at DCIV');
+    expect(args.html).toContain('1 line is being picked and packed at WHA');
     expect(args.html).toContain('is picking and packing your 1 line now.');
     expect(args.text).toContain('is picking and packing your 1 line now.');
   });
@@ -241,14 +241,14 @@ describe('partial delivery, backorder and receipt emails for one unit', () => {
       orderNumber: '#0049',
       recipientEmail: EMAIL,
       unitsShipped: 1,
-      warehouse: 'DCIV',
+      warehouse: 'WHA',
       shipDate: 'May 8',
       method: 'ground',
       trackUrl: 'https://app.test/t',
       urls,
     });
     expectNoOnePlural(full);
-    expect(full.preheader).toBe('The remaining unit left DCIV May 8 via ground.');
+    expect(full.preheader).toBe('The remaining unit left WHA May 8 via ground.');
     expect(full.html).toContain('The last unit is moving.');
     const short = renderBackorderShippedEmail({
       orderNumber: '#0049',

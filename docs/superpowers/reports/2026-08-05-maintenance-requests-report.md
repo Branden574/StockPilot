@@ -47,7 +47,7 @@ found and reused:
   `DELIVERY_REQUEST_EMAIL_NAMES` in `apps/web/src/lib/site.ts:48-51` and `85-88`
   were the pattern for frozen, compile-time-literal recipients that no
   parameter can override. The maintenance equivalents,
-  `L4L_MAINTENANCE_EMAIL` / `L4L_MAINTENANCE_EMAIL_NAMES`, live in
+  `ACE_MAINTENANCE_EMAIL` / `ACE_MAINTENANCE_EMAIL_NAMES`, live in
   `packages/core/src/maintenance/constants.ts:14-24` and follow the same
   shape and the same security rationale, copied into the doc comment.
 - **Human-readable numbering.** Migration `0254`'s advisory-lock counter
@@ -717,7 +717,7 @@ render sites, gated on `!instant` — it will crash exactly when an org's
 unfiltered movement count exceeds the movements instant-mode cap and the
 server-mode pager has to render. `dashboard/purchase-orders/imports/page.tsx`
 passes the same shape (`hrefForPage={pageHref}`) — it will crash once an org
-holds more than 30 imports, or the moment anyone deep-links `?page=2`; L4L is
+holds more than 30 imports, or the moment anyone deep-links `?page=2`; ACE is
 realistically approaching that import count soon. **Recommendation: ship an
 immediate fast-follow PR after this branch merges, applying the same
 serializable-`Pagination`-flavor fix to both files.** The fix pattern is
@@ -761,13 +761,13 @@ remains open:
 - The employee must manually click Send in Outlook — nothing sends
   automatically, ever.
 - **Residual risk (Q2, acceptance criterion 1):** the module is enabled only
-  for L4L today via a targeted per-org row, and every other current
+  for ACE today via a targeted per-org row, and every other current
   organization is grandfathered off. But because the module system is
   general-purpose by design (so it *can* extend to another organization
   later without a rewrite), another organization's own owner *could*
   self-enable it through the same configuration surface an owner already has
   for every other optional module. If that happened, the drafted emails
-  would still target the L4L-specific constants (`wh-a@sampleorg.test` /
+  would still target the ACE-specific constants (`wh-a@sampleorg.test` /
   `jstone@site1.test`) — a real, if unlikely, misconfiguration risk that has
   no code-level guard today beyond "no other org's owner has a reason to
   enable it." Worth a per-org recipient override in a future phase if this
@@ -1021,24 +1021,24 @@ disconnected during this program's audit phase).
 2. Open PR feat/maintenance-requests -> main; merge after review.
    Vercel deploys on push — do NOT also POST /v13/deployments.
 3. Prod verify: dashboard loads; /dashboard/maintenance 404-free but
-   module-gated (invisible/fallback for every org except L4L).
+   module-gated (invisible/fallback for every org except ACE).
 4. Mobile OTA: cd apps/mobile && pnpm release:ota   (never raw `eas update`).
    OTA verdict from Task 19: ships pure-JS, NO EAS build required —
    expo-file-system, expo-image-manipulator, expo-image-picker, and
    expo-camera are all already compiled into the shipped 1.1.0 binary;
    package.json/lockfile diffs are empty across every mobile file this
    program touched.
-5. L4L enable — PROD DATA resolution, never name-matching, never a
+5. ACE enable — PROD DATA resolution, never name-matching, never a
    migration. The repository's only candidate org id
    ('63c13e64-92a6-4ea4-9936-6a2c26a85b4a', from migration 0031's
-   "l4l fresno TEST data") is STALE test data, not today's L4L organization
+   "ace ashton TEST data") is STALE test data, not today's ACE organization
    — do not treat it as authoritative and do not print a guessed id into
    any SQL that will actually run. Resolve the real id from prod first
-   (e.g. via a known-L4L record such as inventory item
+   (e.g. via a known-ACE record such as inventory item
    'eef7cac6-312c-4c21-aab9-0f7f88d01e08'), confirm the organizations row
    name, and only then run:
      update public.organization_modules set enabled = true, enabled_at = now()
-      where organization_id = '<VERIFIED PROD L4L ORG ID>'
+      where organization_id = '<VERIFIED PROD ACE ORG ID>'
         and module_id = 'maintenance_requests';
 6. Prod verify walk in Demo Co (71b27a4a-7948-4638-bc3f-535974713bd2):
    TEMPORARILY enable the module for Demo Co (same UPDATE shape), walk the
@@ -1051,7 +1051,7 @@ disconnected during this program's audit phase).
    the Warehouse A lead's member row; confirm their session updates WITHOUT re-login
    (broadcastPermissionsChanged / PermissionsRealtime + use-permissions-realtime)
    on both web and mobile.
-8. Owner hand-test on the live L4L tenant: one real request, owner reviews
+8. Owner hand-test on the live ACE tenant: one real request, owner reviews
    the Outlook draft and decides whether to press Send. StockPilot's job
    ended at the draft.
 ```
@@ -1061,5 +1061,5 @@ applying the same serializable-`Pagination` fix from step 8 of the Tests
 section to `dashboard/movements/page.tsx` and
 `dashboard/purchase-orders/imports/page.tsx`, both of which share the
 identical latent RSC-function-prop crash and are realistic to trigger soon
-(L4L's import volume is approaching the 30-import threshold that would
+(ACE's import volume is approaching the 30-import threshold that would
 trigger the purchase-orders/imports crash).

@@ -16,7 +16,7 @@ Bold-italic terms appear in the glossary at the back.
 
 ## Chapter 1 — The thirty-second summary
 
-StockPilot is a private inventory management system used inside one organization (currently L4L Fresno, a charter school). It tracks every physical thing the org owns — books in the textbook room, t-shirts in the swag closet, canopies in the events shed — and every movement of those things (received from a supplier, sent to a school site, rented to an employee for an event, counted during inventory audit, etc).
+StockPilot is a private inventory management system used inside one organization (currently ACE Ashton, a charter school). It tracks every physical thing the org owns — books in the textbook room, t-shirts in the swag closet, canopies in the events shed — and every movement of those things (received from a supplier, sent to a school site, rented to an employee for an event, counted during inventory audit, etc).
 
 The system has five surfaces:
 
@@ -35,7 +35,7 @@ Everything runs in the cloud. There are no physical servers you have to maintain
 Forget code for a second. The system answers business questions like:
 
 - *"How many size-XL Stronger Than Ever t-shirts are in Warehouse A right now?"* → Inventory list, filtered by warehouse + category + size.
-- *"Mr. Hernandez ordered 30 World History textbooks for his class. Where in that workflow are we?"* → Orders detail page, status pill at the top.
+- *"Mr. Alder ordered 30 World History textbooks for his class. Where in that workflow are we?"* → Orders detail page, status pill at the top.
 - *"Who currently has the canopy?"* → Rentals page, filter Out.
 - *"What's the total $ value of our inventory across all four warehouses?"* → Reports → Inventory Valuation.
 - *"Did Karen actually return the projector she signed out last Friday?"* → Rentals page, search by borrower name.
@@ -242,12 +242,12 @@ The database is a Postgres instance hosted by Supabase. It contains 50+ tables. 
 
 | Table | What it holds |
 | --- | --- |
-| `organizations` | One row per organization (your L4L workspace is one row). Holds name, terminology, public-link token. |
+| `organizations` | One row per organization (your ACE workspace is one row). Holds name, terminology, public-link token. |
 | `organization_members` | Joins users → organizations with a role (owner / admin / manager / staff / viewer). |
 | `user_profiles` | Per-user data (name, avatar, etc.). |
-| `warehouses` | A physical location (Warehouse A/Roc, DC1/Fresno, etc.). Items belong to one warehouse. |
+| `warehouses` | A physical location (Warehouse A/Roc, DC1/Ashton, etc.). Items belong to one warehouse. |
 | `user_warehouse_assignments` | Which warehouses a staff/viewer is scoped to. |
-| `charters` | A school site (e.g. "Roc Fresno"). "Deliver to which site" picks from these. |
+| `charters` | A school site (e.g. "Roc Ashton"). "Deliver to which site" picks from these. |
 
 ### Inventory
 

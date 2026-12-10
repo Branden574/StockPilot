@@ -221,7 +221,7 @@ select ok(
 -- that produced the wrong span. These pin the real numbers: US Men's / Women's
 -- run 4.0-18.0 in half steps = 29 values; US Youth runs 1.0-7.0 = 13.
 -- Men's is 31 rather than 29 since migration 0319 added 3 and 3.5 at the owner's
--- request (L4L stocks small adult sizes; the Shoes category maps to this scale).
+-- request (ACE stocks small adult sizes; the Shoes category maps to this scale).
 -- Women's still runs 4.0-18.0 = 29 — no category uses it today, so it was left
 -- alone rather than widened on speculation.
 select is(

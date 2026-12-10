@@ -74,7 +74,7 @@ The single worst repeated statement in the dashboard's read path is the
 warehouses heavy embed — and (verified below) almost every caller throws the
 embed away.
 
-### 1.3 Data shape (owner org L4L, prod SQL this session)
+### 1.3 Data shape (owner org ACE, prod SQL this session)
 
 items 363 · warehouses 2 · locations 42 · suppliers 10 · POs 18 · returns 0 ·
 cycle counts 12 · members 8 · movements 159 (30d) / 677 (90d).

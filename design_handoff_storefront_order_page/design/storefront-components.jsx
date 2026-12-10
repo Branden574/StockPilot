@@ -5,7 +5,7 @@ const SFD = window.SF_DATA;
 
 // ---- glyph for photo-less items -----------------------------------------
 function sfGlyph(it) {
-  return it.name.replace(/^L4L\s+/, "").split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+  return it.name.replace(/^ACE\s+/, "").split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase();
 }
 
 // ---- generic popover ------------------------------------------------------

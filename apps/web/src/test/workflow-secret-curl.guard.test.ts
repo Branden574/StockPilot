@@ -3498,10 +3498,10 @@ const READ_BY_HAND: Readonly<Record<string, ReadByHand>> = {
   },
   '.github/workflows/smoke-sim.yml: python3 scripts/smoke/smoke.py --ci --udid "$SMOKE_UDID"': {
     reason:
-      'Drives the simulator with idb and xcrun simctl and prints each flow and its result. It makes no request itself and reads no file; STOCKPILOT_SMOKE_PASSWORD only goes through the simulator pasteboard into the sign-in field and is never printed. EXPO_TOKEN is in the EAS build step alone.',
+      'Drives the simulator with idb and xcrun simctl and prints each flow and its result. It makes no request itself and reads no file; STOCKPILOT_SMOKE_PASSWORD only goes through the simulator pasteboard into the sign-in field and is never printed. EXPO_TOKEN is in the EAS build step alone. Re-read by hand 2026-12-10 for N81: only a comment changed (a made-up organization abbreviation).',
     secrets: ['STOCKPILOT_SMOKE_PASSWORD'],
     jobSecrets: ['${{ secrets.EXPO_TOKEN }}', '${{ secrets.STOCKPILOT_SMOKE_PASSWORD }}'],
-    runs: { 'apps/mobile/scripts/smoke/smoke.py': 'dfc354fd1638aa69' },
+    runs: { 'apps/mobile/scripts/smoke/smoke.py': 'df0d9352b3daae28' },
   },
   'scripts/security-test.sh: node scripts/gen-place-order-parity-sql.mjs --check': {
     reason:

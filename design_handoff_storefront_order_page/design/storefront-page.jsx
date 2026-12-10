@@ -35,7 +35,7 @@ function StorefrontPage() {
   const [warehouse, setWarehouse] = useState(() => DATA.WAREHOUSES.find(w => w.id === (persisted.wh || "Warehouse A")) || DATA.WAREHOUSES[0]);
   const [person, setPerson] = useState(() => DATA.PEOPLE.find(p => p.id === (persisted.person || "you")) || DATA.PEOPLE[0]);
   const [method, setMethod] = useState(persisted.method || "pickup");
-  const [site, setSite] = useState(() => DATA.SITES.find(s => s.id === (persisted.site || "fresno-main")) || DATA.SITES[0]);
+  const [site, setSite] = useState(() => DATA.SITES.find(s => s.id === (persisted.site || "ashton-main")) || DATA.SITES[0]);
   const [openPop, setOpenPop] = useState(null); // 'wh' | 'person' | 'site'
   const [personQ, setPersonQ] = useState("");
 

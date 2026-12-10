@@ -862,10 +862,10 @@ import { formatCharterCell, GENERIC_CHARTER_LABEL } from './charter-display';
  * definition, shared, so the two surfaces cannot drift again.
  */
 describe('formatCharterCell', () => {
-  const names = new Map([['ch-1', 'Visalia']]);
+  const names = new Map([['ch-1', 'Hilltop']]);
 
   it('resolves a real charter to its name', () => {
-    expect(formatCharterCell('ch-1', names)).toBe('Visalia');
+    expect(formatCharterCell('ch-1', names)).toBe('Hilltop');
   });
 
   it('says Generic for a null charter — never a blank, never an em dash', () => {
@@ -3047,7 +3047,7 @@ describe('buildInventoryExportSourceRows', () => {
     expect(r.crateNumber).toBe('12');
     expect(r.crateLabel).toBe('Blue 12');
     expect(r.category).toBe('Electronics');
-    expect(r.charter).toBe('Visalia');
+    expect(r.charter).toBe('Hilltop');
     expect(res.slug).toBe('books');
   });
 
