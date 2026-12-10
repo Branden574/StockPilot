@@ -34,6 +34,9 @@ const STEP_MS = 120;
  *   (the cards near the row are measured by then), for as long as each jump
  *   brings the list closer (restoreStep). While this runs, the row to keep is
  *   not replaced.
+ * - The text size can change the column count too (N93: one column at the
+ *   accessibility sizes). The kept row is then recounted in the new columns
+ *   (rowAtColumns), so the same first card comes back (walk H, 2026-12-10).
  * - `onScrollToIndexFailed` answers true for a failure of its own jump (a row
  *   past the measured ones): it moves to about where the row is
  *   (failedJumpOffset); the list can only go as far as it has drawn, so a far
@@ -63,9 +66,27 @@ export function useKeepGridPlace<T>(opts: {
   const restoring = React.useRef<RestoreProgress | null>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Passive on purpose (REVIEW-1062): it must run after the text-size layout
+  // effect below, which reads the old column count from columnsRef.
   React.useEffect(() => {
+    // A column change alone (an iPad window resized) while a restore runs:
+    // the row being brought back is recounted in the new columns. When the
+    // text size changed in the same render, the layout effect has already
+    // stored the new count, so this does nothing.
+    const r = restoring.current;
+    if (r && r.columns !== undefined && r.columns !== columns) {
+      restoring.current = {
+        ...r,
+        row: rowAtColumns(r.row, r.columns, columns),
+        columns,
+        best: null,
+        stalls: 0,
+      };
+    }
     columnsRef.current = columns;
-    // A new column count mounts a new list at its top; nothing to keep.
+    // A new column count mounts a new list at its top. When the text size
+    // changed too, the layout effect below has already taken the kept row (it
+    // reads columnsRef before this runs); otherwise there is nothing to keep.
     row.current = null;
     seen.current = null;
   }, [columns]);
@@ -96,7 +117,16 @@ export function useKeepGridPlace<T>(opts: {
       restoring.current = next;
       if (jump) {
         reported.current = false;
-        listRef.current?.scrollToIndex({ index: next.row, animated: false, viewPosition: 0 });
+        // A list that got shorter during the restore (a search, a filter, the
+        // pager, a refresh) refuses a row past its end: the restore ends
+        // instead of throwing in this timer (REVIEW-1062).
+        try {
+          listRef.current?.scrollToIndex({ index: next.row, animated: false, viewPosition: 0 });
+        } catch {
+          restoring.current = null;
+          row.current = null;
+          return;
+        }
       }
       timer.current = setTimeout(run, STEP_MS);
     };
