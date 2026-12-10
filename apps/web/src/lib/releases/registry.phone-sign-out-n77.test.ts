@@ -17,23 +17,26 @@ const mobile = (path: string) =>
   readFileSync(resolve(__dirname, `../../../../mobile/${path}`), 'utf8');
 
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
-describe('the phone Sign out release (N77): a draft', () => {
-  it('is one draft directly below the N85 web draft, with one entry and no link, and the registry validates', () => {
+// Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
+describe('the phone Sign out release (N77): published', () => {
+  it('is published directly below the notice and label sheet release and above the rack counts release, with one entry and no link, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
-    expect(RELEASES[6]?.id).toBe('notification-switches-stop-in-app-and-push-2026-12');
-    expect(RELEASES[7]?.id).toBe(ID);
-    expect(release().status).toBe('draft');
+    expect(RELEASES[1]?.id).toBe('notice-print-and-label-sheet-pages-2026-12');
+    expect(RELEASES[2]?.id).toBe(ID);
+    expect(RELEASES[3]?.id).toBe('rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().publishedAt).toBe('2026-12-10T21:24:00Z');
     expect(release().revision).toBe(1);
     expect(release().entries).toHaveLength(1);
     expect(release().entries[0]!.link).toBeUndefined();
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('never leaves the server: no viewer sees it and the fingerprint ignores it', () => {
+  it('reaches every member: a viewer with no permission sees it and the fingerprint carries it', () => {
     const viewer = { role: 'owner' as const, permissions: [], enabledModules: [] };
-    expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(ID);
+    expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
     const without = RELEASES.filter((r) => r.id !== ID);
-    expect(registryFingerprint(RELEASES)).toBe(registryFingerprint(without));
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(without));
   });
 
   it('its sentences rest on the phone code: Sign out asks for scope local, only an account deletion for global', () => {

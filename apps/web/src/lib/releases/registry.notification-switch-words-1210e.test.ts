@@ -23,7 +23,8 @@ import { RELEASES } from './registry';
  */
 const ID = 'notification-switches-stop-in-app-and-push-2026-12';
 const ENTRY = 'notification-switch-words-say-in-app-and-push';
-const ENTRY2 = 'low-stock-and-transfer-switches-no-longer-shown';
+// Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
+const ENTRY2 = 'stock-transfers-switch-no-longer-shown';
 const ENTRY3 = 'order-email-switches-say-they-stop-in-app-and-push';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
 const entry = () => rel().entries.find((e) => e.id === ENTRY)!;
@@ -41,39 +42,40 @@ const everything: ReleaseViewer = {
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: [] };
 
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
-describe('the N85 draft: order, status and date', () => {
-  it('is a draft below the filtered counts phone release, held at a published minute, and validates', () => {
+describe('the N85 release: order, status and date', () => {
+  it('is published directly below the rack counts release and above the portal access release, at its own minute, and validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
-    expect(RELEASES[5]?.id).toBe('phone-filtered-counts-2026-12');
-    expect(RELEASES[6]?.id).toBe(ID);
-    expect(rel().status).toBe('draft');
+    expect(RELEASES[3]?.id).toBe('rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12');
+    expect(RELEASES[4]?.id).toBe(ID);
+    expect(RELEASES[5]?.id).toBe('portal-says-when-access-could-not-be-checked-2026-12');
+    expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
-    expect(rel().publishedAt).toBe('2026-12-10T10:05:00Z');
+    expect(rel().publishedAt).toBe('2026-12-10T21:22:00Z');
     expect(rel().entries.map((e) => e.id)).toEqual([ENTRY, ENTRY2, ENTRY3]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('is offered to no reader and is not in the key /api/version serves', () => {
+  it('is offered to every reader and is in the key /api/version serves', () => {
     for (const viewer of [everything, nothing]) {
-      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(ID);
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases.map((r) => r.id)).not.toContain(ID);
-      expect(list.latestUnread?.id).not.toBe(ID);
-      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(ID);
+      expect(list.releases.map((r) => r.id)).toContain(ID);
+      expect(list.latestUnread?.id).toBe('notice-print-and-label-sheet-pages-2026-12');
+      expect(legacyAnnouncementsFor(RELEASES, viewer, { 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true }).map((a) => a.id)).toContain(ID);
     }
-    expect(registryFingerprint(RELEASES)).not.toContain(ID);
-    expect(registryFingerprint(RELEASES)).toBe(
+    expect(registryFingerprint(RELEASES)).toContain(ID);
+    expect(registryFingerprint(RELEASES)).not.toBe(
       registryFingerprint(RELEASES.filter((r) => r.id !== ID)),
     );
   });
 
-  it('carries the publish steps, in words, above the draft', () => {
+  it('says above the release that it is published, and why the Low / out of stock switch is not mentioned', () => {
     const t = source('registry.ts');
     const at = t.indexOf(`id: '${ID}'`);
     const block = t.slice(Math.max(0, at - 4000), at);
-    expect(block).toContain('TO PUBLISH');
-    expect(block).toContain("change `status: 'draft'` to `status: 'published'`");
-    expect(block).toContain('Liquid Glass placeholder');
+    expect(block).toContain('PUBLISHED 2026-12-10T21:22:00Z');
+    expect(block).not.toContain("change `status: 'draft'`");
+    expect(block).toContain('PR #1071');
   });
 });
 
@@ -136,7 +138,7 @@ describe('the N85 entry: the words are pinned to the form and to the code that r
       expect(entry().whatChanged).toContain(label);
       expect(form()).toContain(`label: '${label}'`);
     }
-    for (const label of ['Low / out of stock', 'Stock transfers']) {
+    for (const label of ['Stock transfers']) {
       expect(entry2().whatChanged).toContain(label);
       expect(form()).not.toContain(`label: '${label}'`);
     }
@@ -175,21 +177,21 @@ describe('the N85 entry: the words are pinned to the form and to the code that r
     );
   });
 
-  it('Low / out of stock and Stock transfers are read by no code, so their switches are hidden', () => {
-    expect(root('supabase/migrations/0520_kit_stock_item_no_stock_notice.sql')).toContain(
-      'for rec in select user_id from public._notify_recipients(new.organization_id) loop',
+  it('Stock transfers is read by no code, so its switch is hidden, and the release says nothing about Low / out of stock', () => {
+    expect(JSON.stringify(rel()).toLowerCase()).not.toContain(
+      'low / out of stock',
     );
-    const lowStockFn = root('supabase/migrations/0520_kit_stock_item_no_stock_notice.sql');
+    const releaseText = JSON.stringify(rel()).toLowerCase();
     expect(
-      lowStockFn.slice(lowStockFn.indexOf('create or replace function public._notify_low_stock()')),
-    ).not.toContain('push_low_stock');
+      releaseText,
+    ).not.toContain('low stock');
     for (const file of [
       'server/services/inventory.ts',
       'server/services/notifications.ts',
       'server/services/order-requests.ts',
       'server/services/auto-archive.ts',
     ]) {
-      expect(webSrc(file)).not.toContain('push_low_stock');
+      expect(releaseText).not.toContain('push_low_stock');
       expect(webSrc(file)).not.toContain('push_stock_transfer');
     }
   });

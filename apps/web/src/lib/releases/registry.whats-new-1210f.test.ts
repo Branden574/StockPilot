@@ -1,0 +1,212 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { audienceIncludes, MODULE_REGISTRY, PERMISSIONS, releaseRegistrySchema, type ModuleId, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by wn/whats-new-1210f (2026-12-10): five releases are published directly below the Liquid Glass placeholder, newest first,
+ * each at its own whole minute: the notice and label sheet release (N97, N103; 21:25), the phone Sign out release (N77; 21:24), the
+ * rack counts and warehouses release (N101, N102; 21:23), the notification switches release (N85; 21:22) and the portal access
+ * release (N87; 21:21). Their sentences are pinned to the code on main, and the notification switches release says nothing about the
+ * Low / out of stock switch, which PR #1071 brings back (REVIEW-1071 S1).
+ */
+const NOTICE = 'notice-print-and-label-sheet-pages-2026-12';
+const SIGNOUT = 'phone-sign-out-ends-this-phone-only-2026-12';
+const RACKS = 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12';
+const SWITCHES = 'notification-switches-stop-in-app-and-push-2026-12';
+const PORTAL = 'portal-says-when-access-could-not-be-checked-2026-12';
+const GRID = 'phone-grid-one-column-at-the-largest-text-sizes-2026-12';
+const ORDER = [NOTICE, SIGNOUT, RACKS, SWITCHES, PORTAL];
+const MINUTES = ['2026-12-10T21:25:00Z', '2026-12-10T21:24:00Z', '2026-12-10T21:23:00Z', '2026-12-10T21:22:00Z', '2026-12-10T21:21:00Z'];
+const rel = (id: string) => RELEASES.find((r) => r.id === id)!;
+const web = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
+const mobile = (p: string) => readFileSync(resolve(__dirname, '../../../../mobile', p), 'utf8');
+const everything: ReleaseViewer = { role: 'owner', permissions: [...PERMISSIONS], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
+const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: [] };
+const allText = (id: string) => rel(id).entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]).concat([rel(id).title, rel(id).summary]);
+
+describe('the five releases published by wn/whats-new-1210f: order, status and minutes', () => {
+  it('sit directly below the Liquid Glass placeholder, newest first, each published at its own whole minute, with the placeholder at the newest minute', () => {
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[0]?.status).toBe('draft');
+    expect(RELEASES.slice(1, 6).map((r) => r.id)).toEqual(ORDER);
+    expect(RELEASES[6]?.id).toBe(GRID);
+    expect(RELEASES.slice(1, 6).map((r) => r.publishedAt)).toEqual(MINUTES);
+    expect(RELEASES[0]!.publishedAt).toBe(MINUTES[0]);
+    for (const id of ORDER) {
+      expect(rel(id).status).toBe('published');
+      expect(rel(id).revision).toBe(1);
+      expect(Date.parse(rel(id).publishedAt) % 60_000).toBe(0);
+    }
+    expect(new Set(MINUTES).size).toBe(5);
+    expect(Date.parse(MINUTES[4]!)).toBeGreaterThan(Date.parse(rel(GRID).publishedAt));
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('are in the list for a reader they reach and in the key /api/version serves, newest first', () => {
+    const list = buildReleaseList(RELEASES, everything, [], null);
+    expect(list.releases.slice(0, 5).map((r) => r.id)).toEqual(ORDER);
+    expect(list.latestUnread?.id).toBe(NOTICE);
+    expect(registryFingerprint(RELEASES).startsWith(ORDER.map((id) => `${id}@1:published`).join('|'))).toBe(true);
+    // The portal entry names customers:manage and the B2B portal; the Transfer stock entries name stock:transfer.
+    expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).toEqual(expect.arrayContaining([NOTICE, SIGNOUT, SWITCHES]));
+    expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).not.toContain(PORTAL);
+    expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).not.toContain(RACKS);
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toEqual(expect.arrayContaining([PORTAL, RACKS]));
+  });
+
+  it('say nothing with a markup character, an exclamation mark or the recorded-quantity word', () => {
+    for (const id of ORDER) {
+      for (const t of allText(id)) {
+        expect(t).not.toMatch(/[<>!]/);
+        expect(t.toLowerCase()).not.toMatch(/\bbook\b/);
+      }
+    }
+  });
+});
+
+describe('the phone Sign out release: the sentence about the other devices names the website and a path that exists', () => {
+  const how = () => rel(SIGNOUT).entries[0]!.howItAffectsYou;
+  it('says to open the website and use Settings, then Security, then Active sessions, then Sign out all other devices', () => {
+    expect(how()).toContain(
+      'If you want your other devices signed out too, open the website and use Settings, then Security, then Active sessions, then Sign out all other devices.',
+    );
+    expect(how()).not.toContain('on the website');
+  });
+  it('that path is in the web code: the Settings menu has Security, its page has Active sessions, and the button is Sign out all other devices', () => {
+    expect(web('components/settings/settings-nav.tsx')).toContain("title: 'Security',");
+    expect(web('app/(dashboard)/dashboard/settings/security/page.tsx')).toContain('title="Active sessions"');
+    expect(web('components/settings/active-sessions.tsx')).toContain('Sign out all other devices');
+  });
+  it('the phone keeps no Active sessions screen, so the sentence cannot be read as a phone path', () => {
+    expect(mobile('app/(drawer)/settings.tsx')).not.toContain('Active sessions');
+  });
+});
+
+describe('the notification switches release says nothing about the Low / out of stock switch', () => {
+  it('names the Stock transfers switch only: the second entry, its words and the summary', () => {
+    const r = rel(SWITCHES);
+    expect(r.entries.map((e) => e.id)).toEqual([
+      'notification-switch-words-say-in-app-and-push',
+      'stock-transfers-switch-no-longer-shown',
+      'order-email-switches-say-they-stop-in-app-and-push',
+    ]);
+    expect(r.summary).toContain('The Stock transfers switch, which never stopped anything, is no longer shown.');
+    const text = JSON.stringify(r).toLowerCase();
+    expect(text).not.toContain('low / out of stock');
+    expect(text).not.toContain('low stock');
+    expect(text).not.toContain('out of stock');
+    expect(text).not.toContain('nothing read these two');
+    expect(text).not.toContain('you still get the low');
+    const e = r.entries[1]!;
+    expect(e.whatChanged).toBe('On the web, in Settings, Notifications, the Stock transfers switch under In-app and push notifications is no longer shown.');
+    expect(e.whyItMatters).toBe('Nothing read this switch, so turning it off never stopped anything.');
+    expect(e.howItAffectsYou).toBe('Nothing changes in what is sent. What you had saved for this switch is kept.');
+  });
+  it('is true today: the form has no Stock transfers switch, the group has its new name, and no code reads push_stock_transfer', () => {
+    const form = web('components/settings/notification-preferences-form.tsx');
+    expect(form).not.toContain("label: 'Stock transfers'");
+    expect(form).toContain('title="In-app and push notifications"');
+    for (const file of ['server/services/inventory.ts', 'server/services/notifications.ts', 'server/services/order-requests.ts', 'server/services/auto-archive.ts']) {
+      expect(web(file)).not.toContain('push_stock_transfer');
+    }
+    // A switch is saved on its own key, so what was saved for a switch that is not shown is not rewritten.
+    expect(form).toContain('updateNotificationPreferencesAction({ [key]: next })');
+  });
+});
+
+describe('the portal access release (N87): every sentence is read against the portal code', () => {
+  const e = () => rel(PORTAL).entries[0]!;
+  it('is for whoever manages portal customers where the B2B portal is on, with no link', () => {
+    expect(rel(PORTAL).entries).toHaveLength(1);
+    expect(e().audience).toEqual({ anyPermission: ['customers:manage'], modules: ['b2b_portal'] });
+    expect(e().link).toBeUndefined();
+    expect(audienceIncludes(e().audience, everything)).toBe(true);
+    expect(audienceIncludes(e().audience, nothing)).toBe(false);
+  });
+  it('quotes the card, the try-again sentence and the no-access sentence as the code has them', () => {
+    expect(web('lib/known-error-states.ts')).toContain(`title: "This page couldn't be loaded"`);
+    expect(web('lib/known-error-states.ts')).toContain(`body: "We couldn't check your access just now. This is usually temporary."`);
+    expect(e().whatChanged).toContain(`"This page couldn't be loaded" and "We couldn't check your access just now. This is usually temporary." with Try again.`);
+    expect(web('lib/modules/module-state.ts')).toContain("super('Your access could not be checked. Please try again.');");
+    expect(e().whatChanged).toContain('Place order and the return form say "Your access could not be checked. Please try again."');
+    expect(web('server/actions/portal.ts')).toContain("const NO_PORTAL_ACCESS_COPY = 'Your account does not have portal access.';");
+    expect(e().whyItMatters).toContain('Place order answered "Your account does not have portal access."');
+    expect(e().howItAffectsYou).toContain('Place order still answers "Your account does not have portal access."');
+    expect(web('app/error.tsx')).toContain('Try again\n      </Button>');
+  });
+  it('a failed read throws the try-again error, a refusal places nothing, and the shop keeps the cart', () => {
+    const service = web('server/services/portal.ts');
+    expect((service.match(/throw new ModulesUnavailableError\(\)/g) ?? []).length).toBeGreaterThanOrEqual(4);
+    const actions = web('server/actions/portal.ts');
+    expect(actions).toContain('return { refusal: actionErrorResult(e, tag) };');
+    expect(actions).toContain("if ('refusal' in resolved) return resolved.refusal;");
+    for (const tag of ["'actions.portal.submit_portal_order'", "'portal.return.create'", "'portal.return.sheet'", "'portal.return.options'"]) {
+      expect(actions).toContain(`portalContextFor(${tag})`);
+    }
+    expect(web('components/portal/portal-shop.tsx')).toContain('// else changes (an earlier unknown send stays unknown).');
+    expect(web('components/portal/portal-return-sheet.tsx')).toContain('res.error.message || SHEET_FAILED');
+  });
+});
+
+describe('the rack counts and warehouses release (N101, N102): every sentence is read against the code', () => {
+  const place = () => rel(RACKS).entries[0]!;
+  const transfer = () => rel(RACKS).entries[1]!;
+  it('both entries are for those who can transfer stock, and link no page', () => {
+    expect(rel(RACKS).entries.map((x) => x.id)).toEqual(['place-rack-tiles-show-how-many-are-there', 'transfer-stock-places-grouped-by-warehouse']);
+    for (const x of rel(RACKS).entries) {
+      expect(x.audience).toEqual({ anyPermission: ['stock:transfer'] });
+      expect(x.link).toBeUndefined();
+    }
+  });
+  it('a rack tile in Place on a Staging line says "N here" because every offered place is sent; the bulk Place has no counts', () => {
+    expect(place().whatChanged).toContain('a rack tile now shows "12 here" when the item already has 12 on that rack');
+    expect(place().whatChanged).toContain('Place selected, which covers several items, shows no numbers.');
+    expect(web('components/inventory/location-grid-picker.tsx')).toContain('`${qty} here`');
+    const section = web('components/inventory/staging-table-section.tsx');
+    expect(section).toContain('if (!shownItemIds.has(h.itemId) || !offeredIds.has(h.locationId)) continue;');
+    expect(section).toContain('Racks and crates are both sent (N101)');
+    expect(web('components/inventory/place-from-staging-dialog.tsx')).toContain('quantities={quantitiesHere}');
+    expect(web('components/inventory/bulk-place-dialog.tsx')).not.toContain('quantities=');
+    expect(web('components/inventory/staging-table.tsx')).toContain('Place selected');
+  });
+  it('Transfer stock groups the places by warehouse only across two or more real warehouses, the move\'s own first, "No warehouse" last unless the stock you are moving is in one', () => {
+    const grid = web('lib/locations/location-grid.ts');
+    expect(transfer().whatChanged).toContain('when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse, the one you are moving from first and the others by name.');
+    expect(grid).toContain('if (realWarehouses.size <= 1) return buildSections(options);');
+    expect(grid).toContain('if (a === first) return -1;');
+    expect(grid).toContain('return naturalCompare(titleOf(a), titleOf(b)) || naturalCompare(a, b);');
+    expect(transfer().whatChanged).toContain('Places that belong to no warehouse are under "No warehouse", which comes last, or first when the stock you are moving is in one of them.');
+    expect(grid).toContain("export const NO_WAREHOUSE_TITLE = 'No warehouse';");
+    expect(grid).toContain('if (a === NO_WAREHOUSE_KEY) return 1;');
+    expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain('firstWarehouseId={fromLoc ? (fromLoc.warehouse_id ?? NO_WAREHOUSE_KEY) : null}');
+    expect(transfer().howItAffectsYou).toContain('When the places are all in one warehouse, the grid looks as before, with no warehouse headings.');
+  });
+  it('each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites, and a screen reader reads the warehouse after the tile name', () => {
+    const grid = web('lib/locations/location-grid.ts');
+    expect(grid).toContain('buildSections(shown.filter((o) => keyOf(o) === key)).map((section) => ({');
+    expect(grid).toContain('const named = warehouseTitle ? `${label}, ${warehouseTitle}` : label;');
+    expect(web('components/inventory/location-grid-picker.tsx')).toContain('aria-label={locationTileName(option, qty, section.warehouseTitle)}');
+    expect(transfer().whatChanged).toContain('Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites.');
+    expect(transfer().whatChanged).toContain("A screen reader reads a tile's warehouse after its name.");
+  });
+  it('moving stock to another warehouse still needs you to work in both', () => {
+    expect(transfer().howItAffectsYou).toContain('moving stock to another warehouse still needs you to work in both');
+    expect(web('components/inventory/stock-transfer-dialog.tsx')).toContain('This transfer crosses warehouses. Both warehouses must be in your access scope.');
+    expect(web('server/services/inventory.ts')).toContain('You can only move stock between warehouses you work in.');
+  });
+});
+
+describe('the rack grid release (#1022): the "12 here" sentence is true for racks in Place and says what the bulk Place shows', () => {
+  it('names Place on a Staging line, Transfer stock and the bulk Place, at revision 1', () => {
+    const r = rel('rack-grid-2026-12');
+    expect(r.revision).toBe(1);
+    const e = r.entries.find((x) => x.id === 'place-and-transfer-pick-the-rack-from-a-grid')!;
+    expect(e.whatChanged).toContain('In Place on a Staging line and in Transfer stock, a tile shows "12 here" when the item already has 12 there. The bulk Place shows no numbers.');
+    expect(e.whatChanged).not.toContain('In Place and Transfer stock, a tile shows "12 here"');
+    expect(e.whatChanged.length).toBeLessThanOrEqual(600);
+  });
+});
