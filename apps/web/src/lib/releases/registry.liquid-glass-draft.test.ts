@@ -106,7 +106,8 @@ describe('the Liquid Glass release is a draft at the top, and never leaves the s
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[59]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[79]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    const block = text.slice(0, text.indexOf(`id: '${RELEASES[81]!.id}'`));
+    // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
+    const block = text.slice(0, text.indexOf(`id: '${RELEASES[82]!.id}'`));
     const lines = block.split('\n').filter((l) => l.includes('RECHECK'));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line.trim().startsWith('//'), line).toBe(true);

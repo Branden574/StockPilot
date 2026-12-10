@@ -648,6 +648,84 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // DRAFT: N85 (owner decision 2026-12-10: fix the wording, not the behavior). On the web, Settings, Notifications, the group that was
+  // titled "In-app notifications" is now "In-app and push notifications", and the hints of ten older switches say they stop
+  // both the in-app notice and the phone push. Why it is true: each of these switches is read before the notification row is
+  // written (services/maintenance-notify.ts loadPrefFlags, order-requests.ts notifyAssignment, auto-archive.ts, returns-notify.ts
+  // resolveReturnStaffAudience, cron/schedule-reminders/route.ts wantsPush, cron/maintenance-draft-reminders/route.ts, and
+  // the database functions for the PO status notices, supabase/migrations/0492_purchase_order_notices_follow_permission.sql), and
+  // the trigger that sends the phone push runs only on a row that was written (supabase/migrations/0313_stop_notifying_disabled_accounts.sql
+  // _dispatch_push_for_notification, first 0028_push_dispatch.sql). Low / out of stock (push_low_stock) and Stock transfers
+  // (push_stock_transfer) are read by nothing: the low stock trigger (0520 _notify_low_stock) goes to every owner, admin and manager
+  // and no notice is written for a transfer, so those two switches are hidden from the form (their keys and stored values stay). The
+  // Email switches Order status changes and Order in transit also decide in-app and push alerts (returns-notify.ts, 0527, 0422), so
+  // their hints now say so. It is web only: the phone's Notifications
+  // screen has no switches. It goes live when the N85 pull request merges and deploys, not with a phone update, so it is a draft only until
+  // that deployment is confirmed live. TO PUBLISH:
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute after the production deployment of the N85 merge was live, and move the release to
+  //      directly below the Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase
+  //      going down);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute ("Moved again by" line);
+  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
+  //   5. read each sentence against the page at the head that was deployed.
+  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
+  // Who is told: no audience, as the other entries that link to this page: the page checks only the session (OPEN_TO_EVERY_MEMBER in
+  // registry.test.ts).
+  {
+    id: 'notification-switches-stop-in-app-and-push-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Settings, Notifications: the in-app switches now say they also stop the phone push',
+    summary:
+      'On the web, Settings, Notifications now says what the older switches in the group that was called In-app notifications really do: turning one off stops both the notice in the bell menu and the push alert on your phone. Nothing about what is sent changed. Two switches that never stopped anything, Low / out of stock and Stock transfers, are no longer shown.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'notification-switch-words-say-in-app-and-push',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'The Notifications switches say they stop the phone push too',
+        whatChanged:
+          'On the web, in Settings, Notifications, the group that was called In-app notifications is now In-app and push notifications, and its line reads "Shown in the bell menu on the dashboard and sent to your phone as a push alert. Turning one off stops both." The words under Purchase order status, Order assigned to me, Schedule reminders, Items auto-archived, the five Maintenance switches and New return and exchange requests now say "In-app and push" and end with a sentence that starts "Turn off to stop".',
+        whyItMatters:
+          'Most of the old words said only "In-app", but turning one of these switches off also stopped the push alert on your phone, so people who switched one off stopped getting phone alerts without being told.',
+        howItAffectsYou:
+          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting its phone push either. The phone app has no such switches.',
+        whatToDo:
+          'No action needed. Open Settings, Notifications to check your choices, and switch one back on if you want its phone alert.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+      {
+        id: 'low-stock-and-transfer-switches-no-longer-shown',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Low / out of stock and Stock transfers are no longer shown as switches',
+        whatChanged:
+          'On the web, in Settings, Notifications, the Low / out of stock and Stock transfers switches are no longer shown.',
+        whyItMatters:
+          'Nothing read these two switches, so turning one off never stopped anything: the low stock alert goes to every owner, admin and manager, and no alert is made for a transfer.',
+        howItAffectsYou:
+          'Nothing changes in what is sent. If you are an owner, admin or manager you still get the low stock alert, as before. What you had saved for the two switches is kept.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+      {
+        id: 'order-email-switches-say-they-stop-in-app-and-push',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Order status changes and Order in transit say they stop in-app and push alerts too',
+        whatChanged:
+          'On the web, in Settings, Notifications, under Email notifications, Order status changes now adds "Turning this off also stops the in-app and push alerts that your order or replacement is ready, that part of a replacement was handed over, and the alerts about a return you asked for." Order in transit now adds "Turning this off also stops the in-app and push alert that your order or replacement is on the way."',
+        whyItMatters:
+          'The old words named only the email, but turning one of these two switches off also stopped those in-app and push alerts.',
+        howItAffectsYou:
+          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting those in-app and push alerts either.',
+        whatToDo: 'No action needed. Switch one back on if you want those alerts and its emails.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+    ],
+  },
   {
     id: 'cost-history-days-portal-orders-and-count-alerts-2026-12',
     revision: 1,

@@ -145,7 +145,7 @@ async function renderSettings() {
     .getByRole('heading', { name: 'Email notifications' })
     .closest('section')!;
   const pushGroup = screen
-    .getByRole('heading', { name: 'In-app notifications' })
+    .getByRole('heading', { name: 'In-app and push notifications' })
     .closest('section')!;
   const checked = (el: HTMLElement) => el.getAttribute('aria-checked');
   return {
