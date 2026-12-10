@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { reportError } from '@/lib/error-reporter';
+import { keepAlive } from '@/server/services/lib/defer';
 
 /**
  * F11-3: a tripwire for large `unstable_cache` entries.
@@ -66,8 +67,18 @@ export interface CacheEntrySizeInput {
  * Reports a warning when `bytes` passes the warning line (see the header).
  * Returns whether the entry is past the line, so the caller can keep its own
  * console line. Never throws.
+ *
+ * The loaders call it with `void`, so it keeps its own work alive: the promise
+ * is handed to after() (lib/defer.ts keepAlive) and returned, and the report
+ * is not cut off when the response is sent (fire-and-forget.guard.test.ts).
  */
-export async function tripCacheEntrySize(input: CacheEntrySizeInput): Promise<boolean> {
+export function tripCacheEntrySize(input: CacheEntrySizeInput): Promise<boolean> {
+  const work = checkCacheEntrySize(input);
+  keepAlive(work);
+  return work;
+}
+
+async function checkCacheEntrySize(input: CacheEntrySizeInput): Promise<boolean> {
   if (input.bytes <= CACHE_ENTRY_WARN_BYTES) return false;
   try {
     const orgKey = typeof input.organizationId === 'function' ? '?' : (input.organizationId ?? '');
