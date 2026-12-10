@@ -1,5 +1,5 @@
 import { type Href, useRouter } from 'expo-router';
-import { ClipboardCheck, MoreHorizontal } from 'lucide-react-native';
+import { ClipboardCheck } from 'lucide-react-native';
 import * as React from 'react';
 import {
   ActionSheetIOS,
@@ -25,6 +25,7 @@ import {
   startOrderOffered,
 } from '@/lib/order-storefront/start-order-items';
 import { useEnabledModules } from '@/lib/enabled-modules';
+import { selectBarMoreChoices, type SelectBarMoreChoice } from '@/lib/select-bar-more';
 import { isOnline } from '@/lib/sync';
 import { SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
 import { phoneUngroupCheck, phoneUngroupOffer, ungroupSelectedHref } from '@/lib/ungroup-selected';
@@ -61,6 +62,11 @@ import { useTheme } from '@/lib/use-theme';
  * `onHeight` reports the bar's height, which grows when its actions wrap at
  * large text sizes, so a list can keep its last rows and its pager clear of
  * the bar instead of under it.
+ *
+ * N105: from the first accessibility text size (selectBarCollapses) the bar
+ * keeps the count and Review, and Clear, Group, Ungroup and Start an order
+ * move into a More button that opens a menu (selectBarMoreChoices). The fold
+ * follows the text size alone, so an iPad at those sizes folds too.
  */
 export function CountSelectBar({
   visible,
@@ -144,12 +150,22 @@ export function CountSelectBar({
   // order and words; a choice runs the same function its button runs.
   function openMore() {
     if (count === 0) return;
-    const choices: { label: string; run: () => void }[] = [
-      { label: 'Clear', run: () => countSelection.clear() },
-    ];
-    if (canGroup) choices.push({ label: GROUP_COPY.bulkAction, run: () => void openGroup() });
-    if (canUngroup) choices.push({ label: UNGROUP_COPY.bulkAction, run: () => void openUngroup() });
-    if (canStartOrder) choices.push({ label: START_ORDER_COPY, run: startOrder });
+    const actions: Record<SelectBarMoreChoice, () => void> = {
+      clear: () => countSelection.clear(),
+      group: () => void openGroup(),
+      ungroup: () => void openUngroup(),
+      startOrder,
+    };
+    const LABELS: Record<SelectBarMoreChoice, string> = {
+      clear: 'Clear',
+      group: GROUP_COPY.bulkAction,
+      ungroup: UNGROUP_COPY.bulkAction,
+      startOrder: START_ORDER_COPY,
+    };
+    const choices = selectBarMoreChoices({ canGroup, canUngroup, canStartOrder }).map((id) => ({
+      label: LABELS[id],
+      run: actions[id],
+    }));
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {

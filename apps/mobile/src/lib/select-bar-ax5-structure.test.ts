@@ -57,6 +57,19 @@ describe('the select bar folds into More at the accessibility sizes', () => {
     expect(code).toContain('cancelButtonIndex');
   });
 
+  it('the menu is built from the pure choice list, each choice runs its own button function', () => {
+    expect(code).toContain('selectBarMoreChoices({ canGroup, canUngroup, canStartOrder })');
+    expect(code).toContain('clear: () => countSelection.clear(),');
+    expect(code).toContain('group: () => void openGroup(),');
+    expect(code).toContain('ungroup: () => void openUngroup(),');
+    expect(code).toContain('startOrder,');
+    expect(code).toContain('(i) => choices[i]?.run()');
+    expect(code).toContain('label: LABELS[id],');
+    expect(code).toContain('GROUP_COPY.bulkAction');
+    expect(code).toContain('UNGROUP_COPY.bulkAction');
+    expect(code).toContain('START_ORDER_COPY');
+  });
+
   it('Review stays on the bar in both layouts', () => {
     expect(code).toContain('offers.review ?');
   });
@@ -68,7 +81,22 @@ describe('the Group review scrolls its heading at the accessibility sizes', () =
 
   it('reads groupHeadScrolls and renders the heading inside the ScrollView then', () => {
     expect(src).toContain('groupHeadScrolls(fontScale)');
-    expect(src).toContain('{headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}');
+    expect(src).toContain(
+      '{headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}',
+    );
     expect(src).toContain('{headScrolls ? null : head}');
+  });
+});
+
+describe('the Ungroup review scrolls its heading at the accessibility sizes', () => {
+  const file = 'app/ungroup-selected.tsx';
+  const src = readSource(path.join(ROOT, file));
+
+  it('reads groupHeadScrolls and renders the heading inside the ScrollView then, once', () => {
+    expect(src).toContain('groupHeadScrolls(fontScale)');
+    expect(src).toContain('{headScrolls ? null : head}');
+    expect(src).toContain(
+      '{headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}',
+    );
   });
 });
