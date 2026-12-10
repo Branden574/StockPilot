@@ -539,6 +539,18 @@ describe('FilteredCountForm: starting', () => {
     expect(within(panel).queryByText(/notified/)).toBeNull();
   });
 
+  // N75: the Assign to help, shared with Selected items, says the one case
+  // the 0042/0358 trigger sends nothing.
+  it('says under Assign to that the assignee is notified unless they turned that off', async () => {
+    await ready();
+    expect(
+      screen.getByText(
+        'The assignee is notified to start the count, unless they turned off cycle count notifications.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('The assignee gets a notification to start the count.')).toBeNull();
+  });
+
   it('says Unassigned when nobody was asked for', async () => {
     startMock.mockResolvedValue(okStart());
     const user = userEvent.setup();

@@ -436,7 +436,7 @@ describe('the sheets and cards keep every word', () => {
         'Done',
         'ASSIGN TO (OPTIONAL)',
         'Unassigned',
-        'The assignee gets a notification to start the count.',
+        'The assignee is notified to start the count, unless they turned off cycle count notifications.',
         'Try again',
         'Starting...',
         'Start recount',

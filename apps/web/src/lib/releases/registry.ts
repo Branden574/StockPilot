@@ -837,7 +837,7 @@ export const RELEASES: Release[] = [
         category: 'improved',
         area: 'Cycle counts',
         title: 'New count has a Counter, and its list reads at the largest text sizes',
-        whatChanged: 'In the iPhone app, version 1.5.0 and later, New count has a "Counter" row above Notes that says "Me" until you tap "Change". The list offers Me, "Unassigned" and your members. Choosing a member shows "The assignee gets a notification to start the count." and the count opens assigned to that person. At the largest text sizes the introduction scrolls away, and each item\'s name sits across the row with its SKU and "on hand" under it.',
+        whatChanged: 'In the iPhone app, version 1.5.0 and later, New count has a "Counter" row above Notes that says "Me" until you tap "Change". The list offers Me, "Unassigned" and your members. Choosing a member shows "The assignee is notified to start the count, unless they turned off cycle count notifications." and the count opens assigned to that person. At the largest text sizes the introduction scrolls away, and each item\'s name sits across the row with its SKU and "on hand" under it.',
         whyItMatters: 'Before, every count started unassigned, and on a small phone at the largest text sizes the item list could not be reached.',
         howItAffectsYou: 'A count can be started Unassigned, as on the web, and then nobody is notified. If the count is made but the person chosen cannot be given it, the count is kept and the alert says "It was started unassigned and nobody was notified. Assign it from the count." Members who cannot start a count see no Counter row.',
         whatToDo: 'Choose the Counter before you start. If you change the text size while New count is open, open it again.',

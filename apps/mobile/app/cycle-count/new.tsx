@@ -833,7 +833,7 @@ function CounterPicker({
       {value !== null && value !== COUNTER_NONE ? (
         // The web's sentence under its "Assign to": only said for someone else.
         <Body muted size={13}>
-          The assignee gets a notification to start the count.
+          The assignee is notified to start the count, unless they turned off cycle count notifications.
         </Body>
       ) : null}
     </View>
