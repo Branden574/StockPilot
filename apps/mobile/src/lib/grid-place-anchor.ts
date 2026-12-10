@@ -55,9 +55,26 @@ export function failedJumpOffset(info: { index: number; averageItemLength: numbe
   return Number.isFinite(offset) && offset > 0 ? offset : 0;
 }
 
+/**
+ * The row to bring back when the column count changed with the text size
+ * (N93: one column at the accessibility sizes). A row is counted in the
+ * columns of the list it came from, so it is turned back into its first card
+ * and that card's row in the new columns is the one brought back. Walk H,
+ * 2026-12-10: without this, row 25 of a two-column Grid (card 50) came back
+ * as row 25 of the one-column list (card 25). An unknown count keeps the row.
+ */
+export function rowAtColumns(row: number, fromColumns: number, toColumns: number): number {
+  const from = Math.floor(fromColumns);
+  const to = Math.floor(toColumns);
+  if (!(from >= 1) || !(to >= 1) || from === to) return row;
+  return Math.floor((row * from) / to);
+}
+
 /** A restore in progress: the row to bring back, the jumps made, the closest row seen. */
 export interface RestoreProgress {
   row: number;
+  /** The column count `row` (and `best`) are counted in: the list being restored. */
+  columns?: number;
   tries: number;
   best: number | null;
   stalls: number;
@@ -99,7 +116,7 @@ export function restoreStep(
   const closer = gap !== null && (bestGap === null || gap < bestGap);
   // The first look comes before any jump: it is never a stall.
   const stalls = closer || p.tries === 0 ? 0 : p.stalls + 1;
-  const next = { row: p.row, tries: p.tries + 1, best: closer ? seen : p.best, stalls, waits: 0 };
+  const next = { ...p, tries: p.tries + 1, best: closer ? seen : p.best, stalls, waits: 0 };
   const stop = p.tries >= RESTORE_MAX_TRIES || stalls >= RESTORE_STALL_TRIES;
   return { stop, jump: !stop, next };
 }

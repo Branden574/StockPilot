@@ -8,6 +8,7 @@ import {
   failedJumpOffset,
   RESTORE_MAX_TRIES,
   restoreStep,
+  rowAtColumns,
   shouldRestoreRow,
 } from './grid-place-anchor';
 
@@ -121,6 +122,84 @@ describe('restoreStep: keeps jumping while the list gets closer', () => {
   });
   it('never jumps more than the cap', () => {
     expect(restoreAgainst(1000, 0, (j) => j).jumps).toBe(RESTORE_MAX_TRIES);
+  });
+});
+
+describe('rowAtColumns: the kept row follows a new column count (N93, walk H)', () => {
+  // Walk H, 2026-12-10: at the accessibility sizes the Grid has one column
+  // (N93), so a text-size change can also change the column count. The kept
+  // row was counted in the old columns: row 25 of a two-column Grid (card 50)
+  // was brought back as row 25 of the one-column list (card 25).
+  it('two columns to one: the same first card, so twice the row', () => {
+    expect(rowAtColumns(25, 2, 1)).toBe(50);
+    expect(rowAtColumns(6, 2, 1)).toBe(12);
+  });
+  it('one column to two: the row that holds that card', () => {
+    expect(rowAtColumns(50, 1, 2)).toBe(25);
+    expect(rowAtColumns(51, 1, 2)).toBe(25);
+  });
+  it('other counts (iPad): the row that holds the first card of the old row', () => {
+    expect(rowAtColumns(10, 4, 1)).toBe(40);
+    expect(rowAtColumns(10, 3, 2)).toBe(15);
+    expect(rowAtColumns(7, 2, 3)).toBe(4);
+  });
+  it('the same column count keeps the row', () => {
+    expect(rowAtColumns(9, 2, 2)).toBe(9);
+    expect(rowAtColumns(0, 2, 1)).toBe(0);
+  });
+  it('never asks for a row past the end of the new list (REVIEW-1062)', () => {
+    for (let n = 1; n <= 120; n += 1)
+      for (let from = 1; from <= 4; from += 1)
+        for (let to = 1; to <= 4; to += 1)
+          for (let row = 0; row <= Math.ceil(n / from) - 1; row += 1)
+            expect(rowAtColumns(row, from, to)).toBeLessThanOrEqual(Math.ceil(n / to) - 1);
+  });
+  it('a restore step keeps the columns its row is counted in', () => {
+    const p = { row: 50, columns: 1, tries: 0, best: null, stalls: 0, waits: 0 };
+    expect(restoreStep(p, 3, true).next.columns).toBe(1);
+  });
+  it('an unknown or invalid count keeps the row', () => {
+    expect(rowAtColumns(9, 0, 1)).toBe(9);
+    expect(rowAtColumns(9, 2, Number.NaN)).toBe(9);
+  });
+});
+
+describe('a text-size change that also changes the column count (N93, walk H)', () => {
+  const hook = readFileSync(path.resolve(__dirname, 'use-keep-grid-place.ts'), 'utf8');
+  it('converts the kept row from the columns it was counted in to the new ones', () => {
+    expect(hook).toContain('const target = rowAtColumns(kept, from, columns);');
+    expect(hook).toContain('const from = restoring.current?.columns ?? columnsRef.current;');
+  });
+  // REVIEW-1062 finding 1: the fix depends on the effect order. The columns
+  // effect must stay passive, so it runs after the text-size layout effect has
+  // read the old column count.
+  it('the columns effect is a passive effect: it runs after the text-size layout effect', () => {
+    const at = hook.indexOf('columnsRef.current = columns;');
+    expect(at).toBeGreaterThan(-1);
+    const before = hook.slice(0, at);
+    const effect = before.lastIndexOf('React.useEffect(');
+    const layout = before.lastIndexOf('React.useLayoutEffect(');
+    // The nearest effect that opens before the assignment is a passive one.
+    expect(effect).toBeGreaterThan(-1);
+    expect(effect).toBeGreaterThan(layout);
+    // ...and it is the [columns] effect: no other effect closes in between.
+    expect(hook.slice(effect, at)).not.toContain('}, [');
+  });
+  // REVIEW-1062 finding 2 (iPad): the columns change alone while a restore runs.
+  it('a column change alone during a restore recounts the row being brought back', () => {
+    expect(hook).toMatch(
+      /if \(r && r\.columns !== undefined && r\.columns !== columns\) \{\s*restoring\.current = \{\s*\.\.\.r,\s*row: rowAtColumns\(r\.row, r\.columns, columns\),\s*columns,\s*best: null,\s*stalls: 0,\s*\};/,
+    );
+  });
+  // REVIEW-1062 finding 3: a list that got shorter during the restore ends it
+  // instead of throwing in the timer.
+  it('a jump the list refuses ends the restore instead of throwing', () => {
+    expect(hook).toMatch(
+      /try \{\n\s*listRef\.current\?\.scrollToIndex\(\{ index: next\.row, animated: false, viewPosition: 0 \}\);\n\s*\} catch \{\n\s*restoring\.current = null;\n\s*row\.current = null;\n\s*return;\n\s*\}/,
+    );
+  });
+  it('the progress remembers the columns its row is counted in', () => {
+    expect(hook).toMatch(/restoring\.current = \{ row: target, columns, tries: 0/);
   });
 });
 
