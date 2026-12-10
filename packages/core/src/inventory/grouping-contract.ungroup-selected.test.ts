@@ -366,8 +366,8 @@ describe('a size on more than one rack (one SKU in a size family) leaves its fam
 
   it("names each other rack's record by its rack, warehouse and on hand", () => {
     expect(
-      ungroupRackLine({ placementLabel: '7-A', warehouseName: 'DC4', quantityOnHand: 3 }),
-    ).toBe('7-A · DC4 · 3 on hand');
+      ungroupRackLine({ placementLabel: '7-A', warehouseName: 'Warehouse A', quantityOnHand: 3 }),
+    ).toBe('7-A · Warehouse A · 3 on hand');
     expect(ungroupRackLine({ placementLabel: null, warehouseName: null })).toBe('No rack');
   });
 

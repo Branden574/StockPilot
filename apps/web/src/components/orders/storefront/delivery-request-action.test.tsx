@@ -48,7 +48,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
     fulfillmentType: 'delivery',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
       name: 'CVW Clovis',
@@ -206,7 +206,7 @@ describe('DeliveryRequestAction — the primary Outlook path', () => {
     const url = new URL(rawUrl);
     expect(url.origin + url.pathname).toBe('https://outlook.cloud.microsoft/mail/deeplink/compose');
     const decoded = decodeCompose(rawUrl);
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
     // The subject no longer carries the order number (owner decision
     // 2026-08-02) — it lives in the body's Order: line only.
@@ -295,7 +295,7 @@ describe('DeliveryRequestAction — popup blocked', () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
     const mailto = String(assign.mock.calls[0]![0]);
-    expect(mailto.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(mailto.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
     const params = new URLSearchParams(mailto.slice(mailto.indexOf('?') + 1));
     expect(params.get('cc')).toBe('jstone@site1.test');
   });
@@ -309,7 +309,7 @@ describe('DeliveryRequestAction — popup blocked', () => {
     await user.click(screen.getByRole('button', { name: /Email delivery request/i }));
 
     const fallback = await screen.findByTestId('delivery-request-fallback');
-    expect(fallback).toHaveTextContent('dc4@sampleorg.test');
+    expect(fallback).toHaveTextContent('wh-a@sampleorg.test');
     expect(fallback).toHaveTextContent('jstone@site1.test');
     expect(fallback).toHaveTextContent(
       'Outlook did not open — your browser may have blocked the popup.',
@@ -419,7 +419,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const copied = String(writeText.mock.calls[0]![0]);
-    expect(copied).toContain('TO: dc4@sampleorg.test');
+    expect(copied).toContain('TO: wh-a@sampleorg.test');
     expect(copied).toContain('CC: jstone@site1.test');
     expect(copied).toContain('SUBJECT: Delivery Request — CVW Clovis');
     expect(copied).not.toContain('StockPilot Order');
@@ -439,7 +439,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const msg = String(toastSuccess.mock.calls.at(-1)![0]);
     expect(msg).toBe(
-      'Delivery request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+      'Delivery request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
     );
   });
 
@@ -454,7 +454,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
     await user.click(await screen.findByRole('button', { name: /Copy the details/i }));
 
     const box = await screen.findByLabelText(/Delivery request text to copy manually/i);
-    expect((box as HTMLTextAreaElement).value).toContain('TO: dc4@sampleorg.test');
+    expect((box as HTMLTextAreaElement).value).toContain('TO: wh-a@sampleorg.test');
     expect((box as HTMLTextAreaElement).value).toContain('CC: jstone@site1.test');
     expect(toastError).toHaveBeenCalled();
   });
@@ -494,7 +494,7 @@ describe('DeliveryRequestAction — link too long even condensed (linkFits=false
     expect(open).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
     const fallback = await screen.findByTestId('delivery-request-fallback');
-    expect(fallback).toHaveTextContent('dc4@sampleorg.test');
+    expect(fallback).toHaveTextContent('wh-a@sampleorg.test');
     expect(fallback).toHaveTextContent('jstone@site1.test');
     // The oversized-draft path never touched a popup, so it must not blame
     // one — that copy belongs only to the blocked-open branch.
@@ -539,7 +539,7 @@ describe('DeliveryRequestAction — pickup orders (owner decision D1)', () => {
     render(<DeliveryRequestAction recipients={TEST_ROUTING} input={makeInput({ fulfillmentType: 'pickup', destination: null })} />);
     await user.click(screen.getByRole('button', { name: /Email pickup request/i }));
 
-    expect(decodeCompose(open.mock.calls[0]![0] as string).subject).toBe('Pickup Request — DC4');
+    expect(decodeCompose(open.mock.calls[0]![0] as string).subject).toBe('Pickup Request — Warehouse A');
   });
 
   it('every surface string follows the pickup noun: success toast, preview title, copy toast', async () => {
@@ -566,7 +566,7 @@ describe('DeliveryRequestAction — pickup orders (owner decision D1)', () => {
     await user.click(within(dialog).getByRole('button', { name: /Copy the details/i }));
     await waitFor(() =>
       expect(String(toastSuccess.mock.calls.at(-1)![0])).toBe(
-        'Pickup request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+        'Pickup request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
       ),
     );
   });
@@ -578,7 +578,7 @@ describe('DeliveryRequestAction — pickup orders (owner decision D1)', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent(
-      'This request will be emailed to dc4@sampleorg.test. A copy will also be sent to jstone@site1.test.',
+      'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
     );
   });
 });
@@ -645,7 +645,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('EMAIL RECIPIENTS');
-    expect(dialog).toHaveTextContent('dc4@sampleorg.test');
+    expect(dialog).toHaveTextContent('wh-a@sampleorg.test');
     expect(dialog).toHaveTextContent('jstone@site1.test');
   });
 
@@ -659,7 +659,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     // (deliveryRequestCcNotice) — generic wording, no tenant-specific
     // Zendesk claims, both addresses interpolated from the routing in use.
     expect(dialog).toHaveTextContent(
-      'This request will be emailed to dc4@sampleorg.test. A copy will also be sent to jstone@site1.test.',
+      'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
     );
     expect(dialog.textContent?.toLowerCase()).not.toContain('assigned to');
   });
@@ -688,7 +688,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     await user.click(screen.getByRole('button', { name: /Open in Outlook/i }));
 
     const decoded = decodeCompose(open.mock.calls[0]![0] as string);
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
   });
 
@@ -721,7 +721,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     await user.click(within(dialog).getByRole('button', { name: /Copy the details/i }));
 
     const box = await within(dialog).findByLabelText(/Delivery request text to copy manually/i);
-    expect((box as HTMLTextAreaElement).value).toContain('TO: dc4@sampleorg.test');
+    expect((box as HTMLTextAreaElement).value).toContain('TO: wh-a@sampleorg.test');
     expect((box as HTMLTextAreaElement).value).toContain('CC: jstone@site1.test');
     expect((box as HTMLTextAreaElement).value).toContain('MESSAGE:');
     expect((box as HTMLTextAreaElement).value).toContain('CVW Clovis');
@@ -821,7 +821,7 @@ describe('DeliveryRequestAction — honesty', () => {
       'ticket created',
       'ticket submitted',
       'ticket has been',
-      'request submitted to dc4',
+      'request submitted to warehouse-a',
       'assigned to',
       'we have sent',
       'email sent',
@@ -886,7 +886,7 @@ describe('DeliveryRequestAction — honesty', () => {
   it('the drafted BODY really carries the rows the surface promises', () => {
     // The surface says "the first 13 of 100 lines". If the builder ever went
     // back to dropping every row, that sentence would be a lie the employee
-    // sends to DC4. This asserts the message itself, not just the notice:
+    // sends to Warehouse A. This asserts the message itself, not just the notice:
     // row 1 and row 13 present, row 14 absent.
     const lines = Array.from({ length: 100 }, (_, i) => ({ itemId: `b-${i}`, quantity: 4 }));
     const base = makeInput().itemMap.get('i-1')!;
@@ -995,7 +995,7 @@ describe('DeliveryRequestAction accessibility', () => {
     expect(live).toHaveAttribute('aria-atomic', 'true');
     await waitFor(() =>
       expect(live).toHaveTextContent(
-        'Delivery request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+        'Delivery request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
       ),
     );
   });
@@ -1022,7 +1022,7 @@ describe('DeliveryRequestAction accessibility', () => {
     expect(liveInDialog).toHaveAttribute('aria-atomic', 'true');
     await waitFor(() =>
       expect(liveInDialog).toHaveTextContent(
-        'Delivery request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+        'Delivery request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
       ),
     );
   });

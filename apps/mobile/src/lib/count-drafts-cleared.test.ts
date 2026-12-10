@@ -107,6 +107,7 @@ function countScreen() {
       setLinked: () => undefined,
       setServerLocations: () => undefined,
       setScope: () => undefined,
+      setCriteria: () => undefined,
       setConflictBanner: () => undefined,
       rememberedCloseGate: () => null,
       setCloseGate: () => undefined,

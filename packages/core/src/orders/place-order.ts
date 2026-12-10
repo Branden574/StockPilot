@@ -1411,7 +1411,7 @@ export function orderItemHiddenCopy(name: string): string {
   return n === '' ? ORDER_ITEM_HIDDEN_COPY : `${n} is no longer available for new orders.`;
 }
 
-/** "DC4 doesn't deliver to that site anymore. Choose another site." */
+/** "Warehouse A doesn't deliver to that site anymore. Choose another site." */
 export function orderSiteNotServicedCopy(warehouseName: string | null): string {
   return `${warehouseName?.trim() || 'This warehouse'} doesn't deliver to that site anymore. Choose another site.`;
 }

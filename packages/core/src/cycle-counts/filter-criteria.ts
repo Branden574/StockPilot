@@ -156,7 +156,7 @@ export function countFilterWarehouseName(
   return c.warehouseName?.trim() || 'Warehouse unavailable';
 }
 
-/** "DC-4 · Books only · Under 10 units at start", for the detail page and the phone. */
+/** "Warehouse A · Books only · Under 10 units at start", for the detail page and the phone. */
 export function countFilterLabel(
   c: CountFilterCriteria,
   warehouseNameById?: (id: string) => string | null | undefined,

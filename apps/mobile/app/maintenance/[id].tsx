@@ -207,7 +207,7 @@ import { useTheme } from '@/lib/use-theme';
  *
  * RELATED RECORDS (F1-5): the item and the StockPilot location the request is
  * about (an escalated exception's rack, Staging or Unplaced), named as the
- * email's RELATED STOCKPILOT RECORD section names them ("Staging (DC4)"), each
+ * email's RELATED STOCKPILOT RECORD section names them ("Staging (Warehouse A)"), each
  * opening its native screen (lib/maintenance-filters.ts maintenanceRelatedRows).
  * An escalated request lands here from the exception's form: the email card
  * below opens a draft only when the person taps it.

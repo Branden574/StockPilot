@@ -66,13 +66,13 @@ describe('lineage notice prefers the human name (mig 0333)', () => {
     render(
       <PoImportLineageNotice
         lineage={{
-          predecessor: ref({ displayName: 'August DC4 Book Order' }),
+          predecessor: ref({ displayName: 'August Warehouse A Book Order' }),
           successors: [],
         }}
         timeZone={TZ}
       />,
     );
-    expect(screen.getByText(/August DC4 Book Order/)).toBeInTheDocument();
+    expect(screen.getByText(/August Warehouse A Book Order/)).toBeInTheDocument();
     // The whole point of the feature: the camera filename must not be the label.
     expect(screen.queryByText(/PO-DEMO-002201\.pdf/)).not.toBeInTheDocument();
   });

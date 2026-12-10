@@ -29,13 +29,13 @@ const ALL_DEFINED_TOURS = Object.values(toursModule) as TourDefinition[];
 /**
  * Review-fix wave (Fix 2): the master §20 list (brief
  * `.superpowers/sdd/maintenance-requests-brief.md:280`) is `Ticket created`,
- * `Request submitted to Zendesk`, `DC4 notified`, a named person notified
- * (the brief names the DC4 lead), `Ticket assigned`, `Email sent`. The
+ * `Request submitted to Zendesk`, `Warehouse A notified`, a named person notified
+ * (the brief names the Warehouse A lead), `Ticket assigned`, `Email sent`. The
  * original sweep used a bare `'sent'` substring as a stand-in for
  * `Email sent` — that's a false-positive landmine (`'present'`, `'consent'`,
  * `'sent to the maintenance team'` all contain `sent` as a substring) and it
  * also never caught `Ticket assigned`, `Request submitted [to Zendesk]`,
- * `DC4 notified`, or a named person notified individually. Every entry
+ * `Warehouse A notified`, or a named person notified individually. Every entry
  * below is phrase-level (never a bare word) and lowercase (the check
  * lowercases `text` before matching, so casing in the list itself is
  * cosmetic — kept lowercase to make that explicit). `zendesk` alone subsumes
@@ -52,7 +52,7 @@ const FORBIDDEN_PHRASES = [
   'ticket assigned',
   'request submitted',
   'zendesk',
-  'dc4 notified',
+  'warehouse-a notified',
 ];
 
 /** `<Name> notified`: a capitalised word before "notified", case-sensitive. */
@@ -90,13 +90,13 @@ describe('maintenance-requests onboarding registries (Task 23)', () => {
     );
   });
 
-  it('no announcement body contains a forbidden §20 phrase (email sent / ticket created / ticket assigned / request submitted / zendesk / dc4 notified / a named person notified)', () => {
+  it('no announcement body contains a forbidden §20 phrase (email sent / ticket created / ticket assigned / request submitted / zendesk / warehouse-a notified / a named person notified)', () => {
     for (const a of ANNOUNCEMENTS) {
       expect(forbiddenPhraseIn(a.body), `announcement "${a.id}" body: "${a.body}"`).toBeUndefined();
     }
   });
 
-  it('no tour step title or body contains a forbidden §20 phrase (email sent / ticket created / ticket assigned / request submitted / zendesk / dc4 notified / a named person notified)', () => {
+  it('no tour step title or body contains a forbidden §20 phrase (email sent / ticket created / ticket assigned / request submitted / zendesk / warehouse-a notified / a named person notified)', () => {
     for (const tour of ALL_DEFINED_TOURS) {
       for (const step of tour.steps) {
         expect(

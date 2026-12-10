@@ -137,7 +137,7 @@ describe('readPlaceHoldings (N57)', () => {
         (inValues(call, 'item_id') ?? []).flatMap((id) => [
           { item_id: id, quantity: '5', locations: { name: '38-A', kind: 'rack', type: null } },
           { item_id: id, quantity: 2, locations: [{ name: 'Unplaced', kind: 'unplaced', type: null }] },
-          { item_id: id, quantity: 1, locations: { name: 'DC4', kind: null, type: 'warehouse' } },
+          { item_id: id, quantity: 1, locations: { name: 'Warehouse A', kind: null, type: 'warehouse' } },
           { item_id: id, quantity: 1, locations: null },
         ]),
       ),
@@ -156,7 +156,7 @@ describe('readPlaceHoldings (N57)', () => {
     expect(holdings.get(uuid(0))).toEqual([
       { name: '38-A', kind: 'rack', type: null, quantity: 5 },
       { name: 'Unplaced', kind: 'unplaced', type: null, quantity: 2 },
-      { name: 'DC4', kind: null, type: 'warehouse', quantity: 1 },
+      { name: 'Warehouse A', kind: null, type: 'warehouse', quantity: 1 },
     ]);
   });
 

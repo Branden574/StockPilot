@@ -217,7 +217,7 @@ describe('Open in Outlook (component tests 7, 14)', () => {
     expect(openSpy).toHaveBeenCalledTimes(1);
     const [url, target, features] = openSpy.mock.calls[0]!;
     expect(String(url)).toContain('outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=');
-    expect(String(url)).toContain(encodeURIComponent(encodeURIComponent('dc4@sampleorg.test')));
+    expect(String(url)).toContain(encodeURIComponent(encodeURIComponent('wh-a@sampleorg.test')));
     expect(target).toBe('_blank');
     expect(features).toBeUndefined(); // 'noopener' would return null even on success
     const handle = openSpy.mock.results[0]!.value as { opener: unknown };
@@ -360,7 +360,7 @@ describe('popup blocked (component test 8; brief section 19)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open in Outlook' }));
     expect(await screen.findByText('Outlook could not be opened automatically.')).toBeInTheDocument();
     expect(assignSpy).toHaveBeenCalledTimes(1);
-    expect(String(assignSpy.mock.calls[0]![0])).toMatch(/^mailto:dc4@sampleorg\.test\?cc=jstone%40site1\.test/);
+    expect(String(assignSpy.mock.calls[0]![0])).toMatch(/^mailto:wh-a@sampleorg\.test\?cc=jstone%40site1\.test/);
     for (const label of ['Try Outlook Again', 'Open in Default Email App', 'Copy Email Details']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
@@ -451,11 +451,11 @@ describe('copy fallback (component test 9; brief section 18)', () => {
     renderAction();
     await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
     const written = vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string;
-    expect(written).toContain('TO: dc4@sampleorg.test');
+    expect(written).toContain('TO: wh-a@sampleorg.test');
     expect(written).toContain('CC: jstone@site1.test');
     expect(
       await screen.findByText(
-        'Maintenance request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+        'Maintenance request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
       ),
     ).toBeInTheDocument();
   });
@@ -465,7 +465,7 @@ describe('copy fallback (component test 9; brief section 18)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy Email Details' }));
     const area = await screen.findByRole('textbox');
     expect(area).toHaveAttribute('readonly');
-    expect((area as HTMLTextAreaElement).value).toContain('TO: dc4@sampleorg.test');
+    expect((area as HTMLTextAreaElement).value).toContain('TO: wh-a@sampleorg.test');
   });
   it('Minor 5: copies the FULL body even when the open-link draft is condensed (mutation self-check: rebuilding clipboard from prepared.draft.body must fail this)', async () => {
     // CONDENSED_BUT_FITS_INPUT drives prepared.draft.condensed === true, so
@@ -506,7 +506,7 @@ describe('honesty sweep (component test 14; brief section 20)', () => {
   // `render()`. Radix Dialog PORTALS its content to a node appended directly
   // under `document.body`, entirely outside `container`, so any copy that
   // only appears inside the confirm dialog was structurally unsweepable:
-  // a literal "Email sent to DC4." planted in DialogDescription (or any
+  // a literal "Email sent to Warehouse A." planted in DialogDescription (or any
   // dialog-only node) would pass every one of the assertions below with the
   // old `container`-scoped check. Sweeping `document.body.textContent`
   // instead covers the portal too, and still covers everything `container`
@@ -516,7 +516,7 @@ describe('honesty sweep (component test 14; brief section 20)', () => {
   const BANNED_PHRASES = [
     'Ticket created',
     'Request submitted to Zendesk',
-    'DC4 notified',
+    'Warehouse A notified',
     'Ticket assigned',
     'Email sent',
   ];

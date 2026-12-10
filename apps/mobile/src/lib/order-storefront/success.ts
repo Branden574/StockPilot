@@ -86,7 +86,7 @@ export function successContextFor(placed: Pick<PlacedContext, 'context'>, live: 
   return placed.context ?? live;
 }
 
-/** "SO-000123 · DC4 · 12 units". */
+/** "SO-000123 · Warehouse A · 12 units". */
 export function successReference(placed: PlacedContext, warehouseName: string): string {
   return successRefLine(placed.order.orderNumber, placed.order.id, warehouseName, placed.order.unitCount);
 }

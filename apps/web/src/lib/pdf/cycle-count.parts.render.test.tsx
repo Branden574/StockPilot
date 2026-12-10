@@ -88,7 +88,7 @@ async function render(
         countNumber: 123,
         warehouseId: 'w-1',
         scope: 'selection',
-        warehouseName: 'F14 DC-4',
+        warehouseName: 'F14 Warehouse A',
         notes: null,
         startedAt: '2026-12-09T16:00:00Z',
         status: extra.status ?? 'in_progress',
@@ -109,11 +109,11 @@ async function render(
 describe('count sheet header: filter, assignee, line total, made time', () => {
   it('a filtered, assigned count names all of them', async () => {
     const out = await render([line(1), line(2), line(3)], {
-      filterLabel: 'F14 DC-4 · Books only · Under 10 units at start',
+      filterLabel: 'F14 Warehouse A · Books only · Under 10 units at start',
       assigneeName: 'Dana Reyes',
     });
     const page1 = out.pageText[0]!;
-    expect(page1).toContain('Filters: F14 DC-4 · Books only · Under 10 units at start');
+    expect(page1).toContain('Filters: F14 Warehouse A · Books only · Under 10 units at start');
     expect(page1).toContain('Assigned to: Dana Reyes');
     expect(page1).toContain('Lines: 3');
     expect(page1).toContain(MADE_LABEL);
@@ -130,10 +130,10 @@ describe('count sheet header: filter, assignee, line total, made time', () => {
   it('the variance report carries the same header lines', async () => {
     const out = await render([line(1, { countedQuantity: 1 })], {
       status: 'completed',
-      filterLabel: 'F14 DC-4 · Items only · Any quantity',
+      filterLabel: 'F14 Warehouse A · Items only · Any quantity',
       assigneeName: 'Dana Reyes',
     });
-    expect(out.pageText[0]).toContain('Filters: F14 DC-4 · Items only · Any quantity');
+    expect(out.pageText[0]).toContain('Filters: F14 Warehouse A · Items only · Any quantity');
     expect(out.pageText[0]).toContain('Assigned to: Dana Reyes');
     expect(out.pageText[0]).toContain('Lines: 1');
   });

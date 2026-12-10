@@ -105,7 +105,7 @@ on conflict do nothing;
 -- staggered EXPLICITLY: apply_level_delta's placed loop orders by
 -- l.created_at, and now() is transaction-stable, so without this the draw
 -- order — and every literal pin below — would be nondeterministic.
--- locN is the DC4 shape: an org-level location with NO warehouse, which the
+-- locN is the Warehouse A shape: an org-level location with NO warehouse, which the
 -- policy's null-warehouse disjunct must keep member-visible.
 insert into public.locations (id, organization_id, warehouse_id, name, type, kind, created_at) values
   (:locW1, :orgS, :whT1, 'AR2 Bin W1 0331', 'bin',       null, now() - interval '3 minutes'),
@@ -192,7 +192,7 @@ select is(
 reset role;
 
 -- A zero-assignment viewer: only the unscopable null-warehouse holding
--- survives — deliberately, the DC4 shape (20 such rows in production).
+-- survives — deliberately, the Warehouse A shape (20 such rows in production).
 set local "request.jwt.claim.sub" to :u_lone;
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
@@ -204,7 +204,7 @@ select is(
 select is(
   (select location_id from public.item_stock_levels where item_id = :itemA),
   :locN::uuid,
-  '0331: that surviving holding is the null-warehouse Site row (the DC4 shape)'
+  '0331: that surviving holding is the null-warehouse Site row (the Warehouse A shape)'
 );
 reset role;
 

@@ -52,7 +52,7 @@ const NOW = Date.parse('2026-09-24T17:00:00.000Z');
 
 function renderHeader(r: RentalRow) {
   return render(
-    <RentalDetailHeader rental={r} warehouseName="DC4" timeZone="America/Los_Angeles" nowMs={NOW} />,
+    <RentalDetailHeader rental={r} warehouseName="Warehouse A" timeZone="America/Los_Angeles" nowMs={NOW} />,
   );
 }
 

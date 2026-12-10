@@ -46,7 +46,7 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof MaintenanceS
 const FORBIDDEN = [
   'Ticket created',
   'Request submitted to Zendesk',
-  'DC4 notified',
+  'Warehouse A notified',
   'Ticket assigned',
   'Email sent',
   'Zendesk comment',
@@ -151,7 +151,7 @@ describe('MaintenanceSettingsPanel — recipients pin (mutation self-check 3)', 
     // fixed in this release. Contact support to change them." — that
     // support path now exists, so the fixed display is gone.
     const { container } = renderPanel();
-    expect(container.textContent).not.toContain('dc4@sampleorg.test');
+    expect(container.textContent).not.toContain('wh-a@sampleorg.test');
     expect(container.textContent).not.toContain('jstone@site1.test');
     expect(container.textContent).not.toContain('fixed in this release');
     const link = screen.getByRole('link', { name: /Configure email routing/i });

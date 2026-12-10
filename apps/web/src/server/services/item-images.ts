@@ -799,7 +799,7 @@ export class ItemImagesService {
    * TRANSFORM-first because its consumers (react-pdf `<Image src={url}>` in
    * the pick slip, packing slips and report PDFs) cannot decode WebP, so the
    * transformer's PNG re-encode is the only form they can render. But the
-   * transformer is rate-limited per project: on 2026-08-18 one L4L "DC4
+   * transformer is rate-limited per project: on 2026-08-18 one L4L "Warehouse A
    * Inventory Items" Excel export issued 272 `/storage/v1/render/image`
    * requests in 24 seconds and 30 of them came back HTTP 429 — each one a
    * blank picture cell, interleaved with rows whose files were identical in

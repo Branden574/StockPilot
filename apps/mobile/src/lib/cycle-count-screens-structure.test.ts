@@ -420,12 +420,13 @@ describe('count screen: every word, name and role survives the restyle', () => {
     }
   });
 
-  it('AI Scan, Scan, Release, Reassign and Check again are outline buttons: the one ink button is Post', () => {
+  // F14-6 added Print count sheet (Variance report on a closed count), a sixth outline button.
+  it('AI Scan, Scan, Release, Reassign, Print count sheet and Check again are outline buttons: the one ink button is Post', () => {
     const code = codeOnly(sourceOf(COUNT));
     expect(code).toContain("const outline = buttonTone('outline', c);");
     expect(code).toContain("const post = buttonTone('primary', c);");
     expect(code.match(/backgroundColor: outline\.bg, borderColor: outline\.border/g)).toHaveLength(
-      5,
+      6,
     );
     expect(code.match(/backgroundColor: post\.bg, borderColor: post\.border/g)).toHaveLength(1);
     // The purple AI Scan fill is gone.

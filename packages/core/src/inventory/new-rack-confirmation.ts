@@ -3,7 +3,7 @@
  *
  * THE INCIDENT (2026-09-24). An item added from the phone as rack 17-B reached
  * the server as "1-B". A manual create resolves-or-CREATES the rack its opening
- * stock is typed onto, so a new rack 1-B appeared in DC4 and all 130 units
+ * stock is typed onto, so a new rack 1-B appeared in Warehouse A and all 130 units
  * moved onto it. The phone has asked first since then (#249). The web item form
  * never did, and the server created whatever rack any caller typed.
  *
@@ -42,7 +42,7 @@ export interface NewRackConfirmationDetail {
   /** "Create new rack 1-B?" */
   title: string;
   /**
-   * "1-B does not exist in DC4 yet. Continuing creates it and moves 130 units
+   * "1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units
    * into it. Did you mean 17-B?"
    */
   message: string;

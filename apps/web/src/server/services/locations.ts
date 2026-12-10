@@ -681,7 +681,7 @@ export class LocationsService {
     // unreachable.
     //
     // This sits directly in the path of the incident that motivated it. Rack
-    // 100-A was created at DC4 as a test, holds 22 real units today, and the
+    // 100-A was created at Warehouse A as a test, holds 22 real units today, and the
     // obvious reaction to "this rack should not exist" is to delete it. Doing
     // so would convert a visible phantom into an invisible one.
     //

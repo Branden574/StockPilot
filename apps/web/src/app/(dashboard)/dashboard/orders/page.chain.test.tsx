@@ -195,7 +195,7 @@ describe('Orders page: the Exchange chip (returns RX-2)', () => {
     orderNumber: 104,
     status: 'approved',
     warehouseId: 'w1',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     requesterUserId: null,
     requesterEmail: 'pat@example.com',
     requesterName: 'Pat',

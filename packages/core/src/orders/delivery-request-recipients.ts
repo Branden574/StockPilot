@@ -51,7 +51,7 @@ import { deliveryRequestRecipients, type DeliveryRequestRecipients } from './del
  * any surface will compose with it.
  */
 export const DELIVERY_REQUEST_EMAIL = Object.freeze({
-  to: 'dc4@sampleorg.test',
+  to: 'wh-a@sampleorg.test',
   cc: 'jstone@site1.test',
 } as const);
 
@@ -74,7 +74,7 @@ export const DELIVERY_REQUEST_EMAIL = Object.freeze({
  * hard throw rather than a silent misroute.
  */
 export const DELIVERY_REQUEST_EMAIL_NAMES = Object.freeze({
-  to: 'Fresno Warehouse DC4',
+  to: 'Warehouse A Delivery',
   cc: 'Jordan Stone',
 } as const);
 
@@ -100,7 +100,7 @@ export const DELIVERY_REQUEST_RECIPIENTS: DeliveryRequestRecipients = deliveryRe
  *
  * The sentence claims only what StockPilot can observe about ANY configured
  * mailbox: where the mail is addressed. The previous fixed notice's "The
- * DC4 address creates the delivery-request ticket" sentence was knowledge of
+ * Warehouse A address creates the delivery-request ticket" sentence was knowledge of
  * one tenant's Zendesk the platform cannot truthfully claim for an arbitrary
  * org, so it is gone everywhere, that tenant's screens included (a
  * deliberate copy change, recorded in the per-org routing design).

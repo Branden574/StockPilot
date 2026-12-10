@@ -1016,10 +1016,10 @@ describe('resolveMaintenanceShareToken', () => {
         'maintenance_request_share_links.select': { data: ACTIVE_LINK_ROW, error: null },
         'maintenance_requests.select': { data: REQ_ROW, error: null },
         'maintenance_request_attachments.select': { data: [], error: null },
-        'charters.select': { data: { name: 'Fresno DC4' }, error: null },
+        'charters.select': { data: { name: 'Fresno Warehouse A' }, error: null },
       });
       const res = await resolveMaintenanceShareToken(TOKEN);
-      expect(res!.siteName).toBe('Fresno DC4');
+      expect(res!.siteName).toBe('Fresno Warehouse A');
       const args = adminStub.chainArgs.get('charters.select')!;
       expect(args).toContainEqual(['organization_id', LINK_ORG]);
       expect(args).toContainEqual(['id', REQ_ROW.charter_id]);

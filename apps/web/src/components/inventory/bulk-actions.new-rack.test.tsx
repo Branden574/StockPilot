@@ -23,14 +23,14 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: v
 vi.mock('@/server/actions/inventory', () => ({ bulkUpdateInventoryAction: vi.fn() }));
 vi.mock('@/server/actions/purchase-orders', () => ({ createDraftPosFromItemsAction: vi.fn() }));
 
-const DC4_RACKS = ['17-B', '18-B', '20-A'];
+const WAREHOUSE_A_RACKS = ['17-B', '18-B', '20-A'];
 
 function asked(label: string, units: number) {
   const detail = newRackConfirmationDetail({
     label,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     quantity: units,
-    existingLabels: DC4_RACKS,
+    existingLabels: WAREHOUSE_A_RACKS,
   })!;
   return { ok: false as const, error: { code: 'conflict', message: detail.message, details: { ...detail } } };
 }

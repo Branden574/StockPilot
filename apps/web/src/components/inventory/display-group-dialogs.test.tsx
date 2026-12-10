@@ -72,7 +72,7 @@ function rec(id: string, over: Record<string, unknown> = {}) {
     displayGroup: null,
     writable: true,
     charterName: 'North',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     placementLabel: '15-A',
     imageUrl: null,
     ...over,
@@ -148,11 +148,11 @@ describe('GroupSelectedDialog', () => {
     ).toBeInTheDocument();
     const rowA = await screen.findByTestId(`group-row-${A}`);
     expect(
-      within(rowA).getByText(/SKU SKU-A · North · 15-A · DC4 · 2 on hand/),
+      within(rowA).getByText(/SKU SKU-A · North · 15-A · Warehouse A · 2 on hand/),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId(`group-row-${B}`)).getByText(
-        /No charter · No rack · DC4 · 5 on hand/,
+        /No charter · No rack · Warehouse A · 5 on hand/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(GROUP_COPY.unavailable(1))).toBeInTheDocument();
@@ -184,7 +184,7 @@ describe('GroupSelectedDialog', () => {
       />,
     );
     const rowA = await screen.findByTestId(`group-row-${A}`);
-    expect(within(rowA).getByText(/SKU SKU-A · 15-A · DC4 · 2 on hand/)).toBeInTheDocument();
+    expect(within(rowA).getByText(/SKU SKU-A · 15-A · Warehouse A · 2 on hand/)).toBeInTheDocument();
     expect(within(rowA).queryByText(/No charter/)).not.toBeInTheDocument();
     expect(
       within(screen.getByTestId(`group-row-${B}`)).getByText(/No charter/),
@@ -380,7 +380,7 @@ describe('GroupSelectedDialog', () => {
       expect(within(row).getByText(GROUP_COPY.leaveOutOne)).toBeInTheDocument();
       expect(within(row).getByText('Wireless Mouse')).toBeInTheDocument();
       expect(
-        within(row).getByText(`SKU WM-1 · North · ${rack} · DC4 · 2 on hand`),
+        within(row).getByText(`SKU WM-1 · North · ${rack} · Warehouse A · 2 on hand`),
       ).toBeInTheDocument();
     }
     // The Keyboard's name is its own: its radios are named as before.
@@ -449,7 +449,7 @@ describe('GroupSelectedDialog', () => {
     for (const id of [A, B, D]) {
       expect(
         within(screen.getByTestId(`group-row-${id}`)).getByText(
-          'SKU WM-1 · North · A-1 · DC4 · 2 on hand',
+          'SKU WM-1 · North · A-1 · Warehouse A · 2 on hand',
         ),
       ).toBeInTheDocument();
     }

@@ -93,7 +93,7 @@ describe('GET /api/v1/cycle-counts/filter-preview', () => {
 
   it.each([
     ['no warehouse', '?types=both'],
-    ['a warehouse that is not an id', '?warehouseId=dc-4&types=both'],
+    ['a warehouse that is not an id', '?warehouseId=warehouse-a&types=both'],
     ['an unknown type', `?warehouseId=${WH}&types=assets`],
     ['a threshold of 0', `?warehouseId=${WH}&types=both&below=0`],
     ['a threshold over 1,000,000', `?warehouseId=${WH}&types=both&below=1000001`],

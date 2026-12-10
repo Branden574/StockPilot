@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supabase-mock';
 
-// 2026-09-24 (owner DC4 report, on the Duplicate button). duplicate_inventory_item
-// copies the original's primary location (a SITE such as "DC4") and the seed
+// 2026-09-24 (owner Warehouse A report, on the Duplicate button). duplicate_inventory_item
+// copies the original's primary location (a SITE such as "Warehouse A") and the seed
 // trigger puts the copy's stock AT that site. The dialog requires a rack, so the
 // copy's stock must end on that rack, through the same placement helper a
 // manual create uses.
@@ -30,7 +30,7 @@ function buildStub() {
     'rpc:duplicate_inventory_item': { data: 'dup-1', error: null },
     'locations.select': { data: [{ id: 'rack-31c', name: '31-C' }], error: null },
     'item_stock_levels.select': {
-      data: [{ item_id: 'dup-1', location_id: 'site-dc4', quantity: 4 }],
+      data: [{ item_id: 'dup-1', location_id: 'site-warehouse-a', quantity: 4 }],
       error: null,
     },
     'rpc:transfer_stock': { data: null, error: null },
@@ -60,7 +60,7 @@ describe('InventoryService.duplicateItem puts the copy on the dialog rack', () =
     const transfer = stub.rpcCalls.find((c) => c.name === 'transfer_stock');
     expect(transfer?.args).toMatchObject({
       p_item_id: 'dup-1',
-      p_from_location_id: 'site-dc4',
+      p_from_location_id: 'site-warehouse-a',
       p_to_location_id: 'rack-31c',
       p_quantity: 4,
     });
@@ -122,8 +122,8 @@ describe('InventoryService.duplicateItem puts the copy on the dialog rack', () =
 
 // B28 (2026-10-25): a duplicated BOOK is never placed by the duplicate (its
 // crate is chosen at put-away), so its stock stayed where the seed trigger put
-// it: AT the original's primary location, a site such as "DC4". Counted as
-// placed, never on the put-away list, shown as "No rack": the owner's DC4
+// it: AT the original's primary location, a site such as "Warehouse A". Counted as
+// placed, never on the put-away list, shown as "No rack": the owner's Warehouse A
 // report, still open on a book's Duplicate. The owner's no-rack rule (#253):
 // stock nobody placed waits in the warehouse's Unplaced bucket, awaiting
 // put-away, and the primary location stays a label.
@@ -141,9 +141,9 @@ describe('InventoryService.duplicateItem: a book copy waits in Unplaced', () => 
   };
   const SITE_HOLDING = {
     item_id: 'dup-b',
-    location_id: 'site-dc4',
+    location_id: 'site-warehouse-a',
     quantity: 3,
-    locations: { name: 'DC4', kind: null, type: 'warehouse' },
+    locations: { name: 'Warehouse A', kind: null, type: 'warehouse' },
   };
 
   /** Answers the Unplaced-bucket lookup by its own filters, never a rack. */
@@ -188,7 +188,7 @@ describe('InventoryService.duplicateItem: a book copy waits in Unplaced', () => 
     expect(transfers(stub)).toEqual([
       expect.objectContaining({
         p_item_id: 'dup-b',
-        p_from_location_id: 'site-dc4',
+        p_from_location_id: 'site-warehouse-a',
         p_to_location_id: 'unplaced-wh1',
         p_quantity: 3,
       }),
@@ -230,7 +230,7 @@ describe('InventoryService.duplicateItem: a book copy waits in Unplaced', () => 
     await expect(svc.duplicateItem(BOOK as never)).resolves.toEqual({
       id: 'dup-b',
       placementFailed: null,
-      stockLeftAt: { locationName: 'DC4' },
+      stockLeftAt: { locationName: 'Warehouse A' },
     });
   });
 
@@ -241,7 +241,7 @@ describe('InventoryService.duplicateItem: a book copy waits in Unplaced', () => 
     await expect(svc.duplicateItem(BOOK as never)).resolves.toEqual({
       id: 'dup-b',
       placementFailed: null,
-      stockLeftAt: { locationName: 'DC4' },
+      stockLeftAt: { locationName: 'Warehouse A' },
     });
     expect(transfers(stub)).toEqual([]);
   });
@@ -380,7 +380,7 @@ describe('InventoryService.duplicateItem: a book copy waits in Unplaced', () => 
       });
       expect(transfers(stub)).toEqual([
         expect.objectContaining({
-          p_from_location_id: 'site-dc4',
+          p_from_location_id: 'site-warehouse-a',
           p_to_location_id: 'unplaced-wh1',
           p_quantity: 2,
         }),

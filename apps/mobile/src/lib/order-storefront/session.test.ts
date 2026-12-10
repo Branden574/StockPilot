@@ -54,7 +54,7 @@ function storefrontAnswer(orgId = ORG): OrderStorefrontAnswer {
     enabled: true,
     serverNow: '2026-10-04T12:00:00.000Z',
     warehouses: [
-      { id: WH, name: 'DC4' },
+      { id: WH, name: 'Warehouse A' },
       { id: WH2, name: 'East' },
     ],
     viewer: { userId: USER, role: 'staff', name: 'Pat', email: 'pat@x.org', canOrderOnBehalf: false, canApproveOrders: false },
@@ -671,7 +671,7 @@ describe('a final outcome reached away from checkout is said where it lands (des
     firstSentAt: '2026-10-04T11:00:00.000Z',
     body: { idempotencyKey: KEY, placerUserId: USER, warehouseId: WH, fulfillmentType: 'pickup', deliveryCharterId: null, onBehalfOf: null, notes: null, neededByLocal: null, lines: [{ itemId: A, quantity: 4 }] },
   };
-  const ctx = { itemName: () => 'Planner', warehouseName: 'DC4' };
+  const ctx = { itemName: () => 'Planner', warehouseName: 'Warehouse A' };
   const restoreLocked = () =>
     store.data.set(draftKey, serializeOrderDraft({ userId: USER, orgId: ORG, warehouseId: WH }, { cart: initialCartState({ warehouseId: WH, fulfillmentType: 'pickup' }), submission: pendingA }, new Date()));
 
@@ -1298,7 +1298,7 @@ describe('the success screen keeps what was true when the order was placed (PO-4
     session.dispatch({ type: 'add', itemId: A, quantity: 2 });
     await session.submit(false);
     expect(snap().placed?.context).toMatchObject({
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       canApproveOrders: true,
       recipients: { to: 'intake@example.org' },
       viewer: { name: 'Pat', email: 'pat@x.org' },
@@ -1419,7 +1419,7 @@ describe('how a send ended, if no screen showed it, survives a workspace switch 
       error: { status: 400, code: 'validation_error', details: { reason: 'item_not_orderable', settled: true, items: { [A]: 'archived' }, organizationId: ORG } },
     });
     expect(snap().submission.state.phase).toBe('refused');
-    expect(storefrontOutcome(snap(), { itemName: () => 'Planner', warehouseName: 'DC4' })?.text).toMatch(/Planner/);
+    expect(storefrontOutcome(snap(), { itemName: () => 'Planner', warehouseName: 'Warehouse A' })?.text).toMatch(/Planner/);
     expect(snap().cart?.lines).toEqual([{ itemId: A, quantity: 2 }]);
     expect([...snap().notOrderable]).toEqual([A]);
     expect(session.submitBlockedBy(false)).toBe(SUBMIT_REMOVE_UNORDERABLE_COPY);
@@ -1445,7 +1445,7 @@ describe('how a send ended, if no screen showed it, survives a workspace switch 
   it('placed: back in A the success screen is offered for it, once', async () => {
     await answeredThenSwitchAndBack({ ok: true, status: 201, body: { organizationId: ORG, result: { replay: false, order: SUMMARY } } });
     expect(snap().placed).toMatchObject({ order: { orderLabel: 'SO-000123' }, shown: false, body: { lines: [{ itemId: A, quantity: 2 }] } });
-    expect(snap().placed?.context?.warehouseName).toBe('DC4');
+    expect(snap().placed?.context?.warehouseName).toBe('Warehouse A');
     expect(snap().cart?.lines).toEqual([]);
   });
 

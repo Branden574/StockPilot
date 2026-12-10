@@ -266,7 +266,7 @@ describe('the chip row (plan 5): Charter, Orders placed, Status, Warehouse, Cate
       statusLabels: labels,
       charterLabels,
       activeWarehouseId: W1,
-      activeWarehouseName: 'DC4',
+      activeWarehouseName: 'Warehouse A',
     });
   };
 
@@ -276,7 +276,7 @@ describe('the chip row (plan 5): Charter, Orders placed, Status, Warehouse, Cate
       ['charter', 'Charter: All charters', 'charter', null],
       ['dates', 'Orders placed: All time', 'dates', null],
       ['status', 'Status: Eligible orders', 'filters', null],
-      ['warehouse', 'Warehouse: DC4 (your warehouse view)', 'filters', null],
+      ['warehouse', 'Warehouse: Warehouse A (your warehouse view)', 'filters', null],
       ['category', 'Category: All categories', 'filters', null],
       ['sort', 'Sort: Most copies', 'filters', null],
     ]);
@@ -389,7 +389,7 @@ describe('rows', () => {
 
   it('lines: identifiers, place, and the figures the API returned', () => {
     expect(bookReportIdentifiersLine(a)).toBe('SKU BK-A · ISBN 9780140449136');
-    expect(bookReportPlaceLine(a)).toBe('DC4 · Rack 12-B');
+    expect(bookReportPlaceLine(a)).toBe('Warehouse A · Rack 12-B');
     expect(bookReportRowFiguresLine(a)).toBe('30 copies requested · 3 orders · Latest order Sep 20, 2026');
     // A failed checksum is a barcode, never called an ISBN.
     expect(bookReportIdentifiersLine({ ...a, identifier: '9780140449137' })).toBe(
@@ -399,7 +399,7 @@ describe('rows', () => {
 
   it('VoiceOver reads the row in one breath', () => {
     expect(bookReportRowAccessibilityLabel(a)).toBe(
-      'Book A. 30 copies requested in 3 orders. Latest order September 20, 2026. SKU BK-A · ISBN 9780140449136. DC4 · Rack 12-B. View orders.',
+      'Book A. 30 copies requested in 3 orders. Latest order September 20, 2026. SKU BK-A · ISBN 9780140449136. Warehouse A · Rack 12-B. View orders.',
     );
     expect(
       bookReportRowAccessibilityLabel({ ...a, countsAsCopies: false, unit: 'pack of 10', copies: '12', orders: 2, itemStatus: 'archived' }),
@@ -426,7 +426,7 @@ describe('drill-down rows (plan gap 7): a link only when openable', () => {
     expect(p.title).toBe('SO-000049');
     expect(p.quantity).toBe('10 copies requested');
     expect(p.combined).toBe('(2 lines)');
-    expect(p.details).toBe(`Sep 20, 2026 · DC4 · ${labels.approved}`);
+    expect(p.details).toBe(`Sep 20, 2026 · Warehouse A · ${labels.approved}`);
   });
 
   it("openable true: opens /order/<id> on the phone", () => {
@@ -853,13 +853,13 @@ describe('Showing (brief 8, plan D20) and the empty state', () => {
   it("names the phone's warehouse view, and an explicit warehouse, from the answer's echoes", () => {
     const view = parseBookOrderTotalsResponse(
       totalsAnswer({
-        filters: { warehouse: { id: W1, name: 'DC4', status: 'active' }, category: null, uncategorized: false },
+        filters: { warehouse: { id: W1, name: 'Warehouse A', status: 'active' }, category: null, uncategorized: false },
         warehouse: { id: W1, source: 'view' },
       }),
     );
     expect(bookReportShowingView(view, ['awaiting'], new Map()).lines).toEqual([
       'All time (May 12, 2026 – Sep 20, 2026)',
-      'Warehouse: DC4 (your warehouse view)',
+      'Warehouse: Warehouse A (your warehouse view)',
       '1 of 6 statuses',
     ]);
     const explicit = parseBookOrderTotalsResponse(
@@ -901,7 +901,7 @@ describe('Showing (brief 8, plan D20) and the empty state', () => {
       totalCount: 0,
       range: { key: 'all' as const },
       filters: {
-        warehouse: { id: W1, name: 'DC4', status: 'active' },
+        warehouse: { id: W1, name: 'Warehouse A', status: 'active' },
         charter: { id: CH, name: 'Alder', code: null, status: 'active' },
         noCharter: false,
       },

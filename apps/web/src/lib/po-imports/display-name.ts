@@ -5,7 +5,7 @@ import { PO_IMPORT_DISPLAY_NAME_MAX, stripUnsafeDisplayNameChars } from '@stockp
  * field on the upload form. A suggestion only — the field stays fully editable,
  * and the real uploaded file is never renamed by any of this.
  *
- * `Aug_2026-DC4__book   order.final.pdf` → `Aug 2026 DC4 book order.final`
+ * `Aug_2026-Warehouse A__book   order.final.pdf` → `Aug 2026 Warehouse A book order.final`
  *
  *   • the LAST extension is dropped (only the last: `.final.pdf` keeps
  *     `.final`, because that is a word the user typed, not a file type);

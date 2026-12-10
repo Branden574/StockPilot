@@ -50,7 +50,7 @@ export function sfContext(
 ) {
   const stub = makeSupabaseStub({
     'warehouses.select': servedLikePostgrest([
-      { id: SF_WH, name: 'DC4', organization_id: SF_ORG, status: 'active' },
+      { id: SF_WH, name: 'Warehouse A', organization_id: SF_ORG, status: 'active' },
     ]),
     'user_profiles.select': { data: { full_name: 'Pat', email: 'pat@example.org' }, error: null },
     'organizations.select': { data: { timezone: 'UTC', email_routing: null }, error: null },

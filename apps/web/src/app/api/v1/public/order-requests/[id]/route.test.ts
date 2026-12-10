@@ -100,7 +100,7 @@ function world(opts: {
       data: [{ id: 'l1', quantity_requested: 1, quantity_fulfilled: 1, returned_quantity: 0, item: { name: 'Polo' } }],
       error: null,
     },
-    'warehouses.select': { data: { name: 'DC4' }, error: null },
+    'warehouses.select': { data: { name: 'Warehouse A' }, error: null },
     'organization_modules.select': (opts.returnsModule ?? {
       data: { module_id: 'returns' },
       error: null,

@@ -81,7 +81,7 @@ describe('ReportsService.inventoryValuation withLocations', () => {
     name: 'Item',
     quantity_on_hand: 2,
     unit_cost: 3,
-    warehouse: { name: 'DC4' },
+    warehouse: { name: 'Warehouse A' },
     category: null,
     bin_location: '41-C',
     location: { name: 'Main floor' },

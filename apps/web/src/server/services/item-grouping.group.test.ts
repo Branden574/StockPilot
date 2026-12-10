@@ -212,7 +212,7 @@ describe('Group selected: the review', () => {
     );
     const { svc, rpcCalls, reads } = harness([{ data: PREVIEW, error: null }], {
       charters: [{ id: CH, name: 'North' }],
-      warehouses: [{ id: WH, name: 'DC4' }],
+      warehouses: [{ id: WH, name: 'Warehouse A' }],
     });
     const review = await svc.previewGroup([B, A, A.toUpperCase()], G);
     expect(rpcCalls).toEqual([
@@ -224,8 +224,8 @@ describe('Group selected: the review', () => {
     expect(review.previewKey).toBe(groupingPreviewKey(ORG, [A, B], G));
     expect(review.unavailableCount).toBe(1);
     expect(review.records.map((r) => [r.id, r.charterName, r.warehouseName, r.imageUrl])).toEqual([
-      [A, 'North', 'DC4', 'https://img/a-thumb'],
-      [B, 'North', 'DC4', null],
+      [A, 'North', 'Warehouse A', 'https://img/a-thumb'],
+      [B, 'North', 'Warehouse A', null],
     ]);
     expect(review.records[0]!.placementLabel).toContain('15-A');
     expect(review.records[1]!.placementLabel).toBe('15-A');

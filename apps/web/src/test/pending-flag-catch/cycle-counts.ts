@@ -18,6 +18,10 @@ export const cycleCounts: AreaSites = {
     { file: 'components/cycle-counts/cycle-count-detail.tsx', action: 'assignCycleCountAction' },
     { file: 'components/cycle-counts/selection-confirm.tsx', action: 'startCycleCountAction' },
     { file: 'components/cycle-counts/start-cycle-count-form.tsx', action: 'startCycleCountAction' },
+    // F14-5: Filter inventory's start and its Try assigning again.
+    { file: 'components/cycle-counts/filtered-count-form.tsx', action: 'startCycleCountAction' },
+    { file: 'components/cycle-counts/filtered-count-form.tsx', action: 'assignCycleCountAction' },
+    { file: 'components/cycle-counts/filtered-count-form.tsx', action: 'cycleCountAssigneeAction' },
   ],
   unconverted: [],
   ownShape: [],

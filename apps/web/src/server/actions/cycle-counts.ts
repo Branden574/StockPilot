@@ -180,6 +180,24 @@ export async function assignCycleCountAction(input: {
   }
 }
 
+/**
+ * Who holds a count now, for the panel after a filtered start (F14-5). After
+ * an assignment that failed or got no answer, the panel asks before it says
+ * "Nobody was notified." or offers another try (REVIEW-1031). A read only.
+ */
+export async function cycleCountAssigneeAction(input: {
+  id: string;
+}): Promise<ActionResult<{ assignedTo: string | null }>> {
+  const parsed = z.object({ id: z.string().uuid() }).safeParse(input);
+  if (!parsed.success) return err('validation_error', 'That cycle count id is not valid.');
+  try {
+    const svc = await CycleCountsService.forCurrentUser();
+    return ok({ assignedTo: await svc.currentAssignee(parsed.data.id) });
+  } catch (e) {
+    return toResult(e);
+  }
+}
+
 const addNoteSchema = z.object({
   id: z.string().uuid(),
   text: z

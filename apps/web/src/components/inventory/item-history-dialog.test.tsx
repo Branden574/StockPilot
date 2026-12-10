@@ -150,7 +150,7 @@ const DUPLICATE_INITIAL = movement({
   previousQuantity: 0,
   newQuantity: 49,
   actorName: 'Jordan Stone',
-  toLocationName: 'DC4',
+  toLocationName: 'Warehouse A',
 });
 
 /** Not from this SKU: a trigger-written row (no auth.uid) and an
@@ -359,7 +359,7 @@ describe('ItemHistoryDialog', () => {
     // The opening count still renders, with its destination, minus the token.
     const initial = screen.getByTestId('history-row-mv-duplicate-initial');
     expect(within(initial).getByText('Opening count')).toBeInTheDocument();
-    expect(within(initial).getByText('-> DC4')).toBeInTheDocument();
+    expect(within(initial).getByText('-> Warehouse A')).toBeInTheDocument();
   });
 
   it('shows the manual add and its reversal with the operator’s own words and different people', async () => {

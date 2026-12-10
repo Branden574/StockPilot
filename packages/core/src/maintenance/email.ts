@@ -265,7 +265,7 @@ function cleanValue(value: string | null | undefined): string {
 }
 
 /**
- * A request's related location as one line of text, "Staging (DC4
+ * A request's related location as one line of text, "Staging (Warehouse A
  * Warehouse)": the name, with its warehouse in brackets when known; null
  * without a name. The email's Related Location line is this text, and the
  * request's screens (web and phone) show the same words (F1-5).

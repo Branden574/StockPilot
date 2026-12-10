@@ -14,13 +14,13 @@ const ch = (codePoint: number) => String.fromCodePoint(codePoint);
  */
 describe('prettifyFileNameForDisplay', () => {
   it('drops the extension and turns separators into spaces', () => {
-    expect(prettifyFileNameForDisplay('Aug_2026-DC4_book_order.pdf')).toBe(
-      'Aug 2026 DC4 book order',
+    expect(prettifyFileNameForDisplay('Aug_2026-Warehouse A_book_order.pdf')).toBe(
+      'Aug 2026 Warehouse A book order',
     );
   });
 
   it('collapses runs of whitespace and trims the ends', () => {
-    expect(prettifyFileNameForDisplay('  Aug___2026 --  DC4  .csv')).toBe('Aug 2026 DC4');
+    expect(prettifyFileNameForDisplay('  Aug___2026 --  Warehouse A  .csv')).toBe('Aug 2026 Warehouse A');
   });
 
   it('drops only the LAST extension — an inner dot is a word the user typed', () => {
@@ -28,7 +28,7 @@ describe('prettifyFileNameForDisplay', () => {
   });
 
   it('leaves a name with no extension alone', () => {
-    expect(prettifyFileNameForDisplay('August DC4 Book Order')).toBe('August DC4 Book Order');
+    expect(prettifyFileNameForDisplay('August Warehouse A Book Order')).toBe('August Warehouse A Book Order');
   });
 
   it('returns empty string when nothing usable is left', () => {

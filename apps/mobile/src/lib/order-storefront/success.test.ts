@@ -85,7 +85,7 @@ const ROUTING = { to: 'intake@example.org', cc: 'copy@example.org', toName: null
 
 describe('what the success screen says', () => {
   it('the reference line, the status in core’s words, and who hears about it', () => {
-    expect(successReference(placed(), 'DC4')).toBe('SO-000123 · DC4 · 12 units');
+    expect(successReference(placed(), 'Warehouse A')).toBe('SO-000123 · Warehouse A · 12 units');
     // A warehouse no longer listed (or the turned-off path): its empty name
     // is left out, never "SO-000123 ·  · 12 units" (desk check F6.4).
     expect(successReference(placed(), '')).toBe('SO-000123 · 12 units');
@@ -114,7 +114,7 @@ describe('what the success screen says', () => {
 describe('the pickup or delivery request email (offered to every placer when routing resolves)', () => {
   const base = {
     recipients: ROUTING,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     canApproveOrders: false,
     sites: [{ id: SITE, name: 'North', code: 'N', address: { line1: '1 Main' } }],
     viewer: { name: 'Pat Placer', email: 'pat@x.org' },
@@ -163,7 +163,7 @@ describe('the pickup or delivery request email (offered to every placer when rou
 // order was placed.
 describe('what the success screen shows is taken when the order is placed (PO-4 review)', () => {
   const answer = {
-    warehouses: [{ id: WH, name: 'DC4' }],
+    warehouses: [{ id: WH, name: 'Warehouse A' }],
     viewer: { userId: 'u', role: 'manager' as const, name: 'Pat Placer', email: 'pat@x.org', canOrderOnBehalf: true, canApproveOrders: true },
     deliveryRecipients: ROUTING,
     orgTimezone: 'America/Los_Angeles',
@@ -176,7 +176,7 @@ describe('what the success screen shows is taken when the order is placed (PO-4 
     items.set(OTHER, { ...ITEMS.get(ITEM)!, id: OTHER, name: 'Mug', sku: 'MG' });
     const ctx = successContextFrom({ answer, warehouseId: WH, sites: SITES, itemMap: items, lines: BODY.lines });
     expect(ctx).toEqual({
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       canApproveOrders: true,
       recipients: ROUTING,
       viewer: { name: 'Pat Placer', email: 'pat@x.org' },

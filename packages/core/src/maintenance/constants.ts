@@ -31,14 +31,14 @@ import { maintenanceEmailRecipients, type MaintenanceEmailRecipients } from './r
  * routing: string assertions only (plan Global Constraint 2).
  */
 export const L4L_MAINTENANCE_EMAIL = Object.freeze({
-  to: 'dc4@sampleorg.test',
+  to: 'wh-a@sampleorg.test',
   cc: 'jstone@site1.test',
 } as const);
 
 /** Cosmetic OWA chip names, the same sample names as the delivery twin. Must
  *  stay free of RFC 5322 specials (< > , " @ ;). */
 export const L4L_MAINTENANCE_EMAIL_NAMES = Object.freeze({
-  to: 'Fresno Warehouse DC4',
+  to: 'Warehouse A Delivery',
   cc: 'Jordan Stone',
 } as const);
 
@@ -59,7 +59,7 @@ export const L4L_MAINTENANCE_RECIPIENTS: MaintenanceEmailRecipients = maintenanc
  * The recipients notice as a PURE FUNCTION of the recipients — required now
  * that recipients are per-org data. Accuracy, not optimism, unchanged: the
  * sentence claims only where the mail is addressed — no "assigned", no
- * "ticket created", no "notified". The previous fixed notice's "The DC4
+ * "ticket created", no "notified". The previous fixed notice's "The Warehouse A
  * address creates the maintenance ticket in the email system" sentence was
  * knowledge of one tenant's Zendesk the platform cannot truthfully claim for
  * an arbitrary org's configured mailbox, so it is gone everywhere, that

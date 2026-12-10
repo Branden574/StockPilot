@@ -307,7 +307,7 @@ function SFQuickView({ it, qty, add, sub, onClose }) {
           <div className="sf-qv-photo"><SFPhoto it={it} /></div>
           <div className="sf-spec">
             <div><div className="k">SKU</div><div className="v">{it.sku}</div></div>
-            <div><div className="k">Bin location</div><div className="v">DC4 · {it.loc}</div></div>
+            <div><div className="k">Bin location</div><div className="v">Warehouse A · {it.loc}</div></div>
             <div><div className="k">Available</div><div className="v">{it.stock} units</div></div>
             <div><div className="k">Status</div><div className="v">{s === "out" ? "Out of stock" : s === "low" ? "Low stock" : "In stock"}</div></div>
           </div>
@@ -344,7 +344,7 @@ function SFReviewModal({ stage, lines, notes, setup, onClose, onConfirm, onDone 
               <div className="sf-rev-grid">
                 <div><div className="k">Warehouse</div><div className="v">{setup.warehouse.name}</div></div>
                 <div><div className="k">Method</div><div className="v">{setup.method === "pickup" ? "Pickup · will-call" : "Delivery"}</div></div>
-                <div><div className="k">Deliver to</div><div className="v">{setup.method === "pickup" ? "DC4 will-call desk" : setup.site.name}</div></div>
+                <div><div className="k">Deliver to</div><div className="v">{setup.method === "pickup" ? "Warehouse A will-call desk" : setup.site.name}</div></div>
                 <div><div className="k">Requested for</div><div className="v">{setup.person.name}</div></div>
               </div>
               <div>

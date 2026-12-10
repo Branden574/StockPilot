@@ -16,8 +16,8 @@ import { PLACEMENT_KINDS, PLACEMENT_TYPES, SYSTEM_KINDS } from '@stockpilot/core
  * matched records HOLDING STOCK at the chosen site, which since the owner's
  * no-rack rule (#253, 2026-09-24) can only be stock left there by mistake:
  * stock nobody placed waits in Unplaced, placed stock sits on a rack, and a
- * rack is its own location with no parent site. Choosing "DC4" on the phone
- * listed a handful of leftovers while the web listed every DC4 record. And
+ * rack is its own location with no parent site. Choosing "Warehouse A" on the phone
+ * listed a handful of leftovers while the web listed every Warehouse A record. And
  * both tabs offered sites by a fixed list of four types, so a site of type
  * "other" was missing and an area typed as a room was offered.
  */

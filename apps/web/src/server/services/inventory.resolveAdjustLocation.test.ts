@@ -17,7 +17,7 @@ import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
  *      picker and transfer source.
  *  (b) it accepted only kind 'rack'|'crate'. `area` is equally a placement
  *      (PLACEMENT_KINDS), and a NULL kind IS the Site encoding (0292/0331 —
- *      DC4 holds 405 units that way). Both were pushed into Unplaced, which
+ *      Warehouse A holds 405 units that way). Both were pushed into Unplaced, which
  *      SPLITS one holding into two for no reason.
  */
 vi.mock('@/lib/auth/warehouse', () => ({

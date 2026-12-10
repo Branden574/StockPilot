@@ -104,7 +104,7 @@ describe('recordDeliveryRequestDraftedAction', () => {
     await recordDeliveryRequestDraftedAction({ orderId: ORDER, isCondensed: false });
 
     const serialized = JSON.stringify(auditSpy.mock.calls[0]![0]);
-    expect(serialized).not.toContain('dc4@sampleorg.test');
+    expect(serialized).not.toContain('wh-a@sampleorg.test');
     expect(serialized).not.toContain('jstone@site1.test');
   });
 

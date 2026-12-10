@@ -57,7 +57,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
     fulfillmentType: 'delivery',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: { id: 'ch-1', name: 'CVW Clovis', code: 'CVW-CLO', address: null },
     requestedFor: 'Rebecca Lindsey',
     requesterEmail: 'rlindsey@sampleorg.test',
@@ -135,7 +135,7 @@ describe('recipients are INPUT, not a constant the builder reaches for', () => {
     const draft = buildDeliveryRequestDraft(makeInput());
 
     expect(buildDeliveryRequestOutlookUrl(draft)).toContain(
-      encodeURIComponent(encodeURIComponent('Fresno Warehouse DC4')),
+      encodeURIComponent(encodeURIComponent('Warehouse A Delivery')),
     );
     expect(buildDeliveryRequestMailtoUrl(draft)).not.toContain('Fresno');
     expect(buildDeliveryRequestMailtoUrl(draft)).not.toContain('Jordan');
@@ -156,7 +156,7 @@ describe('recipients are INPUT, not a constant the builder reaches for', () => {
     );
     const url = buildDeliveryRequestOutlookUrl(draft);
 
-    expect(url).not.toContain(encodeURIComponent(encodeURIComponent('Fresno Warehouse DC4')));
+    expect(url).not.toContain(encodeURIComponent(encodeURIComponent('Warehouse A Delivery')));
     expect(url).toContain(encodeURIComponent(encodeURIComponent(DELIVERY_REQUEST_EMAIL.to)));
     expect(url).toContain(encodeURIComponent(encodeURIComponent(DELIVERY_REQUEST_EMAIL.cc)));
   });
@@ -228,7 +228,7 @@ describe('the builder REFUSES a recipient it cannot route', () => {
     // rejected everything would satisfy all of them.
     expect(() => buildDeliveryRequestDraft(makeInput())).not.toThrow();
     const draft = buildDeliveryRequestDraft(makeInput());
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 });
@@ -366,7 +366,7 @@ describe('the transport option: fit against the url the caller will open', () =>
     ];
     const lines = names.map((_, i) => ({ itemId: `i-${i}`, quantity: (i % 9) + 2 }));
     return makeInput({
-      warehouseName: 'DC4 Fresno',
+      warehouseName: 'Warehouse A Fresno',
       notes: 'Please stage these by Friday morning.',
       lines,
       itemMap: new Map(names.map((n, i) => [`i-${i}`, { name: n, sku: `SP-KIT-${1000 + i}` }])),
@@ -627,7 +627,7 @@ describe('DeliveryRequestRecipients is branded — an object literal is not one'
     // in either), so the factory used to store them and a whitespace toName
     // reached the OWA mailtouri path as the chip '  <addr>' — a name-addr
     // with an invisible name. Measured before the fix: the decoded to-part
-    // was "  <dc4@sampleorg.test>". Both blank shapes now normalize to
+    // was "  <wh-a@sampleorg.test>". Both blank shapes now normalize to
     // absent, so the compose urls are byte-identical to the bare-address
     // form.
     const blank = deliveryRequestRecipients({
@@ -727,7 +727,7 @@ describe('an unusable stored timezone degrades honestly', () => {
   });
 });
 
-describe('the partial-list disclosure is the sentence that tells DC4 what is missing', () => {
+describe('the partial-list disclosure is the sentence that tells Warehouse A what is missing', () => {
   it('says HOW MANY of HOW MANY were listed, not merely that it was shortened', () => {
     // Follow-up from the final review: replacing the whole `listed < total`
     // branch of shortenedDisclosure with the generic CONDENSED_DISCLOSURE left

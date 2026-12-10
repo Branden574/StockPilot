@@ -6,7 +6,7 @@
 **Audience:** the implementation planner. Every claim below carries `file:line` or a prod SQL query.
 
 **Feature under audit:** after an employee places an order, the order-success surface offers a
-prefilled Outlook compose deep link to `dc4@sampleorg.test` (which becomes a Zendesk ticket via
+prefilled Outlook compose deep link to `wh-a@sampleorg.test` (which becomes a Zendesk ticket via
 *email intake*, not the Zendesk API), prefilling requester, destination, requested date and every
 line item; falls back to `mailto:` then clipboard; never auto-sends; never claims a ticket exists.
 
@@ -58,7 +58,7 @@ sets local state and swaps the modal body in place:
   (`apps/web/src/components/orders/public-v2/public-orders-v2.tsx:352-378`), but it is a
   double-opt-in flow that creates the row at `status='pending_confirmation'`
   (`apps/web/src/app/api/v1/public/order-requests/route.ts:108`) — managers cannot even see the order
-  yet. Emailing DC4 about one would be actively wrong.
+  yet. Emailing Warehouse A about one would be actively wrong.
 - **Mobile — ABSENT.** `apps/mobile` has no order-creation path at all. `apps/mobile/src/lib/orders-api.ts`
   exposes only `transitionOrder`, `claimPicking`, `releasePicking`, `assignPicking`, `createOrderReturn`,
   `listOrderDrivers`, `getOrderDetail`, `recordPickedLine`. The standing "web features default to
@@ -114,14 +114,14 @@ export function orderRef(orderId: string, warehouseName: string, unitCount: numb
 }
 ```
 
-Rendered at `storefront-overlays.tsx:348-352`. This produces e.g. `SO-1A2B3C4D · DC4 · 7 units`, which
+Rendered at `storefront-overlays.tsx:348-352`. This produces e.g. `SO-1A2B3C4D · Warehouse A · 7 units`, which
 **looks exactly like** the canonical `formatOrderNumber(49) → 'SO-000049'`
 (`packages/core/src/orders/order-number.ts:6-9`, exported via `@stockpilot/core`) but is a completely
 different identifier that appears **nowhere else in the product** — not the orders list
 (`apps/web/src/app/(dashboard)/dashboard/orders/page.tsx:266` renders `formatOrderNumber(r.orderNumber)`),
 not the detail page, not the emails, not the pick/packing slips.
 
-**If the prefilled email quotes what is on screen, DC4 staff will search for an order number that does
+**If the prefilled email quotes what is on screen, Warehouse A staff will search for an order number that does
 not exist.** Fix at the source: widen `createOrderRequestAction`'s return to
 `ActionResult<{ id: string; orderNumber: number }>` and render `formatOrderNumber`. Two lines. Strictly
 better than any workaround.
@@ -349,7 +349,7 @@ Reasoning, in order of strength:
 
 **Migrations you might be tempted to write, and the honest counter-argument:**
 
-- *A destination-mailbox config column.* There is genuinely nowhere to put `dc4@sampleorg.test` today
+- *A destination-mailbox config column.* There is genuinely nowhere to put `wh-a@sampleorg.test` today
   (see §OPEN QUESTIONS). But an env var or a `lib/site.ts` constant solves it with zero DDL, and the
   brief says avoid migrations unless the schema cannot represent the data. **Defer; ask the owner.**
 - *A `delivery_instructions` / `building` / `room` column.* These fields do not exist (see FIELD
@@ -375,7 +375,7 @@ Prod counts from `xizpqmhhslgzbuqtjubv` (78 order_requests, 150 order_request_li
 | **Delivery destination (site)** | `order_requests.delivery_charter_id` → `charters.id` (FK `order_requests_delivery_charter_id_fkey`, ON DELETE RESTRICT). UI calls a charter a **"site"**. | **EXISTS — but see the constraint hole below.** Guarded by `order_requests_delivery_target_chk`: `(delivery AND charter NOT NULL) OR (pickup AND charter NULL)`. |
 | — destination **street/city/state/zip** | `charters.address` **jsonb**, keys `line1`, `line2`, `city`, `region`, `postalCode`, `country` (camelCase; **`region`, not `state`**) | **EXISTS in DB, ABSENT everywhere the feature can currently see it.** 12/16 charters have an address; 4 have `null`. Not in `loadChartersForWarehouse` (`orders-new-catalog.ts:240-263`), not in `OrderRequestsService.get()`. Sample shape (synthetic values): `a site → {"city":"Fresno","line1":"1200 Test Ave","region":"California","country":"United States","postalCode":"00000"}`. ⚠️ Data quality is imperfect — a stored site address may hold a typo such as `"region":"Calfornia"` (sic), or a city that does not match its ZIP. |
 | — destination **building** | — | **ABSENT.** No `building` field on `charters.address`, on `order_requests`, or anywhere in the public schema. |
-| — destination **room** | — | **ABSENT.** Same. If DC4 needs "deliver to Room 214, B Wing" there is nowhere to put it except `order_requests.notes` free text. |
+| — destination **room** | — | **ABSENT.** Same. If Warehouse A needs "deliver to Room 214, B Wing" there is nowhere to put it except `order_requests.notes` free text. |
 | — destination **contact name** | `charters.contact_name` | **Schema-present, DATA-ABSENT: 0 of 16 charters populated.** Will render blank. |
 | — destination **contact email** | `charters.contact_email` (citext) | **Schema-present, DATA-ABSENT: 0 of 16.** |
 | — destination **contact phone** | `charters.contact_phone` | **Schema-present, near-empty: 1 of 16** (one site has a number; it is not reproduced here). |
@@ -390,12 +390,12 @@ Prod counts from `xizpqmhhslgzbuqtjubv` (78 order_requests, 150 order_request_li
 | **Line: per-line note** | `order_request_lines.notes` (text) | **Schema-present, DEAD on this path.** The storefront maps only `{itemId, quantity}` (`orders-storefront.tsx:773`) and **0 of 150** prod line rows have a note. |
 | **Line: bundle expansion** | — | **ABSENT.** `order_request_lines` has no `bundle_id` / `parent_line_id` / component expansion. A bundle appears as one line whose `item_id` points at an `inventory_items.is_bundle = true` row. Expanding it requires an explicit `bundle_components` join. |
 | **Order notes / message** | `order_requests.notes` (text, zod max 2000) | EXISTS, 32 of 78 populated. This is the requester-facing message and is safe to include. |
-| **Internal notes** | `order_requests.internal_notes` (text) | EXISTS — **staff-only. MUST NOT appear in an outbound email to `dc4@sampleorg.test`.** Written by manager actions at `order-requests.ts:1874,2963`. |
+| **Internal notes** | `order_requests.internal_notes` (text) | EXISTS — **staff-only. MUST NOT appear in an outbound email to `wh-a@sampleorg.test`.** Written by manager actions at `order-requests.ts:1874,2963`. |
 | **Order status at send time** | `order_requests.status` | EXISTS. A freshly placed internal order is inserted as **`'pending_approval'`** (`order-requests.ts:931`) — **not approved, not scheduled.** The full CHECK enum is 14 values: `pending_confirmation, pending_approval, approved, pick_slip_generated, picking_in_progress, picking_complete, packing_slip_generated, staged_for_pickup, staged_for_delivery, in_transit, backordered, completed, denied, cancelled`. |
 | **Priority / urgency / rush** | — | **ABSENT.** `order_requests` has no `priority`, `urgency`, `rush`, or `is_expedited` column. The only `priority` column in the entire public schema is `support_tickets.priority`. **The brief's priority field does not exist for orders.** |
 | **Delivery instructions** | — | **ABSENT.** No `delivery_instructions` / `dropoff_instructions` / `ship_to` column. A schema-wide scan for `instruction\|dropoff\|drop_off\|ship_to\|deliver_to` matched only `public_request_links.instructions` (unrelated — public-link page copy). |
 | **Destination address snapshot** | — | **ABSENT.** Unlike `unit_cost_at_request` (which snapshots price at request time), no address or contact is copied onto `order_requests`. Editing a charter's address retroactively changes what every historical order "was shipped to". |
-| **`dc4@sampleorg.test`** | — | **ABSENT from code AND DB.** Zero hits for `dc4@` or the customer's mail domain in `apps/web/src`, `apps/mobile`, `packages`, `docs` (only match is an unrelated Zendesk subdomain placeholder at `components/zendesk/zendesk-quick-access.tsx:71`). `public.organizations` has 33 columns and none is an ops/settings email; there is **no `organization_settings` table**. `warehouses.contact_email` for L4L's DC4 holds the DC4 lead's address (`jstone@site1.test` in this repository's samples) — **not** the DC4 intake address. |
+| **`wh-a@sampleorg.test`** | — | **ABSENT from code AND DB.** Zero hits for `wh-a@` or the customer's mail domain in `apps/web/src`, `apps/mobile`, `packages`, `docs` (only match is an unrelated Zendesk subdomain placeholder at `components/zendesk/zendesk-quick-access.tsx:71`). `public.organizations` has 33 columns and none is an ops/settings email; there is **no `organization_settings` table**. `warehouses.contact_email` for L4L's Warehouse A holds the Warehouse A lead's address (`jstone@site1.test` in this repository's samples) — **not** the Warehouse A intake address. |
 
 ### The honest substitute for "delivery destination"
 
@@ -406,7 +406,7 @@ jsonb blob with no contact and no sub-address granularity.**
 The honest substitute, in descending order of confidence:
 
 1. **Site name + code** (`charters.name`, `charters.code`) — always present, already on the success screen
-   as `summary.deliverTo`. This is what DC4 staff already recognise.
+   as `summary.deliverTo`. This is what Warehouse A staff already recognise.
 2. **Street address** from `charters.address` — present 12/16, requires the plumbing in §3c, and carries
    at least one known typo. Render it as a best-effort line, never as an authoritative ship-to.
 3. **Contact** — omit entirely. 0/16 sites have a name or email; printing an empty "Contact:" line is
@@ -424,9 +424,9 @@ For **pickup** orders there is no destination at all in the data — only the sy
 
 *Not decided here. Each one is a place where the brief assumes something the codebase contradicts.*
 
-1. **Where does `dc4@sampleorg.test` live?** It exists nowhere in code or DB, and there is no org-level
+1. **Where does `wh-a@sampleorg.test` live?** It exists nowhere in code or DB, and there is no org-level
    or warehouse-level config field to hold it (`organizations` has no settings/ops email column; there
-   is no `organization_settings` table; `warehouses.contact_email` for DC4 is the DC4 lead's
+   is no `organization_settings` table; `warehouses.contact_email` for Warehouse A is the Warehouse A lead's
    address, `jstone@site1.test` in this repository's samples).
    Three options: (a) hard-code next to `SITE_URL` in `apps/web/src/lib/site.ts`; (b)
    `NEXT_PUBLIC_DELIVERY_REQUEST_EMAIL` env var — requires edits in **three** code locations plus
@@ -439,13 +439,13 @@ For **pickup** orders there is no destination at all in the data — only the sy
    business decision.** What the code *tells us*: for a pickup order the destination is a **synthetic
    client-side string** (`"<warehouse> will-call desk"`), `delivery_charter_id` is NULL **by CHECK
    constraint**, and `pickup_location_notes` is NULL on all 78 prod rows. So a pickup-order email would
-   have literally no destination to state. That argues for Option A, **but** it is possible DC4 still
-   wants a heads-up ticket for will-call staging. **Needed to decide: does DC4 want a ticket for
+   have literally no destination to state. That argues for Option A, **but** it is possible Warehouse A still
+   wants a heads-up ticket for will-call staging. **Needed to decide: does Warehouse A want a ticket for
    pickup/will-call orders at all, or only for orders they physically deliver?**
 
 3. **What is the real intake contract for the Zendesk email?** The brief says the mailbox becomes a
    ticket via email intake. Nothing in this repo touches email intake — the Zendesk integration here is
-   an OAuth/API connector plus a managed-org SSO shell. **Does DC4's intake need a specific subject
+   an OAuth/API connector plus a managed-org SSO shell. **Does Warehouse A's intake need a specific subject
    prefix, a ticket-form token, or a structured body block to route correctly?** Getting this wrong
    produces untriaged tickets and we cannot detect it from the app side.
 
@@ -464,11 +464,11 @@ For **pickup** orders there is no destination at all in the data — only the sy
 
 7. **Is the address worth the perf risk?** Getting `charters.address` to the client means widening a
    documented do-not-regress 5-minute cached loader (`orders-new-v2-charters-v1`), or moving body
-   assembly server-side. **Is a site name + code sufficient for DC4, given they already know their own
+   assembly server-side. **Is a site name + code sufficient for Warehouse A, given they already know their own
    sites and 4 of 16 have no address anyway?**
 
 8. **Who may draft one?** Today anyone with `orders:request` reaches the success screen. **Should the
-   delivery-request action be limited to a role, or is every requester allowed to email DC4 directly?**
+   delivery-request action be limited to a role, or is every requester allowed to email Warehouse A directly?**
 
 ---
 
@@ -477,7 +477,7 @@ For **pickup** orders there is no destination at all in the data — only the sy
 **R1 — The fabricated order number (highest risk, and it is pre-existing).**
 `orderRef()` (`storefront-logic.ts:209-216`) renders `SO-` + the first 8 hex chars of the UUID, which is
 visually indistinguishable from the canonical `SO-000049` but exists **nowhere else in the system**. If
-the prefilled email quotes what is on screen, DC4 staff will search the orders list for a number that
+the prefilled email quotes what is on screen, Warehouse A staff will search the orders list for a number that
 does not exist and the ticket becomes unresolvable. **Do not work around this — widen
 `createOrderRequestAction` (`actions/order-requests.ts:83,122`) to return `order_number` and use
 `formatOrderNumber`.**
@@ -491,7 +491,7 @@ the repo** (no `formatDateOnly`, `parseDateOnly`, or `timeZone:'UTC'` formatter 
 `apps/web/src/app/(dashboard)/dashboard/purchase-orders/[id]/edit/page.tsx:82` does
 `new Date(storedExpectedAt).toISOString().slice(0,10)` to seed a date input, which shifts the day for
 any local time after 16:00 PT. **Use `formatOrgDateTime` from `lib/timezone.ts`. Never introduce a
-`slice(0,10)`-on-ISO pattern. Never send raw ISO to DC4** — a UTC string reads as the wrong wall clock
+`slice(0,10)`-on-ISO pattern. Never send raw ISO to Warehouse A** — a UTC string reads as the wrong wall clock
 to a California DC.
 
 **R3 — Popup blocking.** `window.open` from a non-user-gesture context, or a second `open` in the same
@@ -530,7 +530,7 @@ visible. The storefront does have a live-region idiom to reuse for the copy conf
 
 **R7 — Leaking staff-only data.** `order_requests.internal_notes` must never reach the outbound body.
 So must nothing from `reservations`, `assignedPickerName`, or `unit_cost_at_request` /
-`unit_price_at_request` unless the owner explicitly wants cost visible to DC4. Building the body from
+`unit_price_at_request` unless the owner explicitly wants cost visible to Warehouse A. Building the body from
 `OrderRequestDetail` makes this an **explicit allow-list decision** — do not spread the whole DTO into
 a template.
 

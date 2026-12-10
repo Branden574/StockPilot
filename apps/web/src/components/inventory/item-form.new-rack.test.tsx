@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { newRackConfirmationDetail, type NewRackBlocker } from '@stockpilot/core';
 
 // ---------------------------------------------------------------------------
-// 2026-09-24 (warehouse DC4): an item meant for rack 17-B was saved as "1-B", and a
+// 2026-09-24 (Warehouse A): an item meant for rack 17-B was saved as "1-B", and a
 // manual create resolves-or-CREATES the rack its opening stock is typed onto.
 // A new rack 1-B appeared and all 130 units moved onto it. The phone has asked
 // "Create new rack 1-B?" since #249; the web New item form never did.
@@ -54,16 +54,16 @@ const WAREHOUSE_ID = '66666666-6666-4666-8666-666666666666';
 const SITE_ID = '77777777-7777-4777-8777-777777777777';
 const SHIRTS_ID = '88888888-8888-4888-8888-888888888888';
 
-/** DC4's racks, as the phone guard's own test has them (create-rack-check.test.ts). */
-const DC4_RACKS = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
+/** Warehouse A's racks, as the phone guard's own test has them (create-rack-check.test.ts). */
+const WAREHOUSE_A_RACKS = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
 
 /** What the action returns when the server asks, built by the server's own builder. */
 function askedAbout(label: string, units: number, blockedBy: NewRackBlocker | null = null) {
   const detail = newRackConfirmationDetail({
     label,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     quantity: units,
-    existingLabels: DC4_RACKS,
+    existingLabels: WAREHOUSE_A_RACKS,
     blockedBy,
   });
   if (!detail) throw new Error(`${label} is an existing rack in the fixture`);
@@ -74,7 +74,7 @@ function askedAbout(label: string, units: number, blockedBy: NewRackBlocker | nu
 }
 
 const INCIDENT_MESSAGE =
-  '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?';
+  '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?';
 
 function renderForm(
   opts: {
@@ -93,9 +93,9 @@ function renderForm(
       }}
       itemType={opts.itemType ?? 'product'}
       categories={opts.categories ?? []}
-      locations={[{ id: SITE_ID, name: 'DC4' }]}
+      locations={[{ id: SITE_ID, name: 'Warehouse A' }]}
       suppliers={[]}
-      warehouses={[{ id: WAREHOUSE_ID, name: 'DC4' }]}
+      warehouses={[{ id: WAREHOUSE_ID, name: 'Warehouse A' }]}
       warehouseCharters={[]}
       charters={[]}
       warehouseLabel="Warehouse"
@@ -227,7 +227,7 @@ describe('ItemForm, New item: a typed rack that does not exist is asked about fi
         (() => {
           const detail = newRackConfirmationDetail({
             label: '17-B',
-            warehouseName: 'DC4',
+            warehouseName: 'Warehouse A',
             quantity: 130,
             existingLabels: ['18-B'],
           })!;
@@ -277,7 +277,7 @@ describe('ItemForm, New item: a typed rack that does not exist is asked about fi
     expect(within(dialog).getByText('Rack 1-B does not exist')).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Use 17-B instead' })).toBeInTheDocument();

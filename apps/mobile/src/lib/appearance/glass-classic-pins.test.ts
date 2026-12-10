@@ -215,7 +215,17 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for F8-2 (Classic is meant to change: the Post confirm lists each counted line with a
   // difference and the place it lands, Staging, or Staging first then racks for a shortfall, when the count has no single rack, read again when Post is
   // pressed; owner's yes to the features decisions 2026-12-09). Before this the pin was c9b7b8dc...59d6.
-  'app/cycle-count/[id].tsx': '83aa1b5a00926e5997ca785a9878ed59e78d255b518606917333cfd51a940c4a',
+  // Re-pinned for F14-6 (Classic is meant to change: the count reads the filter it was started from
+  // with its header and says it under the title, "Warehouse A · Books only · Under 10 units at start", by the
+  // filter's own warehouse; a row under the header offers Print count sheet (Variance report on a
+  // closed count) through the iOS share sheet, with each part for a sheet past one part, and Android
+  // reads "Print this count from the web."; New count's alert for a filtered start is said here with
+  // Print count sheet beside OK; owner's delegation 2026-10-31, design F14 revision 2). Before this
+  // the pin was 83aa1b5a...0c4a.
+  // Re-pinned for the F14-6 review (Classic is meant to change: the filter line is cleared with the
+  // scope when the count on screen changes account or workspace). Before this the pin was
+  // b8c2e3a8...de3e.
+  'app/cycle-count/[id].tsx': 'eca8c4b0c6d38c3b2883237aad2b91452e59871464d577772b38e99596669cbb',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -277,8 +287,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B56 (Classic is meant to change: a purchase order shows who it is billed to; the
   // owner's decision of 2026-12-08, C1). Before this the pin was 0213c026...3b43.
   'app/po/[id].tsx': '11cf5bfcccc9623575ec94526c6a75607269d46ec9b7f83959adbd5e89828c2d',
+  // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
+  // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
+  // was 2a1823f2...b30e.
   'src/components/biometric-optin-sheet.tsx':
-    '2a1823f24f727ab701e3f4383bd35b5be640ee2076cb8f683d8ea2dcb902b30e',
+    '24f0b8b7fe618981a0ae1015636f92e23056d12e8fdaa2b383004d1660965423',
   // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
   // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
   // wraps at a large text size is centred like the glyph and words under it; with it off both
@@ -382,9 +395,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for the phone follow-up (review ruling: the sentence also ends
   // when the person taps Forgot password or leaves the screen, once it was there long enough to be
   // read). Before this the pin was 8e8ed0f8...42a6.
+  // Re-pinned for N67 (Classic is meant to change: the two sentences of "Sign in with Touch ID / Face
+  // ID" name the type the device has, Touch ID, Face ID or "biometric unlock", instead of always
+  // Face ID; owner's delegation 2026-12-08). Before this the pin was 2e69fb5f...1d20.
+  // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
+  // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
+  // 1fdc7ebf...8f10.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '2e69fb5f8ac0229f3057b86c0893a499f8a2a508630eda44d89240b0cb541d20',
+    'f65d5f3a70a3693fd3bc70f23b346ae0597a417448b2ed7ada36ec38cc31896d',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -402,8 +421,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // 2026-12-08). Before this the pin was d422de3d...bcc1. Re-recorded for N68 after its security
   // review (Classic is meant to change: Unlock stays disabled until that sign-out has answered, and
   // a prompt that throws no longer leaves Unlock disabled). Before this the pin was 4febd2c5...fed75.
+  // Re-pinned for N67 (Classic is meant to change: the lock's sentence names the type the device has,
+  // "Look at your screen to unlock." for Face ID, "Use Touch ID to unlock." for Touch ID, "Confirm
+  // it's you to unlock." otherwise, and Touch ID keeps the fingerprint glyph; owner's delegation
+  // 2026-12-08), on top of N68. Before this the pin was 304f0825...3c6c79.
   'src/components/biometric-lock-screen.tsx':
-    '304f08254fc15f80a92da10833153f29faf40188d925ed3b94ada1f8a43c6c79',
+    '78315916a0c354c7692ff45e24d7483ad010bf2816cff493053ca8e7010d838c',
   'src/components/mfa-challenge-screen.tsx':
     '636e013c36904f03910de06311115558d58471d4d4e77acb75cc07ecce34b49c',
   // The Books and Counts tabs (native-core).
@@ -542,7 +565,15 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N51 (Classic is meant to change only after a live text size change: the New count rows
   // are drawn again at the new size instead of keeping the old measured height; no new words, nothing
   // else differs; owner's delegation 2026-12-08). Before this the pin was 5d76ef4d...6af5.
-  'app/cycle-count/new.tsx': 'da6cf865ba1267bc85652e4563e9b7dea3452cbc33409c12f75a71bc9442c46e',
+  // Re-pinned for F14-6 (Classic is meant to change: New count offers Selected items and Filter
+  // inventory to someone who can start a count; Filter inventory draws the warehouse, type and
+  // quantity form with its preview in place of the picker, its own Notes example, and the record
+  // total over Start count; the Counter also hands its name on for the start alert; owner's
+  // delegation 2026-10-31, design F14 revision 2). Before this the pin was da6cf865...c46e.
+  // Re-pinned for the F14-6 review (Classic is meant to change: someone who cannot start a count is
+  // back on Selected items even if Filter inventory was chosen before their role was known).
+  // Before this the pin was 3b55220e...5bb0.
+  'app/cycle-count/new.tsx': 'cb6b7e335acf7ef267819dd316abdf5c9e24a46e9758f5763192d79d668b21f7',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the
@@ -1028,7 +1059,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B158 (Classic is meant to change: Clear offline cache says
   // "Cleared, not yet refreshed" when the fresh copy did not download, instead of saying one was).
   // Before this the pin was ae41dc41...60f4.
-  'app/(drawer)/settings.tsx': '4f6c75f36e5a87b0aa213fddca77747b5bb6e8aa819b8d087976a2e9e2dde529',
+  // Re-pinned for N67 review (Classic is meant to change: Security's unlock row reads "Biometric
+  // unlock" while the device type is being read, instead of naming Face ID on a Touch ID phone).
+  // Before this the pin was 4f6c75f3...e529.
+  'app/(drawer)/settings.tsx': '9ad098c3dfc4fdc035b4d1335f97f54c23743417ae9aecc00b69b802eb83d872',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':

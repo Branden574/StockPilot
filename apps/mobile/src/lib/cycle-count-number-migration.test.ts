@@ -45,7 +45,7 @@ function preMigrationDb(): DatabaseSync {
       last_attempt_at integer, last_error text, status text not null default 'pending'
     );
     insert into cycle_counts (id, status, warehouse_name, started_at, notes, last_synced_at, cached_at)
-      values ('c1', 'in_progress', 'DC4', '2026-09-01T00:00:00Z', 'Aisle 4', 1, 123);
+      values ('c1', 'in_progress', 'Warehouse A', '2026-09-01T00:00:00Z', 'Aisle 4', 1, 123);
     insert into cycle_count_lines (id, count_id, item_id, expected, counted, local_dirty)
       values ('l1', 'c1', 'i1', 10, 7, 1);
     insert into pending_actions (kind, idempotency_key, payload_json, created_at)

@@ -21,7 +21,7 @@ function result(status: string, extra: Record<string, unknown> = {}) {
     id: '11111111-1111-1111-1111-111111111111',
     status,
     requesterName: 'Reggie Requester',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     fulfillmentType: 'pickup',
     lines: [{ itemName: 'Polo S', quantityRequested: 2, quantityFulfilled: 1 }],
     createdAt: '2026-08-17T15:00:00Z',

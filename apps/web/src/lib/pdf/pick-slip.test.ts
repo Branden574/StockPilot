@@ -35,7 +35,7 @@ const baseDetail = {
     completed_at: null,
     completed_by: null,
   },
-  warehouseName: 'DC4',
+  warehouseName: 'Warehouse A',
   requesterDisplay: 'Lena Hale',
   // Resolved requester fields the templates now read (see get()).
   requesterName: 'Lena Hale',

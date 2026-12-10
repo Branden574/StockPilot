@@ -237,7 +237,7 @@ describe('isSiteLocation agrees with the web classifier', () => {
 
   it('returns the same verdict as the web for every fixture row', () => {
     const rows: Array<{ type: string | null; kind: string | null }> = [
-      // Real prod shapes: DC4 = {warehouse,null}; a room; a rack; a bin;
+      // Real prod shapes: Warehouse A = {warehouse,null}; a room; a rack; a bin;
       // Staging/Unplaced; plus the null/unknown catch-alls.
       { type: 'warehouse', kind: null },
       { type: 'room', kind: null },

@@ -22,11 +22,27 @@ vi.mock('./selection-confirm', () => ({
 vi.mock('./start-cycle-count-form', () => ({
   StartCycleCountForm: () => <p data-testid="warehouse-scope">warehouse</p>,
 }));
+vi.mock('./filtered-count-form', () => ({
+  FilteredCountForm: (props: { canAssign: boolean; booksEnabled: boolean }) => (
+    <p data-testid="filter-scope">
+      filter canAssign={String(props.canAssign)} books={String(props.booksEnabled)}
+    </p>
+  ),
+}));
 
 const WAREHOUSES = [{ id: 'w1', name: 'Main DC' }];
 
-function renderShell() {
-  return render(<NewCycleCount warehouses={WAREHOUSES} members={[]} canAssign sportsEnabled />);
+function renderShell(props: Partial<React.ComponentProps<typeof NewCycleCount>> = {}) {
+  return render(
+    <NewCycleCount
+      warehouses={WAREHOUSES}
+      members={[]}
+      canAssign
+      sportsEnabled
+      booksEnabled
+      {...props}
+    />,
+  );
 }
 
 beforeEach(() => {
@@ -72,5 +88,33 @@ describe('NewCycleCount scope switch', () => {
     expect(screen.queryByTestId('warehouse-scope')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Whole warehouse' }));
     expect(screen.getByTestId('warehouse-scope')).toBeInTheDocument();
+  });
+
+  it('offers Filter inventory as the third scope (F14-5)', async () => {
+    const user = userEvent.setup();
+    renderShell();
+    const scope = screen.getByRole('group', { name: 'Scope' });
+    expect(within(scope).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Selected items',
+      'Whole warehouse',
+      'Filter inventory',
+    ]);
+    await user.click(within(scope).getByRole('button', { name: 'Filter inventory' }));
+    expect(within(scope).getByRole('button', { name: 'Filter inventory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('filter-scope')).toHaveTextContent('filter canAssign=true books=true');
+    expect(screen.queryByTestId('warehouse-scope')).not.toBeInTheDocument();
+  });
+
+  it('opens on Filter inventory from ?mode=filter, even with picks in the store', () => {
+    useCountSelection.getState().add([{ id: 'a', sku: 'SP-A', name: 'Alpha', itemType: 'product' }]);
+    renderShell({ initialMode: 'filter', booksEnabled: false });
+    expect(screen.getByRole('button', { name: 'Filter inventory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByTestId('filter-scope')).toHaveTextContent('books=false');
   });
 });

@@ -165,9 +165,9 @@ describe('the rest of the card is unchanged', () => {
   it('leads with warehouse, charter and site, in that order', () => {
     expect(
       labelsOf({
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         charterName: 'Generic',
-        locationName: 'DC4 Floor',
+        locationName: 'Warehouse A Floor',
         rackNumber: '38',
         rackRow: 'A',
       }),

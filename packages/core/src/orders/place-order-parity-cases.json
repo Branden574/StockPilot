@@ -344,7 +344,7 @@
     {
       "id": "R24",
       "title": "a warehouse id that is not a uuid",
-      "body": { "warehouseId": "dc4" },
+      "body": { "warehouseId": "warehouse-a" },
       "core": { "reason": "invalid", "field": "warehouseId" },
       "sql": { "sqlstate": "22023", "hint": "order_invalid", "field": "warehouse" }
     },

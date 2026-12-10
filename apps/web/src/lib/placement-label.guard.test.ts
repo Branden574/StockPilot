@@ -271,7 +271,7 @@ describe('cycle-count sheet — countSheetLocationLabel', () => {
       item_type: f.itemType,
       custom_fields: f.customFields,
       bin_location: f.binLocation,
-      primaryLocationName: 'DC4',
+      primaryLocationName: 'Warehouse A',
       rackHoldings: f.holdings,
     });
 
@@ -500,7 +500,7 @@ describe('every formatter names the SAME physical location', () => {
       item_type: f.itemType,
       custom_fields: f.customFields,
       bin_location: f.binLocation,
-      primaryLocationName: 'DC4',
+      primaryLocationName: 'Warehouse A',
       rackHoldings: f.holdings,
     });
     const slip = sharedLocationFor(asLine(f), holdingsMap(f));
@@ -564,7 +564,7 @@ describe('every formatter names the SAME physical location', () => {
           item_type: f.itemType,
           custom_fields: f.customFields,
           bin_location: f.binLocation,
-          primaryLocationName: 'DC4',
+          primaryLocationName: 'Warehouse A',
           rackHoldings: f.holdings,
         }),
         sharedLocationFor(asLine(f), holdingsMap(f)).primary,

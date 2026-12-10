@@ -58,7 +58,7 @@ beforeEach(() => {
       notes: null,
     },
     lines,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     requesterDisplay: 'Pat',
   });
 });
@@ -129,7 +129,7 @@ describe('order print page: a line whose item the reader cannot read', () => {
         },
         { id: 'line-b', quantity_requested: 3, item: null },
       ],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterDisplay: 'Pat',
     });
     stubWith(() => ({ data: [{ id: itemId(1), bin_location: null }], error: null }));
@@ -158,7 +158,7 @@ describe('order print page: the order is named by its number (L91)', () => {
     orderGet.mockResolvedValue({
       request: { ...request, order_number: 49 },
       lines: [],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterDisplay: 'Pat',
     });
     stubWith(() => ({ data: [], error: null }));
@@ -176,7 +176,7 @@ describe('order print page: the order is named by its number (L91)', () => {
     orderGet.mockResolvedValue({
       request: { ...request, order_number: null },
       lines: [],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterDisplay: 'Pat',
     });
     stubWith(() => ({ data: [], error: null }));
@@ -224,7 +224,7 @@ describe('order print page: the slip keeps its own header on paper (D6)', () => 
         order_number: 49,
       },
       lines: [],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterDisplay: 'Pat',
     });
     stubWith(() => ({ data: [], error: null }));

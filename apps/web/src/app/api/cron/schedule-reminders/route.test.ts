@@ -158,7 +158,7 @@ function stubFor(
     'user_profiles.select': {
       data: [
         { id: 'user-assignee', email: 'assignee@l4l.example', full_name: 'Theo Marsh' },
-        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Dana Reyes' },
+        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Sam Taylor' },
       ],
       error: null,
     },
@@ -238,7 +238,7 @@ describe('GET /api/cron/schedule-reminders', () => {
     expect(managerSend.html).not.toContain('Assigned to you');
     // Personal greeting from full_name.
     expect(assigneeSend.html).toContain('Hi Theo &mdash;');
-    expect(managerSend.html).toContain('Hi Dana &mdash;');
+    expect(managerSend.html).toContain('Hi Sam &mdash;');
 
     // In-app notification wording unchanged.
     expect(createNotificationMock).toHaveBeenCalledTimes(2);
@@ -444,7 +444,7 @@ describe('GET /api/cron/schedule-reminders', () => {
           {
             id: 'user-manager',
             email: 'manager@l4l.example',
-            full_name: 'Dana Reyes',
+            full_name: 'Sam Taylor',
             disabled_at: '2026-07-30T00:00:00Z',
           },
         ],

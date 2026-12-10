@@ -14,7 +14,7 @@ import { outcomeBesideSetup, storefrontOutcome, storefrontStateMessage } from '.
 import type { SubmitEngineSnapshot } from './submit';
 
 const A = '44444444-4444-4444-8444-444444444444';
-const ctx = { itemName: (id: string) => (id === A ? 'Planner' : null), warehouseName: 'DC4' };
+const ctx = { itemName: (id: string) => (id === A ? 'Planner' : null), warehouseName: 'Warehouse A' };
 const sub = (state: OrderSubmissionState, deviceError: string | null = null): SubmitEngineSnapshot => ({
   state,
   busy: false,

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { countSheetLocationLabel } from './count-sheet-location';
 
 describe('countSheetLocationLabel', () => {
-  // The reported bug: every row showed just the site name ("DC4") because the
+  // The reported bug: every row showed just the site name ("Warehouse A") because the
   // sheet never read the rack/crate out of custom_fields.
   it('book with rack + crate shows both, not the site name', () => {
     expect(
@@ -16,7 +16,7 @@ describe('countSheetLocationLabel', () => {
           book_crate_number: '5',
         },
         bin_location: '',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Rack 39-B · Crate Red 5');
   });
@@ -27,7 +27,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'book',
         custom_fields: { book_rack_number: '39', book_rack_row: 'B', book_crate_number: '6' },
         bin_location: '',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Rack 39-B · Crate 6');
   });
@@ -38,7 +38,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'book',
         custom_fields: { book_rack_number: '41', book_rack_row: 'C' },
         bin_location: '',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Rack 41-C');
   });
@@ -49,7 +49,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '15', rack_row: 'A' },
         bin_location: '',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Rack 15-A');
   });
@@ -60,7 +60,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: {},
         bin_location: 'Aisle 3, top shelf',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Aisle 3, top shelf');
   });
@@ -71,9 +71,9 @@ describe('countSheetLocationLabel', () => {
         item_type: 'book',
         custom_fields: null,
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
-    ).toBe('DC4');
+    ).toBe('Warehouse A');
   });
 
   it('returns null when there is no location info at all', () => {
@@ -98,7 +98,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [
           { name: '5-A', quantity: 5 },
           { name: '2-C', quantity: 20 },
@@ -113,7 +113,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: '38-A', quantity: 12 }],
       }),
     ).toBe('Rack 38-A');
@@ -125,7 +125,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [],
       }),
     ).toBe('Rack 38-A');
@@ -137,7 +137,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
       }),
     ).toBe('Rack 38-A');
   });
@@ -157,7 +157,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: 'Blue Shelf',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: 'Blue Shelf', quantity: 12, kind: 'crate' }],
       }),
     ).toBe('Blue Shelf ×12');
@@ -174,7 +174,7 @@ describe('countSheetLocationLabel', () => {
           book_crate_number: 'BIN',
         },
         bin_location: 'Gray #BIN',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: 'Gray #BIN', quantity: 5, kind: 'crate' }],
       }),
     ).toBe('Gray #BIN ×5');
@@ -186,7 +186,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'book',
         custom_fields: { book_rack_number: '43', book_rack_row: 'B' },
         bin_location: 'Gray #BIN on rack 43-B',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: 'Gray #BIN on rack 43-B', quantity: 5, kind: 'crate' }],
       }),
     ).toBe('Gray #BIN on rack 43-B ×5');
@@ -198,7 +198,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: null,
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: '38-A', quantity: 12, kind: 'rack' }],
       }),
     ).toBe('Rack 38-A');
@@ -210,7 +210,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: { rack_number: '38', rack_row: 'A' },
         bin_location: 'Blue Shelf',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [
           { name: 'Blue Shelf', quantity: 4, kind: 'crate' },
           { name: '38-A', quantity: 8, kind: 'rack' },
@@ -227,7 +227,7 @@ describe('countSheetLocationLabel', () => {
         item_type: 'product',
         custom_fields: {},
         bin_location: 'Blue Shelf',
-        primaryLocationName: 'DC4',
+        primaryLocationName: 'Warehouse A',
         rackHoldings: [{ name: 'Blue Shelf', quantity: 12, kind: 'crate' }],
       }),
     ).toBe('Blue Shelf ×12');

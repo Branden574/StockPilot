@@ -465,7 +465,7 @@ describe('ItemGroupingService.previewSplit', () => {
           status: 'active',
           created_at: '2026-01-02T00:00:00Z',
           charter: null,
-          warehouse: { name: 'DC4' },
+          warehouse: { name: 'Warehouse A' },
         },
       ],
     });
@@ -495,7 +495,7 @@ describe('ItemGroupingService.previewSplit', () => {
         binLocation: '22-C',
         placementLabel: '22-C',
         charterName: null,
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         quantityOnHand: 4,
         status: 'active',
       },
@@ -524,7 +524,7 @@ describe('ItemGroupingService.previewSplit', () => {
       status: 'active',
       created_at: '2026-01-01T00:00:00Z',
       charter: null,
-      warehouse: { name: 'DC4' },
+      warehouse: { name: 'Warehouse A' },
       ...over,
     });
     h.holdings.mockResolvedValue(

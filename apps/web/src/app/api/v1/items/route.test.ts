@@ -212,7 +212,7 @@ describe('POST /api/v1/items', () => {
         label: '1-B',
         title: 'Create new rack 1-B?',
         message:
-          '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it.',
+          '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it.',
         suggestions: ['17-B'],
       };
       const create = stubCreate(async () => {

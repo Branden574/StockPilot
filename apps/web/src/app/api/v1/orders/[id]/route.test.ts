@@ -38,7 +38,7 @@ describe('GET /api/v1/orders/[id]', () => {
       lines: [
         { id: 'l1', quantity_requested: 5, quantity_picked: null, item: { name: 'Widget', sku: 'W-1' } },
       ],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterName: 'Raj',
       requesterEmail: 'raj@example.com',
     });
@@ -80,7 +80,7 @@ describe('GET /api/v1/orders/[id]', () => {
         confirmation_token_hash: SECRET,
       },
       lines: [{ id: 'l1', quantity_requested: 1, quantity_picked: 0, item: null }],
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       requesterName: 'Raj',
       requesterEmail: 'raj@example.com',
     });

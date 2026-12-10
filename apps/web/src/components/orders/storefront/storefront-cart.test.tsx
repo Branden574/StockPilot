@@ -33,7 +33,7 @@ function renderRail() {
         itemMap={new Map()}
         suggestions={[]}
         context={{
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
           method: 'pickup',
           siteName: null,
           requesterLabel: 'For you',

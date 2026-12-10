@@ -32,7 +32,7 @@ function item(
     item_type: 'product',
     quantity_on_hand: 3,
     awaiting_first_receipt: false,
-    warehouse_name: 'DC4',
+    warehouse_name: 'Warehouse A',
     match: 'prefix',
     ...over,
   };
@@ -308,7 +308,7 @@ describe('answers', () => {
     await settle();
     const row = screen.getByRole('option');
     expect(row).toHaveTextContent('SKU-b');
-    expect(row).toHaveTextContent('DC4');
+    expect(row).toHaveTextContent('Warehouse A');
     expect(row).toHaveTextContent('Book');
     expect(row).toHaveTextContent('Expected');
     expect(row).toHaveTextContent('0 on hand');
@@ -617,7 +617,7 @@ describe('a barcode scanner (the code and Enter, faster than the search)', () =>
   it('two exact matches (one code in two warehouses) are a choice, not a guess', async () => {
     answers.set(HP, {
       items: [
-        item('a', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'DC4' }),
+        item('a', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'Warehouse A' }),
         item('b', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'CVW' }),
       ],
     });

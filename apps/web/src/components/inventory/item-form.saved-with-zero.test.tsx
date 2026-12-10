@@ -88,7 +88,7 @@ function renderForm(opts: { categories?: Category[]; categoryId?: string; rental
       locations={[]}
       suppliers={[]}
       tags={[{ id: TAG_ID, name: 'Fragile', color: null }]}
-      warehouses={[{ id: WAREHOUSE_ID, name: 'DC4' }]}
+      warehouses={[{ id: WAREHOUSE_ID, name: 'Warehouse A' }]}
       warehouseCharters={[]}
       charters={[]}
       warehouseLabel="Warehouse"

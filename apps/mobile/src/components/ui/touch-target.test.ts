@@ -292,7 +292,7 @@ describe('Button size sm: a 44pt target round the 36pt button', () => {
 // ── 2. Chip ──────────────────────────────────────────────────────────────
 
 function chip(props: Partial<Parameters<typeof Chip>[0]> = {}): Node {
-  return drawn(Chip({ label: 'DC4', active: false, onPress: () => undefined, ...props })) as Node;
+  return drawn(Chip({ label: 'Warehouse A', active: false, onPress: () => undefined, ...props })) as Node;
 }
 
 describe('Chip: a control chip in a 44pt frame, a display chip as it was', () => {
@@ -329,7 +329,7 @@ describe('Chip: a control chip in a 44pt frame, a display chip as it was', () =>
       borderColor: LIGHT.ink,
     });
     const [label] = every(chosen, 'Mono');
-    expect(label!.props).toMatchObject({ size: 12.5, color: LIGHT.card, children: 'DC4' });
+    expect(label!.props).toMatchObject({ size: 12.5, color: LIGHT.card, children: 'Warehouse A' });
   });
 
   it('a swatch chip keeps its ringed dot beside the label', () => {

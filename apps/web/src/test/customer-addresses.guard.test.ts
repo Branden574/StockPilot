@@ -104,12 +104,12 @@ const ALLOWED: readonly Allowed[] = [
   {
     file: 'supabase/migrations/0337_org_email_routing.sql',
     sha256: '571d1c0683917b1d41e9834ce32e1bc6834c85e45037d5dfd7913faa80d16b81',
-    why: "applied migration: seeds the customer's DC4 intake mailbox as its delivery and maintenance TO; an applied migration is never edited",
+    why: "applied migration: seeds the customer's Warehouse A intake mailbox as its delivery and maintenance TO; an applied migration is never edited",
   },
   {
     file: 'supabase/migrations/0337_org_email_routing.sql',
     sha256: '69dfab5a18e49bac58b4ee45c8f0e828aaecfa245b296b94e6bc80b7c85e892e',
-    why: 'applied migration: the same seed copies the DC4 lead on both request kinds; an applied migration is never edited',
+    why: 'applied migration: the same seed copies the Warehouse A lead on both request kinds; an applied migration is never edited',
   },
 ];
 
@@ -614,7 +614,7 @@ describe("the tracked tree holds no address at the customer's mail domains", () 
         ['the domain in prose', `the team at ${domain}`, []],
         ['a bracketed word in prose', `intake (at) the ${domain} office`, []],
         // The synthetic stand-ins are no customer domain.
-        ['the stand-ins', 'dc4@sampleorg.test cc jstone@site1.test, pat@example.org', []],
+        ['the stand-ins', 'wh-a@sampleorg.test cc jstone@site1.test, pat@example.org', []],
       ]),
     ).toEqual([]);
   });

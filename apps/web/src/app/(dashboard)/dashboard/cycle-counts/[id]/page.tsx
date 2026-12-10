@@ -1,15 +1,14 @@
-import { Download } from 'lucide-react';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { CountTitleStatus } from '@/components/cycle-counts/count-glass-summary';
 import { CopyReferenceButton } from '@/components/cycle-counts/copy-reference-button';
+import { CountSheetPrintButton } from '@/components/cycle-counts/count-sheet-print-button';
 import { CycleCountDetail } from '@/components/cycle-counts/cycle-count-detail';
 import { BackToCycleCounts } from '@/components/cycle-counts/cycle-count-list-memory';
 import { LinkedExceptionsBlock } from '@/components/exceptions/linked-exceptions-block';
 import { PageHeader } from '@/components/patterns/page-header';
 import { StatePanel } from '@/components/patterns/state-panel';
-import { Button } from '@/components/ui/button';
 import { WAREHOUSE_CHECK_FAILED_PAGE_MESSAGE } from '@/lib/auth/page-warehouse';
 import { requireOrgContext } from '@/lib/auth/session';
 import { ForbiddenError } from '@/lib/auth/warehouse';
@@ -24,6 +23,7 @@ import { formatRelative } from '@/lib/utils';
 
 import {
   can,
+  countFilterLabel,
   CYCLE_COUNT_REFERENCE_UNAVAILABLE,
   cycleCountCloseGate,
   cycleCountScopeLabel,
@@ -159,11 +159,20 @@ export default async function CycleCountDetailPage({
     : null;
   const tz = resolveOrgTimezone(orgRow?.timezone);
   const reference = formatCycleCountNumber(header.count_number);
-  const scopeLabel = cycleCountScopeLabel({
-    warehouseId: header.warehouse_id,
-    warehouseName,
-    scope: header.scope ?? null,
-  });
+  // A filtered count (F14) says what it was started from, in place of the
+  // warehouse alone: "Main DC · Books only · Under 10 units at start". The
+  // warehouse is named by the filter's own warehouse id (else the name stored
+  // at start), never by the header's.
+  const scopeLabel = header.criteria
+    ? countFilterLabel(
+        header.criteria,
+        (wid) => warehouses.find((w) => w.id === wid)?.name ?? null,
+      )
+    : cycleCountScopeLabel({
+        warehouseId: header.warehouse_id,
+        warehouseName,
+        scope: header.scope ?? null,
+      });
 
   // Manager+ can change the assignee — staff / viewers see it read-only.
   const canAssign = can(ctx, 'cycle_counts:assign');
@@ -263,12 +272,14 @@ export default async function CycleCountDetailPage({
           </>
         }
         actions={
-          <Button asChild variant="outline">
-            <a href={`/api/cycle-counts/${id}/pdf`} target="_blank" rel="noopener noreferrer">
-              <Download aria-hidden className="h-4 w-4" />{' '}
-              {header.status === 'in_progress' ? 'Print count sheet' : 'Variance report PDF'}
-            </a>
-          </Button>
+          // One link, or (past one part) a menu of numbered parts of this
+          // count. The number of parts comes from this reader's own line
+          // total (cycle_count_summary), as the sheet's own figure does.
+          <CountSheetPrintButton
+            countId={id}
+            lineCount={summary.total}
+            kind={header.status === 'in_progress' ? 'count_sheet' : 'variance_report'}
+          />
         }
       >
         <p className="text-muted-foreground mt-1 text-[12.5px]">

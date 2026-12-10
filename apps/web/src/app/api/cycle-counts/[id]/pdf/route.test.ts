@@ -532,8 +532,8 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     vi.mocked(WarehousesService).mockImplementation(function () {
       return {
         list: async () => [
-          { id: W1, name: 'F14 DC-4' },
-          { id: W2, name: 'F14 DC-9' },
+          { id: W1, name: 'F14 Warehouse A' },
+          { id: W2, name: 'F14 Warehouse B' },
         ],
       } as never;
     });
@@ -653,7 +653,7 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
         v: 1,
         kind: 'filter',
         warehouseId: W1,
-        warehouseName: 'F14 DC-4',
+        warehouseName: 'F14 Warehouse A',
         types: 'both',
         below: 10,
         matched: 18,
@@ -672,11 +672,11 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     serve([plainLine(1)], {
       warehouse_id: W2,
       scope: 'selection',
-      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'Old DC-4 name', types: 'books', below: 10 },
+      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'Old Warehouse A name', types: 'books', below: 10 },
     });
     await GET(reqWith(''), await paramsFor(CC_ID));
-    expect(captured().cycle.filterLabel).toBe('F14 DC-4 · Books only · Under 10 units at start');
-    expect(captured().cycle.warehouseName).toBe('F14 DC-9');
+    expect(captured().cycle.filterLabel).toBe('F14 Warehouse A · Books only · Under 10 units at start');
+    expect(captured().cycle.warehouseName).toBe('F14 Warehouse B');
   });
 
   it('falls back to the stored warehouse name when the reader cannot see the warehouse', async () => {
@@ -686,10 +686,10 @@ describe('GET /api/cycle-counts/[id]/pdf — parts, filter, assignee and the lin
     serve([plainLine(1)], {
       warehouse_id: W1,
       scope: 'selection',
-      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'F14 DC-4', types: 'items', below: null },
+      filter_criteria: { v: 1, kind: 'filter', warehouseId: W1, warehouseName: 'F14 Warehouse A', types: 'items', below: null },
     });
     await GET(reqWith(''), await paramsFor(CC_ID));
-    expect(captured().cycle.filterLabel).toBe('F14 DC-4 · Items only · Any quantity');
+    expect(captured().cycle.filterLabel).toBe('F14 Warehouse A · Items only · Any quantity');
   });
 
   it('a count without a filter prints no filter line', async () => {

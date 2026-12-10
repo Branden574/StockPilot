@@ -168,7 +168,7 @@ export const loadCatalogThumbMapCached = unstable_cache(
     //
     // EVERY image row, paged past PostgREST's 1000-row max_rows. The single
     // read here was silently cut at 1000 rows, so once a warehouse held more
-    // image rows than that, photos went missing for whatever sorted last (DC4
+    // image rows than that, photos went missing for whatever sorted last (Warehouse A
     // held 613 on 2026-09-25, the day the item catalog's own 500-row limit
     // hid 65 items). id breaks ties so every page reads the same global order
     // and "first row per item" below means the same row it always did.
@@ -896,7 +896,7 @@ export function rackLabelFor(it: OrdersCatalogRackRow): string | null {
  * in the warehouse, because its search and category filters run in the browser
  * over the rows loaded here. An item past a cut-off cannot be found at all.
  *
- * This was a 500-row limit by name until 2026-09-25. DC4 passed 500 orderable
+ * This was a 500-row limit by name until 2026-09-25. Warehouse A passed 500 orderable
  * items on 2026-09-24 and the 65 items after "Suitcase" (The Distance Between
  * Us, The Hunger Games, The Outsiders, ...) vanished from the order page. The
  * largest warehouse then held 565. Reaching this ceiling is reported, never

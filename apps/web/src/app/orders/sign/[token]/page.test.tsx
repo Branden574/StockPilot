@@ -99,7 +99,7 @@ function admin(
     'order_request_secrets.select': servedLikePostgrest(
       side === null ? [] : [{ order_request_id: ORDER_ID, signature_token: side }],
     ),
-    'warehouses.select': { data: { name: 'DC4' }, error: null },
+    'warehouses.select': { data: { name: 'Warehouse A' }, error: null },
     'order_request_lines.select': { data: [], error: null },
   });
 }
@@ -284,7 +284,7 @@ describe('/orders/sign/[token]: a requester who is no longer a member (B98)', ()
         ? { data: null, error: { message: 'connection reset' } }
         : servedLikePostgrest(opts.members),
       'user_profiles.select': servedLikePostgrest([PROFILE]),
-      'warehouses.select': { data: { name: 'DC4' }, error: null },
+      'warehouses.select': { data: { name: 'Warehouse A' }, error: null },
       'order_request_lines.select': { data: [], error: null },
     }).client;
   }

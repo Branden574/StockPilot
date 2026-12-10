@@ -40,7 +40,7 @@ const DEFAULTS = {
   allDay: false,
   locationText: 'Gym',
   warehouseId: WAREHOUSES[0]!.id,
-  requesterName: 'Dana Reyes',
+  requesterName: 'Sam Taylor',
   details: 'Bring two carts',
   status: 'scheduled' as const,
   bundleId: null,

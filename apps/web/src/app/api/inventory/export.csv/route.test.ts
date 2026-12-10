@@ -60,7 +60,7 @@ const ROW = {
   unit_cost: 10,
   retail_price: 20,
   category: 'Electronics',
-  primary_location: 'DC4',
+  primary_location: 'Warehouse A',
   supplier: 'Acme',
   warehouse: 'North WH',
   // Null charter_id -> formatCharterCell() -> 'Generic' (the R1 delta).

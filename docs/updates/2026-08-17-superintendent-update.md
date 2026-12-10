@@ -2,7 +2,7 @@
 
 *Learn4Life · Prepared August 17, 2026 · Covers August 11–17*
 
-A plain-language summary of what DC4 staff and site requesters can now do that they could not a week ago, and what is coming next.
+A plain-language summary of what Warehouse A staff and site requesters can now do that they could not a week ago, and what is coming next.
 
 **At a glance:** StockPilot **1.3.0** is live on the App Store today · **50+** improvements shipped and verified this week, web and mobile · **0** open security findings after this week's audit sweep.
 
@@ -10,11 +10,11 @@ A plain-language summary of what DC4 staff and site requesters can now do that t
 
 ## Send a delivery request from a phone (live)
 
-*For anyone who submits an order and needs DC4 to deliver it*
+*For anyone who submits an order and needs Warehouse A to deliver it*
 
 Until now, requesting a delivery meant going to a computer. Staff can now open an order on their phone and tap once to raise the delivery request. The message arrives already filled in — the destination site and address, the date it is needed, and the item list — and it opens in the Outlook app for the requester to review and send.
 
-The warehouse copy goes to the DC4 intake and the DC4 lead is copied automatically, exactly as it works from the website. We confirmed this end to end on real phones: the message opens, the copy arrives, and the ticket is created.
+The warehouse copy goes to the Warehouse A intake and the Warehouse A lead is copied automatically, exactly as it works from the website. We confirmed this end to end on real phones: the message opens, the copy arrives, and the ticket is created.
 
 > **To try it** — open any delivery order you submitted, in the StockPilot app, and look for the Delivery Request section.
 
@@ -36,7 +36,7 @@ On the phone this goes further: because the Outlook app allows a longer message 
 
 ## Book shelving is recorded the way the floor actually works (live)
 
-*For DC4 staff placing and finding books*
+*For Warehouse A staff placing and finding books*
 
 A book crate sits on a rack — a "gray bin" on rack 43-B is not the same bin as the "gray bin" on rack 42-C. The system had been treating a rack and a crate as either/or, so placing a book into a crate could quietly erase its rack, and two identically named crates on different racks could be merged. That is corrected: a book records both its rack and its crate, moving a book asks for confirmation before it changes either label, and if the system cannot ask, it keeps the old label rather than wiping it. A stale label can be corrected; a wiped one cannot.
 
@@ -56,7 +56,7 @@ Two items that are invisible day to day but worth knowing about.
 
 **A security audit sweep** ran across the platform this week: access tokens are now stored only in protected form, staff who have enrolled in two-factor sign-in are held to it everywhere, and stock operations refuse to overdraw. Automated dependency scanning reports zero open findings.
 
-**Email routing is now per-organization.** The warehouse and maintenance addresses that requests go to are configured for Learn4Life specifically rather than built into the software. Learn4Life's addresses are unchanged; this is groundwork that keeps other organizations' requests from ever reaching DC4's inbox by mistake.
+**Email routing is now per-organization.** The warehouse and maintenance addresses that requests go to are configured for Learn4Life specifically rather than built into the software. Learn4Life's addresses are unchanged; this is groundwork that keeps other organizations' requests from ever reaching Warehouse A's inbox by mistake.
 
 ## Coming next (in progress)
 

@@ -117,7 +117,7 @@ describe('everything else renames freely', () => {
   it('a SITE (kind NULL — never backfill it) renames freely', async () => {
     const { result } = await rename(
       { kind: null, rack_number: null, rack_row: null },
-      { name: 'DC4 North' },
+      { name: 'Warehouse B' },
     );
     expect(result.ok).toBe(true);
   });

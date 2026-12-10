@@ -41,7 +41,7 @@ import { offline } from '@/test/rejected-request';
 import { LocationsManager } from './locations-manager';
 
 const ROWS = [
-  { id: 'site-1', name: 'DC4', type: 'warehouse', kind: null, notes: null, warehouseName: null },
+  { id: 'site-1', name: 'Warehouse A', type: 'warehouse', kind: null, notes: null, warehouseName: null },
 ];
 
 /** The toast said exactly this, nothing claimed success, and no refresh ran. */
@@ -58,10 +58,10 @@ describe('LocationsManager when the request gets no answer', () => {
     vi.mocked(archiveLocationAction).mockRejectedValueOnce(offline());
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
-    const sentence = 'We couldn\'t archive "DC4". Check your connection and try again.';
+    const sentence = 'We couldn\'t archive "Warehouse A". Check your connection and try again.';
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(sentence);
     await expectSaid(sentence);
     // Never "Archive anyway": no stock was read to the person.
@@ -77,7 +77,7 @@ describe('LocationsManager when the request gets no answer', () => {
     await user.click(screen.getByRole('button', { name: /Restore/ }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Restore' }));
-    const sentence = 'We couldn\'t restore "DC4". Check your connection and try again.';
+    const sentence = 'We couldn\'t restore "Warehouse A". Check your connection and try again.';
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(sentence);
     await expectSaid(sentence);
     await waitFor(() =>

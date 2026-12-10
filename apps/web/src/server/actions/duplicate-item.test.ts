@@ -43,7 +43,7 @@ describe('duplicateItemAction', () => {
   it('hands the new-rack question to the dialog whole', async () => {
     const detail = newRackConfirmationDetail({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 4,
       existingLabels: ['17-B', '18-B'],
     })!;
@@ -110,11 +110,11 @@ describe('duplicateItemAction', () => {
     svc.duplicateItem.mockResolvedValueOnce({
       id: 'dup-3',
       placementFailed: null,
-      stockLeftAt: { locationName: 'DC4' },
+      stockLeftAt: { locationName: 'Warehouse A' },
     });
     await expect(duplicateItemAction(BOOK)).resolves.toEqual({
       ok: true,
-      data: { id: 'dup-3', stockLeftAt: { locationName: 'DC4' } },
+      data: { id: 'dup-3', stockLeftAt: { locationName: 'Warehouse A' } },
     });
   });
 

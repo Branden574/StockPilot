@@ -73,7 +73,7 @@ Spacing: page padding `26px 32px 90px`, max-width 1560px centered; shell grid `m
 ### Order setup bar
 - One horizontal card: `--bg-elev`, 1px `--line`, radius 12, cells divided by 1px `--line-2`.
 - Cell: padding 13×18, flex, gap 11. Contents: 32×32 icon chip (radius 8, --bg-sunk fill, --line-2 border, --ink-3 icon 15px) + stacked label/value. Label: 10.5px uppercase 0.07em --ink-4. Value: 13.5px weight 500 --ink + 11px chevron. Optional hint line: 11px --ink-4.
-- Cells: **Warehouse** (popover list), **Requesting for** (popover with search input + people list; shows "Myself" + own name hint, or person name + "On behalf · role"), **Fulfillment** (segmented control), **Pick up at / Deliver to** (static text when Pickup: "DC4 will-call desk / Ready within 1 business day of approval"; site popover when Delivery).
+- Cells: **Warehouse** (popover list), **Requesting for** (popover with search input + people list; shows "Myself" + own name hint, or person name + "On behalf · role"), **Fulfillment** (segmented control), **Pick up at / Deliver to** (static text when Pickup: "Warehouse A will-call desk / Ready within 1 business day of approval"; site popover when Delivery).
 - Hover on interactive cells: background `--bg-sunk` at ~55% opacity.
 - **Segmented control** (make selection obvious): track --bg-sunk, 1px --line-2, radius 10, 3px padding; buttons 7×14px padding, radius 7, 12.5px 500 --ink-3; **active = --accent fill, --on-accent text, weight 600, shadow 0 1px 3px rgba(0,0,0,0.35)**. Icons: pkg (Pickup) / truck (Delivery), 13px.
 - **Popover**: min-width 264, --bg-elev, 1px --line-strong, radius 12, 6px padding, pop shadow, entrance 160ms cubic-bezier(.2,.8,.2,1) translateY(-5px)+scale(0.99)→none. Option rows: padding 8×10, radius 8, hover --bg-sunk; name 13px 500 + sub 11px --ink-4; accent check on selected.
@@ -116,7 +116,7 @@ Spacing: page padding `26px 32px 90px`, max-width 1560px centered; shell grid `m
 ### Order Cart (sticky right rail, 372px)
 - Sticky `top: topbar + 20px`, `max-height: calc(100vh - topbar - 40px)`; panel radius 14, --bg-elev, 1px --line; column flex — list scrolls internally.
 - **Header**: cart icon + "Order Cart" (14.5px Inter Tight 550) + **unit-count badge** (20px accent pill, mono 10.5 600 --on-accent; gray bordered pill when 0; scale-pulse 1→1.25→1 over 300ms whenever count changes) + "Clear all" (11.5px, hover red).
-- **Context strip**: sub-bar (bg-sunk@45%, hairline below) of small chips: warehouse id (`DC4`), method (`Pickup · will-call` or site name), requester (`For you`). 11px, radius 999, --bg-elev + --line border.
+- **Context strip**: sub-bar (bg-sunk@45%, hairline below) of small chips: warehouse id (`Warehouse A`), method (`Pickup · will-call` or site name), requester (`For you`). 11px, radius 999, --bg-elev + --line border.
 - **Empty state**: centered 72px dashed-border ring with radial accent tint + cart icon; "Your cart is empty" (14px Inter Tight 500); helper copy 12px --ink-4; "START WITH YOUR USUALS" micro-label + 3 one-tap suggestion rows (top frequent items; full-width bordered rows, radius 9, name + right plus icon).
 - **Line item**: grid `44px / 1fr / auto`, padding 11×16, --line-2 dividers; entrance animation fade + translateX(6px→0) 220ms. Thumb 44px radius 9. Name 12.5px 500 2-line clamp + SKU mono 10px. Right column: trash icon (20px, opacity 0 until row hover, hover = red + red-wash bg) above **mini stepper** (height 26, radius 999, same accent scheme as card stepper).
 - **Stock warning** (spans under name when qty caps out): amber box — 11px amber text, amber@10% fill, amber@30% border, radius 7, warn triangle icon, e.g. "All 22 available are in your cart" / "Only 5 in stock — reduce quantity".
@@ -131,7 +131,7 @@ Spacing: page padding `26px 32px 90px`, max-width 1560px centered; shell grid `m
 - Header: clipboard icon, "Review order request" (17px) + "Check the details — your manager sees exactly this." (12px --ink-4), × button.
 - Body: **4-cell summary grid** (Warehouse / Method / Deliver to / Requested for; 1px gap grid on --line-2, cells --bg, 10px uppercase keys + 12.5px 500 values); item lines (36px thumb, name+SKU, mono `× qty`); notes echoed in a dashed-border box if present.
 - Footer (bg-sunk@40%): "N line items · N units" left; "Keep browsing" ghost button (height 36, radius 9, --line-strong border); **"✓ Confirm & submit"** accent button (height 36, radius 9).
-- **Success state** (replaces modal content): 68px circle (accent@15% fill, accent@50% border, accent check 30px) with springy scale-in 400ms cubic-bezier(.2,.9,.3,1.4); "Order request submitted" (20px Inter Tight); mono reference "SO-2661 · DC4 · 7 units"; explainer paragraph; "View order" ghost + "Done" accent (Done clears cart + notes, closes).
+- **Success state** (replaces modal content): 68px circle (accent@15% fill, accent@50% border, accent check 30px) with springy scale-in 400ms cubic-bezier(.2,.9,.3,1.4); "Order request submitted" (20px Inter Tight); mono reference "SO-2661 · Warehouse A · 7 units"; explainer paragraph; "View order" ghost + "Done" accent (Done clears cart + notes, closes).
 
 ### Loading state
 - Skeleton cards matching grid: photo block + 2 text bars + button bar; shimmer = translating linear-gradient highlight, 1.5s loop. Show while catalog data fetches.

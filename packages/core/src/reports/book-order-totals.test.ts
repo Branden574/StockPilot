@@ -305,7 +305,7 @@ describe('parseBookReportQuery / serializeBookReportQuery', () => {
     const { query, invalid } = parseBookReportQuery({
       range: 'forever',
       status: 'awaiting,shipped',
-      warehouse: 'DC4',
+      warehouse: 'Warehouse A',
       category: 'fiction',
       q: 'x'.repeat(101),
       sort: 'price',
@@ -821,14 +821,14 @@ describe('row identity and wording', () => {
       bookReportRowIdentity({
         sku: 'BK-1',
         identifier: '978-0-14-044913-6',
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         binLocation: '12-B',
       }),
     ).toEqual({
       skuLabel: 'SKU BK-1',
       identifierLabel: 'ISBN',
       identifier: '978-0-14-044913-6',
-      place: 'DC4 · Rack 12-B',
+      place: 'Warehouse A · Rack 12-B',
     });
     expect(
       bookReportRowIdentity({
@@ -847,14 +847,14 @@ describe('row identity and wording', () => {
       formatBookReportIdentityLine({
         sku: 'BK-123',
         identifier: '9780140449136',
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         binLocation: '12-B',
       }),
-    ).toBe('SKU BK-123 · ISBN 9780140449136 · DC4 · Rack 12-B');
+    ).toBe('SKU BK-123 · ISBN 9780140449136 · Warehouse A · Rack 12-B');
   });
   it('gives the identity line as pieces that join to exactly the line', () => {
     const rows = [
-      { sku: 'BK-1', identifier: '978-0-14-044913-6', warehouseName: 'DC4', binLocation: '12-B' },
+      { sku: 'BK-1', identifier: '978-0-14-044913-6', warehouseName: 'Warehouse A', binLocation: '12-B' },
       { sku: ' BK-2 ', identifier: null, warehouseName: null, binLocation: ' 7-A ' },
       { sku: null, identifier: '9780140449137', warehouseName: 'Main DC', binLocation: null },
       { sku: null, identifier: null, warehouseName: '  ', binLocation: null },
@@ -862,7 +862,7 @@ describe('row identity and wording', () => {
     expect(bookReportIdentityParts(rows[0]!)).toEqual([
       { kind: 'sku', text: 'SKU BK-1' },
       { kind: 'identifier', text: 'ISBN 978-0-14-044913-6' },
-      { kind: 'warehouse', text: 'DC4' },
+      { kind: 'warehouse', text: 'Warehouse A' },
       { kind: 'rack', text: 'Rack 12-B' },
     ]);
     expect(bookReportIdentityParts(rows[3]!)).toEqual([]);

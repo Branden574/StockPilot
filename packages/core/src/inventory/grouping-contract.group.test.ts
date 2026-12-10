@@ -817,11 +817,11 @@ describe("a record's line in the review (recheck R2-6)", () => {
           charterId: 'ch-1',
           charterName: 'North',
           placementLabel: 'Rack 3-A',
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
         },
         'items',
       ),
-    ).toBe('SKU POLO-1 · Size XL · North · Rack 3-A · DC4 · 4 on hand');
+    ).toBe('SKU POLO-1 · Size XL · North · Rack 3-A · Warehouse A · 4 on hand');
     expect(
       groupingRecordLine(
         { ...facts, itemType: 'book', barcode: '9780134685991', variantSize: 'M' },

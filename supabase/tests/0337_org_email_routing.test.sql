@@ -242,14 +242,14 @@ select is(
 select lives_ok(
   format($$update public.organizations set email_routing = jsonb_build_object(
     'delivery_request', jsonb_build_object(
-      'to', 'dc4@sampleorg.test',
+      'to', 'wh-a@sampleorg.test',
       'cc', 'jstone@site1.test',
-      'toName', 'Fresno Warehouse DC4',
+      'toName', 'Warehouse A Delivery',
       'ccName', 'Jordan Stone'),
     'maintenance_request', jsonb_build_object(
-      'to', 'dc4@sampleorg.test',
+      'to', 'wh-a@sampleorg.test',
       'cc', 'jstone@site1.test',
-      'toName', 'Fresno Warehouse DC4',
+      'toName', 'Warehouse A Delivery',
       'ccName', 'Jordan Stone'))
   where id = %L$$, :orgA),
   '0337 seed: the customer seed expression shape is admitted by the CHECK'

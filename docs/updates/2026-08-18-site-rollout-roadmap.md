@@ -4,13 +4,13 @@
 
 How StockPilot goes from the Central Valley West pilot to every Learn4Life site, in what order, by when, and what has to be true before each step. Every number below is taken from the live system today.
 
-**At a glance:** DC4 has run on StockPilot since May 6, 2026; CVW site staff went live the week of August 10 · rollout order **CVW → KVA → CVLYII → MLA → CVS** · one region at a time, four weeks per region, each opened only after the previous one passes a measurable gate · **all five regions live by February 26, 2027** (January 29 on the fast path, if CVW settles by September 11 and MLA goes live before the winter break).
+**At a glance:** Warehouse A has run on StockPilot since May 6, 2026; CVW site staff went live the week of August 10 · rollout order **CVW → KVA → CVLYII → MLA → CVS** · one region at a time, four weeks per region, each opened only after the previous one passes a measurable gate · **all five regions live by February 26, 2027** (January 29 on the fast path, if CVW settles by September 11 and MLA goes live before the winter break).
 
 ---
 
-## Where we are today: DC4 since May, CVW sites since last week
+## Where we are today: Warehouse A since May, CVW sites since last week
 
-Two different clocks are running. DC4, the central distribution center, has run its warehouse on StockPilot since the first week of May: receiving, put-away, counts, picking and shipping. CVW site staff, the first requesters outside the warehouse, were signed up between August 5 and 12: three requester accounts across the four CVW campuses, with two site orders placed in the first week. The warehouse figures over 15 weeks:
+Two different clocks are running. Warehouse A, the central distribution center, has run its warehouse on StockPilot since the first week of May: receiving, put-away, counts, picking and shipping. CVW site staff, the first requesters outside the warehouse, were signed up between August 5 and 12: three requester accounts across the four CVW campuses, with two site orders placed in the first week. The warehouse figures over 15 weeks:
 
 | | Since go-live | Last 30 days |
 |---|---|---|
@@ -21,9 +21,9 @@ Two different clocks are running. DC4, the central distribution center, has run 
 | Cycle counts | 16 | |
 | Staff accounts | 14 across CVW, CVS, KVA and the district office (3 are CVW site requesters, added last week) | |
 
-What CVW site staff and DC4 have available today, on the website and the iPhone/iPad app (App Store version 1.3.0):
+What CVW site staff and Warehouse A have available today, on the website and the iPhone/iPad app (App Store version 1.3.0):
 
-- Site staff request items from the DC4 catalog and follow the order through approval, picking, packing and shipment.
+- Site staff request items from the Warehouse A catalog and follow the order through approval, picking, packing and shipment.
 - Delivery requests and maintenance requests open in Outlook pre-filled, from a computer or a phone; the warehouse copy and the maintenance team's copy have been confirmed arriving.
 - Purchase orders are imported by scan, received against, staged and put away to the exact rack and crate; books keep both their rack and their crate.
 - Cycle counts, returns and exchanges, stock adjustments and write-offs, with a full movement history per item.
@@ -49,16 +49,16 @@ Each region gets the same four-week sequence. Nothing new is invented per region
 
 | Week | Step | What happens | Who |
 |---|---|---|---|
-| 0 | **Ready** | Accounts created for every requester and approver at the region's campuses; delivery addresses and site contacts entered; each campus mapped to its charter for billing; catalog visibility set; delivery cadence agreed with DC4; phones checked (iPhone/iPad today, Android when the Play account is live). | DC4 lead, site champion, StockPilot |
+| 0 | **Ready** | Accounts created for every requester and approver at the region's campuses; delivery addresses and site contacts entered; each campus mapped to its charter for billing; catalog visibility set; delivery cadence agreed with Warehouse A; phones checked (iPhone/iPad today, Android when the Play account is live). | Warehouse A lead, site champion, StockPilot |
 | 1 | **Train** | Two 30-minute sessions for requesters (place an order, request a delivery, report a facilities issue, track it), one 45-minute session for the site champion and approvers, printed one-page guides, and a practice space that mirrors the live system. | StockPilot with the site champion |
-| 2 | **Go-live** | The region's first orders are placed for real. DC4 shadows each one end to end. A ten-minute daily check-in between the site champion and DC4 catches confusion the same day. | Site champion, DC4 |
-| 3–4 | **Hypercare and exit** | Daily monitoring of orders, deliveries and defects; a written exit review against the same six criteria used for CVW, scaled to the region. The next region opens only when this review is green. | DC4 lead, StockPilot |
+| 2 | **Go-live** | The region's first orders are placed for real. Warehouse A shadows each one end to end. A ten-minute daily check-in between the site champion and Warehouse A catches confusion the same day. | Site champion, Warehouse A |
+| 3–4 | **Hypercare and exit** | Daily monitoring of orders, deliveries and defects; a written exit review against the same six criteria used for CVW, scaled to the region. The next region opens only when this review is green. | Warehouse A lead, StockPilot |
 
-Roles: **DC4 lead** — DC4's warehouse lead; **warehouse operations** — DC4's operations lead and the DC4 team; **site champion** — one named person per region, chosen by the region; **StockPilot** — Branden Vincent-Walker (training, configuration, fixes, weekly status).
+Roles: **Warehouse A lead** — Warehouse A's warehouse lead; **warehouse operations** — Warehouse A's operations lead and the Warehouse A team; **site champion** — one named person per region, chosen by the region; **StockPilot** — Branden Vincent-Walker (training, configuration, fixes, weekly status).
 
 ## Timeline
 
-One region at a time, because DC4 is one team and shadowing two regions' first orders at once is where mistakes come from.
+One region at a time, because Warehouse A is one team and shadowing two regions' first orders at once is where mistakes come from.
 
 | Wave | Region | Campuses (as configured today) | Dates | Notes |
 |---|---|---|---|---|
@@ -66,28 +66,28 @@ One region at a time, because DC4 is one team and shadowing two regions' first o
 | 1 | **KVA** | Hanford, Tulare | Sep 28 – Oct 23, 2026 | Closest to the CVW model; one KVA account already exists |
 | 2 | **CVLYII** | Visalia | Oct 26 – Nov 20, 2026 | Single campus; ends before Thanksgiving week |
 | — | MLA readiness only | Sacramento | Nov 30 – Dec 18, 2026 | Distance changes the delivery model; readiness work only, no go-live over the winter break |
-| 3 | **MLA** | Sacramento | Jan 4 – Jan 29, 2027 | Go-live after the break, when staff are back and DC4 has capacity |
-| 4 | **CVS** | CVS General, CVSII Madera, CVSII West Shaw, AMB Sanchez | Feb 1 – Feb 26, 2027 | Largest region; DC4 warehouse staff from CVS already use the system daily, so training weight is on site requesters |
+| 3 | **MLA** | Sacramento | Jan 4 – Jan 29, 2027 | Go-live after the break, when staff are back and Warehouse A has capacity |
+| 4 | **CVS** | CVS General, CVSII Madera, CVSII West Shaw, AMB Sanchez | Feb 1 – Feb 26, 2027 | Largest region; Warehouse A warehouse staff from CVS already use the system daily, so training weight is on site requesters |
 | — | Steady state | All | From Mar 1, 2027 | Monthly status, quarterly review |
 
-Two rules govern the dates. If a region misses its exit gate, every following region shifts by the same amount rather than overlapping. And if CVW clears its gate early, the plan moves up: **fast path** — CVW gate by September 11 puts KVA at September 14 – October 9 and CVLYII at October 12 – November 6, which leaves a choice. Either keep MLA's go-live at January 4 and spend the three weeks gained as buffer before the break (finish still February 26), or go live at MLA November 30 – December 18 with hypercare running across the break and CVS at January 4 – 29, finishing four weeks early on **January 29, 2027**. The second option asks more of DC4 in December; it is a leadership call and is not assumed.
+Two rules govern the dates. If a region misses its exit gate, every following region shifts by the same amount rather than overlapping. And if CVW clears its gate early, the plan moves up: **fast path** — CVW gate by September 11 puts KVA at September 14 – October 9 and CVLYII at October 12 – November 6, which leaves a choice. Either keep MLA's go-live at January 4 and spend the three weeks gained as buffer before the break (finish still February 26), or go live at MLA November 30 – December 18 with hypercare running across the break and CVS at January 4 – 29, finishing four weeks early on **January 29, 2027**. The second option asks more of Warehouse A in December; it is a leadership call and is not assumed.
 
 ## What each region gets on day one
 
-- Order requests against the DC4 catalog, with approval where the region wants it, and status visible to the requester throughout.
+- Order requests against the Warehouse A catalog, with approval where the region wants it, and status visible to the requester throughout.
 - Delivery requests and maintenance requests that open pre-filled in Outlook, from a computer or the phone app.
 - Order tracking, returns and exchanges, and a history of everything requested by that campus.
 - The phone app on iPhone and iPad; Android as soon as the organization's Google Play account is in place.
-- Printed pick slips, packing slips and labels at DC4 for that region's orders, and exports of anything on screen.
+- Printed pick slips, packing slips and labels at Warehouse A for that region's orders, and exports of anything on screen.
 
 ## Risks and how they are handled
 
 | Risk | Handling |
 |---|---|
-| DC4 capacity during a wave | One region at a time; go-live weeks never overlap; hypercare check-ins are ten minutes, not meetings. |
+| Warehouse A capacity during a wave | One region at a time; go-live weeks never overlap; hypercare check-ins are ten minutes, not meetings. |
 | Android phones at a site | iPhone/iPad today. The Android build is ready and is waiting on the Google Play account, which needs the business registration paperwork. Until then Android users use the website, which does everything the app does except camera scanning. |
 | Holidays and testing windows | Thanksgiving week and the winter break are kept clear of go-lives; MLA deliberately lands after the break. |
-| Distance (MLA) | Sacramento is not a same-day run from DC4. December is set aside to agree the delivery cadence and whether MLA holds any stock on site before anyone is trained. |
+| Distance (MLA) | Sacramento is not a same-day run from Warehouse A. December is set aside to agree the delivery cadence and whether MLA holds any stock on site before anyone is trained. |
 | Stock numbers drifting from the shelf | Counts over hand adjustments; the ratio is watched weekly and is part of every exit gate. |
 | A site champion leaves | Two people trained at the champion session in every region, not one. |
 | Scope creep ("can our site keep its own stockroom in the system?") | The system supports it, but it is a separate decision per site with its own short plan; it does not ride inside a rollout wave. |
@@ -96,7 +96,7 @@ Two rules govern the dates. If a region misses its exit gate, every following re
 
 1. Confirm the campus list and the sequence above, and name a site champion (and a backup) for KVA now, so their accounts and training can be scheduled for the week of September 28.
 2. Device policy for site staff: iPhone/iPad only for now, or push the Google Play account paperwork so Android is available by the MLA wave.
-3. MLA delivery model: scheduled runs from DC4, carrier, or a small stock held on site.
+3. MLA delivery model: scheduled runs from Warehouse A, carrier, or a small stock held on site.
 4. Preferred training format and times per region (two 30-minute sessions in the first week of each wave, on site or over video).
 5. Approval rules per region: who approves site orders, and above what value.
 

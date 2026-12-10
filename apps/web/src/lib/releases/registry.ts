@@ -260,7 +260,10 @@ export const RELEASES: Release[] = [
     // update, group b76bc9da, was published at about 23:16Z).
     // Moved again by release-notes/whats-new-n64 (2026-12-10; was: '2026-12-09T23:16:00Z'): the rack grid release below is
     // dated 2026-12-10T01:47:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T01:47:00Z',
+    // Moved again by release-notes/whats-new-f14-7 (2026-12-10; was: '2026-12-10T01:47:00Z'): the filtered cycle counts
+    // release below is dated 2026-12-10T03:17:00Z, so the placeholder is that same minute. The phone draft just below
+    // it holds the same minute until it is published (the flip is written beside it).
+    publishedAt: '2026-12-10T03:17:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -345,6 +348,116 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 2026-12-10T03:17:15Z). It reaches phones with the
+  // NEXT phone update (an OTA for runtime 1.5.0, JS only), so it stays a draft: a draft never leaves the server
+  // (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
+  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the web
+  //      release below, 2026-12-10T03:17:00Z, and may not be in the future);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute (dates may not increase going down);
+  //   4. add the "Re-pinned by" lines in the release tests, as #1030 did (the draft's own tests are in
+  //      registry.filtered-cycle-counts-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
+  //   5. read each sentence below against the code at the head the update was built from.
+  // The release is already in the position it will keep: directly below the Liquid Glass draft, above the web release.
+  // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
+  // (countStartAllowed: manager or above, cycle_counts:assign, stock:adjust, Cycle counts on; an audience lists any-of
+  // permissions, so it names cycle_counts:assign, the permission the start is named for); the print entry names what
+  // the count screen and the sheet's route check (cycle_counts:read or stock:adjust, Cycle counts on).
+  {
+    id: 'phone-filtered-counts-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Phone: start a count from a filter, and print or share a count sheet',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), New count can start a count for every record in a warehouse that matches a filter, and a count can be printed or shared as its count sheet. The website already has both.',
+    publishedAt: '2026-12-10T03:17:00Z',
+    entries: [
+      {
+        id: 'phone-start-a-count-from-a-filter',
+        category: 'new',
+        area: 'Cycle counts',
+        title: 'New count: Filter inventory',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, New count has a switch with Selected items and Filter inventory. Filter inventory counts every record in one warehouse that matches your choices: Items and books, Items only or Books only, and Any quantity or Less than a number of units (10 to start with). A preview says, for example, "18 records to count · 7 books and 11 items." and lists them 25 at a time with Show more. Start count then saves every matching record, not only the ones shown.',
+        whyItMatters:
+          'Before, the phone could start a count only from items you picked by hand, so counting everything under a quantity meant ticking each one.',
+        howItAffectsYou:
+          'After the start, the phone opens the count and says "Count CC-000123 started" with how many records were saved, the filter and who the count is assigned to. If stock changed between the preview and the start, it says so. A record at exactly the number, archived items and items still waiting for their first delivery are left out. Start count needs a connection. The Books choices appear only where Books is turned on.',
+        whatToDo:
+          'To use it, open New count and tap Filter inventory. Selected items works as before.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['cycle_counts:assign'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'phone-count-names-its-filter-and-prints',
+        category: 'new',
+        area: 'Cycle counts',
+        title: 'A count shows its filter and can be printed or shared',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, a count started from a filter shows the filter under its title, for example "Warehouse A · Books only · Under 10 units at start". An open count has a Print count sheet button and a closed count a Variance report button. Each opens the iPhone share sheet with the same PDF the website prints, so you can print it, save it to Files or send it by AirDrop. A count of more than 1,000 lines lets you choose a part, for example "Part 1 of 3 (lines 1 to 1,000)".',
+        whyItMatters:
+          'Before, the phone could not print or share a count sheet at all, and a count started from a filter showed only its warehouse.',
+        howItAffectsYou:
+          'While the file is made the button row says "Preparing the count sheet…". A long count lists its parts under "Print all parts together. Each part shows when it was made." The parts come from the lines this phone loaded for the count. If the file cannot be made, an alert says why. On Android the screen says "Print this count from the web."',
+        whatToDo:
+          'Open a count and tap Print count sheet. On a long count, print every part.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
+  {
+    id: 'filtered-cycle-counts-2026-12',
+    revision: 1,
+    // Web only. Live with #1031 (F14-5, squash 5d89c77bc, 2026-12-10T03:16:22Z); the count sheet part is #1020 (F14-4), live
+    // earlier. publishedAt is the whole minute after #1031 went live. Who is told: the start entry names what the Start a
+    // count page checks for a manager (manager or above, cycle_counts:assign and stock:adjust, Cycle counts on; an audience
+    // lists any-of permissions, so it names cycle_counts:assign); the count sheet entry names what the count page and the
+    // sheet's route check (cycle_counts:read or stock:adjust, Cycle counts on). No link: the Start a count page also needs
+    // stock:adjust, which an audience cannot require together with cycle_counts:assign.
+    status: 'published',
+    title: 'Cycle counts: start a count from a filter, and print long count sheets in parts',
+    summary:
+      'Start a count has a third choice, Filter inventory, that counts every record in a warehouse matching the type and quantity you choose. Count sheets and variance reports now name who the count is assigned to, how many lines it has and its filter, and a count of more than 1,000 lines prints in numbered parts.',
+    publishedAt: '2026-12-10T03:17:00Z',
+    entries: [
+      {
+        id: 'start-a-count-from-a-filter',
+        category: 'new',
+        area: 'Cycle counts',
+        title: 'Start a count: Filter inventory',
+        whatChanged:
+          'Start a count has a third choice, Filter inventory, beside Selected items and Whole warehouse. Choose a warehouse, what to count (Items and books, Items only or Books only) and the quantity on hand (Any quantity, or Less than a number, 10 to start with). A preview says, for example, "18 records to count · 7 books and 11 items." and lists them 25 at a time. Start count then saves every matching record, not only the ones shown.',
+        whyItMatters:
+          'Counting everything under a quantity meant picking each item by hand. Now one action starts the count, and it can be assigned and printed.',
+        howItAffectsYou:
+          'After the start, a panel shows the count number, the filter, how many records were saved and who holds the count, with Print count sheet, Open count and Start another count. If stock changed between the preview and the start, it gives both numbers. If the count was made but could not be assigned, it says so and offers Try assigning again. A record at exactly the number, archived items and items still waiting for their first delivery are left out. The Books choices appear only where Books is turned on.',
+        whatToDo: 'Go to Cycle counts, choose + Start a count, then Filter inventory.',
+        audience: {
+          roles: ['owner', 'admin', 'manager'],
+          anyPermission: ['cycle_counts:assign'],
+          modules: ['cycle_counts'],
+        },
+      },
+      {
+        id: 'count-sheet-names-its-filter-and-prints-in-parts',
+        category: 'improved',
+        area: 'Cycle counts',
+        title: 'The count sheet names its filter and prints in parts of 1,000 lines',
+        whatChanged:
+          'Under the title, the count sheet and the variance report now say "Assigned to:" (or Unassigned) and "Lines:", and for a count started from a filter, "Filters:", for example "Warehouse A · Books only · Under 10 units at start". The count page shows the same filter under its title. A count of more than 1,000 lines prints in numbered parts of 1,000 lines: the Print count sheet button becomes a menu with "Print part 2 of 3" and "Lines 1,001 to 2,000".',
+        whyItMatters:
+          'A count over 10,000 lines used to print only its first 10,000, and lines with the same SKU, or none, could print in a different order each time.',
+        howItAffectsYou:
+          'Every line is in exactly one part, in one fixed order, and every page shows when it was made. The menu says "Print all parts together. Each part shows when it was made." A count of 1,000 lines or fewer keeps the one button. The Lines figure and the number of parts count the lines you can see.',
+        whatToDo: 'Open a count and choose Print count sheet. On a long count, print every part.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },

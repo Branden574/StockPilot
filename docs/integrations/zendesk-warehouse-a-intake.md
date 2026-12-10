@@ -1,4 +1,4 @@
-# The Zendesk DC4 email intake: what StockPilot sends it, and what may not change without a Zendesk-side check
+# The Zendesk Warehouse A email intake: what StockPilot sends it, and what may not change without a Zendesk-side check
 
 Status: contract documentation, written 2026-08-16. No code was changed for this
 document; every claim cites the file and, where one exists, the pinning test
@@ -14,7 +14,7 @@ migration 0337), not anything in this repository's code.
 ## Why this document exists
 
 Learn4Life's warehouse ticketing runs on Zendesk's **email intake**: mail sent
-to `dc4@sampleorg.test` becomes a Zendesk ticket. Two StockPilot features
+to `wh-a@sampleorg.test` becomes a Zendesk ticket. Two StockPilot features
 compose mail to that address — the **delivery-request assistant** (web
 storefront, web order-detail page, and the mobile order screen) and the
 **maintenance-request email** (web and mobile). Ticket creation therefore
@@ -76,7 +76,7 @@ Defined once, in `packages/core/src/orders/delivery-request-recipients.ts:58-61`
 (delivery) and `packages/core/src/maintenance/constants.ts:14-17`
 (maintenance) — both currently the same pair:
 
-- **To: `dc4@sampleorg.test`** — the ticket-creating intake. Mail here becomes
+- **To: `wh-a@sampleorg.test`** — the ticket-creating intake. Mail here becomes
   a Zendesk ticket through Zendesk's email channel, which is entirely outside
   StockPilot's observation. Nothing in this repository calls a Zendesk API for
   this flow (the separate Zendesk console work, PR #39/#40, is unrelated to
@@ -103,7 +103,7 @@ in this document; the validation seam it will pass through is
 ### Display-name chips
 
 On the Outlook Web transport only, the addresses ride as name-addr strings —
-`Fresno Warehouse DC4 <dc4@sampleorg.test>` and
+`Warehouse A Delivery <wh-a@sampleorg.test>` and
 `Jordan Stone <jstone@site1.test>` (`delivery-request-recipients.ts:91-94`,
 tenant-verified 2026-08-01). The native app, `mailto:` and clipboard transports
 all carry **bare addresses**, deliberately
@@ -136,8 +136,8 @@ Pickup Request — <warehouse>      (pickup orders)
   (pinned `storefront-logic.test.ts`, "carries just the destination for
   delivery").
 - Legacy delivery rows with no charter: the warehouse name —
-  `Delivery Request — DC4`.
-- Pickup order: `Pickup Request — DC4` — the origin warehouse; a pickup order
+  `Delivery Request — Warehouse A`.
+- Pickup order: `Pickup Request — Warehouse A` — the origin warehouse; a pickup order
   has no destination site by CHECK constraint (pinned `storefront-logic.test.ts`,
   "uses a PICKUP-specific format").
 - Unusable warehouse name: `Delivery Request — (warehouse not recorded)` /
@@ -178,7 +178,7 @@ Fulfillment method: Delivery
   number (`delivery-request.ts:463-466`). The body never contains an order
   URL (owner decision 2026-08-01; pinned `storefront-logic.test.ts:690-719`).
 - `Requested by:` carries the requester's email when known — the one contact
-  DC4 can actually reach.
+  Warehouse A can actually reach.
 - `Fulfillment method:` is `Delivery` or `Pickup / will-call` (pinned
   `storefront-logic.test.ts:794`).
 
@@ -186,7 +186,7 @@ Then, for delivery:
 
 ```
 FROM (WAREHOUSE)
-DC4
+Warehouse A
 
 DELIVERY DESTINATION
 CVW Clovis (CVW-CLO)
@@ -203,7 +203,7 @@ For pickup (pinned by the pickup-body tests in `storefront-logic.test.ts`):
 
 ```
 PICKUP FROM
-DC4 will-call desk
+Warehouse A will-call desk
 
 COLLECTED BY
 Carsten Hartley-Fowler (carsten@site1.test)
@@ -284,7 +284,7 @@ Needs a Zendesk-side check (or an owner decision accepting the risk) first:
 
 - **The To address.** Changing it points the feature at a different or
   nonexistent intake. This is the whole contract.
-- **The CC address or its removal.** The copy to the DC4 lead is the workflow's
+- **The CC address or its removal.** The copy to the Warehouse A lead is the workflow's
   acceptance gate, and any Zendesk routing rules that DO reference the CC are
   invisible to us.
 - **Subject wording** — the literal `Delivery Request` / `Pickup Request`
@@ -306,7 +306,7 @@ Needs a Zendesk-side check (or an owner decision accepting the risk) first:
 StockPilot has no read access to the Zendesk instance. Each of the following
 is assumed but has never been verified from this side:
 
-1. Ticket creation is unconditional — any mail to `dc4@sampleorg.test` becomes
+1. Ticket creation is unconditional — any mail to `wh-a@sampleorg.test` becomes
    a ticket, with no allowlist, no subject filter, and no suspended-ticket
    trap that a first-time sender (a new employee's address) could fall into.
 2. No trigger, automation, view or SLA rule matches on the subject literals
@@ -321,7 +321,7 @@ is assumed but has never been verified from this side:
    variability documented above is a live risk to it.
 5. Two drafts for one order (the repeat-draft case the UI warns about,
    `delivery-request-action.tsx:73-88`) create two tickets rather than
-   threading into one; DC4's process tolerates the duplicates.
+   threading into one; Warehouse A's process tolerates the duplicates.
 6. Replies from Zendesk go to the employee (the requester), and no
    StockPilot-side mailbox is expected to receive or act on them.
 7. The intake accepts mail from every domain employees actually send from

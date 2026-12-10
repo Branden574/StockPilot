@@ -173,7 +173,7 @@ export default async function NewRentalPage({
   const [{ data: rentalItemsData, error: rentalItemsError }, mediaByItemId, members] =
     await Promise.all([
       // Every rental item, paged past PostgREST's 1000-row max_rows. This was a
-      // 500-row limit by name, the same limit that hid 65 DC4 items from the
+      // 500-row limit by name, the same limit that hid 65 Warehouse A items from the
       // Orders catalog on 2026-09-25. The rentals-only photo request
       // (api/orders/catalog-thumbnails) repeats this read filter for filter.
       fetchAllRows(

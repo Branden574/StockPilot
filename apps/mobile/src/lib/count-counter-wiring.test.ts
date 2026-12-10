@@ -29,7 +29,8 @@ describe('New count: the Counter', () => {
 
   it('has an Unassigned row that sends null, and says nothing about a notification for it', () => {
     expect(code).toContain('COUNTER_NONE,');
-    expect(code).toContain('onChange(o.isMe ? null : o.userId)');
+    // F14-6: the name goes with it, for what a filtered start says.
+    expect(code).toContain('onChange(o.isMe ? null : o.userId, o.name)');
     expect(code).toMatch(/value !== null && value !== COUNTER_NONE \? \(/);
   });
 

@@ -183,7 +183,7 @@ describe('InventoryTable Rack column: a SITE is not a rack (owner report 2026-09
           items,
           view: 'items',
           placement: {
-            'site-item': [{ locationId: 'loc-dc4', label: 'DC4', kind: 'site', quantity: 4 }],
+            'site-item': [{ locationId: 'loc-warehouse-a', label: 'Warehouse A', kind: 'site', quantity: 4 }],
             'rack-item': [{ locationId: 'loc-31c', label: '31-C', kind: 'rack', quantity: 6 }],
           },
         }}
@@ -192,9 +192,9 @@ describe('InventoryTable Rack column: a SITE is not a rack (owner report 2026-09
     const noRack = screen.getByText('No rack');
     expect(noRack).toHaveAttribute(
       'title',
-      expect.stringContaining('At DC4 (the site), not on a rack'),
+      expect.stringContaining('At Warehouse A (the site), not on a rack'),
     );
-    expect(screen.queryByText('DC4')).not.toBeInTheDocument();
+    expect(screen.queryByText('Warehouse A')).not.toBeInTheDocument();
     expect(screen.getByText('31-C')).toBeInTheDocument();
   });
 });

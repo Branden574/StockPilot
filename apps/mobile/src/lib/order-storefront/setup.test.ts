@@ -21,7 +21,7 @@ import {
 
 const W = [
   { id: 'w-a', name: 'Annex' },
-  { id: 'w-b', name: 'DC4' },
+  { id: 'w-b', name: 'Warehouse A' },
   { id: 'w-c', name: 'East' },
 ];
 

@@ -57,7 +57,7 @@ function row(id: string, name: string, sku: string, over: Row = {}): Row {
     quantity_on_hand: 5,
     awaiting_first_receipt: false,
     category_id: null,
-    warehouse: { name: 'DC4' },
+    warehouse: { name: 'Warehouse A' },
     ...over,
   };
 }
@@ -539,7 +539,7 @@ describe('searchForPicker: order', () => {
       item_type: 'product',
       quantity_on_hand: 2.5,
       awaiting_first_receipt: true,
-      warehouse_name: 'DC4',
+      warehouse_name: 'Warehouse A',
       match: 'prefix',
     });
   });

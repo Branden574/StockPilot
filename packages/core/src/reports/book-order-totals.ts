@@ -1486,7 +1486,7 @@ export interface BookReportRowIdentity {
   /** 'ISBN' when the identifier passes an ISBN checksum, else 'Barcode'. */
   identifierLabel: BookReportIdentifierLabel | null;
   identifier: string | null;
-  /** 'DC4 · Rack 12-B', 'DC4', 'Rack 12-B' or ''. */
+  /** 'Warehouse A · Rack 12-B', 'Warehouse A', 'Rack 12-B' or ''. */
   place: string;
 }
 
@@ -1539,7 +1539,7 @@ export function bookReportIdentityParts(row: {
   return parts;
 }
 
-/** One line: 'SKU BK-123 · ISBN 9780140449136 · DC4 · Rack 12-B'. */
+/** One line: 'SKU BK-123 · ISBN 9780140449136 · Warehouse A · Rack 12-B'. */
 export function formatBookReportIdentityLine(row: {
   sku: string | null;
   identifier: string | null;

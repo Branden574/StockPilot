@@ -100,7 +100,7 @@ DELIVERY_RECIPIENT = "warehouse-demo@"
 # To (packages/core/src/orders/delivery-request-recipients.ts). Seeing it means
 # the org's email_routing read fell back to the compiled constants instead of
 # the org's own stored routing.
-DELIVERY_FORBIDDEN_RECIPIENT = "dc4@sampleorg.test"
+DELIVERY_FORBIDDEN_RECIPIENT = "wh-a@sampleorg.test"
 SHEET_LANDMARK = "Search items to add"  # the Add-items sheet's search field
 MOVE_EPSILON = 20  # points a row must move before we call it a scroll
 SMOKE_DIR = os.path.dirname(os.path.abspath(__file__))

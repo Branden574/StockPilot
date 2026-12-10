@@ -131,7 +131,7 @@ describe('getMaintenanceRequest — detail/photo field mirror (typecheck-forced,
       status: 'resolved',
       priority: 'high',
       category: 'Heating or air conditioning',
-      siteName: 'DC4',
+      siteName: 'Warehouse A',
       requesterName: 'Res Req',
       requesterUserId: 'user-1',
       photoCount: 2,
@@ -494,7 +494,7 @@ describe('app/(drawer)/maintenance.tsx is wired to the module gate + accurate la
     const FORBIDDEN = [
       'Ticket created',
       'Request submitted to Zendesk',
-      'DC4 notified',
+      'Warehouse A notified',
       'Ticket assigned',
       'Email sent',
     ];
@@ -771,7 +771,7 @@ describe('app/maintenance/[id].tsx is wired to the tested email-action helpers +
     const FORBIDDEN = [
       'Ticket created',
       'Request submitted to Zendesk',
-      'DC4 notified',
+      'Warehouse A notified',
       'Ticket assigned',
       'Email sent',
       // §GC-4 additions (Maintenance Resolved plan) — this surface gains

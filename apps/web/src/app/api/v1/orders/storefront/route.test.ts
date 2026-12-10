@@ -109,7 +109,7 @@ describe('GET /api/v1/orders/storefront', () => {
     expect(body).toMatchObject({
       organizationId: SF_ORG,
       enabled: true,
-      warehouses: [{ id: SF_WH, name: 'DC4' }],
+      warehouses: [{ id: SF_WH, name: 'Warehouse A' }],
       viewer: { role: 'staff', canOrderOnBehalf: false, canApproveOrders: false },
       orgTimezone: 'UTC',
       deliveryRecipients: null,

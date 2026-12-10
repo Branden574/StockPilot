@@ -283,8 +283,8 @@ export function StockTransferDialog({
   const canCreateHere = canMintDestination && !!sourceWarehouseId;
   // THE ROWS EVERY NAME CHECK SEES (F1): the source warehouse's racks and
   // crates, the only rows the server resolves a typed rack or crate among. This
-  // list carries every location, so a Site named "DC4" used to make a typed
-  // "DC4" read as existing (no question, while the server minted rack DC4), and
+  // list carries every location, so a Site named "Warehouse A" used to make a typed
+  // "Warehouse A" read as existing (no question, while the server minted rack Warehouse A), and
   // a near-miss offered the Site as a rack to use instead.
   const rackNameRows = rackOrCrateRows(
     locations.filter((l) => l.warehouse_id === sourceWarehouseId),

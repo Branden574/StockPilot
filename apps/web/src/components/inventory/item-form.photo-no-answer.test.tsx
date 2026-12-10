@@ -61,7 +61,7 @@ function renderForm() {
       categories={[]}
       locations={[]}
       suppliers={[]}
-      warehouses={[{ id: WAREHOUSE_ID, name: 'DC4' }]}
+      warehouses={[{ id: WAREHOUSE_ID, name: 'Warehouse A' }]}
       warehouseCharters={[]}
       charters={[]}
       warehouseLabel="Warehouse"
