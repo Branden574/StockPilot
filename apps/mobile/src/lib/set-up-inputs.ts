@@ -728,7 +728,7 @@ export function noteKeptRefusal(
   const answeredSince =
     pending !== undefined && account?.readSeq != null && account.readSeq > pending;
   if (pending === undefined || answeredSince) refusals.set(key, beginSetUpRead());
-  requestSetUpInputsRead(Date.now());
+  requestSetUpInputsRead();
 }
 
 /**
@@ -774,9 +774,11 @@ function startRead(now: number): void {
  * account has an authenticator or the policy changed; for a kept refusal
  * (noteKeptRefusal), it is the check the row's next refusal is judged on. At
  * most one per SET_UP_READ_MIN_INTERVAL_MS, since every drain pass and every
- * kept row asks.
+ * kept row asks. Measured on monotonic-clock.ts (N62): a phone clock set back
+ * must not stop every ask until it passes the old time, nor a clock set
+ * forward let one through early.
  */
-export function requestSetUpInputsRead(now: number = Date.now()): void {
+export function requestSetUpInputsRead(now: number = monotonicNow()): void {
   if (now - lastReadAskedAt < SET_UP_READ_MIN_INTERVAL_MS) return;
   startRead(now);
 }
@@ -876,12 +878,12 @@ export const SET_UP_ASK_MIN_INTERVAL_MS = 10_000;
  * Ask for the inputs to be read again, from any screen: a route answered
  * that this account must set up an authenticator first. It only asks: the
  * hold comes up only if the read finds set-up owed. At most one per
- * SET_UP_ASK_MIN_INTERVAL_MS. An ask that arrives while a read is in flight
+ * SET_UP_ASK_MIN_INTERVAL_MS (monotonic, N62). An ask that arrives while a read is in flight
  * (one that may have started before the policy changed) is kept as the one
  * read after it (readSetUpInputsForHold). The queue's own interval and
  * refusal marks are left as they were.
  */
-export function askForSetUpRead(now: number = Date.now()): void {
+export function askForSetUpRead(now: number = monotonicNow()): void {
   if (!reader) return;
   if (now - lastAskAt < SET_UP_ASK_MIN_INTERVAL_MS) return;
   lastAskAt = now;
@@ -892,7 +894,7 @@ export function askForSetUpRead(now: number = Date.now()): void {
 export function askForSetUpReadOnRefusal(
   status: number,
   details: unknown,
-  now: number = Date.now(),
+  now: number = monotonicNow(),
 ): void {
   if (status !== 403 || details === null || typeof details !== 'object') return;
   if ((details as { reason?: unknown }).reason === 'mfa_required') askForSetUpRead(now);
