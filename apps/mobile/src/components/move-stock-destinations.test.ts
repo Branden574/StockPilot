@@ -133,7 +133,8 @@ describe('move-stock-modal.tsx — SP-053 wiring', () => {
   it('clears a stale destination when the FROM chip moves to a put-away pile', () => {
     const at = modal.indexOf('setChosenFromId(h.locationId)');
     expect(at, 'FROM chip handler not found').toBeGreaterThan(-1);
-    const handler = modal.slice(at, at + 1800);
+    // 2400: N78 added the warehouse check to the same handler.
+    const handler = modal.slice(at, at + 2400);
     expect(handler).toMatch(/destinationAllowedForSource/);
     expect(handler).toMatch(/setToId\(''\)/);
   });

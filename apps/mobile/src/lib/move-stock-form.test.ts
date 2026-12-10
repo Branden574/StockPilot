@@ -127,8 +127,10 @@ describe('hazard: put-away cannot move a DIFFERENT warehouse\'s stock', () => {
   it('keeps the free-form transfer\'s source picker exactly as it was', () => {
     const src = resolveMoveSource([OTHER_BUILDING, STAGED]);
     expect(src).toEqual({ mode: 'choice', holding: OTHER_BUILDING });
-    // Every warehouse still offered when nothing is fixed.
-    expect(moveDestinationScope(src)).toEqual({ kind: 'all' });
+    // N78: the destinations follow the chosen holding's warehouse (they used to
+    // span every warehouse); move-stock-free-move-scope.test.ts has the rest.
+    expect(moveDestinationScope(src)).toEqual({ kind: 'warehouse', warehouseId: 'wh-2' });
+    expect(moveDestinationScope(src, STAGED)).toEqual({ kind: 'warehouse', warehouseId: 'wh-1' });
   });
 });
 
@@ -179,9 +181,11 @@ describe('hazard: the destination scope disagreeing with the actual source', () 
   });
 
   it('takes the scope from the resolution in the modal, at query AND at render', () => {
-    expect(modal).toContain('const scope = moveDestinationScope(resolved);');
-    expect(modal).toContain("destQuery.eq('warehouse_id', scope.warehouseId);");
-    expect(modal).toContain('scope: source ? moveDestinationScope(source) : { kind: \'none\' },');
+    expect(modal).toContain('const readScope = moveDestinationReadScope(resolved);');
+    expect(modal).toContain("destQuery.eq('warehouse_id', readScope.warehouseId);");
+    expect(modal).toContain(
+      'scope: source ? moveDestinationScope(source, selected) : { kind: \'none\' },',
+    );
     // The old, forgeable prop is gone from both the modal and its caller.
     expect(modal).not.toContain('restrictToWarehouseId');
     expect(stagingScreen).not.toContain('restrictToWarehouseId');

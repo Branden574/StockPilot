@@ -33,6 +33,8 @@ import {
   initialMoveQuantity,
   initialMoveQuantityForSource,
   moveDestinationChoices,
+  destinationInScope,
+  moveDestinationReadScope,
   moveDestinationScope,
   newLocationFields,
   newLocationProblem,
@@ -236,7 +238,8 @@ function RackField({
  *  • FREE-FORM TRANSFER (no `putAwaySourceLocationId`) — the item screen's
  *    "Move stock". The source list includes placed racks AND the
  *    staging/unplaced buckets; choosing which pile to move IS the point, so the
- *    FROM chips are rendered and every warehouse's racks are offered.
+ *    FROM chips are rendered. The destinations are the CHOSEN holding's
+ *    warehouse's racks, crates and its one Unplaced bucket (N78).
  *  • PUT-AWAY (`putAwaySourceLocationId` given) — the Staging worklist's Place.
  *    The source is FIXED to the tapped row: no FROM chips exist in this mode,
  *    exactly like the web dialog
@@ -298,8 +301,8 @@ export function MoveStockModal({
    * against it. If the holding is gone by the time the sheet opens, the sheet
    * says so — it never substitutes another holding.
    *
-   * Omitted (the item screen's free-form "Move stock") keeps the source picker
-   * and every warehouse's racks, unchanged.
+   * Omitted (the item screen's free-form "Move stock") keeps the source picker;
+   * the destinations follow the chosen holding's warehouse (N78).
    */
   putAwaySourceLocationId?: string;
   onClose: () => void;
@@ -445,7 +448,10 @@ export function MoveStockModal({
 
       // Exact-match-or-refuse in put-away mode; first holding in free-form mode.
       const resolved = resolveMoveSource(hs, { putAwaySourceLocationId });
-      const scope = moveDestinationScope(resolved);
+      // Put-away reads its fixed holding's warehouse only. Free-form reads
+      // every warehouse and narrows at render to the CHOSEN holding's (N78),
+      // because the FROM chip can switch to a holding in another warehouse.
+      const readScope = moveDestinationReadScope(resolved);
 
       // Destination candidates: real placement locations (racks/crates), plus
       // the per-warehouse Unplaced bucket IN FREE-FORM MODE ONLY. Never
@@ -473,12 +479,12 @@ export function MoveStockModal({
         ? ['rack', 'crate']
         : ['rack', 'crate', 'unplaced'];
       //
-      // Narrowed at the QUERY to the scope the resolved source implies, so the
-      // phone never even holds an out-of-warehouse rack; moveDestinationChoices()
-      // re-applies the same scope at render, so a future change to this query
-      // cannot silently widen the picker.
+      // Narrowed at the QUERY to the scope the resolved source implies, so in
+      // put-away the phone never even holds an out-of-warehouse rack;
+      // moveDestinationChoices() applies the chosen holding's scope at render,
+      // so a future change to this query cannot silently widen the picker.
       let ds: MoveDestination[] = [];
-      if (scope.kind !== 'none') {
+      if (readScope.kind !== 'none') {
         // The row's own rack/crate columns (0188) travel too, so tapping a chip
         // can FILL a book's four destination fields rather than only name a row.
         let destQuery = supabase
@@ -488,8 +494,8 @@ export function MoveStockModal({
           .is('deleted_at', null)
           // in-list-bound: destinationKinds is a 2- or 3-element literal (above)
           .in('kind', destinationKinds);
-        if (scope.kind === 'warehouse') {
-          destQuery = destQuery.eq('warehouse_id', scope.warehouseId);
+        if (readScope.kind === 'warehouse') {
+          destQuery = destQuery.eq('warehouse_id', readScope.warehouseId);
         }
         const destRes = await destQuery.order('name', { ascending: true });
         if (cancelled) return;
@@ -547,11 +553,11 @@ export function MoveStockModal({
       // The warehouse name for the confirmation copy — only meaningful under a
       // warehouse scope (put-away), and best-effort: absent, the shared builder
       // simply omits the "in <warehouse>" clause.
-      if (scope.kind === 'warehouse') {
+      if (readScope.kind === 'warehouse') {
         const whRes = await supabase
           .from('warehouses')
           .select('name')
-          .eq('id', scope.warehouseId)
+          .eq('id', readScope.warehouseId)
           .maybeSingle();
         if (cancelled) return;
         const name = (whRes.data as { name?: string } | null)?.name;
@@ -619,7 +625,10 @@ export function MoveStockModal({
   const destChoices = placementDestinationsForSource(
     moveDestinationChoices(destinations, {
       excludeLocationId: fromId,
-      scope: source ? moveDestinationScope(source) : { kind: 'none' },
+      // N78: the CHOSEN holding's warehouse in free-form, so the sheet offers
+      // that warehouse's racks and crates and its one Unplaced bucket, never
+      // one Unplaced per warehouse and other buildings' racks.
+      scope: source ? moveDestinationScope(source, selected) : { kind: 'none' },
       // Owner decision Q4 (0371): a scoped member is offered only warehouses
       // they can write, plus locations with no warehouse. UI only; the
       // transfer route still refuses anything else.
@@ -1073,15 +1082,21 @@ export function MoveStockModal({
                             // NEW_RACK is exempt: it always resolves to a rack,
                             // which every source may move into, and it has no
                             // row in `destinations` to look up.
+                            // N78: and a pick in another warehouse than the
+                            // new holding's, which the list no longer shows.
+                            const picked = destinations.find((d) => d.id === toId);
                             const stale =
                               toId === h.locationId ||
                               (!!toId &&
                                 toId !== NEW_RACK &&
-                                !destinationAllowedForSource(
-                                  destinations.find((d) => d.id === toId),
-                                  h,
-                                  { fixedPutAway: !!putAwaySourceLocationId },
-                                ));
+                                (!destinationAllowedForSource(picked, h, {
+                                  fixedPutAway: !!putAwaySourceLocationId,
+                                }) ||
+                                  (!!source &&
+                                    !destinationInScope(
+                                      picked,
+                                      moveDestinationScope(source, h),
+                                    ))));
                             if (stale) setToId('');
                           }}
                         />
