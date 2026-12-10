@@ -2,7 +2,7 @@
 
 ## What happened
 
-Between 17:50 and 18:28 UTC on 2026-08-17 the staging put-away in L4L North
+Between 17:50 and 18:28 UTC on 2026-08-17 the staging put-away in ACE North
 Region moved books from Staging onto the plain racks "38-B" and "38-C". The
 placement reconciliation (`syncBookCratePlacement`, migration 0336 writer)
 derived the crate half of each book's summary from the destination row — a
@@ -64,7 +64,7 @@ order by l.created_at;
 
 ### Preview result (prod, read-only via MCP, 2026-08-17 ~12:25 PT)
 
-All seven rows are L4L North Region. Destinations: rack "38-B" and rack "38-C"
+All seven rows are ACE North Region. Destinations: rack "38-B" and rack "38-C"
 (both `kind = rack`, no crate columns). Item, location and organization ids
 are left out of this public file; a fresh Part 1 run prints them.
 
@@ -97,7 +97,7 @@ in FOUR independent ways (belt and braces, any one of which alone confines
 the write):
 
 1. the explicit `IN` list of REPAIR ids copied from Part 1, verbatim;
-2. the explicit `organization_id` — L4L North Region's, copied from Part 1
+2. the explicit `organization_id` — ACE North Region's, copied from Part 1
    (every Part 1 row was this org; a wrong id here writes ZERO rows rather
    than the wrong org's rows);
 3. `latest.organization_id = i.organization_id` — the erasure audit row and
@@ -155,7 +155,7 @@ COMMIT only when all three agree; ROLLBACK otherwise.
 --    where i.id = l.item_id
 --      -- (1) the REPAIR ids from Part 1, verbatim
 --      and i.id in ('<REPAIR item id from Part 1>')
---      -- (2) the org, explicitly — L4L North Region's id, from Part 1
+--      -- (2) the org, explicitly — ACE North Region's id, from Part 1
 --      and i.organization_id = '<organization id from Part 1>'
 --      -- (3) the erasure row and the item are the same org's
 --      and l.organization_id = i.organization_id
@@ -218,7 +218,7 @@ id is pasted.
 
 ### Part 2 authoring notes (2026-08-17, ~13:30 PT; SELECT-only re-check)
 
-- The one REPAIR row is unchanged: Of Mice and Men, L4L North Region, both
+- The one REPAIR row is unchanged: Of Mice and Men, ACE North Region, both
   crate keys still NULL, live, `item_type = 'book'`.
 - The audit row shape mirrors `syncBookCratePlacement`'s own write
   (apps/web/src/server/services/inventory.ts, `placement: 'book_crate'`,
@@ -228,7 +228,7 @@ id is pasted.
   `audit_logs.metadata` is un-checked jsonb and `event` is un-checked text.
 - LOCAL REHEARSAL (rolled back, local Supabase only, never prod): the exact
   statement above was run inside `begin … rollback` against a fixture that
-  mirrors the prod shape — the L4L org id, the REPAIR item id with both crate
+  mirrors the prod shape — the ACE org id, the REPAIR item id with both crate
   keys null and rack 38-C, its `stock.transferred` + erasure audit rows, plus
   a DECOY erasure (same shape, other org, other item). Result: `restored 1 |
   audit_rows 1 | items <the REPAIR item id>`; the item read back

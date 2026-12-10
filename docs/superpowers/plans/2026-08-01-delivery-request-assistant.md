@@ -58,7 +58,7 @@ Binding on every task. Copied in substance from the owner brief, `docs/superpowe
 ### Open questions carried into implementation — FLAG, do not decide silently
 
 1. **Subject format for pickup orders.** Brief section 10 demands ONE consistent subject for Zendesk routing. This plan's default (Owner decision 1's stated default): keep the single `Delivery Request — StockPilot Order SO-000049 — <site or warehouse>` format for both types, and let the body's "Fulfillment Method: Pickup" carry the distinction. A pickup-specific subject is a SECOND format and needs the owner's explicit sign-off.
-2. **Is the recipient pair L4L-only or a product feature every org gets?** This plan hard-codes it (Task 2, with the reasoning). A per-org config column is the only option needing a migration and is explicitly deferred.
+2. **Is the recipient pair ACE-only or a product feature every org gets?** This plan hard-codes it (Task 2, with the reasoning). A per-org config column is the only option needing a migration and is explicitly deferred.
 3. **Zendesk intake contract** — does Warehouse A's email intake need a subject prefix, a form token or a structured block to route correctly? Nothing in this repo touches email intake; we cannot detect a mis-route from the app side.
 4. **Durable second home.** The success surface is React state and dies on refresh. `/dashboard/orders/[id]` already has the full `OrderRequestDetail` server-side and would host the same action naturally. This plan ships the success screen ONLY; the order-detail entry point is recorded as the recommended next phase (Task 12, section I) because it needs R8 handling (5 of 41 prod delivery orders have a NULL charter under a `NOT VALID` CHECK).
 
@@ -369,7 +369,7 @@ Expected: FAIL — `No "DELIVERY_REQUEST_EMAIL" export is defined on the "./site
 /**
  * Delivery-request assistant recipients — the ONE definition in the codebase.
  *
- * `to` is Learn4Life's Warehouse A intake mailbox: mail sent there becomes a Zendesk
+ * `to` is Brightpath's Warehouse A intake mailbox: mail sent there becomes a Zendesk
  * ticket through Zendesk's EMAIL INTAKE, which is entirely outside this
  * application. Nothing in StockPilot talks to that intake, so StockPilot can
  * never confirm a ticket exists and must never say that it does.
@@ -450,12 +450,12 @@ describe('formatSiteAddressLines', () => {
       formatSiteAddressLines({
         line1: '1200 Test Ave',
         line2: null,
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
       }),
-    ).toEqual(['1200 Test Ave', 'Fresno, California 93612', 'United States']);
+    ).toEqual(['1200 Test Ave', 'Ashton, California 93612', 'United States']);
   });
 
   it('keeps line2 as its own line when present', () => {
@@ -463,12 +463,12 @@ describe('formatSiteAddressLines', () => {
       formatSiteAddressLines({
         line1: '1200 Test Ave',
         line2: 'Suite 200',
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
       }),
-    ).toEqual(['1200 Test Ave', 'Suite 200', 'Fresno, California 93612', 'United States']);
+    ).toEqual(['1200 Test Ave', 'Suite 200', 'Ashton, California 93612', 'United States']);
   });
 
   it('returns NO lines at all for a null address — 4 of 16 sites have none', () => {
@@ -501,8 +501,8 @@ describe('formatSiteAddressLines', () => {
   it('passes a typo through verbatim instead of guessing — a stored site address may really say "Calfornia"', () => {
     // Data quality is the owner's to fix. Silently "correcting" a site address
     // in an outbound delivery instruction would be worse than reproducing it.
-    expect(formatSiteAddressLines({ city: 'Fresno', region: 'Calfornia', postalCode: '00000' })).toEqual([
-      'Fresno, Calfornia 00000',
+    expect(formatSiteAddressLines({ city: 'Ashton', region: 'Calfornia', postalCode: '00000' })).toEqual([
+      'Ashton, Calfornia 00000',
     ]);
   });
 
@@ -790,8 +790,8 @@ import type { DeliveryRequestInput } from './storefront-logic';
  * about instead of building up from nothing.
  */
 function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryRequestInput {
-  const polo = makeItem({ id: 'i-1', sku: 'APP-POLO-W', name: "L4L Polo (Women's)" });
-  const bottle = makeItem({ id: 'i-2', sku: 'GEN-BOTL', name: 'L4L Water Bottle' });
+  const polo = makeItem({ id: 'i-1', sku: 'APP-POLO-W', name: "ACE Polo (Women's)" });
+  const bottle = makeItem({ id: 'i-2', sku: 'GEN-BOTL', name: 'ACE Water Bottle' });
   return {
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
@@ -800,12 +800,12 @@ function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): Delivery
     warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
       address: {
         line1: '1200 Test Ave',
         line2: null,
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
@@ -867,7 +867,7 @@ describe('buildDeliveryRequestDraft — recipients', () => {
 describe('buildDeliveryRequestDraft — subject', () => {
   it('is ONE format carrying the canonical order number and the destination', () => {
     expect(buildDeliveryRequestDraft(makeDraftInput()).subject).toBe(
-      'Delivery Request — StockPilot Order SO-000049 — CVW Clovis',
+      'Delivery Request — StockPilot Order SO-000049 — ALP Elmont',
     );
   });
 
@@ -894,14 +894,14 @@ describe('buildDeliveryRequestDraft — subject', () => {
 
   it('degrades honestly when the order number is missing', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput({ orderNumber: null }));
-    expect(draft.subject).toBe('Delivery Request — StockPilot Order b3f1c2d4 — CVW Clovis');
+    expect(draft.subject).toBe('Delivery Request — StockPilot Order b3f1c2d4 — ALP Elmont');
     expect(draft.subject).not.toContain('SO-');
   });
 
   it('is a single line — a newline in a subject is a header-injection shape', () => {
     const draft = buildDeliveryRequestDraft(
       makeDraftInput({
-        destination: { id: 'x', name: 'Clovis\nBcc: evil@evil.test', code: null, address: null },
+        destination: { id: 'x', name: 'Elmont\nBcc: evil@evil.test', code: null, address: null },
       }),
     );
     expect(draft.subject).not.toContain('\n');
@@ -914,9 +914,9 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('Fulfillment method: Delivery');
     expect(body).toContain('FROM (WAREHOUSE)\nWarehouse A');
-    expect(body).toContain('DELIVERY DESTINATION\nCVW Clovis (CVW-CLO)');
+    expect(body).toContain('DELIVERY DESTINATION\nALP Elmont (ALP-CLO)');
     expect(body).toContain('1200 Test Ave');
-    expect(body).toContain('Fresno, California 93612');
+    expect(body).toContain('Ashton, California 93612');
   });
 
   it('renders needed-by in the ORG timezone with the zone named, never a raw ISO string', () => {
@@ -935,8 +935,8 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
   it('lists every line with name, SKU and quantity, and a counted heading', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('ITEMS (2 lines, 7 units)');
-    expect(body).toContain("1. L4L Polo (Women's) — APP-POLO-W — qty 5");
-    expect(body).toContain('2. L4L Water Bottle — GEN-BOTL — qty 2');
+    expect(body).toContain("1. ACE Polo (Women's) — APP-POLO-W — qty 5");
+    expect(body).toContain('2. ACE Water Bottle — GEN-BOTL — qty 2');
   });
 
   it('singularizes one line and one unit', () => {
@@ -1026,7 +1026,7 @@ describe('buildDeliveryRequestDraft — pickup body (owner decision: pickup gets
     // destination the order does not have.
     const { body } = buildDeliveryRequestDraft(makeDraftInput({ fulfillmentType: 'pickup' }));
     expect(body).not.toContain('DELIVERY DESTINATION');
-    expect(body).not.toContain('CVW Clovis');
+    expect(body).not.toContain('ALP Elmont');
   });
 });
 
@@ -1119,7 +1119,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
     expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
-    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — CVW Clovis');
+    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — ALP Elmont');
     expect(draft.condensed).toBe(true);
     expect(draft.body).toContain('ITEMS (2 lines, 7 units)');
     expect(draft.body).toContain(
@@ -1145,7 +1145,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
 
   it('keeps the site name so Warehouse A still knows where it goes', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
-    expect(draft.body).toContain('CVW Clovis');
+    expect(draft.body).toContain('ALP Elmont');
   });
 
   it('still adapts to pickup', () => {
@@ -1279,7 +1279,7 @@ function orderHandle(orderNumber: number | null, orderId: string): string {
   return formatOrderNumber(orderNumber) ?? orderId.replace(/-/g, '').slice(0, 8);
 }
 
-/** "CVW Clovis (CVW-CLO)" / "Mendota" — never "Mendota ()". */
+/** "ALP Elmont (ALP-CLO)" / "Mendota" — never "Mendota ()". */
 function siteLabel(site: StorefrontCharter): string {
   const name = toPlainTextLine(site.name);
   const code = site.code ? toPlainTextLine(site.code) : '';
@@ -1844,11 +1844,11 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
       address: {
         line1: '1200 Test Ave',
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
@@ -1866,7 +1866,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
         {
           id: 'i-1',
           sku: 'APP-POLO-W',
-          name: "L4L Polo (Women's)",
+          name: "ACE Polo (Women's)",
           warehouseId: 'wh-1',
           quantityOnHand: 10,
           reservedQuantity: 0,
@@ -1945,7 +1945,7 @@ describe('DeliveryRequestAction — the primary Outlook path', () => {
     expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
     expect(url.searchParams.get('subject')).toContain('SO-000049');
-    expect(url.searchParams.get('body')).toContain('CVW Clovis');
+    expect(url.searchParams.get('body')).toContain('ALP Elmont');
   });
 
   it('opens in a new tab with noopener', async () => {
@@ -2401,7 +2401,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Delivery Request — StockPilot Order SO-000049');
-    expect(dialog).toHaveTextContent('CVW Clovis');
+    expect(dialog).toHaveTextContent('ALP Elmont');
     expect(dialog).toHaveTextContent('1200 Test Ave');
   });
 
@@ -2803,7 +2803,7 @@ import { ReviewModal } from './storefront-overlays';
 const ITEM: CatalogItem = {
   id: 'i-1',
   sku: 'APP-POLO-W',
-  name: "L4L Polo (Women's)",
+  name: "ACE Polo (Women's)",
   warehouseId: 'wh-1',
   quantityOnHand: 10,
   reservedQuantity: 0,
@@ -2829,7 +2829,7 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     summary: {
       warehouseName: 'Warehouse A',
       method: 'delivery' as const,
-      deliverTo: 'CVW Clovis',
+      deliverTo: 'ALP Elmont',
       requestedFor: 'Carsten Hartley-Fowler',
       requesterEmail: 'carsten@site1.test',
       orgTimezone: 'America/Los_Angeles',
@@ -2837,9 +2837,9 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     neededBy: '2026-08-05T09:00',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
-      address: { line1: '1200 Test Ave', city: 'Fresno', region: 'California', postalCode: '93612' },
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
+      address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
     },
     orderUrlBase: 'https://app.stockpilotusa.com',
     submitting: false,
@@ -2916,7 +2916,7 @@ describe('ReviewModal success stage', () => {
           summary: {
             warehouseName: 'Warehouse A',
             method: 'delivery',
-            deliverTo: 'CVW Clovis',
+            deliverTo: 'ALP Elmont',
             requestedFor: 'X',
             requesterEmail: null,
             orgTimezone: 'America/Los_Angeles',
@@ -3107,7 +3107,7 @@ describe('ReviewModal accessibility', () => {
           summary: {
             warehouseName: 'Warehouse A',
             method: 'delivery',
-            deliverTo: 'CVW Clovis',
+            deliverTo: 'ALP Elmont',
             requestedFor: 'Carsten Hartley-Fowler',
             requesterEmail: 'carsten@site1.test',
             orgTimezone: 'America/Los_Angeles',
@@ -3758,7 +3758,7 @@ Add rows recording that destination building, room, priority/urgency, site conta
 - [ ] **Step 7: Write section G — Tests, each command and its REAL result,** copied from Task 11's verification report. **This section must also record the deviation from brief section 34:** no Playwright e2e was written, on the owner's explicit instruction (owner decision 3), because Playwright is not wired into CI (`.github/workflows/ci.yml:34-38,70-92` runs typecheck, vitest, build and pgTAP only), none of the five existing specs creates data, and `auth.setup.ts:15-48` skips without `TEST_USER_EMAIL`/`TEST_USER_PASSWORD` and throws on an MFA account. Name the component tests that carry the coverage instead — open, popup-blocked, mailto, clipboard, clipboard-denied, duplicate-draft, condensed, pickup, keyboard, and the CC on every path.
 - [ ] **Step 8: Write section H — Limitations, plainly:** cannot confirm the employee pressed Send; cannot capture a Zendesk ticket number in this phase; attachments cannot be auto-added through a compose link; ticket status cannot sync without a future integration. Add the four this implementation found: the destination address is a best-effort render of owner-maintained data that contains at least one known typo (a stored site address says "Calfornia"); 4 of 16 sites have no address at all; whether Outlook Web honours the `cc` deep-link parameter in the org's tenant is unverified owner QA; and the success surface is React state, so the assistant is unreachable after a refresh.
 - [ ] **Step 9: Write section I — ONE recommended next phase, recommend only, do not implement.** The recommendation is the **durable second home on `/dashboard/orders/[id]`**: that page already loads the full `OrderRequestDetail` server-side, it survives refresh and navigation, and it is where a manager or the requester goes when the first draft was lost. Note what it additionally requires: R8 handling for the 5 of 41 prod delivery orders whose `delivery_charter_id` is NULL under a `NOT VALID` CHECK, and a decision on who may draft one (owner open question 8). Mention the alternatives considered and rejected for now — persisting a Zendesk ticket number, a direct Zendesk API integration, Microsoft Graph, auto packing slip, delivery status sync — and say why the durable entry point beats all of them on value per unit of risk.
-- [ ] **Step 10: Add the open questions section,** reproducing the four unresolved items from this plan's Global Constraints unchanged: the pickup subject format, whether the recipient pair is L4L-only or a product feature, the Zendesk intake contract, and the durable second home. None may be answered by an implementation detail.
+- [ ] **Step 10: Add the open questions section,** reproducing the four unresolved items from this plan's Global Constraints unchanged: the pickup subject format, whether the recipient pair is ACE-only or a product feature, the Zendesk intake contract, and the durable second home. None may be answered by an implementation detail.
 - [ ] **Step 11: Commit.**
 
 ```bash
@@ -3843,7 +3843,7 @@ The owner's brief is a chat message; only its tail and the CC rules were capture
 None blocks starting this plan. Each blocks the thing it names.
 
 1. **Pickup subject format.** Keep the single "Delivery Request" subject for pickup orders (this plan's default, which keeps Zendesk routing uniform), or introduce a second pickup-specific format? A second format needs explicit sign-off.
-2. **Is the recipient pair L4L-only, or a product feature every org gets?** Hard-coded today. Per-org configuration is the only option that needs a migration.
+2. **Is the recipient pair ACE-only, or a product feature every org gets?** Hard-coded today. Per-org configuration is the only option that needs a migration.
 3. **What is Warehouse A's real Zendesk intake contract?** A required subject prefix, a ticket-form token or a structured body block would change Task 4's output. We cannot detect a mis-route from the app side.
 4. **Should the assistant have a durable second home on `/dashboard/orders/[id]`?** Recommended as the next phase (Task 12 section I). It needs R8 handling for the 5 orphaned delivery orders and a decision on who may draft one.
 5. **Who may draft a delivery request?** Today anyone with `orders:request` reaches the success screen and inherits the existing gate. Should it be narrowed to a role?

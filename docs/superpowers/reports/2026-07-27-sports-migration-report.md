@@ -197,7 +197,7 @@ Migrations 0294-0303 were applied to `xizpqmhhslgzbuqtjubv` on 2026-07-28
 NOTICE was an expected `if exists` skip). The three queries below were run
 immediately after the push. Real numbers:
 
-- **Per-flag counts:** one org carries flags — L4L North Region:
+- **Per-flag counts:** one org carries flags — ACE North Region:
   `sized_but_ungrouped` 100, `name_size_conflict` 1. No other org has any
   flagged row.
 - **Backfill movement:** `sized_rows` 101, `linking_candidates` 101,
@@ -205,7 +205,7 @@ immediately after the push. Real numbers:
   the backfill grouped nothing), `size_stored_but_not_copied` **0** — which
   equals the `ambiguous_size` count of 0, satisfying the consistency rule
   below.
-- **The human queue:** a single `name_size_conflict` row — an L4L sweater
+- **The human queue:** a single `name_size_conflict` row — an ACE sweater
   whose name and SKU say "L" while `custom_fields.size` says `XL`. The
   backfill copied the stored `XL` into `variant_size` (source of truth) and
   flagged the disagreement for review. This is the flag working as designed

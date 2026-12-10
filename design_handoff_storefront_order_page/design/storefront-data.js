@@ -1,26 +1,26 @@
-// StockPilot Storefront — L4L North Region sample catalog
+// StockPilot Storefront — ACE North Region sample catalog
 // Mirrors the production /dashboard/orders/new data shapes.
 (function () {
   const P = "products/";
 
   const ITEMS = [
     // ---- New Hire kit ----------------------------------------------------
-    { sku: "SP-Q2MPL-NHP", name: "L4L New Hire — Planner",             cat: "New Hire", stock: 64,  low: 10, img: P + "planner.png",  loc: "A2-08", freq: 12, desc: "Undated weekly planner with the L4L North Region cover. Part of the standard new-hire kit." },
-    { sku: "SP-M4KPD-NHM", name: "L4L New Hire — Mouse Pad",           cat: "New Hire", stock: 88,  low: 10, img: P + "mousepad.png", loc: "A2-09", freq: 11, desc: "Round fabric-top mouse pad, learn4life mark. Standard new-hire kit item." },
-    { sku: "SP-B7RKS-NHB", name: "L4L New Hire — Backpack",            cat: "New Hire", stock: 41,  low: 10, img: P + "backpack.png", loc: "A2-11", freq: 10, desc: "Grey 15\" laptop backpack with embroidered logo." },
-    { sku: "SP-C9MUG-NHC", name: "L4L New Hire — Coffee Mug",          cat: "New Hire", stock: 120, low: 12, img: P + "mug.png",      loc: "A2-10", freq: 9,  desc: "11 oz ceramic mug, learn4life wordmark." },
-    { sku: "SP-P2WPM-NHW", name: "L4L New Hire — Women's Polo · M",    cat: "New Hire", stock: 18,  low: 20, img: P + "polo-w.png",   loc: "A3-02", freq: 8,  desc: "Navy performance polo, women's cut, embroidered chest logo." },
-    { sku: "SP-P3MPL-NHM", name: "L4L New Hire — Men's Polo · L",      cat: "New Hire", stock: 23,  low: 20, img: P + "polo-m.png",   loc: "A3-04", freq: 8,  desc: "Navy performance polo, men's cut, embroidered chest logo." },
+    { sku: "SP-Q2MPL-NHP", name: "ACE New Hire — Planner",             cat: "New Hire", stock: 64,  low: 10, img: P + "planner.png",  loc: "A2-08", freq: 12, desc: "Undated weekly planner with the ACE North Region cover. Part of the standard new-hire kit." },
+    { sku: "SP-M4KPD-NHM", name: "ACE New Hire — Mouse Pad",           cat: "New Hire", stock: 88,  low: 10, img: P + "mousepad.png", loc: "A2-09", freq: 11, desc: "Round fabric-top mouse pad, brightpath mark. Standard new-hire kit item." },
+    { sku: "SP-B7RKS-NHB", name: "ACE New Hire — Backpack",            cat: "New Hire", stock: 41,  low: 10, img: P + "backpack.png", loc: "A2-11", freq: 10, desc: "Grey 15\" laptop backpack with embroidered logo." },
+    { sku: "SP-C9MUG-NHC", name: "ACE New Hire — Coffee Mug",          cat: "New Hire", stock: 120, low: 12, img: P + "mug.png",      loc: "A2-10", freq: 9,  desc: "11 oz ceramic mug, brightpath wordmark." },
+    { sku: "SP-P2WPM-NHW", name: "ACE New Hire — Women's Polo · M",    cat: "New Hire", stock: 18,  low: 20, img: P + "polo-w.png",   loc: "A3-02", freq: 8,  desc: "Navy performance polo, women's cut, embroidered chest logo." },
+    { sku: "SP-P3MPL-NHM", name: "ACE New Hire — Men's Polo · L",      cat: "New Hire", stock: 23,  low: 20, img: P + "polo-m.png",   loc: "A3-04", freq: 8,  desc: "Navy performance polo, men's cut, embroidered chest logo." },
 
     // ---- Community Events (8) ---------------------------------------------
-    { sku: "SP-C1BTL-CE5", name: "L4L Clear Water Bottle with Black Lid", cat: "Community Events", stock: 96,  low: 15, img: P + "bottle.png",    loc: "C1-02", freq: 6, desc: "24 oz clear bottle with flip lid and full-color logo." },
-    { sku: "SP-C2TWL-CE6", name: "L4L Cooling Towel",                     cat: "Community Events", stock: 22,  low: 25, img: P + "towel.png",     loc: "C1-04", freq: 4, desc: "Evaporative cooling towel in printed sleeve — summer event staple." },
-    { sku: "SP-C3FAN-CE7", name: "L4L Hand Fan",                          cat: "Community Events", stock: 75,  low: 15, img: P + "fan.png",       loc: "C1-05", freq: 3, desc: "Die-cut paper hand fan on wood stick, learn4life print." },
-    { sku: "SP-C4SAN-CE8", name: "L4L Hand Sanitizer",                    cat: "Community Events", stock: 218, low: 20, img: P + "sanitizer.png", loc: "C1-01", freq: 7, desc: "1 oz carabiner sanitizer, citrus scent." },
-    { sku: "SP-D4BAG-CE1", name: "L4L Drawstring Bag",                    cat: "Community Events", stock: 340, low: 25, loc: "C2-01", desc: "Lightweight cinch bag for event giveaways." },
-    { sku: "SP-L8YRD-CE2", name: "L4L Lanyard — Rainbow",                 cat: "Community Events", stock: 512, low: 40, loc: "C2-02", desc: "Rainbow-gradient lanyard with plastic clip." },
-    { sku: "SP-S2STK-CE3", name: "L4L Sticker Sheet",                     cat: "Community Events", stock: 0,   low: 50, loc: "C2-03", desc: "Kiss-cut sticker sheet, 8 designs." },
-    { sku: "SP-T6RNR-CE4", name: "L4L Event Table Runner",                cat: "Community Events", stock: 6,   low: 8,  loc: "C2-05", desc: "6 ft fitted table runner, full-bleed print." },
+    { sku: "SP-C1BTL-CE5", name: "ACE Clear Water Bottle with Black Lid", cat: "Community Events", stock: 96,  low: 15, img: P + "bottle.png",    loc: "C1-02", freq: 6, desc: "24 oz clear bottle with flip lid and full-color logo." },
+    { sku: "SP-C2TWL-CE6", name: "ACE Cooling Towel",                     cat: "Community Events", stock: 22,  low: 25, img: P + "towel.png",     loc: "C1-04", freq: 4, desc: "Evaporative cooling towel in printed sleeve — summer event staple." },
+    { sku: "SP-C3FAN-CE7", name: "ACE Hand Fan",                          cat: "Community Events", stock: 75,  low: 15, img: P + "fan.png",       loc: "C1-05", freq: 3, desc: "Die-cut paper hand fan on wood stick, brightpath print." },
+    { sku: "SP-C4SAN-CE8", name: "ACE Hand Sanitizer",                    cat: "Community Events", stock: 218, low: 20, img: P + "sanitizer.png", loc: "C1-01", freq: 7, desc: "1 oz carabiner sanitizer, citrus scent." },
+    { sku: "SP-D4BAG-CE1", name: "ACE Drawstring Bag",                    cat: "Community Events", stock: 340, low: 25, loc: "C2-01", desc: "Lightweight cinch bag for event giveaways." },
+    { sku: "SP-L8YRD-CE2", name: "ACE Lanyard — Rainbow",                 cat: "Community Events", stock: 512, low: 40, loc: "C2-02", desc: "Rainbow-gradient lanyard with plastic clip." },
+    { sku: "SP-S2STK-CE3", name: "ACE Sticker Sheet",                     cat: "Community Events", stock: 0,   low: 50, loc: "C2-03", desc: "Kiss-cut sticker sheet, 8 designs." },
+    { sku: "SP-T6RNR-CE4", name: "ACE Event Table Runner",                cat: "Community Events", stock: 6,   low: 8,  loc: "C2-05", desc: "6 ft fitted table runner, full-bleed print." },
 
     // ---- Conference Item (9) ----------------------------------------------
     { sku: "SP-B1NNR-CF1", name: "Retractable Banner — 33\"",   cat: "Conference Item", stock: 4,   low: 5,  loc: "D1-01", desc: "Roll-up banner stand with padded case." },
@@ -28,7 +28,7 @@
     { sku: "SP-B5HLD-CF3", name: "Badge Holders — 50 ct",       cat: "Conference Item", stock: 63,  low: 10, loc: "D1-04" },
     { sku: "SP-P7PEN-CF4", name: "Click Pens — 100 ct",         cat: "Conference Item", stock: 44,  low: 10, loc: "D1-05" },
     { sku: "SP-L9PAD-CF5", name: "Legal Pads — 12 ct",          cat: "Conference Item", stock: 76,  low: 12, loc: "D1-06" },
-    { sku: "SP-T2TOT-CF6", name: "L4L Tote Bag",                cat: "Conference Item", stock: 130, low: 20, loc: "D2-01" },
+    { sku: "SP-T2TOT-CF6", name: "ACE Tote Bag",                cat: "Conference Item", stock: 130, low: 20, loc: "D2-01" },
     { sku: "SP-C4HUB-CF7", name: "Charging Hub — 6 port",       cat: "Conference Item", stock: 11,  low: 6,  loc: "D2-03" },
     { sku: "SP-E6ESL-CF8", name: "Easel Stand — Folding",       cat: "Conference Item", stock: 7,   low: 8,  loc: "D2-04" },
     { sku: "SP-C8CLK-CF9", name: "Presentation Clicker",        cat: "Conference Item", stock: 13,  low: 6,  loc: "D2-05" },
@@ -93,25 +93,25 @@
   ];
 
   const WAREHOUSES = [
-    { id: "Warehouse A", name: "Warehouse A — Fresno",       sub: "L4L North Region · default" },
-    { id: "DC1", name: "DC1 — Sacramento",   sub: "L4L North Region" },
-    { id: "DC2", name: "DC2 — San Diego",    sub: "L4L South Region" },
-    { id: "DC7", name: "DC7 — Bakersfield",  sub: "L4L Central Region" },
+    { id: "Warehouse A", name: "Warehouse A — Ashton",       sub: "ACE North Region · default" },
+    { id: "DC1", name: "DC1 — Sacramento",   sub: "ACE North Region" },
+    { id: "DC2", name: "DC2 — San Diego",    sub: "ACE South Region" },
+    { id: "DC7", name: "DC7 — Bakersfield",  sub: "ACE Central Region" },
   ];
 
   const SITES = [
-    { id: "fresno-main", name: "Fresno — Main Campus",      sub: "2800 W Sample Ave" },
-    { id: "fresno-na",   name: "Fresno — North Annex",      sub: "1100 E Test Ave" },
+    { id: "ashton-main", name: "Ashton — Main Campus",      sub: "2800 W Sample Ave" },
+    { id: "ashton-na",   name: "Ashton — North Annex",      sub: "1100 E Test Ave" },
     { id: "bakers",      name: "Bakersfield Center",        sub: "500 Example Ave" },
     { id: "modesto",     name: "Modesto Site",              sub: "1600 Demo Rd" },
-    { id: "visalia",     name: "Visalia Learning Center",   sub: "300 NW Sample St" },
+    { id: "hilltop",     name: "Hilltop Learning Center",   sub: "300 NW Sample St" },
   ];
 
   const PEOPLE = [
     { id: "you",  name: "Carsten Hartley Fowler", sub: "Super Admin · you" },
-    { id: "mg",   name: "Maria Gutierrez",        sub: "Site Coordinator · Fresno" },
+    { id: "mg",   name: "Maria Gutierrez",        sub: "Site Coordinator · Ashton" },
     { id: "dc",   name: "DeShawn Carter",         sub: "Teacher · North Annex" },
-    { id: "at",   name: "Alyssa Tran",            sub: "Front Office · Fresno" },
+    { id: "at",   name: "Alyssa Tran",            sub: "Front Office · Ashton" },
     { id: "so",   name: "Sam Okafor",             sub: "Events · North Region" },
     { id: "jl",   name: "Jordan Lee",             sub: "IT · North Region" },
   ];

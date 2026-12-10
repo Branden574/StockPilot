@@ -10,7 +10,7 @@
 
 Make the Phase 1 entitlement foundation **owner-operable**: a Settings → Modules page where an owner/admin toggles optional/premium modules on/off org-wide (the first *visible* payoff of the foundation), plus the two follow-ups the foundation deferred — a graceful "module not enabled" route page, and mobile entitlement refresh on org switch.
 
-Phase 1 already shipped: `MODULE_REGISTRY` + resolver in `packages/core`; `organization_modules` table + `module_enabled()` helper + `domain_pack`; `ServiceContext.enabledModules` + `assertModuleEnabled`; web sidebar + mobile drawer/tabs derived from the registry; L4L grandfathered with every module enabled. Phase 2 only adds the human controls + the two UX gaps.
+Phase 1 already shipped: `MODULE_REGISTRY` + resolver in `packages/core`; `organization_modules` table + `module_enabled()` helper + `domain_pack`; `ServiceContext.enabledModules` + `assertModuleEnabled`; web sidebar + mobile drawer/tabs derived from the registry; ACE grandfathered with every module enabled. Phase 2 only adds the human controls + the two UX gaps.
 
 ## Scope
 
@@ -28,7 +28,7 @@ Phase 1 already shipped: `MODULE_REGISTRY` + resolver in `packages/core`; `organ
 - Toggling a module off removes it from the web sidebar (after `revalidatePath`), the mobile drawer/tabs (after refresh), and makes its routes render `ModuleNotEnabled` + its service entry points 403 — toggling on restores all of it.
 - Dependency coherence always holds: you cannot end in a state where an enabled module's required dep is disabled.
 - Every toggle writes an `audit_logs` row.
-- **Zero behavior change for L4L** until someone actually toggles (it starts all-enabled).
+- **Zero behavior change for ACE** until someone actually toggles (it starts all-enabled).
 - Mobile: switching active org reflects the new org's enabled modules in the drawer/tabs.
 
 ---
@@ -84,7 +84,7 @@ This replaces the current behavior where the page's service call throws `module_
 - **Disabled route:** with a module disabled, its page renders `ModuleNotEnabled` (not the error boundary); owner sees the settings CTA.
 - **Sidebar integration:** after disabling, `navForRole(role, enabledModules)` drops the module (already covered by Phase 1 resolver tests; add an action→revalidate integration check).
 - **Mobile:** `setActiveOrg` re-fetches entitlements; drawer reflects the new org.
-- **Backwards-compat:** L4L (all enabled) renders every toggle on; no behavior change until a toggle flips.
+- **Backwards-compat:** ACE (all enabled) renders every toggle on; no behavior change until a toggle flips.
 
 ## Files
 - **New:** `packages/core/src/modules/change-set.ts` (+ test); `apps/web/src/app/(dashboard)/dashboard/settings/modules/page.tsx` + client `module-toggles.tsx`; `apps/web/src/components/dashboard/module-not-enabled.tsx`; `setModuleEnabledAction` (in `organization.ts` or new `module-settings.ts`) + test.

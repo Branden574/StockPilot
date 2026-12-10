@@ -13,7 +13,7 @@ Build a reusable, multi-connector **integration framework** and prove it with a 
 ## Non-negotiable guarantees (preserve current behavior)
 - **One-way export only.** No QuickBooks → StockPilot writes. No mutation of `inventory_items`, books (`item_type='book'`), quantities, or `stock_movements`.
 - **No QBO Item objects.** Bill lines are account-based (GL), so QuickBooks never becomes a second inventory system-of-record.
-- **Off by default.** A new entitlement-gated module, grandfathered **disabled** for existing orgs (L4L). Invisible until an owner/admin connects QuickBooks.
+- **Off by default.** A new entitlement-gated module, grandfathered **disabled** for existing orgs (ACE). Invisible until an owner/admin connects QuickBooks.
 - **Out-of-band.** Runs on the existing transactional outbox + a cron drainer — never in the receive/stock write path. A QBO failure retries in the background and never affects the receipt or stock.
 
 ## Scope
@@ -98,7 +98,7 @@ Copy the `weekly-digest`/`purge-ai-chat-history` shape: `runtime='nodejs'`, `dyn
 - **Auth/secrets:** `connector_secret_get`/`put` callable only by service-role (RLS/grant test); no `authenticated` SELECT path to tokens.
 - **Settings:** Integrations page redirects non-`integrations:manage`; connect creates a `pending` row + state; disconnect deletes the secret + audits.
 - **Sandbox e2e (manual):** connect a QBO sandbox company; post a receipt → a Bill appears; trigger a valuation snapshot → a balanced JE appears; re-drain → no duplicates.
-- **Backwards-compat:** L4L with `integrations` off → no Integrations tile, drainer no-ops (no active connection), zero change to receiving/items/books.
+- **Backwards-compat:** ACE with `integrations` off → no Integrations tile, drainer no-ops (no active connection), zero change to receiving/items/books.
 
 ## Suggested internal build order (for the plan)
 Framework first (migration + Vault RPCs + connector interface/registry + drainer with a no-op/echo connector + `integrations` module/grandfather/permission) → Integrations settings + ConnectionsService → QBO OAuth connect/callback/refresh → receipt→Bill → monthly valuation JE. Each is a separable, testable slice; the valuation JE is the last.

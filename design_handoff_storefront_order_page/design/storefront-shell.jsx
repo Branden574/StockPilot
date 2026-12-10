@@ -60,7 +60,7 @@ const SFIcon = ({ name, size = 16, stroke = 1.5 }) => {
 };
 
 // =========================================================================
-// Sidebar — mirrors the production L4L North Region nav
+// Sidebar — mirrors the production ACE North Region nav
 // =========================================================================
 function SFSidebar() {
   const sections = [
@@ -105,7 +105,7 @@ function SFSidebar() {
       </div>
       <button className="org-pill" type="button">
         <span className="dot"></span>
-        <span style={{ flex: 1 }}>L4L North Region</span>
+        <span style={{ flex: 1 }}>ACE North Region</span>
         <SFIcon name="chevD" size={12} />
       </button>
       <nav className="nav">
@@ -125,7 +125,7 @@ function SFSidebar() {
         <div className="avatar">BV</div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="user-name">Carsten Hartley Fowler</div>
-          <div className="user-role">Super Admin · L4L North Region</div>
+          <div className="user-role">Super Admin · ACE North Region</div>
         </div>
       </div>
     </aside>

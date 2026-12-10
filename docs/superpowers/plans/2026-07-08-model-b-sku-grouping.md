@@ -18,7 +18,7 @@
 - **Repeated rack numbers across charters are intentional** — a placement is unique by (sku, charter, rack); never dedupe them away.
 - **Value stays whole**; per-charter value/breakdown is an OPTIONAL report filter only.
 - **Per-company configurability of propagation is DEFERRED (YAGNI)** — hardcode propagate-by-SKU.
-- **Web + mobile parity. TDD. Adversarial review each phase. Live demo-org verification** (StockPilot Demo Co, org 71b27a4a…; seed a parallel Chromebook-across-charters fixture — L4L is the owner's real org, do not mutate it in tests). **NO Claude/Anthropic co-author trailers.**
+- **Web + mobile parity. TDD. Adversarial review each phase. Live demo-org verification** (StockPilot Demo Co, org 71b27a4a…; seed a parallel Chromebook-across-charters fixture — ACE is the owner's real org, do not mutate it in tests). **NO Claude/Anthropic co-author trailers.**
 - Phase 1 (advisory matching) stays LIVE as the interim throughout.
 
 ---
@@ -53,9 +53,9 @@ const row = (o: Partial<{ id: string; sku: string; name: string; lineQuantity: n
 describe('groupPlacementsBySku', () => {
   it('sums placements of one SKU into a single group total, preserving each placement', () => {
     const groups = groupPlacementsBySku([
-      row({ id: 'a', sku: 'SP-GDEM4-G01', lineQuantity: 75, charterName: 'CVW-Manchester' }),
-      row({ id: 'b', sku: 'SP-GDEM4-G01', lineQuantity: 100, charterName: 'CVLYII-Visalia' }),
-      row({ id: 'c', sku: 'SP-GDEM4-G01', lineQuantity: 106, charterName: 'CVSII-Madera' }),
+      row({ id: 'a', sku: 'SP-GDEM4-G01', lineQuantity: 75, charterName: 'ALP-Brookfield' }),
+      row({ id: 'b', sku: 'SP-GDEM4-G01', lineQuantity: 100, charterName: 'ALPHII-Hilltop' }),
+      row({ id: 'c', sku: 'SP-GDEM4-G01', lineQuantity: 106, charterName: 'BETII-Marlow' }),
     ]);
     expect(groups).toHaveLength(1);
     expect(groups[0].sku).toBe('SP-GDEM4-G01');
@@ -157,9 +157,9 @@ it('groups placements of one SKU into a single row showing the summed total, exp
   render(
     <InventoryTable items={rows} lookups={EMPTY_LOOKUPS} total={1} pageSize={30}
       instant={{ items: rows, view: 'items', placement: { g: [
-        { locationId: 'L1', label: 'CVW-Manchester · 1-A', kind: 'rack', quantity: 75 },
-        { locationId: 'L2', label: 'CVLYII-Visalia · 1-C', kind: 'rack', quantity: 100 },
-        { locationId: 'L3', label: 'CVSII-Madera · 2-A', kind: 'rack', quantity: 106 },
+        { locationId: 'L1', label: 'ALP-Brookfield · 1-A', kind: 'rack', quantity: 75 },
+        { locationId: 'L2', label: 'ALPHII-Hilltop · 1-C', kind: 'rack', quantity: 100 },
+        { locationId: 'L3', label: 'BETII-Marlow · 2-A', kind: 'rack', quantity: 106 },
       ] } }} />,
   );
   // ONE SKU row, headline total 281 (not three separate rows by default)
@@ -167,8 +167,8 @@ it('groups placements of one SKU into a single row showing the summed total, exp
   expect(screen.getAllByRole('link', { name: 'Acer Chromebook' })).toHaveLength(1);
   // Expand → placements visible
   await user.click(screen.getByRole('button', { name: /expand|show placements|SP-GDEM4-G01/i }));
-  expect(screen.getByText('CVW-Manchester · 1-A')).toBeInTheDocument();
-  expect(screen.getByText('CVSII-Madera · 2-A')).toBeInTheDocument();
+  expect(screen.getByText('ALP-Brookfield · 1-A')).toBeInTheDocument();
+  expect(screen.getByText('BETII-Marlow · 2-A')).toBeInTheDocument();
 });
 ```
 
@@ -273,7 +273,7 @@ Define `const SHARED_ITEM_FIELDS = ['name','sku','unit_cost','retail_price','des
 
 **Interfaces:**
 - Consumes: `groupPlacementsBySku` (Task 1) OR a passed-in `skuTotalBySku: Map<string, number>` computed in the page from the full items list.
-- Produces: each preview row shows `SKU total: 281 → 381` as the headline AND `Placement (CVW-Manchester · 1-A): 100 → 200` as the sub-line for the specific target. A create-new placement shows placement `0 → qty`; the SKU total still rises by qty.
+- Produces: each preview row shows `SKU total: 281 → 381` as the headline AND `Placement (ALP-Brookfield · 1-A): 100 → 200` as the sub-line for the specific target. A create-new placement shows placement `0 → qty`; the SKU total still rises by qty.
 
 - [ ] **Step 1: Write the failing test** — a line landing in one placement of a SKU that totals 281 shows both "281 → 381" and the placement "100 → 200" (or "new placement 0 → 100").
 - [ ] **Step 2: FAIL.** **Step 3:** compute the SKU aggregate (sum of same-sku placements' current qty) in the page and thread it in; render both lines in `buildPreview`/the component. Keep it a pure projection (no writes). **Step 4: PASS.**
@@ -328,7 +328,7 @@ Define `const SHARED_ITEM_FIELDS = ['name','sku','unit_cost','retail_price','des
 
 ### Task 9: Live demo-org verification
 
-- [ ] Seed in StockPilot Demo Co (org 71b27a4a…): one Chromebook SKU as THREE placement rows under three real demo charters (South Campus / North Campus etc. — demo charters, NOT L4L's) with distinct racks + quantities summing to a known total; ensure each row shares the SKU.
+- [ ] Seed in StockPilot Demo Co (org 71b27a4a…): one Chromebook SKU as THREE placement rows under three real demo charters (South Campus / North Campus etc. — demo charters, NOT ACE's) with distinct racks + quantities summing to a known total; ensure each row shares the SKU.
 - [ ] Verify live: (a) Items list shows ONE Chromebook row = the summed total, expandable to the 3 placements with charter·rack·qty; (b) editing the unit cost on one placement updates all three (shared), editing one placement's charter changes only that row (local); (c) editing the SKU on one re-keys all three; (d) an import into one charter/rack shows the preview "total → total+qty" AND the target placement; (e) a scan of the shared code offers the placement picker. Screenshots each.
 - [ ] Delete the demo fixtures. Report PASS/FAIL per check.
 

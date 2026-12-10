@@ -107,7 +107,7 @@ Automated: extend `apps/web/src/server/actions/inventory.test.ts` (or a new file
 
 ## Out-of-scope follow-ups
 
-- AI tool: `draftPos({ filter })` so Gemini can chat "draft restock POs for everything below reorder at L4L Fresno"
+- AI tool: `draftPos({ filter })` so Gemini can chat "draft restock POs for everything below reorder at ACE Ashton"
 - Preview-and-edit modal before commit (skip-and-go is the v1 trade-off)
 - "Skip if a draft PO already exists for this item from this supplier" idempotency
 - Email confirmation when drafts are created

@@ -64,7 +64,7 @@ sets local state and swaps the modal body in place:
   `listOrderDrivers`, `getOrderDetail`, `recordPickedLine`. The standing "web features default to
   mobile too" rule has **no surface to attach to** here.
 
-Prod confirms scope: L4L North Region has 64 orders, **100% `source='internal'`** — zero portal, zero
+Prod confirms scope: ACE North Region has 64 orders, **100% `source='internal'`** — zero portal, zero
 public_link. Build for the internal storefront only.
 
 ---
@@ -373,7 +373,7 @@ Prod counts from `xizpqmhhslgzbuqtjubv` (78 order_requests, 150 order_request_li
 | **Requester phone** | `order_requests.requester_phone` | **EXISTS but effectively dead on this path.** The internal storefront hardcodes `requesterPhone: null` (`orders-storefront.tsx:763`). Only 10/78 prod rows have one (all from the public-link path). |
 | **Fulfillment method** | `order_requests.fulfillment_type text NOT NULL DEFAULT 'delivery'`, CHECK `order_requests_fulfillment_type_chk` ∈ `{'pickup','delivery'}` | **EXISTS and is reliable.** ⚠️ DB default is `'delivery'` but the server action's zod default is `'pickup'` (`actions/order-requests.ts:52`) — a rolling-deploy safety for old clients. Do not assume they agree. |
 | **Delivery destination (site)** | `order_requests.delivery_charter_id` → `charters.id` (FK `order_requests_delivery_charter_id_fkey`, ON DELETE RESTRICT). UI calls a charter a **"site"**. | **EXISTS — but see the constraint hole below.** Guarded by `order_requests_delivery_target_chk`: `(delivery AND charter NOT NULL) OR (pickup AND charter NULL)`. |
-| — destination **street/city/state/zip** | `charters.address` **jsonb**, keys `line1`, `line2`, `city`, `region`, `postalCode`, `country` (camelCase; **`region`, not `state`**) | **EXISTS in DB, ABSENT everywhere the feature can currently see it.** 12/16 charters have an address; 4 have `null`. Not in `loadChartersForWarehouse` (`orders-new-catalog.ts:240-263`), not in `OrderRequestsService.get()`. Sample shape (synthetic values): `a site → {"city":"Fresno","line1":"1200 Test Ave","region":"California","country":"United States","postalCode":"00000"}`. ⚠️ Data quality is imperfect — a stored site address may hold a typo such as `"region":"Calfornia"` (sic), or a city that does not match its ZIP. |
+| — destination **street/city/state/zip** | `charters.address` **jsonb**, keys `line1`, `line2`, `city`, `region`, `postalCode`, `country` (camelCase; **`region`, not `state`**) | **EXISTS in DB, ABSENT everywhere the feature can currently see it.** 12/16 charters have an address; 4 have `null`. Not in `loadChartersForWarehouse` (`orders-new-catalog.ts:240-263`), not in `OrderRequestsService.get()`. Sample shape (synthetic values): `a site → {"city":"Ashton","line1":"1200 Test Ave","region":"California","country":"United States","postalCode":"00000"}`. ⚠️ Data quality is imperfect — a stored site address may hold a typo such as `"region":"Calfornia"` (sic), or a city that does not match its ZIP. |
 | — destination **building** | — | **ABSENT.** No `building` field on `charters.address`, on `order_requests`, or anywhere in the public schema. |
 | — destination **room** | — | **ABSENT.** Same. If Warehouse A needs "deliver to Room 214, B Wing" there is nowhere to put it except `order_requests.notes` free text. |
 | — destination **contact name** | `charters.contact_name` | **Schema-present, DATA-ABSENT: 0 of 16 charters populated.** Will render blank. |
@@ -395,7 +395,7 @@ Prod counts from `xizpqmhhslgzbuqtjubv` (78 order_requests, 150 order_request_li
 | **Priority / urgency / rush** | — | **ABSENT.** `order_requests` has no `priority`, `urgency`, `rush`, or `is_expedited` column. The only `priority` column in the entire public schema is `support_tickets.priority`. **The brief's priority field does not exist for orders.** |
 | **Delivery instructions** | — | **ABSENT.** No `delivery_instructions` / `dropoff_instructions` / `ship_to` column. A schema-wide scan for `instruction\|dropoff\|drop_off\|ship_to\|deliver_to` matched only `public_request_links.instructions` (unrelated — public-link page copy). |
 | **Destination address snapshot** | — | **ABSENT.** Unlike `unit_cost_at_request` (which snapshots price at request time), no address or contact is copied onto `order_requests`. Editing a charter's address retroactively changes what every historical order "was shipped to". |
-| **`wh-a@sampleorg.test`** | — | **ABSENT from code AND DB.** Zero hits for `wh-a@` or the customer's mail domain in `apps/web/src`, `apps/mobile`, `packages`, `docs` (only match is an unrelated Zendesk subdomain placeholder at `components/zendesk/zendesk-quick-access.tsx:71`). `public.organizations` has 33 columns and none is an ops/settings email; there is **no `organization_settings` table**. `warehouses.contact_email` for L4L's Warehouse A holds the Warehouse A lead's address (`jstone@site1.test` in this repository's samples) — **not** the Warehouse A intake address. |
+| **`wh-a@sampleorg.test`** | — | **ABSENT from code AND DB.** Zero hits for `wh-a@` or the customer's mail domain in `apps/web/src`, `apps/mobile`, `packages`, `docs` (only match is an unrelated Zendesk subdomain placeholder at `components/zendesk/zendesk-quick-access.tsx:71`). `public.organizations` has 33 columns and none is an ops/settings email; there is **no `organization_settings` table**. `warehouses.contact_email` for ACE's Warehouse A holds the Warehouse A lead's address (`jstone@site1.test` in this repository's samples) — **not** the Warehouse A intake address. |
 
 ### The honest substitute for "delivery destination"
 
@@ -431,7 +431,7 @@ For **pickup** orders there is no destination at all in the data — only the sy
    Three options: (a) hard-code next to `SITE_URL` in `apps/web/src/lib/site.ts`; (b)
    `NEXT_PUBLIC_DELIVERY_REQUEST_EMAIL` env var — requires edits in **three** code locations plus
    `.env.example` plus Vercel (§4); (c) a new config column — the only option needing a migration.
-   **Which, and is this L4L-only or a product feature every org gets?**
+   **Which, and is this ACE-only or a product feature every org gets?**
 
 2. **Pickup vs delivery eligibility — Option A (hide) or Option B (secondary action)?**
    *What the code supports:* `summary.method` is already on the success screen

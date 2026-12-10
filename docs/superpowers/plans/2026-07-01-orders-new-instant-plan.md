@@ -1,7 +1,7 @@
 # /dashboard/orders/new — root cause of the 5–6s loads + the plan for a truly instant page
 
 **Date:** 2026-07-01 (evening session, after perf fixes 4–6 shipped)
-**Scope:** the owner's account, org L4L North Region
+**Scope:** the owner's account, org ACE North Region
 (`63c13e64-92a6-4ea4-9936-6a2c26a85b4a`), Warehouse A, 353 catalog items.
 **Bar:** warm loads <500ms to the real storefront shell and <1.5s to the full
 grid; cold loads never show a blank/generic skeleton for more than ~1s.
@@ -82,7 +82,7 @@ The owner has effectively **never seen the warm path** of fixes 4–6.
 | warehouses **heavy embed** (`WarehousesService.list`) | 6,045 | 25.1ms | **731.7ms** |
 | inventory_items catalog select | 144 | 70.3ms | 173.7ms |
 
-### 2.3 Data-shape facts (prod SQL, org L4L / Warehouse A)
+### 2.3 Data-shape facts (prod SQL, org ACE / Warehouse A)
 
 - 353 catalog items, 10 categories + 6 uncategorized (→ 11 sections in "All").
 - 355 `item_images` rows; 348 items with an image.

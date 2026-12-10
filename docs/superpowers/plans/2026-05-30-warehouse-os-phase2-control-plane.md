@@ -324,7 +324,7 @@ and compose it gated on `organization:update`:
     ...(hasPermission(ctx.role, 'organization:update') ? MODULES_SECTIONS : []),
 ```
 
-- [ ] **Step 4: Verify.** `cd apps/web && npx tsc --noEmit && npx eslint src/app/\(dashboard\)/dashboard/settings/modules/page.tsx src/components/settings/module-toggles.tsx`. Manually: as owner, `/dashboard/settings/modules` lists all modules with L4L all-on; toggling Rentals off removes it from the sidebar (after revalidate); as staff, the page redirects to `/dashboard` and no Modules tile shows.
+- [ ] **Step 4: Verify.** `cd apps/web && npx tsc --noEmit && npx eslint src/app/\(dashboard\)/dashboard/settings/modules/page.tsx src/components/settings/module-toggles.tsx`. Manually: as owner, `/dashboard/settings/modules` lists all modules with ACE all-on; toggling Rentals off removes it from the sidebar (after revalidate); as staff, the page redirects to `/dashboard` and no Modules tile shows.
 
 - [ ] **Step 5: Commit.**
 ```bash
@@ -391,7 +391,7 @@ return {
   ...(orgId ? { 'X-Organization-Id': orgId } : {}),
 };
 ```
-(For single-org L4L this equals the default org → no behavior change.)
+(For single-org ACE this equals the default org → no behavior change.)
 
 - [ ] **Step 2: Make `useEnabledModules` refreshable.** In `enabled-modules.ts`, add a tiny module-level subscriber set + `refreshEnabledModules()` that re-reads + notifies, and have `useEnabledModules` subscribe (mirroring the `use-workspace` listener pattern):
 ```ts
@@ -410,7 +410,7 @@ void syncNow().then(() => refreshEnabledModules());
 ```
 `syncNow()` now pulls the snapshot scoped to the new org (Step 1) and persists `enabled_modules`; `refreshEnabledModules()` makes the drawer/tabs re-read it. While the pull is in flight, the existing `DEFAULT_ENABLED_MODULES` fallback keeps the drawer/tabs populated.
 
-- [ ] **Step 4: Verify.** `cd apps/mobile && npx tsc --noEmit`. (Single-org L4L: behavior unchanged — same org, same modules.) If a second test org with differing modules is available, switching orgs updates the drawer/tabs without a remount.
+- [ ] **Step 4: Verify.** `cd apps/mobile && npx tsc --noEmit`. (Single-org ACE: behavior unchanged — same org, same modules.) If a second test org with differing modules is available, switching orgs updates the drawer/tabs without a remount.
 
 - [ ] **Step 5: Commit.**
 ```bash
@@ -422,7 +422,7 @@ git commit -m "feat(mobile): refresh entitlements on org switch (X-Organization-
 
 ## Final verification (definition of done)
 - [ ] `cd packages/core && npx vitest run` and `cd apps/web && npx vitest run` → all PASS; both `npx tsc --noEmit` clean; `cd apps/mobile && npx tsc --noEmit` clean.
-- [ ] Owner: Settings → Modules lists all modules (L4L all-on); disabling Rentals removes it from the sidebar and `/dashboard/rentals` shows ModuleNotEnabled; the cascade confirm appears when disabling Purchase orders (also disables Receiving + PO imports); re-enabling restores everything.
+- [ ] Owner: Settings → Modules lists all modules (ACE all-on); disabling Rentals removes it from the sidebar and `/dashboard/rentals` shows ModuleNotEnabled; the cascade confirm appears when disabling Purchase orders (also disables Receiving + PO imports); re-enabling restores everything.
 - [ ] Staff: no Modules tile, `/dashboard/settings/modules` redirects to `/dashboard`.
 - [ ] Every toggle writes an `audit_logs` row (`module.enabled`/`module.disabled`).
 - [ ] No migration needed (uses Phase 1's `organization_modules`). Web ships via Vercel on merge; mobile via OTA (native-safe — pure JS) — flag to user, don't auto-publish.

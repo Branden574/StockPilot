@@ -201,7 +201,7 @@ select is(
     jsonb_build_object('category', 'password_guessing', 'outcome', 'blocked',
       'reason', 'wrong_password', 'source', 'web',
       'organization_id', 'a0472000-0000-0000-0000-0000000000a1',
-      'country', 'US', 'city', 'Fresno', 'source_hash', repeat('a', 32)),
+      'country', 'US', 'city', 'Ashton', 'source_hash', repeat('a', 32)),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked',
       'reason', 'env_file', 'source', 'web', 'country', 'NL', 'city', 'Amsterdam'),
     jsonb_build_object('category', 'bots', 'outcome', 'blocked',
@@ -215,7 +215,7 @@ select is(
     jsonb_build_object('category', 'password_guessing', 'outcome', 'blocked',
       'reason', 'wrong_password', 'source', 'web',
       'organization_id', 'a0472000-0000-0000-0000-0000000000a1',
-      'country', 'US', 'city', 'Fresno', 'source_hash', repeat('a', 32), 'count', 2))),
+      'country', 'US', 'city', 'Ashton', 'source_hash', repeat('a', 32), 'count', 2))),
   1,
   '0472/30: a repeat of the same kind in the same minute is stored');
 reset role;
@@ -276,11 +276,11 @@ select is(
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_hexid', 'source', 'web', 'city', 'abcdefab-abcd-abcd-abcd-abcdefabcdef'),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_path', 'source', 'web', 'city', '/wp-admin/setup.php'),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_agent', 'source', 'web', 'city', 'curl/8.4.0'),
-    jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_markup', 'source', 'web', 'city', '<b>Fresno</b>'),
+    jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_markup', 'source', 'web', 'city', '<b>Ashton</b>'),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_newline', 'source', 'web', 'city', 'Ber' || chr(10) || 'lin'),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_hidden', 'source', 'web', 'city', 'Fres' || chr(8238) || 'no'),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_spaces', 'source', 'web', 'city', '   '),
-    jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_object', 'source', 'web', 'city', jsonb_build_object('name', 'Fresno')),
+    jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_object', 'source', 'web', 'city', jsonb_build_object('name', 'Ashton')),
     jsonb_build_object('category', 'exploit', 'outcome', 'blocked', 'reason', 'city_number', 'source', 'web', 'city', 12))),
   13,
   '0472/37: events whose city is an address, an email, an id, a path, a user agent, markup, hidden characters or not a string are stored');
@@ -487,7 +487,7 @@ select is(
 select is(
   public.record_security_events((
     select jsonb_agg(jsonb_build_object('category', 'bots', 'outcome', 'blocked',
-      'reason', 'late_' || g, 'source', 'web', 'country', 'US', 'city', 'Fresno',
+      'reason', 'late_' || g, 'source', 'web', 'country', 'US', 'city', 'Ashton',
       'source_hash', repeat('1', 32), 'at_ms', current_setting('t.m5')::bigint))
       from generate_series(1, 30) g)),
   30, '0472/60: 30 more in the same minute are accepted');
@@ -524,7 +524,7 @@ select is(
 select is(
   public.record_security_events(jsonb_build_array(
     jsonb_build_object('category', 'bots', 'outcome', 'blocked', 'reason', 'a_late_1', 'source', 'web',
-      'organization_id', 'a0472000-0000-0000-0000-0000000000a1', 'country', 'US', 'city', 'Fresno',
+      'organization_id', 'a0472000-0000-0000-0000-0000000000a1', 'country', 'US', 'city', 'Ashton',
       'source_hash', repeat('2', 32), 'at_ms', current_setting('t.m5')::bigint),
     jsonb_build_object('category', 'bots', 'outcome', 'blocked', 'reason', 'a_late_2', 'source', 'web',
       'organization_id', 'a0472000-0000-0000-0000-0000000000a1', 'at_ms', current_setting('t.m5')::bigint),

@@ -6,7 +6,7 @@
 
 ## 1. Problem
 
-L4L Fresno (and any future org doing book distributions, kit fulfillment, or grouped sales) needs to track "things we give out together" without manually decrementing five inventory items every time. Today, every distribution is N separate stock-adjust operations and there's no template to repeat the bundle. We need first-class support for bundles/kits with two modes:
+ACE Ashton (and any future org doing book distributions, kit fulfillment, or grouped sales) needs to track "things we give out together" without manually decrementing five inventory items every time. Today, every distribution is N separate stock-adjust operations and there's no template to repeat the bundle. We need first-class support for bundles/kits with two modes:
 
 - **Virtual recipes** — pick from individual stock at distribution time. No upfront work; the bundle is just a saved list.
 - **Pre-assembled** — physically pre-box N kits ahead of time, decrement components, hold the assembled kits as their own stock until distribution.

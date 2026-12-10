@@ -6,7 +6,7 @@
 
 ## 1. Problem
 
-Today, anyone who needs items from L4L Fresno's inventory has to ask a manager out-of-band (text, call, in person). Read-only "viewer" accounts can browse the catalog but can't trigger any kind of request. External partners (schools, community orgs) have no way to ask for books at all without a human handoff.
+Today, anyone who needs items from ACE Ashton's inventory has to ask a manager out-of-band (text, call, in person). Read-only "viewer" accounts can browse the catalog but can't trigger any kind of request. External partners (schools, community orgs) have no way to ask for books at all without a human handoff.
 
 This spec adds a first-class **internal order-request workflow**:
 
@@ -36,7 +36,7 @@ This is distinct from `purchase_orders` (which are orders sent **to suppliers**)
 - Multi-warehouse requests (one warehouse per request)
 - Captcha on public form (rate limit + Resend's caps are enough for v1; hCaptcha is a 30-min add later)
 - Editing line quantities post-submission by the requester (managers can edit; requesters cancel and resubmit)
-- Bulk approve UI (single-request approval is fine for L4L Fresno's volume)
+- Bulk approve UI (single-request approval is fine for ACE Ashton's volume)
 - Pricing/payment flow — these are internal/donation requests, no money changes hands
 - SMS notifications
 

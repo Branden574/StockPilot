@@ -13,9 +13,9 @@ A SKU is ONE product. `inventory_items` holds one row per SKU (per org). The *qu
 Example (real data, SKU `SP-GDEM4-G01`):
 ```
 Acer Chromebook  SP-GDEM4-G01   total 281
-  ├ CVSII-West-Shaw · rack 1-A · 75
-  ├ CVLYII-Visalia  · rack 1-C · 100
-  └ CVSII-Madera    · rack 2-A · 106
+  ├ BETII-Northgate · rack 1-A · 75
+  ├ ALPHII-Hilltop  · rack 1-C · 100
+  └ BETII-Marlow    · rack 2-A · 106
 ```
 Today these are THREE `inventory_items` rows. Under Model B they become ONE row + three holdings.
 
@@ -61,7 +61,7 @@ One-time, reversible, per-org data migration:
 3. **Remap all 23 FK tables** from each non-survivor id → survivor id (order lines, PO items, receipts, serial_registry, stock_movements, cycle_count_lines, reservations, bundles, price history, embeddings, …). stock_movements history is preserved (re-pointed to the survivor) so the ledger stays intact.
 4. **Soft-delete** the non-survivor `inventory_items` rows (deleted_at set, or hard-delete after FK remap — TBD, prefer soft for reversibility).
 5. **Recompute** each survivor's `quantity_on_hand` = Σ its holdings (a verification pass: it must equal the sum of the merged rows' on-hands — assert zero drift).
-6. **Reversibility**: the migration writes a mapping table (`sku_merge_audit`: survivor_id, merged_id, org, qty, charter, timestamp) so a rollback can reconstruct. Run per-org behind an entitlement flag; verify one org (demo, then L4L) before fleet-wide.
+6. **Reversibility**: the migration writes a mapping table (`sku_merge_audit`: survivor_id, merged_id, org, qty, charter, timestamp) so a rollback can reconstruct. Run per-org behind an entitlement flag; verify one org (demo, then ACE) before fleet-wide.
 
 **Safety gate:** before/after invariants — total unit count per org unchanged; Σ on-hand unchanged; no orphaned FKs; no holding sums drift. pgTAP + a live dry-run (counts only) per org.
 
@@ -84,7 +84,7 @@ One-time, reversible, per-org data migration:
 
 - **Phase B0 (additive, no behavior change):** add `charter_id` to `item_stock_levels` (nullable), backfill existing holdings from their item's charter_id, keep everything else identical. Dual-source charter (item + holding agree). pgTAP.
 - **Phase B1 (reads):** point the Items-list breakdown, charter filter, and "by charter" reads at holding.charter; RLS switches to holdings-EXISTS. On-hand scalar unchanged. Verify charter-restricted personas see the right stock.
-- **Phase B2 (the merge):** run the merge migration per-org (demo → L4L → fleet) behind a flag, with the audit/rollback table and zero-drift verification.
+- **Phase B2 (the merge):** run the merge migration per-org (demo → ACE → fleet) behind a flag, with the audit/rollback table and zero-drift verification.
 - **Phase B3 (writes):** import adds-holding; fulfillment picks-holding; scan resolves-to-item-pick-holding; item form drops single-charter. Retire `inventory_items.charter_id` (or leave nullable/unused).
 - Each phase: TDD, pgTAP for migrations, adversarial review, live demo-org verification, mobile parity.
 
@@ -102,14 +102,14 @@ Owner answered the open questions; the answers steer Model B toward a **non-dest
 1. **SKU = the product; the same product lives on multiple racks under multiple charters, all one SKU.** (Confirmed the model.)
 2. **Inventory VALUE stays as-is (whole).** Do NOT split value per-charter by default. ADD an OPTION in REPORT generation to compute value for a specific charter when needed. (Reporting filter only — no core valuation change.)
 3. **Do NOT delete/merge records.** "Not sure we need to delete anything — just change what I'm asking for so it's reflected properly." → **No destructive merge migration.** Keep the existing per-(sku, charter, rack) `inventory_items` rows; treat EACH as a placement of the shared SKU. Model B is achieved by GROUPING same-SKU rows in the UI/counts, not by collapsing rows.
-4. **Repeated rack numbers across charters are INTENTIONAL.** "rack 1-A / CVW" and "rack 1-A / CVSII" are legitimately distinct placements → a placement is unique by (sku, charter, rack). (My earlier "North Campus" example was the DEMO org; L4L North Region has no North Campus — use real L4L charters: CVW-Manchester, CVSII-Madera, CVLYII-Visalia, etc. in examples.)
+4. **Repeated rack numbers across charters are INTENTIONAL.** "rack 1-A / ALP" and "rack 1-A / BETII" are legitimately distinct placements → a placement is unique by (sku, charter, rack). (My earlier "North Campus" example was the DEMO org; ACE North Region has no North Campus — use real ACE charters: ALP-Brookfield, BETII-Marlow, ALPHII-Hilltop, etc. in examples.)
 5. **KEEP the charter field on the item.** "The charter field is fine — just make it work properly." → charter STAYS on the `inventory_items` row (per placement). Do NOT move charter to `item_stock_levels`. → **No RLS charter redesign, no charter-to-holdings migration.**
 
 ### Revised model (grouped, non-destructive) — this REPLACES §3.3 and §4:
 - The per-(sku, charter, rack) `inventory_items` row IS the "holding". Each keeps its own `quantity_on_hand` scalar and its own `charter_id` (§5) — **unchanged storage, unchanged RLS, unchanged on-hand reads.**
 - "One item per SKU" is delivered as a **grouping**: the Items list shows ONE row per SKU with the **summed total** (281), expandable to the per-(charter, rack) rows (75 / 100 / 106). No rows deleted or merged.
 - **Product attributes are shared across a SKU's rows; placement attributes are per-row.** Shared (edit once → applies to every row of that SKU): name, description, category, unit cost, retail price, barcode, item_type, reorder settings. Per-row: charter, rack/location, quantity_on_hand. (This is what keeps the SKU "consistent" per answer 1 — editing the Chromebook's name/cost updates all its placements; editing a placement's charter/rack/qty is local.)
-- **Import** finds-or-creates the row for the chosen (sku, charter, rack) and adds qty there (Phase 1 already creates per-charter rows — now they GROUP by SKU). The stock-impact preview shows BOTH the SKU aggregate (281 → 381) AND the specific placement it lands in (e.g. CVW-Manchester/1-A: 100 → 200) — resolving the "281 vs 100" confusion by showing both, honestly.
+- **Import** finds-or-creates the row for the chosen (sku, charter, rack) and adds qty there (Phase 1 already creates per-charter rows — now they GROUP by SKU). The stock-impact preview shows BOTH the SKU aggregate (281 → 381) AND the specific placement it lands in (e.g. ALP-Brookfield/1-A: 100 → 200) — resolving the "281 vs 100" confusion by showing both, honestly.
 - **Scan-to-adjust / order fulfillment** resolve to the SKU, then pick WHICH placement (charter/rack) — fixing the arbitrary-`.limit(1)` same-SKU bug the blast-radius investigation found.
 - **Reports**: add an optional "by charter" value/breakdown filter (answer 2).
 
@@ -125,5 +125,5 @@ Editing a SHARED product field (name, **SKU**, unit cost, description, category,
 1. **Reorder points — per item or per charter?** On-hand-per-item drives reorder today (281 vs reorder point). Do you want per-charter reorder thresholds (North Campus low even if total is fine)? That needs holding-level reorder config (bigger). Default: keep per-item for now.
 2. **Valuation by charter** — do you need inventory $ value broken out per charter (for chargebacks/reporting)? Easy once holdings carry charter, but confirm it's wanted.
 3. **Merge of non-survivors** — soft-delete (reversible, recommended) vs hard-delete after remap?
-4. **A SKU with the same rack under two charters** (your data: rack "1-A" appears under multiple charters) — confirm a holding is uniquely (item, location, charter), so "rack 1-A / North Campus" and "rack 1-A / CVSII" are two distinct holdings. (Spec assumes yes.)
+4. **A SKU with the same rack under two charters** (your data: rack "1-A" appears under multiple charters) — confirm a holding is uniquely (item, location, charter), so "rack 1-A / North Campus" and "rack 1-A / BETII" are two distinct holdings. (Spec assumes yes.)
 5. **Item edit charter field** — remove entirely, or keep as a "default charter for new receipts" convenience? Recommendation: remove; charter is chosen at placement.

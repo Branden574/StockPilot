@@ -1,7 +1,7 @@
 # Size-Run Grouping (Apparel) — Design
 
 **Status:** Approved (owner green-lit 2026-07-09)
-**Goal:** Collapse a size run — items that share a base name with a trailing size token (`L4L – Pink Shirt – L / – XL / – 2XL`) — into ONE expandable "L4L – Pink Shirt" row in the inventory list, so a wall of per-size lines reads as one product. Display-only, on top of the existing SKU ("Model B") grouping; each size keeps its own SKU, count, and rack.
+**Goal:** Collapse a size run — items that share a base name with a trailing size token (`ACE – Pink Shirt – L / – XL / – 2XL`) — into ONE expandable "ACE – Pink Shirt" row in the inventory list, so a wall of per-size lines reads as one product. Display-only, on top of the existing SKU ("Model B") grouping; each size keeps its own SKU, count, and rack.
 
 ---
 
@@ -56,4 +56,4 @@ Searching/filtering runs BEFORE grouping (over `displayed`), matching `name/sku/
 - **Web + mobile parity** (phased P1 web, P2 mobile).
 - **TDD** — the size parser + `group-by-style` are pure, fully unit-tested (incl. the `2XL/3XL` cases and the "don't merge unrelated products" guard); table integration gets a component test for collapse/expand + roll-up total.
 - **No Claude/Anthropic co-author trailer** on commits.
-- **Live demo-org + real-org verification** — the owner's L4L Pink Shirt run (L/XL/2XL at 22-A) must collapse into one row totaling 18, expand to the three sizes with distinct SKUs.
+- **Live demo-org + real-org verification** — the owner's ACE Pink Shirt run (L/XL/2XL at 22-A) must collapse into one row totaling 18, expand to the three sizes with distinct SKUs.

@@ -36,7 +36,7 @@ function SigninAlertEmail({T=ES.TH.light, M=false}){
         <ESDetailGrid T={T} M={M} rows={[
           ['Device', SW.signin.device],
           ['Browser', SW.signin.browser],
-          ['Location', 'Near Fresno, CA', 'Approximate, based on network'],
+          ['Location', 'Near Ashton, CA', 'Approximate, based on network'],
           ['Date & time', SW.signin.time],
         ]}></ESDetailGrid>
       </ESPad>

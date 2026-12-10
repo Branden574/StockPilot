@@ -87,7 +87,7 @@ Decoding rules:
 ## User-visible behavior
 
 1. User on `/dashboard/inventory?q=lanyards&sort=name_asc&cat=swag`.
-2. Clicks "L4L Royal Blue Lanyard" → URL becomes `/dashboard/inventory/abc-123?return=%2Fdashboard%2Finventory%3Fq%3Dlanyards%26sort%3Dname_asc%26cat%3Dswag`.
+2. Clicks "ACE Royal Blue Lanyard" → URL becomes `/dashboard/inventory/abc-123?return=%2Fdashboard%2Finventory%3Fq%3Dlanyards%26sort%3Dname_asc%26cat%3Dswag`.
 3. Detail page shows "← Back to inventory" linking back to the encoded URL.
 4. Clicks "Edit" → URL becomes `/dashboard/inventory/abc-123/edit?return=<same>`.
 5. Edits the price, clicks Save. Toast: "Item updated." Redirects to the original list URL — search and filter preserved.

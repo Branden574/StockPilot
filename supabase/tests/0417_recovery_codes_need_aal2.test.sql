@@ -15,7 +15,7 @@
 -- and A1-A4 (nothing recorded). What passes there too is meant to: L1 and L2
 -- (the normal path), P1, P2 and C1-C3 (what the migration keeps), M1 and Z1.
 -- With the five tagged lines taken out of the migration it fails L3-L6, R1,
--- R2 and A2; with only the coalesce taken out, L4-L6 and R1.
+-- R2 and A2; with only the coalesce taken out, L4 to L6 and R1.
 --
 -- L.  The level. An aal2 token makes ten codes, and a second aal2 call
 --     replaces that set with ten new ones. An aal1 token, a token with no aal

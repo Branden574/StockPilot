@@ -6,7 +6,7 @@
 
 ## Problem
 
-L4L Fresno (a charter school) lends out physical items — canopies, supplies, equipment — to employees and vendors for school events. Today there's no system of record for "who has the canopy"; it's a Google Sheet at best. The team needs a checkout/return tracker so:
+ACE Ashton (a charter school) lends out physical items — canopies, supplies, equipment — to employees and vendors for school events. Today there's no system of record for "who has the canopy"; it's a Google Sheet at best. The team needs a checkout/return tracker so:
 
 - Anyone can see what's currently out and when it's due back.
 - Rented-out items are unavailable for ordering (so the same canopy can't be promised to two events).
