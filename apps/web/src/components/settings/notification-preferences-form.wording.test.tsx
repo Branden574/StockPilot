@@ -31,6 +31,10 @@ function allOnPrefs(): NotificationPreferences {
 describe('NotificationPreferencesForm wording (N85): each switch says what it stops', () => {
   const HINTS: Array<[string, string]> = [
     [
+      'Low / out of stock',
+      'In-app and push alert to owners, admins and managers when an item falls below its reorder point or runs out of stock. Turn off to stop these alerts.',
+    ],
+    [
       'Purchase order status',
       'In-app and push alert when a PO moves between statuses or items are received against it. Turn off to stop these alerts.',
     ],
@@ -102,9 +106,10 @@ describe('NotificationPreferencesForm wording (N85): each switch says what it st
     expect(screen.queryByText(/^One in-app reminder/)).not.toBeInTheDocument();
   });
 
-  it('the two switches no code reads are not shown', () => {
+  // Re-pinned by n96-low-stock-pref (2026-12-10): Low / out of stock is read again (0537), so it is shown.
+  it('Low / out of stock is shown again; Stock transfers stays hidden', () => {
     render(<NotificationPreferencesForm initial={allOnPrefs()} />);
-    expect(screen.queryByText('Low / out of stock')).not.toBeInTheDocument();
+    expect(screen.getByText('Low / out of stock')).toBeInTheDocument();
     expect(screen.queryByText('Stock transfers')).not.toBeInTheDocument();
     expect(screen.queryByText(/no effect today/)).not.toBeInTheDocument();
   });

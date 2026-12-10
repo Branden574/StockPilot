@@ -135,10 +135,11 @@ describe('the N85 entry: the words are pinned to the form and to the code that r
       expect(entry().whatChanged).toContain(label);
       expect(form()).toContain(`label: '${label}'`);
     }
-    for (const label of ['Low / out of stock', 'Stock transfers']) {
-      expect(entry2().whatChanged).toContain(label);
-      expect(form()).not.toContain(`label: '${label}'`);
-    }
+    // Re-pinned by n96-low-stock-pref (2026-12-10): Low / out of stock is shown again (0537); only Stock transfers stays hidden.
+    expect(entry2().whatChanged).toContain('Low / out of stock');
+    expect(form()).toContain("label: 'Low / out of stock'");
+    expect(entry2().whatChanged).toContain('Stock transfers');
+    expect(form()).not.toContain("label: 'Stock transfers'");
     // The five maintenance switches are named as a group.
     expect(entry().whatChanged).toContain('the five Maintenance switches');
     expect((form().match(/key: 'push_maintenance_\w+',/g) ?? []).length).toBe(5);
