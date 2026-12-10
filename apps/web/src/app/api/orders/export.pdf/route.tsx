@@ -18,7 +18,7 @@ import { buildOrdersExportPdfRows, OrdersExportPdf } from '@/lib/pdf/orders-expo
 import { ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { OrderRequestsService } from '@/server/services/order-requests';
 
-import { can } from '@stockpilot/core';
+import { can, resolveOrgTimezone } from '@stockpilot/core';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -83,7 +83,7 @@ export async function GET(request: Request) {
     // (+ logo when set) on the left, title/subtitle/generated-at on the right.
     const { data: org } = await ctx.supabase
       .from('organizations')
-      .select('name, logo_url')
+      .select('name, logo_url, timezone')
       .eq('id', ctx.organizationId)
       .maybeSingle();
     const orgName = ((org as { name?: string | null })?.name ?? 'StockPilot') || 'StockPilot';
@@ -91,6 +91,7 @@ export async function GET(request: Request) {
     // fetches a URL, or reads a path, itself, and an org admin can store any
     // value in logo_url.
     const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
+    const orgTimeZone = resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone);
 
     const viewLabel = orderExportViewLabel(rawStatus);
     const pdfRows = buildOrdersExportPdfRows(rows);
@@ -100,6 +101,7 @@ export async function GET(request: Request) {
       <OrdersExportPdf
         orgName={orgName}
         orgLogoUrl={orgLogoUrl}
+        timeZone={orgTimeZone}
         title={`Order requests — ${viewLabel}`}
         subtitle={`${rows.length} order${rows.length === 1 ? '' : 's'}${
           total > rows.length ? ` (first ${rows.length} of ${total})` : ''

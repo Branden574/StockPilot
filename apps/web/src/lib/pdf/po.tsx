@@ -277,6 +277,10 @@ interface PurchaseOrderPdfProps {
   receipts?: PoPdfReceipt[];
   /** Bill-to charter rendered under the org in the "Bill to" block. */
   billToCharter?: PoPdfBillToCharter | null;
+  /** The organization's time zone, resolved (resolveOrgTimezone): the header
+   *  date, the created date and each receipt date are printed in it (N73).
+   *  The expected delivery date is a calendar date and stays in UTC. */
+  timeZone: string;
 }
 
 /**
@@ -344,6 +348,7 @@ export function PurchaseOrderPdf({
   destination,
   receipts = [],
   billToCharter = null,
+  timeZone,
 }: PurchaseOrderPdfProps) {
   const subtotal = Number(po.subtotal) || 0;
   const total = Number(po.total) || 0;
@@ -386,8 +391,9 @@ export function PurchaseOrderPdf({
           orgName={org.name}
           orgLogoUrl={org.logoUrl}
           title={`Purchase Order #${po.poNumber}`}
-          subtitle={po.createdAt ? `Created ${formatDateForPdf(po.createdAt)}` : undefined}
+          subtitle={po.createdAt ? `Created ${formatDateForPdf(po.createdAt, timeZone)}` : undefined}
           documentDate={new Date()}
+          timeZone={timeZone}
         />
 
         <View style={[pdfStyles.section, pdfStyles.twoCol]}>
@@ -475,8 +481,9 @@ export function PurchaseOrderPdf({
              * Reading it back in UTC returns the typed day unchanged.
              *
              * createdAt (BrandedHeader subtitle) and receipt receivedAt are
-             * server-stamped INSTANTS and correctly stay on the org clock —
-             * do not "consistency"-convert them to UTC.
+             * server-stamped INSTANTS and are printed in the organization's
+             * time zone (the timeZone prop, N73) — do not
+             * "consistency"-convert them to UTC.
              */}
             <Text>{formatDateForPdf(po.expectedAt, 'UTC')}</Text>
           </View>
@@ -792,7 +799,7 @@ export function PurchaseOrderPdf({
                     ) : null}
                   </View>
                   <Text style={[pdfStyles.tCell, poTable.cellGutter, { flex: RECEIPT_COLS.date }]}>
-                    {formatDateForPdf(r.receivedAt)}
+                    {formatDateForPdf(r.receivedAt, timeZone)}
                   </Text>
                   {/*
                    * received_by_name falls back to an email address, which has

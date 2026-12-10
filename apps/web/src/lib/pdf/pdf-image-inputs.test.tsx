@@ -83,6 +83,7 @@ async function render(path: Path, src: Awaited<ReturnType<typeof boundary>>): Pr
             orgName="Example Org"
             orgLogoUrl={typeof src === 'string' ? src : null}
             title="Images"
+            timeZone="America/Los_Angeles"
           />
         ) : src ? (
           <Image src={src} style={cell} />

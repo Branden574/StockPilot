@@ -4,6 +4,8 @@ import { Readable } from 'node:stream';
 
 import { renderToStream } from '@react-pdf/renderer';
 
+import { resolveOrgTimezone } from '@stockpilot/core';
+
 import { humanizeChargeType } from '@/lib/po-imports/charges';
 import { prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
 import {
@@ -210,7 +212,7 @@ export async function renderPurchaseOrderPdf(
   // missing we still render with placeholders rather than blowing up.
   const { data: org } = await ctx.supabase
     .from('organizations')
-    .select('name, logo_url, po_terms')
+    .select('name, logo_url, po_terms, timezone')
     .eq('id', ctx.organizationId)
     .maybeSingle();
   const orgName = ((org as { name?: string | null })?.name ?? 'StockPilot') || 'StockPilot';
@@ -219,6 +221,7 @@ export async function renderPurchaseOrderPdf(
   // value in logo_url.
   const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
   const orgPoTerms = ((org as { po_terms?: string | null })?.po_terms ?? null) || null;
+  const orgTimeZone = resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone);
 
   // Bill-to charter → "Bill to" block. Org-scoped fetch by the PO's
   // charter_id; a since-archived charter still prints on this historical PO.
@@ -275,6 +278,7 @@ export async function renderPurchaseOrderPdf(
       destination={destination}
       receipts={receiptRows}
       billToCharter={billToCharter}
+      timeZone={orgTimeZone}
     />,
   );
 }

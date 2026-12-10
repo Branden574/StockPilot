@@ -129,6 +129,7 @@ async function renderExport(
     InventoryExportPdf({
       orgName: 'Example Org',
       orgLogoUrl: null,
+      timeZone: 'America/Los_Angeles',
       title: 'Books export',
       subtitle: 'test',
       layout,

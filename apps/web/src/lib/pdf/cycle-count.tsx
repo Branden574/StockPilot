@@ -10,7 +10,12 @@ import {
   type CountSheetPartInfo,
 } from './count-sheet-parts';
 import { breakIdentifierLines, breakOverwideWords } from './identifier-lines';
-import { countSheetPartLabel, cycleCountScopeLabel, formatCycleCountNumber } from '@stockpilot/core';
+import {
+  ORG_TIMEZONE_DEFAULT,
+  countSheetPartLabel,
+  cycleCountScopeLabel,
+  formatCycleCountNumber,
+} from '@stockpilot/core';
 
 import { PDF_COLORS, formatDateForPdf, pdfStyles } from './styles';
 
@@ -419,6 +424,7 @@ export function CycleCountSheetPdf({
           title={title}
           subtitle={subtitle}
           documentDate={generatedAt}
+          timeZone={cycle.timeZone ?? ORG_TIMEZONE_DEFAULT}
         />
 
         {/* What the count is (F14): its filter, who counts it, and how many

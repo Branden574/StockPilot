@@ -106,6 +106,7 @@ function render(opts: {
     destination: null,
     receipts: opts.receipts,
     billToCharter: opts.billToCharter ?? null,
+    timeZone: 'America/Los_Angeles',
   });
   return flatten(tree);
 }

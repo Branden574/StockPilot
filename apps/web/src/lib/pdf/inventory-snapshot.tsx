@@ -46,6 +46,9 @@ interface InventorySnapshotPdfProps {
   totals: { units: number; value: number; itemCount: number };
   /** ISO timestamp shown in the header / "as of" line. */
   asOf: string;
+  /** The organization's time zone, resolved (resolveOrgTimezone): the header
+   *  date is printed in it (N73). */
+  timeZone: string;
 }
 
 const SNAP_COLS = {
@@ -88,8 +91,9 @@ export function InventorySnapshotPdf({
   groups,
   totals,
   asOf,
+  timeZone,
 }: InventorySnapshotPdfProps) {
-  const generated = formatDateForPdf(asOf);
+  const generated = formatDateForPdf(asOf, timeZone);
   const subtitle = `${org.name} · as of ${generated}`;
   return (
     <Document title="Inventory snapshot">
@@ -100,6 +104,7 @@ export function InventorySnapshotPdf({
           title="Inventory snapshot"
           subtitle={subtitle}
           documentDate={asOf}
+          timeZone={timeZone}
         />
 
         <View style={[pdfStyles.section, pdfStyles.twoCol]}>

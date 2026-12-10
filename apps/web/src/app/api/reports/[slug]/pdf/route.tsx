@@ -28,7 +28,7 @@ import { assertPermission, ServiceError, type ServiceContext } from '@/server/se
 import { ItemImagesService } from '@/server/services/item-images';
 import { ReportsService } from '@/server/services/reports';
 
-import { isUuid } from '@stockpilot/core';
+import { isUuid, resolveOrgTimezone } from '@stockpilot/core';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -131,7 +131,7 @@ export async function GET(
     // is negligible.
     const { data: org } = await ctx.supabase
       .from('organizations')
-      .select('name, logo_url')
+      .select('name, logo_url, timezone')
       .eq('id', ctx.organizationId)
       .maybeSingle();
     const orgName = ((org as { name?: string | null })?.name ?? 'StockPilot') || 'StockPilot';
@@ -139,6 +139,7 @@ export async function GET(
     // fetches a URL, or reads a path, itself, and an org admin can store any
     // value in logo_url.
     const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
+    const orgTimeZone = resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone);
 
     // ── Slug dispatch ───────────────────────────────────────────────
     let title = '';
@@ -480,6 +481,7 @@ export async function GET(
       <ReportTablePdf
         orgName={orgName}
         orgLogoUrl={orgLogoUrl}
+        timeZone={orgTimeZone}
         title={title}
         subtitle={subtitle}
         sections={sections}
