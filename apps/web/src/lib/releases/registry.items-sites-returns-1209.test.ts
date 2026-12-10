@@ -73,13 +73,16 @@ describe('the items, sites, returns and plain messages release', () => {
 describe('the items, sites, returns and plain messages release: the words are pinned to the code', () => {
   it('staging: the Site is listed after racks and crates, and the help line and label change with it', () => {
     const t = entry('staged-stock-can-be-placed-onto-a-site').whatChanged;
-    expect(web('lib/locations/placement-destination.ts')).toContain('`${option.name} (site)`');
+    // N64: the rack grid lists Sites last, in their own "Sites" section.
+    const grid = web('lib/locations/location-grid.ts');
+    expect(grid).toContain("sites: 'Sites'");
+    expect(grid).toContain("['unplaced', 'racks', 'crates', 'sites']");
     for (const f of ['components/inventory/bulk-place-dialog.tsx', 'components/inventory/place-from-staging-dialog.tsx']) {
       const src = web(f);
       expect(src).toContain("', or onto a site'");
       expect(src).toContain("'Pick an existing rack, crate or site (optional)'");
     }
-    expect(t).toContain('"Warehouse A (site)"');
+    expect(t).toContain('after its racks and crates, under a "Sites" heading');
     expect(t).toContain('", or onto a site"');
     expect(t).toContain('"Pick an existing rack, crate or site (optional)"');
   });
