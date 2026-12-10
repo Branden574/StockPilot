@@ -120,8 +120,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N66 after simulator walk D (Classic is meant to change: the Grid's list is new
   // at each text size, so the jump back to the same cards measures only cards of the new size;
   // the kept list fell 6 to 9 rows short at the end of a page). Before this the pin was 6adc033c...2c24.
+  // Re-pinned for N79 after N66 (Classic is meant to change: at the accessibility text sizes the eyebrow, the
+  // title and the "Showing the first 1,000 of ..." note scroll with the list as its header instead of
+  // staying pinned above it, where at the largest size they took the whole screen; the search field,
+  // Table/Grid and the Tour stay pinned; below those sizes nothing changes; no new words; owner's
+  // delegation 2026-12-08). Before this the pin was 11c04389...cdc2 (after N66).
   'app/(drawer)/(tabs)/inventory.tsx':
-    '11c04389b727e816a88e94baabfb8a8ce44b335ef3d95de95a10e45e7497cdc2',
+    '35e48acfb1d4a149ec09c2fb35f0035777af144b91b3cae7350bae16cd7cd457',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and

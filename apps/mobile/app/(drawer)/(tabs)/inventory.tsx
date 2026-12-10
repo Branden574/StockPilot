@@ -220,6 +220,25 @@ type GroupedRow = InventoryGroupedRow<Item>;
 // causes of full-list re-renders during scroll.
 const keyExtractor = (r: GroupedRow): string => r.key;
 const listHeader = <View style={{ height: 6 }} />;
+
+/**
+ * The list is a prefix of the matching items: say so, with both numbers from
+ * the same population (see the note where it renders). One place for the words,
+ * pinned above the list or, at the accessibility sizes, at its top (N79).
+ */
+function TruncatedNote({
+  loadedRowCount,
+  serverRowCount,
+}: {
+  loadedRowCount: number;
+  serverRowCount: number | null;
+}) {
+  return (
+    <Body muted size={11.5} style={{ marginTop: 8 }}>
+      {`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} items. Search or filter to narrow — grouped totals below cover only the loaded rows.`}
+    </Body>
+  );
+}
 /** Space between the Grid's cards (F13). */
 const GRID_GAP = 10;
 const gridColumnWrapperStyle = { gap: GRID_GAP, marginBottom: GRID_GAP } as const;
@@ -287,6 +306,12 @@ export default function Inventory() {
   // re-renders until the user actually changes Larger Text.
   const { fontScale } = useWindowDimensions();
   const stackRows = shouldStackRow(fontScale);
+  // N79: at the accessibility sizes the eyebrow, the title and the "Showing
+  // the first 1,000" note scroll with the list as its header, as New count's
+  // introduction does (B116). Pinned above the list, they took the whole
+  // screen at the largest size and the list got no room. The search field,
+  // Table/Grid and the Tour stay pinned (a remount would reset an open tour).
+  const headScrolls = stackRows;
   // A live text-size change left the title, the search area's lines, the rows
   // and the pager at their old measured size with the text drawn at the new
   // one, so they clipped until the screen was opened again (the same stale
@@ -1323,6 +1348,31 @@ export default function Inventory() {
     ],
   );
 
+  // N79: the list's own header at the accessibility sizes: the eyebrow and
+  // title (Classic; Liquid Glass draws the title in the nav) and the
+  // truncation note, in the words and order they have when pinned.
+  const scrollingHead = React.useMemo(
+    () => (
+      <View style={{ paddingTop: 9, paddingBottom: 6 }}>
+        {lg ? null : (
+          <Eyebrow key={`eyebrow-${scaleKey}`}>
+            {listFailed
+              ? 'INVENTORY · ITEMS'
+              : `INVENTORY · ${datasetRowCount.toLocaleString()} ITEMS`}
+          </Eyebrow>
+        )}
+        {lg ? null : (
+          <Display key={`title-${scaleKey}`} size={34} style={{ marginTop: 12 }}>
+            Items
+            <Em>.</Em>
+          </Display>
+        )}
+        {truncated ? <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} /> : null}
+      </View>
+    ),
+    [lg, scaleKey, listFailed, datasetRowCount, truncated, loadedRowCount, serverRowCount],
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -1393,7 +1443,7 @@ export default function Inventory() {
               below says the list is showing less than that. A failed read
               holds no rows, so it quotes no count rather than "0". */}
           {/* Liquid Glass says the count under the search field, as the board. */}
-          {lg ? null : (
+          {lg ? null : headScrolls ? null : (
             <Eyebrow key={`eyebrow-${scaleKey}`}>
               {listFailed
                 ? 'INVENTORY · ITEMS'
@@ -1401,7 +1451,7 @@ export default function Inventory() {
             </Eyebrow>
           )}
           {/* Liquid Glass draws the title in the nav, as the board. */}
-          {lg ? null : (
+          {lg ? null : headScrolls ? null : (
             <Display key={`title-${scaleKey}`} size={34} style={{ marginTop: 12 }}>
               Items
               <Em>.</Em>
@@ -1502,10 +1552,8 @@ export default function Inventory() {
               used to divide `items.length` — which the client-side 'low' pass
               has already narrowed — by that pre-'low' count, so under the LOW
               view the sentence stated a ratio between two different sets. */}
-          {truncated ? (
-            <Body muted size={11.5} style={{ marginTop: 8 }}>
-              {`Showing the first ${loadedRowCount.toLocaleString()} of ${(serverRowCount ?? loadedRowCount).toLocaleString()} items. Search or filter to narrow — grouped totals below cover only the loaded rows.`}
-            </Body>
+          {truncated && !headScrolls ? (
+            <TruncatedNote loadedRowCount={loadedRowCount} serverRowCount={serverRowCount} />
           ) : null}
 
           {/* A READ that failed is not an empty inventory. Shown here rather
@@ -1578,7 +1626,7 @@ export default function Inventory() {
               </View>
             )
           }
-          ListHeaderComponent={listHeader}
+          ListHeaderComponent={headScrolls ? scrollingHead : listHeader}
           ListFooterComponent={
             /* Every number here describes what this page ACTUALLY renders:
                pages are counted in GROUPS and the row range comes from the
