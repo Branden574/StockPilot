@@ -1,0 +1,344 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  audienceIncludes,
+  COUNT_FILTER_PREVIEW_PAGE_SIZE,
+  COUNT_FILTER_THRESHOLD_DEFAULT,
+  COUNT_SHEET_PART_SIZE,
+  COUNT_SHEET_PRINT_TOGETHER_COPY,
+  countFilterLabel,
+  countFilterMatchSentence,
+  countSheetPartLabel,
+  countSheetPartLinesLabel,
+  countSheetPartRange,
+  MODULE_REGISTRY,
+  PERMISSIONS,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { registryFingerprint, visibleReleases, buildReleaseList, legacyAnnouncementsFor } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by release-notes/whats-new-f14-7 (2026-12-10): the What's New for filtered cycle counts (F14).
+ *
+ * - WEB release, published: the web form (#1031, F14-5, live 2026-12-10T03:16:22Z) and the count sheet (#1020, F14-4, live earlier).
+ * - PHONE release, DRAFT: the phone half (#1032, F14-6) reaches phones only with the next phone update. A draft never leaves the
+ *   server, so nobody is told about it before it is true. When that update is live, the flip is written in registry.ts above the
+ *   draft: status 'published', publishedAt the minute the update went live (after the web release's minute), the Liquid Glass
+ *   placeholder to the same minute, and these DRAFT tests (the ones that say "draft" below) edited, not loosened, to say published.
+ *
+ * Every sentence the entries quote is pinned to the file that shows it.
+ */
+const WEB_ID = 'filtered-cycle-counts-2026-12';
+const PHONE_ID = 'phone-filtered-counts-2026-12';
+const WEB_AT = '2026-12-10T03:17:00Z';
+const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
+const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
+const startEntry = () => web_().entries.find((e) => e.id === 'start-a-count-from-a-filter')!;
+const sheetEntry = () => web_().entries.find((e) => e.id === 'count-sheet-names-its-filter-and-prints-in-parts')!;
+const phoneStart = () => phone_().entries.find((e) => e.id === 'phone-start-a-count-from-a-filter')!;
+const phonePrint = () => phone_().entries.find((e) => e.id === 'phone-count-names-its-filter-and-prints')!;
+
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const webSrc = (path: string) => source(`../../${path}`);
+const mobileSrc = (path: string) => source(`../../../../mobile/${path}`);
+const coreSrc = (path: string) => source(`../../../../../packages/core/src/${path}`);
+
+const text = (r: { summary: string; entries: { whatChanged: string; whyItMatters: string; howItAffectsYou: string; whatToDo: string; title: string }[] }) =>
+  [r.summary, ...r.entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo])].join(' ');
+
+const everything: ReleaseViewer = {
+  role: 'owner',
+  permissions: [...PERMISSIONS],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
+const staff: ReleaseViewer = { role: 'staff', permissions: ['stock:adjust'], enabledModules: ['cycle_counts'] };
+const viewerWithRead: ReleaseViewer = { role: 'viewer', permissions: ['cycle_counts:read'], enabledModules: ['cycle_counts'] };
+
+describe('the two filtered cycle counts releases: order, status and date', () => {
+  it('sit below the Liquid Glass draft, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
+    expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    expect(RELEASES[3]?.id).toBe('rack-grid-2026-12');
+    expect(web_().revision).toBe(1);
+    expect(phone_().revision).toBe(1);
+    expect(web_().audience).toBeUndefined();
+    expect(phone_().audience).toBeUndefined();
+    expect(web_().entries.length).toBeLessThanOrEqual(12);
+    expect(phone_().entries.length).toBeLessThanOrEqual(12);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('the web release is published on the whole minute after #1031 went live (2026-12-10T03:16:22Z), in the past, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(web_().status).toBe('published');
+    expect(web_().publishedAt).toBe(WEB_AT);
+    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T03:16:22Z'));
+    expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(RELEASES[0]!.publishedAt).toBe(WEB_AT);
+  });
+
+  it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
+    // DRAFT TEST: when the phone update is published, this says 'published' and the date is the minute the update went live.
+    expect(phone_().status).toBe('draft');
+    expect(phone_().publishedAt).toBe(WEB_AT);
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(web_().publishedAt));
+  });
+
+  it('the registry carries the flip, in words, above the phone draft', () => {
+    const t = source('registry.ts');
+    const at = t.indexOf(`id: '${PHONE_ID}'`);
+    const block = t.slice(Math.max(0, at - 2600), at);
+    expect(block).toContain("change `status: 'draft'` to `status: 'published'`");
+    expect(block).toContain('set `publishedAt` to the whole minute at or after the update went live');
+    expect(block).toContain("Liquid Glass placeholder's `publishedAt`");
+  });
+});
+
+describe('the phone draft never leaves the server', () => {
+  it('is offered to no reader: not in any list, notice or old phone announcement, and not in the key /api/version serves', () => {
+    for (const viewer of [everything, noModule, staff, viewerWithRead]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(PHONE_ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases.map((r) => r.id)).not.toContain(PHONE_ID);
+      expect(list.latestUnread?.id).not.toBe(PHONE_ID);
+      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(PHONE_ID);
+    }
+    expect(registryFingerprint(RELEASES)).not.toContain(PHONE_ID);
+    expect(registryFingerprint(RELEASES)).toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
+  });
+
+  it('the web release is the newest notice for a manager and reaches the right readers', () => {
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(WEB_ID);
+    const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
+    expect(ids(everything)).toEqual([startEntry().id, sheetEntry().id]);
+    expect(ids(noModule)).toEqual([]);
+    expect(ids(staff)).toEqual([sheetEntry().id]);
+    expect(ids(viewerWithRead)).toEqual([sheetEntry().id]);
+  });
+});
+
+describe('who is told', () => {
+  it('the start entries go to a manager with the permission to assign counts and the Cycle counts module, and the Start a count page checks the same', () => {
+    for (const a of [startEntry().audience, phoneStart().audience]) {
+      expect(a).toEqual({ roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    }
+    expect(PERMISSIONS).toContain('cycle_counts:assign');
+    const page = webSrc('app/(dashboard)/dashboard/cycle-counts/new/page.tsx');
+    expect(page).toContain("if (!can(ctx, 'stock:adjust'))");
+    expect(page).toContain('countStartManagerOnly({ role: ctx.role, permissions: ctx.permissions })');
+    expect(page).toContain("const canAssign = can(ctx, 'cycle_counts:assign');");
+    const core = coreSrc('warehouse/exception-recount.ts');
+    expect(core).toContain("isManagerOrAbove(input.role) && can(ctx, 'cycle_counts:assign') && can(ctx, 'stock:adjust')");
+    expect(audienceIncludes(startEntry().audience, { role: 'manager', permissions: ['cycle_counts:assign'], enabledModules: ['cycle_counts'] })).toBe(true);
+    expect(audienceIncludes(startEntry().audience, staff)).toBe(false);
+    expect(audienceIncludes(startEntry().audience, noModule)).toBe(false);
+    expect(startEntry().link).toBeUndefined();
+  });
+
+  it('the count sheet and print entries go to whoever can open a count (read or adjust) with the module on, as the count page and the sheet route check', () => {
+    for (const a of [sheetEntry().audience, phonePrint().audience]) {
+      expect(a).toEqual({ anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] });
+    }
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain("if (!can(ctx, 'cycle_counts:read') && !can(ctx, 'stock:adjust'))");
+    expect(webSrc('app/api/cycle-counts/[id]/pdf/route.tsx')).toContain("can(ctx, 'cycle_counts:read') ? 'cycle_counts:read' : 'stock:adjust'");
+    expect(MODULE_REGISTRY.cycle_counts.permissions).toEqual(['cycle_counts:read', 'stock:adjust']);
+    expect(sheetEntry().link).toBeUndefined();
+    expect(phonePrint().link).toBeUndefined();
+  });
+});
+
+describe('the web entries: the words are pinned to the code', () => {
+  const form = () => webSrc('components/cycle-counts/filtered-count-form.tsx');
+
+  it('Start a count has Filter inventory beside Selected items and Whole warehouse, and the list page leads to it with "+ Start a count"', () => {
+    expect(startEntry().whatChanged).toContain('Start a count has a third choice, Filter inventory, beside Selected items and Whole warehouse.');
+    const scopes = webSrc('components/cycle-counts/new-cycle-count.tsx');
+    expect(scopes).toContain('label: `Selected items${picks.length > 0');
+    expect(scopes).toContain("{ id: 'warehouse', label: 'Whole warehouse' }");
+    expect(scopes).toContain("{ id: 'filter', label: 'Filter inventory' }");
+    expect(startEntry().whatToDo).toBe('Go to Cycle counts, choose + Start a count, then Filter inventory.');
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/page.tsx')).toContain('+ Start a count</Link>');
+  });
+
+  it('the choices are the warehouse, Items and books, Items only, Books only, Any quantity and Less than a number, 10 to start with, 25 to a page', () => {
+    expect(startEntry().whatChanged).toContain('what to count (Items and books, Items only or Books only)');
+    for (const label of ['Items and books', 'Items only', 'Books only']) expect(form()).toContain(`label="${label}"`);
+    expect(startEntry().whatChanged).toContain('the quantity on hand (Any quantity, or Less than a number, 10 to start with)');
+    expect(form()).toContain('label="Any quantity"');
+    expect(form()).toContain('label="Less than"');
+    expect(form()).toContain('COUNT_FILTER_THRESHOLD_DEFAULT');
+    expect(COUNT_FILTER_THRESHOLD_DEFAULT).toBe(10);
+    expect(startEntry().whatChanged).toContain('lists them 25 at a time');
+    expect(COUNT_FILTER_PREVIEW_PAGE_SIZE).toBe(25);
+    expect(form()).toContain('page.pageSize || COUNT_FILTER_PREVIEW_PAGE_SIZE');
+  });
+
+  it('the preview line is the one the form shows, and Start count sends the filter, not the records', () => {
+    expect(startEntry().whatChanged).toContain('"18 records to count · 7 books and 11 items."');
+    expect(countFilterMatchSentence(18, 7, 11, true)).toBe('18 records to count · 7 books and 11 items.');
+    expect(form()).toContain('countFilterMatchSentence(page.total, page.books, page.items, booksEnabled)');
+    expect(startEntry().whatChanged).toContain('Start count then saves every matching record, not only the ones shown.');
+    expect(form()).toContain("scope: 'filter' as const");
+    expect(form()).toContain('startCycleCountAction(body)');
+  });
+
+  it('what is left out, the Books choices, and the panel after a start', () => {
+    expect(startEntry().howItAffectsYou).toContain('A record at exactly the number, archived items and items still waiting for their first delivery are left out.');
+    expect(form()).toContain('A record at exactly this number is left out. Archived items are left out, including items archived automatically after they ran out. Items still waiting for their first delivery are left out too;');
+    expect(startEntry().howItAffectsYou).toContain('The Books choices appear only where Books is turned on.');
+    expect(form()).toContain('{booksEnabled ? (');
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/new/page.tsx')).toContain("const booksEnabled = enabledModules.has('books');");
+    const f = form();
+    expect(startEntry().howItAffectsYou).toContain('a panel shows the count number, the filter, how many records were saved and who holds the count, with Print count sheet, Open count and Start another count.');
+    for (const s of ["`Count ${reference} started`", 'records were saved', 'Start another count', '>Open count</Link>', 'CountSheetPrintButton']) {
+      expect(f).toContain(s);
+    }
+    expect(f).toContain('{plural(saved, ');
+    expect(startEntry().howItAffectsYou).toContain('If stock changed between the preview and the start, it gives both numbers.');
+    expect(f).toContain('The preview showed ${fmt.format(started.previewTotal)}. Stock changed before the count started,');
+    expect(startEntry().howItAffectsYou).toContain('If the count was made but could not be assigned, it says so and offers Try assigning again.');
+    expect(f).toContain('Try assigning again');
+  });
+
+  it('the count sheet and the variance report say Assigned to, Lines and, for a filtered count, Filters; the count page shows the filter', () => {
+    const pdf = webSrc('lib/pdf/cycle-count.tsx');
+    expect(sheetEntry().whatChanged).toContain('the count sheet and the variance report now say "Assigned to:" (or Unassigned) and "Lines:", and for a count started from a filter, "Filters:"');
+    expect(pdf).toContain('`Filters: ${cycle.filterLabel}`');
+    expect(pdf).toContain('`Assigned to: ${');
+    expect(pdf).toContain("'Unassigned'");
+    expect(pdf).toContain('`Lines: ${COUNT_FMT.format(lineTotal)}`');
+    expect(pdf).toContain("isVarianceReport ? 'variance_report' : 'count_sheet'");
+    expect(countFilterLabel({ v: 1, kind: 'filter', warehouseId: 'w1', warehouseName: 'Warehouse A', types: 'books', below: 10 }, () => null)).toBe(
+      'Warehouse A · Books only · Under 10 units at start',
+    );
+    expect(sheetEntry().whatChanged).toContain('"Warehouse A · Books only · Under 10 units at start". The count page shows the same filter under its title.');
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain('{scopeLabel}');
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain('? countFilterLabel(');
+  });
+
+  it('a count of more than 1,000 lines prints in numbered parts from one menu, every line in exactly one part', () => {
+    expect(COUNT_SHEET_PART_SIZE).toBe(1000);
+    expect(sheetEntry().whatChanged).toContain('A count of more than 1,000 lines prints in numbered parts of 1,000 lines');
+    expect(sheetEntry().whatChanged).toContain('"Print part 2 of 3" and "Lines 1,001 to 2,000"');
+    const r = countSheetPartRange(2, 2512)!;
+    expect(`Print ${countSheetPartLabel(r.part, r.parts).toLowerCase()}`).toBe('Print part 2 of 3');
+    expect(countSheetPartLinesLabel(r)).toBe('Lines 1,001 to 2,000');
+    const button = webSrc('components/cycle-counts/count-sheet-print-button.tsx');
+    expect(button).toContain('<span>Print {countSheetPartLabel(r.part, r.parts).toLowerCase()}</span>');
+    expect(button).toContain('{countSheetPartLinesLabel(r)}');
+    expect(button).toContain("const label = kind === 'count_sheet' ? 'Print count sheet' : 'Variance report PDF';");
+    expect(sheetEntry().whatToDo).toBe('Open a count and choose Print count sheet. On a long count, print every part.');
+    expect(sheetEntry().howItAffectsYou).toContain(`The menu says "${COUNT_SHEET_PRINT_TOGETHER_COPY}"`);
+    expect(button).toContain('{COUNT_SHEET_PRINT_TOGETHER_COPY}');
+    expect(sheetEntry().howItAffectsYou).toContain('A count of 1,000 lines or fewer keeps the one button.');
+    expect(sheetEntry().howItAffectsYou).toContain('Every line is in exactly one part, in one fixed order');
+    expect(webSrc('lib/pdf/cycle-count.tsx')).toContain('orderCountSheetLines(lines,');
+    expect(sheetEntry().howItAffectsYou).toContain('and every page shows when it was made.');
+    expect(webSrc('lib/pdf/cycle-count.tsx')).toContain('· {madeLabel}');
+    expect(sheetEntry().whyItMatters).toContain('A count over 10,000 lines used to print only its first 10,000');
+    expect(webSrc('lib/pdf/count-sheet-cap.ts')).toContain('Was 10,000 until F14-4');
+    expect(webSrc('lib/pdf/count-sheet-cap.ts')).toContain('export const PDF_MAX_LINES = 1_000;');
+    expect(sheetEntry().howItAffectsYou).toContain('The Lines figure and the number of parts count the lines you can see.');
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/[id]/page.tsx')).toContain('lineCount={summary.total}');
+  });
+});
+
+describe('the phone entries: the words are pinned to the code', () => {
+  const lib = () => mobileSrc('src/lib/count-filter.ts');
+  const print = () => mobileSrc('src/lib/count-sheet-print.ts');
+  const screen = () => mobileSrc('app/cycle-count/[id].tsx');
+  const create = () => mobileSrc('app/cycle-count/new.tsx');
+
+  it('say version 1.5.0 and later, and the update reaches older phones after the App Store update, as the other phone releases do', () => {
+    expect(mobileSrc('app.config.ts')).toContain("export const STORE_VERSION = '1.5.0';");
+    expect(phone_().summary).toContain('version 1.5.0 and later (people on an older version get it after updating from the App Store)');
+    for (const e of phone_().entries) expect(e.whatChanged).toContain('In the iPhone app, version 1.5.0 and later,');
+    expect(phone_().summary).toContain('The website already has both.');
+  });
+
+  it('New count has a switch with Selected items and Filter inventory, with the same choices as the website and the same preview line', () => {
+    expect(phoneStart().whatChanged).toContain('New count has a switch with Selected items and Filter inventory.');
+    expect(lib()).toContain("export const COUNT_MODE_SELECTION_LABEL = 'Selected items';");
+    expect(lib()).toContain("export const COUNT_MODE_FILTER_LABEL = 'Filter inventory';");
+    expect(create()).toContain('label={COUNT_MODE_SELECTION_LABEL}');
+    expect(create()).toContain('label={COUNT_MODE_FILTER_LABEL}');
+    expect(create()).toContain('<CountFilterForm filter={filter} />');
+    expect(phoneStart().whatChanged).toContain('Items and books, Items only or Books only, and Any quantity or Less than a number of units (10 to start with)');
+    expect(lib()).toContain("export const COUNT_FILTER_ANY_QUANTITY_LABEL = 'Any quantity';");
+    expect(lib()).toContain("export const COUNT_FILTER_LESS_THAN_LABEL = 'Less than';");
+    expect(lib()).toContain("export const COUNT_FILTER_UNITS_LABEL = 'units';");
+    expect(mobileSrc('src/components/count-filter-form.tsx')).toContain("const TYPE_CHOICES: CountFilterTypes[] = ['both', 'items', 'books'];");
+    expect(lib()).toContain('COUNT_FILTER_THRESHOLD_DEFAULT');
+    expect(phoneStart().whatChanged).toContain('"18 records to count · 7 books and 11 items." and lists them 25 at a time with Show more');
+    expect(lib()).toContain('countFilterMatchSentence(total, books, items, ctx.booksOffered)');
+    expect(lib()).toContain("export const COUNT_FILTER_SHOW_MORE_LABEL = 'Show more';");
+    expect(phoneStart().whatChanged).toContain('Start count then saves every matching record, not only the ones shown.');
+    expect(lib()).toContain("scope: 'filter'");
+  });
+
+  it('after the start the phone opens the count and says what was saved, and Start count needs a connection', () => {
+    expect(phoneStart().howItAffectsYou).toContain('the phone opens the count and says "Count CC-000123 started"');
+    expect(lib()).toContain("title: reference ? `Count ${reference} started` : 'Count started'");
+    expect(lib()).toContain('`${saved} · ${countFilterLabel(res.criteria, ctx.warehouseNameById)}.`');
+    expect(lib()).toContain('const saved = `${records(res.lineCount)} saved`;');
+    expect(mobileSrc('src/components/count-filter-form.tsx')).toContain('rememberFilterStartNotice(');
+    expect(screen()).toContain('const notice = takeFilterStartNotice(id);');
+    expect(phoneStart().howItAffectsYou).toContain('If stock changed between the preview and the start, it says so.');
+    expect(lib()).toContain('The preview showed ${fmt.format(ctx.previewTotal)}. Stock changed before the count started,');
+    expect(phoneStart().howItAffectsYou).toContain('Start count needs a connection.');
+    expect(lib()).toContain("export const COUNT_FILTER_NEEDS_CONNECTION_COPY = 'Starting a count needs a connection.';");
+    expect(phoneStart().howItAffectsYou).toContain('A record at exactly the number, archived items and items still waiting for their first delivery are left out.');
+    expect(phoneStart().howItAffectsYou).toContain('The Books choices appear only where Books is turned on.');
+    expect(mobileSrc('src/components/count-filter-form.tsx')).toContain("const booksOffered = modules.modules.has('books');");
+    expect(phoneStart().whatToDo).toBe('To use it, open New count and tap Filter inventory. Selected items works as before.');
+  });
+
+  it('the count screen shows the filter, prints the sheet or the variance report through the share sheet, offers parts, and on Android says to print from the web', () => {
+    expect(phonePrint().whatChanged).toContain('shows the filter under its title, for example "Warehouse A · Books only · Under 10 units at start"');
+    expect(screen()).toContain('{countFilterLabel(criteria, warehouseNameById)}');
+    expect(screen()).toContain('filter_criteria');
+    expect(phonePrint().whatChanged).toContain('An open count has a Print count sheet button and a closed count a Variance report button.');
+    expect(print()).toContain("action: 'Print count sheet',");
+    expect(print()).toContain("action: 'Variance report',");
+    expect(screen()).toContain('countSheetPrintLabels(isOpen)');
+    expect(phonePrint().whatChanged).toContain('the iPhone share sheet with the same PDF the website prints');
+    expect(print()).toContain('/api/v1/cycle-counts/${encodeURIComponent(countId)}/pdf');
+    expect(screen()).toContain('exportAndShareReport({');
+    expect(phonePrint().whatChanged).toContain('"Part 1 of 3 (lines 1 to 1,000)"');
+    expect(print()).toContain('label: `${countSheetPartLabel(part, parts)} (${lines.charAt(0).toLowerCase()}${lines.slice(1)})`');
+    expect(print()).toContain('if (parts <= 1) return [];');
+    expect(phonePrint().howItAffectsYou).toContain('While the file is made the button row says "Preparing the count sheet…".');
+    expect(print()).toContain("preparing: 'Preparing the count sheet…',");
+    expect(screen()).toContain('{printLabels.preparing}');
+    expect(phonePrint().howItAffectsYou).toContain(`under "${COUNT_SHEET_PRINT_TOGETHER_COPY}"`);
+    expect(screen()).toContain('message: COUNT_SHEET_PRINT_TOGETHER_COPY,');
+    expect(phonePrint().howItAffectsYou).toContain('The parts come from the lines this phone loaded for the count.');
+    expect(screen()).toContain('countSheetPartChoices(lineTotal)');
+    expect(phonePrint().howItAffectsYou).toContain('If the file cannot be made, an alert says why.');
+    expect(print()).toContain("failedTitle: 'Could not print the count sheet',");
+    expect(screen()).toContain('Alert.alert(printLabels.failedTitle, describeCountSheetPrintError(e));');
+    expect(phonePrint().howItAffectsYou).toContain('On Android the screen says "Print this count from the web."');
+    expect(print()).toContain("export const COUNT_SHEET_PRINT_ON_WEB_COPY = 'Print this count from the web.';");
+    expect(screen()).toContain('{COUNT_SHEET_PRINT_ON_WEB_COPY}');
+    expect(phonePrint().whatToDo).toBe('Open a count and tap Print count sheet. On a long count, print every part.');
+  });
+});
+
+describe('both releases: plain words', () => {
+  it('use no emojis, no real customer or site names, and never say "book" for a recorded quantity', () => {
+    for (const r of [web_(), phone_()]) {
+      const all = text(r);
+      expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+      expect(all).not.toMatch(/\bDC-?4\b|Fresno|CVW/i);
+      expect(all).not.toMatch(/\bbook(ed)?\b (quantity|on hand|count)|on the books|workspace/i);
+    }
+  });
+});
