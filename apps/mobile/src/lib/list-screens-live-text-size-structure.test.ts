@@ -81,6 +81,9 @@ const SCREENS: readonly Screen[] = [
       k('SkuGroupHeaderRow', 'row'),
       k('ItemRow', 'row'),
       k('TourRowAnchor', 'row'),
+      // N79: the list's own header at the accessibility text sizes.
+      k('Eyebrow', 'eyebrow'),
+      k('Display', 'title'),
       k('Display', 'title'),
       k('Eyebrow', 'eyebrow'),
       k('Display', 'title'),

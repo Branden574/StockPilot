@@ -158,7 +158,8 @@ describe('both lists — fetch the WHOLE filtered set, then page over GROUPS', (
       expect(src).not.toContain('FAMILY_READ_LIMIT');
       expect(src).not.toContain('SKU_TOTALS_LIMIT');
       // Disclosed above the list, not only on the headers.
-      expect(src).toContain('{truncated ? (');
+      // (Items: at the accessibility text sizes it sits at the top of the list, N79.)
+      expect(src).toMatch(/\{truncated(?: && !headScrolls)? \? \(/);
       expect(src).toContain('datasetIsTruncated: truncated,');
     });
 
