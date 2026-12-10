@@ -339,8 +339,10 @@ const FLOORS: Floor[] = [
       'GHSA-6cv4-p8m7-4r25',
       'GHSA-w4xr-hqv8-ch44',
       'GHSA-6889-vf6x-f3g5',
+      'GHSA-w73w-hhm4-q25p',
     ],
-    ranges: [{ fixed: '1.4.3' }],
+    // GHSA-w73w-hhm4-q25p (#173) <=1.4.3 -> 1.4.4; the override asks for ^1.4.4.
+    ranges: [{ fixed: '1.4.4' }],
   },
   {
     pkg: 'decode-uri-component',
@@ -387,6 +389,18 @@ const FLOORS: Floor[] = [
     // (below 7.0.0) are outside.
     advisories: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
     ranges: [{ from: '7.0.0', fixed: '11.0.8' }],
+  },
+  {
+    pkg: 'ws',
+    // GHSA-37g9-w4hg-h9qr (#171) >=8.0.0 <8.23.0 -> 8.23.0; the override asks for >=8.23.0.
+    advisories: ['GHSA-37g9-w4hg-h9qr'],
+    ranges: [{ from: '8.0.0', fixed: '8.23.0' }],
+  },
+  {
+    pkg: 'terser',
+    // GHSA-6jpm-p5cq-9q44 (#172) >=5.0.0 <5.51.3 -> 5.51.3; the override asks for terser@5 ^5.51.3.
+    advisories: ['GHSA-6jpm-p5cq-9q44'],
+    ranges: [{ from: '5.0.0', fixed: '5.51.3' }],
   },
   {
     pkg: 'unzipper',
@@ -735,7 +749,10 @@ describe('the check itself', () => {
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
       'node-forge@1.4.2',
+      'node-forge@1.4.3',
       'decode-uri-component@0.5.0',
+      'ws@8.22.0',
+      'terser@5.51.2',
       "'@scope/other@1.0.0'",
     ]);
     expect(vulnerableLocked(lock).map((f) => f.split(' ')[0])).toEqual([
@@ -751,7 +768,10 @@ describe('the check itself', () => {
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
       'node-forge@1.4.2',
+      'node-forge@1.4.3',
       'decode-uri-component@0.5.0',
+      'ws@8.22.0',
+      'terser@5.51.2',
     ]);
     expect(
       vulnerableLocked(
@@ -765,8 +785,10 @@ describe('the check itself', () => {
           'happy-dom@21.0.4',
           'sharp@0.35.5',
           'shell-quote@1.11.0',
-          'node-forge@1.4.3',
+          'node-forge@1.4.4',
           'decode-uri-component@0.5.1',
+          'ws@8.23.0',
+          'terser@5.51.3',
         ]),
       ),
     ).toEqual([]);
