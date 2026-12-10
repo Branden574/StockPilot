@@ -27,6 +27,14 @@ interface BrandedHeaderProps {
   subtitle?: string;
   /** Document date for the right column. Defaults to "now" when omitted. */
   documentDate?: Date | string | null;
+  /**
+   * The organization's time zone (organizations.timezone, resolved with
+   * resolveOrgTimezone), in which the document date is printed. Required so
+   * every branded PDF states the same day as the rest of the app: the server
+   * runs in UTC and the old fixed Pacific default printed the day before for
+   * an organization east of Pacific after its midnight (N73).
+   */
+  timeZone: string;
 }
 
 /**
@@ -44,8 +52,9 @@ export function BrandedHeader({
   title,
   subtitle,
   documentDate,
+  timeZone,
 }: BrandedHeaderProps) {
-  const dateLabel = formatDateForPdf(documentDate ?? new Date());
+  const dateLabel = formatDateForPdf(documentDate ?? new Date(), timeZone);
   return (
     <View style={pdfStyles.headerWrap}>
       <View style={pdfStyles.headerLeft}>

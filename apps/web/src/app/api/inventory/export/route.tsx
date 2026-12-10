@@ -33,7 +33,7 @@ import { buildExportPdfRows, InventoryExportPdf } from '@/lib/pdf/inventory-expo
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
 import type { ItemListSort } from '@/server/services/inventory';
 
-import { can, type Permission } from '@stockpilot/core';
+import { can, resolveOrgTimezone, type Permission } from '@stockpilot/core';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
 export const runtime = 'nodejs';
@@ -241,7 +241,7 @@ export async function POST(request: NextRequest) {
     // -- PDF ----------------------------------------------------------------
     const { data: org } = await ctx.supabase
       .from('organizations')
-      .select('name, logo_url')
+      .select('name, logo_url, timezone')
       .eq('id', ctx.organizationId)
       .maybeSingle();
     const orgName = ((org as { name?: string | null })?.name ?? 'StockPilot') || 'StockPilot';
@@ -249,6 +249,7 @@ export async function POST(request: NextRequest) {
     // fetches a URL, or reads a path, itself, and an org admin can store any
     // value in logo_url.
     const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
+    const orgTimeZone = resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone);
 
     const layout = computeExportPdfLayout({
       fields,
@@ -283,6 +284,7 @@ export async function POST(request: NextRequest) {
       <InventoryExportPdf
         orgName={orgName}
         orgLogoUrl={orgLogoUrl}
+        timeZone={orgTimeZone}
         title={`${titleNoun} export`}
         subtitle={`${scope} · ${result.rows.length} item${result.rows.length === 1 ? '' : 's'}${result.truncated ? ` (first 10000 of ${result.total})` : ''}`}
         layout={layout}

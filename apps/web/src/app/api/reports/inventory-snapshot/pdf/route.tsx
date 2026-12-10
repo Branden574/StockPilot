@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { Readable } from 'node:stream';
 import { renderToStream } from '@react-pdf/renderer';
 
+import { resolveOrgTimezone } from '@stockpilot/core';
+
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { exportRateLimited } from '@/lib/export-rate-limit';
 import { prefetchImagesAsDataUris, prefetchPdfLogo } from '@/lib/pdf/image-prefetch';
@@ -136,7 +138,7 @@ export async function GET(req: NextRequest) {
 
     const { data: org } = await ctx.supabase
       .from('organizations')
-      .select('name, logo_url')
+      .select('name, logo_url, timezone')
       .eq('id', ctx.organizationId)
       .maybeSingle();
     const orgName = ((org as { name?: string | null })?.name ?? 'StockPilot') || 'StockPilot';
@@ -144,6 +146,7 @@ export async function GET(req: NextRequest) {
     // fetches a URL, or reads a path, itself, and an org admin can store any
     // value in logo_url.
     const orgLogoUrl = await prefetchPdfLogo((org as { logo_url?: string | null })?.logo_url);
+    const orgTimeZone = resolveOrgTimezone((org as { timezone?: string | null } | null)?.timezone);
 
     // Capture a single "now" so the asOf shown in the PDF body matches
     // the date stamped on the filename. Two separate `new Date()` calls
@@ -161,6 +164,7 @@ export async function GET(req: NextRequest) {
           itemCount: data.itemCount,
         }}
         asOf={asOf}
+        timeZone={orgTimeZone}
       />,
     );
 

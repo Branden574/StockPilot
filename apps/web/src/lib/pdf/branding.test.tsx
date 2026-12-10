@@ -27,7 +27,12 @@ function headerDocument(orgLogoUrl: string | null) {
   return (
     <Document>
       <Page size="LETTER">
-        <BrandedHeader orgName="Example Org" orgLogoUrl={orgLogoUrl} title="Inventory export" />
+        <BrandedHeader
+          orgName="Example Org"
+          orgLogoUrl={orgLogoUrl}
+          title="Inventory export"
+          timeZone="America/Los_Angeles"
+        />
       </Page>
     </Document>
   );

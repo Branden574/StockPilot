@@ -236,6 +236,7 @@ describe('InventoryExportPdf — table mode', () => {
     const layout = makeLayout();
     return InventoryExportPdf({
       orgName: 'Demo Co',
+      timeZone: 'America/Los_Angeles',
       orgLogoUrl: null,
       title: 'Books export',
       subtitle: 'filtered - 111 books',
@@ -382,6 +383,7 @@ describe('InventoryExportPdf — identifier cell clipping (long-SKU overlap fix)
     });
     const tree = InventoryExportPdf({
       orgName: 'Demo Co',
+      timeZone: 'America/Los_Angeles',
       orgLogoUrl: null,
       title: 'Books export',
       subtitle: 'all - 1 book',
@@ -431,6 +433,7 @@ describe('InventoryExportPdf — book catalog mode', () => {
     }
     return InventoryExportPdf({
       orgName: 'Demo Co',
+      timeZone: 'America/Los_Angeles',
       orgLogoUrl: null,
       title: 'Books catalog',
       subtitle: 'filtered - 2 books',

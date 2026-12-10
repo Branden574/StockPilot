@@ -91,6 +91,9 @@ export interface ReportTablePdfProps {
    *  component renders (792 - 80 page padding - 8 row padding = 704). Exposed
    *  so a caller on a different page size can hand the allocator the truth. */
   contentWidthPt?: number;
+  /** The organization's time zone, resolved (resolveOrgTimezone): the header
+   *  date is printed in it (N73). */
+  timeZone: string;
 }
 
 // ── Styles ───────────────────────────────────────────────────────────
@@ -304,6 +307,7 @@ export function ReportTablePdf({
   sections,
   footerNote,
   contentWidthPt = LETTER_LANDSCAPE_CONTENT_WIDTH_PT,
+  timeZone,
 }: ReportTablePdfProps) {
   return (
     <Document>
@@ -313,6 +317,7 @@ export function ReportTablePdf({
           orgLogoUrl={orgLogoUrl}
           title={title}
           subtitle={subtitle}
+          timeZone={timeZone}
         />
         {sections.map((section, idx) => (
           <SectionView key={idx} section={section} contentWidthPt={contentWidthPt} />

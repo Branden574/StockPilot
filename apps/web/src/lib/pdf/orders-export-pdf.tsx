@@ -258,6 +258,9 @@ export interface OrdersExportPdfProps {
   rows: Array<Record<OrderExportPdfHeader, string>>;
   /** Truncation sentinel, when the row cap was hit. */
   footerNote?: string;
+  /** The organization's time zone, resolved (resolveOrgTimezone): the header
+   *  date is printed in it (N73). */
+  timeZone: string;
 }
 
 export function OrdersExportPdf({
@@ -267,6 +270,7 @@ export function OrdersExportPdf({
   subtitle,
   rows,
   footerNote,
+  timeZone,
 }: OrdersExportPdfProps) {
   const columns = computeOrdersExportPdfColumns();
   return (
@@ -280,6 +284,7 @@ export function OrdersExportPdf({
           orgLogoUrl={orgLogoUrl}
           title={title}
           subtitle={subtitle}
+          timeZone={timeZone}
         />
         <View style={styles.table}>
           <View style={styles.headerRow} fixed>

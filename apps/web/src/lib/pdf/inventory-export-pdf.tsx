@@ -72,6 +72,9 @@ export interface InventoryExportPdfProps {
   footerNote?: string;
   /** Set for the book catalog layout; null for the table layout. */
   catalog?: InventoryExportCatalogOptions | null;
+  /** The organization's time zone, resolved (resolveOrgTimezone): the header
+   *  date is printed in it (N73). */
+  timeZone: string;
 }
 
 const styles = StyleSheet.create({
@@ -518,6 +521,7 @@ export function InventoryExportPdf({
   pageNumbers,
   footerNote,
   catalog,
+  timeZone,
 }: InventoryExportPdfProps) {
   return (
     <Document>
@@ -534,6 +538,7 @@ export function InventoryExportPdf({
           orgLogoUrl={orgLogoUrl}
           title={title}
           subtitle={subtitle}
+          timeZone={timeZone}
         />
         {catalog ? (
           // Called directly rather than used as `<CatalogBody .../>` JSX: no
