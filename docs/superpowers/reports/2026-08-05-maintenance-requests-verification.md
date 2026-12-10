@@ -392,7 +392,7 @@ No email was sent or could have been sent.
    shown ("Outlook opened with your maintenance request...").
    Intercepted URL (share-link token REDACTED to its first 6 chars):
 
-   `https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AWarehouse%2520A%2520Delivery%2520%253Cwh-a%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000001%255D%2520Walk%2520E2E%253A%2520HVAC%2520compressor%2520rattling%2520loudly%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000001%250A%250AREQUESTER%250A%250AName%253A%2520Walk%2520Requester%250ASite%253A%2520Desert%2520Cove%2520High%2520-%2520DC4%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520rooftop%2520HVAC%2520compressor%2520above%2520Building%2520C%2520...%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttp%253A%252F%252Flocalhost%253A3000%252Fm%252Fbe79e0[REDACTED]%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000001`
+   `https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AWarehouse%2520A%2520Delivery%2520%253Cwh-a%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000001%255D%2520Walk%2520E2E%253A%2520HVAC%2520compressor%2520rattling%2520loudly%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000001%250A%250AREQUESTER%250A%250AName%253A%2520Walk%2520Requester%250ASite%253A%2520Desert%2520Cove%2520High%2520-%2520WHA%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520rooftop%2520HVAC%2520compressor%2520above%2520Building%2520C%2520...%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttp%253A%252F%252Flocalhost%253A3000%252Fm%252Fbe79e0[REDACTED]%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000001`
 
 10. **To is double-encoded** — PASS. The URL contains, verbatim:
     `wh-a%2540sampleorg.test` (inside
@@ -458,7 +458,7 @@ No email was sent or could have been sent.
     and the privacy note ("Internal notes are never shown here").
     Screenshot: scratchpad `walk-23-share-page.png`.
 24. **Email input reality** — PASS. The intercepted URL's body carries the
-    REAL site name (`Site%253A%2520Desert%2520Cove%2520High%2520-%2520DC4`)
+    REAL site name (`Site%253A%2520Desert%2520Cove%2520High%2520-%2520WHA`)
     and the REAL MR number (`MR-2026-000001`) straight from the database
     through the 2-hop PostgREST embeds — no nulls, values match the DB rows
     exactly.

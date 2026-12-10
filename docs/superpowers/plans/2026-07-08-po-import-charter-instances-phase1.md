@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make PO-import matching *advisory* so an imported line never auto-merges into an existing item — it creates a new instance under the user's chosen charter by default — killing the "KVA import lands on the ALP-Brookfield Chromebooks (500→600, wrong charter)" bug.
+**Goal:** Make PO-import matching *advisory* so an imported line never auto-merges into an existing item — it creates a new instance under the user's chosen charter by default — killing the "GRV import lands on the ALP-Brookfield Chromebooks (500→600, wrong charter)" bug.
 
 **Architecture:** Today a parse-time vendor-mapping match, or a barcode/ISBN match, *auto-links* an import line to an existing `inventory_items` row (setting `po_import_lines.item_id`), so receiving tops up that existing item and it keeps its own charter. Phase 1 rewrites those matches to populate a NEW advisory column `suggested_item_id` (never `item_id`) with `match_status='suggested'`. The user must explicitly accept a suggestion (`decision.mode='use_existing'`) to link; the default (`mode='create'`) always mints a new item carrying the import's chosen charter. No on-hand accounting changes (that's Phase 2). Server-side changes fix both web and mobile since both go through the same actions/service.
 
@@ -154,17 +154,17 @@ import { describe, it, expect } from 'vitest';
 // calls; `lineUpdates` captures po_import_lines.update payloads.)
 
 describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)', () => {
-  it('TC2: a KVA import whose barcode matches an existing ALP item creates a NEW KVA item; ALP item untouched', async () => {
+  it('TC2: a GRV import whose barcode matches an existing ALP item creates a NEW GRV item; ALP item untouched', async () => {
     const { createSpy, lineUpdates } = await runCreate({
-      charterId: 'chr-kva',
+      charterId: 'chr-grv',
       // existing item 'itm-alp' has this barcode and charter 'chr-alp'
       line: { vendor_item_number: 'BC-CHROME', description: 'Chromebook' },
       barcodeMatchesItemId: 'itm-alp',
       decisions: {}, // no use_existing → default create
     });
-    // A new item is created under KVA...
+    // A new item is created under GRV...
     expect(createSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ charterId: 'chr-kva' }),
+      expect.objectContaining({ charterId: 'chr-grv' }),
     );
     // ...and the line points at the NEW item, flagged item_created,
     // with the ALP item recorded only as a suggestion.
@@ -176,23 +176,23 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
     expect(createSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('TC5: two lines, same SKU, charters KVA and DEF → two separate items, each its charter', async () => {
+  it('TC5: two lines, same SKU, charters GRV and DEF → two separate items, each its charter', async () => {
     const { createSpy } = await runCreate({
       // run twice with different charterId, same vendor number
       lines: [
-        { charterId: 'chr-kva', vendor_item_number: 'SKU-X' },
+        { charterId: 'chr-grv', vendor_item_number: 'SKU-X' },
         { charterId: 'chr-def', vendor_item_number: 'SKU-X' },
       ],
       decisions: {},
     });
-    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-kva' }));
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-grv' }));
     expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ charterId: 'chr-def' }));
     expect(createSpy).toHaveBeenCalledTimes(2); // separate instances
   });
 
   it('explicit use_existing STILL links (opt-in) and does not create', async () => {
     const { createSpy, lineUpdates } = await runCreate({
-      charterId: 'chr-kva',
+      charterId: 'chr-grv',
       line: { vendor_item_number: 'BC-CHROME' },
       decisions: { 'line-1': { mode: 'use_existing', itemId: 'itm-alp' } },
     });
@@ -306,10 +306,10 @@ it('clicking "Use existing" links the line to the suggested item', async () => {
 ```tsx
 it('applies the chosen item-charter to created lines and keeps bill-to separate', async () => {
   const { createArgs, approveArgs } = await renderAndCreate({
-    itemCharterId: 'chr-kva', billToCharterId: 'chr-bill',
+    itemCharterId: 'chr-grv', billToCharterId: 'chr-bill',
     lines: [{ id: 'l1', suggested_item_id: 'itm-alp' }],
   });
-  expect(createArgs.charterId).toBe('chr-kva');
+  expect(createArgs.charterId).toBe('chr-grv');
   expect(approveArgs.charterId).toBe('chr-bill'); // bill-to, not item charter
 });
 ```
@@ -352,7 +352,7 @@ it('applies the chosen item-charter to created lines and keeps bill-to separate'
 
 - [ ] **Step 1:** Owner applies `0232` to prod (`supabase db push --linked`); confirm the column exists.
 - [ ] **Step 2:** Deploy web; in the demo org, seed a fixture: an existing item under charter ALP with barcode `BC-CHROME`; a PO import with a Chromebook line whose vendor number is `BC-CHROME`.
-- [ ] **Step 3:** Verify **TC2** live: on the import review, the Chromebook line shows a "Possible match: … ALP" chip, is NOT pre-linked; set item-charter KVA, create → a NEW KVA item is created, the ALP item's qty and charter are unchanged; the stock-impact preview shows the new item (0 → +qty), not ALP 500→600.
+- [ ] **Step 3:** Verify **TC2** live: on the import review, the Chromebook line shows a "Possible match: … ALP" chip, is NOT pre-linked; set item-charter GRV, create → a NEW GRV item is created, the ALP item's qty and charter are unchanged; the stock-impact preview shows the new item (0 → +qty), not ALP 500→600.
 - [ ] **Step 4:** Verify **TC5** (two lines, same SKU, different charters → two items), **TC1/TC6** (selecting one line acts only on it).
 - [ ] **Step 5:** Delete the fixtures. Report the four test-case results with screenshots.
 

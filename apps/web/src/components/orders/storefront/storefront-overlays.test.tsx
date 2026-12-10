@@ -86,7 +86,7 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     destination: {
       id: 'ch-1',
       name: 'ALP Elmont',
-      code: 'ALP-CLO',
+      code: 'ALP-ELM',
       address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
     },
     deliveryRecipients: TEST_ROUTING,

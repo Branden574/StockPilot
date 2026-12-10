@@ -275,6 +275,6 @@ Build this model when any of these becomes true:
    what" is asked out loud, **or**
 3. A second site goes live and one manager covers both.
 
-Point 3 is on the roadmap (ALP → KVA → ALPHII → MLA → CVS). This document is
+Point 3 is on the roadmap (ALP → GRV → ALPHII → TRN → PNE). This document is
 therefore expected to be picked up, not thrown away — the design is the
 deliverable, and it is finished. What is deferred is the migration.

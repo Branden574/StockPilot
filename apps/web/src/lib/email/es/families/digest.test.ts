@@ -44,7 +44,7 @@ function fullPayload(): DigestPayload {
   return {
     lowStock: [
       {
-        warehouseName: 'DCIV — Ashton',
+        warehouseName: 'WHA — Ashton',
         items: [
           {
             id: UUIDS.item,
@@ -283,7 +283,7 @@ describe('weekly digest — full payload', () => {
     // Exceptions.
     expect(html).toContain('Needs action');
     expect(html).toContain('2 items at or below reorder point');
-    expect(html).toContain('Insulated Bottle 24 oz is out at DCIV — Ashton');
+    expect(html).toContain('Insulated Bottle 24 oz is out at WHA — Ashton');
     expect(html).toContain('1 purchase order overdue');
     expect(html).toContain('PO-2041');
     // In-progress rows (cycle counts).

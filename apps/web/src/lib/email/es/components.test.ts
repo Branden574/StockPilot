@@ -241,7 +241,7 @@ describe('remaining partials render sane email-safe markup', () => {
       dow: 'Thu',
       titleHtml: 'Cycle count — Aisle 4',
       timeHtml: '9:00 AM – 11:00 AM <span>PT</span>',
-      metaHtml: 'DCIV — Ashton · Assigned to Theo Marsh',
+      metaHtml: 'WHA — Ashton · Assigned to Theo Marsh',
       descHtml: 'Full count of bin locations A4-01 through A4-36.',
     });
     expect(full).toContain('role="presentation"');
@@ -267,7 +267,7 @@ describe('remaining partials render sane email-safe markup', () => {
         { label: 'Checked out', valueHtml: 'Jun 2, 10:15 AM PT' },
         { label: 'Due back', valueHtml: 'Jun 9, 2026', strong: true },
         { label: 'Borrower', valueHtml: 'Theo Marsh' },
-        { label: 'Return to', valueHtml: 'DCIV — Ashton · Equipment cage' },
+        { label: 'Return to', valueHtml: 'WHA — Ashton · Equipment cage' },
       ],
     });
     expect(html).toContain('Asset AST-0142');

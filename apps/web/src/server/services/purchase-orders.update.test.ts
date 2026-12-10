@@ -458,7 +458,7 @@ describe('PurchaseOrdersService.update — PO number uniqueness', () => {
 
     await svc
       .update(PO_ID, {
-        poNumber: 'MLA-001071', // differs from DRAFT_PO 'PO-001' → runs the pre-check
+        poNumber: 'TRN-001071', // differs from DRAFT_PO 'PO-001' → runs the pre-check
         lines: [{ itemId: 'item-uuid-1', quantityOrdered: 1, unitCost: 10 }],
       })
       .catch(() => {});

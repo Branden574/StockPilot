@@ -23,7 +23,7 @@ function order(over: Partial<DeliveryRequestOrderData> = {}): DeliveryRequestOrd
     requesterProfileEmail: null,
     neededBy: '2026-08-20T17:00:00.000Z',
     notes: 'Back gate please.',
-    destination: { id: 'ch-1', name: 'ALP Elmont', code: 'ALP-CLO', address: null },
+    destination: { id: 'ch-1', name: 'ALP Elmont', code: 'ALP-ELM', address: null },
     orgTimezone: 'America/Los_Angeles',
     lines: [{ itemId: 'i1', name: 'Blue Composition Notebook', sku: 'NB-BLUE-01', requested: 24 }],
     ...over,

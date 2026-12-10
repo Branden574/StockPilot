@@ -27,7 +27,7 @@ const BASE: RentalBaseParams = {
   borrowerName: 'Theo Marsh',
   borrowerEmail: 'theo@ace.example',
   orgName: 'ACE North Region',
-  location: 'DCIV — Ashton',
+  location: 'WHA — Ashton',
   items: [{ name: 'Handheld Scanner Z-220', qty: 2, sku: 'AST-0142' }],
   checkedOutAt: 'Jun 2, 10:15 AM',
   due: 'Jun 9, 2026',

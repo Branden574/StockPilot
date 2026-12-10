@@ -49,6 +49,18 @@ const MORE: readonly (readonly string[])[] = [
   ['crescent', ' view'],
   ['cv', 's', 'ii'],
   ['cv', 'ly', 'ii'],
+  // The region, district and campus names of the rollout plan (docket N81).
+  ['central', ' valley', ' west'],
+  ['kv', 'a'],
+  ['m', 'la'],
+  ['cv', 's'],
+  ['amb', ' sanchez'],
+  ['tul', 'are'],
+  ['men', 'dota'],
+  // Three people's names (docket N81): first and last name as a pair.
+  ['maria', ' gutierrez'],
+  ['alyssa', ' tran'],
+  ['hern', 'andez'],
 ];
 
 const ALL = [...FROM_IDENTITY, ...MORE.map((p) => p.join(''))];
@@ -103,6 +115,12 @@ const KEPT: readonly { file: string; text: string }[] = [
   {
     file: 'apps/web/src/components/orders/storefront/storefront-logic.test.ts',
     text: "glyphFor('" + ['L4', 'L'].join('') + " Water Bottle')",
+  },
+  // An internationalized domain name (the punycode of a German word) in an
+  // address-validation test; its last letters happen to spell one of the names.
+  {
+    file: 'packages/core/src/orders/place-order.test.ts',
+    text: 'xn--bcher-' + ['kv', 'a'].join(''),
   },
 ];
 

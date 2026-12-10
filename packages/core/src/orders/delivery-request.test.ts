@@ -58,7 +58,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     orderNumber: 49,
     fulfillmentType: 'delivery',
     warehouseName: 'Warehouse A',
-    destination: { id: 'ch-1', name: 'ALP Elmont', code: 'ALP-CLO', address: null },
+    destination: { id: 'ch-1', name: 'ALP Elmont', code: 'ALP-ELM', address: null },
     requestedFor: 'Rebecca Lindsey',
     requesterEmail: 'rlindsey@sampleorg.test',
     neededByLocal: '2026-08-18T09:00',

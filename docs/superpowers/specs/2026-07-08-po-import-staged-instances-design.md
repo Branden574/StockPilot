@@ -19,8 +19,8 @@ From the field report, restated as requirements:
 - **R1 — Identity by context.** Two rows with the same serial/SKU/name are *different
   inventory records* when they differ in rack, charter, warehouse, staging batch, or
   PO import. Identity is an internal record ID, never the serial/SKU/name.
-- **R2 — Charter is honored per import.** If the import's item charter is KVA, the
-  resulting record is KVA. An existing same-SKU item under ALP must **not** capture
+- **R2 — Charter is honored per import.** If the import's item charter is GRV, the
+  resulting record is GRV. An existing same-SKU item under ALP must **not** capture
   it, and must **not** be overwritten either.
 - **R3 — No automatic merge.** Importing (and even receiving) a matched line must not
   silently add to an existing item's count. Matching is *informational only*.
@@ -142,7 +142,7 @@ first, and take on the on-hand-isolation change deliberately second.
 | # | Scenario | Expected | Phase |
 |---|---|---|---|
 | 1 | Two rows, same serial, different racks; select one | Only that row selected | 0 (shipped) |
-| 2 | Import for KVA; existing same-serial under ALP | Imported record is KVA; existing untouched | 1 |
+| 2 | Import for GRV; existing same-serial under ALP | Imported record is GRV; existing untouched | 1 |
 | 3 | Import Chromebook when Chromebooks exist | Existing count does NOT rise at import | 0 (already true) + 2 (stays true through receive→staged) |
 | 4 | PO with item + tax lines | Tax skipped for creation, included in export | 0 (shipped) |
 | 5 | Same SKU, different charters | Each stays separate under its charter | 1 |

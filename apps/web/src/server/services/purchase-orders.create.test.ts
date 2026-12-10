@@ -512,16 +512,16 @@ describe('PurchaseOrdersService.create — cancelled PO number reuse', () => {
     });
     const svc = new PurchaseOrdersService(makeServiceContext(stub.client) as never);
 
-    const result = await svc.create({ lines: MINIMAL_LINE, poNumber: 'MLA-001071' });
+    const result = await svc.create({ lines: MINIMAL_LINE, poNumber: 'TRN-001071' });
 
-    expect(result.poNumber).toBe('MLA-001071');
+    expect(result.poNumber).toBe('TRN-001071');
     // The uniqueness pre-check must filter OUT cancelled POs so a number freed
     // by a cancellation can be reused.
     const selectArgs = (stub.chainArgsAll.get('purchase_orders.select') ?? []).flat(2);
     expect(selectArgs).toContain('status');
     expect(selectArgs).toContain('cancelled');
     // The PO was saved with the reused number.
-    expect(saveArgs(stub)?.p_po_number).toBe('MLA-001071');
+    expect(saveArgs(stub)?.p_po_number).toBe('TRN-001071');
   });
 });
 

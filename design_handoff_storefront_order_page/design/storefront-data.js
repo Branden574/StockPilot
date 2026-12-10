@@ -109,9 +109,9 @@
 
   const PEOPLE = [
     { id: "you",  name: "Carsten Hartley Fowler", sub: "Super Admin · you" },
-    { id: "mg",   name: "Maria Gutierrez",        sub: "Site Coordinator · Ashton" },
+    { id: "mg",   name: "Casey Brandt",        sub: "Site Coordinator · Ashton" },
     { id: "dc",   name: "DeShawn Carter",         sub: "Teacher · North Annex" },
-    { id: "at",   name: "Alyssa Tran",            sub: "Front Office · Ashton" },
+    { id: "at",   name: "Morgan Hale",            sub: "Front Office · Ashton" },
     { id: "so",   name: "Sam Okafor",             sub: "Events · North Region" },
     { id: "jl",   name: "Jordan Lee",             sub: "IT · North Region" },
   ];

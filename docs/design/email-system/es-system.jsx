@@ -128,7 +128,7 @@ function ComponentsBoard(){
         </div>
       </G>
       <G label="Detail grid · rows">
-        <ESDetailGrid T={ST} rows={[['Order','WO-04292026','ISR-ALP-BROOKFIELD-04292026','mono'],['Contents','46 units · 5 lines','Ships from DCIV — Ashton']]}></ESDetailGrid>
+        <ESDetailGrid T={ST} rows={[['Order','WO-04292026','ISR-ALP-BROOKFIELD-04292026','mono'],['Contents','46 units · 5 lines','Ships from WHA — Ashton']]}></ESDetailGrid>
       </G>
       <G label="Item table — with per-line status">
         <ESItemTable T={ST} items={ES.W.items.slice(0,3)} tagOf={(it)=>it.sku==='DRK-BTL-024'?['warn','8 backordered']:['ok','Delivered']}></ESItemTable>

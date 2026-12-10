@@ -451,11 +451,11 @@ describe('formatSiteAddressLines', () => {
   it('reads `region`, never `state` — the jsonb key is region', () => {
     const lines = formatSiteAddressLines({
       line1: '1 Main St',
-      city: 'Tulare',
+      city: 'Dunmore',
       region: 'California',
       postalCode: '93274',
     } as never);
-    expect(lines).toContain('Tulare, California 93274');
+    expect(lines).toContain('Dunmore, California 93274');
   });
 
   it('passes a typo through verbatim instead of guessing — a stored site address may really say "Calfornia"', () => {
@@ -489,7 +489,7 @@ function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): Delivery
     destination: {
       id: 'ch-1',
       name: 'ALP Elmont',
-      code: 'ALP-CLO',
+      code: 'ALP-ELM',
       address: {
         line1: '1200 Test Ave',
         line2: null,
@@ -643,7 +643,7 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('Fulfillment method: Delivery');
     expect(body).toContain('FROM (WAREHOUSE)\nWarehouse A');
-    expect(body).toContain('DELIVERY DESTINATION\nALP Elmont (ALP-CLO)');
+    expect(body).toContain('DELIVERY DESTINATION\nALP Elmont (ALP-ELM)');
     expect(body).toContain('1200 Test Ave');
     expect(body).toContain('Ashton, California 93612');
   });
@@ -898,19 +898,19 @@ describe('buildDeliveryRequestDraft — fields that DO NOT EXIST are omitted, ne
   it('omits the address lines for a site that has none, keeping the name and code', () => {
     const { body } = buildDeliveryRequestDraft(
       makeDraftInput({
-        destination: { id: 'ch-2', name: 'KVA Tulare', code: 'KVA-TUL', address: null },
+        destination: { id: 'ch-2', name: 'GRV Dunmore', code: 'GRV-DUN', address: null },
       }),
     );
-    expect(body).toContain('DELIVERY DESTINATION\nKVA Tulare (KVA-TUL)');
+    expect(body).toContain('DELIVERY DESTINATION\nGRV Dunmore (GRV-DUN)');
     expect(body).not.toContain('Address');
   });
 
   it('prints a site with no code without an empty parenthesis', () => {
     const { body } = buildDeliveryRequestDraft(
-      makeDraftInput({ destination: { id: 'ch-3', name: 'Mendota', code: null, address: null } }),
+      makeDraftInput({ destination: { id: 'ch-3', name: 'Larkfield', code: null, address: null } }),
     );
-    expect(body).toContain('DELIVERY DESTINATION\nMendota');
-    expect(body).not.toContain('Mendota ()');
+    expect(body).toContain('DELIVERY DESTINATION\nLarkfield');
+    expect(body).not.toContain('Larkfield ()');
   });
 });
 

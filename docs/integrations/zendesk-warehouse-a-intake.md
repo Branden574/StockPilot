@@ -189,7 +189,7 @@ FROM (WAREHOUSE)
 Warehouse A
 
 DELIVERY DESTINATION
-ALP Elmont (ALP-CLO)
+ALP Elmont (ALP-ELM)
 1200 Test Ave
 Ashton, California 93612
 ```

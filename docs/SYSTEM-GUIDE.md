@@ -35,7 +35,7 @@ Everything runs in the cloud. There are no physical servers you have to maintain
 Forget code for a second. The system answers business questions like:
 
 - *"How many size-XL Stronger Than Ever t-shirts are in Warehouse A right now?"* → Inventory list, filtered by warehouse + category + size.
-- *"Mr. Hernandez ordered 30 World History textbooks for his class. Where in that workflow are we?"* → Orders detail page, status pill at the top.
+- *"Mr. Alder ordered 30 World History textbooks for his class. Where in that workflow are we?"* → Orders detail page, status pill at the top.
 - *"Who currently has the canopy?"* → Rentals page, filter Out.
 - *"What's the total $ value of our inventory across all four warehouses?"* → Reports → Inventory Valuation.
 - *"Did Karen actually return the projector she signed out last Friday?"* → Rentals page, search by borrower name.

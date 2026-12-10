@@ -70,7 +70,7 @@ function eventIn(hoursFromNow: number, overrides: Record<string, unknown> = {}) 
     starts_at: new Date(Date.now() + hoursFromNow * 60 * 60 * 1000).toISOString(),
     ends_at: null,
     all_day: false,
-    location_text: 'DCIV — Ashton',
+    location_text: 'WHA — Ashton',
     details: 'Full count of bin locations A4-01 through A4-36.',
     warehouse_id: null,
     assigned_user_id: 'user-assignee',
