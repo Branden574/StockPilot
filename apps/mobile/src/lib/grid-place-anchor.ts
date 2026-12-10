@@ -41,3 +41,65 @@ export function anchorRow(viewable: readonly ViewableLike[], columns: number): n
 export function shouldRestoreRow(row: number | null): row is number {
   return row !== null && row > 0;
 }
+
+/**
+ * Where to jump when the row to bring back is not drawn yet (FlatList's
+ * onScrollToIndexFailed): about where it is, from the average height of the
+ * cards measured so far. The Grid's list is new at each text size (its key
+ * carries the size), so that average holds only cards of the new size; the
+ * list that was kept used an average of old and new heights and fell 6 to 9
+ * rows short at the end of a page (simulator walk D, 2026-12-10).
+ */
+export function failedJumpOffset(info: { index: number; averageItemLength: number }): number {
+  const offset = info.averageItemLength * info.index;
+  return Number.isFinite(offset) && offset > 0 ? offset : 0;
+}
+
+/** A restore in progress: the row to bring back, the jumps made, the closest row seen. */
+export interface RestoreProgress {
+  row: number;
+  tries: number;
+  best: number | null;
+  stalls: number;
+  /** Steps in a row with no report from the list since the last jump. */
+  waits: number;
+}
+
+/** At most this many jumps (about 5 s at one jump per 120 ms). */
+export const RESTORE_MAX_TRIES = 40;
+/** Stop after this many steps in a row with no report from the list (about 3 s). */
+export const RESTORE_MAX_WAITS = 25;
+/** Stop after this many jumps in a row that bring the list no closer. */
+export const RESTORE_STALL_TRIES = 3;
+
+/**
+ * After a jump, with the row the list now shows first: stop, jump again, or
+ * wait. A new list measures cards only as it draws them, so a far row is
+ * reached a few rows per jump (simulator walk D: about two rows per jump at
+ * the largest size); a fixed count of 8 gave up at row 11 of 24. The restore
+ * goes on while each jump brings the list closer, and stops when the row is
+ * first on screen, after three jumps that do not (a row near the end of a
+ * page that cannot reach the top), or at the cap. `fresh` says the list has
+ * reported what is on screen since the last jump: a busy phone can run the
+ * next step first, and a step with nothing new only waits (never a stall; a
+ * list silent for about 3 s ends the restore).
+ */
+export function restoreStep(
+  p: RestoreProgress,
+  seen: number | null,
+  fresh: boolean,
+): { stop: boolean; jump: boolean; next: RestoreProgress } {
+  if (seen === p.row) return { stop: true, jump: false, next: p };
+  if (p.tries > 0 && !fresh) {
+    const next = { ...p, waits: p.waits + 1 };
+    return { stop: next.waits >= RESTORE_MAX_WAITS, jump: false, next };
+  }
+  const gap = seen === null ? null : Math.abs(seen - p.row);
+  const bestGap = p.best === null ? null : Math.abs(p.best - p.row);
+  const closer = gap !== null && (bestGap === null || gap < bestGap);
+  // The first look comes before any jump: it is never a stall.
+  const stalls = closer || p.tries === 0 ? 0 : p.stalls + 1;
+  const next = { row: p.row, tries: p.tries + 1, best: closer ? seen : p.best, stalls, waits: 0 };
+  const stop = p.tries >= RESTORE_MAX_TRIES || stalls >= RESTORE_STALL_TRIES;
+  return { stop, jump: !stop, next };
+}

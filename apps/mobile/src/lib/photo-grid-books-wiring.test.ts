@@ -25,7 +25,10 @@ describe('Books tab', () => {
 
   it('lays the grid out with numColumns from the window, re-keyed so a column change remounts', () => {
     expect(src).toContain('numColumns={gridMode ? gridColumns : 1}');
-    expect(src).toMatch(/key=\{`list-\$\{gridMode \? `grid-\$\{gridColumns\}` : 'list'\}`\}/);
+    // N66 (walk D): the Grid's list is new at each text size too.
+    expect(src).toMatch(
+      /key=\{`list-\$\{gridMode \? `grid-\$\{gridColumns\}-\$\{scaleKey\}` : 'list'\}`\}/,
+    );
     expect(src).toContain('gridColumnsFor(');
   });
 
@@ -50,4 +53,3 @@ describe('Books tab', () => {
     expect(src).not.toMatch(/<PhotoGridCell[^>]*onPress=\{\(\) =>/);
   });
 });
-

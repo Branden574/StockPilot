@@ -1531,8 +1531,10 @@ export default function Inventory() {
       ) : (
         <FlatList
           // numColumns cannot change on a mounted list: a new mode or column
-          // count mounts a fresh one.
-          key={`list-${gridMode ? `grid-${gridColumns}` : 'list'}`}
+          // count mounts a fresh one. A new text size does too in the Grid
+          // (N66, walk D): a kept list kept the old card heights, and the
+          // jump back to the same cards fell short at the end of a page.
+          key={`list-${gridMode ? `grid-${gridColumns}-${scaleKey}` : 'list'}`}
           ref={listRef}
           data={groupedRows}
           keyExtractor={gridMode ? gridKeyExtractor : keyExtractor}

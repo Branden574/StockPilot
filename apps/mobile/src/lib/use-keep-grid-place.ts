@@ -1,10 +1,14 @@
 import * as React from 'react';
 import type { FlatList, ViewToken } from 'react-native';
 
-import { anchorRow, shouldRestoreRow } from './grid-place-anchor';
+import {
+  anchorRow,
+  failedJumpOffset,
+  type RestoreProgress,
+  restoreStep,
+  shouldRestoreRow,
+} from './grid-place-anchor';
 
-/** Tries to bring the row back before the list is left where it is. */
-const MAX_TRIES = 8;
 /** Time for the cards to lay out (and the list to report) between tries. */
 const STEP_MS = 120;
 
@@ -16,16 +20,23 @@ const STEP_MS = 120;
  * - `onViewableItemsChanged` and `viewabilityConfig` go on the Grid's
  *   FlatList. They are stable for the life of the screen (a FlatList refuses
  *   a new onViewableItemsChanged while mounted); the Grid's FlatList mounts
- *   afresh whenever the look or the column count changes.
+ *   afresh whenever the look, the column count or the text size changes.
+ * - The Grid's list key carries the text size (walk D, 2026-12-10). A list
+ *   kept across the change kept the heights of the cards it replaced: a jump
+ *   to a row not drawn yet used the average of old and new heights, landed
+ *   6 to 9 rows short at the end of a page, and every retry made the same
+ *   jump. A new list measures only cards of the new size.
  * - When `scaleKey` changes, the row that was first on screen is brought back
  *   to the top. The new cards have heights the list has not measured, so a
  *   jump can land near the row rather than on it: the list's own report of
  *   the row now on screen is checked after each jump and the jump asked again
- *   (the cards near the row are measured by then), a few times at most. While
- *   this runs, the row to keep is not replaced.
+ *   (the cards near the row are measured by then), for as long as each jump
+ *   brings the list closer (restoreStep). While this runs, the row to keep is
+ *   not replaced.
  * - `onScrollToIndexFailed` answers true for a failure of its own jump (a row
- *   past the measured ones): it moves to the last measured row, so the next
- *   try reaches further. Any other failure is the caller's.
+ *   past the measured ones): it moves to about where the row is
+ *   (failedJumpOffset); the list can only go as far as it has drawn, so a far
+ *   row is reached a few rows per jump. Any other failure is the caller's.
  */
 export function useKeepGridPlace<T>(opts: {
   listRef: React.RefObject<FlatList<T> | null>;
@@ -45,8 +56,10 @@ export function useKeepGridPlace<T>(opts: {
   // The row to keep (first on screen), and the row the list last reported.
   const row = React.useRef<number | null>(null);
   const seen = React.useRef<number | null>(null);
+  // The list has reported what is on screen since the last jump.
+  const reported = React.useRef(false);
   const columnsRef = React.useRef(columns);
-  const restoring = React.useRef<{ row: number; tries: number } | null>(null);
+  const restoring = React.useRef<RestoreProgress | null>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   React.useEffect(() => {
@@ -60,6 +73,7 @@ export function useKeepGridPlace<T>(opts: {
     () =>
       ({ viewableItems }: { viewableItems: ViewToken<T>[] }) => {
         seen.current = anchorRow(viewableItems, columnsRef.current);
+        reported.current = true;
         // An empty report (the cards between two layouts) keeps the last row.
         if (!restoring.current && seen.current !== null) row.current = seen.current;
       },
@@ -72,13 +86,17 @@ export function useKeepGridPlace<T>(opts: {
       timer.current = null;
       const r = restoring.current;
       if (!r) return;
-      if (seen.current === r.row || r.tries >= MAX_TRIES) {
+      const { stop, jump, next } = restoreStep(r, seen.current, reported.current);
+      if (stop) {
         restoring.current = null;
         row.current = seen.current ?? r.row;
         return;
       }
-      r.tries += 1;
-      listRef.current?.scrollToIndex({ index: r.row, animated: false, viewPosition: 0 });
+      restoring.current = next;
+      if (jump) {
+        reported.current = false;
+        listRef.current?.scrollToIndex({ index: next.row, animated: false, viewPosition: 0 });
+      }
       timer.current = setTimeout(run, STEP_MS);
     };
     return run;
@@ -95,7 +113,7 @@ export function useKeepGridPlace<T>(opts: {
     const target = restoring.current?.row ?? row.current;
     if (!shouldRestoreRow(target)) return;
     if (timer.current) clearTimeout(timer.current);
-    restoring.current = { row: target, tries: 0 };
+    restoring.current = { row: target, tries: 0, best: null, stalls: 0, waits: 0 };
     // What the list reported before the change describes the old cards: only
     // a report about the new ones says the row is back.
     seen.current = null;
@@ -115,11 +133,7 @@ export function useKeepGridPlace<T>(opts: {
     (info: { index: number; highestMeasuredFrameIndex: number; averageItemLength: number }) => {
       const r = restoring.current;
       if (!r || info.index !== r.row) return false;
-      listRef.current?.scrollToIndex({
-        index: Math.max(0, info.highestMeasuredFrameIndex),
-        animated: false,
-        viewPosition: 0,
-      });
+      listRef.current?.scrollToOffset({ offset: failedJumpOffset(info), animated: false });
       return true;
     },
     [listRef],
