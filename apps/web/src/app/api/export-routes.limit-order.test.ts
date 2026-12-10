@@ -23,7 +23,12 @@ import { DEFAULT_MODULE_IDS, type ModuleId } from '@stockpilot/core';
  */
 
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
-vi.mock('@/lib/export-rate-limit', () => ({ exportRateLimited: vi.fn(async () => null) }));
+vi.mock('@/lib/export-rate-limit', () => ({
+  exportRateLimited: vi.fn(async () => null),
+  // N72: the count sheet asks whether a part was already paid for; here never.
+  countSheetPartAlreadyPaid: vi.fn(async () => false),
+  noteCountSheetPrinted: vi.fn(async () => undefined),
+}));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn() }));
 vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilterFor: vi.fn(async () => null) }));
 vi.mock('@/lib/supabase/admin', () => ({
@@ -34,7 +39,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
-import { exportRateLimited } from '@/lib/export-rate-limit';
+import { countSheetPartAlreadyPaid, exportRateLimited } from '@/lib/export-rate-limit';
 import { ServiceError } from '@/server/services/context';
 import { CycleCountsService } from '@/server/services/cycle-counts';
 import { MovementsService } from '@/server/services/movements';
@@ -410,6 +415,17 @@ describe('cycle count PDF parts and the export budget', () => {
       expect(get).not.toHaveBeenCalled();
     });
   }
+
+  // N72: asking whether a part was already paid for touches the limiter's
+  // table, so it comes after the permission and the form of part, like the
+  // budget itself.
+  it('a refused caller, or a malformed part, never asks whether a part was paid for', async () => {
+    signIn({ ...BARE_VIEWER });
+    expect((await call(r.load, 'GET', `${r.path}?part=2`, r.params)).status).toBe(403);
+    signIn(OWNER);
+    expect((await call(r.load, 'GET', `${r.path}?part=abc`, r.params)).status).toBe(400);
+    expect(countSheetPartAlreadyPaid).not.toHaveBeenCalled();
+  });
 
   it('a well-formed part over the limit: 429, and get() never runs', async () => {
     signIn(OWNER);

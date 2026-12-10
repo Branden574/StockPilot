@@ -190,3 +190,127 @@ export async function exportRateLimited(
     },
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// COUNT SHEET PARTS: ONE UNIT PER COUNT PER HOUR (N72, REVIEW-1020 finding 1)
+//
+// A count over 1,000 lines prints in numbered parts (?part=N), one request
+// each. Charged one unit a part, a count of 41 parts or more could not be
+// printed in one sitting, and part 41 wrote the export-burst audit row and
+// sent the organization's alert in the printer's name. So the first charged
+// print of a count (any part) pays for every OTHER part of that count, once
+// each, for an hour, for that person in that organization:
+//   - noteCountSheetPrinted records the paid count, with the number of parts
+//     it had, only after the count was read and the asked-for part existed
+//     (a made-up or unreadable count id never makes anything free);
+//   - countSheetPartAlreadyPaid answers true only for a part number within
+//     those parts, the first time that part is asked for in the hour.
+// Everything else is charged by exportRateLimited as before: another count,
+// the same part again, a part past the paid parts, another person or
+// organization, a record older than an hour, any read, write or limiter that
+// fails, and another origin's page (never free; exportRateLimited refuses
+// it). So the most one unit buys is one print of each real part of one
+// count, which is what the person asked for; the 40-an-hour budget still
+// bounds how many counts they can print.
+// ─────────────────────────────────────────────────────────────────────────
+
+const COUNT_SHEET_PAID_WINDOW_MS = 60 * 60 * 1000;
+
+/** The paid record of one count, for one person in one organization. Its
+ *  `count` column holds the number of parts the count had when paid for. */
+function countSheetPaidKey(organizationId: string, userId: string, countId: string): string {
+  return `export-count-sheet:${organizationId}:${userId}:${countId.toLowerCase()}`;
+}
+
+/** The once-a-part record of one part of one count. The count id is
+ *  lower-cased in both keys: the route accepts a uuid in any letter case and
+ *  Postgres reads them all as the same count, so a re-cased id must not start
+ *  a new paid record (REVIEW-1043). */
+function countSheetPartKey(
+  organizationId: string,
+  userId: string,
+  countId: string,
+  part: number,
+): string {
+  return `export-count-sheet-part:${organizationId}:${userId}:${countId.toLowerCase()}:${part}`;
+}
+
+/**
+ * True when this part of this count was already paid for in the last hour by
+ * this person in this organization (noteCountSheetPrinted), and this is the
+ * first time this part is asked for since; the route then skips the export
+ * budget. False means charge it as before. Never throws.
+ */
+export async function countSheetPartAlreadyPaid(
+  req: Request,
+  userId: string,
+  organizationId: string,
+  countId: string,
+  part: number,
+): Promise<boolean> {
+  // Another origin's page is never free: exportRateLimited answers it 403.
+  if (!bearerTokenFrom(req) && sentFromAnotherOrigin(req)) return false;
+  try {
+    const { data, error } = await createAdminClient()
+      .from('rate_limit_buckets')
+      .select('count, window_started_at, window_ms')
+      .eq('key', countSheetPaidKey(organizationId, userId, countId))
+      .maybeSingle();
+    if (error || !data) return false;
+    const row = data as { count: number; window_started_at: string; window_ms: number };
+    const endsAt = Date.parse(row.window_started_at) + Number(row.window_ms);
+    if (!(endsAt > Date.now())) return false;
+    if (!(part >= 1 && part <= Number(row.count))) return false;
+    // Each part once an hour: the same part again is charged.
+    const once = await checkRateLimit(
+      countSheetPartKey(organizationId, userId, countId, part),
+      1,
+      COUNT_SHEET_PAID_WINDOW_MS,
+      'closed',
+    );
+    return once.allowed && !once.failed;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After a CHARGED print of a part that exists (the count was read): records
+ * that this person paid for this count for the next hour, with the number of
+ * parts it has, and that this part was printed (so the same part again is
+ * charged). A one-part count records nothing. Best-effort and never throws:
+ * a record that could not be written only means the next part is charged.
+ */
+export async function noteCountSheetPrinted(
+  userId: string,
+  organizationId: string,
+  countId: string,
+  part: number,
+  parts: number,
+): Promise<void> {
+  if (!(parts > 1)) return;
+  try {
+    const now = Date.now();
+    const window = {
+      window_started_at: new Date(now).toISOString(),
+      window_ms: COUNT_SHEET_PAID_WINDOW_MS,
+      expires_at: new Date(now + COUNT_SHEET_PAID_WINDOW_MS).toISOString(),
+    };
+    const { error } = await createAdminClient()
+      .from('rate_limit_buckets')
+      .upsert(
+        [
+          { key: countSheetPaidKey(organizationId, userId, countId), count: parts, ...window },
+          {
+            key: countSheetPartKey(organizationId, userId, countId, part),
+            count: 1,
+            ...window,
+          },
+        ],
+        { onConflict: 'key' },
+      );
+    if (error) console.warn('[export] count sheet parts not recorded as paid', error.message);
+  } catch (e) {
+    void reportError(e, { tag: 'export-rate-limit.count-sheet', level: 'warning' });
+  }
+}

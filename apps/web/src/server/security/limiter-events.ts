@@ -233,6 +233,7 @@ export const LIMITER_NOT_SECURITY_EVENTS: Readonly<Record<string, string>> = {
   'exceptions-recount:': SIGNED_IN,
   'exceptions:evidence:finalize:': SIGNED_IN,
   'exceptions:evidence:upload:': SIGNED_IN,
+  'export-count-sheet-part:': SIGNED_IN,
   'export-preview:': SIGNED_IN,
   'export:': SIGNED_IN,
   'inventory-staging:': SIGNED_IN,
