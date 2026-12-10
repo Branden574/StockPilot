@@ -219,7 +219,20 @@ const COUNT_SHEET_PAID_WINDOW_MS = 60 * 60 * 1000;
 /** The paid record of one count, for one person in one organization. Its
  *  `count` column holds the number of parts the count had when paid for. */
 function countSheetPaidKey(organizationId: string, userId: string, countId: string): string {
-  return `export-count-sheet:${organizationId}:${userId}:${countId}`;
+  return `export-count-sheet:${organizationId}:${userId}:${countId.toLowerCase()}`;
+}
+
+/** The once-a-part record of one part of one count. The count id is
+ *  lower-cased in both keys: the route accepts a uuid in any letter case and
+ *  Postgres reads them all as the same count, so a re-cased id must not start
+ *  a new paid record (REVIEW-1043). */
+function countSheetPartKey(
+  organizationId: string,
+  userId: string,
+  countId: string,
+  part: number,
+): string {
+  return `export-count-sheet-part:${organizationId}:${userId}:${countId.toLowerCase()}:${part}`;
 }
 
 /**
@@ -250,7 +263,7 @@ export async function countSheetPartAlreadyPaid(
     if (!(part >= 1 && part <= Number(row.count))) return false;
     // Each part once an hour: the same part again is charged.
     const once = await checkRateLimit(
-      `export-count-sheet-part:${organizationId}:${userId}:${countId}:${part}`,
+      countSheetPartKey(organizationId, userId, countId, part),
       1,
       COUNT_SHEET_PAID_WINDOW_MS,
       'closed',
@@ -289,7 +302,7 @@ export async function noteCountSheetPrinted(
         [
           { key: countSheetPaidKey(organizationId, userId, countId), count: parts, ...window },
           {
-            key: `export-count-sheet-part:${organizationId}:${userId}:${countId}:${part}`,
+            key: countSheetPartKey(organizationId, userId, countId, part),
             count: 1,
             ...window,
           },
