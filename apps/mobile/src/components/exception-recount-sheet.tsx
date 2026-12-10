@@ -429,7 +429,7 @@ function SheetContent({
                         />
                       ))}
                       <Body size={12.5} muted>
-                        The assignee gets a notification to start the count.
+                        The assignee is notified to start the count, unless they turned off cycle count notifications.
                       </Body>
                     </View>
                   )}

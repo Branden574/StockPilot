@@ -237,7 +237,7 @@ describe('SelectionConfirm fields', () => {
       'Unassigned',
     );
     expect(
-      screen.getByText('The assignee gets a notification to start the count.'),
+      screen.getByText('The assignee is notified to start the count, unless they turned off cycle count notifications.'),
     ).toBeInTheDocument();
   });
 

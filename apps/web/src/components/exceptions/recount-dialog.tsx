@@ -290,7 +290,7 @@ function RecountDialogBody({
                   </SelectContent>
                 </Select>
                 <p className="text-muted-foreground text-xs">
-                  The assignee gets a notification to start the count.
+                  The assignee is notified to start the count, unless they turned off cycle count notifications.
                 </p>
               </>
             )}

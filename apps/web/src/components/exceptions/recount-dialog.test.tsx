@@ -97,7 +97,7 @@ describe('RecountDialog', () => {
     await renderDialog();
     expect(screen.getByText('Counts record each item’s total, wherever it is stored.')).toBeInTheDocument();
     expect(listCountAssigneesAction).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('The assignee gets a notification to start the count.')).toBeInTheDocument();
+    expect(screen.getByText('The assignee is notified to start the count, unless they turned off cycle count notifications.')).toBeInTheDocument();
   });
 
   it('starts one recount with the selection, unassigned by default, and a key', async () => {

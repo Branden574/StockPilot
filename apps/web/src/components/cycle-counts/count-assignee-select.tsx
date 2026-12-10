@@ -58,7 +58,7 @@ export function CountAssigneeField({
       </Select>
       {showHelp && (
         <p className="text-muted-foreground text-[12px]">
-          The assignee gets a notification to start the count.
+          The assignee is notified to start the count, unless they turned off cycle count notifications.
         </p>
       )}
     </div>
