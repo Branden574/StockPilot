@@ -9,6 +9,7 @@ import {
   reportExportUnauthenticated,
 } from '@/lib/reports/export-errors';
 import { type ReportSlug } from '@/lib/reports/report-access';
+import { orgDayOf } from '@/lib/reports/org-day';
 import { costHistoryRows } from '@/lib/reports/row-order';
 import { assertPermission, ServiceError, type ServiceContext } from '@/server/services/context';
 import { ReportsService } from '@/server/services/reports';
@@ -341,7 +342,7 @@ export async function GET(
       // so two prices on one day could come out in the other order.
       const rows = costHistoryRows(data.series).map((p) => ({
         Supplier: p.supplier,
-        Date: p.date.slice(0, 10),
+        Date: orgDayOf(p.date, data.timeZone),
         Source: p.source === 'receipt' ? 'Receipt' : 'PO',
         'Unit cost': p.unitCost.toFixed(4),
       }));

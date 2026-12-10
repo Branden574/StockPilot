@@ -235,3 +235,24 @@ describe('GET /api/reports/item-cost-history/xlsx — checks before the export b
     expect(res.status).toBe(404);
   });
 });
+
+describe('GET /api/reports/item-cost-history/xlsx: the Date column (N90)', () => {
+  it('prints the day in the report zone, so 8 pm Eastern on Dec 9 is 2026-12-09', async () => {
+    vi.mocked(ReportsService).mockImplementation(function () {
+      return {
+        gate: () => {},
+        itemCostHistoryReport: async () => ({
+          timeZone: 'America/New_York',
+          series: [
+            {
+              supplierName: 'Acme Supply',
+              points: [{ date: '2026-12-10T01:00:00Z', source: 'receipt', unitCost: 5 }],
+            },
+          ],
+        }),
+      } as never;
+    });
+    const cells = await firstDataRow(await GET(request()));
+    expect(cells[1]).toBe('2026-12-09');
+  });
+});

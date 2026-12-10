@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
+import { orgDayOf } from '@/lib/reports/org-day';
+
 import { ReportsService } from './reports';
 import { ServiceError } from './context';
 
@@ -12,7 +14,7 @@ import { ServiceError } from './context';
  * assert the merge/sort/aggregation logic and the org-scoping filters.
  */
 describe('ReportsService.itemCostHistory', () => {
-  const ITEM = 'item-1';
+  const ITEM = '11111111-2222-4333-8444-555555555555';
 
   it('asks for PO lines and receipt lines together, not one after the other', async () => {
     // A lazy PostgREST-like builder: a read starts when awaited (.then), and
@@ -507,5 +509,129 @@ describe('ReportsService.itemCostHistory', () => {
     expect(result.series[0]!.points.map((p) => p.unitCost)).toEqual([10, 12]);
     expect(result.lastUnitCost).toBe(12);
     expect(result.avgUnitCost).toBe((10 + 12) / 2);
+  });
+
+  // N90: the since/until days are calendar days in the ORGANIZATION'S zone,
+  // the same zone the report rows print in (N88), not the UTC day.
+  describe('window days are the organization zone days (N90)', () => {
+    function poStub(timezone: string | null, orderedAt: string[]) {
+      return makeSupabaseStub({
+        'organizations.select': { data: timezone === null ? null : { timezone }, error: null },
+        'inventory_items.select': { data: { id: ITEM }, error: null },
+        'purchase_order_items.select': {
+          data: orderedAt.map((at, i) => ({
+            unit_cost: i + 1,
+            purchase_order_id: `po-${i}`,
+            po: {
+              id: `po-${i}`,
+              supplier_id: 'sup-a',
+              ordered_at: at,
+              created_at: at,
+              supplier: { name: 'Acme' },
+            },
+          })),
+          error: null,
+        },
+        'receipt_lines.select': { data: [], error: null },
+      });
+    }
+    const costs = (r: Awaited<ReturnType<ReportsService['itemCostHistory']>>) =>
+      r.series.flatMap((s) => s.points.map((p) => p.unitCost));
+
+    it('keeps an 8 pm Eastern receipt on its Eastern day when until is that day', async () => {
+      // 2026-12-10T01:00Z is 8 pm on Dec 9 in New York (EST, UTC-5).
+      const stub = poStub('America/New_York', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const result = await svc.itemCostHistory(ITEM, { until: '2026-12-09' });
+      expect(costs(result)).toEqual([1]);
+    });
+
+    it('drops it from a since day that is after its Eastern day', async () => {
+      const stub = poStub('America/New_York', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const result = await svc.itemCostHistory(ITEM, { since: '2026-12-10' });
+      expect(costs(result)).toEqual([]);
+    });
+
+    it('a 9 pm Pacific row belongs to its Pacific day for both bounds', async () => {
+      const stub = poStub('America/Los_Angeles', ['2026-12-10T05:00:00Z']); // Dec 9, 9 pm PST
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistory(ITEM, { since: '2026-12-09', until: '2026-12-09' });
+      expect(costs(r)).toEqual([1]);
+    });
+
+    it('UTC organizations still cut on the UTC day', async () => {
+      const stub = poStub('UTC', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      expect(costs(await svc.itemCostHistory(ITEM, { until: '2026-12-09' }))).toEqual([]);
+      expect(costs(await svc.itemCostHistory(ITEM, { until: '2026-12-10' }))).toEqual([1]);
+    });
+
+    it('is DST-safe: the days either side of the spring-forward night', async () => {
+      // New York springs forward 2026-03-08 at 2 am (UTC-5 to UTC-4).
+      const stub = poStub('America/New_York', [
+        '2026-03-08T04:59:00Z', // Mar 7, 11:59 pm EST
+        '2026-03-08T05:00:00Z', // Mar 8, 12:00 am EST
+        '2026-03-09T03:59:00Z', // Mar 8, 11:59 pm EDT
+        '2026-03-09T04:00:00Z', // Mar 9, 12:00 am EDT
+      ]);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistory(ITEM, { since: '2026-03-08', until: '2026-03-08' });
+      expect(costs(r)).toEqual([2, 3]);
+    });
+
+    it('is DST-safe at the fall-back night too', async () => {
+      // New York falls back 2026-11-01 at 2 am (UTC-4 to UTC-5): a 25-hour day.
+      const stub = poStub('America/New_York', [
+        '2026-11-01T03:59:00Z', // Oct 31, 11:59 pm EDT
+        '2026-11-01T04:00:00Z', // Nov 1, 12:00 am EDT
+        '2026-11-02T04:59:00Z', // Nov 1, 11:59 pm EST
+        '2026-11-02T05:00:00Z', // Nov 2, 12:00 am EST
+      ]);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistory(ITEM, { since: '2026-11-01', until: '2026-11-01' });
+      expect(costs(r)).toEqual([2, 3]);
+    });
+
+    it('an unreadable or unknown zone falls back exactly as the report rows do (Pacific)', async () => {
+      for (const tz of [null, 'Not/AZone']) {
+        const stub = poStub(tz, ['2026-12-10T05:00:00Z']); // Dec 9, 9 pm Pacific
+        const svc = new ReportsService(makeServiceContext(stub.client));
+        expect(costs(await svc.itemCostHistory(ITEM, { until: '2026-12-09' }))).toEqual([1]);
+      }
+    });
+
+    it('a date-only value is that calendar day in every zone', async () => {
+      const stub = poStub('America/New_York', ['2026-12-09']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistory(ITEM, { since: '2026-12-09', until: '2026-12-09' });
+      expect(costs(r)).toEqual([1]);
+    });
+
+    it('reads the zone only when a bound is given', async () => {
+      const stub = poStub('America/New_York', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      await svc.itemCostHistory(ITEM);
+      expect(stub.fromCalls).not.toContain('organizations');
+    });
+
+
+    it('the report read always carries the zone, and the range and the printed day agree (N90)', async () => {
+      const stub = poStub('America/New_York', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistoryReport('11111111-2222-4333-8444-555555555555', { until: '2026-12-09' });
+      expect(r.timeZone).toBe('America/New_York');
+      expect(costs(r)).toEqual([1]);
+      expect(orgDayOf(r.series[0]!.points[0]!.date, r.timeZone)).toBe('2026-12-09');
+    });
+
+    it('the report read with no bound still reads the zone; the plain read does not', async () => {
+      const stub = poStub('Australia/Sydney', ['2026-12-10T01:00:00Z']);
+      const svc = new ReportsService(makeServiceContext(stub.client));
+      const r = await svc.itemCostHistoryReport('11111111-2222-4333-8444-555555555555');
+      expect(r.timeZone).toBe('Australia/Sydney');
+      expect(orgDayOf(r.series[0]!.points[0]!.date, r.timeZone)).toBe('2026-12-10');
+      expect((await svc.itemCostHistory(ITEM)).timeZone).toBeUndefined();
+    });
   });
 });
