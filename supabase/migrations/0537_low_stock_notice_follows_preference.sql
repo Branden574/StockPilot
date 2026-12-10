@@ -21,15 +21,26 @@
 -- this file: no data is backfilled, no column is added; only notices written
 -- from now on are affected.
 --
+-- ROLLBACK. Re-apply 0520's body: run the `create or replace function
+-- public._notify_low_stock()` statement of 0520_kit_stock_item_no_stock_notice.sql
+-- (its revoke, grant and comment lines too). Nothing else needs undoing: no
+-- data, column or preference was changed by this file.
+--
+-- A push raises 55000 with hint n96_preflight (the live body is not 0520's,
+-- or this file already ran: nothing applied) or n96_postcheck (nothing
+-- applied). lock_timeout 900ms bounds anything unforeseen.
+--
 -- GRANTS. CREATE OR REPLACE keeps the EXECUTE list; stated again below
 -- (service_role only, as 0329 and 0520 left it). SECURITY DEFINER with
 -- search_path public.
+
+set lock_timeout = '900ms';
 
 do $pre_n96$
 begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public._notify_low_stock()'))
      is distinct from '04ec21b785abd151ce61c3985e6418d3' then
-    raise exception 'n96_preflight: _notify_low_stock is not the body 0520 left' using errcode = '55000';
+    raise exception 'n96_preflight: _notify_low_stock is not the body 0520 left' using errcode = '55000', hint = 'n96_preflight';
   end if;
 end
 $pre_n96$;
@@ -138,3 +149,29 @@ comment on function public._notify_low_stock() is
   'inventory.out_of_stock when it lands on zero) or goes from above zero to zero (inventory.out_of_stock); only '
   'the crossing is told, not later changes below it. A kit item (is_bundle true and a bundle points at it, 0520) '
   'is left out. SECURITY DEFINER, search_path public, EXECUTE to service_role only (0329).';
+
+do $post_n96$
+declare
+  v_src text;
+  r     record;
+begin
+  select p.prosrc, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
+         (select string_agg(distinct case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end, ','
+                            order by case a.grantee when 0 then 'PUBLIC' else a.grantee::regrole::text end)
+            from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a) as roles
+    into r
+    from pg_proc p where p.oid = to_regprocedure('public._notify_low_stock()');
+  if r.prosrc is null or position('push_low_stock = true' in r.prosrc) = 0 then
+    raise exception 'n96_postcheck: the live body does not read push_low_stock' using errcode = '55000', hint = 'n96_postcheck';
+  end if;
+  if r.owner is distinct from 'postgres' or r.prosecdef is not true
+     or r.proconfig is distinct from array['search_path=public']
+     or r.roles is distinct from 'postgres,service_role' then
+    raise exception 'n96_postcheck: definer %, owner %, settings %, run by %',
+      r.prosecdef, r.owner, coalesce(r.proconfig::text, 'none'), coalesce(r.roles, 'nobody')
+      using errcode = '55000', hint = 'n96_postcheck';
+  end if;
+end
+$post_n96$;
+
+reset lock_timeout;

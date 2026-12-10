@@ -28,7 +28,7 @@
 
 begin;
 
-select plan(12);
+select plan(13);
 
 \set org   '\'05370000-0000-0000-0000-00000000000a\''
 \set own   '\'05370000-0000-0000-0000-0000000000a0\''
@@ -40,6 +40,7 @@ select plan(12);
 \set wh    '\'05370000-0000-0000-0000-0000000000d1\''
 \set itLow '\'05370000-0000-0000-0000-0000000000e1\''
 \set itOut '\'05370000-0000-0000-0000-0000000000e2\''
+\set itPlain '\'05370000-0000-0000-0000-0000000000e3\''
 
 insert into auth.users (id, email, raw_user_meta_data)
   values (:own,  'owner-0537@test.local',    '{}'::jsonb),
@@ -67,7 +68,8 @@ insert into public.inventory_items
   (id, organization_id, warehouse_id, sku, name, quantity_on_hand, reorder_point, status, tracking_type, is_bundle)
   values
     (:itLow, :org, :wh, 'LOW-0537', 'Trail Cones 0537',  10, 5, 'active', 'none', false),
-    (:itOut, :org, :wh, 'OUT-0537', 'Relay Batons 0537', 10, 5, 'active', 'none', false)
+    (:itOut, :org, :wh, 'OUT-0537', 'Relay Batons 0537', 10, 5, 'active', 'none', false),
+    (:itPlain, :org, :wh, 'PLAIN-0537', 'Whistles 0537', 2, 0, 'active', 'none', false)
   on conflict (id) do nothing;
 
 -- Preferences: owner has no row; admin has a row at the defaults; manager
@@ -110,6 +112,13 @@ update public.inventory_items set quantity_on_hand = 0 where id = :itOut;
 select is(pg_temp.told(:itOut, 'inventory.out_of_stock'),
   'admin/a1,manager/a3,owner/a0',
   'O2: the same manager is not told that an item is out of stock either');
+
+-- The second out-of-stock path (arm 2 of the function): an item with no
+-- reorder point going from above zero to zero.
+update public.inventory_items set quantity_on_hand = 0 where id = :itPlain;
+select is(pg_temp.told(:itPlain, 'inventory.out_of_stock'),
+  'admin/a1,manager/a3,owner/a0',
+  'O3: out of stock on an item with no reorder point (the second path): the manager with the switch off is still not told');
 
 select is(
   (select push_low_stock::text || '|' || push_po_status::text || '|' || push_order_request_created::text
