@@ -418,7 +418,7 @@ export default function BooksScreen() {
   // The window's size picks the Grid's column count (F13).
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const gridMode = listView === 'grid';
-  const gridColumns = gridColumnsFor(windowWidth, windowHeight);
+  const gridColumns = gridColumnsFor(windowWidth, windowHeight, fontScale);
   const gridCellW = gridCellWidth({
     windowWidth,
     columns: gridColumns,
@@ -1429,7 +1429,7 @@ export default function BooksScreen() {
           data={groupedRows}
           keyExtractor={gridMode ? gridKeyExtractor : groupedKeyExtractor}
           numColumns={gridMode ? gridColumns : 1}
-          columnWrapperStyle={gridMode ? gridColumnWrapperStyle : undefined}
+          columnWrapperStyle={gridMode && gridColumns > 1 ? gridColumnWrapperStyle : undefined}
           contentContainerStyle={{
             paddingHorizontal: lg ? 16 : 20,
             // In select mode the list ends 12pt above the floating bar, so

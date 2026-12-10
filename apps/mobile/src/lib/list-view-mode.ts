@@ -13,6 +13,8 @@
  *    window's shorter side, so a turn of the device keeps the same count.
  */
 
+import { shouldStackRow } from './dynamic-type-layout';
+
 export type ListViewMode = 'list' | 'grid';
 export type ListViewTab = 'items' | 'books';
 
@@ -67,11 +69,34 @@ export async function saveListView(
 const IPAD_MINI_SHORT_SIDE = 600;
 const LARGER_IPAD_SHORT_SIDE = 800;
 
-export function gridColumnsFor(windowWidth: number, windowHeight: number): 2 | 3 | 4 {
+/**
+ * The Grid's column count (F13.3), or ONE full-width column at the
+ * accessibility text sizes (docket N93): a two-column card is too narrow for
+ * its words there and iOS broke them mid-word ("Unplac/ed", "Wareho/use").
+ * Same threshold as every other accessibility-only layout
+ * (`shouldStackRow`); a missing or invalid scale is the default size.
+ */
+export function gridColumnsFor(
+  windowWidth: number,
+  windowHeight: number,
+  fontScale?: number | null,
+): 1 | 2 | 3 | 4 {
+  if (shouldStackRow(fontScale)) return 1;
   const short = Math.min(windowWidth, windowHeight);
   if (short >= LARGER_IPAD_SHORT_SIDE) return 4;
   if (short >= IPAD_MINI_SHORT_SIDE) return 3;
   return 2;
+}
+
+/**
+ * The photo's side inside a card (docket N93). At the accessibility text
+ * sizes the Grid is one full-width column, and a photo as wide as the screen
+ * would push the card's words a screen away; it stops at a fixed side there.
+ * Every other size keeps the photo as wide as the card's room.
+ */
+export const STACKED_THUMB_MAX = 160;
+export function gridThumbSize(args: { room: number; stacked: boolean }): number {
+  return args.stacked ? Math.min(args.room, STACKED_THUMB_MAX) : args.room;
 }
 
 /** One cell's width: the row's room less the gaps, shared out, rounded down. */

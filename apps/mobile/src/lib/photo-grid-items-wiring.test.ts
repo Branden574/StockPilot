@@ -32,6 +32,15 @@ describe('Items tab', () => {
     expect(src).toContain('gridColumnsFor(');
   });
 
+  // N93: one full-width column at the accessibility text sizes. React Native
+  // throws if columnWrapperStyle is set on a one-column list.
+  it('picks the column count with the text size and drops the wrapper style at one column', () => {
+    expect(src).toMatch(/gridColumnsFor\(windowWidth, windowHeight, fontScale\)/);
+    expect(src).toContain(
+      'columnWrapperStyle={gridMode && gridColumns > 1 ? gridColumnWrapperStyle : undefined}',
+    );
+  });
+
   it('keeps the FlatList tuning and the 50-a-page pager (do not regress)', () => {
     expect(src).toContain('initialNumToRender={12}');
     expect(src).toContain('maxToRenderPerBatch={8}');
