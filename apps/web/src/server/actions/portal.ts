@@ -30,6 +30,9 @@ import {
   type RequesterReturnSheet,
 } from '@stockpilot/core';
 
+/** The signed-in account is not a portal customer (or the portal is off). */
+const NO_PORTAL_ACCESS_COPY = 'Your account does not have portal access.';
+
 /**
  * The portal context for an action, or the answer when there is none.
  *
@@ -57,25 +60,35 @@ async function portalContextFor(
     rethrowControlFlow(e);
     return { refusal: actionErrorResult(e, tag) };
   }
-  if (!ctx) return { refusal: err('forbidden', 'Your account does not have portal access.') };
+  if (!ctx) return { refusal: err('forbidden', NO_PORTAL_ACCESS_COPY) };
   return { ctx };
 }
 
 /**
  * Portal checkout. Re-resolves the portal context server-side on every call —
  * the CLIENT is never trusted for customer identity; the signed-in auth user
- * either maps to an active customer or the action refuses.
+ * either maps to an active customer or the action refuses. The input's
+ * submission key goes to the service as sent: a resend of the same cart under
+ * the same key answers the order the first send placed (`replay: true`).
+ * A refusal's details say what it means for the cart (`outcome`, see
+ * services/portal.ts): 'refused' (definite), 'unknown' (the order may have
+ * been placed) or none (a read failed before anything was written).
  */
 export async function submitPortalOrderAction(
   input: PortalSubmitInput,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; replay: boolean }>> {
   const resolved = await portalContextFor('actions.portal.submit_portal_order');
+  // The access refusal carries NO outcome. resolvePortalContext answers null
+  // for a real "no portal access" and also when the sign-in check, the
+  // customer mapping or the organization read fails without throwing, so the
+  // words cannot say the cart was definitely refused. With no outcome the shop
+  // keeps an earlier unknown send held under its key; a first send is
+  // unchanged.
   if ('refusal' in resolved) return resolved.refusal;
   const { ctx } = resolved;
+  let created: Awaited<ReturnType<typeof portalSubmitOrder>>;
   try {
-    const created = await portalSubmitOrder(ctx, input);
-    revalidatePath('/portal');
-    return ok(created);
+    created = await portalSubmitOrder(ctx, input);
   } catch (e) {
     // The service's refusals are ServiceErrors with their words (an item no
     // longer orderable, a line too large); anything else is the fixed
@@ -84,6 +97,19 @@ export async function submitPortalOrderAction(
       organizationId: ctx.organizationId,
     });
   }
+  // The order exists from here on: nothing after this line may answer
+  // anything but the order. A refresh of the page's cache that fails is
+  // reported (the error only, never the order) and the order is still the
+  // answer; the shop reads the list again itself after a confirmed order.
+  try {
+    revalidatePath('/portal');
+  } catch (e) {
+    void reportError(e, {
+      tag: 'actions.portal.submit_portal_order.revalidate',
+      organizationId: ctx.organizationId,
+    });
+  }
+  return ok(created);
 }
 
 // ── Request a return (portal customer) ──────────────────────────────────────
