@@ -20,15 +20,16 @@ const ID = 'cycle-count-access-2026-12';
 const AT = '2026-12-06T20:02:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the cycle counts follow warehouse access release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     // Re-pinned by docs/whats-new-confirmations-and-messages (2026-12-07; was: RELEASES[7]): the clearer confirmations
     // and messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[21]?.id).toBe('clearer-confirmations-and-messages-2026-12');
-    expect(RELEASES[22]?.id).toBe(ID);
-    expect(RELEASES[23]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
+    expect(RELEASES[22]?.id).toBe('clearer-confirmations-and-messages-2026-12');
+    expect(RELEASES[23]?.id).toBe(ID);
+    expect(RELEASES[24]?.id).toBe('phone-delete-account-and-ipad-cards-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -38,8 +39,8 @@ describe('the cycle counts follow warehouse access release', () => {
     // placeholder now takes the minute of the clearer confirmations and messages release.
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[23]!.publishedAt));
-    expect(Date.parse(RELEASES[20]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[24]!.publishedAt));
+    expect(Date.parse(RELEASES[21]!.publishedAt)).toBeGreaterThan(Date.parse(AT));
   });
 
   it('has one improved entry, told to people who read counts, with a link to Cycle counts', () => {

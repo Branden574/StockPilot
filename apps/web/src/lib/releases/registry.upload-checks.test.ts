@@ -21,6 +21,7 @@ import { RELEASES } from './registry';
 const ID = 'upload-checks-2026-11';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the upload checks release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -31,7 +32,7 @@ describe('the upload checks release', () => {
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[56]?.id).toBe(ID);
+    expect(RELEASES[57]?.id).toBe(ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

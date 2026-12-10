@@ -21,16 +21,17 @@ const ID = 'team-removal-and-resend-2026-12';
 const AT = '2026-12-07T04:12:00Z';
 // Re-pinned by docs/whats-new-wording-1207 (2026-12-07; was: AT): the Liquid Glass placeholder takes the minute of the settings ask first and plainer words release above this one.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-10T06:28:00Z';
+const PLACEHOLDER_AT = '2026-12-10T08:24:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the removing a member and Resend release', () => {
   it('is published once, at revision 1, below the Liquid Glass draft and the newer releases', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[20]?.id).toBe(ID);
-    expect(RELEASES[21]?.id).toBe('clearer-confirmations-and-messages-2026-12');
+    expect(RELEASES[21]?.id).toBe(ID);
+    expect(RELEASES[22]?.id).toBe('clearer-confirmations-and-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -39,7 +40,7 @@ describe('the removing a member and Resend release', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(PLACEHOLDER_AT);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[21]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[22]!.publishedAt));
   });
 
   it('has the two Team entries, told to the people who can invite or remove members', () => {

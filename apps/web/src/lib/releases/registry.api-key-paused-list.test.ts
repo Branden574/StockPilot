@@ -27,14 +27,15 @@ const PHONELISTS_ID = 'phone-lists-text-size-2026-12';
 const AT = '2026-12-02T22:15:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the paused API key list release', () => {
   it('is published once, at revision 1, directly below the photo uploads release (published later) and above the phone lists release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[38]?.id).toBe(ADMIN_ID);
-    expect(RELEASES[39]?.id).toBe(PICTURE_ID);
-    expect(RELEASES[40]?.id).toBe(ID);
-    expect(RELEASES[41]?.id).toBe(PHONELISTS_ID);
+    expect(RELEASES[39]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[40]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[41]?.id).toBe(ID);
+    expect(RELEASES[42]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

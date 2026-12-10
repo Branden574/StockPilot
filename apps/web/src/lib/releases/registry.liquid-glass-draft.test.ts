@@ -50,6 +50,7 @@ const owner: ReleaseViewer = {
 };
 const member: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the Liquid Glass release is a draft at the top, and never leaves the server', () => {
   it('is in the registry once, at the top, as a draft at revision 1, and the registry still validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -104,7 +105,7 @@ describe('the Liquid Glass release is a draft at the top, and never leaves the s
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-2026-12-05 (2026-12-05; was: RELEASES[59]): the picking, permissions and clearer messages release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
-    const block = text.slice(0, text.indexOf(`id: '${RELEASES[78]!.id}'`));
+    const block = text.slice(0, text.indexOf(`id: '${RELEASES[79]!.id}'`));
     const lines = block.split('\n').filter((l) => l.includes('RECHECK'));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line.trim().startsWith('//'), line).toBe(true);

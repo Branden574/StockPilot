@@ -30,12 +30,13 @@ const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
 const web = (path: string) => source(`../../${path}`);
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the items, sites, returns and plain messages release', () => {
   it('is published once, at revision 1, directly below the sports size fields and stale-tab downloads release (published later) and above the phone 1.5.0 release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[10]?.id).toBe(ID);
-    expect(RELEASES[11]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
+    expect(RELEASES[11]?.id).toBe(ID);
+    expect(RELEASES[12]?.id).toBe('phone-1-5-0-lists-counts-returns-and-plain-messages-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -43,9 +44,9 @@ describe('the items, sites, returns and plain messages release', () => {
 
   it('is dated a whole minute in the past, after the release below it, and the Liquid Glass placeholder has since moved on to the newer release minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[11]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[12]!.publishedAt));
   });
 
   it('carries twelve entries in order, and leaves out what is phone only or not merged', () => {

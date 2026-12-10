@@ -24,19 +24,20 @@ const SIGNIN_NET_ID = 'sign-in-alert-network-mark-2026-12';
 const AT = '2026-12-02T12:45:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the open cycle count at the largest text sizes release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the sign-in alert network mark release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[43]?.id).toBe(ID);
-    expect(RELEASES[44]?.id).toBe(SIGNIN_NET_ID);
+    expect(RELEASES[44]?.id).toBe(ID);
+    expect(RELEASES[45]?.id).toBe(SIGNIN_NET_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
 
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === SIGNIN_NET_ID)!.publishedAt),

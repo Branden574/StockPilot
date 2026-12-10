@@ -1,0 +1,240 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  audienceIncludes,
+  MODULE_REGISTRY,
+  PERMISSIONS,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { buildReleaseList, legacyAnnouncementsFor, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+import { orgDayOf } from '../reports/org-day';
+import { REPORT_MODULES } from '../reports/report-access';
+
+/**
+ * Added by release-notes/tonight-1210c (2026-12-10): the What's New for N90 (#1053, Item cost history ranges and the Date column
+ * follow the organization's time zone), B135 (#1048, one key per portal cart so a retried Place order places one order), N82
+ * (#1046, the Cycle count assigned to me switch) and N75 (#1040, the Assign to help line; its phone half is already in the phone
+ * draft). Web only, published. Every sentence is pinned to the file that shows it.
+ *
+ * Judged not user visible, so no entry: #1045 (N80, the phone's role re-read, last-seen report and sign-in probe waits no longer
+ * depend on the phone clock), #1047 (N81, made-up names in docs and tests), #1049 (N84, covered by the count sheet parts entry of
+ * the printed PDF dates release), #1051 (F11-3, a cache entry report to Sentry). #1054 (N83, phone Books) was not merged when this
+ * was written.
+ */
+const ID = 'cost-history-days-portal-orders-and-count-alerts-2026-12';
+const AT = '2026-12-10T08:24:00Z';
+const COST = 'item-cost-history-ranges-follow-the-organizations-time-zone';
+const PORTAL = 'portal-place-order-again-finishes-the-same-order';
+const SWITCH = 'cycle-count-assigned-to-me-switch';
+const HELP = 'assign-to-help-line-says-the-assignee-may-have-turned-alerts-off';
+const release = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => release().entries.find((e) => e.id === id)!;
+
+const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
+const webSrc = (path: string) => source(`../../${path}`);
+const root = (path: string) => source(`../../../../../${path}`);
+
+const everything: ReleaseViewer = {
+  role: 'owner',
+  permissions: [...PERMISSIONS],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
+const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
+
+describe('the cost history, portal order and count alerts release: order, status and date', () => {
+  it('is published once, at revision 1, directly below the Liquid Glass draft and above the printed PDF dates release, with four entries, and the registry validates', () => {
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe('printed-pdf-dates-and-count-sheet-parts-2026-12');
+    expect(release().status).toBe('published');
+    expect(release().revision).toBe(1);
+    expect(release().audience).toBeUndefined();
+    expect(release().entries.map((e) => e.id)).toEqual([COST, PORTAL, SWITCH, HELP]);
+    expect(release().entries.length).toBeLessThanOrEqual(12);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('is dated on a whole minute in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
+    expect(release().publishedAt).toBe(AT);
+    expect(Date.parse(AT) % 60_000).toBe(0);
+    expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    // #1053, the last of the four to merge, merged 982655463 at 2026-12-10T08:21:02Z, and its production deployment completed at
+    // 08:22:09Z, before this minute.
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T08:22:09Z'));
+    expect(RELEASES[0]!.publishedAt).toBe(AT);
+  });
+
+  it('is the newest notice for an owner, and whoever an entry does not reach is not offered it', () => {
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(ID);
+    const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === ID)?.entries.map((e) => e.id) ?? [];
+    expect(ids(everything)).toEqual([COST, PORTAL, SWITCH, HELP]);
+    expect(ids(noModule)).toEqual([]);
+    expect(ids(nothing)).toEqual([]);
+  });
+});
+
+describe('who is told', () => {
+  it('Item cost history: reports:read and the modules the report reads, as the report gate asks', () => {
+    const service = webSrc('server/services/reports.ts');
+    expect(service).toContain("assertPermission(this.ctx, 'reports:read');");
+    expect(service).toContain('for (const moduleId of reportModules(report)) assertModuleEnabled(this.ctx, moduleId);');
+    expect(service).toContain("this.gate('item-cost-history');");
+    expect(REPORT_MODULES['item-cost-history']).toEqual(['purchase_orders']);
+    expect(PERMISSIONS).toContain('reports:read');
+    expect(entry(COST).audience).toEqual({ anyPermission: ['reports:read'], modules: ['purchase_orders'] });
+    expect(audienceIncludes(entry(COST).audience, { role: 'viewer', permissions: ['reports:read'], enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(entry(COST).audience, { role: 'viewer', permissions: ['reports:read'], enabledModules: ['purchase_orders'] })).toBe(true);
+    expect(audienceIncludes(entry(COST).audience, { role: 'viewer', permissions: [], enabledModules: ['purchase_orders'] })).toBe(false);
+  });
+
+  it('the portal order: whoever manages portal customers with the B2B portal on, since the portal\'s own people do not read What\'s New', () => {
+    expect(entry(PORTAL).audience).toEqual({ anyPermission: ['customers:manage'], modules: ['b2b_portal'] });
+    expect(PERMISSIONS).toContain('customers:manage');
+    expect(Object.keys(MODULE_REGISTRY)).toContain('b2b_portal');
+    expect(audienceIncludes(entry(PORTAL).audience, { role: 'manager', permissions: ['customers:manage'], enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(entry(PORTAL).audience, { role: 'manager', permissions: ['customers:manage'], enabledModules: ['b2b_portal'] })).toBe(true);
+  });
+
+  it('the switch: a member a count can be assigned to (stock:adjust, as the assignment rule asks) with Cycle counts on, and the page it links to exists', () => {
+    expect(root('supabase/migrations/0524_count_assignee_and_named_member_rules.sql')).toContain("return 'no_stock_adjust';");
+    expect(entry(SWITCH).audience).toEqual({ anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
+    expect(entry(SWITCH).link).toEqual({ href: '/dashboard/settings/notifications', label: 'Open notification settings' });
+    expect(webSrc('app/(dashboard)/dashboard/settings/notifications/page.tsx')).toContain('<NotificationPreferencesForm initial={prefs} />');
+    expect(audienceIncludes(entry(SWITCH).audience, { role: 'staff', permissions: ['stock:adjust'], enabledModules: [] })).toBe(false);
+  });
+
+  it('the help line: the screens that start a count, which need cycle_counts:assign at manager or above with Cycle counts on', () => {
+    expect(entry(HELP).audience).toEqual({ roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    expect(webSrc('app/(dashboard)/dashboard/cycle-counts/new/page.tsx')).toContain("const canAssign = can(ctx, 'cycle_counts:assign');");
+    expect(webSrc('server/actions/exceptions.ts')).toContain("if (!can(ctx, 'cycle_counts:assign')) {");
+    expect(audienceIncludes(entry(HELP).audience, { role: 'staff', permissions: ['cycle_counts:assign'], enabledModules: ['cycle_counts'] })).toBe(false);
+  });
+});
+
+describe('the words are pinned to the code', () => {
+  it('Item cost history: the range days and the Date column are days in the organization\'s time zone, on the page, the CSV, the Excel file and the PDF', () => {
+    const service = webSrc('server/services/reports.ts');
+    expect(service).toContain('const dayOf = (iso: string): string => orgDayOf(iso, zone);');
+    expect(service).toContain('const day = dayOf(point.date ?? \'\');');
+    expect(service).toContain('if (sinceDay && day < sinceDay) return;');
+    expect(service).toContain('if (untilDay && day > untilDay) return;');
+    expect(service).toContain("orgTimeZoneFor(this.ctx, 'reports.item_cost_history.org_timezone')");
+    expect(webSrc('app/(dashboard)/dashboard/reports/item-cost-history/page.tsx')).toContain('{orgDayOf(p.date, data.timeZone)}');
+    expect(webSrc('app/api/reports/[slug]/csv/route.ts')).toContain('Date: orgDayOf(p.date, data.timeZone),');
+    expect(webSrc('app/api/reports/item-cost-history/xlsx/route.ts')).toContain('Date: orgDayOf(p.date, data.timeZone),');
+    const pdf = webSrc('app/api/reports/[slug]/pdf/route.tsx');
+    expect(pdf).toContain('await reportsSvc.itemCostHistoryReport(itemId, { since, until });');
+    expect(pdf).toContain('date: formatDateForPdf(new Date(p.date), orgTimeZone),');
+    // The example: 8 pm on December 9 in New York is December 10 in UTC, and counts as December 9.
+    expect(orgDayOf('2026-12-10T01:00:00Z', 'America/New_York')).toBe('2026-12-09');
+    // An organization set to UTC sees no change.
+    expect(orgDayOf('2026-12-10T01:00:00Z', 'UTC')).toBe('2026-12-10');
+    expect(webSrc('app/(dashboard)/dashboard/reports/item-cost-history/page.tsx')).toContain('From');
+    expect(webSrc('app/(dashboard)/dashboard/reports/item-cost-history/page.tsx')).toContain('name="until"');
+    expect(webSrc('app/(dashboard)/dashboard/settings/organization/page.tsx')).toContain('title="Timezone"');
+    expect(webSrc('app/(dashboard)/dashboard/settings/organization/page.tsx')).toContain('title="Organization"');
+    const e = entry(COST);
+    expect(e.title).toBe('Item cost history ranges follow your organization\'s time zone');
+    expect(e.whatChanged).toContain('A receipt at 8 pm on December 9 in New York is now included when the range ends on December 9, and shows as December 9.');
+    expect(e.howItAffectsYou).toContain('An organization set to UTC sees no change.');
+    expect(e.howItAffectsYou).toContain('Settings, Organization, Timezone');
+    expect(e.category).toBe('fixed');
+    expect(e.area).toBe('Reports');
+  });
+
+  it('the portal order: the sentence, Reload, one key per cart, a new key for a changed cart, and the cart given back on a refusal', () => {
+    const shop = webSrc('components/portal/portal-shop.tsx');
+    expect(shop).toContain(
+      '"We couldn\'t confirm your order went through. Press Place order again to finish it. It won\'t be placed twice.";',
+    );
+    expect(shop).toContain("const CHECK_ORDERS_FIRST_MESSAGE = 'Check your orders before placing it again.';");
+    expect(shop).toContain('res = await submitPortalOrderAction({ ...sending.body, idempotencyKey: sending.key });');
+    expect(shop).toContain('sending && sending.fingerprint === fingerprint');
+    expect(shop).toContain('{ key: mintOrderSubmissionKey(), fingerprint, body };');
+    expect(shop).toContain('readOnly={unconfirmed}');
+    expect(shop).toContain('onClick={() => window.location.reload()}');
+    expect(shop).toContain('<RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reload');
+    // A placed order clears the key, the cart and the note: the next cart is a new order.
+    expect(shop).toContain('pending.current = null;');
+    expect(shop).toContain('setCart({});');
+    // A definite refusal frees the cart and shows the server's words, with the check sentence after an unknown send.
+    expect(shop).toContain('setUnconfirmed(false);');
+    expect(shop).toContain('`${res.error.message} ${CHECK_ORDERS_FIRST_MESSAGE}`');
+    expect(webSrc('server/services/portal.ts')).toContain("refused('validation_error', 'One of the items is no longer available to order.')");
+    expect(webSrc('server/services/portal.ts')).toContain('place_portal_order_request');
+    // The entry it follows told the old behaviour (Place order off until a reload), as published.
+    const old = RELEASES.find((r) => r.id === 'module-check-try-again-2026-11')
+      ?? RELEASES.find((r) => r.entries.some((x) => x.id === 'portal-place-order-not-confirmed'))!;
+    expect(old.entries.find((x) => x.id === 'portal-place-order-not-confirmed')!.whatChanged).toContain('keeps Place order off until then');
+    const e = entry(PORTAL);
+    expect(e.whatChanged).toContain('"We couldn\'t confirm your order went through. Press Place order again to finish it. It won\'t be placed twice."');
+    expect(e.whatChanged).toContain('Reload is still offered');
+    expect(e.whyItMatters).toContain('the shop kept Place order off until a reload');
+    expect(e.howItAffectsYou).toContain('the message ends "Check your orders before placing it again."');
+    expect(e.howItAffectsYou).toContain('A page that is reloaded or opened fresh has an empty cart');
+    expect(e.category).toBe('fixed');
+  });
+
+  it('the switch: the label and the hint, under In-app notifications, on for everyone, saved to the account, and the alert and its push are made by the same row', () => {
+    const form = webSrc('components/settings/notification-preferences-form.tsx');
+    expect(form).toContain("key: 'push_cycle_count',");
+    expect(form).toContain("label: 'Cycle count assigned to me',");
+    expect(form).toContain("hint: 'In-app and push alert when a cycle count is assigned to you. Turn off to stop these alerts.',");
+    expect(form).toContain('title="In-app notifications"');
+    expect(webSrc('lib/notification-prefs.ts')).toContain("'push_cycle_count',");
+    // On for everyone: a missing row or column reads as on, and the column defaults to true.
+    expect(webSrc('server/actions/notification-preferences.ts')).toContain('NOTIFICATION_PREF_KEYS.map((k) => [k, row[k] ?? true]),');
+    expect(root('supabase/migrations/0042_notify_writers_cycle_count_bundle.sql')).toContain('push_cycle_count    boolean not null default true');
+    // The assignment makes no notification for a member who turned it off, and a push is sent for every notification made.
+    const trigger = root('supabase/migrations/0358_cycle_count_numbers.sql');
+    expect(trigger).toContain('where user_id = new_assignee and push_cycle_count = true');
+    expect(root('supabase/migrations/0028_push_dispatch.sql')).toContain('after insert on public.notifications');
+    expect(webSrc('server/actions/notification-preferences.ts')).toContain('writeNotificationPrefs(supabase, ctx.userId, patch)');
+    const e = entry(SWITCH);
+    expect(e.whatChanged).toContain('"In-app and push alert when a cycle count is assigned to you. Turn off to stop these alerts."');
+    expect(e.whatChanged).toContain('Settings, Notifications');
+    expect(e.howItAffectsYou).toContain('The switch is on for everyone, as before.');
+    expect(e.howItAffectsYou).toContain('neither the in-app alert nor the push alert');
+    expect(e.category).toBe('new');
+  });
+
+  it('the help line: the new sentence on Selected items, Filter inventory and the Recount dialog, and the old one is gone', () => {
+    const now = 'The assignee is notified to start the count, unless they turned off cycle count notifications.';
+    expect(webSrc('components/cycle-counts/count-assignee-select.tsx')).toContain(now);
+    expect(webSrc('components/exceptions/recount-dialog.tsx')).toContain(now);
+    for (const file of ['components/cycle-counts/count-assignee-select.tsx', 'components/exceptions/recount-dialog.tsx']) {
+      expect(webSrc(file)).not.toContain('The assignee gets a notification to start the count.');
+    }
+    expect(webSrc('components/cycle-counts/count-assignee-select.tsx')).toContain('Assign to');
+    expect(webSrc('components/exceptions/recount-dialog.tsx')).toContain('Assign to');
+    expect(webSrc('components/cycle-counts/selection-confirm.tsx')).toContain('<CountAssigneeField value={assignee} onValueChange={setAssignee} members={members} />');
+    expect(webSrc('components/cycle-counts/filtered-count-form.tsx')).toContain('<CountAssigneeField value={assignee} onValueChange={setAssignee} members={members} />');
+    const e = entry(HELP);
+    expect(e.whatChanged).toContain(`"${now}"`);
+    expect(e.whyItMatters).toContain('"The assignee gets a notification to start the count."');
+    expect(e.howItAffectsYou).toContain('Settings, Notifications, under Cycle count assigned to me');
+    // The phone draft already quotes the same sentence for New count.
+    const draft = RELEASES.find((r) => r.id === 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12')!;
+    expect(draft.entries.find((x) => x.id === 'phone-new-count-counter-and-large-text')!.whatChanged).toContain(`"${now}"`);
+  });
+});
+
+describe('the wording rules', () => {
+  const banned = /\bbook(ed)? (on hand|quantity)|\bbook quantity|workspace|[\u{1F300}-\u{1FAFF}]|iPhone|phone app/u;
+  it('no emoji, no "workspace", never "book" for a recorded quantity, and nothing about the phone', () => {
+    const all = [release().title, release().summary, ...release().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo])].join(' ');
+    expect(all).not.toMatch(banned);
+    expect(all).not.toMatch(/!/);
+    for (const e of release().entries) {
+      for (const field of [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]) expect(field.trim().length).toBeGreaterThan(0);
+    }
+  });
+});
