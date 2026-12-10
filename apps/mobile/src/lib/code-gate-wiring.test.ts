@@ -471,6 +471,8 @@ describe('5. the whole set: every place the phone reads the level, the factors o
     'src/lib/mfa-reconcile.ts': "the gate against the server's list (mfa-reconcile.test.ts)",
     'src/lib/onboarding.ts':
       'getTourState and recordTourOutcome: the tour reads and saves its state only for the account the snapshot pull reads for, nothing while the code is owed or the set-up hold is up (onboarding-tour-state.test.ts)',
+    'src/components/onboarding/mobile-tour.tsx':
+      'reads mfaRequired only to ask readTourStateForOffer again when the code is entered (N69); the decision stays in onboarding.ts, which offers nothing while the code is owed',
     'src/lib/outbox-scope.ts':
       'the send decision holds every row while the code is owed (section 3)',
     'src/lib/session-scope.ts':
@@ -518,15 +520,14 @@ describe('5. the whole set: every place the phone reads the level, the factors o
 
   it('the tour state is read only after the same questions the snapshot pull asks', () => {
     // getTourState is readTourStateForOffer with "nothing seen" for a failed
-    // read; the questions are asked there.
+    // read; the questions are asked there. Since N69 an unanswered question is
+    // null (offer nothing), not "nothing seen".
     expect(functionText('src/lib/onboarding.ts', 'getTourState')).toContain(
       'return (await readTourStateForOffer()) ?? { completed: {}, dismissed: {} };',
     );
     const tour = functionText('src/lib/onboarding.ts', 'readTourStateForOffer');
     const scope = tour.indexOf('const { userId, stepUpOwed } = await liveOutboxScope();');
-    const hold = tour.indexOf(
-      'if (!userId || stepUpOwed || setUpHoldIn(userId)) return { completed: {}, dismissed: {} };',
-    );
+    const hold = tour.indexOf('if (!userId || stepUpOwed || setUpHoldIn(userId)) return null;');
     expect(scope).toBeGreaterThan(-1);
     expect(hold).toBeGreaterThan(scope);
     expect(tour.indexOf(".from('user_onboarding')")).toBeGreaterThan(hold);

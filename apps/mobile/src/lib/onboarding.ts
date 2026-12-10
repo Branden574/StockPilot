@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import type { CreateControlOffer } from './screen-access';
 import { liveOutboxScope } from './session-scope';
 import { setUpHoldIn } from './set-up-hold';
@@ -55,25 +57,93 @@ export async function getTourState(): Promise<MobileTourState> {
  * (simulator walk N, step 6: "The tour was offered again while offline").
  * The tour then offers nothing until a read answers, when the connection
  * comes back. Not signed in, still owing the authenticator code, or held for
- * set-up: "nothing seen" without a request, as before (the tour is not on
- * screen then).
+ * set-up: null too, without a request (N69), so nothing is offered for an
+ * account not known yet; the tour reads again once it is. The answers kept on
+ * this phone for the account (keepAnswer) are merged in.
  */
 export async function readTourStateForOffer(): Promise<MobileTourState | null> {
   try {
     const { userId, stepUpOwed } = await liveOutboxScope();
-    if (!userId || stepUpOwed || setUpHoldIn(userId)) return { completed: {}, dismissed: {} };
+    // N69: an account not known yet, still owing its code or held is
+    // "could not read", never "nothing seen": that answer set an offer for a
+    // tour already waved off, shown once the app opened. The tour reads again
+    // when the account or its gate changes (mobile-tour.tsx gateKey).
+    if (!userId || stepUpOwed || setUpHoldIn(userId)) return null;
     const { data, error } = await supabase
       .from('user_onboarding')
       .select('completed_tours, dismissed_tours')
       .eq('user_id', userId)
       .maybeSingle();
     if (error) return null;
+    const kept = await readKeptAnswers(userId);
     return {
-      completed: (data?.completed_tours as MobileTourState['completed']) ?? {},
-      dismissed: (data?.dismissed_tours as MobileTourState['dismissed']) ?? {},
+      completed: mergeByVersion(
+        kept.completed,
+        (data?.completed_tours as MobileTourState['completed']) ?? {},
+      ),
+      dismissed: mergeByVersion(
+        kept.dismissed,
+        (data?.dismissed_tours as MobileTourState['dismissed']) ?? {},
+      ),
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * THE ANSWER IS KEPT ON THIS PHONE TOO, PER ACCOUNT (docket N69). A tour
+ * finished or waved off came back after a restart (simulator walk C,
+ * 2026-12-09); the server write is best effort, so the offer no longer
+ * depends on it alone. One record per account (the key names the account),
+ * so another account on a shared phone is still offered its tours. Merged
+ * with the saved row per tour: the higher version wins, whichever side
+ * holds it (on a tie the saved row's entry is kept).
+ */
+/** Per tour id, keep the entry with the higher version (review of #1029). */
+function mergeByVersion(
+  kept: MobileTourState['completed'],
+  server: MobileTourState['completed'],
+): MobileTourState['completed'] {
+  const out: MobileTourState['completed'] = { ...server };
+  for (const [id, entry] of Object.entries(kept)) {
+    const theirs = out[id];
+    if (!theirs || (entry?.v ?? 0) > (theirs?.v ?? 0)) out[id] = entry;
+  }
+  return out;
+}
+
+export function keptTourAnswersKey(userId: string): string {
+  return `stockpilot.tour-seen.${userId}.v1`;
+}
+
+async function readKeptAnswers(userId: string): Promise<MobileTourState> {
+  try {
+    const raw = await AsyncStorage.getItem(keptTourAnswersKey(userId));
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object') return { completed: {}, dismissed: {} };
+    const p = parsed as Partial<MobileTourState>;
+    return {
+      completed: p.completed && typeof p.completed === 'object' ? p.completed : {},
+      dismissed: p.dismissed && typeof p.dismissed === 'object' ? p.dismissed : {},
+    };
+  } catch {
+    return { completed: {}, dismissed: {} };
+  }
+}
+
+async function keepAnswer(
+  userId: string,
+  tourId: string,
+  version: number,
+  outcome: 'completed' | 'dismissed',
+): Promise<void> {
+  try {
+    const kept = await readKeptAnswers(userId);
+    kept[outcome] = { ...kept[outcome], [tourId]: { v: version } };
+    await AsyncStorage.setItem(keptTourAnswersKey(userId), JSON.stringify(kept));
+  } catch {
+    // Best effort: the server row is still written.
   }
 }
 
@@ -120,6 +190,9 @@ export async function recordTourOutcome(
   try {
     const { userId, stepUpOwed } = await liveOutboxScope();
     if (!userId || stepUpOwed || setUpHoldIn(userId)) return;
+    // On this phone first (N69), so a failed or slow server write cannot
+    // bring the offer back.
+    await keepAnswer(userId, tourId, version, outcome);
     const field = outcome === 'completed' ? 'completed_tours' : 'dismissed_tours';
     const { data: row } = await supabase
       .from('user_onboarding')

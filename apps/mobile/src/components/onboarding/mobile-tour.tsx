@@ -21,6 +21,7 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Modal } from '@/components/ui/modal';
 import { Body } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
+import { useAuth } from '@/lib/auth-context';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { isOfflineState } from '@/lib/exceptions-api';
 import {
@@ -122,6 +123,11 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   // Read when the connection comes back, until one read answers.
   const offline = isOfflineState(useNetworkState());
   const [stateRead, setStateRead] = React.useState(false);
+  // N69: before the account is known, while its code is owed or the lock is
+  // up, the read answers null and offers nothing; it is read again when any
+  // of these change, so the account's own answers decide the offer.
+  const { user: authUser, mfaRequired, locked } = useAuth();
+  const gateKey = `${authUser?.id ?? ''}|${mfaRequired}|${locked}`;
   React.useEffect(() => {
     if (!tourStateReadDue(stateRead, offline)) return;
     let cancelled = false;
@@ -133,7 +139,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
     return () => {
       cancelled = true;
     };
-  }, [tour.id, tour.version, stateRead, offline]);
+  }, [tour.id, tour.version, stateRead, offline, gateKey]);
   // Offline, an offer already made waits off the screen; it comes back with
   // the connection. A tour started from the button or a link runs as before.
   const offerHeld = tourOfferHeld(phase, offline);
