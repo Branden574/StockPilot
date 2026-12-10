@@ -251,7 +251,8 @@ export default function Settings() {
   }
 
   const biometricSupported = !!cap?.hasHardware && !!cap?.isEnrolled;
-  const biometricLabel = cap?.label ?? 'Face ID';
+  // Neutral until the device type is read (review of #1027).
+  const biometricLabel = cap?.label ?? 'Biometric';
   const fullName = profile.fullName ?? profile.email ?? 'Account';
 
   return (

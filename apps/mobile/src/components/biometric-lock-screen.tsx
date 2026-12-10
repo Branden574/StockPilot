@@ -20,6 +20,7 @@ import { Body, Display, Em, Eyebrow } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
 import { useColdLaunchGate } from '@/lib/cold-launch-gate';
 import { getBiometricCapability, type BiometricCapability } from '@/lib/biometric';
+import { lockSentenceLead } from '@/lib/biometric-wording';
 import { useProfile } from '@/lib/use-profile';
 import { FONT } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
@@ -144,7 +145,7 @@ export function BiometricLockScreen() {
     void tryUnlock();
   }, [cap, attempted, tryUnlock, splashActive]);
 
-  const isFingerprint = cap?.label === 'Fingerprint';
+  const isFingerprint = cap?.label === 'Fingerprint' || cap?.label === 'Touch ID';
   const Icon = isFingerprint ? Fingerprint : ScanFace;
   const labelText = cap?.label ?? 'Biometric';
 
@@ -212,7 +213,7 @@ export function BiometricLockScreen() {
             ? <>That didn&apos;t verify. <Em>Try again.</Em></>
             : cap && (!cap.hasHardware || !cap.isEnrolled)
               ? <>Use your <Em>password</Em> to continue.</>
-              : <>Look at your screen to <Em>unlock.</Em></>}
+              : <>{lockSentenceLead(cap?.label)} <Em>unlock.</Em></>}
         </Display>
       </View>
 

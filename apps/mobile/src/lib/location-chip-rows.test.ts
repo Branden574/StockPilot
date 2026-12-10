@@ -32,7 +32,7 @@ describe('rackAisle', () => {
     ['12B', '12', 'B'],
     ['03-B', '3', 'B'],
     ['A3', 'A', '3'],
-    ['dc-4', 'DC', '4'],
+    ['wh-4', 'WH', '4'],
   ])('%s -> aisle %s, rest %s', (name, aisle, rest) => {
     expect(rackAisle(name)).toEqual({ aisle, rest });
   });

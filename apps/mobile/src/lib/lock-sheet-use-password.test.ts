@@ -18,6 +18,8 @@ vi.mock('expo-secure-store', () => ({
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
 }));
+// biometric.ts reads Platform since N67 (Touch ID on an iPhone).
+vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 
 /**
  * N68: the system sheet's own "Use password instead" (its cancel button) is
