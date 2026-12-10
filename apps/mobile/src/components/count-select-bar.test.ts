@@ -344,7 +344,8 @@ describe('the look: the reference select bar, in both modes', () => {
     // ink4 appears only behind `count === 0 ?`, the disabled look.
     const faint = [...code.matchAll(/c\.ink4/g)].map((m) => code.slice(m.index! - 20, m.index));
     // Four since F6-7: Clear, Group, Ungroup and Start an order dim on an empty pick.
-    expect(faint.length).toBe(4);
+    // Five since N105: the folded bar's More button dims the same way.
+    expect(faint.length).toBe(5);
     for (const before of faint) expect(before).toContain('count === 0 ?');
   });
 });

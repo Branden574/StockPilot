@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -60,7 +61,7 @@ import {
   type PhoneGroupingReview,
   type ReviewLoadState,
 } from '@/lib/display-groups';
-import { footerReservation } from '@/lib/dynamic-type-layout';
+import { footerReservation, groupHeadScrolls } from '@/lib/dynamic-type-layout';
 import { isOnline } from '@/lib/sync';
 import { FONT, TYPE_CEILING, capTo } from '@/lib/theme';
 import { countSelection } from '@/lib/use-count-selection';
@@ -369,6 +370,34 @@ function GroupSelectedReview({ params: routeParams }: { params: GroupSelectedPar
   const targetMembers = mode === 'existing' && plan ? plan.targetMembers : [];
   const busy = phase === 'saving';
 
+  // N105: at the accessibility sizes the heading scrolls with the records; the
+  // pinned heading and footer left the scroll no height on the iPhone SE, and
+  // the Group name field could not be reached.
+  const { fontScale } = useWindowDimensions();
+  const headScrolls = groupHeadScrolls(fontScale);
+  const head = (
+    <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
+      {/* Liquid Glass: the record head (iOS-Item): the title at 26/31, the
+          eyebrow's words under it. */}
+      {lg ? null : <Eyebrow>{view === 'books' ? 'BOOKS · GROUP' : 'ITEMS · GROUP'}</Eyebrow>}
+      <Display
+        size={lg ? 26 : 30}
+        style={lg ? GLASS_ITEM.name : { marginTop: 12 }}
+        accessibilityRole={lg ? 'header' : undefined}
+      >
+        {GROUP_COPY.title(itemIds.length)}
+      </Display>
+      {lg ? (
+        <GlassSubline style={GLASS_LIST.sub}>
+          {view === 'books' ? 'Books · Group' : 'Items · Group'}
+        </GlassSubline>
+      ) : null}
+      <Body muted size={13.5} style={{ marginTop: 8 }}>
+        {GROUP_COPY.intro}
+      </Body>
+    </View>
+  );
+
   return (
     <View style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}>
       {lg ? <SceneBackground /> : null}
@@ -376,26 +405,7 @@ function GroupSelectedReview({ params: routeParams }: { params: GroupSelectedPar
         <View style={lg ? GLASS_LIST.nav : styles.topbar}>
           <IconChip icon={ArrowLeft} onPress={close} accessibilityLabel="Back" minTap />
         </View>
-        <View style={lg ? [styles.head, GLASS_OPS.recordHead] : styles.head}>
-          {/* Liquid Glass: the record head (iOS-Item): the title at 26/31, the
-              eyebrow's words under it. */}
-          {lg ? null : <Eyebrow>{view === 'books' ? 'BOOKS · GROUP' : 'ITEMS · GROUP'}</Eyebrow>}
-          <Display
-            size={lg ? 26 : 30}
-            style={lg ? GLASS_ITEM.name : { marginTop: 12 }}
-            accessibilityRole={lg ? 'header' : undefined}
-          >
-            {GROUP_COPY.title(itemIds.length)}
-          </Display>
-          {lg ? (
-            <GlassSubline style={GLASS_LIST.sub}>
-              {view === 'books' ? 'Books · Group' : 'Items · Group'}
-            </GlassSubline>
-          ) : null}
-          <Body muted size={13.5} style={{ marginTop: 8 }}>
-            {GROUP_COPY.intro}
-          </Body>
-        </View>
+        {headScrolls ? null : head}
       </SafeAreaView>
 
       {/* The keyboard: the Group name box sits under the records and the
@@ -417,6 +427,7 @@ function GroupSelectedReview({ params: routeParams }: { params: GroupSelectedPar
         keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets
       >
+        {headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}
         {!params ? (
           <Body muted size={13.5}>
             {GROUPING_ERROR_WORDS.invalid}

@@ -1,7 +1,15 @@
 import { type Href, useRouter } from 'expo-router';
 import { ClipboardCheck } from 'lucide-react-native';
 import * as React from 'react';
-import { Alert, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  ActionSheetIOS,
+  Alert,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { GROUP_COPY, UNGROUP_COPY } from '@stockpilot/core';
 
@@ -10,9 +18,14 @@ import { useGlass } from '@/components/ui/glass/use-glass';
 import { Mono } from '@/components/ui/text';
 import { countSelectOffers } from '@/lib/count-select-offers';
 import { groupSelectedHref, phoneGroupingCheck } from '@/lib/display-groups';
-import { fontScaleKey } from '@/lib/dynamic-type-layout';
-import { START_ORDER_COPY, startOrderHref, startOrderOffered } from '@/lib/order-storefront/start-order-items';
+import { fontScaleKey, selectBarCollapses } from '@/lib/dynamic-type-layout';
+import {
+  START_ORDER_COPY,
+  startOrderHref,
+  startOrderOffered,
+} from '@/lib/order-storefront/start-order-items';
 import { useEnabledModules } from '@/lib/enabled-modules';
+import { selectBarMoreChoices, type SelectBarMoreChoice } from '@/lib/select-bar-more';
 import { isOnline } from '@/lib/sync';
 import { SHADOW, TYPE_CEILING, capTo } from '@/lib/theme';
 import { phoneUngroupCheck, phoneUngroupOffer, ungroupSelectedHref } from '@/lib/ungroup-selected';
@@ -49,6 +62,11 @@ import { useTheme } from '@/lib/use-theme';
  * `onHeight` reports the bar's height, which grows when its actions wrap at
  * large text sizes, so a list can keep its last rows and its pager clear of
  * the bar instead of under it.
+ *
+ * N105: from the first accessibility text size (selectBarCollapses) the bar
+ * keeps the count and Review, and Clear, Group, Ungroup and Start an order
+ * move into a More button that opens a menu (selectBarMoreChoices). The fold
+ * follows the text size alone, so an iPad at those sizes folds too.
  */
 export function CountSelectBar({
   visible,
@@ -83,6 +101,9 @@ export function CountSelectBar({
   // re-measured words.
   const { fontScale } = useWindowDimensions();
   const scaleKey = fontScaleKey(fontScale);
+  // N105: from the first accessibility size the bar keeps the count and Review
+  // and folds the other actions into a More menu.
+  const collapsed = selectBarCollapses(fontScale);
   // "Start an order" (F6-7): the Orders module on and orders:request.
   const canStartOrder = startOrderOffered({ role, permissions, enabledModules });
   const canGroup = offers.group;
@@ -119,6 +140,49 @@ export function CountSelectBar({
     router.push(ungroupSelectedHref({ picks, view: check.view }));
   }
 
+  function startOrder() {
+    if (count === 0) return;
+    router.push(startOrderHref(picks.map((p) => p.id)) as Href);
+    countSelection.clear();
+  }
+
+  // N105: the folded bar's menu. Only what the member may do, in the bar's own
+  // order and words; a choice runs the same function its button runs.
+  function openMore() {
+    if (count === 0) return;
+    const actions: Record<SelectBarMoreChoice, () => void> = {
+      clear: () => countSelection.clear(),
+      group: () => void openGroup(),
+      ungroup: () => void openUngroup(),
+      startOrder,
+    };
+    const LABELS: Record<SelectBarMoreChoice, string> = {
+      clear: 'Clear',
+      group: GROUP_COPY.bulkAction,
+      ungroup: UNGROUP_COPY.bulkAction,
+      startOrder: START_ORDER_COPY,
+    };
+    const choices = selectBarMoreChoices({ canGroup, canUngroup, canStartOrder }).map((id) => ({
+      label: LABELS[id],
+      run: actions[id],
+    }));
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...choices.map((ch) => ch.label), 'Cancel'],
+          cancelButtonIndex: choices.length,
+        },
+        (i) => choices[i]?.run(),
+      );
+      return;
+    }
+    Alert.alert(
+      'More actions',
+      undefined,
+      choices.slice(0, 3).map((ch) => ({ text: ch.label, onPress: ch.run })),
+    );
+  }
+
   return (
     <View
       onLayout={onHeight ? (e) => onHeight(e.nativeEvent.layout.height) : undefined}
@@ -149,6 +213,7 @@ export function CountSelectBar({
         key={`count-${scaleKey}`}
         size={13}
         color={c.ink}
+        maxFontSizeMultiplier={capTo(13, TYPE_CEILING.control)}
         style={{ fontVariant: ['tabular-nums'], flexShrink: 1, minWidth: 0 }}
       >
         {count} selected
@@ -157,25 +222,13 @@ export function CountSelectBar({
           off its edge (maxWidth): at large Dynamic Type sizes Clear, Group and
           Review together are wider than a phone. */}
       <View key={`actions-${scaleKey}`} style={styles.actions}>
-        {/* A button with a name now (VoiceOver read the word with no role). */}
-        <Pressable
-          onPress={() => countSelection.clear()}
-          hitSlop={GROUP_HIT_SLOP}
-          disabled={count === 0}
-          accessibilityRole="button"
-          style={styles.textAction}
-        >
-          <Mono size={12.5} color={count === 0 ? c.ink4 : c.ink3}>
-            Clear
-          </Mono>
-        </Pressable>
-        {canGroup ? (
+        {collapsed ? (
           <Pressable
-            onPress={() => void openGroup()}
+            onPress={openMore}
             disabled={count === 0}
             hitSlop={GROUP_HIT_SLOP}
             accessibilityRole="button"
-            accessibilityLabel={GROUP_COPY.bulkAction}
+            accessibilityLabel="More actions"
             style={styles.textAction}
           >
             <Mono
@@ -183,50 +236,83 @@ export function CountSelectBar({
               color={count === 0 ? c.ink4 : c.ink}
               maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
             >
-              {GROUP_COPY.bulkActionShort}
+              More
             </Mono>
           </Pressable>
-        ) : null}
-        {canUngroup ? (
-          <Pressable
-            onPress={() => void openUngroup()}
-            disabled={count === 0}
-            hitSlop={GROUP_HIT_SLOP}
-            accessibilityRole="button"
-            accessibilityLabel={UNGROUP_COPY.bulkAction}
-            style={styles.textAction}
-          >
-            <Mono
-              size={12.5}
-              color={count === 0 ? c.ink4 : c.ink}
-              maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+        ) : (
+          <>
+            {/* A button with a name now (VoiceOver read the word with no role). */}
+            <Pressable
+              onPress={() => countSelection.clear()}
+              hitSlop={GROUP_HIT_SLOP}
+              disabled={count === 0}
+              accessibilityRole="button"
+              style={styles.textAction}
             >
-              {UNGROUP_COPY.bulkAction}
-            </Mono>
-          </Pressable>
-        ) : null}
-        {canStartOrder ? (
-          <Pressable
-            onPress={() => {
-              if (count === 0) return;
-              router.push(startOrderHref(picks.map((p) => p.id)) as Href);
-              countSelection.clear();
-            }}
-            disabled={count === 0}
-            hitSlop={GROUP_HIT_SLOP}
-            accessibilityRole="button"
-            accessibilityLabel={START_ORDER_COPY}
-            style={styles.textAction}
-          >
-            <Mono
-              size={12.5}
-              color={count === 0 ? c.ink4 : c.ink}
-              maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
-            >
-              {START_ORDER_COPY}
-            </Mono>
-          </Pressable>
-        ) : null}
+              <Mono
+                size={12.5}
+                color={count === 0 ? c.ink4 : c.ink3}
+                maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+              >
+                Clear
+              </Mono>
+            </Pressable>
+            {canGroup ? (
+              <Pressable
+                onPress={() => void openGroup()}
+                disabled={count === 0}
+                hitSlop={GROUP_HIT_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel={GROUP_COPY.bulkAction}
+                style={styles.textAction}
+              >
+                <Mono
+                  size={12.5}
+                  color={count === 0 ? c.ink4 : c.ink}
+                  maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+                >
+                  {GROUP_COPY.bulkActionShort}
+                </Mono>
+              </Pressable>
+            ) : null}
+            {canUngroup ? (
+              <Pressable
+                onPress={() => void openUngroup()}
+                disabled={count === 0}
+                hitSlop={GROUP_HIT_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel={UNGROUP_COPY.bulkAction}
+                style={styles.textAction}
+              >
+                <Mono
+                  size={12.5}
+                  color={count === 0 ? c.ink4 : c.ink}
+                  maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+                >
+                  {UNGROUP_COPY.bulkAction}
+                </Mono>
+              </Pressable>
+            ) : null}
+            {canStartOrder ? (
+              <Pressable
+                onPress={startOrder}
+                disabled={count === 0}
+                hitSlop={GROUP_HIT_SLOP}
+                accessibilityRole="button"
+                accessibilityLabel={START_ORDER_COPY}
+                style={styles.textAction}
+              >
+                <Mono
+                  size={12.5}
+                  color={count === 0 ? c.ink4 : c.ink}
+                  maxFontSizeMultiplier={capTo(12.5, TYPE_CEILING.control)}
+                >
+                  {START_ORDER_COPY}
+                </Mono>
+              </Pressable>
+            ) : null}
+          </>
+        )}
         {offers.review ? (
           <Pressable
             onPress={() => {
@@ -242,7 +328,11 @@ export function CountSelectBar({
             ]}
           >
             <ClipboardCheck size={15} color={lg ? lg.g.onAccent : c.paper} strokeWidth={1.8} />
-            <Mono size={13} color={lg ? lg.g.onAccent : c.paper}>
+            <Mono
+              size={13}
+              color={lg ? lg.g.onAccent : c.paper}
+              maxFontSizeMultiplier={capTo(13, TYPE_CEILING.control)}
+            >
               Review
             </Mono>
           </Pressable>

@@ -15,6 +15,8 @@ import {
   liveFontScaleKey,
   pillWidth,
   scrollsPinnedChrome,
+  selectBarCollapses,
+  groupHeadScrolls,
   shouldCountHeaderScroll,
   shouldGlassCountHeaderScroll,
   shouldStackItemTabs,
@@ -404,6 +406,29 @@ describe('scrollsPinnedChrome', () => {
   it('treats a bad scale as the default size: pinned', () => {
     for (const scale of [undefined, null, Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
       expect(scrollsPinnedChrome(scale)).toBe(false);
+    }
+  });
+});
+
+describe('selectBarCollapses and groupHeadScrolls (N105)', () => {
+  it('keep the bar and the heading as they were at every ordinary size', () => {
+    for (const scale of [0.8, 1, 1.15, 1.35, ROW_STACK_FONT_SCALE]) {
+      expect(selectBarCollapses(scale)).toBe(false);
+      expect(groupHeadScrolls(scale)).toBe(false);
+    }
+  });
+
+  it('fold and scroll from the first accessibility size up', () => {
+    for (const scale of [1.643, 2.286, 3.1, 3.571]) {
+      expect(selectBarCollapses(scale)).toBe(true);
+      expect(groupHeadScrolls(scale)).toBe(true);
+    }
+  });
+
+  it('treat a bad scale as the default size', () => {
+    for (const scale of [undefined, null, Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+      expect(selectBarCollapses(scale)).toBe(false);
+      expect(groupHeadScrolls(scale)).toBe(false);
     }
   });
 });

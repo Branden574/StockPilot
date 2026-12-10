@@ -675,8 +675,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // stay mounted; the owner said yes on 2026-12-02). Before this the pin was 87b37fbb...7feb.
   // Re-pinned for F6-7 (Classic is meant to change: the select bar shows Start an order to a member who may place orders; reason = F6-7 Start an order from the Items
   // select bar, owner's yes to the features decisions 2026-12-09). Before this the pin was c14acc5f...192a.
+  // Re-pinned by n105-select-bar-ax5 (N105: Classic is meant to change: every word in the bar is capped alike and, from the first accessibility size, Clear, Group, Ungroup and Start an order fold into a More menu). Before this the pin was f25c8a0f...d9c1.
   'src/components/count-select-bar.tsx':
-    'f25c8a0fa0c77ab91164df4d42383e52091ca561e16bf75ab446d4b57561d9c1',
+    '99c6dcf7603c6ffc920a54a182879c828bf8a5b50b2c24c5586f916a94dc17f9',
   // Re-pinned for the live text-size fix only (Classic is meant to change: only the Tour launcher is
   // laid out again at a new text size; the tour's state, its started-from-a-link marker and its
   // Modal stay mounted; the owner said yes on 2026-12-02). Before this the pin was a101da67...b2f2.
@@ -762,7 +763,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
   // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
   // that was just made). Before this the pin was a3ad2b67...9832.
-  'app/group-selected.tsx': 'fd24adbc94392fd0d4621ac809838ae3e62c23df34ea83a129053dfc974547b9',
+  // Re-pinned by n105-select-bar-ax5 (N105: Classic is meant to change: at the accessibility sizes the heading scrolls with the records so the Group name field can be reached). Before this the pin was fd24adbc...47b9.
+  'app/group-selected.tsx': '6da0d731539653acef3399244ab96053466d1db4ffcb52487f071a8a411b6a41',
   'app/location/[id].tsx': '9d56b6be06f47593d91058575d22894a50a7f6a43e7147e684ac3ad67409f13a',
   // Re-pinned for the maintenance photos link (Classic is meant to change, behaviour and words: Open
   // in Outlook, Open in Default Email App and Copy Email Details ask for the request's photos link
@@ -818,7 +820,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // its own title and is remembered until it is confirmed). Before this the pin was
   // 499ffa16...af91.
   'app/schedule/new.tsx': 'e42f0bac4454e9b7c0431162e49e0428a0e34ab990377dd21dc8f5bfcfdc214c',
-  'app/ungroup-selected.tsx': 'ebec938e80f5851340755c07883217b4e3649672a3ad0cf8cff67354b75ed16e',
+  // Re-pinned by n105-select-bar-ax5 (N105: Classic is meant to change: at the accessibility sizes the heading scrolls with the records so the records and the choices can be reached). Before this the pin was ebec938e...d16e.
+  'app/ungroup-selected.tsx': 'ab61d7dfa4f9799644fad76047690135de8d0a15978273b14579df7e3dbec819',
   'src/components/book-order-charter-sheet.tsx':
     '2b80357d987c5079ee2b3bd616ea59ada33b62c8288fa389364bfaa1d02ffeae',
   'src/components/book-order-dates-sheet.tsx':
