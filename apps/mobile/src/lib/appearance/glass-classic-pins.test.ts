@@ -113,8 +113,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // racks its sizes sit on, "Racks A3, B1 +2", the line the other group cards already show, and it
   // wraps at the largest text sizes; no new words; owner's delegation 2026-12-08). Before this the
   // pin was 2fcf89c1...826e.
+  // Re-pinned for N66 (Classic is meant to change: after a live text-size change the Grid brings
+  // back the cards that were on screen, instead of keeping its offset in points and showing other
+  // cards; the Table is unchanged; no new words; owner's delegation 2026-12-08), on top of N65.
+  // Before this the pin was 606df0f4...2461.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '606df0f46c308b997f3dadfa449f26505d117322275a5b90f46a617f93842461',
+    'PENDING_N66',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -432,8 +436,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // cards are mounted afresh and measure at the new size, as the Table's rows already were; they
   // kept the old size and clipped every line; owner's delegation 2026-12-08). Before this the pin
   // was 1a316d3a...6a2d.
+  // Re-pinned for N66 (Classic is meant to change: after a live text-size change the Grid brings
+  // back the cards that were on screen, instead of keeping its offset in points and showing other
+  // cards; the Table is unchanged; no new words; owner's delegation 2026-12-08). Before this the pin
+  // was 54009ee4...e224.
   'app/(drawer)/(tabs)/books.tsx':
-    '54009ee41714abf65a0da544c02fdbb8d9ca235a506f8b8f74f50222f28fe224',
+    'c2a710c8fabc43a7a808996f74816eb988d288b995a4e8159f2a2de13b99fcbd',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.
