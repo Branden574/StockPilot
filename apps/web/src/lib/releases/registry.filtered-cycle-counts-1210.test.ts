@@ -35,9 +35,11 @@ import { RELEASES } from './registry';
 const WEB_ID = 'filtered-cycle-counts-2026-12';
 const PHONE_ID = 'phone-filtered-counts-2026-12';
 const WEB_AT = '2026-12-10T03:17:00Z';
+// Re-pinned by release-notes/tonight-1210b (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the release of printed PDF dates and count sheet parts, and the Liquid Glass placeholder minute 2026-12-10T05:03:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T06:28:00Z. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210: the placeholder and the newest published release now carry the later release written that night.
 const TONIGHT_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
-const TONIGHT_AT = '2026-12-10T05:03:00Z';
+const TONIGHT_AT = '2026-12-10T06:28:00Z';
+const printedRead = { release_id: 'printed-pdf-dates-and-count-sheet-parts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T06:29:00Z', read_at: '2026-12-10T06:29:00Z' };
 const tonightRead = { release_id: TONIGHT_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T04:01:00Z', read_at: '2026-12-10T04:01:00Z' };
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
@@ -68,9 +70,9 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[3]?.id).toBe(PHONE_ID);
-    expect(RELEASES[4]?.id).toBe(WEB_ID);
-    expect(RELEASES[5]?.id).toBe('rack-grid-2026-12');
+    expect(RELEASES[4]?.id).toBe(PHONE_ID);
+    expect(RELEASES[5]?.id).toBe(WEB_ID);
+    expect(RELEASES[6]?.id).toBe('rack-grid-2026-12');
     expect(web_().revision).toBe(1);
     expect(phone_().revision).toBe(1);
     expect(web_().audience).toBeUndefined();
@@ -85,7 +87,7 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(web_().publishedAt).toBe(WEB_AT);
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T03:16:22Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[5]!.publishedAt));
+    expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
     expect(RELEASES[0]!.publishedAt).toBe(TONIGHT_AT);
   });
 
@@ -120,7 +122,7 @@ describe('the phone draft never leaves the server', () => {
   });
 
   it('the web release is the newest notice for a manager and reaches the right readers', () => {
-    expect(buildReleaseList(RELEASES, everything, [tonightRead], null).latestUnread?.id).toBe(WEB_ID);
+    expect(buildReleaseList(RELEASES, everything, [printedRead, tonightRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([startEntry().id, sheetEntry().id]);
     expect(ids(noModule)).toEqual([]);

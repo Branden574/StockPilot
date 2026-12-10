@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RELEASES } from './registry';
+// Re-pinned by release-notes/tonight-1210b (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the release of printed PDF dates and count sheet parts, and the Liquid Glass placeholder minute 2026-12-10T05:03:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T06:28:00Z. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the release of Edit item, Receive items, link removal and count sheet speed and the phone draft of Touch ID, lock, tour, Unsent work and rack rows, and the Liquid Glass placeholder minute 2026-12-10T03:17:00Z): the web release is published at the top, below the Liquid Glass draft, with the phone draft under it, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T05:03:00Z. Nothing is loosened.
 // Re-pinned by release-notes/whats-new-f14-7 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the filtered cycle counts release, and the Liquid Glass placeholder minute 2026-12-10T01:47:00Z): that release is published at the top, below the Liquid Glass draft, with the phone filtered counts draft between them, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T03:17:00Z.
 // Re-pinned by fix/n75-assign-help-line (2026-12-09; was: "The assignee gets a notification to start the count."): the New count help under Counter, and this entry's quote of it, now say "The assignee is notified to start the count, unless they turned off cycle count notifications.", because the assignment trigger (0358 _notify_cycle_count_assigned) sends nothing to an assignee with cycle count notifications off (N75).
@@ -79,8 +80,8 @@ describe('the phone release of 2026-12-09', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the sports sizes release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[7]?.id).toBe(ID);
-    expect(RELEASES[8]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
+    expect(RELEASES[8]?.id).toBe(ID);
+    expect(RELEASES[9]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -88,10 +89,10 @@ describe('the phone release of 2026-12-09', () => {
 
   it('is dated after the phone update went out (19:37Z), in the past, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T05:03:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-09T19:37:00Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[8]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[9]!.publishedAt));
   });
 
   it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {

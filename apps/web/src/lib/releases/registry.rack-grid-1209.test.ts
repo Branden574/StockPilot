@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PERMISSIONS, releaseRegistrySchema } from '@stockpilot/core';
 import { RELEASES } from './registry';
 
+// Re-pinned by release-notes/tonight-1210b (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the release of printed PDF dates and count sheet parts, and the Liquid Glass placeholder minute 2026-12-10T05:03:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one, every list of newer releases takes it, and the placeholder takes 2026-12-10T06:28:00Z. Nothing is loosened.
 // Re-pinned by release-notes/tonight-1210 (2026-12-10; was: every pinned position two places higher, the lists of newer releases, reads and drafts without the release of Edit item, Receive items, link removal and count sheet speed and the phone draft of Touch ID, lock, tour, Unsent work and rack rows, and the Liquid Glass placeholder minute 2026-12-10T03:17:00Z): the web release is published at the top, below the Liquid Glass draft, with the phone draft under it, so every position below them moves down by two, every list of newer releases takes the published one (a draft is in no list), and the placeholder takes 2026-12-10T05:03:00Z. Nothing is loosened.
 // Re-pinned by release-notes/whats-new-f14-7 (2026-12-10; was: published directly below the Liquid Glass draft at position 1, the phone Grid racks release at 2, and the Liquid Glass placeholder at this release's own minute 2026-12-10T01:47:00Z): the phone filtered counts draft and the filtered cycle counts release are above it, so it moves down by two and the placeholder takes 2026-12-10T03:17:00Z. Nothing is loosened: this release is still at revision 1, published, dated its own minute, and below the placeholder.
 /**
@@ -22,8 +23,8 @@ describe('the rack grid release is published with one entry', () => {
   it('is in the registry once, at revision 1, published below the Liquid Glass draft, the phone filtered counts draft and the filtered cycle counts release, and above the phone Grid racks release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[5]?.id).toBe(ID);
-    expect(RELEASES[6]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
+    expect(RELEASES[6]?.id).toBe(ID);
+    expect(RELEASES[7]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -33,10 +34,10 @@ describe('the rack grid release is published with one entry', () => {
 
   it('is dated the whole minute after #1022 went live (build 060d00d8b, 2026-12-10T01:46:34Z), in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T05:03:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:46:34Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[7]!.publishedAt));
   });
 
   it('is for whoever may place or transfer stock, names no page, and uses no banned wording', () => {
