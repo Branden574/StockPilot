@@ -96,9 +96,27 @@ import { describe, expect, it } from 'vitest';
  *     contain dompurify. 3.5.0 is the first release that fixes both, and the
  *     override takes it.
  *
- * The other five (glob 7, minimatch 10, node-forge, terser and ws) need a
- * major version or move packages the phone app's tools resolve, and are
- * left as they are; this test does not cover them.
+ * The other five were fixed in later sittings: node-forge, terser and ws
+ * (2026-12-08, alerts #171 to #173), and glob 7, minimatch 10 and unzipper
+ * (N95, 2026-12-10, alerts #176, #170 and #177):
+ *
+ *   - unzipper 0.10.14 (GHSA-2756-j7rr-9464, zip slip, #177): exceljs 4.4.0's
+ *     streaming reader only (`stream.xlsx.WorkbookReader`), which the app
+ *     does not use; the app reads with `workbook.xlsx.load` and writes with
+ *     `workbook.xlsx.writeBuffer`, neither of which touches unzipper. The
+ *     override takes 0.12.5; it also drops fstream, rimraf 2 and glob 7 from
+ *     that chain.
+ *   - minimatch 10.2.6 (GHSA-c859-jr93-m5j4, #170; also the older
+ *     GHSA-g3hv-75wg-m249, #155, which was dismissed): typescript-estree,
+ *     @expo/fingerprint and readdir-glob. 10.x has no fixed release, so the
+ *     override moves minimatch 10 to ^11.0.8 (locked 11.0.10, the copy glob 14
+ *     already used). Alert #155's dismissal is retired with it.
+ *   - glob 7.2.3 (GHSA-qxr8-q827-836c as written, <= 14.0.5, #176): glob 7 has
+ *     no fixed release either. Its only users were archiver-utils (exceljs >
+ *     archiver, whose file.js is reached only by archiver.glob(), which
+ *     exceljs never calls) and rimraf 2 (gone with unzipper 0.10). The scoped
+ *     override "archiver-utils>glob" takes ^14.0.6, so no glob below 14.0.6
+ *     is locked.
  *
  * WHAT STOPS IT NOW: root package.json overrides set the floors
  * (compression@1 ^1.8.2, dompurify@3 ^3.5.0, source-map-js@1 ^1.2.2,
@@ -321,8 +339,10 @@ const FLOORS: Floor[] = [
       'GHSA-6cv4-p8m7-4r25',
       'GHSA-w4xr-hqv8-ch44',
       'GHSA-6889-vf6x-f3g5',
+      'GHSA-w73w-hhm4-q25p',
     ],
-    ranges: [{ fixed: '1.4.3' }],
+    // GHSA-w73w-hhm4-q25p (#173) <=1.4.3 -> 1.4.4; the override asks for ^1.4.4.
+    ranges: [{ fixed: '1.4.4' }],
   },
   {
     pkg: 'decode-uri-component',
@@ -356,10 +376,37 @@ const FLOORS: Floor[] = [
     // GHSA-3g3m-2fjr-6pw4 (#169, and #153 before GitHub widened it)
     // >=9.0.0 <13.0.7 -> 13.0.7, >=14.0.0 <=14.0.1 -> 14.0.2;
     // GHSA-qxr8-q827-836c (#168) >=13.0.5 <=14.0.5 -> 14.0.6. Together:
-    // every glob from 9.0.0 up to, not including, 14.0.6. glob 7.2.3
-    // (archiver-utils and rimraf, under exceljs) is below the range.
+    // every glob below 14.0.6. GitHub's range for #176 is <= 14.0.5 with no
+    // lower bound, so glob 7.2.3 counted from 2026-12-06 and is gone now.
     advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c'],
-    ranges: [{ from: '9.0.0', fixed: '14.0.6' }],
+    ranges: [{ fixed: '14.0.6' }],
+  },
+  {
+    pkg: 'minimatch',
+    // GHSA-c859-jr93-m5j4 (#170) >=7.4.0 <=11.0.7 -> 11.0.8; the older
+    // GHSA-g3hv-75wg-m249 (#155) >=7.0.0 <11.0.1 -> 11.0.1 is inside it.
+    // Together: from 7.0.0 up to, not including, 11.0.8. minimatch 3 and 5
+    // (below 7.0.0) are outside.
+    advisories: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
+    ranges: [{ from: '7.0.0', fixed: '11.0.8' }],
+  },
+  {
+    pkg: 'ws',
+    // GHSA-37g9-w4hg-h9qr (#171) >=8.0.0 <8.23.0 -> 8.23.0; the override asks for >=8.23.0.
+    advisories: ['GHSA-37g9-w4hg-h9qr'],
+    ranges: [{ from: '8.0.0', fixed: '8.23.0' }],
+  },
+  {
+    pkg: 'terser',
+    // GHSA-6jpm-p5cq-9q44 (#172) >=5.0.0 <5.51.3 -> 5.51.3; the override asks for terser@5 ^5.51.3.
+    advisories: ['GHSA-6jpm-p5cq-9q44'],
+    ranges: [{ from: '5.0.0', fixed: '5.51.3' }],
+  },
+  {
+    pkg: 'unzipper',
+    // GHSA-2756-j7rr-9464 (#177) <=0.12.3 -> 0.12.4 (zip slip).
+    advisories: ['GHSA-2756-j7rr-9464'],
+    ranges: [{ fixed: '0.12.4' }],
   },
 ];
 
@@ -435,30 +482,29 @@ type Dismissal = Floor & { alert: number; dependents: string[] };
  * glob 13.0.6 was dismissed here too (#153) until the glob@13 override moved
  * it to the fixed 14 line (2026-12-05); glob is in FLOORS now.
  *
- *   - minimatch 10.2.6: typescript-eslint and @expo/fingerprint, on our own
- *     patterns, and readdir-glob, which only archiver uses, inside exceljs,
- *     without ever globbing (see DISMISSAL_CHAINS). The flawed code
- *     (firstPhasePreProcess) runs only at optimizationLevel 2 or higher,
- *     which none of these asks for (glob 14, which does, depends on
- *     minimatch 11). The fix is 11.x, which no parent's declared range
- *     accepts (they ask for ^5.1.0 or ^10.2.2). 3.1.5 (ESLint and its
- *     plugins, and glob 7.2.3 under archiver-utils and rimraf) is outside
- *     the advisory's range.
+ *   - (minimatch 10.2.6 was dismissed here as #155 until N95, 2026-12-10, moved
+ *     minimatch 10 to 11; see RETIRED_MINIMATCH_DISMISSAL.)
  *   - deepmerge 4.3.1: @expo/config, merging our own app config. No release
  *     is fixed; @expo/config 58 (Expo SDK 58) no longer depends on it.
  *
- * Neither minimatch nor deepmerge is in the phone app's bundle.
+ * Deepmerge is not in the phone app's bundle.
  */
+/**
+ * The minimatch 10.2.6 dismissal (#155) as it stood until N95 (2026-12-10),
+ * kept only so the checks of the dismissal machinery below keep running
+ * against a real shape. It is not in DISMISSED: minimatch is in FLOORS now.
+ */
+const RETIRED_MINIMATCH_DISMISSAL: Dismissal = {
+  pkg: 'minimatch',
+  alert: 155,
+  // GHSA-g3hv-75wg-m249 >=7.0.0 <11.0.1 -> 11.0.1 (alert #154 had it as
+  // <11.0.1 before GitHub narrowed the range and withdrew that alert).
+  advisories: ['GHSA-g3hv-75wg-m249'],
+  ranges: [{ from: '7.0.0', fixed: '11.0.1' }],
+  dependents: ['@expo/fingerprint', '@typescript-eslint/typescript-estree', 'readdir-glob'],
+};
+
 const DISMISSED: Dismissal[] = [
-  {
-    pkg: 'minimatch',
-    alert: 155,
-    // GHSA-g3hv-75wg-m249 >=7.0.0 <11.0.1 -> 11.0.1 (alert #154 had it as
-    // <11.0.1 before GitHub narrowed the range and withdrew that alert).
-    advisories: ['GHSA-g3hv-75wg-m249'],
-    ranges: [{ from: '7.0.0', fixed: '11.0.1' }],
-    dependents: ['@expo/fingerprint', '@typescript-eslint/typescript-estree', 'readdir-glob'],
-  },
   {
     pkg: 'deepmerge',
     alert: 140,
@@ -703,7 +749,10 @@ describe('the check itself', () => {
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
       'node-forge@1.4.2',
+      'node-forge@1.4.3',
       'decode-uri-component@0.5.0',
+      'ws@8.22.0',
+      'terser@5.51.2',
       "'@scope/other@1.0.0'",
     ]);
     expect(vulnerableLocked(lock).map((f) => f.split(' ')[0])).toEqual([
@@ -719,7 +768,10 @@ describe('the check itself', () => {
       'shell-quote@1.10.0',
       'node-forge@1.4.0',
       'node-forge@1.4.2',
+      'node-forge@1.4.3',
       'decode-uri-component@0.5.0',
+      'ws@8.22.0',
+      'terser@5.51.2',
     ]);
     expect(
       vulnerableLocked(
@@ -733,8 +785,47 @@ describe('the check itself', () => {
           'happy-dom@21.0.4',
           'sharp@0.35.5',
           'shell-quote@1.11.0',
-          'node-forge@1.4.3',
+          'node-forge@1.4.4',
           'decode-uri-component@0.5.1',
+          'ws@8.23.0',
+          'terser@5.51.3',
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('flags the N95 packages (glob 7, minimatch 10, unzipper 0.10) and passes the fixed ones', () => {
+    expect(
+      vulnerableLocked(
+        fixture([
+          'glob@7.2.3',
+          'glob@14.0.5',
+          'minimatch@10.2.6',
+          'minimatch@11.0.7',
+          'unzipper@0.10.14',
+          'unzipper@0.12.3',
+        ]),
+      ).map((f) => f.split(' ')[0]),
+    ).toEqual([
+      'glob@7.2.3',
+      'glob@14.0.5',
+      'minimatch@10.2.6',
+      'minimatch@11.0.7',
+      'unzipper@0.10.14',
+      'unzipper@0.12.3',
+    ]);
+    // minimatch 3 and 5 are below the range; 11.0.8 and later are fixed.
+    expect(
+      vulnerableLocked(
+        fixture([
+          'glob@14.0.6',
+          'glob@14.0.7',
+          'minimatch@3.1.5',
+          'minimatch@5.1.9',
+          'minimatch@11.0.8',
+          'minimatch@11.0.10',
+          'unzipper@0.12.4',
+          'unzipper@0.12.5',
         ]),
       ),
     ).toEqual([]);
@@ -787,6 +878,7 @@ describe('the check itself', () => {
 describe('the alerts dismissed instead of fixed keep their reasons', () => {
   it('names every dependent of a locked version a dismissal covers, and no dismissal is stale', () => {
     expect(undismissed(LOCKFILE)).toEqual([]);
+    expect(DISMISSED.map((d) => d.pkg)).toEqual(['deepmerge']);
   });
 
   it('keeps readdir-glob and archiver where the minimatch dismissal relies on them', () => {
@@ -812,6 +904,8 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
     );
     expect(unread).toEqual([]);
   });
+
+  const WITH_RETIRED = [RETIRED_MINIMATCH_DISMISSAL, ...DISMISSED];
 
   type Lists = { dependencies?: string[]; optionalDependencies?: string[] };
   // Workspace and package dependencies are both written `name: version`.
@@ -872,8 +966,7 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
   };
 
   it('passes the dependents a dismissal names, and ignores those of a version outside its range', () => {
-    expect(undismissed(graph(web, today))).toEqual([]);
-    expect(vulnerableLocked(graph(web, today))).toEqual([]);
+    expect(undismissed(graph(web, today), WITH_RETIRED)).toEqual([]);
     expect(unnamedDependents(graph(web, today), DISMISSAL_CHAINS)).toEqual([]);
   });
 
@@ -886,9 +979,9 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
         'eslint@9.39.5': { dependencies: [`minimatch: ${version}`] },
         [`minimatch@${version}`]: {},
       });
-    expect(undismissed(on('6.2.3'))).toEqual([]);
-    expect(undismissed(on('7.0.0'))).toEqual(['minimatch@7.0.0 <- eslint']);
-    expect(undismissed(on('10.2.6'))).toEqual(['minimatch@10.2.6 <- eslint']);
+    expect(undismissed(on('6.2.3'), WITH_RETIRED)).toEqual([]);
+    expect(undismissed(on('7.0.0'), WITH_RETIRED)).toEqual(['minimatch@7.0.0 <- eslint']);
+    expect(undismissed(on('10.2.6'), WITH_RETIRED)).toEqual(['minimatch@10.2.6 <- eslint']);
   });
 
   it('flags a dependent the dismissal does not name, however it is listed', () => {
@@ -906,7 +999,7 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
         'server-lib@2.0.0': { optionalDependencies: ['deepmerge: 4.3.1(peer-lib@1.0.0)'] },
       },
     );
-    expect(undismissed(lock)).toEqual([
+    expect(undismissed(lock, WITH_RETIRED)).toEqual([
       'minimatch@10.2.6 <- other-lib',
       'minimatch@10.2.6 <- workspace packages/core',
       'deepmerge@4.3.1 <- server-lib',
@@ -930,10 +1023,12 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
       'glob@10.5.0': { dependencies: ['minimatch: 9.0.5'] },
       'minimatch@9.0.5': {},
     });
-    expect(vulnerableLocked(lock)).toEqual([
+    // This fixture still carries today's old shape (glob 7.2.3, minimatch
+    // 10.2.6), which the floors flag now; glob 10.5.0 is flagged as before.
+    expect(vulnerableLocked(lock).filter((f) => f.startsWith('glob@10'))).toEqual([
       'glob@10.5.0 (GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c)',
     ]);
-    expect(undismissed(lock)).toEqual(['minimatch@9.0.5 <- glob']);
+    expect(undismissed(lock, WITH_RETIRED)).toEqual(['minimatch@9.0.5 <- glob']);
   });
 
   it('reports a dismissal with no locked version inside its range any more', () => {
@@ -947,7 +1042,7 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
       'minimatch@11.0.10': {},
       'rimraf@2.7.1': { dependencies: ['glob: 7.2.3'] },
     });
-    expect(undismissed(lock)).toEqual([
+    expect(undismissed(lock, WITH_RETIRED)).toEqual([
       'minimatch: no locked version is inside the dismissed range any more: remove this entry and re-check alert #155',
       'deepmerge: no locked version is inside the dismissed range any more: remove this entry and re-check alert #140',
     ]);
@@ -965,6 +1060,7 @@ describe('the alerts dismissed instead of fixed keep their reasons', () => {
             'eslint@9.39.5': { dependencies: ['minimatch: 3.1.5'] },
           },
         ),
+        WITH_RETIRED,
       ),
     ).toThrow(/minimatch@10\.2\.6 is locked but nothing depends on it/);
     expect(() =>

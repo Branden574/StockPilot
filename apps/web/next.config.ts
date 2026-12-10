@@ -65,6 +65,11 @@ const CORP_EXEMPT_PREFIXES = ['email/', 'email-logo\\.png', 'opengraph-image'];
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // exceljs (server only: the xlsx export routes) is loaded by Node at run
+  // time, not bundled. Its unzipper 0.12 has an S3 helper that requires
+  // @aws-sdk/client-s3 inside a function nothing calls; bundled, the build had
+  // to resolve that require and failed (N95, 2026-12-10).
+  serverExternalPackages: ['exceljs'],
   // Dev only: stop `next dev` writing every Server Function call, with its
   // arguments (passwords, one-time codes), to the terminal. Production never
   // logged them.
