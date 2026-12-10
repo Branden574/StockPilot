@@ -42,6 +42,7 @@ const ITEMS_LINK = { href: '/dashboard/inventory', label: 'Open Items' };
 const ITEMS_AUDIENCE = { anyPermission: ['items:read'] };
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder and above the cost history release, so every list of newer releases, reads or published ones takes it first, the lists of drafts lose it, and the Liquid Glass placeholder minute is 2026-12-10T10:05:00Z where pinned.
 describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are published once each, at revision 1, directly below the Liquid Glass draft and above the plain refusals release, the sign-in one on top', () => {
     expect(RELEASES.filter((r) => r.id === A_ID)).toHaveLength(1);
@@ -60,7 +61,7 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are dated whole minutes in the past, each after the release below, and the Liquid Glass placeholder takes the newest minute', () => {
     expect(releaseA().publishedAt).toBe(A_AT);
     expect(releaseB().publishedAt).toBe(B_AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
     expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
     expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[16]!.publishedAt));

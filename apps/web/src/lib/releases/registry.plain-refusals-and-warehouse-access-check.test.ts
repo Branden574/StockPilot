@@ -34,6 +34,7 @@ const NOTE_SENTENCE =
   "Your warehouse access couldn't be checked just now, so nothing was changed. Try again.";
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder and above the cost history release, so every list of newer releases, reads or published ones takes it first, the lists of drafts lose it, and the Liquid Glass placeholder minute is 2026-12-10T10:05:00Z where pinned.
 describe('the plain refusals and warehouse access check release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the settings messages and page rules release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -46,7 +47,7 @@ describe('the plain refusals and warehouse access check release', () => {
 
   it('is dated a whole minute in the past, after the release below it, and the placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[17]!.publishedAt));
   });

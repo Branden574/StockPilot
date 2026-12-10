@@ -20,7 +20,7 @@ import { RELEASES } from './registry';
 const ID = 'menus-and-messages-follow-access-2026-12';
 const AT = '2026-12-07T07:35:00Z';
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
-const PLACEHOLDER_AT = '2026-12-10T08:24:00Z';
+const PLACEHOLDER_AT = '2026-12-10T10:05:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
 

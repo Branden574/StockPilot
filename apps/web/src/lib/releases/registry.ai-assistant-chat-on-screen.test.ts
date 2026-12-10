@@ -22,6 +22,7 @@ const AT = '2026-12-06T04:14:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release, and the lists of newer releases, reads and drafts without it): that release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder and above the cost history release, so every list of newer releases, reads or published ones takes it first, the lists of drafts lose it, and the Liquid Glass placeholder minute is 2026-12-10T10:05:00Z where pinned.
 describe('the AI Assistant chat on screen release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the list limits release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -38,7 +39,7 @@ describe('the AI Assistant chat on screen release', () => {
     expect(release().publishedAt).toBe(AT);
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: AT): the Liquid Glass placeholder now takes the email changes started in StockPilot release's minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T10:05:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === LIMITS_ID)!.publishedAt),

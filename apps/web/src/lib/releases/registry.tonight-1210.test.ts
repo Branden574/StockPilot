@@ -32,6 +32,7 @@ import { RELEASES } from './registry';
 const WEB_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
 const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
 const AT = '2026-12-10T05:03:00Z';
+const PHONE_AT = '2026-12-10T10:05:00Z';
 const NEWEST_ID = 'printed-pdf-dates-and-count-sheet-parts-2026-12';
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
@@ -56,14 +57,15 @@ const staffNoPermission: ReleaseViewer = { role: 'staff', permissions: [], enabl
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the web release and the phone draft: order, status and date', () => {
-  it('sit below the Liquid Glass draft and the two newer web releases, the web release first and the phone draft under it, above the filtered counts draft, and the registry validates', () => {
+  it('sit below the Liquid Glass draft: the phone release first, then the two newer web releases and this web release, above the filtered counts draft, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
-    expect(RELEASES[2]?.id).toBe(NEWEST_ID);
-    expect(RELEASES[3]?.id).toBe(WEB_ID);
-    expect(RELEASES[4]?.id).toBe(PHONE_ID);
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: RELEASES[1] the cost history release, [2] NEWEST_ID, [3] WEB_ID, [4] PHONE_ID): the phone release is published, directly below the Liquid Glass placeholder.
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
+    expect(RELEASES[3]?.id).toBe(NEWEST_ID);
+    expect(RELEASES[4]?.id).toBe(WEB_ID);
     expect(RELEASES[5]?.id).toBe('phone-filtered-counts-2026-12');
     expect(RELEASES[6]?.id).toBe('filtered-cycle-counts-2026-12');
     expect(web_().revision).toBe(1);
@@ -101,49 +103,83 @@ describe('the web release and the phone draft: order, status and date', () => {
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[6]!.publishedAt));
     // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: RELEASES[0]!.publishedAt toBe AT, '2026-12-10T05:03:00Z'): the newer web release is dated 2026-12-10T06:28:00Z, so the placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toBe('2026-12-10T08:24:00Z')): the phone release is published at 2026-12-10T10:05:00Z, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
   });
 
-  it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
-    // DRAFT TEST: when the phone update is published, this says 'published' and the date is the minute the update went live.
-    expect(phone_().status).toBe('draft');
-    expect(phone_().publishedAt).toBe(AT);
-    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[5]!.publishedAt));
+  it('the phone release is PUBLISHED at the first whole minute after its update was created, in the past, and is the newest release', () => {
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a DRAFT, status 'draft', publishedAt AT, held at the web release minute): the phone update (update id 01a25f69-3867-7c06-bee1-f985ed99b327, group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, built from c483ec2a5) was created at 2026-12-10T10:04:20.967Z.
+    expect(phone_().status).toBe('published');
+    expect(phone_().publishedAt).toBe(PHONE_AT);
+    expect(Date.parse(PHONE_AT) % 60_000).toBe(0);
+    expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse('2026-12-10T10:04:20.967Z'));
+    expect(Date.parse(PHONE_AT) - Date.parse('2026-12-10T10:04:20.967Z')).toBeLessThan(60_000);
+    expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[2]!.publishedAt));
   });
 
-  it('the registry carries the flip, in words, above the phone draft', () => {
+  it('the registry says, above the phone release, which update it went out with and which pull requests it holds', () => {
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the flip written in words above the draft, "change `status: 'draft'` to `status: 'published'`", "set `publishedAt` to the whole minute at or after the update went live" and "Liquid Glass placeholder's `publishedAt`"): the release is published, and the comment records the update and the minute.
     const t = source('registry.ts');
     const at = t.indexOf(`id: '${PHONE_ID}'`);
     const block = t.slice(Math.max(0, at - 3000), at);
-    expect(block).toContain("change `status: 'draft'` to `status: 'published'`");
-    expect(block).toContain('set `publishedAt` to the whole minute at or after the update went live');
-    expect(block).toContain("Liquid Glass placeholder's `publishedAt`");
+    expect(block).toContain('PUBLISHED 2026-12-10T10:05:00Z');
+    expect(block).toContain('update group a325cf4c-5bdb-4752-a2e4-b5fc200d1973');
+    expect(block).toContain('01a25f69-3867-7c06-bee1-f985ed99b327');
+    expect(block).toContain('created 2026-12-10T10:04:20.967Z');
+    expect(block).toContain('the Liquid Glass placeholder, which holds the same minute');
     expect(block).toContain('N66');
     expect(block).toContain('N78');
     expect(block).toContain('N79');
-    expect(block).toContain('has all of #1028, #1041, #1042, #1054 and #1055 (git merge-base');
+    expect(block).toContain('built from c483ec2a5, which\n  // has all of #1028, #1041, #1042, #1054 and #1055');
     expect(phone_().title).toBe('Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock, and Items and Books at large text sizes');
   });
 });
 
-describe('the phone draft never leaves the server', () => {
-  it('is offered to no reader: not in any list, notice or old phone announcement, and not in the key /api/version serves', () => {
-    for (const viewer of [everything, noModule, staffNoPermission]) {
-      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(PHONE_ID);
-      const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases.map((r) => r.id)).not.toContain(PHONE_ID);
-      expect(list.latestUnread?.id).not.toBe(PHONE_ID);
-      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(PHONE_ID);
-    }
-    expect(registryFingerprint(RELEASES)).not.toContain(PHONE_ID);
+describe('the phone release is offered to the readers its entries reach, and is in the key /api/version serves', () => {
+  // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: describe 'the phone draft never leaves the server', an assertion that the draft is offered to no reader, in no list, notice or old phone announcement, and not in registryFingerprint): the release is published, so a draft's rule no longer applies; the same four surfaces are checked the other way round, and a reader no entry reaches still sees nothing.
+  it('is offered to an owner with every permission and module, in the list, as the newest notice, and in the fingerprint', () => {
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(PHONE_ID);
+    const list = buildReleaseList(RELEASES, everything, [], null);
+    expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
+    expect(list.latestUnread?.id).toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((x) => x.id)).toContain(PHONE_ID);
+    expect(registryFingerprint(RELEASES)).toContain(PHONE_ID);
   });
 
+  it('shows a reader with no module only the entries that name no module, and a reader with no permission the entries that name none', () => {
+    const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === PHONE_ID)?.entries.map((e) => e.id) ?? [];
+    expect(ids(everything)).toEqual(phone_().entries.map((e) => e.id));
+    const noAudience = phone_().entries.filter((e) => e.audience === undefined).map((e) => e.id);
+    expect(noAudience).toEqual([
+      'phone-touch-id-iphones-are-told-about-touch-id',
+      'phone-lock-sheet-use-password-instead-goes-to-sign-in',
+      'phone-tour-stays-answered-after-a-restart',
+      'phone-unsent-work-lists-only-your-own-changes',
+    ]);
+    expect(ids(staffNoPermission)).toEqual(noAudience);
+    expect(ids(noModule)).not.toContain('phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off');
+  });
+});
+
+describe('the older phone drafts stay out', () => {
+  it('the filtered counts phone release is still a draft and is offered to nobody', () => {
+    for (const viewer of [everything, noModule, staffNoPermission]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain('phone-filtered-counts-2026-12');
+    }
+    expect(registryFingerprint(RELEASES)).not.toContain('phone-filtered-counts-2026-12');
+  });
+});
+
+describe('the web release is the newest notice once the newer releases are read', () => {
   it('the web release is the newest notice for an owner once the newer web release is read, and reaches the right readers', () => {
     // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: buildReleaseList(RELEASES, everything, [], null)): the newer web release is the newest notice, so this one is the newest once that one is read.
     const costHistoryRead = { release_id: 'cost-history-days-portal-orders-and-count-alerts-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T08:25:00Z', read_at: '2026-12-10T08:25:00Z' };
     const newestRead = { release_id: NEWEST_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T06:29:00Z', read_at: '2026-12-10T06:29:00Z' };
-    expect(buildReleaseList(RELEASES, everything, [costHistoryRead], null).latestUnread?.id).toBe(NEWEST_ID);
-    expect(buildReleaseList(RELEASES, everything, [costHistoryRead, newestRead], null).latestUnread?.id).toBe(WEB_ID);
+    // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: [costHistoryRead] and [costHistoryRead, newestRead] only): the phone release is published above them, so its read comes first.
+    const phoneRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
+    expect(buildReleaseList(RELEASES, everything, [phoneRead, costHistoryRead], null).latestUnread?.id).toBe(NEWEST_ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneRead, costHistoryRead, newestRead], null).latestUnread?.id).toBe(WEB_ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === WEB_ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual(web_().entries.map((e) => e.id));
     expect(ids(noModule)).toEqual(['edit-item-emptied-size-clears-the-size']);

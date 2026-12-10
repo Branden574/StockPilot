@@ -30,6 +30,9 @@ const DATES_IDS_ORDERS = ORDERS;
 const PARTS = 'count-sheet-parts-take-one-export-per-count';
 const NEWER_ID = 'cost-history-days-portal-orders-and-count-alerts-2026-12';
 const NEWER_AT = '2026-12-10T08:24:00Z';
+const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
+const PHONE_AT = '2026-12-10T10:05:00Z';
+const phoneRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T10:06:00Z', read_at: '2026-12-10T10:06:00Z' };
 const newerRead = { release_id: NEWER_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T08:25:00Z', read_at: '2026-12-10T08:25:00Z' };
 const release = () => RELEASES.find((r) => r.id === ID)!;
 const entry = (id: string) => release().entries.find((e) => e.id === id)!;
@@ -46,13 +49,15 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: this release at RELEASES[2], the release below it at RELEASES[3], the Liquid Glass placeholder at its own minute, and the release the newest notice with nothing read): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so every position below it moves down by one, the placeholder takes that minute, and this release is the newest notice once the phone release is read.
 describe('the printed PDF dates and count sheet parts release: order, status and date', () => {
-  it('is published once, at revision 1, below the Liquid Glass draft and the cost history release and above the Edit item, Receive items release, with five entries, and the registry validates', () => {
+  it('is published once, at revision 1, below the Liquid Glass draft, the phone release and the cost history release and above the Edit item, Receive items release, with five entries, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(NEWER_ID);
-    expect(RELEASES[2]?.id).toBe(ID);
-    expect(RELEASES[3]?.id).toBe('size-receive-headings-link-removal-and-count-sheet-speed-2026-12');
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe(NEWER_ID);
+    expect(RELEASES[3]?.id).toBe(ID);
+    expect(RELEASES[4]?.id).toBe('size-receive-headings-link-removal-and-count-sheet-speed-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -65,14 +70,15 @@ describe('the printed PDF dates and count sheet parts release: order, status and
     expect(release().publishedAt).toBe(AT);
     expect(Date.parse(AT) % 60_000).toBe(0);
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[3]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[4]!.publishedAt));
     // #1043, the later of the two pull requests, merged 7ea565e12 well before this minute.
-    expect(RELEASES[0]!.publishedAt).toBe(NEWER_AT);
-    expect(RELEASES[1]!.publishedAt).toBe(NEWER_AT);
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
+    expect(RELEASES[1]!.publishedAt).toBe(PHONE_AT);
+    expect(RELEASES[2]!.publishedAt).toBe(NEWER_AT);
   });
 
   it('is the newest notice for an owner once the newer cost history release is read, and whoever it does not reach is not offered it', () => {
-    expect(buildReleaseList(RELEASES, everything, [newerRead], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneRead, newerRead], null).latestUnread?.id).toBe(ID);
     expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(ID);
     const ids = (v: ReleaseViewer) => visibleReleases(RELEASES, v).find((r) => r.id === ID)?.entries.map((e) => e.id) ?? [];
     expect(ids(everything)).toEqual([PO, SHEET, REPORTS, ORDERS, PARTS]);
