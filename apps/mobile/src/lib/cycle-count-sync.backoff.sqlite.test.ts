@@ -142,3 +142,31 @@ describe('an older count still in retry backoff never lands after its correction
     expect(sent.bodies.map((b) => b.countedQuantity)).toEqual([7]);
   });
 });
+
+describe('a count in retry backoff with the phone clock set back (N62)', () => {
+  it('is sent once the clock reads earlier than its last attempt, never held until the clock catches up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = new Date('2026-09-24T12:00:00Z').getTime();
+    // Its send failed just now, third attempt: it backs off 8 s.
+    queueCount({ id: 5, counted: 5, status: 'failed', attempts: 3, lastAttemptAt: t0 });
+    vi.setSystemTime(t0 - 24 * 60 * 60 * 1000); // the phone's clock set back a day
+
+    const { cycleCountSync } = await import('./cycle-count-sync');
+    await cycleCountSync.forceSync();
+    expect(sent.bodies.map((b) => b.countedQuantity)).toEqual([5]);
+  });
+
+  it('a clock that did not go back still waits out the backoff', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = new Date('2026-09-24T12:00:00Z').getTime();
+    queueCount({ id: 5, counted: 5, status: 'failed', attempts: 3, lastAttemptAt: t0 });
+    vi.setSystemTime(t0 + 7_999);
+
+    const { cycleCountSync } = await import('./cycle-count-sync');
+    await cycleCountSync.forceSync();
+    expect(sent.bodies).toEqual([]);
+    vi.setSystemTime(t0 + 8_000);
+    await cycleCountSync.forceSync();
+    expect(sent.bodies.map((b) => b.countedQuantity)).toEqual([5]);
+  });
+});

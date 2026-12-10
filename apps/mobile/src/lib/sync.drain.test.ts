@@ -1368,7 +1368,11 @@ describe('drainQueue — a queued change waits while an authenticator is being s
       throw setUpRefusal(false);
     });
     pending([OWN_RECEIPT]);
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    // Time passes on both clocks: the rows' backoff reads Date.now, the read
+    // interval the monotonic clock (N62).
+    let t = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => t);
+    setMonotonicClockForTests(() => t);
     try {
       for (let pass = 0; pass < 3; pass += 1) {
         calls.log = [];
@@ -1380,11 +1384,12 @@ describe('drainQueue — a queued change waits while an authenticator is being s
         ]);
         await checkAnswered();
         // The next pass comes a minute later, past the read interval.
-        now.mockReturnValue(1_000_000 + (pass + 1) * 60_000);
+        t = 1_000_000 + (pass + 1) * 60_000;
       }
       expect(setUpReads.count).toBe(3);
     } finally {
       now.mockRestore();
+      setMonotonicClockForTests(null);
     }
     expect(queueMock.markRejected).not.toHaveBeenCalled();
   });
@@ -1431,23 +1436,28 @@ describe('drainQueue — a queued change waits while an authenticator is being s
       throw setUpRefusal(true);
     });
     pending(rows);
-    const now = vi.spyOn(Date, 'now').mockReturnValue(2_000_000);
+    // Time passes on both clocks: the rows' backoff reads Date.now, the read
+    // interval the monotonic clock (N62).
+    let t = 2_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => t);
+    setMonotonicClockForTests(() => t);
     try {
       expect(await drainQueue()).toEqual({ ok: 0, failed: 4, rejected: 0 });
       await checkAnswered();
       expect(setUpReads.count).toBe(1);
       // A pass within the interval asks for none.
-      now.mockReturnValue(2_000_000 + 10_000);
+      t = 2_000_000 + 10_000;
       await drainQueue();
       await checkAnswered();
       expect(setUpReads.count).toBe(1);
       // Past it: one more, however many rows are kept.
-      now.mockReturnValue(2_000_000 + 60_000);
+      t = 2_000_000 + 60_000;
       await drainQueue();
       await checkAnswered();
       expect(setUpReads.count).toBe(2);
     } finally {
       now.mockRestore();
+      setMonotonicClockForTests(null);
     }
   });
 

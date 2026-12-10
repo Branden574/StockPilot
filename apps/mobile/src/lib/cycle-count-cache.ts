@@ -705,6 +705,10 @@ function isDue(
 ): boolean {
   if (status === 'pending') return true;
   if (!lastAttemptAt) return true;
+  // A phone clock set back leaves the last attempt in the future: that row is
+  // due, never held longer than the wait it was meant to have (N62, as
+  // drain-failure.ts keptRowDue since N61).
+  if (lastAttemptAt > now) return true;
   const delay = Math.min(2 ** attempts * 1000, 5 * 60 * 1000);
   return now - lastAttemptAt >= delay;
 }

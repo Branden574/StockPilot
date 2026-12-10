@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { accountScopedStorageKeys } from './account-eviction';
+import { setMonotonicClockForTests } from './monotonic-clock';
 import {
   beginSetUpRead,
   forgetSetUpInputs,
@@ -330,7 +331,9 @@ describe('reads asked for', () => {
   });
 
   it('kept refusals ask under the same minimum interval as held rows, however many rows', async () => {
-    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    // The interval is measured on monotonic-clock.ts (N62), not Date.now.
+    let clock = 1_000;
+    setMonotonicClockForTests(() => clock);
     try {
       const read = vi.fn(async () => undefined);
       await registerSetUpInputsSource({ storage: memoryStorage(), read });
@@ -339,11 +342,11 @@ describe('reads asked for', () => {
       for (const key of ['row-b', 'row-c', 'row-d']) noteKeptRefusal('u1', 'org', key);
       requestSetUpInputsRead(1_000 + SET_UP_READ_MIN_INTERVAL_MS - 1);
       expect(read).toHaveBeenCalledTimes(1);
-      now.mockReturnValue(1_000 + SET_UP_READ_MIN_INTERVAL_MS);
+      clock = 1_000 + SET_UP_READ_MIN_INTERVAL_MS;
       noteKeptRefusal('u1', 'org', 'row-e');
       expect(read).toHaveBeenCalledTimes(2);
     } finally {
-      now.mockRestore();
+      setMonotonicClockForTests(null);
     }
   });
 
