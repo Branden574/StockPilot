@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronLeft } from 'lucide-react-native';
 import * as React from 'react';
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   Keyboard,
@@ -19,12 +20,16 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
   COUNT_LINKED_EXCEPTIONS_UNAVAILABLE_COPY,
+  COUNT_SHEET_PRINT_TOGETHER_COPY,
   CYCLE_COUNT_REFERENCE_UNAVAILABLE,
+  countFilterLabel,
   countFromText,
   exceptionUnrecognizedCopy,
   offlineCaptureAt,
   offlineCaptureLabel,
+  parseCountFilterCriteria,
   variantLabel,
+  type CountFilterCriteria,
 } from '@stockpilot/core';
 
 import { CycleCountReassignSheet } from '@/components/cycle-count-reassign-sheet';
@@ -80,6 +85,18 @@ import {
   type CachedCycleCountLine,
 } from '@/lib/cycle-count-cache';
 import { cycleCountHeaderView, cycleCountIsOpen } from '@/lib/cycle-count-header';
+import { bookReportExportMode } from '@/lib/book-order-totals-view';
+import { takeFilterStartNotice } from '@/lib/count-filter';
+import {
+  COUNT_SHEET_PRINT_ON_WEB_COPY,
+  countSheetPartChoices,
+  countSheetPrintFallbackName,
+  countSheetPrintLabels,
+  countSheetPrintPath,
+  countSheetPrintTitle,
+  describeCountSheetPrintError,
+} from '@/lib/count-sheet-print';
+import { exportAndShareReport } from '@/lib/report-export-download';
 import { canAddCountNote, isFinishedCount } from '@/lib/cycle-count-notes';
 import { fetchAllCycleCountLines } from '@/lib/cycle-count-lines-fetch';
 import { readLandingPlaces, postConfirmMessage, postLandingLines } from '@/lib/count-post-landing';
@@ -113,7 +130,7 @@ import {
   useCreateControlOffer,
   useDrawerEntryAccess,
 } from '@/lib/use-screen-access';
-import { retryWorkspace } from '@/lib/use-workspace';
+import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
 import { FONT, RADIUS, TYPE_CEILING, capTo, radius, space } from '@/lib/theme';
 import { useHoldAppearanceAdoptionWhileFocused } from '@/lib/appearance/use-adoption-hold';
 import { useTheme } from '@/lib/use-theme';
@@ -385,6 +402,17 @@ export default function CycleCountDetail() {
   // the offline cache does not store it, so offline the subtitle falls back
   // to what the cache knows.
   const [scope, setScope] = React.useState<string | null>(null);
+  // The filter the count was started from (F14), from the online read only, as the scope.
+  const [criteria, setCriteria] = React.useState<CountFilterCriteria | null>(null);
+  // Its warehouse is named by the filter's own id (the current name this phone knows), never by
+  // the count's header warehouse; the name saved at start otherwise (core countFilterLabel).
+  const { warehouses } = useWorkspace();
+  const warehouseNameById = (whId: string) => warehouses.find((w) => w.id === whId)?.name ?? null;
+  const [printing, setPrinting] = React.useState(false);
+  // A second tap while the sheet downloads does nothing (the state would come too late).
+  const printingRef = React.useRef(false);
+  // The latest openPrint, for the start alert's button (it outlives the render that drew it).
+  const printRef = React.useRef<(lineTotal: number) => void>(() => undefined);
   const [conflictBanner, setConflictBanner] = React.useState<string | null>(null);
 
   // WHO MAY POST (F1-2). Staff count; managers post (ledger.post_cycle_count
@@ -678,7 +706,7 @@ export default function CycleCountDetail() {
         .from('cycle_counts')
         .select(
           `id, count_number, organization_id, status, started_at, completed_at,
-           warehouse_id, assigned_to, notes, scope,
+           warehouse_id, assigned_to, notes, scope, filter_criteria,
            warehouse:warehouses!warehouse_id (name)`,
         )
         .eq('organization_id', orgId)
@@ -715,6 +743,7 @@ export default function CycleCountDetail() {
     const whName = Array.isArray(wh) ? (wh[0]?.name ?? null) : (wh?.name ?? null);
 
     setScope((ccRow.scope as string | null | undefined) ?? null);
+    setCriteria(parseCountFilterCriteria(ccRow.filter_criteria ?? null));
     const fetchedHeader = {
       id: ccRow.id as string,
       organizationId: (ccRow.organization_id as string | null) ?? null,
@@ -1142,6 +1171,75 @@ export default function CycleCountDetail() {
   // canceled counts are opened from history read-only, and a count still
   // loading is not open (no Reassign or Release on a count not yet known).
   const isOpen = cycleCountIsOpen(header);
+  // PRINT COUNT SHEET (F14-6): the open count's sheet, or the closed count's
+  // variance report, the PDF the web prints, through the iOS share sheet
+  // (Print, Save to Files, AirDrop); Android is told to print from the web.
+  // A sheet past one part offers each part; the parts are worked out from the
+  // lines this phone read for the count, never from a stored total.
+  const printLabels = countSheetPrintLabels(isOpen);
+  const canShareSheet = bookReportExportMode(Platform.OS) === 'share';
+  async function printSheet(part: number | null, parts: number) {
+    if (printingRef.current) return;
+    const countId = header?.id ?? id;
+    if (!orgId || !countId) return;
+    printingRef.current = true;
+    setPrinting(true);
+    const reference = headerView.kind === 'known' ? headerView.reference : null;
+    try {
+      await exportAndShareReport({
+        orgId,
+        path: countSheetPrintPath(countId, part),
+        format: 'pdf',
+        fallbackName: countSheetPrintFallbackName(reference, countId),
+        title: countSheetPrintTitle(reference, part, parts),
+      });
+    } catch (e) {
+      Alert.alert(printLabels.failedTitle, describeCountSheetPrintError(e));
+    } finally {
+      printingRef.current = false;
+      setPrinting(false);
+    }
+  }
+  function openPrint(lineTotal: number) {
+    if (!canShareSheet) return;
+    const choices = countSheetPartChoices(lineTotal);
+    if (choices.length === 0) {
+      void printSheet(null, 1);
+      return;
+    }
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: printLabels.action,
+        message: COUNT_SHEET_PRINT_TOGETHER_COPY,
+        options: [...choices.map((ch) => ch.label), 'Cancel'],
+        cancelButtonIndex: choices.length,
+      },
+      (i) => {
+        const ch = choices[i];
+        if (ch) void printSheet(ch.part, choices.length);
+      },
+    );
+  }
+  React.useEffect(() => {
+    printRef.current = openPrint;
+  });
+  // New count's alert for a filtered count it just started (lib/count-filter.ts), said here, once,
+  // so printing from it shows its progress on this screen.
+  React.useEffect(() => {
+    if (!id) return;
+    const notice = takeFilterStartNotice(id);
+    if (!notice) return;
+    Alert.alert(
+      notice.title,
+      notice.message,
+      canShareSheet
+        ? [
+            { text: COUNT_START_PRINT_LABEL, onPress: () => printRef.current(notice.lineCount) },
+            { text: 'OK', style: 'cancel' },
+          ]
+        : [{ text: 'OK' }],
+    );
+  }, [id, canShareSheet]);
   // What the footer shows (count-close-gate.ts): Post only on a known yes.
   // Offline with nothing known, it says posting needs a connection and who
   // posts.
@@ -1452,6 +1550,13 @@ export default function CycleCountDetail() {
           </Text>
         ) : null}
       </View>
+      {/* The filter the count was started from (F14): "Warehouse A · Books only ·
+            Under 10 units at start". */}
+      {criteria ? (
+        <Text style={[styles.subtitle, { color: c.ink3 }]}>
+          {countFilterLabel(criteria, warehouseNameById)}
+        </Text>
+      ) : null}
       {/* The reference count card's progress bar (DESIGN-SPEC 6.11): the
             same counted-of-total the line above says, drawn, never a new
             number. */}
@@ -1512,6 +1617,42 @@ export default function CycleCountDetail() {
           ) : null}
         </View>
       </View>
+      {headerView.kind === 'known' && header ? (
+        <View style={styles.printRow}>
+          {canShareSheet ? (
+            <Pressable
+              onPress={() => openPrint(lines.length)}
+              disabled={printing}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: printing, busy: printing }}
+              style={({ pressed }) => [
+                styles.releaseBtn,
+                { backgroundColor: outline.bg, borderColor: outline.border },
+                lg && glassCountStyles(lg).capsule,
+                (pressed || printing) && styles.pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.releaseBtnLabel,
+                  { color: outline.fg },
+                  lg && glassCountStyles(lg).capsuleLabel,
+                ]}
+              >
+                {printLabels.action}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text style={[styles.subtitle, { color: c.ink3 }]}>{COUNT_SHEET_PRINT_ON_WEB_COPY}</Text>
+          )}
+          {printing ? (
+            <View style={styles.printing}>
+              <ActivityIndicator color={c.ink} size="small" />
+              <Text style={[styles.printingText, { color: c.ink3 }]}>{printLabels.preparing}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 
@@ -1986,6 +2127,9 @@ export default function CycleCountDetail() {
  */
 const SCAN_LABEL_CAP = capTo(13, TYPE_CEILING.chrome);
 
+/** The start alert's print button: a count just started is open, so it prints its count sheet. */
+const COUNT_START_PRINT_LABEL = countSheetPrintLabels(true).action;
+
 /**
  * Chrome cap for the linked-exception chip ("Recount for EX-000042"). Its box
  * is a minHeight with wrapping row (never a fixed height), so the capped label
@@ -2053,6 +2197,17 @@ const styles = StyleSheet.create({
   },
   releaseBtnLabel: { fontFamily: FONT.display, fontWeight: '500', fontSize: 13 },
   scanRow: { flexDirection: 'row', gap: space.xs },
+  // Print count sheet on its own row, so it never takes width from the title; it wraps with
+  // "Preparing the count sheet…" at the larger sizes (its label is not capped).
+  printRow: {
+    marginTop: space.sm,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  printing: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexShrink: 1 },
+  printingText: { fontFamily: FONT.displayRegular, fontSize: 12, flexShrink: 1 },
   scanBtn: {
     // Accessible 44pt touch target (Apple HIG / Android min) with a shared
     // minWidth so "Scan" and "AI Scan" render the same size instead of the

@@ -204,7 +204,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for F8-2 (Classic is meant to change: the Post confirm lists each counted line with a
   // difference and the place it lands, Staging, or Staging first then racks for a shortfall, when the count has no single rack, read again when Post is
   // pressed; owner's yes to the features decisions 2026-12-09). Before this the pin was c9b7b8dc...59d6.
-  'app/cycle-count/[id].tsx': '83aa1b5a00926e5997ca785a9878ed59e78d255b518606917333cfd51a940c4a',
+  // Re-pinned for F14-6 (Classic is meant to change: the count reads the filter it was started from
+  // with its header and says it under the title, "Warehouse A · Books only · Under 10 units at start", by the
+  // filter's own warehouse; a row under the header offers Print count sheet (Variance report on a
+  // closed count) through the iOS share sheet, with each part for a sheet past one part, and Android
+  // reads "Print this count from the web."; New count's alert for a filtered start is said here with
+  // Print count sheet beside OK; owner's delegation 2026-10-31, design F14 revision 2). Before this
+  // the pin was 83aa1b5a...0c4a.
+  'app/cycle-count/[id].tsx': 'b8c2e3a88c8af9a89105eb666cfff5628575c06cd1c3797508b2dbbb9788de3e',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -514,7 +521,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N51 (Classic is meant to change only after a live text size change: the New count rows
   // are drawn again at the new size instead of keeping the old measured height; no new words, nothing
   // else differs; owner's delegation 2026-12-08). Before this the pin was 5d76ef4d...6af5.
-  'app/cycle-count/new.tsx': 'da6cf865ba1267bc85652e4563e9b7dea3452cbc33409c12f75a71bc9442c46e',
+  // Re-pinned for F14-6 (Classic is meant to change: New count offers Selected items and Filter
+  // inventory to someone who can start a count; Filter inventory draws the warehouse, type and
+  // quantity form with its preview in place of the picker, its own Notes example, and the record
+  // total over Start count; the Counter also hands its name on for the start alert; owner's
+  // delegation 2026-10-31, design F14 revision 2). Before this the pin was da6cf865...c46e.
+  'app/cycle-count/new.tsx': '3b55220e1869877b935bb19e48a07bc8425f521234d309257a8ac186fa125bb0',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the

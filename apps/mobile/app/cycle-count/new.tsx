@@ -20,6 +20,11 @@ import {
   cycleCountStartedMessage,
 } from '@stockpilot/core';
 
+import {
+  CountFilterForm,
+  CountFilterStartBar,
+  useCountFilter,
+} from '@/components/count-filter-form';
 import { SceneBackground } from '@/components/ui/glass/scene-background';
 import { GLASS_LIST } from '@/components/ui/glass/screens/list';
 import { useGlass } from '@/components/ui/glass/use-glass';
@@ -37,6 +42,13 @@ import {
   counterOptions,
   counterStartNotice,
 } from '@/lib/count-counter';
+import {
+  COUNT_FILTER_INTRO_COPY,
+  COUNT_FILTER_NOTES_PLACEHOLDER,
+  COUNT_MODE_FILTER_LABEL,
+  COUNT_MODE_SELECTION_LABEL,
+  type CountStartMode,
+} from '@/lib/count-filter';
 import { countStartFailureMessage } from '@/lib/count-select-offers';
 import { fontScaleKey, footerReservation, shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
@@ -90,6 +102,8 @@ export default function NewCycleCount() {
   const [notes, setNotes] = React.useState('');
   // The Counter: null is the default, Me.
   const [counter, setCounter] = React.useState<string | null>(null);
+  // The chosen counter's name, for what a filtered start says (null: the default, Me).
+  const [counterName, setCounterName] = React.useState<string | null>(null);
   const meId = useAuth().user?.id ?? null;
   const [busy, setBusy] = React.useState(false);
   // Only a manager with cycle_counts:assign and stock:adjust can start a count
@@ -110,6 +124,11 @@ export default function NewCycleCount() {
   // The footer's measured height: the notice makes it taller, so the list
   // keeps its last rows and the Notes box clear of it.
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
+  // F14-6: Selected items (the picker below) or Filter inventory (one warehouse, a type choice and
+  // a quantity, previewed, started as one count by the server). Offered to someone who can start a
+  // count; anyone else keeps the picker and the manager-only sentence.
+  const [mode, setMode] = React.useState<CountStartMode>('selection');
+  const filter = useCountFilter({ enabled: mode === 'filter', managerOnly });
 
   const books = picks.filter((p) => p.itemType === 'book');
   const products = picks.filter((p) => p.itemType !== 'book');
@@ -154,16 +173,35 @@ export default function NewCycleCount() {
     }
   }
 
+  function startFiltered() {
+    void filter.start({
+      notes,
+      asked: counterAssignedTo(counter, meId),
+      askedName: counterName,
+      meId,
+    });
+  }
+
   const intro = (
     <View style={[styles.head, introScrolls && styles.headInScroll]}>
-      <Eyebrow>{`${picks.length} ITEM${picks.length === 1 ? '' : 'S'} SELECTED`}</Eyebrow>
+      {mode === 'filter' ? (
+        <Eyebrow>FILTER INVENTORY</Eyebrow>
+      ) : (
+        <Eyebrow>{`${picks.length} ITEM${picks.length === 1 ? '' : 'S'} SELECTED`}</Eyebrow>
+      )}
       <Display size={32} style={{ marginTop: 12 }}>
         New <Em>count.</Em>
       </Display>
-      <Body muted size={13} style={{ marginTop: 8 }}>
-        Search and check the items to count — picks made from the Items or Books tabs show up here
-        too.
-      </Body>
+      {mode === 'filter' ? (
+        <Body muted size={13} style={{ marginTop: 8 }}>
+          {COUNT_FILTER_INTRO_COPY}
+        </Body>
+      ) : (
+        <Body muted size={13} style={{ marginTop: 8 }}>
+          Search and check the items to count — picks made from the Items or Books tabs show up here
+          too.
+        </Body>
+      )}
     </View>
   );
 
@@ -199,15 +237,42 @@ export default function NewCycleCount() {
         automaticallyAdjustKeyboardInsets
       >
         {introScrolls ? intro : null}
-        <ItemPicker selectedCount={picks.length} />
+        {managerOnly ? null : (
+          <View style={[styles.tabs, { backgroundColor: c.sunk }]}>
+            <PickerTab
+              label={COUNT_MODE_SELECTION_LABEL}
+              active={mode === 'selection'}
+              onPress={() => setMode('selection')}
+            />
+            <PickerTab
+              label={COUNT_MODE_FILTER_LABEL}
+              active={mode === 'filter'}
+              onPress={() => setMode('filter')}
+            />
+          </View>
+        )}
+        {mode === 'filter' ? (
+          <CountFilterForm filter={filter} />
+        ) : (
+          <>
+            <ItemPicker selectedCount={picks.length} />
 
-        {products.length > 0 ? (
-          <PickGroup title={`PRODUCTS · ${products.length}`} picks={products} />
-        ) : null}
-        {books.length > 0 ? <PickGroup title={`BOOKS · ${books.length}`} picks={books} /> : null}
+            {products.length > 0 ? (
+              <PickGroup title={`PRODUCTS · ${products.length}`} picks={products} />
+            ) : null}
+            {books.length > 0 ? <PickGroup title={`BOOKS · ${books.length}`} picks={books} /> : null}
+          </>
+        )}
 
         {managerOnly ? null : (
-          <CounterPicker meId={meId} value={counter} onChange={setCounter} />
+          <CounterPicker
+            meId={meId}
+            value={counter}
+            onChange={(userId, name) => {
+              setCounter(userId);
+              setCounterName(name);
+            }}
+          />
         )}
 
         <View style={{ gap: 8 }}>
@@ -217,7 +282,7 @@ export default function NewCycleCount() {
           <TextInput
             value={notes}
             onChangeText={setNotes}
-            placeholder="e.g. Spot count · Rack 3"
+            placeholder={mode === 'filter' ? COUNT_FILTER_NOTES_PLACEHOLDER : 'e.g. Spot count · Rack 3'}
             placeholderTextColor={c.ink3}
             accessibilityLabel="Notes (optional)"
             multiline
@@ -257,14 +322,18 @@ export default function NewCycleCount() {
             {COUNT_START_MANAGER_ONLY_COPY}
           </Body>
         ) : null}
-        <Button
-          block
-          onPress={start}
-          disabled={busy || picks.length === 0 || managerOnly}
-          leading={busy ? <ActivityIndicator color={c.paper} /> : undefined}
-        >
-          Start count
-        </Button>
+        {mode === 'filter' ? (
+          <CountFilterStartBar filter={filter} managerOnly={managerOnly} onStart={startFiltered} />
+        ) : (
+          <Button
+            block
+            onPress={start}
+            disabled={busy || picks.length === 0 || managerOnly}
+            leading={busy ? <ActivityIndicator color={c.paper} /> : undefined}
+          >
+            Start count
+          </Button>
+        )}
       </SafeAreaView>
     </View>
   );
@@ -641,7 +710,8 @@ function CounterPicker({
 }: {
   meId: string | null;
   value: string | null;
-  onChange: (userId: string | null) => void;
+  /** The chosen counter's id (null: Me) and the name the list shows for them. */
+  onChange: (userId: string | null, name: string) => void;
 }) {
   const { c } = useTheme();
   const { activeOrgId } = useWorkspace();
@@ -728,7 +798,7 @@ function CounterPicker({
                   <Hair inset={16} />
                   <Pressable
                     onPress={() => {
-                      onChange(o.isMe ? null : o.userId);
+                      onChange(o.isMe ? null : o.userId, o.name);
                       setOpen(false);
                     }}
                     accessibilityRole="radio"
