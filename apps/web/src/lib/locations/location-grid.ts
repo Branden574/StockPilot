@@ -26,6 +26,9 @@ export interface LocationGridOption {
   /** For a crate: the rack it SITS ON (locations.rack_number / rack_row). */
   rackNumber?: string | null;
   rackRow?: string | null;
+  /** The warehouse the place is in. Only read when the options span more than
+   *  one warehouse (Transfer stock may cross warehouses), to group them. */
+  warehouseId?: string | null;
 }
 
 export type LocationGridSectionKey = 'unplaced' | 'racks' | 'crates' | 'sites';
@@ -43,6 +46,23 @@ export interface LocationGridSection {
   /** The section heading, or null for the Unplaced bucket (its tile says it). */
   title: string | null;
   rows: LocationGridRow[];
+  /** Set only when the grid spans several warehouses: which one this section
+   *  belongs to, and the name shown above its first section (N102). */
+  warehouseKey?: string;
+  warehouseTitle?: string;
+}
+
+/** What the grid shows for places that belong to no warehouse (N102). */
+export const NO_WAREHOUSE_TITLE = 'No warehouse';
+/** A warehouse whose name the viewer's list does not hold (N102). */
+export const UNKNOWN_WAREHOUSE_TITLE = 'Another warehouse';
+const NO_WAREHOUSE_KEY = '__none__';
+
+export interface LocationGridLayoutOptions {
+  /** Warehouse id -> name, for the headings used when places span warehouses. */
+  warehouseNames?: Readonly<Record<string, string>>;
+  /** The warehouse listed first (a move's source warehouse). */
+  firstWarehouseId?: string | null;
 }
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -130,8 +150,7 @@ function rackRows(racks: readonly LocationGridOption[]): LocationGridRow[] {
   return rows;
 }
 
-/** Lay the offered destinations out as sections of rows. */
-export function buildLocationGrid(options: readonly LocationGridOption[]): LocationGridSection[] {
+function buildSections(options: readonly LocationGridOption[]): LocationGridSection[] {
   const buckets = new Map<LocationGridSectionKey, LocationGridOption[]>();
   for (const option of options) {
     const key = sectionOf(option);
@@ -151,6 +170,50 @@ export function buildLocationGrid(options: readonly LocationGridOption[]): Locat
     sections.push({ key, title: SECTION_TITLES[key], rows });
   }
   return sections;
+}
+
+/**
+ * Lay the offered destinations out as sections of rows.
+ *
+ * When the places span more than one warehouse (Transfer stock may move stock
+ * between warehouses), each warehouse gets its own sections and rows, tagged
+ * with the warehouse, so "3-A" of one warehouse and "3-A" of another are not
+ * merged into one aisle row and the three "Unplaced" tiles are told apart
+ * (N102). Warehouses run by name, the move's own first, places with no
+ * warehouse last. Places in one warehouse lay out exactly as before.
+ */
+export function buildLocationGrid(
+  options: readonly LocationGridOption[],
+  layout: LocationGridLayoutOptions = {},
+): LocationGridSection[] {
+  const shown = options.filter((o) => sectionOf(o) !== null);
+  const keyOf = (o: LocationGridOption) => o.warehouseId ?? NO_WAREHOUSE_KEY;
+  const warehouses = new Set(shown.map(keyOf));
+  if (warehouses.size <= 1) return buildSections(options);
+
+  const names = layout.warehouseNames ?? {};
+  const titleOf = (key: string) =>
+    key === NO_WAREHOUSE_KEY ? NO_WAREHOUSE_TITLE : (names[key] ?? UNKNOWN_WAREHOUSE_TITLE);
+  const first = layout.firstWarehouseId ?? null;
+  const ordered = [...warehouses].sort((a, b) => {
+    if (a === b) return 0;
+    if (a === first) return -1;
+    if (b === first) return 1;
+    if (a === NO_WAREHOUSE_KEY) return 1;
+    if (b === NO_WAREHOUSE_KEY) return -1;
+    // A warehouse with no known name goes after the named ones.
+    const unknownA = names[a] === undefined;
+    const unknownB = names[b] === undefined;
+    if (unknownA !== unknownB) return unknownA ? 1 : -1;
+    return naturalCompare(titleOf(a), titleOf(b)) || naturalCompare(a, b);
+  });
+  return ordered.flatMap((key) =>
+    buildSections(shown.filter((o) => keyOf(o) === key)).map((section) => ({
+      ...section,
+      warehouseKey: key,
+      warehouseTitle: titleOf(key),
+    })),
+  );
 }
 
 /** The rack a crate sits on, as "28-A", or ''. */

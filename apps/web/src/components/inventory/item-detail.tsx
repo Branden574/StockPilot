@@ -435,6 +435,7 @@ export async function ItemDetail({
     serialsPage,
     reservedByItem,
     serialWarehouses,
+    transferWarehouses,
     marketPriceObs,
     writableWarehouseIds,
     skuSiblings,
@@ -491,6 +492,11 @@ export async function ItemDetail({
         ? new WarehousesService(ctx).listNames().catch(() => [])
         : [],
     ),
+    // Warehouse names for the Transfer stock grid's headings (N102): that
+    // dialog offers every warehouse's places, so each needs its name. Read
+    // only for a member who sees the Transfer button; a failed read leaves
+    // the groups reading "Another warehouse".
+    canTransferStockEarly ? new WarehousesService(ctx).listNames().catch(() => []) : [],
     showMarketPrice
       ? PriceTrackingService.forCurrentUser()
           .then((s) => s.getLatestObservation(item.id as string))
@@ -1046,6 +1052,7 @@ export async function ItemDetail({
                   holdings={holdings}
                   elsewhere={elsewhere}
                   writableWarehouseIds={writableWarehouseIds}
+                  warehouseNames={Object.fromEntries(transferWarehouses.map((w) => [w.id, w.name]))}
                   itemType={(item.item_type as string | null) ?? null}
                   // CONTEXT ONLY — the dialog never predicts or acknowledges a
                   // crate change from this snapshot; it confirms from the

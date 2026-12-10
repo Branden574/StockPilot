@@ -290,3 +290,43 @@ describe('keepTouchKeyboardClosed (#1022 review, 2)', () => {
     expect(screen.getByRole('searchbox', { name: 'Search racks' })).toHaveFocus();
   });
 });
+
+describe('LocationGridPicker across warehouses (N102)', () => {
+  const two: LocationGridOption[] = [
+    { id: 'u-main', name: 'Unplaced', kind: 'unplaced', warehouseId: 'wh-main' },
+    { id: 'u-big', name: 'Unplaced', kind: 'unplaced', warehouseId: 'wh-big' },
+    { id: 'm-3a', name: '3-A', kind: 'rack', warehouseId: 'wh-main' },
+    { id: 'b-3a', name: '3-A', kind: 'rack', warehouseId: 'wh-big' },
+  ];
+  const names = { 'wh-main': 'Main', 'wh-big': 'Big' };
+
+  it('shows a visible heading per warehouse and names each group by it', () => {
+    render(<Harness options={two} warehouseNames={names} firstWarehouseId="wh-main" />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const headings = within(grid).getAllByTestId('loc-grid-warehouse');
+    expect(headings.map((h) => h.textContent)).toEqual(['Main', 'Big']);
+    expect(within(grid).getByRole('rowgroup', { name: 'Main, Racks' })).toBeInTheDocument();
+    expect(within(grid).getByRole('rowgroup', { name: 'Big, Racks' })).toBeInTheDocument();
+    expect(within(grid).getByRole('rowgroup', { name: 'Big' })).toBeInTheDocument();
+  });
+
+  it('shows no warehouse heading when the places are all in one warehouse', () => {
+    render(
+      <Harness
+        options={two.filter((o) => o.id.startsWith('m') || o.id === 'u-main')}
+        warehouseNames={names}
+      />,
+    );
+    expect(screen.queryByTestId('loc-grid-warehouse')).not.toBeInTheDocument();
+  });
+
+  it('a tile can still be chosen under its own warehouse', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness options={two} warehouseNames={names} onChange={onChange} />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const big = within(grid).getByRole('rowgroup', { name: 'Big, Racks' });
+    await user.click(within(big).getByText('3-A'));
+    expect(onChange).toHaveBeenCalledWith('b-3a');
+  });
+});

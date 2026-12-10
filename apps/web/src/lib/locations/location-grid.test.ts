@@ -214,3 +214,70 @@ describe('locationTileName (N64)', () => {
     expect(locationTileName(rack('28-A'), 12)).toBe('Rack 28-A, 12 here');
   });
 });
+
+describe('buildLocationGrid across warehouses (N102)', () => {
+  const unp = (wh: string | null, id: string): LocationGridOption => ({
+    id,
+    name: 'Unplaced',
+    kind: 'unplaced',
+    warehouseId: wh,
+  });
+  const inWh = (name: string, wh: string | null): LocationGridOption =>
+    rack(name, { id: `${wh}-${name}`, warehouseId: wh });
+  const NAMES = { 'wh-main': 'Main', 'wh-big': 'Big' };
+
+  it('one warehouse (or none named): the same sections as before, no warehouse fields', () => {
+    const grid = buildLocationGrid([inWh('3-A', 'wh-main'), inWh('3-B', 'wh-main')], {
+      warehouseNames: NAMES,
+    });
+    expect(grid).toHaveLength(1);
+    expect(grid[0]!.warehouseKey).toBeUndefined();
+    expect(grid[0]!.warehouseTitle).toBeUndefined();
+  });
+
+  it('several warehouses: each gets its own sections and rows, so 3-A twice is two rows under two headings', () => {
+    const grid = buildLocationGrid(
+      [
+        inWh('3-A', 'wh-main'),
+        inWh('3-A', 'wh-big'),
+        inWh('3-B', 'wh-big'),
+        unp('wh-main', 'u1'),
+        unp('wh-big', 'u2'),
+      ],
+      { warehouseNames: NAMES },
+    );
+    expect(grid.map((s) => [s.warehouseTitle, s.key])).toEqual([
+      ['Big', 'unplaced'],
+      ['Big', 'racks'],
+      ['Main', 'unplaced'],
+      ['Main', 'racks'],
+    ]);
+    const bigRacks = grid.find((s) => s.warehouseTitle === 'Big' && s.key === 'racks')!;
+    expect(bigRacks.rows[0]!.options.map((o) => o.name)).toEqual(['3-A', '3-B']);
+    const mainRacks = grid.find((s) => s.warehouseTitle === 'Main' && s.key === 'racks')!;
+    expect(mainRacks.rows[0]!.options.map((o) => o.name)).toEqual(['3-A']);
+  });
+
+  it("the first warehouse asked for (the move's source) leads; a place with no warehouse comes last", () => {
+    const grid = buildLocationGrid(
+      [inWh('1-A', 'wh-big'), inWh('1-A', 'wh-main'), inWh('9-Z', null)],
+      { warehouseNames: NAMES, firstWarehouseId: 'wh-main' },
+    );
+    expect(grid.map((s) => s.warehouseTitle)).toEqual(['Main', 'Big', 'No warehouse']);
+  });
+
+  it('a warehouse whose name is not known is still told apart', () => {
+    const grid = buildLocationGrid([inWh('1-A', 'wh-main'), inWh('1-A', 'wh-x')], {
+      warehouseNames: NAMES,
+    });
+    expect(grid.map((s) => s.warehouseTitle)).toEqual(['Main', 'Another warehouse']);
+  });
+
+  it('search keeps the warehouse on the sections it leaves', () => {
+    const grid = buildLocationGrid([inWh('3-A', 'wh-main'), inWh('4-A', 'wh-big')], {
+      warehouseNames: NAMES,
+    });
+    const found = filterLocationGrid(grid, '4-a');
+    expect(found.map((s) => s.warehouseTitle)).toEqual(['Big']);
+  });
+});
