@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NOTIFICATION_PREF_KEYS, type NotificationPreferences } from '@/lib/notification-prefs';
@@ -123,5 +124,47 @@ describe('Maintenance draft reminders says when the reminder comes (B45)', () =>
     ]) {
       expect(cron).toContain(line);
     }
+  });
+});
+
+/**
+ * N82: the cycle count assignment notification already honors
+ * notification_preferences.push_cycle_count (0042, 0358), but no page had a
+ * switch for it. The switch sits with the other in-app switches and writes the
+ * same column through the same action as every other switch on the page.
+ */
+describe('NotificationPreferencesForm — Cycle count assigned to me (N82)', () => {
+  it('NOTIFICATION_PREF_KEYS contains the literal push_cycle_count column', () => {
+    expect(NOTIFICATION_PREF_KEYS).toContain('push_cycle_count');
+  });
+
+  it('renders an in-app switch named like the other assigned-to-me switch, not in the email group', () => {
+    render(<NotificationPreferencesForm initial={allOnPrefs()} />);
+    expect(screen.getByText('Cycle count assigned to me')).toBeInTheDocument();
+    expect(
+      screen.getByText('In-app notification when a cycle count is assigned to you.'),
+    ).toBeInTheDocument();
+    const pushSection = screen.getByText('In-app notifications').closest('section');
+    expect(pushSection).toHaveTextContent('Cycle count assigned to me');
+    const emailSection = screen.getByText('Email notifications').closest('section');
+    expect(emailSection).not.toHaveTextContent('Cycle count assigned to me');
+  });
+
+  it('reads an explicit false as an unchecked switch', () => {
+    const prefs = allOnPrefs();
+    prefs.push_cycle_count = false;
+    render(<NotificationPreferencesForm initial={prefs} />);
+    expect(
+      screen.getByRole('switch', { name: 'Toggle Cycle count assigned to me' }),
+    ).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('writes only push_cycle_count through the shared preferences action when flipped', async () => {
+    const { updateNotificationPreferencesAction } = await import(
+      '@/server/actions/notification-preferences'
+    );
+    render(<NotificationPreferencesForm initial={allOnPrefs()} />);
+    await userEvent.click(screen.getByRole('switch', { name: 'Toggle Cycle count assigned to me' }));
+    expect(updateNotificationPreferencesAction).toHaveBeenCalledWith({ push_cycle_count: false });
   });
 });

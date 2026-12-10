@@ -141,6 +141,12 @@ const TOGGLE_DEFS: ToggleDef[] = [
     hint: 'In-app notification when a requester asks for a return on an order in a warehouse you manage returns for.',
     group: 'push',
   },
+  {
+    key: 'push_cycle_count',
+    label: 'Cycle count assigned to me',
+    hint: 'In-app notification when a cycle count is assigned to you.',
+    group: 'push',
+  },
 ];
 
 interface NotificationPreferencesFormProps {
