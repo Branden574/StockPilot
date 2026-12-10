@@ -8,6 +8,7 @@ import {
   failedJumpOffset,
   RESTORE_MAX_TRIES,
   restoreStep,
+  rowAtColumns,
   shouldRestoreRow,
 } from './grid-place-anchor';
 
@@ -121,6 +122,49 @@ describe('restoreStep: keeps jumping while the list gets closer', () => {
   });
   it('never jumps more than the cap', () => {
     expect(restoreAgainst(1000, 0, (j) => j).jumps).toBe(RESTORE_MAX_TRIES);
+  });
+});
+
+describe('rowAtColumns: the kept row follows a new column count (N93, walk H)', () => {
+  // Walk H, 2026-12-10: at the accessibility sizes the Grid has one column
+  // (N93), so a text-size change can also change the column count. The kept
+  // row was counted in the old columns: row 25 of a two-column Grid (card 50)
+  // was brought back as row 25 of the one-column list (card 25).
+  it('two columns to one: the same first card, so twice the row', () => {
+    expect(rowAtColumns(25, 2, 1)).toBe(50);
+    expect(rowAtColumns(6, 2, 1)).toBe(12);
+  });
+  it('one column to two: the row that holds that card', () => {
+    expect(rowAtColumns(50, 1, 2)).toBe(25);
+    expect(rowAtColumns(51, 1, 2)).toBe(25);
+  });
+  it('other counts (iPad): the row that holds the first card of the old row', () => {
+    expect(rowAtColumns(10, 4, 1)).toBe(40);
+    expect(rowAtColumns(10, 3, 2)).toBe(15);
+    expect(rowAtColumns(7, 2, 3)).toBe(4);
+  });
+  it('the same column count keeps the row', () => {
+    expect(rowAtColumns(9, 2, 2)).toBe(9);
+    expect(rowAtColumns(0, 2, 1)).toBe(0);
+  });
+  it('a restore step keeps the columns its row is counted in', () => {
+    const p = { row: 50, columns: 1, tries: 0, best: null, stalls: 0, waits: 0 };
+    expect(restoreStep(p, 3, true).next.columns).toBe(1);
+  });
+  it('an unknown or invalid count keeps the row', () => {
+    expect(rowAtColumns(9, 0, 1)).toBe(9);
+    expect(rowAtColumns(9, 2, Number.NaN)).toBe(9);
+  });
+});
+
+describe('a text-size change that also changes the column count (N93, walk H)', () => {
+  const hook = readFileSync(path.resolve(__dirname, 'use-keep-grid-place.ts'), 'utf8');
+  it('converts the kept row from the columns it was counted in to the new ones', () => {
+    expect(hook).toContain('const target = rowAtColumns(kept, from, columns);');
+    expect(hook).toContain('const from = restoring.current?.columns ?? columnsRef.current;');
+  });
+  it('the progress remembers the columns its row is counted in', () => {
+    expect(hook).toMatch(/restoring\.current = \{ row: target, columns, tries: 0/);
   });
 });
 

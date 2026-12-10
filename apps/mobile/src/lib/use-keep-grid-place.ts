@@ -6,6 +6,7 @@ import {
   failedJumpOffset,
   type RestoreProgress,
   restoreStep,
+  rowAtColumns,
   shouldRestoreRow,
 } from './grid-place-anchor';
 
@@ -110,10 +111,18 @@ export function useKeepGridPlace<T>(opts: {
     }
     if (!enabled) return;
     // A change during a change keeps the first row asked for.
-    const target = restoring.current?.row ?? row.current;
+    const kept = restoring.current?.row ?? row.current;
+    if (kept === null) return;
+    // The text size can change the column count too (N93: one column at the
+    // accessibility sizes). The kept row is counted in the columns of the old
+    // list (columnsRef is not updated yet: layout effects run before the
+    // columns effect), so it becomes the row of the same first card in the
+    // new columns (walk H, 2026-12-10).
+    const from = restoring.current?.columns ?? columnsRef.current;
+    const target = rowAtColumns(kept, from, columns);
     if (!shouldRestoreRow(target)) return;
     if (timer.current) clearTimeout(timer.current);
-    restoring.current = { row: target, tries: 0, best: null, stalls: 0, waits: 0 };
+    restoring.current = { row: target, columns, tries: 0, best: null, stalls: 0, waits: 0 };
     // What the list reported before the change describes the old cards: only
     // a report about the new ones says the row is back.
     seen.current = null;
