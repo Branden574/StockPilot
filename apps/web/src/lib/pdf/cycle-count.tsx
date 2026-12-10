@@ -1,6 +1,8 @@
 import { Document, Page, Text, View } from '@react-pdf/renderer';
+import { Fragment } from 'react';
 
 import { BrandedHeader } from './branding';
+import { COUNT_SHEET_ROW_MIN_HEIGHT_PT } from './count-sheet-pages';
 import { capCountSheetLines, countSheetLinesSpan, countSheetPartsBanner } from './count-sheet-cap';
 import {
   compareCountSheetGroups,
@@ -313,15 +315,53 @@ export const CC_SKU_MAX_CHARS = 100;
 export function clampCellText(text: string, max: number): string {
   const chars = Array.from(text);
   if (chars.length <= max) return text;
-  return `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+  return `${chars
+    .slice(0, max - 1)
+    .join('')
+    .trimEnd()}…`;
 }
 
-export function CycleCountSheetPdf({
-  cycle,
-  lines,
-  org,
-  part = null,
-}: CycleCountSheetPdfProps) {
+/**
+ * How many rows go in one chunk View. WHY the sheet is chunked (N84).
+ *
+ * react-pdf's page layout paginates with @react-pdf/paginate, whose
+ * columnOf() asks isWrapped(): does any child start more than 0.001 pt above
+ * where the one before it ends? If so it decides the column "wrapped into
+ * visual columns" and turns the WHOLE column into one unbreakable leaf, which
+ * then lands on one page, off the paper ("Item VIEW of height 74218 exceeds
+ * available height 696; placing on its own page" is the only trace). Yoga
+ * keeps positions as 32-bit floats, and a child's top is its distance from the
+ * start of ITS PARENT. Once a parent is taller than 2^16 pt (65,536) a float
+ * step is 0.0078 pt, so rounding alone makes a top come out 0.003 pt short of
+ * the sum of the heights above it, and the check fires. Measured on
+ * react-pdf 4.9 (layout 5.2, paginate 1.0.1): a flat table collapsed at row
+ * 2,925 of 3,300 (top 65,786 pt, gap -0.0031 pt); a table whose rows each
+ * wrap to many lines collapses at far fewer rows because the rows are taller
+ * (about 350 rows with every cell at its cap).
+ *
+ * So no View may be taller than a few thousand points. The rows are cut into
+ * chunks that are direct children of the page, whose own tops are never
+ * checked. The tallest row the cell caps allow is about 400 pt (300 capital
+ * Ws in the Location column, 8 to a line), so a chunk of 20 rows is at most
+ * about 8,000 pt: under 16,384, where a float step is still just under
+ * 0.001 pt, with a factor of two to spare. Rows in a chunk keep the same
+ * sequence and page breaks as before; a chunk is a plain column.
+ */
+export const CC_ROWS_PER_CHUNK = 20;
+
+/** `lines` cut into runs of CC_ROWS_PER_CHUNK, each with its offset in `lines`. */
+export function countSheetRowChunks<T>(
+  lines: readonly T[],
+  size: number = CC_ROWS_PER_CHUNK,
+): { start: number; lines: readonly T[] }[] {
+  const chunks: { start: number; lines: readonly T[] }[] = [];
+  for (let start = 0; start < lines.length; start += size) {
+    chunks.push({ start, lines: lines.slice(start, start + size) });
+  }
+  return chunks;
+}
+
+export function CycleCountSheetPdf({ cycle, lines, org, part = null }: CycleCountSheetPdfProps) {
   const reference = formatCycleCountNumber(cycle.countNumber);
   // Status pivots PDF behavior: 'in_progress' renders a printable count
   // sheet with blank Counted/Notes columns; everything else (completed,
@@ -329,22 +369,21 @@ export function CycleCountSheetPdf({
   // the on-screen state. This kills hunter finding #22: closed counts
   // used to dump a blank sheet that didn't match reality.
   const isVarianceReport = cycle.status !== 'in_progress';
-  const subtitle =
-    [
-      // Before 0358's warehouseId/scope were passed, a null warehouse always
-      // printed "All warehouses", which misdescribed a mixed selection.
-      cycle.warehouseId === undefined && cycle.scope === undefined
-        ? (cycle.warehouseName ?? 'All warehouses')
-        : cycleCountScopeLabel({
-            warehouseId: cycle.warehouseId ?? null,
-            warehouseName: cycle.warehouseName,
-            scope: cycle.scope ?? null,
-          }),
-      formatDateForPdf(cycle.startedAt, cycle.timeZone),
-      isVarianceReport ? 'Variance report' : null,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+  const subtitle = [
+    // Before 0358's warehouseId/scope were passed, a null warehouse always
+    // printed "All warehouses", which misdescribed a mixed selection.
+    cycle.warehouseId === undefined && cycle.scope === undefined
+      ? (cycle.warehouseName ?? 'All warehouses')
+      : cycleCountScopeLabel({
+          warehouseId: cycle.warehouseId ?? null,
+          warehouseName: cycle.warehouseName,
+          scope: cycle.scope ?? null,
+        }),
+    formatDateForPdf(cycle.startedAt, cycle.timeZone),
+    isVarianceReport ? 'Variance report' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   // The count's permanent reference. Without one (a database before 0358)
   // the title says so plainly rather than printing a uuid fragment that
@@ -362,7 +401,10 @@ export function CycleCountSheetPdf({
   // variance first for a variance report; the line id settles every tie. A
   // part's lines are a slice of that order, so ordering them again changes
   // nothing.
-  const orderedLines = orderCountSheetLines(lines, isVarianceReport ? 'variance_report' : 'count_sheet');
+  const orderedLines = orderCountSheetLines(
+    lines,
+    isVarianceReport ? 'variance_report' : 'count_sheet',
+  );
 
   // DISCLOSED render cap (PDF_MAX_LINES): react-pdf builds the whole document
   // in memory, so an unbounded line set is an OOM/timeout, not a big PDF. The
@@ -433,14 +475,20 @@ export function CycleCountSheetPdf({
         <View style={{ marginBottom: 12 }}>
           {cycle.filterLabel ? (
             <Text style={CC_HEADER_LINE}>
-              {breakOverwideWords(`Filters: ${cycle.filterLabel}`, CC_ROW_INNER_PT, CC_BODY_FONT_PT)}
+              {breakOverwideWords(
+                `Filters: ${cycle.filterLabel}`,
+                CC_ROW_INNER_PT,
+                CC_BODY_FONT_PT,
+              )}
             </Text>
           ) : null}
           {cycle.assigned !== undefined ? (
             <Text style={CC_HEADER_LINE}>
               {breakOverwideWords(
                 `Assigned to: ${
-                  cycle.assigned ? (cycle.assigneeName ?? 'A member (name not available)') : 'Unassigned'
+                  cycle.assigned
+                    ? (cycle.assigneeName ?? 'A member (name not available)')
+                    : 'Unassigned'
                 }`,
                 CC_ROW_INNER_PT,
                 CC_BODY_FONT_PT,
@@ -478,64 +526,75 @@ export function CycleCountSheetPdf({
           </View>
         ) : null}
 
-        <View style={pdfStyles.section}>
-          <Text style={pdfStyles.sectionTitle}>
-            {isVarianceReport ? 'Counted lines' : 'Items to count'}
-            {isParted ? ' (this part)' : ''} · {renderLines.length}
+        <Text style={pdfStyles.sectionTitle}>
+          {isVarianceReport ? 'Counted lines' : 'Items to count'}
+          {isParted ? ' (this part)' : ''} · {renderLines.length}
+        </Text>
+        {/* No wrapper View around the table, and no View around a block: the
+              rows are chunks that sit directly in the page flow. See
+              CC_ROWS_PER_CHUNK for why. The table's top rule rides on the
+              header row, which repeats on every page. */}
+        <View
+          style={[
+            pdfStyles.tHeadRow,
+            {
+              borderTopWidth: 1,
+              borderTopColor: PDF_COLORS.lineStrong,
+              borderTopStyle: 'solid',
+            },
+          ]}
+          fixed
+        >
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.num }]}>#</Text>
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.sku }]}>SKU</Text>
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.name }]}>Description</Text>
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.loc }]}>Location</Text>
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.sysQty, textAlign: 'center' }]}>
+            System
           </Text>
-          <View style={pdfStyles.table}>
-            <View style={pdfStyles.tHeadRow} fixed>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.num }]}>#</Text>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.sku }]}>SKU</Text>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.name }]}>Description</Text>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.loc }]}>Location</Text>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.sysQty, textAlign: 'center' }]}>
-                System
-              </Text>
-              <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.countQty, textAlign: 'center' }]}>
-                Counted
-              </Text>
-              <Text
-                style={[
-                  pdfStyles.tHeadCell,
-                  { flex: CC_COLS.notes, textAlign: isVarianceReport ? 'center' : 'left' },
-                ]}
-              >
-                {isVarianceReport ? 'Variance' : 'Notes'}
-              </Text>
-            </View>
-            {renderLines.length === 0 ? (
-              <View style={pdfStyles.tRow}>
-                <Text style={[pdfStyles.tCell, pdfStyles.muted, { flex: 1 }]}>
-                  No items in this cycle count.
-                </Text>
-              </View>
-            ) : (
-              blocks.map((block) => (
-                <View key={block.key}>
-                  {showGroupBlocks && block.name ? (
-                    <View
-                      style={[
-                        pdfStyles.tRow,
-                        { backgroundColor: PDF_COLORS.bgSunk, minHeight: 20 },
-                      ]}
-                      wrap={false}
-                    >
-                      <Text style={[pdfStyles.tCell, pdfStyles.bold, { flex: 1 }]}>
-                        {breakOverwideWords(
-                          block.name,
-                          CC_ROW_INNER_PT,
-                          CC_BODY_FONT_PT,
-                          'Helvetica-Bold',
-                        )}
-                        {' · '}
-                        {block.lines.length}{' '}
-                        {block.lines.length === 1 ? 'variant' : 'variants'}
-                      </Text>
-                    </View>
-                  ) : null}
+          <Text style={[pdfStyles.tHeadCell, { flex: CC_COLS.countQty, textAlign: 'center' }]}>
+            Counted
+          </Text>
+          <Text
+            style={[
+              pdfStyles.tHeadCell,
+              { flex: CC_COLS.notes, textAlign: isVarianceReport ? 'center' : 'left' },
+            ]}
+          >
+            {isVarianceReport ? 'Variance' : 'Notes'}
+          </Text>
+        </View>
+        {renderLines.length === 0 ? (
+          <View style={pdfStyles.tRow}>
+            <Text style={[pdfStyles.tCell, pdfStyles.muted, { flex: 1 }]}>
+              No items in this cycle count.
+            </Text>
+          </View>
+        ) : (
+          blocks.map((block) => (
+            <Fragment key={block.key}>
+              {showGroupBlocks && block.name ? (
+                <View
+                  style={[pdfStyles.tRow, { backgroundColor: PDF_COLORS.bgSunk, minHeight: 20 }]}
+                  wrap={false}
+                >
+                  <Text style={[pdfStyles.tCell, pdfStyles.bold, { flex: 1 }]}>
+                    {breakOverwideWords(
+                      block.name,
+                      CC_ROW_INNER_PT,
+                      CC_BODY_FONT_PT,
+                      'Helvetica-Bold',
+                    )}
+                    {' · '}
+                    {block.lines.length} {block.lines.length === 1 ? 'variant' : 'variants'}
+                  </Text>
+                </View>
+              ) : null}
 
-                  {block.lines.map((l, i) => {
+              {countSheetRowChunks(block.lines).map((chunk) => (
+                <View key={chunk.start}>
+                  {chunk.lines.map((l, j) => {
+                    const i = chunk.start + j;
                     rowNumber += 1;
                     const counted = l.countedQuantity ?? null;
                     const variance = counted == null ? null : counted - l.expectedQuantity;
@@ -551,7 +610,7 @@ export function CycleCountSheetPdf({
                     return (
                       <View
                         key={l.lineId ?? `${block.key}-${l.sku}-${i}`}
-                        style={[pdfStyles.tRow, { minHeight: 22 }]}
+                        style={[pdfStyles.tRow, { minHeight: COUNT_SHEET_ROW_MIN_HEIGHT_PT }]}
                         // Kept whole across a page break (see
                         // CC_KEEP_ROW_TOGETHER_MAX_CHARS); a long description
                         // wraps inside the row, and only text past the cell
@@ -632,56 +691,58 @@ export function CycleCountSheetPdf({
                       </View>
                     );
                   })}
+                </View>
+              ))}
 
-                  {/* Per-group subtotal. DERIVED from the lines above it —
+              {/* Per-group subtotal. DERIVED from the lines above it —
                       product groups own no quantity, so this number exists
                       only on this sheet. The unit is printed because a
                       subtotal of 41 means nothing until it says "pairs". */}
-                  {showGroupBlocks && block.name ? (
-                    <View style={[pdfStyles.tRow, { minHeight: 20 }]} wrap={false}>
-                      <Text
-                        style={[
-                          pdfStyles.tCell,
-                          pdfStyles.muted,
-                          { flex: CC_COLS.num + CC_COLS.sku + CC_COLS.name + CC_COLS.loc },
-                        ]}
-                      >
-                        Subtotal{continuing.has(block.key) ? ' (this part)' : ''}
-                        {block.unit ? ` · ${block.unit}` : ''}
-                      </Text>
-                      <Text
-                        style={[
-                          pdfStyles.tCell,
-                          pdfStyles.bold,
-                          { flex: CC_COLS.sysQty, textAlign: 'center' },
-                        ]}
-                      >
-                        {block.expectedSubtotal}
-                      </Text>
-                      <Text
-                        style={[
-                          pdfStyles.tCell,
-                          pdfStyles.bold,
-                          { flex: CC_COLS.countQty, textAlign: 'center' },
-                        ]}
-                      >
-                        {block.countedSubtotal == null ? '' : block.countedSubtotal}
-                      </Text>
-                      <Text style={[pdfStyles.tCell, { flex: CC_COLS.notes }]}> </Text>
-                    </View>
-                  ) : null}
+              {showGroupBlocks && block.name ? (
+                <View style={[pdfStyles.tRow, { minHeight: 20 }]} wrap={false}>
+                  <Text
+                    style={[
+                      pdfStyles.tCell,
+                      pdfStyles.muted,
+                      { flex: CC_COLS.num + CC_COLS.sku + CC_COLS.name + CC_COLS.loc },
+                    ]}
+                  >
+                    Subtotal{continuing.has(block.key) ? ' (this part)' : ''}
+                    {block.unit ? ` · ${block.unit}` : ''}
+                  </Text>
+                  <Text
+                    style={[
+                      pdfStyles.tCell,
+                      pdfStyles.bold,
+                      { flex: CC_COLS.sysQty, textAlign: 'center' },
+                    ]}
+                  >
+                    {block.expectedSubtotal}
+                  </Text>
+                  <Text
+                    style={[
+                      pdfStyles.tCell,
+                      pdfStyles.bold,
+                      { flex: CC_COLS.countQty, textAlign: 'center' },
+                    ]}
+                  >
+                    {block.countedSubtotal == null ? '' : block.countedSubtotal}
+                  </Text>
+                  <Text style={[pdfStyles.tCell, { flex: CC_COLS.notes }]}> </Text>
                 </View>
-              ))
-            )}
-          </View>
-        </View>
+              ) : null}
+            </Fragment>
+          ))
+        )}
 
         {/* Sign-off block only on the printable count sheet — closed
             counts have already been signed off in-app. */}
         {!isVarianceReport && (
           <View
             style={{
-              marginTop: 24,
+              // 24 for the gap above the sign-off, plus the 14 the table's
+              // section margin used to add (the section View is gone).
+              marginTop: 38,
               flexDirection: 'row',
               gap: 24,
             }}
@@ -692,7 +753,6 @@ export function CycleCountSheetPdf({
             <Signature label="Approved by" />
           </View>
         )}
-
       </Page>
     </Document>
   );
@@ -709,9 +769,7 @@ function Signature({ label }: { label: string }) {
           borderBottomStyle: 'solid',
         }}
       />
-      <Text style={[pdfStyles.small, pdfStyles.muted, { marginTop: 4 }]}>
-        {label}
-      </Text>
+      <Text style={[pdfStyles.small, pdfStyles.muted, { marginTop: 4 }]}>{label}</Text>
     </View>
   );
 }

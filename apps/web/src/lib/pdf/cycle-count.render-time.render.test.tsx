@@ -162,30 +162,35 @@ describe('count sheet render time (N63)', () => {
     120_000,
   );
 
-  // KNOWN FAILURE, kept as it.fails so it turns red the day it is fixed
-  // (then make it a plain it). The N72 measurement (2026-12-10) found the
-  // sheet correct at 1,000 rows at the cell caps and collapsing past about
-  // 1,100. With these rows (every cell at its cap, made of short words) the
-  // collapse comes much earlier: 300 rows print correctly on 101 pages, 350
-  // rows come out as 4 pages with every row on one page and off the paper,
-  // and 1,000 rows (one full part) the same. With one long unbroken word per
-  // cell it comes between 100 and 200 rows. react-pdf throws nothing. So a
-  // part of long-text rows can print wrong today; the cause needs its own
-  // deep dive (N72 follow-up). Measured 2026-12-09 on this file's renderer.
-  it.fails(
-    'a full part with every cell at its cap (N72): every SKU prints once, in order, on a plausible number of pages',
-    async () => {
+  // N84: this was an it.fails (the N72 measurement: with every cell at its
+  // cap, 350 rows came out as 4 pages with every row off the paper, and 1,000
+  // rows, one full part, the same). The cause was react-pdf treating a table
+  // taller than 2^16 pt as one unbreakable block; the sheet now puts its rows
+  // in short chunks (CC_ROWS_PER_CHUNK in cycle-count.tsx). Both cases below
+  // are full parts at the worst the cell caps allow: made of short words, and
+  // made of one long unbroken word per cell.
+  it.each([
+    ['short words', 'words'],
+    ['one long unbroken word per cell', 'unbroken'],
+  ] as const)(
+    'a full part with every cell at its cap, %s (N72, N84): every SKU prints once, in order, on a plausible number of pages',
+    async (_label, kind) => {
       // The worst case one part can hold: PDF_MAX_LINES rows, each with a
       // description, location and SKU at their caps. A correct sheet is
       // about 3 rows a page; the collapse puts every row on one page of a
       // 3 or 4 page PDF. Made-up words, wrapping like real text.
+      // An unbroken SKU has no dash: a dash is where a SKU may wrap, which
+      // would split the id this test reads the rows by across two lines.
+      const id = (n: number) => (kind === 'unbroken' ? sku(n).replace('-', '') : sku(n));
       const fill = (prefix: string, max: number) => {
+        // 'unbroken': one word with nothing to wrap on, in the widest capital.
+        if (kind === 'unbroken') return `${prefix.replace(/ /g, '')}${'W'.repeat(max)}`.slice(0, max);
         let out = prefix;
         for (let w = 0; out.length < max; w++) out += ` qz${w % 10}`;
         return out.slice(0, max);
       };
       const lines: CycleCountPdfLine[] = Array.from({ length: PDF_MAX_LINES }, (_, i) => ({
-        sku: fill(sku(i + 1), CC_SKU_MAX_CHARS),
+        sku: fill(id(i + 1), CC_SKU_MAX_CHARS),
         name: fill(`Lab Widget ${i + 1}`, CC_DESCRIPTION_MAX_CHARS),
         unitOfMeasure: 'each',
         location: fill(`Rack ${i + 1}`, CC_LOCATION_MAX_CHARS),
@@ -214,11 +219,11 @@ describe('count sheet render time (N63)', () => {
       );
       const pages = await pagesOf(pdf);
       expect(pages.length).toBeGreaterThan(PDF_MAX_LINES / 10);
-      const skus = pages.flat().flatMap((s) => s.match(/LW-\d{5}/g) ?? []);
-      expect(skus).toEqual(Array.from({ length: PDF_MAX_LINES }, (_, i) => sku(i + 1)));
+      const skus = pages.flat().flatMap((s) => s.match(/LW-?\d{5}/g) ?? []);
+      expect(skus).toEqual(Array.from({ length: PDF_MAX_LINES }, (_, i) => id(i + 1)));
       // No page holds more rows than fit on one.
       for (const [i, p] of pages.entries()) {
-        const onPage = p.flatMap((s) => s.match(/LW-\d{5}/g) ?? []).length;
+        const onPage = p.flatMap((s) => s.match(/LW-?\d{5}/g) ?? []).length;
         expect(onPage, `page ${i + 1}`).toBeLessThan(40);
       }
       expect(pages.at(-1)!.join(' ')).toContain(`Page ${pages.length} of ${pages.length}`);
