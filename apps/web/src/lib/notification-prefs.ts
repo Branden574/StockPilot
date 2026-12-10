@@ -40,6 +40,9 @@ export const NOTIFICATION_PREF_KEYS = [
   // Returns RX-1 (0394): the staff "new return request" ping for returns a
   // requester asked for (token page, portal, member). Default on.
   'push_return_requested',
+  // Cycle count assigned to me (0042): the assignment notification
+  // (_notify_cycle_count_assigned) skips a member who turned this off.
+  'push_cycle_count',
 ] as const;
 
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
