@@ -145,9 +145,36 @@ export interface PortalOrder {
  */
 export const PORTAL_CODE_PAGE = `/signin/mfa?${new URLSearchParams({ redirect: '/portal' }).toString()}`;
 
+type AuthErrorShape = { name?: unknown; status?: unknown; code?: unknown } | null | undefined;
+
+/**
+ * Whether an auth.getUser() error is a definite "this visitor is not signed
+ * in": the SDK's session-missing error, or a 4xx other than a rate limit (the
+ * token is expired, malformed or revoked). Anything else (no status, a 5xx,
+ * status 0 for an unreachable Auth, 429, an unknown shape) did not answer, so
+ * it is not an answer about the visitor. Matched on `name` and `status`, never
+ * the message.
+ */
+function authErrorIsDefiniteSignedOut(error: AuthErrorShape): boolean {
+  if (error?.name === 'AuthSessionMissingError') return true;
+  const status = error?.status;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 429;
+}
+
+/** A log tag for an Auth error: its code or class name, never its message. */
+function authErrorTag(error: AuthErrorShape): string {
+  if (typeof error?.code === 'string' && error.code) return error.code;
+  if (typeof error?.name === 'string' && error.name) return error.name;
+  return 'unknown';
+}
+
 /**
  * Resolve the signed-in user's portal context, or null when they are not a
- * portal user. First successful resolution stamps accepted_at. A user invited
+ * portal user. A read that FAILS (the sign-in check, the customer mapping,
+ * the organization row, the account status, the module state) throws instead:
+ * an error is not an answer, so it is never "no access" (N87). Every
+ * caller lets that throw reach its own error handling; nothing is opened on
+ * it. First successful resolution stamps accepted_at. A user invited
  * to several customers gets the most recently invited one (switcher = later).
  *
  * An account that has a verified authenticator, on a session that has not
@@ -159,8 +186,21 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   const supabase = await createClient();
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  // A sign-in check that did not ANSWER is not "signed out" (N87). Auth
+  // unreachable, a 5xx, a rate limit or an answer that is not JSON throws the
+  // try-again error: showing a signed-in customer the sign-in prompt (or an
+  // action's "no portal access") because Auth hiccuped is not what happened.
+  // A definite answer stays null: no user, the session missing, or a 4xx that
+  // says the token is not good. Nothing is opened on a failed check.
+  if (!user) {
+    if (userError && !authErrorIsDefiniteSignedOut(userError)) {
+      console.error('[portal] sign-in check unreadable:', authErrorTag(userError));
+      throw new ModulesUnavailableError();
+    }
+    return null;
+  }
 
   // Account-status gate (install point 3 of 3 — see lib/auth/account-status.ts).
   // This funnel resolves identity ITSELF and then reads with the service-role
@@ -193,12 +233,20 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   if (await stepUpIsOwedByUser(supabase, user)) redirect(PORTAL_CODE_PAGE);
 
   const admin = createAdminClient();
-  const { data: mappings } = await admin
+  const { data: mappings, error: mappingsError } = await admin
     .from('customer_users')
     .select(
       'customer_id, email, accepted_at, invited_at, customer:customers(id, name, status, organization_id, price_list_id)',
     )
     .eq('user_id', user.id);
+  // A failed mapping read is `{ data: null, error }`, the shape of "no
+  // mapping". It is not "not a portal user" (N87): the same try-again error
+  // as an unreadable module state. An empty result with no error stays null
+  // below. The code only is logged: a message can quote request details.
+  if (mappingsError) {
+    console.error('[portal] customer mapping unreadable:', mappingsError.code || 'unknown');
+    throw new ModulesUnavailableError();
+  }
 
   type Cust = {
     id: string;
@@ -249,25 +297,34 @@ export async function resolvePortalContext(): Promise<PortalContext | null> {
   // Try again; a portal action answers the try-again sentence as its result
   // (server/actions/portal.ts portalContextFor). It opens nothing: no context
   // is built on a read that failed.
-  const [{ data: moduleRow, error: moduleError }, { data: org }] = await Promise.all([
-    admin
-      .from('organization_modules')
-      .select('module_id, settings')
-      .eq('organization_id', customer.organization_id)
-      .eq('module_id', 'b2b_portal')
-      .eq('enabled', true)
-      .maybeSingle(),
-    admin
-      .from('organizations')
-      .select(
-        'name, logo_url, plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier',
-      )
-      .eq('id', customer.organization_id)
-      .maybeSingle(),
-  ]);
+  const [{ data: moduleRow, error: moduleError }, { data: org, error: orgError }] =
+    await Promise.all([
+      admin
+        .from('organization_modules')
+        .select('module_id, settings')
+        .eq('organization_id', customer.organization_id)
+        .eq('module_id', 'b2b_portal')
+        .eq('enabled', true)
+        .maybeSingle(),
+      admin
+        .from('organizations')
+        .select(
+          'name, logo_url, plan, access_tier, billing_arrangement, stripe_subscription_id, trial_ends_at, trial_tier',
+        )
+        .eq('id', customer.organization_id)
+        .maybeSingle(),
+    ]);
   if (moduleError) {
     // The code only: a message can quote request details.
     console.error('[portal] module state unreadable:', moduleError.code || 'unknown');
+    throw new ModulesUnavailableError();
+  }
+  // The organization row feeds the plan gate: a failed read answers
+  // `{ data: null, error }`, which the gate would read as `{ plan: null }` and
+  // refuse. A refusal it is not (N87): throw. A row that is simply absent
+  // (no error) still refuses below.
+  if (orgError) {
+    console.error('[portal] organization unreadable:', orgError.code || 'unknown');
     throw new ModulesUnavailableError();
   }
   if (!moduleRow) return null;

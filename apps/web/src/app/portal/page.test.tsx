@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const portal = vi.hoisted(() => ({
   ctx: null as Record<string, unknown> | null,
+  fail: null as Error | null,
   catalog: [] as unknown[],
   orders: [] as unknown[],
   ordersFailed: false,
@@ -17,7 +18,10 @@ const portal = vi.hoisted(() => ({
   orderCount: null as number | null,
 }));
 vi.mock('@/server/services/portal', () => ({
-  resolvePortalContext: async () => portal.ctx,
+  resolvePortalContext: async () => {
+    if (portal.fail) throw portal.fail;
+    return portal.ctx;
+  },
   portalCatalog: vi.fn(async () => portal.catalog),
   portalOrders: vi.fn(async () => ({ orders: portal.orders, failed: portal.ordersFailed })),
   portalOrderCount: vi.fn(async () => portal.orderCount),
@@ -44,6 +48,7 @@ import PortalPage from './page';
 
 beforeEach(() => {
   portal.ctx = null;
+  portal.fail = null;
   portal.catalog = [];
   portal.orders = [];
   portal.ordersFailed = false;
@@ -153,5 +158,12 @@ describe('/portal and the appearance (plans/REVISION-DEFAULT.md R13, item 23)', 
   it('names nobody to it on the sign-in prompt: the choice stays on the device', async () => {
     render(await PortalPage());
     expect(accountSync.userIds).toEqual([]);
+  });
+});
+
+describe('/portal, the access check could not be read', () => {
+  it('guard: the page keeps no try around the access check, so the failure reaches the error page', async () => {
+    portal.fail = new Error('check could not be read');
+    await expect(PortalPage()).rejects.toThrow('check could not be read');
   });
 });

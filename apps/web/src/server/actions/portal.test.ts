@@ -303,7 +303,7 @@ describe('submitPortalOrderAction: the outcome the portal shop reads', () => {
     expect(res).toMatchObject({ ok: false, error: { details: { outcome: 'refused' } } });
   });
 
-  it('no portal access carries no outcome (a failed access read looks the same), and nothing is sent to the service', async () => {
+  it('no portal access carries no outcome, and nothing is sent to the service', async () => {
     resolvePortalContext.mockResolvedValueOnce(null);
     expect(await submitPortalOrderAction(INPUT)).toEqual({
       ok: false,
