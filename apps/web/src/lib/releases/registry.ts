@@ -702,7 +702,7 @@ export const RELEASES: Release[] = [
         area: 'Settings',
         title: 'Low / out of stock and Stock transfers are no longer shown as switches',
         whatChanged:
-          'On the web, in Settings, Notifications, the Low / out of stock and Stock transfers switches are no longer shown.',
+          'On the web, in Settings, Notifications, the Low / out of stock and Stock transfers switches under In-app and push notifications are no longer shown. Low / out of stock under Weekly inventory digest is a different setting, a section of the weekly email, and is unchanged.',
         whyItMatters:
           'Nothing read these two switches, so turning one off never stopped anything: the low stock alert goes to every owner, admin and manager, and no alert is made for a transfer.',
         howItAffectsYou:
