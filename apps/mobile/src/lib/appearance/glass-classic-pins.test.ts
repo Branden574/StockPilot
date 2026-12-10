@@ -381,8 +381,14 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // same space and does not move). Before this the pin was d44a5716...1eb7.
   'src/components/auth/auth-shell.tsx':
     '598cf0d75e648f3ee734786d4314294befb8bd3da2f2d14e04a639328f5b62e0',
+  // Re-pinned for N68 (Classic is meant to change: the system sheet's own "Use password instead"
+  // now takes the lock screen's button of that name, signOutToFallback, instead of reading as a
+  // failed check and saying "That didn't verify. Try again."; no new words; owner's delegation
+  // 2026-12-08). Before this the pin was d422de3d...bcc1. Re-recorded for N68 after its security
+  // review (Classic is meant to change: Unlock stays disabled until that sign-out has answered, and
+  // a prompt that throws no longer leaves Unlock disabled). Before this the pin was 4febd2c5...fed75.
   'src/components/biometric-lock-screen.tsx':
-    'd422de3d6bfdeb7990290349cfde176b8f17228707476a98686197816b95bcc1',
+    '304f08254fc15f80a92da10833153f29faf40188d925ed3b94ada1f8a43c6c79',
   'src/components/mfa-challenge-screen.tsx':
     '636e013c36904f03910de06311115558d58471d4d4e77acb75cc07ecce34b49c',
   // The Books and Counts tabs (native-core).
