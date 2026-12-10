@@ -53,8 +53,11 @@ describe('the phone select bar More release (N105): order, status, minute and of
     for (const id of [BAR_ENTRY, REVIEWS_ENTRY]) {
       expect(audienceIncludes(entry(id).audience, everything)).toBe(true);
       expect(audienceIncludes(entry(id).audience, noItems)).toBe(false);
-      expect(entry(id).audience).toEqual({ anyPermission: ['items:read'] });
     }
+    expect(entry(BAR_ENTRY).audience).toEqual({ anyPermission: ['items:read'] });
+    expect(entry(REVIEWS_ENTRY).audience).toEqual({ anyPermission: ['items:update'] });
+    const readOnly: ReleaseViewer = { role: 'viewer', permissions: ['items:read'], enabledModules: [] };
+    expect(visibleReleases(RELEASES, readOnly).find((r) => r.id === ID)?.entries.map((e) => e.id)).toEqual([BAR_ENTRY]);
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
     expect(visibleReleases(RELEASES, noItems).map((r) => r.id)).not.toContain(ID);
     const list = buildReleaseList(RELEASES, everything, [], null);
@@ -156,7 +159,7 @@ describe('the select bar entry is read against the phone code', () => {
     expect(entry(BAR_ENTRY).howItAffectsYou).toContain('Tap outside the menu to close it without choosing');
   });
 
-  it('"the bar is shorter": every word in the bar has the same text-size ceiling now', () => {
+  it('every word in the bar has the same text-size ceiling now', () => {
     expect(bar).toContain('maxFontSizeMultiplier={capTo(13, TYPE_CEILING.control)}');
     expect(bar.match(/maxFontSizeMultiplier=\{capTo\(1[23](\.5)?, TYPE_CEILING\.control\)\}/g)?.length).toBeGreaterThanOrEqual(5);
   });

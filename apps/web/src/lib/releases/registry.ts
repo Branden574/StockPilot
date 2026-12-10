@@ -394,7 +394,7 @@ export const RELEASES: Release[] = [
     status: 'published',
     title: 'Phone: at the largest text sizes the select bar has a More button',
     summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the select bar on Items and Books keeps the count and Review and puts Clear, Group, Ungroup and Start an order under a More button, so more of the list stays visible. In the Group and Ungroup reviews the heading scrolls with the records, so the records can be reached.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the select bar on Items and Books keeps the count and Review and puts Clear, Group, Ungroup and Start an order under a More button, so more of the list stays visible. At those sizes the heading of the Group and Ungroup reviews scrolls with the records, so the records can be reached.',
     publishedAt: '2026-12-10T22:37:00Z',
     entries: [
       {
@@ -403,7 +403,7 @@ export const RELEASES: Release[] = [
         area: 'Items and Books',
         title: 'At the largest text sizes, the select bar keeps the count and Review and puts the other actions under More',
         whatChanged:
-          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the bar that appears when you tick items on Items or Books now shows the count, a More button and Review. Clear, Group selected, Ungroup and Start an order are in the menu that More opens, in that order, and each one does what its button did before. The menu shows only what you were offered before: Group selected where you can group, Ungroup when a grouped record is ticked, and Start an order where your account can order.',
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the bar that appears when you select items on Items or Books now shows the count, a More button and Review. Clear, Group selected, Ungroup and Start an order are in the menu that More opens, in that order, and each one does what its button did before. The menu shows only what you were offered before: Group selected where you can group, Ungroup when a grouped record is ticked, and Start an order where your account can order.',
         whyItMatters:
           'Before, the five actions wrapped onto several lines at these sizes, so the bar stood about four lines tall on an iPhone SE and left only a strip of the list above it to tick from.',
         howItAffectsYou:
@@ -423,7 +423,7 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'The records, and the Group name box where the Group review has one, can now be reached by scrolling. The buttons at the bottom stay where they were. At the other text sizes nothing changes.',
         whatToDo: 'No action needed.',
-        audience: { anyPermission: ['items:read'] },
+        audience: { anyPermission: ['items:update'] },
       },
     ],
   },
