@@ -31,8 +31,9 @@ describe('the phone 1.5.0 release', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[12]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
-    expect(RELEASES[15]?.id).toBe(ID);
-    expect(RELEASES[16]?.id).toBe('database-changes-and-afternoon-fixes-2026-12');
+    // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
+    expect(RELEASES[16]?.id).toBe(ID);
+    expect(RELEASES[17]?.id).toBe('database-changes-and-afternoon-fixes-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -46,7 +47,7 @@ describe('the phone 1.5.0 release', () => {
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-08T22:56:00Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[13]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[16]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[17]!.publishedAt));
   });
 
   it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {

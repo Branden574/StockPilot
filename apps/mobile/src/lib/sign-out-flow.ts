@@ -1,7 +1,7 @@
 /**
  * Signing out without losing, or wrongly keeping, anything (S4b).
  *
- * THE DEFECT. signOut awaited `supabase.auth.signOut({ scope: 'global' })`,
+ * THE DEFECT. signOut awaited a global `supabase.auth.signOut`,
  * ignored its result, and always ran wipeForSignOut(), which deleted every
  * pending, failed and sending outbox row: queued counts and bundle
  * distributions vanished with no drain attempt and no warning. Offline it was
@@ -25,7 +25,9 @@
  *      Sign out and discard, offered ONLY after a real drain attempt;
  *   4. stamp this account's legacy rows as its own, so the next account never
  *      adopts them (outbox-scope.ts);
- *   5. sign out globally; on an error, locally; then read the session back;
+ *   5. sign out locally (N77: this phone only; an account deletion alone
+ *      asks for global, and falls back to local on an error); then read the
+ *      session back;
  *   6. only once it is gone: discard (if chosen), clear the cache, and forget
  *      the account's saved workspace (the active organization and the
  *      per-organization warehouse, account-eviction.ts
@@ -34,7 +36,7 @@
  * THIS PHONE'S OWN STEPS (S5). Between 4 and 5, while the session and its
  * access token still exist, beforeSessionEnds (auth-context.tsx: hold push
  * registration, delete this phone's push token row, tell the server, which
- * signs the account's other devices out); right after 5 answers,
+ * writes the Audit log row and signs no other device out); right after 5 answers,
  * afterSessionEnd(ended) (release the hold; register again if the session
  * survived). Each is capped (6 s), a failure is only warned, and neither
  * decides whether the person is signed out. Neither runs for "Stay signed in"
@@ -235,6 +237,10 @@ export async function runSignOutFlow(
     discardWithoutAsking?: boolean;
     drainTimeoutMs?: number;
     deviceStepTimeoutMs?: number;
+    /** N77: 'local' (the default) ends THIS phone's session only, never the
+     *  person's others (web, another phone). 'global' only for a deliberate
+     *  everywhere exit: an in-app account deletion. */
+    scope?: SignOutScope;
   } = {},
 ): Promise<SignOutOutcome> {
   const warn = deps.warn ?? (() => undefined);
@@ -354,7 +360,7 @@ export async function runSignOutFlow(
   const { beforeSessionEnds, afterSessionEnd } = deps;
   if (deviceSteps && beforeSessionEnds) await deviceStep('before', () => beforeSessionEnds());
 
-  const ended = await endSession(deps, 'global');
+  const ended = await endSession(deps, opts.scope ?? 'local');
   if (deviceSteps && afterSessionEnd) await deviceStep('after', () => afterSessionEnd(ended));
   if (!ended) return 'still-signed-in';
 

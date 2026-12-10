@@ -10,6 +10,8 @@ import type { ModuleId } from '@stockpilot/core';
  * the session that asked, which is still live), and is in the Audit log once
  * per session with a hashed session reference (S5, plans/S5.md 3.4 step 11;
  * integrator decision 2026-11-01: no live session id on the public channel).
+ * N77: a note that says { scope: 'local' } revokes and names nothing; this
+ * invariant holds for every other note (earlier phones).
  *
  * THE DEFECT. The phone's sign-out was a GoTrue global logout only: it wrote
  * no user.signed_out row, and the other devices kept working on their access
@@ -96,11 +98,11 @@ function claims(over: Record<string, unknown> = {}) {
   };
 }
 
-function req(headers: Record<string, string> = { authorization: 'Bearer token-1' }) {
+function req(headers: Record<string, string> = { authorization: 'Bearer token-1' }, body = '{}') {
   return new Request('http://localhost/api/v1/auth/signed-out', {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
-    body: '{}',
+    body,
   });
 }
 
@@ -230,6 +232,51 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
     h.readVerifiedTokenClaims.mockResolvedValue(claims({ aal: 'aal1' }));
     expect((await POST(req())).status).toBe(200);
     expect(h.broadcastToChannel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('POST /api/v1/auth/signed-out — N77: a local sign-out (this phone only)', () => {
+  const local = () => req({ authorization: 'Bearer token-1' }, JSON.stringify({ scope: 'local' }));
+
+  it('scope local: no list, no revoke, no broadcast; the other devices stay signed in', async () => {
+    const res = await POST(local());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+  });
+
+  it('scope local: one user.signed_out row that says local and revoked nothing', async () => {
+    await POST(local());
+    expect(h.emitAuthAudit).toHaveBeenCalledTimes(1);
+    expect(h.emitAuthAudit).toHaveBeenCalledWith({
+      event: 'user.signed_out',
+      userId: USER,
+      organizationId: ORG,
+      extra: {
+        client: 'mobile',
+        scope: 'local',
+        email: 'member@example.com',
+        session_ref: sha256(SESSION).slice(0, 16),
+        others_revoked: null,
+        revoke_error: null,
+        revoke_skipped: true,
+      },
+    });
+  });
+
+  it('any other body (none, junk, another scope) keeps the global behaviour of earlier phones', async () => {
+    for (const body of [
+      '',
+      'not json',
+      JSON.stringify({ scope: 'global' }),
+      JSON.stringify({ scope: 5 }),
+    ]) {
+      h.log.length = 0;
+      h.buckets.clear();
+      await POST(req({ authorization: 'Bearer token-1' }, body));
+      expect(h.log[0]).toBe('list_my_sessions');
+    }
   });
 });
 

@@ -114,7 +114,7 @@ export function settleRefusalNotice(event: string, hasSession: boolean): void {
 }
 
 /**
- * A deliberate sign-out (Sign out, which signs the account out everywhere;
+ * A deliberate sign-out (Sign out, which ends this phone's session only;
  * the disabled screen's and the biometric lock's Sign out): the sentence
  * goes, a pending one with it, and no held answer keeps one until the
  * returned end is called, which clears it once more. The sign-in screen

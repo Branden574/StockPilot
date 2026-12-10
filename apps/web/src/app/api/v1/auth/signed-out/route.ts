@@ -22,6 +22,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
+ * N77: with { scope: 'local' } in the body (the phone's Sign out now ends this
+ * phone's session only) nothing is revoked or broadcast and the Audit log row
+ * says scope local; without it, the behaviour below.
+ *
  * The phone's sign-out: the account's other devices are signed out at once,
  * and the sign-out is in the Audit log (S5, plans/S5.md 3.4 step 11).
  *
@@ -72,10 +76,15 @@ export async function POST(req: Request) {
     const claims = await verifiedBearerClaims(req, ctx);
     if (!claims) return unauthenticated();
     const sessionId = claims.sessionId;
+    // N77: a phone's Sign out ends that phone's session only. It says so with
+    // { scope: 'local' }; anything else (no body, an earlier phone) keeps the
+    // global behaviour those phones' own global logout already had.
+    const body: unknown = await req.json().catch(() => null);
+    const local = (body as { scope?: unknown } | null)?.scope === 'local';
 
     let othersRevoked: number | null = null;
     let revokeError: string | null = null;
-    if (sessionId) {
+    if (sessionId && !local) {
       const listed = await listMySessionIds(ctx.supabase);
       const { data, error } = await ctx.supabase.rpc('revoke_my_other_sessions', {
         p_keep_session_id: sessionId,
@@ -114,12 +123,12 @@ export async function POST(req: Request) {
         organizationId: ctx.organizationId,
         extra: {
           client: 'mobile',
-          scope: 'global',
+          scope: local ? 'local' : 'global',
           email: claims.email,
           session_ref: sessionId ? sessionRef(sessionId) : null,
           others_revoked: othersRevoked,
           revoke_error: revokeError,
-          revoke_skipped: !sessionId,
+          revoke_skipped: !sessionId || local,
           ...(uncounted ? { limiter_unavailable: true } : {}),
         },
       });

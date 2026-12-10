@@ -726,6 +726,49 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // DRAFT: N77 (this change): the phone's Sign out ends THIS phone's session only; the account's other devices (the website, another
+  // phone) stay signed in. Before, the phone's Sign out was a global logout and its sign-out note to the server revoked every other session of
+  // the account. It reaches phones with the NEXT phone update (runtime 1.5.0), AFTER the web deploy of the same change (the server reads
+  // { scope: 'local' } from the phone's sign-out note; an older server would still sign the other devices out), so it stays a draft, and a draft
+  // never leaves the server (logic.ts visibleReleases and registryFingerprint). TO PUBLISH, when that update is live (check the update
+  // group with `eas update:list`, and that its head has the N77 change, and that production serves it):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute at or after the update went live, and move the release to directly below the
+  //      Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase going down);
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
+  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
+  //   5. read each sentence against apps/mobile at the head the update was built from.
+  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
+  // Who is told: every member who signs in on the phone, so no audience and no link. Claims checked against the N77 branch:
+  // - Sign out (drawer, Settings, the authenticator set-up screen) calls runSignOutFlow with scope 'local' (lib/auth-context.tsx signOut,
+  //   lib/sign-out-flow.ts); only the sign-out after an in-app account deletion asks for 'global'.
+  // - The note to the server carries { scope: 'local' } (lib/auth-notes.ts sendSignedOutNote); the route revokes no other session for it
+  //   (app/api/v1/auth/signed-out/route.ts).
+  // - "Sign out all other devices" is on the website, Settings, Security, Active sessions (components/settings/active-sessions.tsx:313).
+  {
+    id: 'phone-sign-out-ends-this-phone-only-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Phone: Sign out signs out this phone only',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Sign out ends this phone\'s session only. Your other devices, such as the website or another phone, stay signed in.',
+    publishedAt: '2026-12-10T10:05:00Z',
+    entries: [
+      {
+        id: 'phone-sign-out-ends-this-phone-only',
+        category: 'improved',
+        area: 'Account',
+        title: 'Sign out on the phone no longer signs you out of your other devices',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, Sign out in the menu and in Settings ends the session on this phone only. Before, it also signed you out of the website and of every other phone that used your account.',
+        whyItMatters:
+          'Signing out on a shared phone, or on a second phone, no longer interrupts your work on the website or on the phone you are using.',
+        howItAffectsYou:
+          'This phone still stops getting your notifications when you sign out, and work that has not sent yet is kept for your account, as before. Deleting your account still ends every session. If you want your other devices signed out too, use Settings, then Security, then Active sessions, then Sign out all other devices on the website.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
   {
     id: 'cost-history-days-portal-orders-and-count-alerts-2026-12',
     revision: 1,

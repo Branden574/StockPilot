@@ -409,17 +409,6 @@ export function gateForRevocation(
  */
 export const PROBE_MIN_INTERVAL_MS = 30_000;
 
-export function shouldRunProbeNow(
-  now: number,
-  lastProbeAt: number | null,
-  minIntervalMs: number = PROBE_MIN_INTERVAL_MS,
-): boolean {
-  if (lastProbeAt === null) return true;
-  // A clock that jumped backwards must not wedge the probe shut.
-  if (now < lastProbeAt) return true;
-  return now - lastProbeAt >= minIntervalMs;
-}
-
 /**
  * The probe window, one stamp per clock (N80): open when either clock says
  * the interval has passed (a phone that slept stops the monotonic one), or the
