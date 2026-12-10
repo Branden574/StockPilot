@@ -214,11 +214,18 @@ export function buildLocationGrid(
     if (unknownA !== unknownB) return unknownA ? 1 : -1;
     return naturalCompare(titleOf(a), titleOf(b)) || naturalCompare(a, b);
   });
+  // Two or more warehouses with no readable name would all read the same, so
+  // they are numbered in the order shown; a lone one keeps the plain wording.
+  const unreadable = ordered.filter((key) => key !== NO_WAREHOUSE_KEY && names[key] === undefined);
+  const headingOf = (key: string) =>
+    unreadable.length > 1 && unreadable.includes(key)
+      ? `${UNKNOWN_WAREHOUSE_TITLE} (${unreadable.indexOf(key) + 1})`
+      : titleOf(key);
   return ordered.flatMap((key) =>
     buildSections(shown.filter((o) => keyOf(o) === key)).map((section) => ({
       ...section,
       warehouseKey: key,
-      warehouseTitle: titleOf(key),
+      warehouseTitle: headingOf(key),
     })),
   );
 }

@@ -1189,4 +1189,41 @@ describe('StockTransferDialog: places grouped by warehouse (N102)', () => {
         .map((h) => h.textContent),
     ).toEqual(['Big', 'Main']);
   });
+  it('a source with no warehouse puts "No warehouse" first (N102 follow-up, A)', async () => {
+    const user = userEvent.setup();
+    const locs = [
+      { id: 'site-1', name: 'Front Site', kind: null, warehouse_id: null },
+      { id: 'm-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-main' },
+      { id: 'b-3a', name: '3-A', kind: 'rack', warehouse_id: 'wh-big' },
+    ];
+    render(
+      <StockTransferDialog
+        itemId="item-1"
+        itemName="Made-up Lamp"
+        currentQuantity={5}
+        currentLocationId={null}
+        locations={locs as never}
+        holdings={
+          [
+            {
+              locationId: 'site-1',
+              name: 'Front Site',
+              kind: null,
+              warehouseId: null,
+              quantity: 5,
+            },
+          ] as never
+        }
+        warehouseNames={{ 'wh-main': 'Main', 'wh-big': 'Big' }}
+        itemType="asset"
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(
+      within(grid)
+        .getAllByTestId('loc-grid-warehouse')
+        .map((h) => h.textContent),
+    ).toEqual(['No warehouse', 'Big', 'Main']);
+  });
 });
