@@ -122,6 +122,7 @@ describe('the count screen', () => {
         setReadError: () => undefined,
         setEmptyState: () => undefined,
         setScope: draw('scope'),
+        setCriteria: draw('criteria'),
         setServerLocations: draw('locations'),
         setConflictBanner: draw('banner'),
         setLinked: draw('linked'),
@@ -229,6 +230,7 @@ describe('the count screen', () => {
       },
       locations: new Map([['l1', 'loc-1']]),
       scope: 'selection',
+      criteria: { warehouseId: 'wh-1', types: 'items', below: 5 },
       banner: '1 line updated on the server while you were offline',
       gate: { kind: 'known', gate: { canPost: true } },
     };
@@ -250,6 +252,7 @@ describe('the count screen', () => {
         setLinked: set('linked'),
         setServerLocations: set('locations'),
         setScope: set('scope'),
+        setCriteria: set('criteria'),
         setConflictBanner: set('banner'),
         setCloseGate: set('gate'),
         rememberedCloseGate: () => null,
@@ -264,6 +267,7 @@ describe('the count screen', () => {
     expect(state.linked).toEqual({ kind: 'none' });
     expect((state.locations as Map<string, unknown>).size).toBe(0);
     expect(state.scope).toBeNull();
+    expect(state.criteria).toBeNull();
     expect(state.banner).toBeNull();
     expect(state.gate).toEqual({ kind: 'loading' });
     // The chip rule the line rows draw by (pinned below): none for count 2.
@@ -299,6 +303,7 @@ describe('the count screen', () => {
         setLinked: () => undefined,
         setServerLocations: () => undefined,
         setScope: () => undefined,
+        setCriteria: () => undefined,
         setConflictBanner: () => undefined,
         setCloseGate: () => undefined,
         rememberedCloseGate: () => null,
