@@ -26,6 +26,10 @@ import {
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
 import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
+import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
 } from '@/components/inventory/placement-confirm-dialog';
@@ -66,7 +70,6 @@ import {
   destinationFromFields,
   destinationIsRecordedStorage,
   destinationLabel,
-  destinationOptionLabel,
   destinationPhrase,
   destinationPosition,
   EMPTY_DESTINATION_FIELDS,
@@ -87,6 +90,8 @@ import { bulkPlaceStockAction } from '@/server/actions/inventory';
 
 /** Mixed / non-book selections only: the dropdown entry that opens the inline rack form. */
 const NEW_RACK_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_RACK_ACTION = { value: NEW_RACK_SENTINEL, label: '+ New rack' };
 
 type ActionDestination = Parameters<typeof bulkPlaceStockAction>[0]['destination'];
 
@@ -645,7 +650,7 @@ export function BulkPlaceDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>
             Place {rows.length} {rows.length === 1 ? 'item' : 'items'}
@@ -707,18 +712,12 @@ export function BulkPlaceDialog({
                       ? 'Pick an existing rack, crate or site (optional)'
                       : 'Pick an existing rack / crate (optional)'}
                   </Label>
-                  <Select value={destId} onValueChange={pickExisting}>
-                    <SelectTrigger aria-labelledby="bulk-existing-label">
-                      <SelectValue placeholder="Fill in from an existing location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {destinations.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {destinationOptionLabel(d)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <LocationGridPicker
+                    labelledBy="bulk-existing-label"
+                    options={destinations}
+                    value={destId}
+                    onChange={pickExisting}
+                  />
                   {selectedDestination && (
                     <DestinationCrateNote
                       crateColor={selectedDestination.crateColor}
@@ -739,19 +738,13 @@ export function BulkPlaceDialog({
               <>
                 <div className="space-y-1.5">
                   <Label id="bulk-to-label">To location</Label>
-                  <Select value={destId} onValueChange={pickExisting}>
-                    <SelectTrigger aria-labelledby="bulk-to-label">
-                      <SelectValue placeholder="Select destination" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {destinations.map((d) => (
-                        <SelectItem key={d.id} value={d.id}>
-                          {destinationOptionLabel(d)}
-                        </SelectItem>
-                      ))}
-                      <SelectItem value={NEW_RACK_SENTINEL}>+ New rack</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <LocationGridPicker
+                    labelledBy="bulk-to-label"
+                    options={destinations}
+                    value={destId}
+                    onChange={pickExisting}
+                    newAction={NEW_RACK_ACTION}
+                  />
                   {selectedDestination && (
                     <DestinationCrateNote
                       crateColor={selectedDestination.crateColor}

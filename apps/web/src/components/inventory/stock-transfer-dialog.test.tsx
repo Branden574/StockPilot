@@ -2,6 +2,13 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  findLocationTile,
+  getLocationTile,
+  locationTileNames,
+  pickLocation,
+  selectedLocation,
+} from '@/test/location-grid';
 import { offline } from '@/test/rejected-request';
 
 vi.mock('next/navigation', () => ({
@@ -62,12 +69,10 @@ function renderDialog() {
 
 async function openAndSubmitToExisting(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /transfer/i }));
-  // Destination select (second combobox; the source select auto-picks the
-  // only holding). Since redesign P3.3 each select is also named by its label
-  // ("From location", "To location"); see the field-names test below.
-  const destination = screen.getAllByRole('combobox')[1]!;
-  await user.click(destination);
-  await user.click(await screen.findByRole('option', { name: /aisle a/i }));
+  // Destination: the rack grid (N64; the source select auto-picks the only
+  // holding). Each field is named by its label ("From location", "To
+  // location"); see the field-names test below.
+  await pickLocation(user, /aisle a/i);
   await user.click(screen.getByRole('button', { name: /transfer stock/i }));
 }
 
@@ -110,9 +115,31 @@ describe('StockTransferDialog field names (redesign P3.3)', () => {
     renderDialog();
     await user.click(screen.getByRole('button', { name: /transfer/i }));
     expect(screen.getByRole('combobox', { name: 'From location' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'To location' })).toBeInTheDocument();
+    expect(screen.getByRole('grid', { name: 'To location' })).toBeInTheDocument();
     expect(screen.getByLabelText('Quantity')).toHaveValue(1);
     expect(screen.getByLabelText('Notes (optional)').tagName).toBe('TEXTAREA');
+  });
+});
+
+describe('StockTransferDialog: "+ New location…" beside the rack grid (N64; #1022 review, 5)', () => {
+  it('opens the new-rack fields, and picking a tile closes them again', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: /transfer/i }));
+    const button = screen.getByRole('button', { name: '+ New location…' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText(/rack number/i)).not.toBeInTheDocument();
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/rack number/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Row (optional)')).toBeInTheDocument();
+    expect(selectedLocation()).toBeNull();
+
+    await pickLocation(user, 'Aisle A');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByLabelText(/rack number/i)).not.toBeInTheDocument();
+    expect(selectedLocation()).toBe('Aisle A');
   });
 });
 
@@ -207,9 +234,8 @@ describe('StockTransferDialog — the book destination fields', () => {
     expect(screen.getByLabelText(/rack number/i)).toHaveValue('');
     // The dropdown is a shortcut that fills the fields; no "+ New location…"
     // entry for a book — the fields ARE the destination.
-    await user.click(screen.getAllByRole('combobox')[1]!);
-    expect(await screen.findByRole('option', { name: '22-B' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /new location/i })).not.toBeInTheDocument();
+    expect(getLocationTile('22-B')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /new location/i })).not.toBeInTheDocument();
   });
 
   it('a crate ON a rack sends BOTH, and the confirmation names both', async () => {
@@ -438,8 +464,7 @@ describe('StockTransferDialog — the book destination fields', () => {
     expect(screen.getByText(/that is where this stock already is/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /transfer stock/i })).toBeDisabled();
     // Picking 22-B fills the fields (rack 22-B, crate blank) and re-arms it.
-    await user.click(screen.getAllByRole('combobox')[1]!);
-    await user.click(await screen.findByRole('option', { name: '22-B' }));
+    await pickLocation(user, '22-B');
     expect(screen.getByLabelText(/rack number/i)).toHaveValue('22');
     expect(screen.getByLabelText(/crate number/i)).toHaveValue('');
     expect(screen.queryByText(/that is where this stock already is/i)).not.toBeInTheDocument();
@@ -454,8 +479,7 @@ describe('StockTransferDialog — the book destination fields', () => {
     expect(screen.getByText(/needs the Transfer stock permission/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /transfer stock/i })).toBeDisabled();
     // An existing row is still fine.
-    await user.click(screen.getAllByRole('combobox')[1]!);
-    await user.click(await screen.findByRole('option', { name: '22-B' }));
+    await pickLocation(user, '22-B');
     expect(screen.queryByText(/needs the Transfer stock permission/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /transfer stock/i })).toBeEnabled();
   });
@@ -493,9 +517,7 @@ describe('StockTransferDialog — the crate confirmation', () => {
 
   async function submitToExistingRack(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole('button', { name: /transfer/i }));
-    const destination = screen.getAllByRole('combobox')[1]!;
-    await user.click(destination);
-    await user.click(await screen.findByRole('option', { name: '22-B' }));
+    await pickLocation(user, '22-B');
     await user.click(screen.getByRole('button', { name: /transfer stock/i }));
   }
 
@@ -708,7 +730,7 @@ describe('StockTransferDialog — Staging is not a destination, Unplaced is', ()
 
   async function openDestinations(user: ReturnType<typeof userEvent.setup>) {
     await user.click(screen.getByRole('button', { name: /transfer/i }));
-    await user.click(screen.getAllByRole('combobox')[1]!);
+    expect(screen.getByRole('grid', { name: /^To location/ })).toBeInTheDocument();
   }
 
   it('omits Staging, and offers Unplaced with what it does spelled out', async () => {
@@ -717,15 +739,14 @@ describe('StockTransferDialog — Staging is not a destination, Unplaced is', ()
     await openDestinations(user);
 
     // A real destination is offered...
-    expect(await screen.findByRole('option', { name: /aisle a/i })).toBeInTheDocument();
+    expect(getLocationTile(/aisle a/i)).toBeInTheDocument();
     // ...Staging is not, in any spelling.
-    expect(screen.queryByRole('option', { name: /staging/i })).not.toBeInTheDocument();
-    // ...and Unplaced IS, saying in the option itself that the stock survives.
+    expect(findLocationTile(/staging/i)).toBeNull();
+    // ...and Unplaced IS, saying on the tile itself that the stock survives.
     // Pinned to the full string: "Unplaced" alone would pass on a bare relabel
     // and the reassurance is the entire reason this option exists.
-    expect(
-      screen.getByRole('option', { name: 'Unplaced — off the rack, stock kept' }),
-    ).toBeInTheDocument();
+    const unplaced = screen.getByRole('gridcell', { name: 'Unplaced, off the rack, stock kept' });
+    expect(unplaced).toHaveTextContent('off the rack, stock kept');
   });
 
   it('lists Unplaced FIRST — the safe way off a rack is not buried under 48 racks', async () => {
@@ -733,9 +754,9 @@ describe('StockTransferDialog — Staging is not a destination, Unplaced is', ()
     renderWithBuckets('asset');
     await openDestinations(user);
 
-    await screen.findByRole('option', { name: /aisle a/i });
-    const names = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(names[0]).toBe('Unplaced — off the rack, stock kept');
+    const names = locationTileNames();
+    expect(names[0]).toBe('Unplaced');
+    expect(names).toContain('Aisle A');
   });
 
   it('a BOOK can pick Unplaced — the four-fields destination model must not swallow it', async () => {
@@ -747,9 +768,7 @@ describe('StockTransferDialog — Staging is not a destination, Unplaced is', ()
     const user = userEvent.setup();
     renderWithBuckets('book');
     await openDestinations(user);
-    await user.click(
-      await screen.findByRole('option', { name: 'Unplaced — off the rack, stock kept' }),
-    );
+    await pickLocation(user, 'Unplaced');
     await user.click(screen.getByRole('button', { name: /transfer stock/i }));
 
     expect(mockTransferStockAction).toHaveBeenCalledWith(
@@ -768,9 +787,7 @@ describe('StockTransferDialog — Staging is not a destination, Unplaced is', ()
     const user = userEvent.setup();
     renderWithBuckets('book');
     await openDestinations(user);
-    await user.click(
-      await screen.findByRole('option', { name: 'Unplaced — off the rack, stock kept' }),
-    );
+    await pickLocation(user, 'Unplaced');
     await user.click(screen.getByRole('button', { name: /transfer stock/i }));
 
     // Pinned verbatim, not by substring: this sentence IS the safeguard that
@@ -916,11 +933,10 @@ describe('StockTransferDialog — stock in other warehouses, and where it may go
       writableWarehouseIds: ['wh-main'],
     });
     await user.click(screen.getByRole('button', { name: /transfer/i }));
-    await user.click(screen.getAllByRole('combobox')[1]!);
-    await screen.findByRole('option', { name: /District Site/ });
-    const names = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(names).toEqual(['Unplaced — off the rack, stock kept', 'District Site']);
-    expect(screen.queryByRole('option', { name: /Rack A-9/ })).not.toBeInTheDocument();
+    // The source (Rack M-1) is shown but cannot be chosen (N64).
+    expect(locationTileNames()).toEqual(['Unplaced', 'Rack M-1', 'District Site']);
+    expect(getLocationTile('Rack M-1')).toHaveAttribute('aria-disabled', 'true');
+    expect(findLocationTile(/Rack A-9/)).toBeNull();
   });
 
   it('Q4: unrestricted (managers) still sees every warehouse', async () => {
@@ -939,8 +955,7 @@ describe('StockTransferDialog — stock in other warehouses, and where it may go
       writableWarehouseIds: null,
     });
     await user.click(screen.getByRole('button', { name: /transfer/i }));
-    await user.click(screen.getAllByRole('combobox')[1]!);
-    expect(await screen.findByRole('option', { name: /Rack A-9/ })).toBeInTheDocument();
+    expect(getLocationTile(/Rack A-9/)).toBeInTheDocument();
   });
 });
 
@@ -1002,8 +1017,7 @@ describe('StockTransferDialog — a rack pick goes to the crate on it that holds
   }
 
   async function pickTo(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-    await user.click(screen.getByRole('combobox', { name: 'To location' }));
-    await user.click(await screen.findByRole('option', { name }));
+    await pickLocation(user, name);
   }
 
   async function submitAndDestination(user: ReturnType<typeof userEvent.setup>) {
@@ -1023,9 +1037,7 @@ describe('StockTransferDialog — a rack pick goes to the crate on it that holds
     await pickTo(user, /^22-B$/);
 
     expect(screen.getByRole('status')).toHaveTextContent(NOTICE);
-    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(
-      'Blue #42 on rack 22-B',
-    );
+    expect(selectedLocation()).toBe('Blue #42 on rack 22-B');
     expect(await submitAndDestination(user)).toBe('loc-crate');
   });
 
@@ -1038,7 +1050,7 @@ describe('StockTransferDialog — a rack pick goes to the crate on it that holds
     await pickTo(user, /^22-B$/);
 
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(/^22-B$/);
+    expect(selectedLocation()).toBe('22-B');
 
     // Away and back again: still the rack, never a loop.
     await pickTo(user, /blue #42/i);

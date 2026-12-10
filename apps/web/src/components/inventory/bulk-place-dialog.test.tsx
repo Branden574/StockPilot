@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { pickLocation } from '@/test/location-grid';
 import { offline } from '@/test/rejected-request';
 
 vi.mock('next/navigation', () => ({
@@ -81,17 +82,17 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /place selected/i }));
 }
 
-/** MIXED selections: the one "To location" dropdown. */
+/** MIXED selections: the one "To location" rack grid (N64). */
 async function chooseDestination(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getByRole('combobox'));
-  await user.click(await screen.findByRole('option', { name }));
+  expect(screen.getByRole('grid', { name: 'To location' })).toBeInTheDocument();
+  await pickLocation(user, name);
 }
 
 /** ALL-BOOKS selections: the existing-location shortcut that FILLS the fields
- *  (the crate colour Select is a combobox too, so it is named). */
+ *  (a rack grid since N64). */
 async function chooseExisting(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getByRole('combobox', { name: /existing rack \/ crate/i }));
-  await user.click(await screen.findByRole('option', { name }));
+  expect(screen.getByRole('grid', { name: /existing rack \/ crate/i })).toBeInTheDocument();
+  await pickLocation(user, name);
 }
 
 async function chooseCrateColor(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -255,9 +256,8 @@ describe('BulkPlaceDialog — book crates', () => {
     renderDialog(MIXED);
     await open(user);
     // The option itself no longer offers a crate.
-    await user.click(screen.getByRole('combobox'));
-    expect(await screen.findByRole('option', { name: '+ New rack' })).toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: '+ New rack' }));
+    expect(screen.getByRole('button', { name: '+ New rack' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+ New rack' }));
 
     expect(screen.queryByLabelText(/crate number/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/rack number/i)).toBeInTheDocument();
@@ -883,7 +883,12 @@ describe('BulkPlaceDialog — the warehouse Site (L121)', () => {
     renderWithSite(MIXED);
     await open(user);
     expect(screen.getByRole('dialog')).toHaveTextContent(/into one rack or crate, or onto a site\./i);
-    await chooseDestination(user, 'Main Distribution Center (site)');
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
+    await chooseDestination(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
     expect(mockBulkPlace.mock.calls[0]![0].destination).toEqual({ existingLocationId: 'site-mdc' });
@@ -894,8 +899,13 @@ describe('BulkPlaceDialog — the warehouse Site (L121)', () => {
     const user = userEvent.setup();
     renderWithSite(ROWS);
     await open(user);
-    await user.click(screen.getByRole('combobox', { name: /existing rack, crate or site/i }));
-    await user.click(await screen.findByRole('option', { name: 'Main Distribution Center (site)' }));
+    expect(screen.getByRole('grid', { name: /existing rack, crate or site/i })).toBeInTheDocument();
+    // A Site is said to be one (#1022 review, 4): its own section and name.
+    expect(screen.getByRole('gridcell', { name: 'Site Main Distribution Center' })).toBeInTheDocument();
+    expect(screen.getByRole('rowgroup', { name: 'Sites' })).toContainElement(
+      screen.getByRole('gridcell', { name: 'Site Main Distribution Center' }),
+    );
+    await pickLocation(user, 'Main Distribution Center');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
     expect(mockBulkPlace.mock.calls[0]![0].destination).toEqual({ existingLocationId: 'site-mdc' });

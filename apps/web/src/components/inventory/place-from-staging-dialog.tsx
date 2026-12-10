@@ -27,6 +27,10 @@ import {
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
 import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
+import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
 } from '@/components/inventory/placement-confirm-dialog';
@@ -53,6 +57,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { isControlFlow } from '@/lib/control-flow';
 import { crateOnRackNotice, crateOnRackSwitch } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
+import { quantitiesByLocation } from '@/lib/locations/location-grid';
 import {
   initialPlaceWarehouse,
   PLACE_WAREHOUSE_HINT,
@@ -63,7 +68,6 @@ import {
   destinationFromFields,
   destinationIsRecordedStorage,
   destinationLabel,
-  destinationOptionLabel,
   destinationPhrase,
   destinationPosition,
   EMPTY_DESTINATION_FIELDS,
@@ -83,6 +87,8 @@ import { placeStockAction } from '@/server/actions/inventory';
 
 /** Non-books only: the dropdown entry that opens the inline rack form. */
 const NEW_RACK_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_RACK_ACTION = { value: NEW_RACK_SENTINEL, label: '+ New rack / crate' };
 
 type ActionDestination = Parameters<typeof placeStockAction>[0]['destination'];
 
@@ -192,6 +198,9 @@ export function PlaceFromStagingDialog({
     : holdingDestinations;
 
   const [destId, setDestId] = React.useState<string>('');
+  // This item's quantity already on each place, for the grid's tiles (N64):
+  // the page's one batched read (placedHoldingsForItems), never a read per tile.
+  const quantitiesHere = React.useMemo(() => quantitiesByLocation(placedHoldings), [placedHoldings]);
   const [quantity, setQuantity] = React.useState(String(availableQuantity));
   const [notes, setNotes] = React.useState('');
 
@@ -875,7 +884,7 @@ export function PlaceFromStagingDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>Place from {sourceLabel.toLowerCase()}</DialogTitle>
           <DialogDescription>
@@ -930,18 +939,13 @@ export function PlaceFromStagingDialog({
                     ? 'Pick an existing rack, crate or site (optional)'
                     : 'Pick an existing rack / crate (optional)'}
                 </Label>
-                <Select value={destId} onValueChange={pickExisting}>
-                  <SelectTrigger aria-labelledby="place-existing-label">
-                    <SelectValue placeholder="Fill in from an existing location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {destinations.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {destinationOptionLabel(d)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <LocationGridPicker
+                  labelledBy="place-existing-label"
+                  options={destinations}
+                  value={destId}
+                  onChange={pickExisting}
+                  quantities={quantitiesHere}
+                />
                 {/* An EXISTING crate already carries its metadata — show it
                     rather than making the user re-type what the row holds. */}
                 {selectedDestination && (
@@ -970,19 +974,14 @@ export function PlaceFromStagingDialog({
               {/* Destination picker */}
               <div className="space-y-1.5">
                 <Label id="place-to-label">To location</Label>
-                <Select value={destId} onValueChange={pickExisting}>
-                  <SelectTrigger aria-labelledby="place-to-label">
-                    <SelectValue placeholder="Select destination" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {destinations.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {destinationOptionLabel(d)}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value={NEW_RACK_SENTINEL}>+ New rack / crate</SelectItem>
-                  </SelectContent>
-                </Select>
+                <LocationGridPicker
+                  labelledBy="place-to-label"
+                  options={destinations}
+                  value={destId}
+                  onChange={pickExisting}
+                  quantities={quantitiesHere}
+                  newAction={NEW_RACK_ACTION}
+                />
                 {crateSwitch && destId === crateSwitch.crateId && (
                   <p role="status" className="text-warning text-[12px]">
                     {crateOnRackNotice(crateSwitch.crateName)}

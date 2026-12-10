@@ -26,6 +26,10 @@ import {
   DestinationCrateNote,
 } from '@/components/inventory/crate-fields';
 import {
+  keepTouchKeyboardClosed,
+  LocationGridPicker,
+} from '@/components/inventory/location-grid-picker';
+import {
   PlacementConfirmDialog,
   type PlacementConfirmContent,
 } from '@/components/inventory/placement-confirm-dialog';
@@ -56,6 +60,7 @@ import {
   type CrateSwitch,
 } from '@/lib/locations/crate-on-rack-switch';
 import type { DestinationOption } from '@/lib/locations/destination-option';
+import { quantitiesByLocation } from '@/lib/locations/location-grid';
 import {
   destinationFromFields,
   destinationIsRecordedStorage,
@@ -78,6 +83,8 @@ import { isWritableDestination, transferableHoldings } from '@/lib/placements';
 /** NON-BOOKS only: sentinel Select value for the inline "create a new location"
  *  branch — mirrors PlaceFromStagingDialog's NEW_RACK_SENTINEL. */
 const NEW_LOCATION_SENTINEL = '__new__';
+/** The grid's "+ New" button, one object so the grid's memo holds (N64). */
+const NEW_LOCATION_ACTION = { value: NEW_LOCATION_SENTINEL, label: '+ New location…' };
 
 type ActionDestination = Parameters<typeof transferStockAction>[0]['destination'];
 
@@ -322,6 +329,22 @@ export function StockTransferDialog({
   }, [locations, fromLocation, writableWarehouseIds]);
 
   const fromLoc = locations.find((l) => l.id === fromLocation);
+
+  // THE GRID (N64): the same destinations, plus the source itself shown but
+  // not choosable, so the operator sees where the stock is coming from. The
+  // Staging source is never shown (it is never a destination either).
+  const sourceInGrid = fromLoc && fromLoc.kind !== 'staging' ? fromLoc : null;
+  const gridOptions = React.useMemo(
+    () => (sourceInGrid ? [...destinationLocations, sourceInGrid] : destinationLocations),
+    [destinationLocations, sourceInGrid],
+  );
+  const sourceGridId = sourceInGrid?.id ?? null;
+  const gridDisabledIds = React.useMemo(
+    () => (sourceGridId ? [sourceGridId] : undefined),
+    [sourceGridId],
+  );
+  // This item's quantity at each place: the holdings this dialog already has.
+  const quantitiesHere = React.useMemo(() => quantitiesByLocation(holdings), [holdings]);
   const toLoc = locations.find((l) => l.id === toLocation);
   const crossWarehouse =
     !isNew && !!fromLoc && !!toLoc && fromLoc.warehouse_id !== toLoc.warehouse_id;
@@ -731,7 +754,7 @@ export function StockTransferDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent onOpenAutoFocus={keepTouchKeyboardClosed}>
         <DialogHeader>
           <DialogTitle>Transfer stock</DialogTitle>
           <DialogDescription>
@@ -804,28 +827,18 @@ export function StockTransferDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={`${fieldId}-to`}>
+              <Label id={`${fieldId}-to-label`}>
                 {isBook ? 'To location (optional — fills in the fields below)' : 'To location'}
               </Label>
-              <Select value={toLocation} onValueChange={pickDestination}>
-                <SelectTrigger id={`${fieldId}-to`}>
-                  <SelectValue
-                    placeholder={
-                      isBook ? 'Fill in from an existing location' : 'Select destination'
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {destinationLocations.map((l) => (
-                    <SelectItem key={l.id} value={l.id}>
-                      {l.kind === 'unplaced' ? `${l.name} — off the rack, stock kept` : l.name}
-                    </SelectItem>
-                  ))}
-                  {!isBook && canCreateHere && (
-                    <SelectItem value={NEW_LOCATION_SENTINEL}>+ New location…</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              <LocationGridPicker
+                labelledBy={`${fieldId}-to-label`}
+                options={gridOptions}
+                value={toLocation}
+                onChange={pickDestination}
+                disabledIds={gridDisabledIds}
+                quantities={quantitiesHere}
+                newAction={!isBook && canCreateHere ? NEW_LOCATION_ACTION : undefined}
+              />
               {isBook && selectedOption && (
                 <DestinationCrateNote
                   crateColor={selectedOption.crateColor}

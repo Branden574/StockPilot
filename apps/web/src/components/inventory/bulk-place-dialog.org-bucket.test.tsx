@@ -13,6 +13,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { pickLocation, selectedLocation } from '@/test/location-grid';
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
@@ -114,7 +116,7 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
     await open(user);
 
     expect(warehousePicker()).toHaveTextContent('Main Warehouse');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '1-A');
+    await pickLocation(user, '1-A');
     await user.click(placeButton(2));
 
     expect(mockBulkPlace).toHaveBeenCalledOnce();
@@ -132,11 +134,11 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
     await open(user);
 
     expect(warehousePicker()).toHaveTextContent('Select a warehouse');
-    expect(screen.queryByRole('combobox', { name: 'To location' })).toBeNull();
+    expect(screen.queryByRole('grid', { name: 'To location' })).toBeNull();
     expect(placeButton(2)).toBeDisabled();
 
     await pick(user, warehousePicker(), 'Annex');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '9-C');
+    await pickLocation(user, '9-C');
     expect(placeButton(2)).toBeEnabled();
   });
 
@@ -149,13 +151,11 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
     renderDialog([row('a'), row('b')]);
     await open(user);
     expect(warehousePicker()).toHaveTextContent('Main Warehouse');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '1-A');
+    await pickLocation(user, '1-A');
     expect(placeButton(2)).toBeEnabled();
 
     await pick(user, warehousePicker(), 'Annex');
-    expect(screen.getByRole('combobox', { name: 'To location' })).toHaveTextContent(
-      'Select destination',
-    );
+    expect(selectedLocation()).toBeNull();
     expect(placeButton(2)).toBeDisabled();
     expect(mockBulkPlace).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
     renderDialog([row('a'), row('b')]);
     await open(user);
     await pick(user, warehousePicker(), 'Annex');
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), /new rack/i);
+    await pickLocation(user, /new rack/i);
     await user.type(screen.getByLabelText(/rack number/i), '14-D');
     await user.click(placeButton(2));
 
@@ -195,7 +195,7 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
       screen.getByText('1 selected row is not in any warehouse yet and goes to Annex too.'),
     ).toBeInTheDocument();
 
-    await pick(user, screen.getByRole('combobox', { name: 'To location' }), '9-C');
+    await pickLocation(user, '9-C');
     await user.click(placeButton(2));
     const input = mockBulkPlace.mock.calls[0]![0];
     expect(input.destination).toEqual({ existingLocationId: 'r-annex-9c' });
@@ -220,6 +220,7 @@ describe('BulkPlaceDialog: rows with no warehouse (B38)', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('grid')).toBeNull();
     expect(placeButton(3)).toBeDisabled();
   });
 

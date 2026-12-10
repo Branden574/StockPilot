@@ -1,0 +1,292 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import * as React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import type { LocationGridOption } from '@/lib/locations/location-grid';
+
+import { keepTouchKeyboardClosed, LocationGridPicker } from './location-grid-picker';
+
+// A spy on the tile naming, to count how many tiles draw (finding 1 of the
+// #1022 review): every tile names itself once per draw.
+const { tileNameCalls } = vi.hoisted(() => ({ tileNameCalls: { count: 0 } }));
+vi.mock('@/lib/locations/location-grid', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/locations/location-grid')>();
+  return {
+    ...actual,
+    locationTileName: (...args: Parameters<typeof actual.locationTileName>) => {
+      tileNameCalls.count += 1;
+      return actual.locationTileName(...args);
+    },
+  };
+});
+
+const rack = (name: string): LocationGridOption => ({ id: `r-${name}`, name, kind: 'rack' });
+
+const OPTIONS: LocationGridOption[] = [
+  rack('29-C'),
+  rack('3-A'),
+  rack('28-A'),
+  rack('28-C'),
+  rack('3-B'),
+  rack('28-B'),
+  { id: 'c-1', name: 'Gray #4', kind: 'crate', rackNumber: '28', rackRow: 'A' },
+  { id: 's-1', name: 'North Building', kind: '', type: 'warehouse' },
+];
+
+function Harness({
+  initial,
+  onChange,
+  ...props
+}: Partial<React.ComponentProps<typeof LocationGridPicker>> & { initial?: string }) {
+  const [value, setValue] = React.useState(initial ?? '');
+  return (
+    <>
+      <span id="to-label">To location</span>
+      <LocationGridPicker
+        labelledBy="to-label"
+        options={OPTIONS}
+        value={value}
+        {...props}
+        onChange={(id) => {
+          setValue(id);
+          onChange?.(id);
+        }}
+      />
+    </>
+  );
+}
+
+const rowNames = (grid: HTMLElement) =>
+  within(grid)
+    .getAllByRole('row')
+    .map((row) =>
+      within(row)
+        .queryAllByRole('gridcell')
+        .map((c) => c.getAttribute('aria-label')),
+    );
+
+describe('LocationGridPicker (N64)', () => {
+  it('is a grid named by its label, with racks in aisle rows in natural order', () => {
+    render(<Harness />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(rowNames(grid)).toEqual([
+      ['Rack 3-A', 'Rack 3-B'],
+      ['Rack 28-A', 'Rack 28-B', 'Rack 28-C'],
+      ['Rack 29-C'],
+      ['Crate Gray #4, on rack 28-A'],
+      ['Site North Building'],
+    ]);
+    expect(screen.getByText('Racks')).toBeInTheDocument();
+    expect(screen.getByText('Crates')).toBeInTheDocument();
+    expect(screen.getByText('Sites')).toBeInTheDocument();
+    // The crate shows the rack it sits on.
+    expect(screen.getByText('on rack 28-A')).toBeInTheDocument();
+  });
+
+  it('selects a tile on click and marks it selected', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    await user.click(screen.getByRole('gridcell', { name: 'Rack 28-B' }));
+    expect(onChange).toHaveBeenCalledWith('r-28-B');
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-B' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-A' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
+  });
+
+  it('a disabled tile (the source) cannot be chosen', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} disabledIds={['r-28-A']} />);
+    const tile = screen.getByRole('gridcell', { name: 'Rack 28-A' });
+    expect(tile).toHaveAttribute('aria-disabled', 'true');
+    await user.click(tile);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows the quantity of this item already on a place', () => {
+    render(<Harness quantities={{ 'r-28-C': 12 }} />);
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-C, 12 here' })).toBeInTheDocument();
+  });
+
+  it('arrow keys move between tiles; Enter and Space select', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    // One tab stop: the first tile when nothing is chosen.
+    await user.click(screen.getByRole('searchbox', { name: 'Search racks' }));
+    await user.tab();
+    expect(screen.getByRole('gridcell', { name: 'Rack 3-A' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('gridcell', { name: 'Rack 3-B' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    // The end of a row runs on to the next row.
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-A' })).toHaveFocus();
+    await user.keyboard('{ArrowRight}{ArrowDown}');
+    // Down keeps the column where the next row has one, else its last tile.
+    expect(screen.getByRole('gridcell', { name: 'Rack 29-C' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-A' })).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('gridcell', { name: 'Rack 3-B' })).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(screen.getByRole('gridcell', { name: 'Rack 3-B' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('r-3-B');
+    await user.keyboard('{ArrowDown} ');
+    expect(onChange).toHaveBeenLastCalledWith('r-28-B');
+  });
+
+  it('the chosen tile is the tab stop', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial="r-29-C" />);
+    await user.click(screen.getByRole('searchbox', { name: 'Search racks' }));
+    await user.tab();
+    expect(screen.getByRole('gridcell', { name: 'Rack 29-C' })).toHaveFocus();
+  });
+
+  it('search narrows the grid as you type and Escape clears it', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const search = screen.getByRole('searchbox', { name: 'Search racks' });
+    await user.type(search, '28');
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    expect(rowNames(grid)).toEqual([
+      ['Rack 28-A', 'Rack 28-B', 'Rack 28-C'],
+      ['Crate Gray #4, on rack 28-A'],
+    ]);
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(within(grid).getAllByRole('gridcell')).toHaveLength(8);
+  });
+
+  it('says so when the search matches nothing', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={OPTIONS.filter((o) => o.kind !== '')} />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search racks' }), 'zzz');
+    expect(screen.getByText('No racks match "zzz".')).toBeInTheDocument();
+  });
+
+  it('Escape in the search clears it without closing the dialog; a second Escape closes', async () => {
+    const user = userEvent.setup();
+    function InDialog() {
+      const [open, setOpen] = React.useState(true);
+      return (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Place</DialogTitle>
+            <Harness />
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<InDialog />);
+    const search = screen.getByRole('searchbox', { name: 'Search racks' });
+    await user.type(search, '28');
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('offers the new-place action as a pressed toggle with its existing words', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness onChange={onChange} newAction={{ value: '__new__', label: '+ New rack / crate' }} />,
+    );
+    const button = screen.getByRole('button', { name: '+ New rack / crate' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await user.click(button);
+    expect(onChange).toHaveBeenCalledWith('__new__');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('says plainly when there is nothing to pick', () => {
+    render(<Harness options={[]} />);
+    expect(screen.getByText('No racks to choose from.')).toBeInTheDocument();
+  });
+
+  it('typing elsewhere in the dialog redraws no tile (#1022 review, 1)', async () => {
+    const user = userEvent.setup();
+    function WithNotes() {
+      const [notes, setNotes] = React.useState('');
+      return (
+        <>
+          <label htmlFor="notes">Notes</label>
+          <input id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <Harness />
+        </>
+      );
+    }
+    render(<WithNotes />);
+    const before = tileNameCalls.count;
+    await user.type(screen.getByLabelText('Notes'), 'four');
+    expect(tileNameCalls.count).toBe(before);
+    // Choosing still redraws, so the highlight moves.
+    await user.click(screen.getByRole('gridcell', { name: 'Rack 28-B' }));
+    expect(screen.getByRole('gridcell', { name: 'Rack 28-B' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('says "places", not "racks", when a site can be picked (#1022 review, 8)', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search racks' }), 'zzz');
+    expect(screen.getByText('No places match "zzz".')).toBeInTheDocument();
+  });
+});
+
+describe('keepTouchKeyboardClosed (#1022 review, 2)', () => {
+  const realMatchMedia = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  function pointer(coarse: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
+
+  function InDialog() {
+    return (
+      <Dialog open>
+        <DialogContent aria-describedby={undefined} onOpenAutoFocus={keepTouchKeyboardClosed}>
+          <DialogTitle>Place</DialogTitle>
+          <Harness />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  it('on a touch screen the dialog opens with its frame focused, not the search box', () => {
+    pointer(true);
+    render(<InDialog />);
+    expect(screen.getByRole('searchbox', { name: 'Search racks' })).not.toHaveFocus();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('with a mouse the first field still takes focus as before', () => {
+    pointer(false);
+    render(<InDialog />);
+    expect(screen.getByRole('searchbox', { name: 'Search racks' })).toHaveFocus();
+  });
+});
