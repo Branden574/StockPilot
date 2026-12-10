@@ -139,6 +139,8 @@ const S2_IDS = [
   // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: without it): the count notes and maintenance release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
   // Re-pinned by wn/whats-new-1210d (2026-12-10; was: without them): the PO import review release is published at the top and the filtered counts phone release directly below the phone release, so a list of newer releases takes both.
+  // Re-pinned by wn/phone-n93-published (2026-12-10; was: the list without it): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is the newest of the releases listed here.
+  'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
   'po-import-long-descriptions-2026-12',
   'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
   'phone-filtered-counts-2026-12',
@@ -461,7 +463,7 @@ describe('the update-ready-and-fixes release', () => {
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
       // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the filtered counts phone release as the second draft): it is published, and the N93 phone draft is the one draft after the Liquid Glass placeholder.
       'liquid-glass-2026-11',
-      'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
+      // Re-pinned by wn/phone-n93-published (2026-12-10; was: the N93 phone draft as the one draft after the Liquid Glass placeholder): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is published and only the placeholder is a draft.
     ]);
   });
 
@@ -718,7 +720,8 @@ describe('the update-ready-and-fixes release', () => {
         // Re-pinned by docs/whats-new-count-screen-large-text (2026-12-02; was: .slice(52, 56)): the open cycle count at the largest text sizes release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
         // Re-pinned by docs/whats-new-paused-key-list (2026-12-02; was: .slice(55, 59)): the paused key list release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
         // Re-pinned by wn/whats-new-1210d (2026-12-10; was: .slice(95, 99)): two more releases are published above these (the PO import review release and the filtered counts phone release), so the slice moves down by two.
-        .slice(97, 101),
+        // Re-pinned by wn/phone-n93-published (2026-12-10; was: slice(97, 101)): the Grid one-column phone release is published above these (its read comes first in a list of newer reads), so the slice takes one more.
+        .slice(98, 102),
     ).toEqual([...NEWER_IDS, ID]);
     // Re-pinned in the review round of docs/whats-new-2026-11-02c (2026-11-02; was: NEWER_IDS before #461, [authenticator, retries, ID] before #471, [ID] after #471): the two releases in LATER_IDS, published later and unseen on each of these phones, reach this member and come first.
     const [webFixes, charters] = LATER_IDS as [string, string];

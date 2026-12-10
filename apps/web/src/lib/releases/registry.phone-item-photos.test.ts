@@ -31,7 +31,8 @@ const AT = '2026-11-30T11:23:00Z';
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the Liquid Glass placeholder takes its minute.
 // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
-const MAINT_AT = '2026-12-10T11:02:00Z';
+// Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
+const MAINT_AT = '2026-12-10T17:32:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.

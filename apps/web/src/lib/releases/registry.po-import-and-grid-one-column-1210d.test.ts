@@ -22,12 +22,21 @@ import { RELEASES } from './registry';
  *   (N93, merged acf0934e6 at 2026-12-10T11:15:07Z). Its sentences are pinned to apps/mobile on main.
  *   When the phone update is published: status 'published', publishedAt the whole minute after the update, the placeholder to the
  *   same minute, and the tests below that say "draft" edited, not loosened.
+ *
+ * Re-pinned by wn/phone-n93-published (2026-12-10): the phone release is PUBLISHED at 2026-12-10T17:32:00Z, the whole minute after
+ * its update was created (update id 01a26102-c336-7297-8ebb-d3a14a6c45b2, group 9ff8832d-a371-471d-9bf4-961534db11d2, runtime 1.5.0,
+ * built from 79e3f0adc, which has #1060 and its follow-up #1062, created 2026-12-10T17:31:40.726Z). It is now RELEASES[1], directly
+ * below the Liquid Glass placeholder, which holds the same minute; the PO import release is RELEASES[2]. The draft-only tests below
+ * are turned round at full strength (offered to the readers its entry reaches, in the fingerprint, in old phone announcements).
  */
 const WEB_ID = 'po-import-long-descriptions-2026-12';
 const WEB_ENTRY = 'po-import-long-description-keeps-internal-item-on-screen';
 const PHONE_ID = 'phone-grid-one-column-at-the-largest-text-sizes-2026-12';
 const PHONE_ENTRY = 'phone-grid-one-card-per-row-at-the-largest-text-sizes';
 const WEB_AT = '2026-12-10T11:02:00Z';
+const PHONE_AT = '2026-12-10T17:32:00Z';
+const PHONE_UPDATE_CREATED = '2026-12-10T17:31:40.726Z';
+const phoneOneColumnRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T17:33:00Z', read_at: '2026-12-10T17:33:00Z' };
 const web_ = () => RELEASES.find((r) => r.id === WEB_ID)!;
 const phone_ = () => RELEASES.find((r) => r.id === PHONE_ID)!;
 const webEntry = () => web_().entries.find((e) => e.id === WEB_ENTRY)!;
@@ -46,19 +55,24 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const noPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 describe('the PO import release: order, status and date', () => {
-  it('is published directly below the Liquid Glass placeholder, above the phone release, on a whole minute in the past after the deployment, and the placeholder takes the same minute', () => {
+  // Re-pinned by wn/phone-n93-published (2026-12-10; was: "is published directly below the Liquid Glass placeholder, above the phone release, ... and the placeholder takes the same minute"): the Grid one-column phone release is published above it, so this release is directly below that one and the placeholder takes the phone release's minute.
+  it('is published directly below the Grid one-column phone release, above the phone release, on a whole minute in the past after the deployment, and the Grid release (not this one) sets the placeholder minute', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]?.id).toBe(WEB_ID);
-    expect(RELEASES[2]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    expect(RELEASES[3]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
     expect(Date.parse(WEB_AT) % 60_000).toBe(0);
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T11:01:45Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
-    expect(RELEASES[0]!.publishedAt).toBe(WEB_AT);
-    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(WEB_ID);
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: toBe(WEB_AT) and the newest published release this one): the Grid one-column phone release is published at 2026-12-10T17:32:00Z above this one, so the placeholder takes that minute and that release is the newest published release.
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
+    expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(WEB_AT));
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(PHONE_ID);
     expect(web_().entries.map((e) => e.id)).toEqual([WEB_ENTRY]);
     expect(web_().title).toBe('Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen');
     expect(phone_().title).toBe('Phone: the Items and Books Grid is one card per row at the largest text sizes');
@@ -116,41 +130,68 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
     expect(audienceIncludes(webEntry().audience, noPermission)).toBe(false);
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(WEB_ID);
     expect(visibleReleases(RELEASES, noModule).map((r) => r.id)).not.toContain(WEB_ID);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(WEB_ID);
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: nothing read): the Grid one-column phone release is the newest notice, so it is read first and this release is the next notice.
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(PHONE_ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneOneColumnRead], null).latestUnread?.id).toBe(WEB_ID);
   });
 });
 
-describe('the N93 phone release: a draft that never leaves the server', () => {
-  it('sits below the filtered counts phone release, is a draft held at the minute of the newest published phone release, and validates', () => {
+// Re-pinned by wn/phone-n93-published (2026-12-10; was: "the N93 phone release: a draft that never leaves the server"): the release is published, so the checks that it was offered to no reader are turned round at full strength.
+describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
+  it('sits directly below the Liquid Glass placeholder and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[3]?.id).toBe('phone-filtered-counts-2026-12');
-    expect(RELEASES[4]?.id).toBe(PHONE_ID);
-    expect(phone_().status).toBe('draft');
+    expect(RELEASES[1]?.id).toBe(PHONE_ID);
+    expect(RELEASES[2]?.id).toBe(WEB_ID);
+    expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
-    expect(phone_().publishedAt).toBe('2026-12-10T10:05:00Z');
+    expect(phone_().publishedAt).toBe(PHONE_AT);
+    expect(Date.parse(PHONE_AT) % 60_000).toBe(0);
+    expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse(PHONE_UPDATE_CREATED));
+    expect(Date.parse(PHONE_AT) - Date.parse(PHONE_UPDATE_CREATED)).toBeLessThan(60_000);
+    expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
+    expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse(web_().publishedAt));
+    expect(RELEASES[0]!.publishedAt).toBe(PHONE_AT);
     expect(phone_().entries.map((e) => e.id)).toEqual([PHONE_ENTRY]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('is offered to no reader: not in any list, notice or old phone announcement, and not in the key /api/version serves', () => {
-    for (const viewer of [everything, noModule, noPermission]) {
-      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(PHONE_ID);
-      const list = buildReleaseList(RELEASES, viewer, [], null);
-      expect(list.releases.map((r) => r.id)).not.toContain(PHONE_ID);
-      expect(list.latestUnread?.id).not.toBe(PHONE_ID);
-      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((a) => a.id)).not.toContain(PHONE_ID);
-    }
-    expect(registryFingerprint(RELEASES)).not.toContain(PHONE_ID);
-    expect(registryFingerprint(RELEASES)).toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
+  it('is offered to a reader its entry reaches (items:read), in the list, as the newest notice and in old phone announcements, and to no reader it does not reach', () => {
+    expect(audienceIncludes(phoneEntry().audience, everything)).toBe(true);
+    expect(audienceIncludes(phoneEntry().audience, noPermission)).toBe(false);
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(PHONE_ID);
+    expect(visibleReleases(RELEASES, noPermission).map((r) => r.id)).not.toContain(PHONE_ID);
+    const list = buildReleaseList(RELEASES, everything, [], null);
+    expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
+    expect(list.releases[0]?.id).toBe(PHONE_ID);
+    expect(list.latestUnread?.id).toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((a) => a.id)).toContain(PHONE_ID);
+    expect(buildReleaseList(RELEASES, everything, [phoneOneColumnRead], null).latestUnread?.id).not.toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, { [PHONE_ID]: true }).map((a) => a.id)).not.toContain(PHONE_ID);
+    // A member the entry does not reach (no items:read) is never offered it, in the list, the notice or an old phone's announcements.
+    const none = buildReleaseList(RELEASES, noPermission, [], null);
+    expect(none.releases.map((r) => r.id)).not.toContain(PHONE_ID);
+    expect(none.latestUnread?.id).not.toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, noPermission, {}).map((a) => a.id)).not.toContain(PHONE_ID);
   });
 
-  it('the registry carries the publish steps, in words, above the draft', () => {
+  it('is in the key /api/version serves, as the newest published release at revision 1', () => {
+    expect(registryFingerprint(RELEASES)).toContain(PHONE_ID);
+    expect(registryFingerprint(RELEASES).startsWith(`${PHONE_ID}@1:published`)).toBe(true);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
+  });
+
+  it('the registry says, above the phone release, which update it went out with and which pull requests it holds', () => {
     const t = source('registry.ts');
     const at = t.indexOf(`id: '${PHONE_ID}'`);
     const block = t.slice(Math.max(0, at - 3000), at);
-    expect(block).toContain("change `status: 'draft'` to `status: 'published'`");
-    expect(block).toContain('set `publishedAt` to the whole minute at or after the update went live');
-    expect(block).toContain("Liquid Glass placeholder's `publishedAt`");
+    expect(block).toContain('PUBLISHED 2026-12-10T17:32:00Z');
+    expect(block).toContain('#1060');
+    expect(block).toContain('#1062');
+    expect(block).toContain('update group 9ff8832d-a371-471d-9bf4-961534db11d2');
+    expect(block).toContain('update id 01a26102-c336-7297-8ebb-d3a14a6c45b2');
+    expect(block).toContain('2026-12-10T17:31:40.726Z');
+    expect(block).toContain('Runtime 1.4.0 got no update');
+    expect(block).not.toContain("change `status: 'draft'`");
   });
 });
 
@@ -177,6 +218,9 @@ describe('the N93 phone entry: the words are pinned to the code on main (#1060)'
     const cell = mobileSrc('src/components/photo-grid-cell.tsx');
     expect(cell).toContain('numberOfLines={stacked ? undefined : 1}');
     expect(phoneEntry().howItAffectsYou).toContain('At the other text sizes nothing changes');
+    // Added by wn/phone-n93-published (2026-12-10): the follow-up (#1062, simulator walk H2) keeps the place across the column change.
+    expect(phoneEntry().howItAffectsYou).toContain('When a change of text size moves the Grid between two columns and one, it keeps your place.');
+    expect(mobileSrc('src/lib/use-keep-grid-place.ts')).toContain('const target = rowAtColumns(kept, from, columns);')
     expect(lib()).toContain('return 2;');
   });
 

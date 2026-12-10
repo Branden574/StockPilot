@@ -275,7 +275,10 @@ export const RELEASES: Release[] = [
     // help line) is published at 2026-12-10T10:05:00Z, directly below this one, above the Item cost history release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) below is
     // dated 2026-12-10T11:02:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T11:02:00Z',
+    // Moved again by wn/phone-n93-published (2026-12-10; was: '2026-12-10T11:02:00Z'): the phone release (Items and Books Grid one
+    // card per row at the largest text sizes) is published at 2026-12-10T17:32:00Z, directly below this one, above the PO import
+    // review release, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T17:32:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -360,6 +363,44 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T17:32:00Z: N93 (#1060, merged acf0934e6 at 2026-12-10T11:15:07Z) with its follow-up (#1062, merged 79e3f0adc:
+  // the Grid keeps its place when a text-size change also changes the column count). At the largest text sizes (a text scale above
+  // 1.4, the accessibility sizes) the Items and Books Grid is one full-width column instead of two to four, so names and locations
+  // wrap at spaces and not in the middle of a word, and the card's photo stops at 160 pt (STACKED_THUMB_MAX) instead of the width
+  // of the screen. It reached phones with the OTA for runtime 1.5.0 built from main 79e3f0adc, which has both #1060 and #1062:
+  // update group 9ff8832d-a371-471d-9bf4-961534db11d2, update id 01a26102-c336-7297-8ebb-d3a14a6c45b2, created
+  // 2026-12-10T17:31:40.726Z, so publishedAt is the first whole minute after it. Runtime 1.4.0 got no update (refused by the native check), which is what the
+  // summary's sentence about older versions says. Published by wn/phone-n93-published (was: a draft with publishedAt
+  // 2026-12-10T10:05:00Z, below the filtered counts release); it is now the newest release, directly below the Liquid Glass
+  // placeholder, which holds the same minute. The keep-your-place sentence in howItAffectsYou is from simulator walk H2 (Items and
+  // Books Grid, default to the largest size and back: the same card going up, about one row above coming back).
+  // Who is told: the Grid is on the Items tab, which items:read opens, and on Books where Books is on (as the N79 entry in the
+  // phone release below, which names items:read alone).
+  {
+    id: 'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the Items and Books Grid is one card per row at the largest text sizes',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the Items and Books Grid show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
+    publishedAt: '2026-12-10T17:32:00Z',
+    entries: [
+      {
+        id: 'phone-grid-one-card-per-row-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Items and Books',
+        title: 'At the largest text sizes, the Items and Books Grid shows one card per row',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items and Books Grid now show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
+        whyItMatters:
+          'Before, the Grid kept two or more cards in a row at these sizes, so a card was too narrow for its words and a name could break in the middle of a word.',
+        howItAffectsYou:
+          'In this one-column view the card\'s photo does not grow to the width of the card: it stops at 160 points wide instead of filling the card. When a change of text size moves the Grid between two columns and one, it keeps your place. At the other text sizes nothing changes, and this does not change the Table view.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
       },
     ],
   },
@@ -604,46 +645,6 @@ export const RELEASES: Release[] = [
         whatToDo:
           'Open a count and tap Print count sheet. On a long count, print every part.',
         audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
-      },
-    ],
-  },
-  // DRAFT: N93 (#1060, merged acf0934e6 at 2026-12-10T11:15:07Z): at the largest text sizes (a text scale above 1.4, the accessibility sizes)
-  // the Items and Books Grid is one full-width column instead of two to four, so names and locations wrap at spaces and not in
-  // the middle of a word, and the card's photo stops at 160 pt (STACKED_THUMB_MAX) instead of the width of the screen. It
-  // reaches phones with the NEXT phone update (runtime 1.5.0; #1060 merged after the update of 2026-12-10T10:04Z, so no phone has it), so it stays a draft, and a draft
-  // never leaves the server (logic.ts visibleReleases and registryFingerprint). TO PUBLISH, when that update is live (check
-  // the update group with `eas update:list`, and that its head has #1060):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute at or after the update went live, and move the release to directly below the
-  //      Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase going down);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
-  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
-  //   5. read each sentence against apps/mobile at the head the update was built from.
-  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
-  // Who is told: the Grid is on the Items tab, which items:read opens, and on Books where Books is on (as the N79 entry above,
-  // which names items:read alone).
-  {
-    id: 'phone-grid-one-column-at-the-largest-text-sizes-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Phone: the Items and Books Grid is one card per row at the largest text sizes',
-    summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), at the largest text sizes the Items and Books Grid show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
-    publishedAt: '2026-12-10T10:05:00Z',
-    entries: [
-      {
-        id: 'phone-grid-one-card-per-row-at-the-largest-text-sizes',
-        category: 'fixed',
-        area: 'Items and Books',
-        title: 'At the largest text sizes, the Items and Books Grid shows one card per row',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, at the largest text sizes, the Items and Books Grid now show one card per row, so names and locations wrap at spaces instead of breaking in the middle of a word.',
-        whyItMatters:
-          'Before, the Grid kept two or more cards in a row at these sizes, so a card was too narrow for its words and a name could break in the middle of a word.',
-        howItAffectsYou:
-          'In this one-column view the card\'s photo does not grow to the width of the card: it stops at 160 points wide instead of filling the card. At the other text sizes nothing changes, and this does not change the Table view.',
-        whatToDo: 'No action needed.',
-        audience: { anyPermission: ['items:read'] },
       },
     ],
   },

@@ -51,7 +51,8 @@ describe('the web list limits and small fixes releases', () => {
     // Re-pinned by docs/whats-new-b84 (2026-12-06; was: LIMITS_AT): the Liquid Glass placeholder now takes the AI Assistant chat on screen release's minute.
     // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: '2026-12-06T04:14:00Z'): the Liquid Glass placeholder now takes the email changes started in StockPilot release's minute.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the Liquid Glass placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T11:02:00Z');
+    // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     expect(Date.parse(LIMITS_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(LIMITS_AT)).toBeGreaterThan(Date.parse(FIXES_AT));
     expect(Date.parse(FIXES_AT)).toBeGreaterThan(
