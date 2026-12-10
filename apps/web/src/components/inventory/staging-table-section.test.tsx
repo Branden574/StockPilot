@@ -353,7 +353,7 @@ describe('Staging Place destinations: the warehouse Site (L121)', () => {
 
   it("offers the warehouse's racks and crates first, then its Sites; never Staging, Unplaced or a legacy shelf", async () => {
     // Sites come LAST (slice 3 review, F3): the owner's 2026-09-24 direction is
-    // that stock with no rack lands in Unplaced and L4L's Warehouse A Site stays a
+    // that stock with no rack lands in Unplaced and ACE's Warehouse A Site stays a
     // label, so the Site must not be the first of 87 put-away options.
     calls.locations = [
       loc({ id: 'r-1a', name: '1-A', kind: 'rack', type: 'shelf', rack_number: '1', rack_row: 'A' }),

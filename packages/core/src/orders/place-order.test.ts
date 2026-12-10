@@ -342,7 +342,7 @@ describe("orderCreateRequestSchema: every refusal, with core's words", () => {
     ],
     [
       'a delivery whose site id is not a uuid (a client fault, not a pickup with a site)',
-      body({ fulfillmentType: 'delivery', deliveryCharterId: 'clovis' }),
+      body({ fulfillmentType: 'delivery', deliveryCharterId: 'elmont' }),
       'invalid',
       'deliveryCharterId',
       ORDER_BODY_UNREADABLE_COPY,

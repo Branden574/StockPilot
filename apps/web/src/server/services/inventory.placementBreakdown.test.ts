@@ -36,7 +36,7 @@ describe('InventoryService.placementBreakdown', () => {
 
   // ── NULL locations.kind IS the Site encoding ────────────────────────────
   // 0292/0331 + reference_locations_kind_null_is_a_site: a Site row is stored
-  // with kind NULL and is never backfilled (L4L's Main Warehouse holds 405 units that
+  // with kind NULL and is never backfilled (ACE's Main Warehouse holds 405 units that
   // way; 5 of Demo Co's 8 active locations are NULL-kind). The row SUMMARY
   // already counts those units as PLACED (derivePlacement subtracts only
   // staged + unplaced), but this breakdown coalesced NULL → 'unplaced' and

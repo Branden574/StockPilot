@@ -769,7 +769,7 @@ describe('evaluateForSync — count_variance (F1-2)', () => {
   });
 
   // Mutation caught: opening regardless of age (dropping the window) — 9 old
-  // L4L variances would open on day one; or treating old ones as absent, which
+  // ACE variances would open on day one; or treating old ones as absent, which
   // would RESOLVE an open row just because time passed.
   it('an older variance is HELD: it neither opens nor resolves', async () => {
     const { e } = await evaluateCounts([

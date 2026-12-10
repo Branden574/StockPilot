@@ -44,7 +44,7 @@ function fullPayload(): DigestPayload {
   return {
     lowStock: [
       {
-        warehouseName: 'DCIV — Fresno',
+        warehouseName: 'DCIV — Ashton',
         items: [
           {
             id: UUIDS.item,
@@ -89,8 +89,8 @@ function fullPayload(): DigestPayload {
       {
         id: UUIDS.cc,
         countNumber: 18,
-        scopeLabel: 'CVW — Manchester',
-        warehouseName: 'CVW — Manchester',
+        scopeLabel: 'ALP — Brookfield',
+        warehouseName: 'ALP — Brookfield',
         startedAt: '2026-07-16T09:00:00Z',
         totalLines: 44,
         countedLines: 18,
@@ -112,7 +112,7 @@ function emptyPayload(): DigestPayload {
 }
 
 const OPTS = {
-  orgName: 'L4L North Region',
+  orgName: 'ACE North Region',
   appUrl: 'https://app.test',
   settingsUrl: 'https://app.test/dashboard/settings/notifications',
   recipientName: 'Dana Whitfield',
@@ -198,7 +198,7 @@ describe('when the digest says it is sent', () => {
     // East of UTC+10 the run is already Tuesday.
     expect(digestScheduleLabel('Australia/Sydney', summer)).toMatch(/^Tuesdays at 12:00 AM /);
     // A zone this runtime does not know falls back like every other surface.
-    expect(digestScheduleLabel('America/Fresno', summer)).toBe('Mondays at 7:00 AM PDT');
+    expect(digestScheduleLabel('America/Ashton', summer)).toBe('Mondays at 7:00 AM PDT');
   });
 
   it('prints it in the footer, for the Monday digest and for a preview', () => {
@@ -283,12 +283,12 @@ describe('weekly digest — full payload', () => {
     // Exceptions.
     expect(html).toContain('Needs action');
     expect(html).toContain('2 items at or below reorder point');
-    expect(html).toContain('Insulated Bottle 24 oz is out at DCIV — Fresno');
+    expect(html).toContain('Insulated Bottle 24 oz is out at DCIV — Ashton');
     expect(html).toContain('1 purchase order overdue');
     expect(html).toContain('PO-2041');
     // In-progress rows (cycle counts).
     expect(html).toContain('In progress');
-    expect(html).toContain('Cycle count CC-000018 — CVW — Manchester');
+    expect(html).toContain('Cycle count CC-000018 — ALP — Brookfield');
     expect(html).toContain('18/44 counted');
     // Single CTA to the dashboard.
     expect(html).toContain('Open dashboard &rarr;');
@@ -402,7 +402,7 @@ describe('section gating — extended, not replaced', () => {
     expect(html).not.toContain('PO-2041');
     // Enabled sections still render.
     expect(html).toContain('Low stock');
-    expect(html).toContain('Cycle count CC-000018 — CVW — Manchester');
+    expect(html).toContain('Cycle count CC-000018 — ALP — Brookfield');
   });
 
   it('keeps the cron empty-skip contract intact when everything is opted out', () => {
@@ -482,7 +482,7 @@ describe('plain-text part (unchanged from the legacy renderer)', () => {
   it('names each open count by its reference and its real scope', () => {
     const payload = fullPayload();
     payload.openCycleCounts = [
-      { ...payload.openCycleCounts[0]!, countNumber: 18, scopeLabel: 'CVW — Manchester' },
+      { ...payload.openCycleCounts[0]!, countNumber: 18, scopeLabel: 'ALP — Brookfield' },
       { ...payload.openCycleCounts[0]!, id: 'cc-sel', countNumber: 19, scopeLabel: 'Selected items', warehouseName: null },
       { ...payload.openCycleCounts[0]!, id: 'cc-old', countNumber: null, scopeLabel: 'All warehouses', warehouseName: null },
     ];
@@ -491,7 +491,7 @@ describe('plain-text part (unchanged from the legacy renderer)', () => {
       appUrl: OPTS.appUrl,
       settingsUrl: OPTS.settingsUrl,
     });
-    expect(text).toMatch(/ {2}CC-000018 · .* · CVW — Manchester · 18\/44 counted/);
+    expect(text).toMatch(/ {2}CC-000018 · .* · ALP — Brookfield · 18\/44 counted/);
     expect(text).toMatch(/ {2}CC-000019 · .* · Selected items · /);
     // No number: no made-up reference, and never the old "Unassigned".
     expect(text).toMatch(/\n {2}\d+\/\d+\/\d+ · All warehouses · /);

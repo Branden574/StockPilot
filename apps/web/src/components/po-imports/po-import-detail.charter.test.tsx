@@ -115,8 +115,8 @@ const SUGGESTED_LINE: LineWithSuggestion = {
   auxiliary_number: null,
   coa_code: null,
   item_id: null,
-  suggested_item_id: 'itm-cvw',
-  suggestionLabel: 'Chromebook · SKU-X · CVW',
+  suggested_item_id: 'itm-alp',
+  suggestionLabel: 'Chromebook · SKU-X · ALP',
   match_status: 'suggested',
   match_confidence: null,
   extraction_confidence: null,
@@ -147,7 +147,7 @@ const MAPPED_LINE: PoImportLineRow = {
 type DetailItems = ComponentProps<typeof PoImportDetail>['items'];
 
 const ITEMS: DetailItems = [
-  { id: 'itm-cvw', sku: 'SKU-X', name: 'Chromebook', quantityOnHand: 500, createdAt: '2024-01-01T00:00:00Z' },
+  { id: 'itm-alp', sku: 'SKU-X', name: 'Chromebook', quantityOnHand: 500, createdAt: '2024-01-01T00:00:00Z' },
   { id: 'itm-mapped', sku: 'BW-01', name: 'Blue Widget', quantityOnHand: 250, createdAt: '2024-01-01T00:00:00Z' },
 ];
 

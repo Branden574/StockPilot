@@ -1,5 +1,5 @@
 /**
- * A synthetic Items view shaped like L4L North Region's, plus a small
+ * A synthetic Items view shaped like ACE North Region's, plus a small
  * in-memory stand-in for PostgREST that answers the queries the Items list
  * loaders send (server/loaders/inventory-list.ts).
  *

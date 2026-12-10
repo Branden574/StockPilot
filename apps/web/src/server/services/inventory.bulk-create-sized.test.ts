@@ -30,7 +30,7 @@ import { audit, auditMany } from './audit';
 import { InventoryService } from './inventory';
 
 const BASE_INPUT = {
-  baseName: 'L4L Black T-Shirt',
+  baseName: 'ACE Black T-Shirt',
   baseSku: 'SP-OKX68-UAA',
   baseBarcode: null,
   description: null,
@@ -218,7 +218,7 @@ describe('InventoryService.bulkCreateSizedVariants', () => {
     });
 
     expect(stub.insertedItems).toHaveLength(2);
-    expect(stub.insertedItems[0]?.name).toBe('L4L Black T-Shirt - S');
+    expect(stub.insertedItems[0]?.name).toBe('ACE Black T-Shirt - S');
     expect(stub.insertedItems[0]?.sku).toBe('SP-OKX68-UAA-S');
     // Inserted at 0; the requested quantities are opened through the ledger.
     expect(stub.insertedItems[0]?.quantity_on_hand).toBe(0);
@@ -232,7 +232,7 @@ describe('InventoryService.bulkCreateSizedVariants', () => {
     expect(stub.insertedItems[0]?.unit_of_measure).toBe('unit');
     expect(stub.insertedItems[0]?.charter_id).toBeNull();
     expect((stub.insertedItems[0]?.custom_fields as Record<string, unknown>).size).toBe('S');
-    expect(stub.insertedItems[1]?.name).toBe('L4L Black T-Shirt - M');
+    expect(stub.insertedItems[1]?.name).toBe('ACE Black T-Shirt - M');
     expect(stub.insertedItems[1]?.sku).toBe('SP-OKX68-UAA-M');
     expect(res.rows).toHaveLength(2);
     // No rack was typed in BASE_INPUT, so there is nothing to warn about — the

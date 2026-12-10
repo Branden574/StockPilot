@@ -77,14 +77,14 @@ describe('OrderRequestsService.get requester resolution', () => {
         requester_user_id: null,
         requester_name: 'Lena Hale',
         requester_email: 'lena@example.org',
-        requester_org_label: 'Clovis',
+        requester_org_label: 'Elmont',
       }),
     );
     const detail = await svc(stub).get('ord-1');
     expect(detail.requesterName).toBe('Lena Hale');
     expect(detail.requesterEmail).toBe('lena@example.org');
     // requesterDisplay DOES carry the org suffix — name cells must not.
-    expect(detail.requesterDisplay).toBe('Lena Hale · Clovis');
+    expect(detail.requesterDisplay).toBe('Lena Hale · Elmont');
   });
 
   it('free-text column wins over the profile when both are present', async () => {

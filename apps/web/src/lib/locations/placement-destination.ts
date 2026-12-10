@@ -282,7 +282,7 @@ export function destinationPhrase(dest: ChosenDestination): string {
 // ═══════════════════════════════════════════════════════════════════════════
 // THE FOUR FIELDS ARE THE DESTINATION — put-away for BOOKS after Maus I
 //
-// THE DEFECT (L4L, 2026-08-17). The book dialogs offered a flat list of
+// THE DEFECT (ACE, 2026-08-17). The book dialogs offered a flat list of
 // EXISTING location rows plus a "+ New rack / crate" sentinel that hid the
 // crate fields two clicks deep on a "kind" toggle. Most crates in this
 // warehouse are label-only — 113 of 124 books record a crate, the org has ONE
@@ -518,7 +518,7 @@ export function fieldsAreRackOnly(fields: DestinationFields): boolean {
  * Owner decision D1 (2026-08-17): putting stock into the crate a book's own
  * label names — the dialogs' DEFAULT destination, seeded from the recorded
  * storage — is a STOCK operation, not location administration. For 113 of
- * L4L's 124 books that crate exists ONLY as the label, so the put-away must
+ * ACE's 124 books that crate exists ONLY as the label, so the put-away must
  * mint the row, and the server does that under `stock:transfer` (or
  * `locations:manage`) through the SECURITY DEFINER `mint_placement_location`
  * (migration 0340), invoked ONLY from the placement path

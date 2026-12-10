@@ -22,13 +22,13 @@ describe('ItemCell', () => {
   it('prints the name (the page`s own link), the size badge, the chip and the mono SKU line', () => {
     render(
       <ItemCell
-        name={<Link href="/dashboard/inventory/i1">L4L Polo — Men’s</Link>}
+        name={<Link href="/dashboard/inventory/i1">ACE Polo — Men’s</Link>}
         badge={<SizeBadge>8 sizes</SizeBadge>}
         chip={<span>In group Polos</span>}
         sku="SP-POM-8SZ"
       />,
     );
-    expect(screen.getByRole('link', { name: 'L4L Polo — Men’s' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'ACE Polo — Men’s' })).toHaveAttribute(
       'href',
       '/dashboard/inventory/i1',
     );

@@ -14,7 +14,7 @@ import {
   DELIVERY_REQUEST_CC_NOTICE,
 } from '../orders/delivery-request-recipients';
 import {
-  L4L_MAINTENANCE_EMAIL,
+  SAMPLE_MAINTENANCE_EMAIL,
   maintenanceRecipientsForRouting,
 } from '../maintenance/constants';
 
@@ -134,8 +134,8 @@ describe('recipientsForRouting — what a surface may compose with, per state', 
     expect(d?.to).toBe(DELIVERY_REQUEST_EMAIL.to);
     expect(d?.cc).toBe(DELIVERY_REQUEST_EMAIL.cc);
     const m = maintenanceRecipientsForRouting({ state: 'fallback' });
-    expect(m?.to).toBe(L4L_MAINTENANCE_EMAIL.to);
-    expect(m?.cc).toBe(L4L_MAINTENANCE_EMAIL.cc);
+    expect(m?.to).toBe(SAMPLE_MAINTENANCE_EMAIL.to);
+    expect(m?.cc).toBe(SAMPLE_MAINTENANCE_EMAIL.cc);
   });
 
   it('VALID: the stored recipients, branded — never the constants', () => {

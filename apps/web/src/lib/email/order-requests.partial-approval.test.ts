@@ -82,7 +82,7 @@ function wire(holds: { data: unknown; error: { message: string } | null }): Supa
     'order_request_lines.select': { data: LINES, error: null },
     'stock_reservations.select': holds as never,
     'warehouses.select.maybeSingle': {
-      data: { name: 'Fresno DC', code: 'DCIV', address: { city: 'Fresno' } },
+      data: { name: 'Ashton DC', code: 'DCIV', address: { city: 'Ashton' } },
       error: null,
     },
     'user_profiles.select.maybeSingle': { data: { full_name: 'Morgan Diaz', email: 'morgan@example.org' }, error: null },
@@ -224,7 +224,7 @@ describe('the approved email says what is held (L86)', () => {
     // Reserved, and the motion caption said the order "is reserved". Now none
     // of them claims a reservation, and no ship date is promised.
     expect(args.html).not.toMatch(/Reserved \d/);
-    expect(args.html).toContain('Approved. 8 units across 2 lines from DCIV — Fresno.');
+    expect(args.html).toContain('Approved. 8 units across 2 lines from DCIV — Ashton.');
     expect(args.html).toMatch(/>Contents<\/div>/);
     expect(args.html).not.toMatch(/>Reserved<\/div>/);
     expect(args.html).not.toMatch(/your order is reserved|part of your order is reserved/);

@@ -205,7 +205,7 @@ describe('PlaceFromStagingDialog — new-rack confirmation', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // BOOK CRATES — THE FOUR FIELDS ARE THE DESTINATION
 //
-// Maus I / The Joy Luck Club, L4L, 2026-08-17. This dialog offered a flat list
+// Maus I / The Joy Luck Club, ACE, 2026-08-17. This dialog offered a flat list
 // of EXISTING location rows plus "+ New rack / crate", which hid the crate
 // fields behind a Rack|Crate toggle. Most crates in that warehouse are label-
 // only (113 of 124 books record a crate; the org has ONE crate row), so "Red 4
@@ -232,8 +232,8 @@ const IN_RED_4_ON_38B: BookStorageInfo = {
   crateLabel: 'Red 4',
 };
 
-/** L4L's shape: rack 38-B has a row, crate Red 4 does NOT. */
-const L4L_DESTINATIONS = [
+/** ACE's shape: rack 38-B has a row, crate Red 4 does NOT. */
+const ACE_DESTINATIONS = [
   ...DESTINATIONS,
   { id: 'r-38b', name: '38-B', kind: 'rack', rackNumber: '38', rackRow: 'B', crateColor: null, crateNumber: null },
 ];
@@ -330,9 +330,9 @@ describe('PlaceFromStagingDialog — book crate controls', () => {
 
   it('THE DEFAULT SUBMIT places into the exact recorded crate-on-rack: no gate, no acknowledgement, no typo guard', async () => {
     const user = userEvent.setup();
-    // Red 4 on rack 38-B. Rack 38-B has a row; crate Red 4 does not — the L4L
+    // Red 4 on rack 38-B. Rack 38-B has a row; crate Red 4 does not — the ACE
     // shape. Before this fix "Red 4 on 38-B" was unreachable from this dialog.
-    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: L4L_DESTINATIONS });
+    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: ACE_DESTINATIONS });
     await openDialog(user);
     await user.click(screen.getByRole('button', { name: /place stock/i }));
 
@@ -495,7 +495,7 @@ describe('PlaceFromStagingDialog — book crate controls', () => {
 
   it('BLANKING the crate is the explicit no-crate choice: the gate asks, and Continue clears', async () => {
     const user = userEvent.setup();
-    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: L4L_DESTINATIONS });
+    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: ACE_DESTINATIONS });
     await openDialog(user);
     await blankCrate(user);
     await user.click(screen.getByRole('button', { name: /place stock/i }));
@@ -1278,7 +1278,7 @@ describe('PlaceFromStagingDialog — book crate controls', () => {
       ok: true,
       data: { toLocationId: 'r-38b', crateSyncCratePreserved: true },
     });
-    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: L4L_DESTINATIONS });
+    renderBookDialog({ bookStorage: IN_RED_4_ON_38B, destinations: ACE_DESTINATIONS });
     await openDialog(user);
     await user.click(screen.getByRole('button', { name: /place stock/i }));
 
@@ -1407,7 +1407,7 @@ describe('PlaceFromStagingDialog — the warehouse Site (L121)', () => {
 // The list now carries the warehouse's Site (L121). A typed rack resolves on
 // the server only among racks and crates (LocationsService.findRackOrCrate
 // filters by kind), so a Site named "WH4" never answers a typed "WH4": the
-// server mints a real rack WH4 and stamps the item's rack label with it. L4L's
+// server mints a real rack WH4 and stamps the item's rack label with it. ACE's
 // Site IS named WH4 (the 2026-09-24 "items went under rack WH4" report), so the
 // guard must still ask "Create new rack WH4?", the needs-mint check must still
 // see a mint, and no near-miss ("C4", "4", "WH4-A") may offer the Site as a

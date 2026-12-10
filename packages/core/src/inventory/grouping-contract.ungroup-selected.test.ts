@@ -817,27 +817,27 @@ describe('a size taken out of its family whose name ends in a size', () => {
     });
 
   it('is still listed with the other sizes of its name under one header (why the words are needed)', () => {
-    const names = ['L4L - Pink Shirt - S', 'L4L - Pink Shirt - M', 'L4L - Pink Shirt - L'];
+    const names = ['ACE - Pink Shirt - S', 'ACE - Pink Shirt - M', 'ACE - Pink Shirt - L'];
     const before = compose(names.map((name, i) => ({ id: id(i + 1), name, fam: FAM })));
     const after = compose(names.map((name, i) => ({ id: id(i + 1), name, fam: null })));
     const runOf = (list: typeof before) => {
       const e = list.find((x) => x.kind === 'run');
       return e && e.kind === 'run' ? e.run : null;
     };
-    expect(runOf(before)?.baseName).toBe('L4L - Pink Shirt');
-    expect(runOf(after)?.baseName).toBe('L4L - Pink Shirt');
+    expect(runOf(before)?.baseName).toBe('ACE - Pink Shirt');
+    expect(runOf(after)?.baseName).toBe('ACE - Pink Shirt');
     expect(runOf(after)?.members).toHaveLength(3);
     // The bar no longer offers Ungroup for them: a name-only run is nothing to undo.
     expect(shownUnderByRecord(after, (r) => r.id).size).toBe(0);
   });
 
   it('the review says so when any record leaving its family has a name that ends in a size', () => {
-    expect(familyStaysListedByName([{ name: 'L4L - Pink Shirt - S' }], 'items')).toBe(true);
+    expect(familyStaysListedByName([{ name: 'ACE - Pink Shirt - S' }], 'items')).toBe(true);
     expect(familyStaysListedByName([{ name: 'Polo' }, { name: 'Hoodie 2XL' }], 'items')).toBe(true);
     expect(familyStaysListedByName([{ name: 'Polo' }, { name: 'Record 3' }], 'items')).toBe(false);
     expect(familyStaysListedByName([], 'items')).toBe(false);
     // The Books list builds no size runs, so the words would not be true there.
-    expect(familyStaysListedByName([{ name: 'L4L - Pink Shirt - S' }], 'books')).toBe(false);
+    expect(familyStaysListedByName([{ name: 'ACE - Pink Shirt - S' }], 'books')).toBe(false);
   });
 
   it('the result says so only for records the unlink changed', () => {

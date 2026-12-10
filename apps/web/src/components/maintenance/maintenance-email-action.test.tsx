@@ -37,7 +37,7 @@ import { MaintenanceShareLinkProvider, useMaintenanceShareLink } from './share-l
 import {
   brandMaintenanceRecipients,
   DRAFT_URL_LIMIT,
-  L4L_MAINTENANCE_RECIPIENTS,
+  SAMPLE_MAINTENANCE_RECIPIENTS,
   prepareMaintenanceEmail,
   type MaintenanceEmailContent,
   type MaintenanceEmailInput,
@@ -47,10 +47,10 @@ import {
  *  sample pair, standing in for what the server resolves for a configured
  *  org, so every existing pin stays on pre-feature behavior. */
 const TEST_ROUTING = {
-  to: L4L_MAINTENANCE_RECIPIENTS.to,
-  cc: L4L_MAINTENANCE_RECIPIENTS.cc,
-  toName: L4L_MAINTENANCE_RECIPIENTS.toName,
-  ccName: L4L_MAINTENANCE_RECIPIENTS.ccName,
+  to: SAMPLE_MAINTENANCE_RECIPIENTS.to,
+  cc: SAMPLE_MAINTENANCE_RECIPIENTS.cc,
+  toName: SAMPLE_MAINTENANCE_RECIPIENTS.toName,
+  ccName: SAMPLE_MAINTENANCE_RECIPIENTS.ccName,
 };
 
 /** The branded form of TEST_ROUTING, as the component builds it. */
@@ -66,7 +66,7 @@ const INPUT: MaintenanceEmailContent = {
   requesterName: 'Jane Smith',
   requesterEmail: null,
   requesterPhone: null,
-  siteName: 'Fresno Learning Center',
+  siteName: 'Ashton Learning Center',
   department: null,
   building: null,
   roomOrArea: null,
@@ -98,7 +98,7 @@ const CONDENSED_BUT_FITS_INPUT: MaintenanceEmailContent = {
   requesterName: 'Jane Smith',
   requesterEmail: 'jane.smith@sampleorg.test',
   requesterPhone: '(555) 555-0199',
-  siteName: 'Fresno Learning Center',
+  siteName: 'Ashton Learning Center',
   department: 'Operations',
   building: 'Main Building',
   roomOrArea: 'Room 204',
@@ -108,7 +108,7 @@ const CONDENSED_BUT_FITS_INPUT: MaintenanceEmailContent = {
     sku: 'HVAC-WALL-204',
     barcode: '012345678905',
     modelNumber: 'ACX-9000',
-    warehouseName: 'Fresno Distribution Center',
+    warehouseName: 'Ashton Distribution Center',
     locationName: 'Room 204 Closet',
     url: 'https://stockpilotusa.com/dashboard/inventory/11111111-1111-1111-1111-111111111111',
   },
@@ -191,7 +191,7 @@ describe('WEB DEFAULT PIN: the no-options prepare this component performs is fit
   // branded recipients built from the routing DTO it was handed.
   const LONG_DESCRIPTION_INPUT: MaintenanceEmailInput = {
     ...LONG_DESCRIPTION_CONTENT,
-    recipients: L4L_MAINTENANCE_RECIPIENTS,
+    recipients: SAMPLE_MAINTENANCE_RECIPIENTS,
   };
 
   it('an undeclared transport is fitted against the web url this component opens, and stays within the limit', () => {

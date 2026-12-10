@@ -61,7 +61,7 @@ export interface CountPickerPlan {
 /**
  * Word-AND search groups — the exact pattern the Items tab builds inline:
  * every word of the query must match SOMEWHERE across name / sku /
- * barcode, so "purple shirt" finds "L4L Purple T-Shirt". Values are
+ * barcode, so "purple shirt" finds "ACE Purple T-Shirt". Values are
  * double-quoted so PostgREST-reserved chars (, ( ) . — common in titles,
  * model numbers and pasted ISBNs) stay literal.
  */

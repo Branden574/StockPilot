@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 
 import {
   DRAFT_URL_LIMIT,
-  L4L_MAINTENANCE_RECIPIENTS,
+  SAMPLE_MAINTENANCE_RECIPIENTS,
   maintenanceRecipientsForRouting,
   type MaintenanceEmailInput,
 } from '@stockpilot/core';
@@ -56,7 +56,7 @@ const INPUT: MaintenanceEmailInput = {
   // Per-org email routing (migration 0337): recipients are builder INPUT.
   // The compiled pair keeps every pin below on pre-feature behavior until
   // the mobile routing wiring lands.
-  recipients: L4L_MAINTENANCE_RECIPIENTS,
+  recipients: SAMPLE_MAINTENANCE_RECIPIENTS,
   requestNumber: 'MR-2026-000123',
   subject: 'AC broken',
   description: 'Warm air.',
@@ -395,7 +395,7 @@ describe('the maintenance email is fitted against the url this phone will open',
     category: 'Heating or air conditioning',
     requesterEmail: 'jane.smith@sampleorg.test',
     requesterPhone: '(555) 555-0199',
-    siteName: 'Fresno Learning Center',
+    siteName: 'Ashton Learning Center',
     department: 'Operations',
     building: 'Main Building',
     roomOrArea: 'Room 204',
@@ -872,7 +872,7 @@ describe('maintenanceEmailInputForRouting (THE matrix cell: compose input or not
   it("'fallback' (pre-feature server ONLY) composes with the compiled pair", () => {
     const input = maintenanceEmailInputForRouting(CONTENT, { state: 'fallback' });
     expect(input).not.toBeNull();
-    expect(input!.recipients).toBe(L4L_MAINTENANCE_RECIPIENTS);
+    expect(input!.recipients).toBe(SAMPLE_MAINTENANCE_RECIPIENTS);
   });
 
   it("MUTATION PIN: 'unset' and 'invalid' return NULL — the compose actions hide, and NOTHING substitutes the compiled constants", () => {

@@ -49,7 +49,7 @@ const WITH_ADDRESS = {
   code: 'RDG',
   address: {
     line1: '1200 A Very Long Industrial Parkway Building 7',
-    city: 'Fresno',
+    city: 'Ashton',
     region: 'CA',
     postalCode: '93706',
     country: 'USA',
@@ -91,7 +91,7 @@ describe('ChartersManager', () => {
     renderManager();
     expect(screen.getByText('Needed for shipping labels')).toBeInTheDocument();
     const address = screen.getByText(
-      /1200 A Very Long Industrial Parkway Building 7, Fresno, CA 93706, USA/,
+      /1200 A Very Long Industrial Parkway Building 7, Ashton, CA 93706, USA/,
     );
     const cell = address.closest('td')!;
     expect(cell.className).toMatch(/max-w-\[280px\]/);
@@ -195,7 +195,7 @@ describe('ChartersManager', () => {
       address: {
         line1: '1200 A Very Long Industrial Parkway Building 7',
         line2: undefined,
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'CA',
         postalCode: undefined,
         country: 'USA',

@@ -404,7 +404,7 @@ describe("RentalCreateForm — the viewer's own cart", () => {
 
 // ═══ RENTAL PHOTOS: WITH THE PAGE, CORRECTED BY A RENTALS-ONLY READ ═══
 //
-// L4L, 2026-09-25: rental photos appeared about five seconds after the page.
+// ACE, 2026-09-25: rental photos appeared about five seconds after the page.
 // The form asked for photos of EVERY item in the warehouse (includeRentals=1).
 // The page now ships photos in its HTML from the warehouse photo map, which is
 // up to 4 hours old; the form reads the rental items' photos fresh and changes

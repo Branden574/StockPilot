@@ -44,7 +44,7 @@ describe('getOrgEmailRouting', () => {
     });
   });
 
-  it("MUTATION KILL: any OTHER read error is 'unset' (hidden), never 'fallback' — a transient error must not mail L4L", async () => {
+  it("MUTATION KILL: any OTHER read error is 'unset' (hidden), never 'fallback' — a transient error must not mail ACE", async () => {
     dbState.error = { code: 'XX000', message: 'boom' };
     await expect(getOrgEmailRouting('org-1', 'delivery_request')).resolves.toEqual({
       state: 'unset',

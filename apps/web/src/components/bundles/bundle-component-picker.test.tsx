@@ -322,7 +322,7 @@ describe('answers', () => {
         item('b', long, {
           item_type: 'book',
           awaiting_first_receipt: true,
-          warehouse_name: 'Learn4Life Distribution Center 4',
+          warehouse_name: 'Brightpath Distribution Center 4',
         }),
       ],
     });
@@ -618,7 +618,7 @@ describe('a barcode scanner (the code and Enter, faster than the search)', () =>
     answers.set(HP, {
       items: [
         item('a', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'Warehouse A' }),
-        item('b', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'CVW' }),
+        item('b', 'Harry Potter', { barcode: HP, match: 'exact', warehouse_name: 'ALP' }),
       ],
     });
     const onAdd = renderPicker();

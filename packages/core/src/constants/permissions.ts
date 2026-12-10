@@ -122,7 +122,7 @@ export const PERMISSIONS = [
   // profiles and size scales, override product grouping, and change an
   // item's tracking mode. Gated by the off-by-default `sports` module.
   'sports:manage',
-  // Maintenance requests (maintenance_requests module — L4L only for now).
+  // Maintenance requests (maintenance_requests module — ACE only for now).
   // submit: create + view own + reopen own draft + add photos pre-archive.
   // read_all: see every request in the org (NOT internal notes, NOT config).
   // manage: assign a local StockPilot owner, internal notes, archive/correct.

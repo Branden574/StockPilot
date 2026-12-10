@@ -633,7 +633,7 @@ describe('POST /api/v1/items/[id]/transfer — a new destination may be a crate 
 // The Staff preset holds stock:transfer and NOT locations:manage. Before this,
 // the mint went through LocationsService.create (asserts locations:manage), so
 // staff saw "needs the Manage locations permission" on every label-only crated
-// book (113 of L4L's 124) and could only place onto the bare rack — the
+// book (113 of ACE's 124) and could only place onto the bare rack — the
 // crate-erasing path. Now the mint is the placement path's own
 // findOrCreatePlacementDestination -> mint_placement_location (0340), gated on
 // stock:transfer OR locations:manage, and the function re-checks org +

@@ -30,7 +30,7 @@ import { POST } from './route';
 // staffer (a 0207 override) still had every phone tap succeed. It also skipped
 // the service's archived-item refusal, its "a manual add must NOT land in
 // Staging" location resolution, its draw mode 'any' for null-location removals
-// (the L4L 2026-08-17 `insufficient_placed_stock` incident), its audit row and
+// (the ACE 2026-08-17 `insufficient_placed_stock` incident), its audit row and
 // its stock.low dispatch.
 //
 // This route is the parity twin of remove-stock/route.ts and carries the same

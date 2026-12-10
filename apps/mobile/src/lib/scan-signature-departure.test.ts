@@ -50,7 +50,7 @@ const SO100 = {
     { orderRequestLineId: 'l-nb', name: 'Notebook', requested: 30, fulfilled: 0, picked: 30 },
     {
       orderRequestLineId: 'l-pen',
-      name: 'L4L - Pen Black & Rose Gold',
+      name: 'ACE - Pen Black & Rose Gold',
       requested: 60,
       fulfilled: 0,
       picked: 0,
@@ -120,7 +120,7 @@ describe('scanSignatureDeparture', () => {
       { orderRequestLineId: 'l-nb', name: 'Notebook', requested: 30, fulfilled: 0, picked: 30 },
       {
         orderRequestLineId: 'l-pen',
-        name: 'L4L - Pen Black & Rose Gold',
+        name: 'ACE - Pen Black & Rose Gold',
         requested: 60,
         fulfilled: 0,
         picked: pickedPen,
@@ -131,7 +131,7 @@ describe('scanSignatureDeparture', () => {
   it("SO-000100 at pickup: asks first, in the order screen's words, and Fix the order hands over the short line", () => {
     const risk = scanSignatureDeparture(order('staged_for_pickup', 0));
     expect(risk).not.toBeNull();
-    expect(risk!.message).toContain('0 of 60 L4L - Pen Black & Rose Gold');
+    expect(risk!.message).toContain('0 of 60 ACE - Pen Black & Rose Gold');
     expect(risk!.confirmLabel).toBe('Record signature anyway');
     const onFix = vi.fn();
     const onProceed = vi.fn();

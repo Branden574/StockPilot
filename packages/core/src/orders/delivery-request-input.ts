@@ -76,7 +76,7 @@ export interface DeliveryRequestOrderData {
    *
    * Deliberately NOT the profile's full name: each surface builds this label
    * with its own last-resort wording ("(team member)", "External requester ·
-   * Clovis"), and those are display decisions that belong to the surface. What
+   * Elmont"), and those are display decisions that belong to the surface. What
    * belongs here is the RULE for choosing between the column and the label,
    * which is the thing that drifted.
    */

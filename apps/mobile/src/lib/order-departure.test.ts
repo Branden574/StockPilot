@@ -14,7 +14,7 @@ import {
 
 const PENS: DepartureOrderLine = {
   orderRequestLineId: 'line-pens',
-  name: 'L4L - Pen Black & Rose Gold',
+  name: 'ACE - Pen Black & Rose Gold',
   requested: 60,
   fulfilled: 0,
   picked: 0,
@@ -36,7 +36,7 @@ describe('orderDepartureRisk', () => {
     expect(risk).not.toBeNull();
     expect(risk!.title).toBe('Not everything is picked');
     expect(risk!.message).toBe(
-      "1 line is short: 0 of 60 L4L - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
+      "1 line is short: 0 of 60 ACE - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
     );
     expect(risk!.confirmLabel).toBe('Send it anyway');
     expect(risk!.cancelLabel).toBe('Fix the order');
@@ -82,7 +82,7 @@ describe('orderDepartureRisk', () => {
       { status: 'staged_for_pickup', lines: [{ ...PENS, fulfilled: 10, picked: 20 }] },
       'signature',
     );
-    expect(risk!.message).toMatch(/^1 line is short: 20 of 50 L4L - Pen Black & Rose Gold\./);
+    expect(risk!.message).toMatch(/^1 line is short: 20 of 50 ACE - Pen Black & Rose Gold\./);
   });
 });
 

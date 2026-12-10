@@ -12,8 +12,8 @@ import { inviteExpiredDescription } from './invite-copy';
  */
 describe('inviteExpiredDescription', () => {
   it('asks someone at the organization when its name is known', () => {
-    expect(inviteExpiredDescription('Learn4Life')).toBe(
-      'Ask someone at Learn4Life to invite you again.',
+    expect(inviteExpiredDescription('Brightpath')).toBe(
+      'Ask someone at Brightpath to invite you again.',
     );
   });
 

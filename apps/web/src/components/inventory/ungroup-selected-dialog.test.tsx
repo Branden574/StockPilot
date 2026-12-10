@@ -183,7 +183,7 @@ describe('UngroupSelectedDialog', () => {
       ids,
       sizes.map((sz, i) =>
         record(i + 1, {
-          name: `L4L - Pink Shirt - ${sz}`,
+          name: `ACE - Pink Shirt - ${sz}`,
           productGroupId: FAM,
           productGroupName: 'Pink Shirt',
           variantSize: sz,

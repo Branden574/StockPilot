@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
-// 2026-09-29, L4L: a Product in "Jerseys" failed three times with the toast
+// 2026-09-29, ACE: a Product in "Jerseys" failed three times with the toast
 // "A size is required for this product." while the form said "Sizes
 // (optional)" and, in "Jerseys details", "Size (optional)" with placeholder
 // "10.5" (not even a size on the Jerseys letter scale).
@@ -49,7 +49,7 @@ const WAREHOUSE_ID = '66666666-6666-6666-6666-666666666666';
 const APPAREL_SCALE = '5ca1e000-0000-0000-0000-000000000001';
 const SHOE_SCALE = '5ca1e000-0000-0000-0000-000000000002';
 
-/** L4L's Jerseys, as production has it: sized, on the letter scale. */
+/** ACE's Jerseys, as production has it: sized, on the letter scale. */
 const JERSEYS: Category = {
   id: JERSEYS_ID,
   name: 'Jerseys',

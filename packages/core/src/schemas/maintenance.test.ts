@@ -79,7 +79,7 @@ describe('maintenanceRequestFormSchema — happy path', () => {
 
 /**
  * BINDING CONSTRAINT: no recipient field exists anywhere in this schema.
- * Recipients are server constants (L4L_MAINTENANCE_EMAIL) — a client can
+ * Recipients are server constants (SAMPLE_MAINTENANCE_EMAIL) — a client can
  * never supply them. `.strict()` at the (only) object depth means any
  * unrecognized key, including a recipient-shaped one, is a hard rejection,
  * not silent stripping.

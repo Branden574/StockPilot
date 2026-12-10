@@ -7,7 +7,7 @@
  * kind)`. So the NAME is the identity, and the decision this file pins is that
  * a crate's name carries the rack it SITS ON.
  *
- * WHY IT HAD TO — production, L4L North Region, books carrying BOTH summaries:
+ * WHY IT HAD TO — production, ACE North Region, books carrying BOTH summaries:
  *
  *   gray "BIN"        → 43-B, 43-C, 42-B, 42-C, 41-C   (FIVE distinct bins)
  *   yellow 5          → 40-B, 40-C

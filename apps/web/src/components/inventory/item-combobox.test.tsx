@@ -47,7 +47,7 @@ describe('ItemCombobox search haystack (issue: on-hand counts polluted matching)
 describe('ItemCombobox with two records that share a SKU and a name', () => {
   const TWINS: ComboboxItem[] = [
     { id: 'warehouse-a', sku: 'POLO-M', name: 'Polo shirt', detail: '12 on hand' },
-    { id: 'cvw', sku: 'POLO-M', name: 'Polo shirt', detail: '3 on hand' },
+    { id: 'alp', sku: 'POLO-M', name: 'Polo shirt', detail: '3 on hand' },
   ];
 
   it('keeps them two rows: one lit at a time, and the keyboard reaches the second', async () => {
@@ -63,7 +63,7 @@ describe('ItemCombobox with two records that share a SKU and a name', () => {
     expect(lit).toHaveLength(1);
     expect(lit[0]).toHaveTextContent('3 on hand');
     await user.keyboard('{Enter}');
-    expect(onChange).toHaveBeenCalledWith('cvw');
+    expect(onChange).toHaveBeenCalledWith('alp');
   });
 
   it('still finds both by SKU or name, and never by the detail text', async () => {

@@ -30,7 +30,7 @@ vi.mock('./supabase', () => {
 
 const { loadWarehouseRackNames } = await import('./warehouse-racks');
 
-// Warehouse A's real neighbourhood on 2026-09-24 (L4L North Region).
+// Warehouse A's real neighbourhood on 2026-09-24 (ACE North Region).
 const WAREHOUSE_A = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
 
 describe('checkCreateRack — the New Item screen must ask before a rack is minted', () => {

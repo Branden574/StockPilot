@@ -52,7 +52,7 @@ describe('countPickerPlan — embedded cycle-count picker query plan', () => {
 
 describe('searchWordGroups — the Items tab\'s word-AND ilike pattern', () => {
   it('builds one name/sku/barcode group per word so every word must match somewhere', () => {
-    // "purple shirt" must find "L4L Purple T-Shirt": two AND-ed groups,
+    // "purple shirt" must find "ACE Purple T-Shirt": two AND-ed groups,
     // each spanning all three columns.
     expect(searchWordGroups('purple shirt')).toEqual([
       'name.ilike."%purple%",sku.ilike."%purple%",barcode.ilike."%purple%"',

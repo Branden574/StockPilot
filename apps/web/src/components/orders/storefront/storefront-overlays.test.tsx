@@ -51,7 +51,7 @@ const PLACED = {
 const ITEM: CatalogItem = {
   id: 'i-1',
   sku: 'APP-POLO-W',
-  name: "L4L Polo (Women's)",
+  name: "ACE Polo (Women's)",
   warehouseId: 'wh-1',
   quantityOnHand: 10,
   reservedQuantity: 0,
@@ -77,7 +77,7 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     summary: {
       warehouseName: 'Warehouse A',
       method: 'delivery' as const,
-      deliverTo: 'CVW Clovis',
+      deliverTo: 'ALP Elmont',
       requestedFor: 'Carsten Hartley-Fowler',
       requesterEmail: 'carsten@site1.test',
       orgTimezone: 'America/Los_Angeles',
@@ -85,9 +85,9 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     neededBy: '2026-08-05T09:00',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
-      address: { line1: '1200 Test Ave', city: 'Fresno', region: 'California', postalCode: '93612' },
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
+      address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
     },
     deliveryRecipients: TEST_ROUTING,
     submitting: false,
@@ -187,7 +187,7 @@ describe('ReviewModal success stage', () => {
         summary={{
           warehouseName: 'Warehouse A',
           method: 'delivery',
-          deliverTo: 'CVW Clovis',
+          deliverTo: 'ALP Elmont',
           requestedFor: 'X',
           requesterEmail: null,
           orgTimezone: 'America/Los_Angeles',
@@ -259,7 +259,7 @@ describe('ReviewModal accessibility', () => {
       summary: {
         warehouseName: 'Warehouse A',
         method: 'delivery',
-        deliverTo: 'CVW Clovis',
+        deliverTo: 'ALP Elmont',
         requestedFor: 'Carsten Hartley-Fowler',
         requesterEmail: 'carsten@site1.test',
         orgTimezone: 'America/Los_Angeles',
@@ -330,7 +330,7 @@ describe('ReviewModal accessibility', () => {
       summary: {
         warehouseName: 'Warehouse A',
         method: 'delivery',
-        deliverTo: 'CVW Clovis',
+        deliverTo: 'ALP Elmont',
         requestedFor: 'Carsten Hartley-Fowler',
         requesterEmail: 'carsten@site1.test',
         orgTimezone: 'America/Los_Angeles',

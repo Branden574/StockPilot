@@ -15,7 +15,7 @@ import { CreateItemsModal } from './create-items-modal';
 
 import type { PoImportLineRow } from '@/server/services/po-imports';
 
-// The line whose vendor part number matches an existing CVW-charter item's
+// The line whose vendor part number matches an existing ALP-charter item's
 // barcode. Every item this feature creates sets barcode = vendor_item_number,
 // so the NEXT time anyone orders the same part (even under a different
 // charter, e.g. KVA), the duplicate scan comes back with a 'barcode' hit
@@ -74,7 +74,7 @@ describe('CreateItemsModal duplicate matching stays advisory', () => {
         matches: {
           [LINE.id]: [
             {
-              id: 'itm-cvw-existing',
+              id: 'itm-alp-existing',
               name: 'Chromebook 11 G9',
               sku: 'SKU-X',
               barcode: 'V-CB-1',
@@ -122,7 +122,7 @@ describe('CreateItemsModal duplicate matching stays advisory', () => {
         matches: {
           [LINE.id]: [
             {
-              id: 'itm-cvw-existing',
+              id: 'itm-alp-existing',
               name: 'Chromebook 11 G9',
               sku: 'SKU-X',
               barcode: 'V-CB-1',
@@ -151,7 +151,7 @@ describe('CreateItemsModal duplicate matching stays advisory', () => {
     };
     expect(call.decisions?.[LINE.id]).toEqual({
       mode: 'use_existing',
-      itemId: 'itm-cvw-existing',
+      itemId: 'itm-alp-existing',
     });
   });
 });

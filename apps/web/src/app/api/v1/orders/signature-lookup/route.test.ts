@@ -32,7 +32,7 @@ const RAW = '2d'.repeat(32);
 const DIGEST = sha256Hex(RAW);
 const LEGACY = 'e1'.repeat(32);
 const ORDER_ID = '0a000000-0000-4000-8000-000000000392';
-const ORG = 'org-l4l';
+const ORG = 'org-ace';
 
 function world(column: string, side: string | null, org = ORG) {
   adminHolder.client = makeSupabaseStub({

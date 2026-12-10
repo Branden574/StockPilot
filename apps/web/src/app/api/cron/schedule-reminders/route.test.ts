@@ -70,7 +70,7 @@ function eventIn(hoursFromNow: number, overrides: Record<string, unknown> = {}) 
     starts_at: new Date(Date.now() + hoursFromNow * 60 * 60 * 1000).toISOString(),
     ends_at: null,
     all_day: false,
-    location_text: 'DCIV — Fresno',
+    location_text: 'DCIV — Ashton',
     details: 'Full count of bin locations A4-01 through A4-36.',
     warehouse_id: null,
     assigned_user_id: 'user-assignee',
@@ -157,8 +157,8 @@ function stubFor(
     'organization_members.select': membersServed(),
     'user_profiles.select': {
       data: [
-        { id: 'user-assignee', email: 'assignee@l4l.example', full_name: 'Theo Marsh' },
-        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Sam Taylor' },
+        { id: 'user-assignee', email: 'assignee@ace.example', full_name: 'Theo Marsh' },
+        { id: 'user-manager', email: 'manager@ace.example', full_name: 'Sam Taylor' },
       ],
       error: null,
     },
@@ -214,7 +214,7 @@ describe('GET /api/cron/schedule-reminders', () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(2);
     const sends = sendEmailMock.mock.calls.map((c) => c[0]);
     expect(new Set(sends.map((s) => s.to))).toEqual(
-      new Set(['assignee@l4l.example', 'manager@l4l.example']),
+      new Set(['assignee@ace.example', 'manager@ace.example']),
     );
     for (const s of sends) {
       // Subject byte-identical to the legacy `Reminder: ${title} — in 1 hour`.
@@ -232,8 +232,8 @@ describe('GET /api/cron/schedule-reminders', () => {
       expect(s.html).not.toContain('<p><strong>');
     }
     // "Assigned to you" only for the assignee.
-    const assigneeSend = sends.find((s) => s.to === 'assignee@l4l.example')!;
-    const managerSend = sends.find((s) => s.to === 'manager@l4l.example')!;
+    const assigneeSend = sends.find((s) => s.to === 'assignee@ace.example')!;
+    const managerSend = sends.find((s) => s.to === 'manager@ace.example')!;
     expect(assigneeSend.html).toContain('Assigned to you');
     expect(managerSend.html).not.toContain('Assigned to you');
     // Personal greeting from full_name.
@@ -437,13 +437,13 @@ describe('GET /api/cron/schedule-reminders', () => {
         data: [
           {
             id: 'user-assignee',
-            email: 'assignee@l4l.example',
+            email: 'assignee@ace.example',
             full_name: 'Theo Marsh',
             disabled_at: null,
           },
           {
             id: 'user-manager',
-            email: 'manager@l4l.example',
+            email: 'manager@ace.example',
             full_name: 'Sam Taylor',
             disabled_at: '2026-07-30T00:00:00Z',
           },
@@ -458,7 +458,7 @@ describe('GET /api/cron/schedule-reminders', () => {
     expect(createNotificationMock).toHaveBeenCalledTimes(1);
     expect(createNotificationMock.mock.calls[0]![0]).toMatchObject({ userId: 'user-assignee' });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendEmailMock.mock.calls[0]![0].to).toBe('assignee@l4l.example');
+    expect(sendEmailMock.mock.calls[0]![0].to).toBe('assignee@ace.example');
   });
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -515,7 +515,7 @@ describe('GET /api/cron/schedule-reminders', () => {
       expect(createNotificationMock).toHaveBeenCalledTimes(1);
       expect(createNotificationMock.mock.calls[0]![0]).toMatchObject({ userId: 'user-manager' });
       expect(sendEmailMock).toHaveBeenCalledTimes(1);
-      expect(sendEmailMock.mock.calls[0]![0].to).toBe('manager@l4l.example');
+      expect(sendEmailMock.mock.calls[0]![0].to).toBe('manager@ace.example');
       // Their profile is not even read for this event.
       const profileIds = (stub.chainArgsAll.get('user_profiles.select') ?? []).flatMap(
         (args) => (args.find((a) => a[0] === 'id')?.[1] as string[] | undefined) ?? [],
@@ -537,7 +537,7 @@ describe('GET /api/cron/schedule-reminders', () => {
       expect(createNotificationMock.mock.calls.map((c) => (c[0] as { userId: string }).userId)).toEqual([
         'user-manager',
       ]);
-      expect(sendEmailMock.mock.calls.map((c) => c[0].to)).toEqual(['manager@l4l.example']);
+      expect(sendEmailMock.mock.calls.map((c) => c[0].to)).toEqual(['manager@ace.example']);
     });
 
     it('a member is still reminded, "Assigned to you", after a read of THIS event\'s org, accepted and not act-as', async () => {
@@ -546,7 +546,7 @@ describe('GET /api/cron/schedule-reminders', () => {
 
       await GET(buildRequest('Bearer test-cron-secret'));
 
-      const assigneeSend = sendEmailMock.mock.calls.map((c) => c[0]).find((s) => s.to === 'assignee@l4l.example');
+      const assigneeSend = sendEmailMock.mock.calls.map((c) => c[0]).find((s) => s.to === 'assignee@ace.example');
       expect(assigneeSend?.html).toContain('Assigned to you');
       expect(createNotificationMock.mock.calls.map((c) => (c[0] as { userId: string }).userId).sort()).toEqual([
         'user-assignee',
@@ -587,7 +587,7 @@ describe('GET /api/cron/schedule-reminders', () => {
       expect(createNotificationMock.mock.calls.map((c) => (c[0] as { userId: string }).userId)).toEqual([
         'user-manager',
       ]);
-      expect(sendEmailMock.mock.calls.map((c) => c[0].to)).toEqual(['manager@l4l.example']);
+      expect(sendEmailMock.mock.calls.map((c) => c[0].to)).toEqual(['manager@ace.example']);
       expect(vi.mocked(reportError)).toHaveBeenCalledWith(
         expect.any(Error),
         expect.objectContaining({ tag: 'cron.schedule-reminders.assignee' }),
@@ -675,7 +675,7 @@ describe('GET /api/cron/schedule-reminders', () => {
     // Assignee gets push only; manager (no pref row = fail-open) gets both.
     expect(createNotificationMock).toHaveBeenCalledTimes(2);
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendEmailMock.mock.calls[0]![0].to).toBe('manager@l4l.example');
+    expect(sendEmailMock.mock.calls[0]![0].to).toBe('manager@ace.example');
   });
 });
 
@@ -813,7 +813,7 @@ describe('GET /api/cron/schedule-reminders — long id lists', () => {
         const ids = inList(call, 'id');
         profileLists.push(ids);
         return {
-          data: ids.map((id) => ({ id, email: `${id}@l4l.example`, full_name: null, disabled_at: null })),
+          data: ids.map((id) => ({ id, email: `${id}@ace.example`, full_name: null, disabled_at: null })),
           error: null,
         };
       }) as never,
@@ -829,7 +829,7 @@ describe('GET /api/cron/schedule-reminders — long id lists', () => {
     expect(profileLists.map((l) => l.length)).toEqual([100, 50]);
     expect(prefLists.map((l) => l.length)).toEqual([100, 50]);
     const emailed = sendEmailMock.mock.calls.map((c) => c[0].to);
-    expect(emailed).toContain('mgr-149@l4l.example');
+    expect(emailed).toContain('mgr-149@ace.example');
     expect(emailed).toHaveLength(150);
   });
 

@@ -5,7 +5,7 @@
  *
  * Owner decision D1 (2026-08-17). The book put-away's default destination is
  * the crate the book's own label names ("Yellow #6 on rack 38-B"); for 113 of
- * L4L's 124 books that crate has NO `locations` row, so placing into it means
+ * ACE's 124 books that crate has NO `locations` row, so placing into it means
  * minting the row first. Through `LocationsService.create` that mint asserted
  * `locations:manage`, the Staff preset holds `stock:transfer` only, and staff
  * were pushed onto the bare rack — the crate-erasing path (Maus I).

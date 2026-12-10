@@ -498,9 +498,9 @@ describe('InventoryTable instant mode', () => {
           view: 'items',
           placement: {
             g: [
-              { locationId: 'L1', label: 'CVW-Manchester · 1-A', kind: 'rack', quantity: 75 },
-              { locationId: 'L2', label: 'CVLYII-Visalia · 1-C', kind: 'rack', quantity: 100 },
-              { locationId: 'L3', label: 'CVSII-Madera · 2-A', kind: 'rack', quantity: 106 },
+              { locationId: 'L1', label: 'ALP-Brookfield · 1-A', kind: 'rack', quantity: 75 },
+              { locationId: 'L2', label: 'ALPHII-Hilltop · 1-C', kind: 'rack', quantity: 100 },
+              { locationId: 'L3', label: 'BETII-Marlow · 2-A', kind: 'rack', quantity: 106 },
             ],
           },
         }}
@@ -510,12 +510,12 @@ describe('InventoryTable instant mode', () => {
     // ONE SKU row, headline total 281 (not three separate rows by default).
     expect(screen.getByText('281')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Acer Chromebook' })).toHaveLength(1);
-    expect(screen.queryByText('CVW-Manchester · 1-A')).not.toBeInTheDocument();
+    expect(screen.queryByText('ALP-Brookfield · 1-A')).not.toBeInTheDocument();
 
     // Expand → placements visible.
     await user.click(screen.getByRole('button', { name: /expand|show placements|SP-GDEM4-G01/i }));
-    expect(screen.getByText('CVW-Manchester · 1-A')).toBeInTheDocument();
-    expect(screen.getByText('CVSII-Madera · 2-A')).toBeInTheDocument();
+    expect(screen.getByText('ALP-Brookfield · 1-A')).toBeInTheDocument();
+    expect(screen.getByText('BETII-Marlow · 2-A')).toBeInTheDocument();
   });
 
   // `status` is a PER-PLACEMENT field — genuinely distinct inventory_items
@@ -676,7 +676,7 @@ describe('InventoryTable books SKU grouping', () => {
     );
   }
 
-  /** Two+ inventory_items rows of ONE title — the real L4L North Region
+  /** Two+ inventory_items rows of ONE title — the real ACE North Region
    *  shape ("Into Algebra 1", sp-8dem6-ab1, 3 rows). */
   function algebraRows(): InstantDatasetItem[] {
     return [
@@ -1754,7 +1754,7 @@ describe('InventoryTable streamed instant adoption (use() handoff)', () => {
     window.history.replaceState(null, '', '/dashboard/inventory');
     // Newest first: a single, then a two-size run whose second size sits
     // BELOW an unrelated row. pageSize 2 makes page 1 close early (the run
-    // does not fit after the single), exactly the L4L shape at 30.
+    // does not fit after the single), exactly the ACE shape at 30.
     const dataset = [
       item({ id: 'a', name: 'Alpha Widget', updated_at: '2026-01-05T00:00:00+00:00' }),
       item({ id: 'b', name: 'Brick Tee - S', updated_at: '2026-01-04T00:00:00+00:00' }),

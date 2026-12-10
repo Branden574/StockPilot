@@ -32,7 +32,7 @@ interface BorrowerPickerProps {
 /**
  * Who is borrowing: a team member, or ANYONE ELSE.
  *
- * L4L, 2026-09-25: "no way for someone to enter a email thats not in the
+ * ACE, 2026-09-25: "no way for someone to enter a email thats not in the
  * system". There was a way, but it was hidden: the email field appeared only
  * after a name was typed, under the open member list that covered it, and the
  * only non-member choice was a "Use as typed" row at the BOTTOM of that list.

@@ -471,7 +471,7 @@ function orderHandle(orderNumber: number | null, orderId: string): string {
   return formatOrderNumber(orderNumber) ?? orderId.replace(/-/g, '').slice(0, 8);
 }
 
-/** "CVW Clovis (CVW-CLO)" / "Mendota" — never "Mendota ()". */
+/** "ALP Elmont (ALP-CLO)" / "Mendota" — never "Mendota ()". */
 function siteLabel(site: DeliveryRequestSite): string {
   const name = toPlainTextLine(site.name);
   const code = site.code ? toPlainTextLine(site.code) : '';
@@ -497,7 +497,7 @@ function neededByLine(neededByLocal: string, tz: string): string | null {
   // `organizations.timezone` this runtime does not recognise degrades to the
   // default rather than throwing out of the caller's render — but the label
   // then has to say the zone that was actually used. Formatting in Pacific
-  // while printing "(America/Fresno)" beside it would state a specific,
+  // while printing "(America/Ashton)" beside it would state a specific,
   // checkable falsehood in mail to a warehouse, which is worse than either
   // failing or falling back honestly.
   const zone = resolveOrgTimezone(tz);
@@ -753,7 +753,7 @@ export function buildDeliveryRequestDraft(
  * DISPLAY NAMES (2026-08-01, second tenant test): the owner verified that this
  * same `mailtouri` parser handles name-addr forms ("Name <addr>") cleanly IN
  * THE PATH POSITION — his test URL produced one OWA compose chip per
- * recipient, each the display name over its address (shaped like 'Fresno
+ * recipient, each the display name over its address (shaped like 'Ashton
  * Warehouse Warehouse A <wh-a@sampleorg.test>' (To) and 'Jordan Stone
  * <jstone@site1.test>' (Cc)), correct addresses underneath.
  *

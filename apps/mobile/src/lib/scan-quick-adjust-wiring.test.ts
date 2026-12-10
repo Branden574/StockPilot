@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
  * PERMISSION — so an admin who revoked stock:adjust from a staffer (a 0207
  * override) still had every phone tap succeed. The same direct call skipped the
  * service's archived-item refusal, its "a manual add must NOT land in Staging"
- * location resolution, its draw mode 'any' for null-location removals (the L4L
+ * location resolution, its draw mode 'any' for null-location removals (the ACE
  * 2026-08-17 `insufficient_placed_stock` incident), its audit row and its
  * stock.low webhook.
  *

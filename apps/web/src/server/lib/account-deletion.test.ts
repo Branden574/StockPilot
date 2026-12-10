@@ -422,11 +422,11 @@ describe("soleOwnedOrganizationsWithMembers (0393, the trigger's predicate, read
           ? { data: [ownedRow('org-a')], error: null }
           : { data: [{ organization_id: 'org-a', role: 'staff' }], error: null };
       },
-      'organizations.select': { data: [{ id: 'org-a', name: 'Learn4Life' }], error: null },
+      'organizations.select': { data: [{ id: 'org-a', name: 'Brightpath' }], error: null },
     });
     await expect(soleOwnedOrganizationsWithMembers(stub.client, 'u-1')).resolves.toEqual({
       ok: true,
-      organizations: [{ id: 'org-a', name: 'Learn4Life' }],
+      organizations: [{ id: 'org-a', name: 'Brightpath' }],
     });
     for (const chain of stub.chainsAll.get('organization_members.select') ?? []) {
       expect(chain).toEqual(expect.arrayContaining(['not', 'is']));
@@ -489,13 +489,13 @@ describe("soleOwnedOrganizationsWithMembers (0393, the trigger's predicate, read
 
 describe('lastOwnerCopy', () => {
   it('names one organization, and points the phone to the web', () => {
-    expect(lastOwnerCopy(['Learn4Life'], 'web')).toBe(
+    expect(lastOwnerCopy(['Brightpath'], 'web')).toBe(
       // Re-pinned by the A3 review (was "Make another member the owner on the Team page"): the
       // Team page's control is "Transfer ownership…", and removing the other members also works.
-      'You are the only owner of Learn4Life. On the Team page, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
+      'You are the only owner of Brightpath. On the Team page, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
     );
-    expect(lastOwnerCopy(['Learn4Life'], 'mobile')).toBe(
-      'You are the only owner of Learn4Life. On the Team page on the web, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
+    expect(lastOwnerCopy(['Brightpath'], 'mobile')).toBe(
+      'You are the only owner of Brightpath. On the Team page on the web, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
     );
   });
 

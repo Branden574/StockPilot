@@ -155,7 +155,7 @@ function adminClient() {
       }
       if (name === 'organizations') {
         return table({
-          name: 'L4L North Region',
+          name: 'ACE North Region',
           logo_url: null,
           plan: null,
           access_tier: 'business',

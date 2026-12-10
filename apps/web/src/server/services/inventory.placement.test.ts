@@ -24,7 +24,7 @@ describe('derivePlacement', () => {
     });
   });
   it('subtracts unplaced from placed (stock sitting in the Unplaced bucket is NOT placed)', () => {
-    // The Manchester-Chromebook case: 500 on hand, all in Unplaced → 0 placed.
+    // The Brookfield-Chromebook case: 500 on hand, all in Unplaced → 0 placed.
     expect(derivePlacement(500, 0, 500)).toEqual({
       staged_quantity: 0,
       unplaced_quantity: 500,

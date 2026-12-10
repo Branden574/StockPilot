@@ -224,7 +224,7 @@ describe('buildGroupedRows — enableSizeRuns:false (Books list)', () => {
   });
 
   it('still collapses same-SKU book placements into ONE header with the summed total', () => {
-    // "Into Algebra 1" (sp-8dem6-ab1) — 3 rows on L4L North Region today.
+    // "Into Algebra 1" (sp-8dem6-ab1) — 3 rows on ACE North Region today.
     const rows = buildGroupedRows(
       [
         item({ id: 'a', sku: 'sp-8dem6-ab1', name: 'Into Algebra 1', quantity_on_hand: 4, reorder_point: 2 }),
@@ -372,10 +372,10 @@ describe('buildGroupUnits — the unit of pagination is what renders as one card
 
   it('puts a whole size run in ONE unit (items only)', () => {
     const rows = [
-      item({ id: 's1', sku: 'SH-S', name: 'L4L - Pink Shirt - S' }),
+      item({ id: 's1', sku: 'SH-S', name: 'ACE - Pink Shirt - S' }),
       item({ id: 'other', sku: 'X1', name: 'Stapler' }),
-      item({ id: 's2', sku: 'SH-L', name: 'L4L - Pink Shirt - L' }),
-      item({ id: 's3', sku: 'SH-XL', name: 'L4L - Pink Shirt - XL' }),
+      item({ id: 's2', sku: 'SH-L', name: 'ACE - Pink Shirt - L' }),
+      item({ id: 's3', sku: 'SH-XL', name: 'ACE - Pink Shirt - XL' }),
     ];
     expect(buildGroupUnits(rows).map((u) => u.map((r) => r.id))).toEqual([
       ['s1', 's2', 's3'],
@@ -390,9 +390,9 @@ describe('buildGroupUnits — the unit of pagination is what renders as one card
   it('never folds a multi-placement SKU header into a size run', () => {
     // The header's own children already expand; web gates it the same way.
     const units = buildGroupUnits([
-      item({ id: 'a', sku: 'SH-L', name: 'L4L - Pink Shirt - L' }),
-      item({ id: 'b', sku: 'SH-L', name: 'L4L - Pink Shirt - L' }),
-      item({ id: 'c', sku: 'SH-XL', name: 'L4L - Pink Shirt - XL' }),
+      item({ id: 'a', sku: 'SH-L', name: 'ACE - Pink Shirt - L' }),
+      item({ id: 'b', sku: 'SH-L', name: 'ACE - Pink Shirt - L' }),
+      item({ id: 'c', sku: 'SH-XL', name: 'ACE - Pink Shirt - XL' }),
     ]);
     expect(units.map((u) => u.map((r) => r.id))).toEqual([['a', 'b'], ['c']]);
   });

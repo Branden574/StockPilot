@@ -2,7 +2,7 @@
  * WORDING GUARD for Book Order Totals. Every line the report can show is
  * rendered here and searched:
  *   - the recorded-quantity jargon never appears ("the book", "book
- *     quantity", "on the books"; owner rule 2026-09-27: L4L stocks real
+ *     quantity", "on the books"; owner rule 2026-09-27: ACE stocks real
  *     books, so "book" means a book);
  *   - rows are never "unique titles", fulfilment is never "delivered", the
  *     generation time is never a "snapshot", and nothing is a percentage;

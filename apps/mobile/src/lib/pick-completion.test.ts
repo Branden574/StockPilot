@@ -35,7 +35,7 @@ const ORDER = '0a000000-0000-0000-0000-00000000f2a1';
 const WH = '0a000000-0000-0000-0000-0000000000a1';
 const PENS = '0a000000-0000-0000-0000-0000000000e1';
 const NOTEBOOKS = '0a000000-0000-0000-0000-0000000000e2';
-const PEN_NAME = 'L4L - Pen Black & Rose Gold';
+const PEN_NAME = 'ACE - Pen Black & Rose Gold';
 
 function item(itemId: string, over: Record<string, unknown> = {}) {
   return {

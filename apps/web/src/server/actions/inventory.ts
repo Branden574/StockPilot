@@ -679,7 +679,7 @@ const acknowledgedRackChangesSchema = z
  *
  * The gate must run BEFORE a "+ New rack / crate" row is created, or an operator
  * who taps "Go back" at the confirmation leaves an empty location behind that
- * nothing ever cleans up. (L4L runs 50 racks and zero crates, so the first
+ * nothing ever cleans up. (ACE runs 50 racks and zero crates, so the first
  * orphan would be visible clutter in their locations list.)
  *
  * So each placement action now resolves in TWO steps:

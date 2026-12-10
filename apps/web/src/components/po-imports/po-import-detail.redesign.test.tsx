@@ -86,8 +86,8 @@ const LINE_A: LineWithSuggestion = {
   auxiliary_number: null,
   coa_code: null,
   item_id: null,
-  suggested_item_id: 'itm-cvw',
-  suggestionLabel: 'Chromebook · SKU-X · CVW',
+  suggested_item_id: 'itm-alp',
+  suggestionLabel: 'Chromebook · SKU-X · ALP',
   match_status: 'suggested',
   match_confidence: null,
   extraction_confidence: null,
@@ -120,7 +120,7 @@ type DetailItems = ComponentProps<typeof PoImportDetail>['items'];
 
 const ITEMS: DetailItems = [
   {
-    id: 'itm-cvw',
+    id: 'itm-alp',
     sku: 'SKU-X',
     name: 'Chromebook',
     quantityOnHand: 500,
@@ -181,7 +181,7 @@ describe('PoImportDetail Skip boxes (shared Checkbox, keyed by line id)', () => 
   it('sends skip: true for the ticked line id only when approving', async () => {
     const user = userEvent.setup();
     // Line B is mapped, line A is skipped: nothing is unmapped, so approve opens.
-    renderDetail(HEADER, [LINE_A, { ...LINE_B, item_id: 'itm-cvw' }]);
+    renderDetail(HEADER, [LINE_A, { ...LINE_B, item_id: 'itm-alp' }]);
     await user.click(screen.getByRole('checkbox', { name: 'Skip line 1' }));
 
     await user.click(screen.getByRole('combobox', { name: 'Vendor' }));

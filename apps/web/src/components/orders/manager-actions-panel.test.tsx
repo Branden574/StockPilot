@@ -537,7 +537,7 @@ describe('ManagerActionsPanel — stock gates from readiness', () => {
 const SO_000100_CONFIRM: CompletionConfirmCopy = {
   title: 'Before you complete picking',
   paragraphs: [
-    'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+    'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
   ],
   reviewLabel: COMPLETION_REVIEW_LABEL,
   confirmLabel: COMPLETION_CONFIRM_LABEL,
@@ -555,7 +555,7 @@ const SHORT_LINES: DepartureLine[] = [
   },
   {
     lineId: 'line-pens',
-    itemName: 'L4L - Pen Black & Rose Gold',
+    itemName: 'ACE - Pen Black & Rose Gold',
     quantityRequested: 60,
     quantityFulfilled: 0,
     quantityPicked: 0,
@@ -605,7 +605,7 @@ describe('ManagerActionsPanel — the confirm before Mark picking complete (F2-2
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Before you complete picking')).toBeInTheDocument();
     expect(dialog).toHaveTextContent(
-      'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+      'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
     );
 
     await user.click(within(dialog).getByRole('button', { name: /Complete picking/ }));
@@ -799,7 +799,7 @@ describe('ManagerActionsPanel — the confirm before an order leaves short (F2-2
       expect(stageOrder).not.toHaveBeenCalled();
       const dialog = screen.getByRole('dialog');
       expect(within(dialog).getByText('Not everything is picked')).toBeInTheDocument();
-      expect(dialog).toHaveTextContent('1 line is short: 0 of 60 L4L - Pen Black & Rose Gold.');
+      expect(dialog).toHaveTextContent('1 line is short: 0 of 60 ACE - Pen Black & Rose Gold.');
       expect(within(dialog).getByRole('button', { name: 'Fix the order' })).toBeInTheDocument();
 
       await user.click(within(dialog).getByRole('button', { name: 'Stage it anyway' }));
@@ -825,7 +825,7 @@ describe('ManagerActionsPanel — the confirm before an order leaves short (F2-2
 
     expect(markInTransit).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toHaveTextContent(
-      "1 line is short: 0 of 60 L4L - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
+      "1 line is short: 0 of 60 ACE - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
     );
     await user.click(screen.getByRole('button', { name: 'Send it anyway' }));
     expect(markInTransit).toHaveBeenCalledWith({ id: 'order-1' });

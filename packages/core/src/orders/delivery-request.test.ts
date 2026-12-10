@@ -34,7 +34,7 @@ import {
   type DeliveryRequestRecipients,
 } from './delivery-request';
 
-const L4L: DeliveryRequestRecipients = DELIVERY_REQUEST_RECIPIENTS;
+const ACE: DeliveryRequestRecipients = DELIVERY_REQUEST_RECIPIENTS;
 
 /**
  * A recipients value that DID NOT come from `deliveryRequestRecipients`.
@@ -53,19 +53,19 @@ function unbranded(value: { to: string; cc: string }): DeliveryRequestRecipients
 
 function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryRequestInput {
   return {
-    recipients: L4L,
+    recipients: ACE,
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
     fulfillmentType: 'delivery',
     warehouseName: 'Warehouse A',
-    destination: { id: 'ch-1', name: 'CVW Clovis', code: 'CVW-CLO', address: null },
+    destination: { id: 'ch-1', name: 'ALP Elmont', code: 'ALP-CLO', address: null },
     requestedFor: 'Rebecca Lindsey',
     requesterEmail: 'rlindsey@sampleorg.test',
     neededByLocal: '2026-08-18T09:00',
     orgTimezone: 'America/Los_Angeles',
     notes: 'Please stage these by Friday.',
     lines: [{ itemId: 'i-1', quantity: 5 }],
-    itemMap: new Map([['i-1', { name: 'L4L Water Bottle', sku: 'GEN-BOTL' }]]),
+    itemMap: new Map([['i-1', { name: 'ACE Water Bottle', sku: 'GEN-BOTL' }]]),
     ...overrides,
   };
 }
@@ -84,7 +84,7 @@ describe('recipients are INPUT, not a constant the builder reaches for', () => {
     /*
      * THE TENANCY TEST. Before the move the builder read
      * DELIVERY_REQUEST_EMAIL directly, so every org's delivery request would
-     * have gone to Learn4Life's intake. A builder that still did that would
+     * have gone to Brightpath's intake. A builder that still did that would
      * fail here on all four assertions, not just one.
      */
     const draft = buildDeliveryRequestDraft(
@@ -93,7 +93,7 @@ describe('recipients are INPUT, not a constant the builder reaches for', () => {
           to: 'intake@othercorp.test',
           cc: 'ops@othercorp.test',
         }),
-        // Neutral requester too: the L4L address must be absent because
+        // Neutral requester too: the ACE address must be absent because
         // nothing ROUTES there, not merely because no field mentions it. A
         // requester email is legitimate body content and would mask the point.
         requesterEmail: 'someone@othercorp.test',
@@ -137,9 +137,9 @@ describe('recipients are INPUT, not a constant the builder reaches for', () => {
     expect(buildDeliveryRequestOutlookUrl(draft)).toContain(
       encodeURIComponent(encodeURIComponent('Warehouse A Delivery')),
     );
-    expect(buildDeliveryRequestMailtoUrl(draft)).not.toContain('Fresno');
+    expect(buildDeliveryRequestMailtoUrl(draft)).not.toContain('Ashton');
     expect(buildDeliveryRequestMailtoUrl(draft)).not.toContain('Jordan');
-    expect(buildDeliveryRequestClipboardText(draft)).not.toContain('Fresno');
+    expect(buildDeliveryRequestClipboardText(draft)).not.toContain('Ashton');
     expect(buildDeliveryRequestClipboardText(draft)).not.toContain('Jordan');
   });
 
@@ -366,7 +366,7 @@ describe('the transport option: fit against the url the caller will open', () =>
     ];
     const lines = names.map((_, i) => ({ itemId: `i-${i}`, quantity: (i % 9) + 2 }));
     return makeInput({
-      warehouseName: 'Warehouse A Fresno',
+      warehouseName: 'Warehouse A Ashton',
       notes: 'Please stage these by Friday morning.',
       lines,
       itemMap: new Map(names.map((n, i) => [`i-${i}`, { name: n, sku: `SP-KIT-${1000 + i}` }])),
@@ -696,16 +696,16 @@ describe('an unusable stored timezone degrades honestly', () => {
     buildDeliveryRequestDraft(makeInput({ orgTimezone }));
 
   it('does not throw — the builder runs inside a render memo on the phone', () => {
-    expect(() => withTz('America/Fresno')).not.toThrow();
+    expect(() => withTz('America/Ashton')).not.toThrow();
   });
 
   it('LABELS THE ZONE IT ACTUALLY USED, never the one it rejected', () => {
     // The failure this guards is worse than a crash because it is quiet and
-    // checkable: formatting in Pacific while printing "(America/Fresno)" beside
+    // checkable: formatting in Pacific while printing "(America/Ashton)" beside
     // it states a specific falsehood to a warehouse. Either name the real zone
     // or say nothing.
-    const body = withTz('America/Fresno').body;
-    expect(body).not.toContain('America/Fresno');
+    const body = withTz('America/Ashton').body;
+    expect(body).not.toContain('America/Ashton');
     expect(body).toContain(`(${ORG_TIMEZONE_DEFAULT})`);
   });
 
@@ -721,7 +721,7 @@ describe('an unusable stored timezone degrades honestly', () => {
     // The label and the arithmetic come from ONE resolved value, so they
     // cannot disagree. Pinned by comparing against the same instant rendered
     // deliberately in each zone.
-    const bad = withTz('America/Fresno').body;
+    const bad = withTz('America/Ashton').body;
     const good = withTz('America/New_York').body;
     expect(bad).not.toBe(good);
   });

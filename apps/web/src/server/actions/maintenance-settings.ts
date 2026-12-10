@@ -39,7 +39,7 @@ import {
 // maintenance_requests:configure gate → MERGE into settings (never clobber
 // a sibling key) → audit → revalidate.
 //
-// RECIPIENTS ARE NOT HERE. L4L_MAINTENANCE_EMAIL / L4L_MAINTENANCE_EMAIL_NAMES
+// RECIPIENTS ARE NOT HERE. SAMPLE_MAINTENANCE_EMAIL / SAMPLE_MAINTENANCE_EMAIL_NAMES
 // (packages/core/src/maintenance/constants.ts) are compile-time literals the
 // email builder reads directly and takes NO recipient argument for. This
 // type has no field a recipient value could land in, and the patch schema

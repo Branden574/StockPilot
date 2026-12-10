@@ -477,7 +477,7 @@ describe('assertVariantAttributesValid', () => {
     }
   });
 
-  // 2026-09-29, L4L: "A size is required for this product." on a Jersey, with
+  // 2026-09-29, ACE: "A size is required for this product." on a Jersey, with
   // the form saying "Size (optional)". The refusal now names the field and the
   // product type, and carries the FIELD so web and phone can point at it.
   it('names the field and the product type, and says which field to fix', () => {

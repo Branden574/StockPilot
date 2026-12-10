@@ -80,9 +80,9 @@ describe('the catalog rows', () => {
 
 describe('sites and requesters', () => {
   it('an address prints its lines, and nothing for none', () => {
-    expect(siteAddressLines({ line1: '1 Main St', line2: '', city: 'Fresno', region: 'CA', postalCode: '93701' })).toEqual([
+    expect(siteAddressLines({ line1: '1 Main St', line2: '', city: 'Ashton', region: 'CA', postalCode: '93701' })).toEqual([
       '1 Main St',
-      'Fresno, CA 93701',
+      'Ashton, CA 93701',
     ]);
     expect(siteAddressLines(null)).toEqual([]);
     expect(siteAddressLines({})).toEqual([]);

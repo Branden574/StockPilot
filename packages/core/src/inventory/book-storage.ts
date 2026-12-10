@@ -260,7 +260,7 @@ function canonicalRack(label: string | null | undefined): string {
 /**
  * THE RACK POSITION a `locations.name` stands at — for the RACK COLUMN.
  *
- * ═══ THE LEAK THIS CLOSES (Hunger Games, L4L, 2026-08-17) ═══
+ * ═══ THE LEAK THIS CLOSES (Hunger Games, ACE, 2026-08-17) ═══
  *
  * A book with 97 loose on rack "38-B" and 20 in crate "Blue #0 on rack 38-B"
  * rendered its Rack column as "38-B, Blue #0 on rack 38-B" — two entries for

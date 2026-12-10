@@ -49,7 +49,7 @@ import type { ModuleId } from '@stockpilot/core';
  * WHAT IT DOES NOT COVER, stated so the name does not overclaim again: the
  * display LABEL each surface computes for a requester with no name of their own
  * (web's `requesterDisplay`, mobile's `resolveRequesterLabel`). Those are
- * surface-owned wordings — "(team member)", "External requester · Clovis" — and
+ * surface-owned wordings — "(team member)", "External requester · Elmont" — and
  * they are fed in here rather than compared. The last test in this file pins
  * that boundary explicitly, with the one row shape where the two would differ.
  */
@@ -449,7 +449,7 @@ describe('delivery request — web and the phone map the SAME row to the SAME bu
     const { web, phone } = await bothInputsFor(fixture());
     // Since per-org routing the web wrapper takes the resolved recipients
     // explicitly; the compiled pair here mirrors what the server resolves
-    // for L4L (whose seed preserves today's values), which is also what
+    // for ACE (whose seed preserves today's values), which is also what
     // mobile's mapping attaches.
     const webDraft = webPrepare(web, DELIVERY_REQUEST_RECIPIENTS).draft;
     const phoneDraft = corePrepare(phone).draft;
@@ -596,7 +596,7 @@ describe('delivery request — web and the phone map the SAME row to the SAME bu
       requesterUserId: null,
       requesterName: null,
       requesterEmail: 'lena@example.org',
-      requesterOrgLabel: 'Clovis',
+      requesterOrgLabel: 'Elmont',
       profile: null,
     });
 
@@ -619,7 +619,7 @@ describe('delivery request — web and the phone map the SAME row to the SAME bu
 
     // The label web would use, and the one mobile's resolveRequesterLabel would
     // use for the same row — different, and neither is wrong.
-    expect(detail.requesterDisplay).toBe('External requester · Clovis');
+    expect(detail.requesterDisplay).toBe('External requester · Elmont');
 
     // WEB refuses the action for this row: requester_user_id is null, so the
     // page's `isOwnRequest` cannot match any viewer.

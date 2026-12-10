@@ -7,7 +7,7 @@ import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supa
 // a warehouse through its destination location (0322's comment). Filtering the
 // PO count on warehouse_id made PostgREST answer 400 / 42703 whenever the
 // topbar's warehouse filter was set, and the count read as 0 (seen in
-// production on 2026-10-05 16:03Z for Learn4Life).
+// production on 2026-10-05 16:03Z for Brightpath).
 
 vi.mock('@/lib/auth/warehouse', () => ({
   getWarehouseAccess: vi.fn(async () => ({

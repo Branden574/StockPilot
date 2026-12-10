@@ -6,7 +6,7 @@
  * only by the validating factory in `./recipients.ts` — and are re-validated
  * by `assertRoutableAddress` at draft time, exactly the delivery builder's
  * posture (`../orders/delivery-request.ts`). The old shape ("takes NO
- * recipient argument — it reads L4L_MAINTENANCE_EMAIL") hardwired one
+ * recipient argument — it reads SAMPLE_MAINTENANCE_EMAIL") hardwired one
  * tenant's mailboxes into every org's maintenance mail; the poisoning
  * concern that shape answered is now answered the way delivery answers it:
  * the brand makes an unvalidated value untypeable, and the runtime guard

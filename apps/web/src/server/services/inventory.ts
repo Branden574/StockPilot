@@ -991,7 +991,7 @@ export interface BookPlacementVerdict extends BookCrateSummary {
    *
    * The reconciliation derives the crate half from the destination row. A plain
    * rack row has no crate columns, so a put-away onto a bare rack derives
-   * (null, null) — and for a book whose crate is LABEL-ONLY (113 of L4L's 124
+   * (null, null) — and for a book whose crate is LABEL-ONLY (113 of ACE's 124
    * books: the crate exists as the item's summary and has no locations row at
    * all) writing that null pair destroys the only record of the crate there is.
    * Maus I went from {yellow, 6, 38, B} to {NULL, NULL, 38, B} on a ten-unit
@@ -3374,7 +3374,7 @@ export class InventoryService {
     }>) {
       // A NULL `locations.kind` IS the Site encoding — 0292/0331 and
       // reference_locations_kind_null_is_a_site: Site rows are created without a
-      // kind and are NEVER backfilled (L4L's Warehouse A holds hundreds of units that
+      // kind and are NEVER backfilled (ACE's Warehouse A holds hundreds of units that
       // way; most of Demo Co's active locations are NULL-kind). Coalescing NULL
       // to 'unplaced' here printed the word "Unplaced" for stock the SAME row's
       // summary counts as PLACED (derivePlacement subtracts only staged +
@@ -3781,7 +3781,7 @@ export class InventoryService {
     // vehicles), so an item added from the phone or web with PRIMARY LOCATION
     // "Warehouse A" and no rack had its stock recorded at the Warehouse A site: counted as
     // placed, missing from the put-away list, and printed in the Items Rack
-    // column as if "Warehouse A" were a rack. 67 items at L4L on 2026-09-23/24.
+    // column as if "Warehouse A" were a rack. 67 items at ACE on 2026-09-23/24.
     // The owner's rule: stock added without a rack lands in Unplaced, awaiting
     // put-away, and the primary location stays a label. So a manual create
     // inserts WITHOUT the primary location (the opening then lands in the
@@ -5132,7 +5132,7 @@ export class InventoryService {
     }>;
 
     // Every size of the run takes part in semantic search. This path never
-    // embedded at all, which is why the 12 Learn4Life items found without an
+    // embedded at all, which is why the 12 Brightpath items found without an
     // embedding on 2026-10-13 were all size runs. One loop for the whole run,
     // held by keepAlive, never awaited, started before the opening movements
     // can throw (see embedInBackground).
@@ -7749,7 +7749,7 @@ export class InventoryService {
     // and only if the shelf does not cover the delta, Staging. The default
     // 'placed' mode is the pick/ship contract (staged stock is never picked)
     // and it refused a full write-off of an item that had one unit sitting in
-    // Staging after a return — L4L, 2026-08-17, four "internal error"s. Positive
+    // Staging after a return — ACE, 2026-08-17, four "internal error"s. Positive
     // deltas and explicit locations never reach this branch of the RPC.
     const drawMode = locationId == null && input.quantityChange < 0 ? 'any' : undefined;
 
@@ -9438,7 +9438,7 @@ export class InventoryService {
       //
       // WHY "DERIVED FROM THE HOLDING" IS NOT ENOUGH HERE. For a crate that has
       // a locations row, the holding IS the crate and the derivation is exact.
-      // But most crates in this warehouse have NO row — 113 of L4L's 124 books
+      // But most crates in this warehouse have NO row — 113 of ACE's 124 books
       // carry a crate label and the org has exactly one crate row — so the item
       // summary is the only place the crate exists. A rack holding says "the
       // stock is on 38-B"; it does not say "and in no crate". Reading "no crate"

@@ -9,7 +9,7 @@ import { makeServiceContext, makeSupabaseStub, type MockCall } from '@/test/supa
  * to the platform's waitUntil, so the response is not delayed and the work is
  * not cut off if the instance is suspended.
  *
- * WHY THE 12 LEARN4LIFE ITEMS HAD NONE (found 2026-10-13, backfilled by the
+ * WHY THE 12 BRIGHTPATH ITEMS HAD NONE (found 2026-10-13, backfilled by the
  * owner from Settings > AI): they were size runs. bulkCreateSizedVariants (the
  * web Add sizes form and the phone's POST /api/v1/items/sized-variants) never
  * embedded at all, and neither did Duplicate. Both now embed their new rows the
@@ -234,7 +234,7 @@ describe('create(): the new item is embedded after the response, held by keepAli
 const SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
 
 const RUN = {
-  baseName: 'L4L Black T-Shirt',
+  baseName: 'ACE Black T-Shirt',
   baseSku: 'SP-TEE',
   baseBarcode: null,
   description: null,

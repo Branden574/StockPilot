@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
 
     const q = (url.searchParams.get('q') ?? '').trim();
 
-    // Item-type filter — packing slips at L4L are dominantly books, but the
+    // Item-type filter — packing slips at ACE are dominantly books, but the
     // picker still needs to surface assets / consumables / generic products
     // when those go out too. Default to 'all' here; the form drives the tab
     // UI and chooses what to send.

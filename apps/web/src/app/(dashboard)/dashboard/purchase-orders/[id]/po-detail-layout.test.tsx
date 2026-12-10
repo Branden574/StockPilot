@@ -188,7 +188,7 @@ beforeEach(() => {
   role = 'owner';
   poGet.mockResolvedValue(po());
   inventoryByIds.mockResolvedValue([
-    { id: 'item-1', name: 'L4L Polo — Men’s', sku: 'POLO-M', tracking_type: 'none' },
+    { id: 'item-1', name: 'ACE Polo — Men’s', sku: 'POLO-M', tracking_type: 'none' },
   ]);
   locationsList.mockResolvedValue([
     { id: 'loc-1', name: 'North DC Building', warehouse_id: 'wh-1', kind: null },
@@ -250,7 +250,7 @@ describe('the PO page lines', () => {
       'data-src',
       'https://img.test/polo-thumb.jpg',
     );
-    expect(within(polo!).getByText('L4L Polo — Men’s')).toBeInTheDocument();
+    expect(within(polo!).getByText('ACE Polo — Men’s')).toBeInTheDocument();
     expect(polo!.textContent).toContain('POLO-M · ');
     // What the eye reads, and what a screen reader hears, for the money.
     const money = within(polo!).getByTestId('po-line-money');

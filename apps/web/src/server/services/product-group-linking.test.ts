@@ -66,7 +66,7 @@ interface StubItemRow {
 function itemRow(over: Partial<StubItemRow> = {}): StubItemRow {
   return {
     id: 'item-1',
-    name: 'L4L - Pink Shirt - L',
+    name: 'ACE - Pink Shirt - L',
     sku: 'SP-PINK-L',
     group_id: null,
     quantity_on_hand: 6,
@@ -88,9 +88,9 @@ function itemRow(over: Partial<StubItemRow> = {}): StubItemRow {
 }
 
 const THREE = [
-  itemRow({ id: 'i-l', name: 'L4L - Pink Shirt - L', sku: 'SP-L' }),
-  itemRow({ id: 'i-xl', name: 'L4L - Pink Shirt - XL', sku: 'SP-XL' }),
-  itemRow({ id: 'i-2xl', name: 'L4L - Pink Shirt - 2XL', sku: 'SP-2XL' }),
+  itemRow({ id: 'i-l', name: 'ACE - Pink Shirt - L', sku: 'SP-L' }),
+  itemRow({ id: 'i-xl', name: 'ACE - Pink Shirt - XL', sku: 'SP-XL' }),
+  itemRow({ id: 'i-2xl', name: 'ACE - Pink Shirt - 2XL', sku: 'SP-2XL' }),
 ];
 
 const MEMBERS = [
@@ -117,7 +117,7 @@ describe('suggestFamilies — proposes, and writes nothing', () => {
     const out = await suggestFamilies({ supabase: stub.client, organizationId: 'org-test' });
 
     expect(out).toHaveLength(1);
-    expect(out[0]!.baseName).toBe('L4L - Pink Shirt');
+    expect(out[0]!.baseName).toBe('ACE - Pink Shirt');
     expect(out[0]!.members.map((m) => m.id)).toEqual(['i-l', 'i-xl', 'i-2xl']);
     expect(out[0]!.members.map((m) => m.parsedSize)).toEqual(['L', 'XL', '2XL']);
   });
@@ -484,8 +484,8 @@ describe('linkFamily — refuses a duplicate variant_key in the destination grou
   }
 
   const TWO_L = [
-    itemRow({ id: 'i-l1', name: 'L4L - Pink Shirt - L', sku: 'SP-L1' }),
-    itemRow({ id: 'i-l2', name: 'L4L - Pink Shirt - L (old)', sku: 'SP-L2' }),
+    itemRow({ id: 'i-l1', name: 'ACE - Pink Shirt - L', sku: 'SP-L1' }),
+    itemRow({ id: 'i-l2', name: 'ACE - Pink Shirt - L (old)', sku: 'SP-L2' }),
   ];
   const BOTH_L = [
     { itemId: 'i-l1', variantSize: 'L', variantSizeOriginal: null, variantSizeSystem: null, jerseyNumber: null },

@@ -275,7 +275,7 @@ describe('describeDepartureRisk (the confirm before an order leaves, F2-2)', () 
   // SO-000100 (2026-09-22): the pen line was zeroed by one-click completion,
   // and the order was in transit two minutes later with no prompt.
   const so100: DepartureLine[] = [
-    { lineId: 'pens', itemName: 'L4L - Pen Black & Rose Gold', quantityRequested: 60, quantityFulfilled: 0, quantityPicked: 0 },
+    { lineId: 'pens', itemName: 'ACE - Pen Black & Rose Gold', quantityRequested: 60, quantityFulfilled: 0, quantityPicked: 0 },
     { lineId: 'nb1', itemName: 'Notebook', quantityRequested: 30, quantityFulfilled: 0, quantityPicked: 30 },
     { lineId: 'nb2', itemName: 'Notebook', quantityRequested: 30, quantityFulfilled: 0, quantityPicked: 30 },
   ];
@@ -285,8 +285,8 @@ describe('describeDepartureRisk (the confirm before an order leaves, F2-2)', () 
     expect(r).toEqual({
       title: UNPICKED_SHORTFALL_TITLE,
       message:
-        "1 line is short: 0 of 60 L4L - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
-      lines: [{ lineId: 'pens', itemName: 'L4L - Pen Black & Rose Gold', picked: 0, owed: 60, unpicked: 60 }],
+        "1 line is short: 0 of 60 ACE - Pen Black & Rose Gold. Once the order is out for delivery its lines can't be changed, and these units will be owed at hand-over.",
+      lines: [{ lineId: 'pens', itemName: 'ACE - Pen Black & Rose Gold', picked: 0, owed: 60, unpicked: 60 }],
       unpickedUnits: 60,
       confirmLabel: 'Send it anyway',
       cancelLabel: 'Fix the order',
@@ -328,7 +328,7 @@ describe('describeDepartureRisk (the confirm before an order leaves, F2-2)', () 
   it('a signature before the order is out: the signature hands it over', () => {
     const r = describeDepartureRisk({ lines: so100, status: 'staged_for_pickup', action: 'signature' });
     expect(r?.message).toBe(
-      '1 line is short: 0 of 60 L4L - Pen Black & Rose Gold. The signature hands the order over, and these units will be owed.',
+      '1 line is short: 0 of 60 ACE - Pen Black & Rose Gold. The signature hands the order over, and these units will be owed.',
     );
     expect(r?.confirmLabel).toBe('Record signature anyway');
     expect(r?.cancelLabel).toBe('Fix the order');
@@ -337,7 +337,7 @@ describe('describeDepartureRisk (the confirm before an order leaves, F2-2)', () 
   it('a signature out for delivery: the lines are final, so it offers Go back, never Fix the order', () => {
     const r = describeDepartureRisk({ lines: so100, status: 'in_transit', action: 'signature' });
     expect(r?.message).toBe(
-      "1 line is short: 0 of 60 L4L - Pen Black & Rose Gold. Its lines can't be changed now, so these units will be owed at hand-over. Close partial ends the order afterwards if they will not be sent.",
+      "1 line is short: 0 of 60 ACE - Pen Black & Rose Gold. Its lines can't be changed now, so these units will be owed at hand-over. Close partial ends the order afterwards if they will not be sent.",
     );
     expect(r?.confirmLabel).toBe('Record signature anyway');
     expect(r?.cancelLabel).toBe('Go back');
@@ -405,12 +405,12 @@ describe('describeFinalShortLines (the order card once it is out for delivery, F
 
   it('names every short line, in order, the rest counted past five (the departure confirm\'s list)', () => {
     const two: DepartureLine[] = [
-      { lineId: 'a', itemName: 'L4L - Pen Black & Rose Gold', quantityRequested: 60, quantityFulfilled: 0, quantityPicked: 0 },
+      { lineId: 'a', itemName: 'ACE - Pen Black & Rose Gold', quantityRequested: 60, quantityFulfilled: 0, quantityPicked: 0 },
       { lineId: 'b', itemName: 'Notebook', quantityRequested: 30, quantityFulfilled: 0, quantityPicked: 30 },
       { lineId: 'c', itemName: 'Maus I', quantityRequested: 10, quantityFulfilled: 4, quantityPicked: 3 },
     ];
     expect(describeFinalShortLines(two, 'in_transit')).toBe(
-      "The order is out for delivery, so its lines can't be changed. 2 lines are short: 0 of 60 L4L - Pen Black & Rose Gold; 3 of 6 Maus I. " +
+      "The order is out for delivery, so its lines can't be changed. 2 lines are short: 0 of 60 ACE - Pen Black & Rose Gold; 3 of 6 Maus I. " +
         TAIL,
     );
     const seven: DepartureLine[] = Array.from({ length: 7 }, (_, i) => ({

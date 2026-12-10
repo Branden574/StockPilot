@@ -1,7 +1,7 @@
 /**
  * HOLDING STOCK FOR AN ORDER, ON THE PHONE (F2-2, migration 0378).
  *
- * Lines added to an approved order, or raised on one, were never held (L4L
+ * Lines added to an approved order, or raised on one, were never held (ACE
  * SO-60 and SO-77, Demo Co SO-4). The server now tops the order's holds up
  * after an approver adds or raises a line, and "Hold available stock" does the
  * same by hand. This module is what the phone decides about it:

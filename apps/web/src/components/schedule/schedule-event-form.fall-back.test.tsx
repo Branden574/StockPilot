@@ -45,7 +45,7 @@ vi.mock('@/server/actions/schedule', () => ({
 
 import { ScheduleEventForm } from './schedule-event-form';
 
-const WAREHOUSES = [{ id: 'wh-1', name: 'Fresno HQ' }];
+const WAREHOUSES = [{ id: 'wh-1', name: 'Ashton HQ' }];
 const LA = 'America/Los_Angeles';
 
 beforeEach(() => {

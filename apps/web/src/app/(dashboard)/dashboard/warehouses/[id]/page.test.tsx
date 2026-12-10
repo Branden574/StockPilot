@@ -99,7 +99,7 @@ function warehouse(over: Record<string, unknown> = {}) {
     organization_id: 'org-1',
     name: 'North DC',
     code: 'NDC',
-    address: { line1: '1 Dock Rd', city: 'Fresno', region: 'CA', postalCode: '93701' },
+    address: { line1: '1 Dock Rd', city: 'Ashton', region: 'CA', postalCode: '93701' },
     contact_name: 'Dock desk',
     contact_email: 'dock@example.com',
     contact_phone: '(555) 010-0100',

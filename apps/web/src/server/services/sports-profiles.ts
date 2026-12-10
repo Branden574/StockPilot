@@ -243,7 +243,7 @@ export function resolveModeOverride(
  * that this refuses without. The first problem is thrown, and its `details`
  * carry the FIELD (`variantSize` / `variantSizeSystem` / `jerseyNumber`) so
  * web and phone can put the sentence under the right input rather than in a
- * toast (2026-09-29: "A size is required for this product." on an L4L Jersey
+ * toast (2026-09-29: "A size is required for this product." on an ACE Jersey
  * whose form said "Size (optional)").
  *
  * `opts.scaleSizeSystem` is the category size scale's system, which fills an

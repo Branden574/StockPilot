@@ -505,7 +505,7 @@ describe('ItemGroupingService.previewSplit', () => {
   // Fix round 1, P2: the review line names where each record IS, the way the
   // lists do (core resolvePlacement over the book rack keys / the neutral rack
   // pair, the rack and crate holdings, then bin_location), never bin_location
-  // alone. Production: 11 of L4L's 34 shared-SKU book records have a blank
+  // alone. Production: 11 of ACE's 34 shared-SKU book records have a blank
   // bin_location and a book rack with stock on it.
   it("names each record's rack from its rack keys and holdings, as the lists do, not from bin_location alone", async () => {
     const BOOK = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';

@@ -681,11 +681,11 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
 
   it('completion confirm', () => {
     const a = assess('pick_slip_generated', [{ item: 'pen', requested: 60 }, { item: 'maus', requested: 10 }], [
-      item('pen', { name: 'L4L - Pen Black & Rose Gold', heldOwn: 60 }),
+      item('pen', { name: 'ACE - Pen Black & Rose Gold', heldOwn: 60 }),
       item('maus', { name: 'Maus I', heldOwn: 10, here: { rack: 6, site: 0, unplaced: 0, staging: 4 } }),
     ]);
     expect(describeCompletionProjection(projectCompletePicking(a), false)).toEqual([
-      'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+      'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
       "Picking can't finish until 4 of Maus I in Staging are put away.",
     ]);
     expect(describeCompletionProjection(null, true)).toEqual(["Stock couldn't be checked. Picking may come up short."]);
@@ -753,12 +753,12 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
       { item: 'nb', requested: 30 },
     ], [
       item('nb', { name: 'Notebook', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
-      item('pen', { name: 'L4L - Pen Black & Rose Gold', heldOwn: 60, onHand: 0 }),
+      item('pen', { name: 'ACE - Pen Black & Rose Gold', heldOwn: 60, onHand: 0 }),
     ]);
     expect(describeCompletionConfirm(projectCompletePicking(so100), false)).toEqual({
       title: 'Before you complete picking',
       paragraphs: [
-        'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+        'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
       ],
       reviewLabel: 'Review short lines',
       confirmLabel: 'Complete picking',
@@ -798,8 +798,8 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
   it('the digital pick says the same sentence from what the picker entered', () => {
     expect(describeShortPickLines([{ itemName: 'Pens', batch: 60, owed: 60 }])).toBeNull();
     expect(describeShortPickLines([])).toBeNull();
-    expect(describeShortPickLines([{ itemName: 'L4L - Pen Black & Rose Gold', batch: 0, owed: 60 }])).toBe(
-      'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+    expect(describeShortPickLines([{ itemName: 'ACE - Pen Black & Rose Gold', batch: 0, owed: 60 }])).toBe(
+      'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
     );
     expect(
       describeShortPickLines([
@@ -937,14 +937,14 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
   it('the digital pick confirm (F2-2): the projection of what the picker entered, never skipped', () => {
     const lines = [
       { id: 'l1', itemName: 'Notebook', owed: 60, picking: 60 },
-      { id: 'l2', itemName: 'L4L - Pen Black & Rose Gold', owed: 60, picking: 0 },
+      { id: 'l2', itemName: 'ACE - Pen Black & Rose Gold', owed: 60, picking: 0 },
     ];
     const so100 = assess('picking_in_progress', [
       { item: 'nb', requested: 60 },
       { item: 'pen', requested: 60 },
     ], [
       item('nb', { name: 'Notebook', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
-      item('pen', { name: 'L4L - Pen Black & Rose Gold', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
+      item('pen', { name: 'ACE - Pen Black & Rose Gold', heldOwn: 60, here: { rack: 60, site: 0, unplaced: 0, staging: 0 } }),
     ]);
     const ok = { state: 'ok' as const, assessment: so100 };
     // What was ENTERED decides the batch (the pens are on the rack, but the
@@ -952,7 +952,7 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
     expect(digitalPickCompletionConfirm(lines, ok)).toEqual({
       title: 'Before you complete picking',
       paragraphs: [
-        'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+        'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
       ],
       reviewLabel: 'Review short lines',
       confirmLabel: 'Complete picking',
@@ -980,7 +980,7 @@ describe('holds, why, needed-by, roll-up, requester, completion, offline', () =>
       });
       expect(digitalPickCompletionConfirm(lines, readiness)).toMatchObject({
         paragraphs: [
-          'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
+          'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.',
           "Stock couldn't be checked. Picking may come up short.",
         ],
         focusLineId: 'l2',

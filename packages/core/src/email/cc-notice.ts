@@ -4,7 +4,7 @@
  * Replaces two hand-written sentences (2026-08-16, per-org email routing):
  * "The Warehouse A address creates the delivery-request ticket..." and "The Warehouse A
  * address creates the maintenance ticket in the email system...". Both stated
- * L4L-Zendesk-specific knowledge — that mail to the intake address becomes a
+ * ACE-Zendesk-specific knowledge — that mail to the intake address becomes a
  * ticket — which the platform cannot truthfully claim for an arbitrary org's
  * configured mailbox, and both hardcoded "Warehouse A", one tenant's warehouse name.
  * Now that the recipients are per-org data, the notice must be a pure

@@ -105,20 +105,20 @@ function item(id: string, name: string, over: Partial<CatalogItem> = {}): Catalo
   };
 }
 
-const BACKPACK_18A = item('backpack-18a', 'L4L - New Hire - Backpack', {
+const BACKPACK_18A = item('backpack-18a', 'ACE - New Hire - Backpack', {
   sku: 'SP-X6IN2-E84',
   rackLabel: '18-A',
   quantityOnHand: 60,
 });
-const BACKPACK_16B = item('backpack-16b', 'L4L - New Hire - Backpack', {
+const BACKPACK_16B = item('backpack-16b', 'ACE - New Hire - Backpack', {
   sku: 'SP-X6IN2-E84',
   rackLabel: '16-B',
   quantityOnHand: 134,
 });
-const MUG = item('mug', 'L4L - New Hire - Coffee mug', { quantityOnHand: 235 });
-const PAD = item('pad', 'L4L - New Hire - Mouse Pad', { quantityOnHand: 204 });
-const PLANNER = item('planner', 'L4L - New Hire - Planner', { quantityOnHand: 204 });
-const POLO = item('polo-m', "L4L - New Hire - Men's Polo M", { quantityOnHand: 12 });
+const MUG = item('mug', 'ACE - New Hire - Coffee mug', { quantityOnHand: 235 });
+const PAD = item('pad', 'ACE - New Hire - Mouse Pad', { quantityOnHand: 204 });
+const PLANNER = item('planner', 'ACE - New Hire - Planner', { quantityOnHand: 204 });
+const POLO = item('polo-m', "ACE - New Hire - Men's Polo M", { quantityOnHand: 12 });
 const CHROMEBOOK = item('chromebook', 'Acer Chromebook 511', {
   categoryId: 'cat-tech',
   categoryName: 'Technology',
@@ -172,7 +172,7 @@ async function openPage(
         orgTimezone="America/Los_Angeles"
         deliveryRecipients={null}
         viewerUserId="user-juniper"
-        organizationId="org-l4l"
+        organizationId="org-ace"
         canApproveOrders={false}
       />,
     );
@@ -199,7 +199,7 @@ describe('OrdersStorefront: kits', () => {
     createOrderRequestAction.mockResolvedValue({
       ok: true,
       data: {
-        organizationId: 'org-l4l',
+        organizationId: 'org-ace',
         result: {
           replay: false,
           order: {
@@ -234,10 +234,10 @@ describe('OrdersStorefront: kits', () => {
     await openPage({ status: 'ok', kits: [NEW_HIRE] });
     fireEvent.click(within(kitsRow()).getByRole('button', { name: 'Add kit: New Hire Bundle' }));
     expect(cartLines()).toEqual([
-      'L4L - New Hire - Backpack',
-      'L4L - New Hire - Coffee mug',
-      'L4L - New Hire - Mouse Pad',
-      'L4L - New Hire - Planner',
+      'ACE - New Hire - Backpack',
+      'ACE - New Hire - Coffee mug',
+      'ACE - New Hire - Mouse Pad',
+      'ACE - New Hire - Planner',
     ]);
     // The stepper now counts kits.
     expect(within(kitsRow()).getByTestId(`qty-${NEW_HIRE.bundleId}`).textContent).toBe('1');
@@ -251,7 +251,7 @@ describe('OrdersStorefront: kits', () => {
   it('submits the item lines, with the kit recorded for the audit entry only', async () => {
     await openPage({ status: 'ok', kits: [NEW_HIRE] });
     fireEvent.click(within(kitsRow()).getByRole('button', { name: 'Add kit: New Hire Bundle' }));
-    fireEvent.click(screen.getByText('Add L4L - New Hire - Coffee mug'));
+    fireEvent.click(screen.getByText('Add ACE - New Hire - Coffee mug'));
     fireEvent.click(screen.getByRole('button', { name: /review order/i }));
     fireEvent.click(screen.getByRole('button', { name: /submit order request/i }));
     await waitFor(() => expect(createOrderRequestAction).toHaveBeenCalledTimes(1));
@@ -280,8 +280,8 @@ describe('OrdersStorefront: kits', () => {
     expect(within(row).getByText('Out of stock: Backpack')).toBeTruthy();
     fireEvent.click(add);
     expect(cartLines()).toEqual([]);
-    fireEvent.click(screen.getByText('Add L4L - New Hire - Coffee mug'));
-    expect(cartLines()).toEqual(['L4L - New Hire - Coffee mug']);
+    fireEvent.click(screen.getByText('Add ACE - New Hire - Coffee mug'));
+    expect(cartLines()).toEqual(['ACE - New Hire - Coffee mug']);
   });
 
   it('Details list the racks of a component that spans rows and what limits the kit', async () => {
@@ -335,7 +335,7 @@ describe('OrdersStorefront: kits', () => {
     fireEvent.click(kitButton('One kit more'));
     fireEvent.click(kitButton('One kit more'));
     expect(cartQty(BACKPACK_18A.id)).toBe(3);
-    fireEvent.click(cart().getByRole('button', { name: 'Remove L4L - New Hire - Coffee mug from cart' }));
+    fireEvent.click(cart().getByRole('button', { name: 'Remove ACE - New Hire - Coffee mug from cart' }));
     expect(cartQty(MUG.id)).toBe(0);
 
     fireEvent.click(kitButton('Add kit'));
@@ -351,7 +351,7 @@ describe('OrdersStorefront: kits', () => {
     fireEvent.click(kitButton('Add kit'));
     fireEvent.click(kitButton('One kit more'));
     fireEvent.click(kitButton('One kit more'));
-    const mug = cartLine('L4L - New Hire - Coffee mug');
+    const mug = cartLine('ACE - New Hire - Coffee mug');
     fireEvent.click(mug.getByRole('button', { name: 'Decrease quantity' }));
     fireEvent.click(mug.getByRole('button', { name: 'Decrease quantity' }));
     expect(cartQty(MUG.id)).toBe(1);
@@ -370,7 +370,7 @@ describe('OrdersStorefront: kits', () => {
     fireEvent.click(kitButton('Add kit'));
     fireEvent.click(kitButton('One kit more'));
     fireEvent.click(kitButton('One kit more'));
-    fireEvent.click(cart().getByRole('button', { name: 'Remove L4L - New Hire - Coffee mug from cart' }));
+    fireEvent.click(cart().getByRole('button', { name: 'Remove ACE - New Hire - Coffee mug from cart' }));
     fireEvent.click(kitButton('Add kit'));
     expect(within(kitsRow()).getByTestId(`qty-${NEW_HIRE.bundleId}`).textContent).toBe('1');
 
@@ -390,7 +390,7 @@ describe('OrdersStorefront: kits', () => {
     fireEvent.change(field, { target: { value: '5' } });
     fireEvent.blur(field);
     expect(cartQty(MUG.id)).toBe(5);
-    const mug = cartLine('L4L - New Hire - Coffee mug');
+    const mug = cartLine('ACE - New Hire - Coffee mug');
     for (let i = 0; i < 3; i += 1) fireEvent.click(mug.getByRole('button', { name: 'Decrease quantity' }));
     expect(within(kitsRow()).getByTestId(`qty-${NEW_HIRE.bundleId}`).textContent).toBe('2');
 
@@ -406,7 +406,7 @@ describe('OrdersStorefront: kits', () => {
   // ═══ Review F2, reproduced in the walk: Submit waited on the kits read ═══
   it('Submit never waits for the kits: with the kits read still pending the order goes at once, with no kit note', async () => {
     await openPage(pending());
-    fireEvent.click(screen.getByText('Add L4L - New Hire - Coffee mug'));
+    fireEvent.click(screen.getByText('Add ACE - New Hire - Coffee mug'));
     fireEvent.click(screen.getByRole('button', { name: /review order/i }));
     // The review step draws a moment later here: the Kits row is still
     // suspended, and every render of the page re-suspends it.
@@ -426,7 +426,7 @@ describe('OrdersStorefront: kits', () => {
     const broken = Promise.reject(new Error('stream closed'));
     await openPage(broken);
     expect(screen.getByText(/Kits could not be loaded/)).toBeTruthy();
-    fireEvent.click(screen.getByText('Add L4L - New Hire - Coffee mug'));
+    fireEvent.click(screen.getByText('Add ACE - New Hire - Coffee mug'));
     fireEvent.click(screen.getByRole('button', { name: /review order/i }));
     fireEvent.click(screen.getByRole('button', { name: /submit order request/i }));
     await waitFor(() => expect(createOrderRequestAction).toHaveBeenCalledTimes(1), { timeout: 1000 });

@@ -697,7 +697,7 @@ export default function Scan() {
    *     unprocessed receipt; the service resolves the item's rack/Unplaced.
    *   • a null-location REMOVAL needs draw mode 'any' or it raises
    *     `insufficient_placed_stock` for an item whose only unit sits in Staging
-   *     after a return (L4L, 2026-08-17) — and the phone showed that raw string.
+   *     after a return (ACE, 2026-08-17) — and the phone showed that raw string.
    *   • it refuses ARCHIVED items, writes the audit row and fires stock.low.
    *
    * The route returns the AUTHORITATIVE new quantity from the atomic RPC, and

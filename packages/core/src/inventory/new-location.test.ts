@@ -154,7 +154,7 @@ describe('planNewLocation — the CRATE branch', () => {
 // ---------------------------------------------------------------------------
 // CRATE IDENTITY — (colour, number, rack number, rack row), never colour+number.
 //
-// Production, L4L North Region, books carrying BOTH summaries:
+// Production, ACE North Region, books carrying BOTH summaries:
 //   gray "BIN"  → 43-B, 43-C, 42-B, 42-C, 41-C   (FIVE distinct bins)
 //   yellow 5    → 40-B, 40-C                      blue 0 → 39-B, 38-B, 37-C
 //   blue "Blue Shelf" → NO RACK AT ALL (5 books)

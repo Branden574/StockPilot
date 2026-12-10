@@ -243,7 +243,7 @@ describe('InventoryService.create — sports categories', () => {
     expect(stub.chains.has('inventory_items.insert')).toBe(false);
   });
 
-  // 2026-09-29, L4L: three creates in "Jerseys" refused with "A size is
+  // 2026-09-29, ACE: three creates in "Jerseys" refused with "A size is
   // required for this product." while the form said "Size (optional)". The
   // refusal now names the field and carries it, and still happens before any
   // group or item is written.

@@ -25,9 +25,9 @@ import type {
 const BASE: RentalBaseParams = {
   firstName: 'Theo',
   borrowerName: 'Theo Marsh',
-  borrowerEmail: 'theo@l4l.example',
-  orgName: 'L4L North Region',
-  location: 'DCIV — Fresno',
+  borrowerEmail: 'theo@ace.example',
+  orgName: 'ACE North Region',
+  location: 'DCIV — Ashton',
   items: [{ name: 'Handheld Scanner Z-220', qty: 2, sku: 'AST-0142' }],
   checkedOutAt: 'Jun 2, 10:15 AM',
   due: 'Jun 9, 2026',
@@ -115,8 +115,8 @@ describe('footer policy — ESSENTIAL (rental classification decision)', () => {
   it('carries an honest delivery reason (org + borrower email)', () => {
     for (const html of renders()) {
       expect(html).toContain('You&rsquo;re getting this because a rental from');
-      expect(html).toContain('L4L North Region');
-      expect(html).toContain('theo@l4l.example');
+      expect(html).toContain('ACE North Region');
+      expect(html).toContain('theo@ace.example');
     }
   });
 
@@ -197,7 +197,7 @@ describe('rental-out', () => {
     const { html } = renderRentalOut({
       ...OUT,
       orgName: 'The Longest Regional Organization Name In The Whole District '.repeat(3).trim(),
-      location: 'Distribution Center IV — North Fresno Annex, Equipment Cage B-12',
+      location: 'Distribution Center IV — North Ashton Annex, Equipment Cage B-12',
       items: [{ name: long, qty: 240, sku: 'SKU-EXTREMELY-LONG-0042-B' }],
     });
     assertNoLeakage(html);

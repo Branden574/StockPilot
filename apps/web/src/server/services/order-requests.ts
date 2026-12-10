@@ -2151,7 +2151,7 @@ export class OrderRequestsService {
    * HOLDS (F2-2). Holds are minted by approval (approve_order_request,
    * approve_partial) and resume only; generating or printing a pick slip
    * holds nothing. This comment used to say the slip "reserves" an added
-   * line, and nothing did: L4L SO-60 and SO-77 and Demo Co SO-4 carried lines
+   * line, and nothing did: ACE SO-60 and SO-77 and Demo Co SO-4 carried lines
    * added after approval that were never held, so the same units read as free
    * to every other order. Now, once the lines are written, an approver's add
    * at a hold status (approved, pick slip generated, picking) tops the order's

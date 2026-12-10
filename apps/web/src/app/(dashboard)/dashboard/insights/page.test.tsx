@@ -65,7 +65,7 @@ beforeEach(() => {
   h.summarize.mockResolvedValue(null);
   h.gather.mockResolvedValue({
     signals: SIGNALS,
-    lowStock: [{ id: 'i1', name: 'L4L Mug', sku: 'MUG-12', qty: 4, reorderPoint: 10 }],
+    lowStock: [{ id: 'i1', name: 'ACE Mug', sku: 'MUG-12', qty: 4, reorderPoint: 10 }],
   });
 });
 

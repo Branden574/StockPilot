@@ -62,7 +62,7 @@ vi.mock('@/server/services/schedule', () => ({
 vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: {
     forCurrentUser: vi.fn(async () => ({
-      listNames: vi.fn(async () => [{ id: 'wh-1', name: 'Fresno HQ' }]),
+      listNames: vi.fn(async () => [{ id: 'wh-1', name: 'Ashton HQ' }]),
     })),
   },
 }));

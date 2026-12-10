@@ -168,7 +168,7 @@ beforeEach(() => {
   resolveScopeKeyMock.mockResolvedValue('ALL');
   catalogCachedMock.mockResolvedValue(CATALOG);
   chartersMock.mockResolvedValue([
-    { id: CHARTER, name: 'North', code: 'N', address: { line1: '1 Main St', city: 'Fresno' } },
+    { id: CHARTER, name: 'North', code: 'N', address: { line1: '1 Main St', city: 'Ashton' } },
   ]);
   kitsMock.mockResolvedValue({ status: 'ok', kits: [] });
   frequentMock.mockResolvedValue({
@@ -576,7 +576,7 @@ describe('GET catalog', () => {
       charters: { [CHARTER]: { name: 'North', code: 'N' } },
       sites: {
         status: 'ok',
-        sites: [{ id: CHARTER, name: 'North', code: 'N', address: { line1: '1 Main St', city: 'Fresno' } }],
+        sites: [{ id: CHARTER, name: 'North', code: 'N', address: { line1: '1 Main St', city: 'Ashton' } }],
       },
       kits: { status: 'ok', kits: [] },
       frequentlyOrdered: { status: 'ok', items: [{ itemId: 'i2', orders: 7 }] },

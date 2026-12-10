@@ -775,7 +775,7 @@ export interface ShortPickLine {
 }
 
 /**
- * "Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It
+ * "Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It
  * will be owed at hand-over, or you can remove it from the order first."
  * Null when no line is short. One sentence for every completion confirm: the
  * one-click "Mark picking complete" (from projectCompletePicking) and the

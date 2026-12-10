@@ -57,8 +57,8 @@ describe('parseFromDateParam / parseToDateParam — zone-aware day bounds', () =
     // resolveOrgTimezone's contract: an unrecognised stored organizations.
     // timezone must never RangeError inside a render — it falls back to the
     // documented org default (America/Los_Angeles).
-    expect(() => parseFromDateParam('2026-09-10', 'America/Fresno')).not.toThrow();
-    expect(parseFromDateParam('2026-09-10', 'America/Fresno')).toBe('2026-09-10T07:00:00.000Z');
+    expect(() => parseFromDateParam('2026-09-10', 'America/Ashton')).not.toThrow();
+    expect(parseFromDateParam('2026-09-10', 'America/Ashton')).toBe('2026-09-10T07:00:00.000Z');
   });
 
   it('still ignores garbage dates rather than throwing, with or without a zone', () => {

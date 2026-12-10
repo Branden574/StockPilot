@@ -8,7 +8,7 @@
  * header test — `selected.size === items.length` — desyncs permanently the
  * moment that happens: every visible row shows checked while the header
  * shows unchecked, and clicking it can only re-select, never clear
- * (owner-reported on L4L, unreproducible on the write-quiet demo org).
+ * (owner-reported on ACE, unreproducible on the write-quiet demo org).
  *
  * Correct semantics (Gmail-style, page-scoped):
  *  - checked      = every VISIBLE row id ∈ selected (identity, not count)

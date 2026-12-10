@@ -37,7 +37,7 @@ const props = {
   orderId: '0000000f-0000-4000-8000-000000000001',
   orderNumber: 16,
   warehouseName: 'Warehouse A',
-  destination: { id: 'c1', name: 'CVW Clovis', code: 'CVW-CLO', address: { line1: '1 Main St', city: 'Clovis' } },
+  destination: { id: 'c1', name: 'ALP Elmont', code: 'ALP-CLO', address: { line1: '1 Main St', city: 'Elmont' } },
   requestedFor: 'Lena Hale',
   requesterEmail: 'lena@example.invalid',
   neededBy: '2026-10-01T21:00:00.000Z',

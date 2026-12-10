@@ -92,7 +92,7 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
       const res = await svc(
         stubFor(
           [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
-          [{ id: 'po-1', status, po_number: 'CVW-1' }],
+          [{ id: 'po-1', status, po_number: 'ALP-1' }],
         ),
       ).createFromUpload(UPLOAD);
       expect(res.duplicateOf).toBe('old-import');
@@ -117,8 +117,8 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
           { id: 'import-1', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' },
         ],
         [
-          { id: 'po-2', status: 'ordered', po_number: 'CVW-2' },
-          { id: 'po-1', status: 'cancelled', po_number: 'CVW-1' },
+          { id: 'po-2', status: 'ordered', po_number: 'ALP-2' },
+          { id: 'po-1', status: 'cancelled', po_number: 'ALP-1' },
         ],
       ),
     ).createFromUpload(UPLOAD);
@@ -133,8 +133,8 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
           { id: 'import-1', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' },
         ],
         [
-          { id: 'po-2', status: 'cancelled', po_number: 'CVW-2' },
-          { id: 'po-1', status: 'cancelled', po_number: 'CVW-1' },
+          { id: 'po-2', status: 'cancelled', po_number: 'ALP-2' },
+          { id: 'po-1', status: 'cancelled', po_number: 'ALP-1' },
         ],
       ),
     ).createFromUpload(UPLOAD);
@@ -154,7 +154,7 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
     it('stamps the predecessor superseded BEFORE inserting the new import', async () => {
       const stub = stubFor(
         [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
-        [{ id: 'po-1', status: 'cancelled', po_number: 'CVW-1' }],
+        [{ id: 'po-1', status: 'cancelled', po_number: 'ALP-1' }],
       );
       await svc(stub).createFromUpload(UPLOAD);
 
@@ -205,7 +205,7 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
     it('does NOT supersede anything when the file is genuinely blocked', async () => {
       const stub = stubFor(
         [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
-        [{ id: 'po-1', status: 'ordered', po_number: 'CVW-1' }],
+        [{ id: 'po-1', status: 'ordered', po_number: 'ALP-1' }],
       );
       await svc(stub).createFromUpload(UPLOAD);
       expect(stub.chains.get('po_imports.update')).toBeUndefined();
@@ -220,7 +220,7 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
     it('reports a clean conflict (not a 500) when two reimports race', async () => {
       const stub = stubFor(
         [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
-        [{ id: 'po-1', status: 'cancelled', po_number: 'CVW-1' }],
+        [{ id: 'po-1', status: 'cancelled', po_number: 'ALP-1' }],
         {
           'po_imports.insert': {
             data: null,
@@ -240,7 +240,7 @@ describe('PoImportsService — cancelled-PO reimport decision', () => {
     it('reports a conflict rather than failing open when the supersede matches no rows', async () => {
       const stub = stubFor(
         [{ id: 'old-import', status: 'approved', approved_po_id: 'po-1', created_at: '2026-07-01' }],
-        [{ id: 'po-1', status: 'cancelled', po_number: 'CVW-1' }],
+        [{ id: 'po-1', status: 'cancelled', po_number: 'ALP-1' }],
         { 'po_imports.update': { data: [], error: null } },
       );
       await expect(svc(stub).createFromUpload(UPLOAD)).rejects.toMatchObject({

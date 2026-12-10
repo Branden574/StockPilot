@@ -65,7 +65,7 @@ const LINES = {
 function wireAdmin(overrides: Record<string, unknown> = {}) {
   const stub = makeSupabaseStub({
     'order_request_lines.select': LINES,
-    'organizations.select': { data: [{ name: 'L4L North Region' }], error: null },
+    'organizations.select': { data: [{ name: 'ACE North Region' }], error: null },
     ...overrides,
   });
   adminStubRef.current = stub.client;
@@ -297,13 +297,13 @@ describe('sendPartialReceiptEmail (partial-receipt)', () => {
       esEmailById('partial-receipt').subject({ orderNumber: ORDER_NO }),
     );
     expect(args.subject).toBe(`Order ${ORDER_NO}: partial delivery receipt`);
-    expect(args.from).toBe('L4L North Region via StockPilot <orders@stockpilotusa.com>');
+    expect(args.from).toBe('ACE North Region via StockPilot <orders@stockpilotusa.com>');
     // External one-time receipt: no unsubscribe link, no List-Unsubscribe.
     expect(args.html).not.toContain('Unsubscribe');
     expect(args.headers).toBeUndefined();
     expect(args.html).toContain('M. Okafor');
     expect(args.html).toContain('12 of 20');
-    expect(args.html).toContain('L4L North Region &middot; via StockPilot');
+    expect(args.html).toContain('ACE North Region &middot; via StockPilot');
   });
 
   it('SP-102: the signer receipt carries the SO number when supplied', async () => {

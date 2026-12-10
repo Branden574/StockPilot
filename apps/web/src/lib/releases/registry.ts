@@ -12206,7 +12206,7 @@ export const RELEASES: Release[] = [
     //   the SKU's header but apart from the run, and can land on another page
     //   (S, M, L and XL on page 1, the XS's two records on page 2), as in
     //   managers' instant mode; the words say so and do not promise that a
-    //   size never sits alone on another page. L4L had no such size on
+    //   size never sits alone on another page. ACE had no such size on
     //   2026-10-13 (26 shared SKUs, none in a family or with a size in its
     //   name; counts only);
     // - page size: runAwarePages closes a page before a unit that would not
@@ -12718,8 +12718,8 @@ export const RELEASES: Release[] = [
     // the original's Handed over (SO-000032) sits at its signature,
     // 04:00:01Z. That read is the phone's; the web page renders the chain the
     // same buildReturnWorkbench builds (RMAService.workbench). Exactly one
-    // production history changed, Demo Co's; no Learn4Life history did (the
-    // D-H1 census, read only, 2026-10-12 05:19-05:21Z: Learn4Life's returns
+    // production history changed, Demo Co's; no Brightpath history did (the
+    // D-H1 census, read only, 2026-10-12 05:19-05:21Z: Brightpath's returns
     // have no replacement, and each original was completed at its
     // signature).
     //
@@ -13647,11 +13647,11 @@ export const RELEASES: Release[] = [
     // web; the same key through the phone route answered the same order and
     // wrote nothing; cancelled while pending). Its one FAIL was a put-away
     // step NOT DONE, with no write: no screen returns staged stock to a site,
-    // a gap that predates PO-2. Plan 10.1 step 9: the first Learn4Life web
+    // a gap that predates PO-2. Plan 10.1 step 9: the first Brightpath web
     // order after the deploy (2026-10-05 16:13:14Z) has exactly one
     // order_submissions row (placed, web) and one order_request.created audit
     // row, and went on to completed (read-only re-check 2026-10-06 12:32Z:
-    // still Learn4Life's only submission, none refused or withdrawn);
+    // still Brightpath's only submission, none refused or withdrawn);
     // Postgres logs from 2026-10-05 15:13Z (an hour before that order) to
     // 2026-10-06 12:30Z, read by the orchestrator's PO-2 watch before this
     // publication, hold no error mentioning place_order_request (recorded in
@@ -14016,7 +14016,7 @@ export const RELEASES: Release[] = [
     //   screens print it in the phone's zone, unchanged here, so the entry and
     //   the summary say "on the web". "Could" stays: a list over 800 purchase
     //   orders (PO_INSTANT_CAP) printed it on the server in UTC, the day as
-    //   set, and Demo Co has no purchase order with an expected date (L4L has
+    //   set, and Demo Co has no purchase order with an expected date (ACE has
     //   one on 34 of its 56).
     // - The calendar: the server placed today's mark and the events by the
     //   date in UTC, tomorrow late in the day only west of UTC (east of it,

@@ -13,18 +13,18 @@ import {
 
 describe('hasSizeSuffix', () => {
   it('matches a dash-separated trailing size', () => {
-    expect(hasSizeSuffix('L4L - Pink Shirt - XL')).toBe(true);
-    expect(hasSizeSuffix('L4L - Pink Shirt - L')).toBe(true);
+    expect(hasSizeSuffix('ACE - Pink Shirt - XL')).toBe(true);
+    expect(hasSizeSuffix('ACE - Pink Shirt - L')).toBe(true);
   });
 
   it('matches numeric-prefixed sizes (2XL/3XL/…) — the gap the old parser missed', () => {
-    expect(hasSizeSuffix('L4L - Pink Shirt - 2XL')).toBe(true);
+    expect(hasSizeSuffix('ACE - Pink Shirt - 2XL')).toBe(true);
     expect(hasSizeSuffix('Tee - 3XL')).toBe(true);
     expect(hasSizeSuffix('Tee - 5XL')).toBe(true);
   });
 
   it('matches a space-separated trailing size', () => {
-    expect(hasSizeSuffix("L4L Grey Quarter Zip Men's XXL")).toBe(true);
+    expect(hasSizeSuffix("ACE Grey Quarter Zip Men's XXL")).toBe(true);
     expect(hasSizeSuffix('Widget 2XL')).toBe(true);
   });
 
@@ -34,8 +34,8 @@ describe('hasSizeSuffix', () => {
   });
 
   it('does NOT match a base name with no size', () => {
-    expect(hasSizeSuffix('L4L - Pink Shirt')).toBe(false);
-    expect(hasSizeSuffix('L4L')).toBe(false);
+    expect(hasSizeSuffix('ACE - Pink Shirt')).toBe(false);
+    expect(hasSizeSuffix('ACE')).toBe(false);
   });
 
   it('does NOT match a size letter embedded mid-word (needs a real separator)', () => {
@@ -46,35 +46,35 @@ describe('hasSizeSuffix', () => {
 
 describe('stripSizeSuffix', () => {
   it('strips the trailing size, leaving the base name', () => {
-    expect(stripSizeSuffix('L4L - Pink Shirt - XL')).toBe('L4L - Pink Shirt');
-    expect(stripSizeSuffix('L4L - Pink Shirt - 2XL')).toBe('L4L - Pink Shirt');
-    expect(stripSizeSuffix('L4L - Pink Shirt - L')).toBe('L4L - Pink Shirt');
-    expect(stripSizeSuffix("L4L Grey Quarter Zip Men's XXL")).toBe("L4L Grey Quarter Zip Men's");
+    expect(stripSizeSuffix('ACE - Pink Shirt - XL')).toBe('ACE - Pink Shirt');
+    expect(stripSizeSuffix('ACE - Pink Shirt - 2XL')).toBe('ACE - Pink Shirt');
+    expect(stripSizeSuffix('ACE - Pink Shirt - L')).toBe('ACE - Pink Shirt');
+    expect(stripSizeSuffix("ACE Grey Quarter Zip Men's XXL")).toBe("ACE Grey Quarter Zip Men's");
   });
 
   it('returns the (trimmed) original when there is no size suffix', () => {
-    expect(stripSizeSuffix('L4L - Pink Shirt')).toBe('L4L - Pink Shirt');
+    expect(stripSizeSuffix('ACE - Pink Shirt')).toBe('ACE - Pink Shirt');
     expect(stripSizeSuffix('  Widget  ')).toBe('Widget');
   });
 });
 
 describe('extractSize', () => {
   it('returns the uppercased size token', () => {
-    expect(extractSize('L4L - Pink Shirt - XL')).toBe('XL');
-    expect(extractSize('L4L - Pink Shirt - 2XL')).toBe('2XL');
+    expect(extractSize('ACE - Pink Shirt - XL')).toBe('XL');
+    expect(extractSize('ACE - Pink Shirt - 2XL')).toBe('2XL');
     expect(extractSize('pink shirt - xl')).toBe('XL');
   });
 
   it('returns null when there is no size', () => {
-    expect(extractSize('L4L - Pink Shirt')).toBeNull();
+    expect(extractSize('ACE - Pink Shirt')).toBeNull();
   });
 });
 
 describe('sizeRunStyleKey', () => {
   it('is a case- and whitespace-normalized base — same run groups regardless of size casing', () => {
-    const a = sizeRunStyleKey('L4L - Pink Shirt - L');
-    const b = sizeRunStyleKey('L4L - Pink Shirt - XL');
-    const c = sizeRunStyleKey('l4l - pink shirt - 2XL');
+    const a = sizeRunStyleKey('ACE - Pink Shirt - L');
+    const b = sizeRunStyleKey('ACE - Pink Shirt - XL');
+    const c = sizeRunStyleKey('ace - pink shirt - 2XL');
     expect(a).toBe(b);
     expect(b).toBe(c);
   });
@@ -84,7 +84,7 @@ describe('sizeRunStyleKey', () => {
   });
 
   it('is null for an item with no size suffix (never groups)', () => {
-    expect(sizeRunStyleKey('L4L - Pink Shirt')).toBeNull();
+    expect(sizeRunStyleKey('ACE - Pink Shirt')).toBeNull();
     expect(sizeRunStyleKey('Random Widget')).toBeNull();
   });
 });
@@ -120,9 +120,9 @@ describe('groupBySizeRun', () => {
 
   it("collapses the owner's Pink Shirt run into one group totaling 18", () => {
     const rows: Row[] = [
-      { id: 'l', name: 'L4L - Pink Shirt - L', qty: 6 },
-      { id: 'xl', name: 'L4L - Pink Shirt - XL', qty: 6 },
-      { id: '2xl', name: 'L4L - Pink Shirt - 2XL', qty: 6 },
+      { id: 'l', name: 'ACE - Pink Shirt - L', qty: 6 },
+      { id: 'xl', name: 'ACE - Pink Shirt - XL', qty: 6 },
+      { id: '2xl', name: 'ACE - Pink Shirt - 2XL', qty: 6 },
     ];
     const out = groupBySizeRun(rows, meta);
     expect(out).toHaveLength(1);
@@ -130,7 +130,7 @@ describe('groupBySizeRun', () => {
     if (out[0]?.kind !== 'size-run') throw new Error('expected size-run');
     expect(out[0].group.total).toBe(18);
     expect(out[0].group.sizeCount).toBe(3);
-    expect(out[0].group.baseName).toBe('L4L - Pink Shirt');
+    expect(out[0].group.baseName).toBe('ACE - Pink Shirt');
     expect(out[0].group.members.map((m) => m.id)).toEqual(['l', 'xl', '2xl']);
   });
 
@@ -341,13 +341,13 @@ describe('groupBySizeRun — stored group_id is the only signal when present', (
     // Same rows as the ungrouped suite above, run through the group-aware meta:
     // identical output, so an org that has opted nothing in sees no change.
     const rows: GRow[] = [
-      { id: 'l', name: 'L4L - Pink Shirt - L', qty: 6 },
-      { id: 'xl', name: 'L4L - Pink Shirt - XL', qty: 6 },
-      { id: '2xl', name: 'L4L - Pink Shirt - 2XL', qty: 6 },
+      { id: 'l', name: 'ACE - Pink Shirt - L', qty: 6 },
+      { id: 'xl', name: 'ACE - Pink Shirt - XL', qty: 6 },
+      { id: '2xl', name: 'ACE - Pink Shirt - 2XL', qty: 6 },
     ];
     const out = groupBySizeRun(rows, gmeta);
     if (out[0]?.kind !== 'size-run') throw new Error('expected size-run');
-    expect(out[0].group.styleKey).toBe('l4l - pink shirt');
+    expect(out[0].group.styleKey).toBe('ace - pink shirt');
     expect(out[0].group.total).toBe(18);
     // Arrival order preserved — NOT re-sorted by a parsed token.
     expect(out[0].group.members.map((m) => m.id)).toEqual(['l', 'xl', '2xl']);

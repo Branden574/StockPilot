@@ -280,7 +280,7 @@ const BASE_CTX = {
   customerId: CUSTOMER,
   customerName: 'Harbor Elementary',
   organizationId: ORG,
-  orgName: 'L4L North Region',
+  orgName: 'ACE North Region',
   orgLogoUrl: null,
 };
 
@@ -542,7 +542,7 @@ describe('resolvePortalContext — the mode comes from the org', () => {
       { organization_id: ORG, module_id: 'b2b_portal', enabled, settings },
     ];
     db.organizations = [
-      { id: ORG, name: 'L4L North Region', logo_url: null, plan: null, access_tier: 'business' },
+      { id: ORG, name: 'ACE North Region', logo_url: null, plan: null, access_tier: 'business' },
     ];
     admin = makeAdmin(db);
     adminRef.current = admin.client;

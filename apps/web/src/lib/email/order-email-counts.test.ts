@@ -85,7 +85,7 @@ function wire(
     'order_request_lines.select': { data: lines, error: null },
     'stock_reservations.select': holds as never,
     'warehouses.select.maybeSingle': {
-      data: { name: 'Fresno DC', code: 'DCIV', address: { city: 'Fresno' } },
+      data: { name: 'Ashton DC', code: 'DCIV', address: { city: 'Ashton' } },
       error: null,
     },
     'user_profiles.select.maybeSingle': { data: { full_name: 'Morgan Diaz' }, error: null },
@@ -261,7 +261,7 @@ describe('partial delivery, backorder and receipt emails for one unit', () => {
   });
 
   it('partial receipt: "Receipt for 1 unit" and "Still pending: 1 unit"', () => {
-    for (const destination of ['CVW — Manchester', null]) {
+    for (const destination of ['ALP — Brookfield', null]) {
       const r = renderPartialReceiptEmail({
         orderNumber: '#0049',
         signerName: 'M. Okafor',

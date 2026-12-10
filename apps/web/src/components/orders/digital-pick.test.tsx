@@ -69,7 +69,7 @@ function line(id: string, name: string, requested: number, picked: number | null
 }
 
 /** SO-000100: the notebooks picked, the pens not at all. */
-const LINES = [line('notebooks', 'Notebook', 60, 60), line('pens', 'L4L - Pen Black & Rose Gold', 60, null)];
+const LINES = [line('notebooks', 'Notebook', 60, 60), line('pens', 'ACE - Pen Black & Rose Gold', 60, null)];
 
 /** The order's readiness: notebooks and pens both on the rack and held. */
 const READY: OrderReadinessResult = readinessOk(
@@ -82,7 +82,7 @@ const READY: OrderReadinessResult = readinessOk(
     ],
     [
       visibleItemFacts('item-notebooks', { name: 'Notebook', here: { rack: 60 }, heldOwn: 60 }),
-      visibleItemFacts('item-pens', { name: 'L4L - Pen Black & Rose Gold', here: { rack: 60 }, heldOwn: 60 }),
+      visibleItemFacts('item-pens', { name: 'ACE - Pen Black & Rose Gold', here: { rack: 60 }, heldOwn: 60 }),
     ],
   ),
 );
@@ -104,7 +104,7 @@ beforeEach(() => {
 });
 
 const SO100_SENTENCE =
-  'Not everything will be picked. L4L - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.';
+  'Not everything will be picked. ACE - Pen Black & Rose Gold: 0 of 60. It will be owed at hand-over, or you can remove it from the order first.';
 
 describe('DigitalPick — the confirm before completing a short pick (F2-2)', () => {
   it('names the short line in core\'s words INSTEAD of completing, and completes on "Complete picking"', async () => {
@@ -132,13 +132,13 @@ describe('DigitalPick — the confirm before completing a short pick (F2-2)', ()
 
     expect(complete).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByLabelText('Picked quantity for L4L - Pen Black & Rose Gold')).toHaveFocus();
+    expect(screen.getByLabelText('Picked quantity for ACE - Pen Black & Rose Gold')).toHaveFocus();
   });
 
   it('uses what the picker entered: raising the pens to 60 leaves nothing to confirm', async () => {
     const user = renderPick();
 
-    const pens = screen.getByLabelText('Picked quantity for L4L - Pen Black & Rose Gold');
+    const pens = screen.getByLabelText('Picked quantity for ACE - Pen Black & Rose Gold');
     await user.type(pens, '60');
     await user.click(screen.getByRole('button', { name: /Complete picking/ }));
 
@@ -184,7 +184,7 @@ describe('DigitalPick — an unentered line does not look filled', () => {
   it('the blank field shows no quantity; "of N" sits beside it', () => {
     renderPick();
 
-    const pens = screen.getByLabelText('Picked quantity for L4L - Pen Black & Rose Gold');
+    const pens = screen.getByLabelText('Picked quantity for ACE - Pen Black & Rose Gold');
     expect(pens).toHaveValue(null);
     expect(pens.getAttribute('placeholder') ?? '').not.toMatch(/\d/);
     expect(pens.nextElementSibling).toHaveTextContent('of 60');
@@ -250,12 +250,12 @@ describe('DigitalPick — the redesigned card and lock notice (P4.B1)', () => {
     const rows = within(card).getAllByTestId('digital-pick-line');
     expect(rows).toHaveLength(2);
     const pens = rows[1]!;
-    expect(pens).toHaveTextContent('L4L - Pen Black & Rose Gold');
+    expect(pens).toHaveTextContent('ACE - Pen Black & Rose Gold');
     expect(pens).toHaveTextContent('SKU-pens');
     expect(pens).toHaveTextContent('requested 60');
     expect(
       within(pens).getByRole('spinbutton', {
-        name: 'Picked quantity for L4L - Pen Black & Rose Gold',
+        name: 'Picked quantity for ACE - Pen Black & Rose Gold',
       }),
     ).toBeInTheDocument();
     expect(pens).toHaveTextContent('of 60');

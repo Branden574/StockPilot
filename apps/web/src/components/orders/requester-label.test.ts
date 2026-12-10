@@ -36,8 +36,8 @@ describe('summaryRequesterLabel', () => {
 
   it('a name wins, with the org label', () => {
     expect(
-      summaryRequesterLabel(row({ requesterName: 'Lena Hale', requesterOrgLabel: 'Clovis' })),
-    ).toBe('Lena Hale · Clovis');
+      summaryRequesterLabel(row({ requesterName: 'Lena Hale', requesterOrgLabel: 'Elmont' })),
+    ).toBe('Lena Hale · Elmont');
   });
 
   it('a deleted requester whose row already held a name keeps showing it', () => {

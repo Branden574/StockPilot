@@ -107,7 +107,7 @@ describe('availableOf / statusOf', () => {
 describe('filterCatalog', () => {
   const planner = makeItem({
     id: 'planner',
-    name: 'L4L Weekly Planner',
+    name: 'ACE Weekly Planner',
     sku: 'PLN-001',
     categoryId: 'cat-office',
     categoryName: 'Office',
@@ -115,7 +115,7 @@ describe('filterCatalog', () => {
   });
   const poloW = makeItem({
     id: 'polo-w',
-    name: "L4L Polo (Women's)",
+    name: "ACE Polo (Women's)",
     sku: 'POL-W',
     categoryId: 'cat-apparel',
     categoryName: 'Apparel',
@@ -326,7 +326,7 @@ describe('clampQty', () => {
 });
 
 describe('misc helpers', () => {
-  it('glyphFor strips the L4L prefix and takes two initials', () => {
+  it('glyphFor strips the item prefix and takes two initials', () => {
     expect(glyphFor('L4L Water Bottle')).toBe('WB');
     expect(glyphFor('Planner')).toBe('P');
   });
@@ -417,7 +417,7 @@ describe('prepareCatalog / filterPreparedCatalog: the same rows as filterCatalog
   const rows = [
     makeItem({
       id: 'planner',
-      name: 'L4L Weekly Planner',
+      name: 'ACE Weekly Planner',
       sku: 'PLN-001',
       categoryId: 'cat-office',
       categoryName: 'Office',
@@ -425,7 +425,7 @@ describe('prepareCatalog / filterPreparedCatalog: the same rows as filterCatalog
     }),
     makeItem({
       id: 'polo-w',
-      name: "L4L Polo (Women's)",
+      name: "ACE Polo (Women's)",
       sku: 'POL-W',
       categoryId: 'cat-apparel',
       categoryName: 'Apparel',
@@ -452,7 +452,7 @@ describe('prepareCatalog / filterPreparedCatalog: the same rows as filterCatalog
     }),
     makeItem({
       id: 'polo-m',
-      name: 'L4L Polo (Men)',
+      name: 'ACE Polo (Men)',
       sku: 'POL-M',
       categoryId: 'cat-apparel',
       categoryName: 'Apparel',
@@ -478,7 +478,7 @@ describe('prepareCatalog / filterPreparedCatalog: the same rows as filterCatalog
     'office',
     'apparel bag',
     'zzz',
-    ' l4l   polo ',
+    ' ace   polo ',
   ];
 
   it('agrees with filterCatalog on every combination of category, search and availability', () => {

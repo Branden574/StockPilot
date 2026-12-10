@@ -62,14 +62,14 @@ const LINE_ID_2 = '22222222-2222-2222-2222-222222222223';
 const VENDOR_ID = '33333333-3333-3333-3333-333333333333';
 const WAREHOUSE_ID = '44444444-4444-4444-4444-444444444444';
 const LOCATION_ID = '66666666-6666-6666-6666-666666666666';
-// Two distinct charters standing in for the owner's real KVA/CVW/DEF example:
-// a KVA import must never land on an existing CVW item just because a
+// Two distinct charters standing in for the owner's real KVA/ALP/DEF example:
+// a KVA import must never land on an existing ALP item just because a
 // barcode matches.
 const CHARTER_KVA = '55555555-5555-5555-5555-555555555555';
 const CHARTER_DEF = '55555555-5555-5555-5555-555555555556';
 // Pre-existing item belonging to a DIFFERENT charter (stands in for the
-// owner's "CVW" item) whose barcode happens to match the KVA import line.
-const ITEM_CVW_ID = '99999999-9999-9999-9999-999999999999';
+// owner's "ALP" item) whose barcode happens to match the KVA import line.
+const ITEM_ALP_ID = '99999999-9999-9999-9999-999999999999';
 
 function baseLine(overrides: Record<string, unknown> = {}) {
   return {
@@ -116,13 +116,13 @@ beforeEach(() => {
 });
 
 describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)', () => {
-  it('TC2: a KVA import whose barcode matches an existing CVW item creates a NEW KVA item; CVW item untouched', async () => {
+  it('TC2: a KVA import whose barcode matches an existing ALP item creates a NEW KVA item; ALP item untouched', async () => {
     const stub = installStub({
       charterRow: { id: CHARTER_KVA },
-      // existing item ITEM_CVW_ID shares this line's barcode but belongs to a
-      // different charter (CVW) — a hit here must be advisory only.
+      // existing item ITEM_ALP_ID shares this line's barcode but belongs to a
+      // different charter (ALP) — a hit here must be advisory only.
       lines: [baseLine({ vendor_item_number: 'BC-CHROME', description: 'Chromebook' })],
-      inventoryItems: [{ id: ITEM_CVW_ID }],
+      inventoryItems: [{ id: ITEM_ALP_ID }],
     });
 
     const result = await createItemsFromPoLinesAction({
@@ -140,7 +140,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       expect(result.data.linked).toBe(0);
     }
 
-    // A new item is created under KVA — the CVW barcode match never auto-links.
+    // A new item is created under KVA — the ALP barcode match never auto-links.
     // Second arg: PO-born items carry awaitingFirstReceipt (mig 0277).
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate).toHaveBeenCalledWith(
@@ -148,14 +148,14 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       { awaitingFirstReceipt: true, source: 'import' },
     );
 
-    // The line points at the NEW item, flagged item_created, with the CVW
+    // The line points at the NEW item, flagged item_created, with the ALP
     // item recorded only as a suggestion.
     const upd = stub.chainArgs.get('po_import_lines.update')?.[0]?.[0] as Record<string, unknown>;
     expect(upd.item_created).toBe(true);
-    expect(upd.item_id).not.toBe(ITEM_CVW_ID);
+    expect(upd.item_id).not.toBe(ITEM_ALP_ID);
     expect(upd.item_id).toBe('new-item-1');
-    expect(upd.suggested_item_id).toBe(ITEM_CVW_ID);
-    // The existing CVW item was never touched — no second create/link call.
+    expect(upd.suggested_item_id).toBe(ITEM_ALP_ID);
+    // The existing ALP item was never touched — no second create/link call.
     expect(mockCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -209,7 +209,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       charterRow: { id: CHARTER_KVA },
       lines: [baseLine({ vendor_item_number: 'BC-CHROME' })],
       // The chosen item already belongs to the selected charter (KVA).
-      inventoryItems: [{ id: ITEM_CVW_ID, sku: 'SKU-X', charter_id: CHARTER_KVA }],
+      inventoryItems: [{ id: ITEM_ALP_ID, sku: 'SKU-X', charter_id: CHARTER_KVA }],
     });
 
     const result = await createItemsFromPoLinesAction({
@@ -218,7 +218,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
       charterId: CHARTER_KVA,
-      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_CVW_ID } },
+      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
     expect(result.ok).toBe(true);
@@ -228,14 +228,14 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
     }
     expect(mockCreate).not.toHaveBeenCalled();
     const upd = stub.chainArgs.get('po_import_lines.update')?.[0]?.[0] as Record<string, unknown>;
-    expect(upd.item_id).toBe(ITEM_CVW_ID);
+    expect(upd.item_id).toBe(ITEM_ALP_ID);
     expect(upd.item_created).toBe(false);
   });
 
   it('use_existing under a DIFFERENT charter creates a separate instance under the SELECTED charter (dropdown wins)', async () => {
-    // The chosen item is under CVW (CHARTER_DEF), but the import selected KVA.
+    // The chosen item is under ALP (CHARTER_DEF), but the import selected KVA.
     // Owner decision: the selected charter wins — a NEW same-SKU instance is
-    // created under KVA and the CVW item is left untouched. The two
+    // created under KVA and the ALP item is left untouched. The two
     // inventory_items.select calls (existing fetch, then the KVA-sibling
     // lookup) are modeled statefully: the sibling doesn't exist yet.
     let sel = 0;
@@ -254,7 +254,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
           ? {
               data: [
                 {
-                  id: ITEM_CVW_ID,
+                  id: ITEM_ALP_ID,
                   sku: 'SKU-X',
                   name: 'Chromebook',
                   barcode: 'BC-CHROME',
@@ -282,7 +282,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
       charterId: CHARTER_KVA,
-      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_CVW_ID } },
+      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
     expect(result.ok).toBe(true);
@@ -290,7 +290,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       expect(result.data.created).toBe(1);
       expect(result.data.linked).toBe(0);
     }
-    // A NEW item is created under KVA, copying the CVW item's SKU/name.
+    // A NEW item is created under KVA, copying the ALP item's SKU/name.
     // Second arg: the PO-born sibling instance is also awaitingFirstReceipt
     // (mig 0277) — it has never received stock under ITS charter.
     expect(mockCreate).toHaveBeenCalledTimes(1);
@@ -300,7 +300,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
     );
     const upd = stub.chainArgs.get('po_import_lines.update')?.[0]?.[0] as Record<string, unknown>;
     expect(upd.item_id).toBe('new-item-1'); // the created KVA sibling
-    expect(upd.item_id).not.toBe(ITEM_CVW_ID); // never the CVW item
+    expect(upd.item_id).not.toBe(ITEM_ALP_ID); // never the ALP item
     expect(upd.item_created).toBe(true);
   });
 
@@ -320,7 +320,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       'inventory_items.select': () => {
         sel += 1;
         return sel === 1
-          ? { data: [{ id: ITEM_CVW_ID, sku: 'SKU-X', charter_id: CHARTER_DEF }], error: null }
+          ? { data: [{ id: ITEM_ALP_ID, sku: 'SKU-X', charter_id: CHARTER_DEF }], error: null }
           : { data: [{ id: KVA_SIBLING }], error: null }; // KVA sibling already exists
       },
     });
@@ -332,7 +332,7 @@ describe('createItemsFromPoLinesAction — charter-per-instance (advisory match)
       vendorId: VENDOR_ID,
       warehouseId: WAREHOUSE_ID,
       charterId: CHARTER_KVA,
-      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_CVW_ID } },
+      decisions: { [LINE_ID]: { mode: 'use_existing', itemId: ITEM_ALP_ID } },
     });
 
     expect(result.ok).toBe(true);
