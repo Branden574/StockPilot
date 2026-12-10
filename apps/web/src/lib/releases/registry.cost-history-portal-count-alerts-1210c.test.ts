@@ -17,12 +17,12 @@ import { REPORT_MODULES } from '../reports/report-access';
 /**
  * Added by release-notes/tonight-1210c (2026-12-10): the What's New for N90 (#1053, Item cost history ranges and the Date column
  * follow the organization's time zone), B135 (#1048, one key per portal cart so a retried Place order places one order), N82
- * (#1046, the Cycle count assigned to me switch) and N75 (#1040, the Assign to help line; its phone half is already in the phone
- * draft). Web only, published. Every sentence is pinned to the file that shows it.
+ * (#1046, the Cycle count assigned to me switch) and N75 (#1040, the Assign to help line; its phone half is quoted in the published
+ * phone entry). Web only, published. Every sentence is pinned to the file that shows it.
  *
  * Judged not user visible, so no entry: #1045 (N80, the phone's role re-read, last-seen report and sign-in probe waits no longer
- * depend on the phone clock), #1047 (N81, made-up names in docs and tests), #1049 (N84, covered by the count sheet parts entry of
- * the printed PDF dates release), #1051 (F11-3, a cache entry report to Sentry). #1054 (N83, phone Books) was not merged when this
+ * depend on the phone clock), #1047 (N81, made-up names in docs and tests), #1049 (N84, a count sheet part collapsed only when its
+ * rows averaged over about 65 pt, which no real count reaches), #1051 (F11-3, a cache entry report to Sentry). #1054 (N83, phone Books) was not merged when this
  * was written.
  */
 const ID = 'cost-history-days-portal-orders-and-count-alerts-2026-12';
@@ -105,7 +105,9 @@ describe('who is told', () => {
 
   it('the switch: a member a count can be assigned to (stock:adjust, as the assignment rule asks) with Cycle counts on, and the page it links to exists', () => {
     expect(root('supabase/migrations/0524_count_assignee_and_named_member_rules.sql')).toContain("return 'no_stock_adjust';");
-    expect(entry(SWITCH).audience).toEqual({ anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
+    expect(entry(SWITCH).audience).toEqual({ roles: ['owner', 'admin', 'manager', 'staff'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] });
+    // REVIEW-1056: a viewer given stock:adjust by an override still cannot be assigned a count (0524), so is not told.
+    expect(audienceIncludes(entry(SWITCH).audience, { role: 'viewer', permissions: ['stock:adjust'], enabledModules: ['cycle_counts'] })).toBe(false);
     expect(entry(SWITCH).link).toEqual({ href: '/dashboard/settings/notifications', label: 'Open notification settings' });
     expect(webSrc('app/(dashboard)/dashboard/settings/notifications/page.tsx')).toContain('<NotificationPreferencesForm initial={prefs} />');
     expect(audienceIncludes(entry(SWITCH).audience, { role: 'staff', permissions: ['stock:adjust'], enabledModules: [] })).toBe(false);
@@ -219,9 +221,14 @@ describe('the words are pinned to the code', () => {
     expect(webSrc('components/cycle-counts/filtered-count-form.tsx')).toContain('<CountAssigneeField value={assignee} onValueChange={setAssignee} members={members} />');
     const e = entry(HELP);
     expect(e.whatChanged).toContain(`"${now}"`);
+    // REVIEW-1056: the same dialog opens from an exception, Count this item and a location's recount.
+    expect(e.whatChanged).toContain('in the Recount dialog wherever it opens');
+    for (const file of ['components/exceptions/count-this-item-button.tsx', 'components/locations/location-recount-button.tsx']) {
+      expect(webSrc(file)).toContain('<RecountDialog');
+    }
     expect(e.whyItMatters).toContain('"The assignee gets a notification to start the count."');
-    expect(e.howItAffectsYou).toContain('Settings, Notifications, under Cycle count assigned to me');
-    // The phone draft already quotes the same sentence for New count.
+    expect(e.howItAffectsYou).toContain('Settings, Notifications, with the Cycle count assigned to me switch');
+    // The published phone entry quotes the same sentence for New count; phones show it once a phone update carrying #1040 goes out.
     const draft = RELEASES.find((r) => r.id === 'phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12')!;
     expect(draft.entries.find((x) => x.id === 'phone-new-count-counter-and-large-text')!.whatChanged).toContain(`"${now}"`);
   });

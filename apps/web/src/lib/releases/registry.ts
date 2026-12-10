@@ -364,21 +364,22 @@ export const RELEASES: Release[] = [
     revision: 1,
     // Web only. Four web pull requests merged since the printed PDF dates release, none with an entry: #1053 (N90, merged
     // 982655463, deployed 2026-12-10T08:22Z), #1048 (B135, 03685c351), #1046 (N82, d13809c10) and #1040 (N75, ca670e404; its
-    // phone half is already in the phone draft, which quotes the new sentence). All are live on the website (each deploys on
+    // phone half is quoted in the published phone entry phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12, which phones
+    // show once a phone update carrying #1040 goes out). All are live on the website (each deploys on
     // merge). Not here, on purpose: #1045 (N80, the phone's role re-read, last-seen report and sign-in probe waits no longer
-    // depend on the phone clock: nothing on screen changes), #1047 (N81, made-up names in docs and tests), #1049 (N84, covered
-    // by the count sheet parts entry below) and #1051 (F11-3, a report to Sentry). publishedAt is the whole minute after the
+    // depend on the phone clock: nothing on screen changes), #1047 (N81, made-up names in docs and tests), #1049 (N84, a count sheet
+    // part collapsed only when its rows averaged over about 65 pt, which no real count reaches; nothing a reader has seen changes) and #1051 (F11-3, a report to Sentry). publishedAt is a whole minute after the
     // #1053 production deployment completed (2026-12-10T08:22:09Z); the Liquid Glass placeholder takes the same minute.
     // Who is told: Item cost history is a report, so ReportsService.gate asks reports:read and the modules in REPORT_MODULES
     // ('item-cost-history': Purchase orders); the portal's own people do not read What's New, so the portal entry goes to
     // whoever manages portal customers (customers:manage, the B2B portal), as the entry it follows does; the notification
     // switch is shown to every member but only matters to a member a count can be assigned to (stock:adjust, as the
     // assignment rule asks, with Cycle counts on); the Assign to help line is on the screens that start a count, which need
-    // cycle_counts:assign at manager or above with Cycle counts on.
+    // cycle_counts:assign at manager or above with Cycle counts on, and stock:adjust, which an audience cannot require together.
     status: 'published',
-    title: 'Item cost history follows your time zone, a portal order is placed once, and count assignment alerts have a switch',
+    title: 'Item cost history uses your organization\'s time zone, a portal order is placed once, and count alerts have a switch',
     summary:
-      'The From and To dates on Item cost history now mean days in your organization\'s time zone. In the customer portal, pressing Place order again after an answer did not come back finishes the same order instead of placing a second one. Settings, Notifications has a Cycle count assigned to me switch, and the Assign to help line says the assignee is notified unless they turned that off.',
+      'The From and To dates on Item cost history now mean days in your organization\'s time zone. In the customer portal, pressing Place order again after an answer did not come back finishes the same order instead of placing a second one. On the web, Settings, Notifications has a Cycle count assigned to me switch, and the Assign to help line says the assignee is notified unless they turned that off.',
     publishedAt: '2026-12-10T08:24:00Z',
     entries: [
       {
@@ -423,7 +424,7 @@ export const RELEASES: Release[] = [
         whatToDo:
           'Open Settings, Notifications and switch Cycle count assigned to me off if you do not want these alerts.',
         link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
-        audience: { anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
+        audience: { roles: ['owner', 'admin', 'manager', 'staff'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
       },
       {
         id: 'assign-to-help-line-says-the-assignee-may-have-turned-alerts-off',
@@ -431,11 +432,11 @@ export const RELEASES: Release[] = [
         area: 'Cycle counts',
         title: 'The Assign to help line no longer says every assignee is notified',
         whatChanged:
-          'On the web, under Assign to when you start a count from selected items or by filtering inventory, and in the Recount dialog on an exception, the help line now reads "The assignee is notified to start the count, unless they turned off cycle count notifications."',
+          'On the web, under Assign to when you start a count from selected items or by filtering inventory, and in the Recount dialog wherever it opens, the help line now reads "The assignee is notified to start the count, unless they turned off cycle count notifications."',
         whyItMatters:
           'It used to read "The assignee gets a notification to start the count.", which was not true for an assignee who had turned the alert off.',
         howItAffectsYou:
-          'Nothing about assigning a count changes. A member can turn the alert off in Settings, Notifications, under Cycle count assigned to me.',
+          'Nothing about assigning a count changes. On the web, a member can turn the alert off in Settings, Notifications, with the Cycle count assigned to me switch.',
         whatToDo: 'No action needed. If an assignee says they were not told, ask them to check that switch.',
         audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
       },
