@@ -162,9 +162,8 @@ describe('/portal and the appearance (plans/REVISION-DEFAULT.md R13, item 23)', 
 });
 
 describe('/portal, the access check could not be read', () => {
-  it('throws to the error page (the try-again card) and never draws the sign-in prompt', async () => {
+  it('guard: the page keeps no try around the access check, so the failure reaches the error page', async () => {
     portal.fail = new Error('check could not be read');
     await expect(PortalPage()).rejects.toThrow('check could not be read');
-    expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 });

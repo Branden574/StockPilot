@@ -678,7 +678,7 @@ describe('PortalShop: what each answer does to the cart', () => {
     expect(sent()[1]).toEqual(sent()[0]);
   });
 
-  it('the access refusal (no outcome: a failed access read looks the same) after an unknown outcome keeps the cart held under its key, with Place order and Reload', async () => {
+  it('the access refusal (no outcome) after an unknown outcome keeps the cart held under its key, with Place order and Reload', async () => {
     actions.submitPortalOrderAction.mockResolvedValueOnce(UNKNOWN);
     const user = await shop();
     await user.click(screen.getByRole('button', { name: 'Place order' }));

@@ -97,6 +97,13 @@ vi.mock('@/lib/supabase/admin', () => ({
   }),
 }));
 
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  AuthUnknownError,
+} from '@supabase/supabase-js';
+
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
 
 import { resolvePortalContext } from './portal';
@@ -104,20 +111,30 @@ import { resolvePortalContext } from './portal';
 const SIGNED_IN: Answer = { data: { user: { id: USER, factors: [] } }, error: null };
 const FAILED: Answer = { data: null, error: { message: 'upstream timeout', code: '57014' } };
 
+let consoleError: ReturnType<typeof vi.spyOn>;
+
+/** The one console.error call is exactly the tag and the code, and no argument carries the message. */
+function expectLoggedOnly(tag: string, code: string) {
+  expect(consoleError).toHaveBeenCalledTimes(1);
+  expect(consoleError).toHaveBeenCalledWith(tag, code);
+  for (const arg of consoleError.mock.calls[0]!)
+    expect(String(arg)).not.toContain('upstream timeout');
+}
+
 beforeEach(() => {
   state.user = SIGNED_IN;
   state.mappings = { data: [MAPPING_ROW], error: null };
   state.org = { data: ORG_ROW, error: null };
   state.updates = [];
-  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
 describe('resolvePortalContext: the sign-in check', () => {
-  it('a signed-out visitor (session missing) is an answer: null', async () => {
-    state.user = {
-      data: { user: null },
-      error: { name: 'AuthSessionMissingError', status: 400, message: 'Auth session missing!' },
-    };
+  it.each([
+    ['session missing, no status (matched by name)', { name: 'AuthSessionMissingError' }],
+    ['session missing (the real class)', new AuthSessionMissingError()],
+  ])('a signed-out visitor: %s is an answer: null', async (_label, error) => {
+    state.user = { data: { user: null }, error };
     expect(await resolvePortalContext()).toBeNull();
   });
 
@@ -126,20 +143,36 @@ describe('resolvePortalContext: the sign-in check', () => {
     expect(await resolvePortalContext()).toBeNull();
   });
 
-  it('an expired or refused token (401) is an answer: null', async () => {
-    state.user = { data: { user: null }, error: { name: 'AuthApiError', status: 401 } };
+  it.each([
+    ['an expired or refused token (401)', new AuthApiError('bad token', 401, 'bad_jwt')],
+    ['a token Auth rejects (403 bad_jwt)', new AuthApiError('bad token', 403, 'bad_jwt')],
+    [
+      'a dead refresh token (400)',
+      new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found'),
+    ],
+  ])('%s is an answer: null', async (_label, error) => {
+    state.user = { data: { user: null }, error };
     expect(await resolvePortalContext()).toBeNull();
   });
 
   it.each([
-    ['Auth unreachable (retryable fetch)', { name: 'AuthRetryableFetchError', status: 0 }],
-    ['Auth answered 503', { name: 'AuthApiError', status: 503 }],
-    ['Auth rate limit (429)', { name: 'AuthApiError', status: 429 }],
-    ['an answer that is not JSON (no status)', { name: 'AuthUnknownError' }],
+    ['Auth unreachable (retryable fetch)', new AuthRetryableFetchError('fetch failed', 0)],
+    ['Auth answered 503', new AuthRetryableFetchError('unavailable', 503)],
+    ['Auth rate limit (429)', new AuthApiError('rate limited', 429, 'over_request_rate_limit')],
+    ['an answer that is not JSON (no status)', new AuthUnknownError('not json', new Error('x'))],
   ])('%s throws the try-again error and opens nothing', async (_label, error) => {
     state.user = { data: { user: null }, error };
     await expect(resolvePortalContext()).rejects.toBeInstanceOf(ModulesUnavailableError);
     expect(state.updates).toEqual([]);
+  });
+
+  it('the sign-in failure logs the class name only, never the message', async () => {
+    state.user = {
+      data: { user: null },
+      error: new AuthUnknownError('upstream timeout', new Error('x')),
+    };
+    await expect(resolvePortalContext()).rejects.toBeInstanceOf(ModulesUnavailableError);
+    expectLoggedOnly('[portal] sign-in check unreadable:', 'AuthUnknownError');
   });
 });
 
@@ -154,6 +187,7 @@ describe('resolvePortalContext: the customer mapping read', () => {
     state.mappings = FAILED;
     await expect(resolvePortalContext()).rejects.toBeInstanceOf(ModulesUnavailableError);
     expect(state.updates).toEqual([]);
+    expectLoggedOnly('[portal] customer mapping unreadable:', '57014');
   });
 
   it('a failed read that also carries rows opens nothing', async () => {
@@ -174,6 +208,7 @@ describe('resolvePortalContext: the organization read', () => {
     state.org = FAILED;
     await expect(resolvePortalContext()).rejects.toBeInstanceOf(ModulesUnavailableError);
     expect(state.updates).toEqual([]);
+    expectLoggedOnly('[portal] organization unreadable:', '57014');
   });
 
   it('a readable organization on a plan that allows the portal opens the context', async () => {
