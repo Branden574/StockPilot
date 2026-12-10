@@ -150,20 +150,70 @@ export function resolveMoveSource(
 export type MoveDestinationScope =
   | { kind: 'all' }
   | { kind: 'warehouse'; warehouseId: string }
+  /** Only places with no warehouse: the scope of a source with none (N78). */
+  | { kind: 'no-warehouse' }
   | { kind: 'none' };
 
 /**
  * The destination scope IMPLIED by the source. Derived from the fixed holding
  * itself — never from a row id the caller remembered separately, which is how
  * the scope and the actual source got to disagree.
+ *
+ * FREE-FORM (N78, walk 2026-12-10D): the scope is the warehouse of the holding
+ * CHOSEN on the FROM chips (`chosen`, falling back to the resolution's first
+ * holding). It used to be `all`, so the item screen's Move stock offered one
+ * "Unplaced" chip per warehouse in the org (six identical chips) and racks of
+ * other warehouses with no warehouse name on them. The chosen holding's
+ * warehouse is also the one the server creates a "+ New rack" in, and the one
+ * the new-rack existence check already used. A chosen holding with no
+ * warehouse offers only the places with no warehouse. `chosen` is ignored for
+ * a fixed put-away source, which has no FROM chips.
  */
-export function moveDestinationScope(source: MoveSource): MoveDestinationScope {
+export function moveDestinationScope(
+  source: MoveSource,
+  chosen?: Pick<MoveHolding, 'warehouseId'> | null,
+): MoveDestinationScope {
   if (source.mode === 'missing') return { kind: 'none' };
-  if (source.mode === 'choice') return { kind: 'all' };
+  if (source.mode === 'choice') {
+    const holding = chosen === undefined ? source.holding : chosen;
+    if (!holding) return { kind: 'none' };
+    return holding.warehouseId
+      ? { kind: 'warehouse', warehouseId: holding.warehouseId }
+      : { kind: 'no-warehouse' };
+  }
   const warehouseId = source.holding.warehouseId;
   // A holding with no warehouse has nowhere provably-correct to go. Web disables
   // Place for exactly this row; the phone must not silently widen to every rack.
   return warehouseId ? { kind: 'warehouse', warehouseId } : { kind: 'none' };
+}
+
+/**
+ * The scope the sheet READS its destinations with when it opens. Put-away reads
+ * only its fixed holding's warehouse. Free-form reads every warehouse (N78):
+ * the item's holdings can sit in several, the FROM chip changes which one
+ * applies, and `moveDestinationScope(source, chosen)` narrows at render.
+ */
+export function moveDestinationReadScope(source: MoveSource): MoveDestinationScope {
+  if (source.mode === 'choice') return { kind: 'all' };
+  return moveDestinationScope(source);
+}
+
+/** Whether `destination` lies inside `scope` (absent never does). */
+export function destinationInScope(
+  destination: Pick<MoveDestination, 'warehouseId'> | null | undefined,
+  scope: MoveDestinationScope,
+): boolean {
+  if (!destination) return false;
+  switch (scope.kind) {
+    case 'all':
+      return true;
+    case 'none':
+      return false;
+    case 'no-warehouse':
+      return destination.warehouseId === null;
+    case 'warehouse':
+      return destination.warehouseId === scope.warehouseId;
+  }
 }
 
 /**
@@ -227,7 +277,7 @@ export function moveDestinationChoices(
   if (scope.kind === 'none') return [];
   return destinations.filter((d) => {
     if (opts.excludeLocationId && d.id === opts.excludeLocationId) return false;
-    if (scope.kind === 'warehouse' && d.warehouseId !== scope.warehouseId) return false;
+    if (!destinationInScope(d, scope)) return false;
     if (!isWritableDestination(d, opts.writableWarehouseIds)) return false;
     return true;
   });

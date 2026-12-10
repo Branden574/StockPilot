@@ -341,8 +341,13 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // chips in aisle rows in natural order, "3-A" before "29-C", as the web's rack grid does, with
   // Unplaced first, then the aisles, "Other" and "Crates"; the same chips, picks and words
   // otherwise; owner's delegation 2026-12-08). Before this the pin was df443d9b...c313.
+  // Re-pinned for N78 (Classic is meant to change: the item screen's Move stock offers the racks,
+  // crates and the one Unplaced of the warehouse the chosen FROM holding is in, instead of one
+  // Unplaced per warehouse and other warehouses' racks; a pick outside the new holding's warehouse
+  // is cleared when the FROM chip changes; no new words; owner's delegation 2026-12-08). Before
+  // this the pin was e4072238...781d.
   'src/components/move-stock-modal.tsx':
-    'e40722387038c3cf6791f41daf69a6a023788518039b785464593fe00132781d',
+    '21de7fb652f2f461b64a8c339838574591dc1ceb0852df71695eb9a677fc4aa8',
   'src/components/remove-from-rack-modal.tsx':
     '2dcc3e3ea4adda35b9d57f7f08ae469e87e80141bb06f2400202a7bff5f5ee6a',
   // Re-pinned for the live text-size fix only (Classic is meant to change: the chip's words are laid
