@@ -48,7 +48,7 @@ export function naturalCompare(a: string, b: string): number {
  * The aisle part of a rack name, and the rest (the web's rule, N64).
  *
  *   "28-A" -> 28 / A      "12-B-2" -> 12 / B-2     "12B" -> 12 / B
- *   "A3"   -> A  / 3      "DC-4"   -> DC / 4
+ *   "A3"   -> A  / 3      "WH-4"   -> WH / 4
  *
  * A leading number is read by value ("03-B" is aisle 3). Letters are
  * upper-cased so "a3" and "A4" share a row. Anything else ("Blue Shelf",

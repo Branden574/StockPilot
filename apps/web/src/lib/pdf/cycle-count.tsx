@@ -174,7 +174,7 @@ export interface CycleCountPdfHeader {
   status: string;
   /** Workspace timezone for the printed start date. */
   timeZone?: string;
-  /** F14: "DC-4 · Books only · Under 10 units at start" for a count started
+  /** F14: "Warehouse A · Books only · Under 10 units at start" for a count started
    *  from a filter (warehouse named by the filter's own warehouse id); null
    *  for every other count, which prints no Filters line. */
   filterLabel?: string | null;
