@@ -31,12 +31,15 @@ const everything: ReleaseViewer = {
 };
 const noItems: ReleaseViewer = { ...everything, permissions: [] };
 
-describe('the notice and label sheet draft: order, status and offering', () => {
-  it('is one DRAFT at revision 1, directly below the Liquid Glass placeholder, and parses under the shared schema', () => {
+// Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
+describe('the notice and label sheet release: order, status and offering', () => {
+  it('is one published release at revision 1, directly below the Liquid Glass placeholder, which takes its minute, and parses under the shared schema', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[1]!.id).toBe(ID);
-    expect(release().status).toBe('draft');
+    expect(release().status).toBe('published');
+    expect(release().publishedAt).toBe('2026-12-10T21:25:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T21:25:00Z');
     expect(release().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
@@ -45,10 +48,10 @@ describe('the notice and label sheet draft: order, status and offering', () => {
     ]);
   });
 
-  it('is offered to nobody and is not in the /api/version key while it is a draft', () => {
-    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).not.toContain(ID);
-    expect(registryFingerprint(RELEASES)).not.toContain(ID);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).not.toBe(ID);
+  it('is offered to a reader, is in the /api/version key and is the newest notice', () => {
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
+    expect(registryFingerprint(RELEASES)).toContain(ID);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(ID);
   });
 
   it('the label sheet entry is for those who can read items; the notice entry names nobody in particular', () => {
@@ -74,7 +77,7 @@ describe('the notice and label sheet draft: order, status and offering', () => {
   });
 });
 
-describe('every claim in the draft is read against the code', () => {
+describe('every claim in the release is read against the code', () => {
   it('the notice and the pop-up messages do not print', () => {
     expect(entry(NOTICE_ENTRY).whatChanged).toContain(
       'no longer appear on a printed page or a saved PDF',

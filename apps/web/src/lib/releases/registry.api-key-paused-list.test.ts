@@ -36,10 +36,11 @@ describe('the paused API key list release', () => {
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[39]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
-    expect(RELEASES[44]?.id).toBe(ADMIN_ID);
-    expect(RELEASES[45]?.id).toBe(PICTURE_ID);
-    expect(RELEASES[46]?.id).toBe(ID);
-    expect(RELEASES[47]?.id).toBe(PHONELISTS_ID);
+    // Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
+    expect(RELEASES[46]?.id).toBe(ADMIN_ID);
+    expect(RELEASES[47]?.id).toBe(PICTURE_ID);
+    expect(RELEASES[48]?.id).toBe(ID);
+    expect(RELEASES[49]?.id).toBe(PHONELISTS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

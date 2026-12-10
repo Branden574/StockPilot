@@ -278,7 +278,9 @@ export const RELEASES: Release[] = [
     // Moved again by wn/phone-n93-published (2026-12-10; was: '2026-12-10T11:02:00Z'): the phone release (Items and Books Grid one
     // card per row at the largest text sizes) is published at 2026-12-10T17:32:00Z, directly below this one, above the PO import
     // review release, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T17:32:00Z',
+    // Moved again by wn/whats-new-1210f (2026-12-10; was: '2026-12-10T17:32:00Z'): five releases are published directly below this one, the newest
+    // (the What's New notice and label sheet release) at 2026-12-10T21:25:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-10T21:25:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -366,10 +368,9 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: N97 and N103 (docket walk T11, findings F1 and F3, and the multi-page print cut found in review; branch n97-n98-print-and-notice).
-  // Not published: it is published after the pull request is merged and its production deployment is live (status 'published',
-  // publishedAt the whole minute after that deployment). The date is the placeholder of the release below, so the registry validates
-  // and the order holds. A draft never leaves the server (logic.ts visibleReleases and registryFingerprint). Claims, each read
+  // PUBLISHED 2026-12-10T21:25:00Z: N97 and N103 (docket walk T11, findings F1 and F3, and the multi-page print cut found in review; branch n97-n98-print-and-notice).
+  // Merged as #1069 (a972919ee, 2026-12-10T21:18:13Z); its production deployment was live by 2026-12-10T21:19Z, so publishedAt is a whole minute after it.
+  // Published by wn/whats-new-1210f (was: a draft). Claims, each read
   // against the code on this branch: update-center.tsx (the notice wrapper carries print:!hidden), update-card.tsx (at a window
   // 480 px high or less the sentence under the heading is sr-only only where a What's New button is one press away, and the
   // release line is dropped; the card is at most the window height minus 2rem and scrolls inside itself), globals.css (@media print
@@ -384,11 +385,11 @@ export const RELEASES: Release[] = [
   {
     id: 'notice-print-and-label-sheet-pages-2026-12',
     revision: 1,
-    status: 'draft',
+    status: 'published',
     title: 'The What’s New notice no longer prints, and the label sheet prints every page',
     summary:
       'The What’s New notice, and the pop-up messages at the bottom right, no longer print over a page or a saved PDF. In a very short window, such as a browser zoomed in to 400 percent, the notice is smaller so it no longer covers the top bar. A sheet of labels longer than one page, and a roll of labels, now print every label.',
-    publishedAt: '2026-12-10T17:32:00Z',
+    publishedAt: '2026-12-10T21:25:00Z',
     entries: [
       {
         id: 'update-notice-not-printed-and-fits-small-windows',
@@ -416,6 +417,193 @@ export const RELEASES: Release[] = [
           'On a sheet with a full row of labels across the page, the labels come out slightly smaller than before, because the browser now fits the whole width of the sheet on the page. Before, the right edge of the right-hand labels was cut off. A roll label comes out at the size of the roll. Otherwise only how many come out changes: a long sheet now comes out as several pages, and a roll comes out as one label for each label on the roll. Nothing changes on the screen.',
         whatToDo: 'No action needed. If you printed a long sheet or a roll before this change, check that every label came out.',
         audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T21:24:00Z: N77 (#1066, merged 95edc852d at 2026-12-10T19:59:39Z): the phone's Sign out ends THIS phone's session only; the account's other
+  // devices (the website, another phone) stay signed in. Before, the phone's Sign out was a global logout and its sign-out note to the server
+  // revoked every other session of the account. It reached phones with the OTA for runtime 1.5.0 built from f1c37bb09 (update group
+  // 4acbcf7b-c879-4cf1-ade4-27603f473ad2, update id 01a261ae-8b94-79d2-bf6f-695010011b54, created 2026-12-10T20:39:18Z; runtime 1.4.0 was refused by the
+  // native check, which is what the summary's sentence about older versions says), after the web deploy of the same change (the server reads
+  // { scope: 'local' } from the phone's sign-out note). Published by wn/whats-new-1210f (was: a draft); publishedAt is a whole minute after the update.
+  // The sentence about signing out everywhere names the website first (REVIEW-1066B nit 2), because the phone's Settings has a Security section
+  // (apps/mobile/app/(drawer)/settings.tsx) with no Active sessions in it.
+  // Who is told: every member who signs in on the phone, so no audience and no link. Claims checked against the N77 branch:
+  // - Sign out (drawer, Settings, the authenticator set-up screen) calls runSignOutFlow with scope 'local' (lib/auth-context.tsx signOut,
+  //   lib/sign-out-flow.ts); only the sign-out after an in-app account deletion asks for 'global'.
+  // - The note to the server carries { scope: 'local' } (lib/auth-notes.ts sendSignedOutNote); the route revokes no other session for it
+  //   (app/api/v1/auth/signed-out/route.ts).
+  // - "Sign out all other devices" is on the website, Settings, Security (components/settings/settings-nav.tsx:111), Active sessions
+  //   (app/(dashboard)/dashboard/settings/security/page.tsx:232), button components/settings/active-sessions.tsx:313.
+  {
+    id: 'phone-sign-out-ends-this-phone-only-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: Sign out signs out this phone only',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Sign out ends this phone\'s session only. Your other devices, such as the website or another phone, stay signed in.',
+    publishedAt: '2026-12-10T21:24:00Z',
+    entries: [
+      {
+        id: 'phone-sign-out-ends-this-phone-only',
+        category: 'improved',
+        area: 'Account',
+        title: 'Sign out on the phone no longer signs you out of your other devices',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, Sign out in the menu and in Settings ends the session on this phone only. Before, it also signed you out of the website and of every other phone that used your account.',
+        whyItMatters:
+          'Signing out on a shared phone, or on a second phone, no longer interrupts your work on the website or on the phone you are using.',
+        howItAffectsYou:
+          'This phone still stops getting your notifications when you sign out, and work that has not sent yet is kept for your account, as before. Deleting your account still ends every session. If you want your other devices signed out too, open the website and use Settings, then Security, then Active sessions, then Sign out all other devices.',
+        whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T21:23:00Z: N101 and N102 (#1070, merged f1c37bb09 at 2026-12-10T20:31:16Z and live). Web only. Claims read against main a972919ee:
+  // staging-table-section.tsx:194-212 sends the item's holdings in every offered place, so rack tiles show "N here" (location-grid-picker.tsx:414-416);
+  // place-from-staging-dialog.tsx:203,947,982 passes them and bulk-place-dialog.tsx has no quantities prop (Place selected shows no numbers; its button
+  // text is staging-table.tsx:627). lib/locations/location-grid.ts:177-232 (buildLocationGrid groups only across two or more real warehouses, the
+  // move's own warehouse first via firstWarehouseId, the others by name, 'No warehouse' last (:56); each warehouse its own sections),
+  // location-grid.ts:289-314 (the tile's spoken name ends with the warehouse when grouped), stock-transfer-dialog.tsx:851-853 and :869 (the dialog
+  // warns that both warehouses must be in your access scope), server/services/inventory.ts:429 and locations.ts:49 ("You can only move stock
+  // between warehouses you work in."). Who is told: the Place and Transfer stock screens check 'stock:transfer', as the rack grid release does.
+  // Published by wn/whats-new-1210f.
+  {
+    id: 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Place shows how many are on each rack, and Transfer stock groups places by warehouse',
+    summary:
+      'On the web, in Place on a Staging line, a rack tile now shows how many of the item are already on that rack, as "12 here". In Transfer stock, when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse.',
+    publishedAt: '2026-12-10T21:23:00Z',
+    entries: [
+      {
+        id: 'place-rack-tiles-show-how-many-are-there',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Place on a Staging line: a rack tile shows how many of the item are already there',
+        whatChanged:
+          'On the web, in Place on a Staging line, a rack tile now shows "12 here" when the item already has 12 on that rack. Place selected, which covers several items, shows no numbers.',
+        whyItMatters:
+          'Before, a rack tile showed no number in Place, even when the item was already on that rack.',
+        howItAffectsYou:
+          'Which places are offered, and what happens when you choose one, are unchanged.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:transfer'] },
+      },
+      {
+        id: 'transfer-stock-places-grouped-by-warehouse',
+        category: 'new',
+        area: 'Items',
+        title: 'Transfer stock: places are grouped by warehouse when they are in more than one',
+        whatChanged:
+          'On the web, in Transfer stock, when the places you can choose are in more than one warehouse, they are grouped under the name of their warehouse, the one you are moving from first and the others by name. Each warehouse is laid out on its own, with its own Unplaced tile, racks, crates and Sites, and places that belong to no warehouse come last under "No warehouse". A screen reader reads a tile\'s warehouse after its name.',
+        whyItMatters:
+          'Before, racks with the same name in different warehouses shared one row, and the Unplaced tile of each warehouse looked the same.',
+        howItAffectsYou:
+          'When the places are all in one warehouse, the grid looks as before, with no warehouse headings. Which places are offered, and what happens when you choose one, are unchanged, and moving stock to another warehouse still needs you to work in both.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:transfer'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T21:22:00Z: N85 (#1064, merged 5cbb54171 at 2026-12-10T19:18:57Z and live; owner decision 2026-12-10: fix the wording, not the behavior). On the web, Settings, Notifications, the group that was
+  // titled "In-app notifications" is now "In-app and push notifications", and the hints of ten older switches say they stop
+  // both the in-app notice and the phone push. Why it is true: each of these switches is read before the notification row is
+  // written (services/maintenance-notify.ts loadPrefFlags, order-requests.ts notifyAssignment, auto-archive.ts, returns-notify.ts
+  // resolveReturnStaffAudience, cron/schedule-reminders/route.ts wantsPush, cron/maintenance-draft-reminders/route.ts, and
+  // the database functions for the PO status notices, supabase/migrations/0492_purchase_order_notices_follow_permission.sql), and
+  // the trigger that sends the phone push runs only on a row that was written (supabase/migrations/0313_stop_notifying_disabled_accounts.sql
+  // _dispatch_push_for_notification, first 0028_push_dispatch.sql). The Stock transfers switch (push_stock_transfer) is read by nothing, so it is
+  // hidden from the form (its key and stored value stay), and the second entry says only that. The Low / out of stock switch (push_low_stock) is
+  // hidden on main too, but this release says NOTHING about it: PR #1071 (N96, not merged when this was published) makes it work again, so a sentence
+  // that it is no longer shown, that nothing reads it, or that managers still get the alert as before would stop being true (REVIEW-1071 S1;
+  // registry.notification-switch-words-1210e.test.ts pins that the release does not mention it). The
+  // Email switches Order status changes and Order in transit also decide in-app and push alerts (returns-notify.ts, 0527, 0422), so
+  // their hints now say so. It is web only: the phone's Notifications
+  // screen has no switches. It reached the web when #1064 deployed, not with a phone update. Published by wn/whats-new-1210f (was: a draft).
+  // Who is told: no audience, as the other entries that link to this page: the page checks only the session (OPEN_TO_EVERY_MEMBER in
+  // registry.test.ts).
+  {
+    id: 'notification-switches-stop-in-app-and-push-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Settings, Notifications: the in-app switches now say they also stop the phone push',
+    summary:
+      'On the web, Settings, Notifications now says what the older switches in the group that was called In-app notifications really do: turning one off stops both the notice in the bell menu and the push alert on your phone. Nothing about what is sent changed. The Stock transfers switch, which never stopped anything, is no longer shown.',
+    publishedAt: '2026-12-10T21:22:00Z',
+    entries: [
+      {
+        id: 'notification-switch-words-say-in-app-and-push',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'The Notifications switches say they stop the phone push too',
+        whatChanged:
+          'On the web, in Settings, Notifications, the group that was called In-app notifications is now In-app and push notifications, and its line reads "Shown in the bell menu on the dashboard and sent to your phone as a push alert. Turning one off stops both." The words under Purchase order status, Order assigned to me, Schedule reminders, Items auto-archived, the five Maintenance switches and New return and exchange requests now say "In-app and push" and end with a sentence that starts "Turn off to stop".',
+        whyItMatters:
+          'Most of the old words said only "In-app", but turning one of these switches off also stopped the push alert on your phone, so people who switched one off stopped getting phone alerts without being told.',
+        howItAffectsYou:
+          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting its phone push either. The phone app has no such switches.',
+        whatToDo:
+          'No action needed. Open Settings, Notifications to check your choices, and switch one back on if you want its phone alert.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+      {
+        id: 'stock-transfers-switch-no-longer-shown',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Stock transfers is no longer shown as a switch',
+        whatChanged:
+          'On the web, in Settings, Notifications, the Stock transfers switch under In-app and push notifications is no longer shown.',
+        whyItMatters: 'Nothing read this switch, so turning it off never stopped anything.',
+        howItAffectsYou: 'Nothing changes in what is sent. What you had saved for this switch is kept.',
+        whatToDo: 'No action needed.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+      {
+        id: 'order-email-switches-say-they-stop-in-app-and-push',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'Order status changes and Order in transit say they stop in-app and push alerts too',
+        whatChanged:
+          'On the web, in Settings, Notifications, under Email notifications, Order status changes now adds "Turning this off also stops the in-app and push alerts that your order or replacement is ready, that part of a replacement was handed over, and the alerts about a return you asked for." Order in transit now adds "Turning this off also stops the in-app and push alert that your order or replacement is on the way."',
+        whyItMatters:
+          'The old words named only the email, but turning one of these two switches off also stopped those in-app and push alerts.',
+        howItAffectsYou:
+          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting those in-app and push alerts either.',
+        whatToDo: 'No action needed. Switch one back on if you want those alerts and its emails.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-10T21:21:00Z: N87 (#1063, merged bff360131 at 2026-12-10T18:19:51Z and live). The customer portal answers a failed read of a customer's access with the
+  // try-again card and sentence instead of the sign-in prompt and "no portal access". Text from REVIEW-1063 section 5, read again against main a972919ee:
+  // lib/known-error-states.ts:50-53 (the card), lib/modules/module-state.ts:56 (the sentence), server/actions/portal.ts:34 (the "no portal access"
+  // sentence) and :56-68 (portalContextFor answers a throw with the try-again sentence as a result), app/portal/page.tsx (a null context shows the
+  // sign-in prompt, a throw reaches app/error.tsx and its Try again). Who is told: whoever manages portal customers (customers:manage, the B2B portal),
+  // as the other portal entries have it; no link. Published by wn/whats-new-1210f.
+  {
+    id: 'portal-says-when-access-could-not-be-checked-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'The customer portal says when access could not be checked instead of asking the customer to sign in',
+    summary:
+      'The customer portal now says when a customer\'s access could not be checked, instead of asking them to sign in.',
+    publishedAt: '2026-12-10T21:21:00Z',
+    entries: [
+      {
+        id: 'portal-says-when-access-could-not-be-checked',
+        category: 'fixed',
+        area: 'Customer portal',
+        title: 'The customer portal says when access could not be checked instead of asking the customer to sign in',
+        whatChanged:
+          'When StockPilot cannot check a signed-in portal customer\'s access for a moment, the customer portal now shows "This page couldn\'t be loaded" and "We couldn\'t check your access just now. This is usually temporary." with Try again. Place order and the return form say "Your access could not be checked. Please try again."',
+        whyItMatters:
+          'Before, a check that failed looked like a customer with no access: the page showed the sign-in prompt, and Place order answered "Your account does not have portal access."',
+        howItAffectsYou:
+          'This is what your customers see, and only while the check fails; nothing they can read or order is widened. A press that gets this answer places nothing and sends nothing, and the cart stays as it was. A customer who is signed out, or whose access was removed or switched off, still sees the sign-in prompt on the page, and Place order still answers "Your account does not have portal access."',
+        whatToDo: 'No action needed. If a customer reports it, ask them to press Try again, or to try again in a moment.',
+        audience: { anyPermission: ['customers:manage'], modules: ['b2b_portal'] },
       },
     ],
   },
@@ -698,127 +886,6 @@ export const RELEASES: Release[] = [
         whatToDo:
           'Open a count and tap Print count sheet. On a long count, print every part.',
         audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
-      },
-    ],
-  },
-  // DRAFT: N85 (owner decision 2026-12-10: fix the wording, not the behavior). On the web, Settings, Notifications, the group that was
-  // titled "In-app notifications" is now "In-app and push notifications", and the hints of ten older switches say they stop
-  // both the in-app notice and the phone push. Why it is true: each of these switches is read before the notification row is
-  // written (services/maintenance-notify.ts loadPrefFlags, order-requests.ts notifyAssignment, auto-archive.ts, returns-notify.ts
-  // resolveReturnStaffAudience, cron/schedule-reminders/route.ts wantsPush, cron/maintenance-draft-reminders/route.ts, and
-  // the database functions for the PO status notices, supabase/migrations/0492_purchase_order_notices_follow_permission.sql), and
-  // the trigger that sends the phone push runs only on a row that was written (supabase/migrations/0313_stop_notifying_disabled_accounts.sql
-  // _dispatch_push_for_notification, first 0028_push_dispatch.sql). Low / out of stock (push_low_stock) and Stock transfers
-  // (push_stock_transfer) are read by nothing: the low stock trigger (0520 _notify_low_stock) goes to every owner, admin and manager
-  // and no notice is written for a transfer, so those two switches are hidden from the form (their keys and stored values stay). The
-  // Email switches Order status changes and Order in transit also decide in-app and push alerts (returns-notify.ts, 0527, 0422), so
-  // their hints now say so. It is web only: the phone's Notifications
-  // screen has no switches. It goes live when the N85 pull request merges and deploys, not with a phone update, so it is a draft only until
-  // that deployment is confirmed live. TO PUBLISH:
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute after the production deployment of the N85 merge was live, and move the release to
-  //      directly below the Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase
-  //      going down);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute ("Moved again by" line);
-  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
-  //   5. read each sentence against the page at the head that was deployed.
-  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
-  // Who is told: no audience, as the other entries that link to this page: the page checks only the session (OPEN_TO_EVERY_MEMBER in
-  // registry.test.ts).
-  {
-    id: 'notification-switches-stop-in-app-and-push-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Settings, Notifications: the in-app switches now say they also stop the phone push',
-    summary:
-      'On the web, Settings, Notifications now says what the older switches in the group that was called In-app notifications really do: turning one off stops both the notice in the bell menu and the push alert on your phone. Nothing about what is sent changed. Two switches that never stopped anything, Low / out of stock and Stock transfers, are no longer shown.',
-    publishedAt: '2026-12-10T10:05:00Z',
-    entries: [
-      {
-        id: 'notification-switch-words-say-in-app-and-push',
-        category: 'fixed',
-        area: 'Settings',
-        title: 'The Notifications switches say they stop the phone push too',
-        whatChanged:
-          'On the web, in Settings, Notifications, the group that was called In-app notifications is now In-app and push notifications, and its line reads "Shown in the bell menu on the dashboard and sent to your phone as a push alert. Turning one off stops both." The words under Purchase order status, Order assigned to me, Schedule reminders, Items auto-archived, the five Maintenance switches and New return and exchange requests now say "In-app and push" and end with a sentence that starts "Turn off to stop".',
-        whyItMatters:
-          'Most of the old words said only "In-app", but turning one of these switches off also stopped the push alert on your phone, so people who switched one off stopped getting phone alerts without being told.',
-        howItAffectsYou:
-          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting its phone push either. The phone app has no such switches.',
-        whatToDo:
-          'No action needed. Open Settings, Notifications to check your choices, and switch one back on if you want its phone alert.',
-        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
-      },
-      {
-        id: 'low-stock-and-transfer-switches-no-longer-shown',
-        category: 'fixed',
-        area: 'Settings',
-        title: 'Low / out of stock and Stock transfers are no longer shown as switches',
-        whatChanged:
-          'On the web, in Settings, Notifications, the Low / out of stock and Stock transfers switches under In-app and push notifications are no longer shown. Low / out of stock under Weekly inventory digest is a different setting, a section of the weekly email, and is unchanged.',
-        whyItMatters:
-          'Nothing read these two switches, so turning one off never stopped anything: the low stock alert goes to every owner, admin and manager, and no alert is made for a transfer.',
-        howItAffectsYou:
-          'Nothing changes in what is sent. If you are an owner, admin or manager you still get the low stock alert, as before. What you had saved for the two switches is kept.',
-        whatToDo: 'No action needed.',
-        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
-      },
-      {
-        id: 'order-email-switches-say-they-stop-in-app-and-push',
-        category: 'fixed',
-        area: 'Settings',
-        title: 'Order status changes and Order in transit say they stop in-app and push alerts too',
-        whatChanged:
-          'On the web, in Settings, Notifications, under Email notifications, Order status changes now adds "Turning this off also stops the in-app and push alerts that your order or replacement is ready, that part of a replacement was handed over, and the alerts about a return you asked for." Order in transit now adds "Turning this off also stops the in-app and push alert that your order or replacement is on the way."',
-        whyItMatters:
-          'The old words named only the email, but turning one of these two switches off also stopped those in-app and push alerts.',
-        howItAffectsYou:
-          'Nothing about what is sent changes, and your saved choices are as they were. If you turned one of these off before, you were not getting those in-app and push alerts either.',
-        whatToDo: 'No action needed. Switch one back on if you want those alerts and its emails.',
-        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
-      },
-    ],
-  },
-  // DRAFT: N77 (this change): the phone's Sign out ends THIS phone's session only; the account's other devices (the website, another
-  // phone) stay signed in. Before, the phone's Sign out was a global logout and its sign-out note to the server revoked every other session of
-  // the account. It reaches phones with the NEXT phone update (runtime 1.5.0), AFTER the web deploy of the same change (the server reads
-  // { scope: 'local' } from the phone's sign-out note; an older server would still sign the other devices out), so it stays a draft, and a draft
-  // never leaves the server (logic.ts visibleReleases and registryFingerprint). TO PUBLISH, when that update is live (check the update
-  // group with `eas update:list`, and that its head has the N77 change, and that production serves it):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute at or after the update went live, and move the release to directly below the
-  //      Liquid Glass placeholder (above any published release of an earlier minute; dates must not increase going down);
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
-  //   4. add the "Re-pinned by" lines in the release tests, and turn the tests that say "draft" round (not loosened);
-  //   5. read each sentence against apps/mobile at the head the update was built from.
-  // The placeholder date below is a published minute held by the releases above it (2026-12-10T10:05:00Z) so the registry validates.
-  // Who is told: every member who signs in on the phone, so no audience and no link. Claims checked against the N77 branch:
-  // - Sign out (drawer, Settings, the authenticator set-up screen) calls runSignOutFlow with scope 'local' (lib/auth-context.tsx signOut,
-  //   lib/sign-out-flow.ts); only the sign-out after an in-app account deletion asks for 'global'.
-  // - The note to the server carries { scope: 'local' } (lib/auth-notes.ts sendSignedOutNote); the route revokes no other session for it
-  //   (app/api/v1/auth/signed-out/route.ts).
-  // - "Sign out all other devices" is on the website, Settings, Security, Active sessions (components/settings/active-sessions.tsx:313).
-  {
-    id: 'phone-sign-out-ends-this-phone-only-2026-12',
-    revision: 1,
-    status: 'draft',
-    title: 'Phone: Sign out signs out this phone only',
-    summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), Sign out ends this phone\'s session only. Your other devices, such as the website or another phone, stay signed in.',
-    publishedAt: '2026-12-10T10:05:00Z',
-    entries: [
-      {
-        id: 'phone-sign-out-ends-this-phone-only',
-        category: 'improved',
-        area: 'Account',
-        title: 'Sign out on the phone no longer signs you out of your other devices',
-        whatChanged:
-          'In the iPhone app, version 1.5.0 and later, Sign out in the menu and in Settings ends the session on this phone only. Before, it also signed you out of the website and of every other phone that used your account.',
-        whyItMatters:
-          'Signing out on a shared phone, or on a second phone, no longer interrupts your work on the website or on the phone you are using.',
-        howItAffectsYou:
-          'This phone still stops getting your notifications when you sign out, and work that has not sent yet is kept for your account, as before. Deleting your account still ends every session. If you want your other devices signed out too, use Settings, then Security, then Active sessions, then Sign out all other devices on the website.',
-        whatToDo: 'No action needed.',
       },
     ],
   },
@@ -1142,7 +1209,7 @@ export const RELEASES: Release[] = [
         area: 'Items',
         title: 'Place and Transfer stock: choose the rack from a grid',
         whatChanged:
-          'In Place on a Staging line, the bulk Place and Transfer stock, the place you choose is now a grid of tiles instead of a dropdown. Racks sit in rows by aisle, so 28-A and 28-B share a row headed "28", and rows run in number order, 3 before 28. Crates follow, each with the rack it sits on ("on rack 28-A"), then the Site. A "Search racks" box narrows the tiles as you type. In Place and Transfer stock, a tile shows "12 here" when the item already has 12 there. In Transfer stock, the place the stock comes from is shown but cannot be chosen.',
+          'In Place on a Staging line, the bulk Place and Transfer stock, the place you choose is now a grid of tiles instead of a dropdown. Racks sit in rows by aisle, so 28-A and 28-B share a row headed "28", and rows run in number order, 3 before 28. Crates follow, each with the rack it sits on ("on rack 28-A"), then the Site. A "Search racks" box narrows the tiles as you type. In Place on a Staging line and in Transfer stock, a tile shows "12 here" when the item already has 12 there. The bulk Place shows no numbers. In Transfer stock, the place the stock comes from is shown but cannot be chosen.',
         whyItMatters:
           'The places were one long dropdown, so a warehouse with many racks meant scrolling a single column to find yours.',
         howItAffectsYou:
