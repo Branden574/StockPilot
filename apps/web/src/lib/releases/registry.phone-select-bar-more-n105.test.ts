@@ -1,0 +1,218 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { audienceIncludes, PERMISSIONS, releaseRegistrySchema, type ReleaseViewer } from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by wn/phone-n105-published (2026-12-10): the phone release for N105 (#1072) is PUBLISHED at 2026-12-10T22:37:00Z, the first
+ * whole minute after its update was created (runtime 1.5.0, update group 63a5f0b7-2d16-48ab-8d53-e74f3bb8f518, update id
+ * 01a26219-dea7-7d19-a89b-b31ddbbf99fd, created 2026-12-10T22:36:32Z, built from 24c9af92a). It is RELEASES[1], directly below the Liquid
+ * Glass placeholder, which holds the same minute. Every sentence of its two entries is pinned below to the phone code it describes.
+ */
+const ID = 'phone-select-bar-more-at-the-largest-text-sizes-2026-12';
+const BAR_ENTRY = 'phone-select-bar-more-button-at-the-largest-text-sizes';
+const REVIEWS_ENTRY = 'phone-group-and-ungroup-reviews-heading-scrolls-at-the-largest-text-sizes';
+const NOTICE = 'notice-print-and-label-sheet-pages-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (id: string) => rel().entries.find((e) => e.id === id)!;
+const mobile = (p: string) => readFileSync(resolve(__dirname, '../../../../mobile', p), 'utf8');
+const words = (id: string) => {
+  const e = entry(id);
+  return [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo].join('\n');
+};
+const everything: ReleaseViewer = { role: 'owner', permissions: [...PERMISSIONS], enabledModules: [] };
+const noItems: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: [] };
+const noComments = (src: string) =>
+  src.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+describe('the phone select bar More release (N105): order, status, minute and offering', () => {
+  it('is published at 22:37, directly below the Liquid Glass placeholder (same minute) and above the notice release, with two entries', () => {
+    expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[0]?.status).toBe('draft');
+    expect(RELEASES[1]?.id).toBe(ID);
+    expect(RELEASES[2]?.id).toBe(NOTICE);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(rel().publishedAt).toBe('2026-12-10T22:37:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
+    expect(rel().entries.map((e) => e.id)).toEqual([BAR_ENTRY, REVIEWS_ENTRY]);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('is dated after its update was created, on a whole minute, in the past', () => {
+    const at = Date.parse(rel().publishedAt);
+    expect(at % 60_000).toBe(0);
+    expect(at).toBeGreaterThan(Date.parse('2026-12-10T22:36:32Z'));
+    expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('is offered to a reader with items:read, in the list, as the newest notice and first in the /api/version key, and to no reader without it', () => {
+    for (const id of [BAR_ENTRY, REVIEWS_ENTRY]) {
+      expect(audienceIncludes(entry(id).audience, everything)).toBe(true);
+      expect(audienceIncludes(entry(id).audience, noItems)).toBe(false);
+      expect(entry(id).audience).toEqual({ anyPermission: ['items:read'] });
+    }
+    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
+    expect(visibleReleases(RELEASES, noItems).map((r) => r.id)).not.toContain(ID);
+    const list = buildReleaseList(RELEASES, everything, [], null);
+    expect(list.releases[0]?.id).toBe(ID);
+    expect(list.latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${NOTICE}@1:published`)).toBe(true);
+  });
+
+  it('says nothing with a markup character, an exclamation mark or the recorded-quantity word, and says it is the phone', () => {
+    for (const t of [rel().title, rel().summary, words(BAR_ENTRY), words(REVIEWS_ENTRY)]) {
+      expect(t).not.toMatch(/[<>!]/);
+      expect(t.toLowerCase()).not.toMatch(/\bbook\b/);
+    }
+    expect(rel().title.startsWith('Phone:')).toBe(true);
+    expect(rel().summary).toContain('In the iPhone app, version 1.5.0 and later');
+    expect(entry(BAR_ENTRY).whatChanged).toContain('In the iPhone app, version 1.5.0 and later');
+    expect(entry(REVIEWS_ENTRY).whatChanged).toContain('In the iPhone app, version 1.5.0 and later');
+  });
+});
+
+describe('the select bar entry is read against the phone code', () => {
+  const bar = noComments(mobile('src/components/count-select-bar.tsx'));
+  const more = noComments(mobile('src/lib/select-bar-more.ts'));
+  const layout = noComments(mobile('src/lib/dynamic-type-layout.ts'));
+
+  it('"at the largest text sizes": the fold is the stacked-row rule, a text scale above 1.4, from the first accessibility size, and follows the text size alone', () => {
+    expect(layout).toContain('export const ROW_STACK_FONT_SCALE = 1.4;');
+    expect(layout).toContain('return fontScale > threshold;');
+    expect(layout).toMatch(/export function selectBarCollapses\([^)]*\): boolean \{\s*return shouldStackRow\(fontScale\);/);
+    expect(bar).toContain('const collapsed = selectBarCollapses(fontScale);');
+    expect(bar).not.toMatch(/collapsed[^;]*width/);
+    expect(entry(BAR_ENTRY).howItAffectsYou).toContain('The bar changes with the text size alone, so an iPad at these sizes has More too');
+    expect(entry(BAR_ENTRY).howItAffectsYou).toContain('At the other text sizes nothing changes.');
+  });
+
+  it('"shows the count, a More button and Review": the folded bar draws the count, a More button and Review beside it', () => {
+    expect(bar).toContain('{count} selected');
+    expect(bar).toContain('accessibilityLabel="More actions"');
+    expect(bar).toMatch(/\{collapsed \? \(\s*<Pressable\s+onPress=\{openMore\}/);
+    expect(bar).toMatch(/\n\s*More\n/);
+    expect(bar).toContain('{offers.review ? (');
+    expect(entry(BAR_ENTRY).whatChanged).toContain('now shows the count, a More button and Review.');
+    expect(entry(BAR_ENTRY).howItAffectsYou).toContain('Review stays beside it for those who are offered Review.');
+  });
+
+  it('"Clear, Group selected, Ungroup and Start an order are in the menu that More opens, in that order": the pure list and the labels', () => {
+    expect(more).toContain("const out: SelectBarMoreChoice[] = ['clear'];");
+    const order = [
+      "if (offers.canGroup) out.push('group');",
+      "if (offers.canUngroup) out.push('ungroup');",
+      "if (offers.canStartOrder) out.push('startOrder');",
+    ].map((s) => more.indexOf(s));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(bar).toContain("clear: 'Clear',");
+    expect(bar).toContain(' group: GROUP_COPY.bulkAction,');
+    expect(bar).toContain(' ungroup: UNGROUP_COPY.bulkAction,');
+    expect(bar).toContain(' startOrder: START_ORDER_COPY,');
+    const core = readFileSync(resolve(__dirname, '../../../../../packages/core/src/inventory/grouping-contract.ts'), 'utf8');
+    expect(core).toContain("bulkAction: 'Group selected',");
+    expect(core).toContain("bulkAction: 'Ungroup',");
+    expect(mobile('src/lib/order-storefront/start-order-items.ts')).toContain("export const START_ORDER_COPY = 'Start an order';");
+    expect(entry(BAR_ENTRY).whatChanged).toContain('Clear, Group selected, Ungroup and Start an order are in the menu that More opens, in that order');
+  });
+
+  it('"each one does what its button did before": a choice runs the function the inline button runs', () => {
+    expect(bar).toContain('clear: () => countSelection.clear(),');
+    expect(bar).toContain('group: () => void openGroup(),');
+    expect(bar).toContain('ungroup: () => void openUngroup(),');
+    expect(bar).toContain(' startOrder,');
+    expect(bar).toContain('run: actions[id],');
+    expect(bar).toContain('onPress={() => void openGroup()}');
+    expect(bar).toContain('onPress={() => void openUngroup()}');
+    expect(bar).toContain('onPress={startOrder}');
+    expect(bar).toContain('(i) => choices[i]?.run()');
+    expect(entry(BAR_ENTRY).whatChanged).toContain('each one does what its button did before');
+  });
+
+  it('"shows only what you were offered before": each choice sits behind the gate of its inline button', () => {
+    expect(bar).toContain('selectBarMoreChoices({ canGroup, canUngroup, canStartOrder })');
+    expect(bar).toContain('const canStartOrder = startOrderOffered({ role, permissions, enabledModules });');
+    expect(bar).toContain('{canGroup ? (');
+    expect(bar).toContain('{canUngroup ? (');
+    expect(bar).toContain('{canStartOrder ? (');
+    expect(entry(BAR_ENTRY).whatChanged).toContain('Group selected where you can group, Ungroup when a grouped record is ticked, and Start an order where your account can order.');
+    expect(mobile('src/lib/order-storefront/start-order-items.ts')).toContain('orders:request');
+  });
+
+  it('"More is dimmed until something is ticked": More is disabled at a count of 0', () => {
+    expect(bar).toMatch(/onPress=\{openMore\}\s+disabled=\{count === 0\}/);
+    expect(bar).toContain("color={count === 0 ? c.ink4 : c.ink}");
+    expect(entry(BAR_ENTRY).howItAffectsYou).toContain('More is dimmed until something is ticked.');
+  });
+
+  it('"Tap outside the menu to close it without choosing": the iPhone sheet has a Cancel row after the choices, and a dismissed sheet answers Cancel, which runs nothing', () => {
+    expect(bar).toContain("options: [...choices.map((ch) => ch.label), 'Cancel'],");
+    expect(bar).toContain('cancelButtonIndex: choices.length,');
+    expect(bar).toContain('(i) => choices[i]?.run()');
+    expect(entry(BAR_ENTRY).howItAffectsYou).toContain('Tap outside the menu to close it without choosing');
+  });
+
+  it('"the bar is shorter": every word in the bar has the same text-size ceiling now', () => {
+    expect(bar).toContain('maxFontSizeMultiplier={capTo(13, TYPE_CEILING.control)}');
+    expect(bar.match(/maxFontSizeMultiplier=\{capTo\(1[23](\.5)?, TYPE_CEILING\.control\)\}/g)?.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('"on Items and Books": the bar is mounted by the Items tab and the Books tab, and the iPad folds too (tablet support is on)', () => {
+    expect(mobile('app/(drawer)/(tabs)/inventory.tsx')).toContain('<CountSelectBar');
+    expect(mobile('app/(drawer)/(tabs)/books.tsx')).toContain('<CountSelectBar');
+    expect(mobile('app.config.ts')).toContain('supportsTablet: true,');
+    expect(rel().summary).toContain('select bar on Items and Books keeps the count and Review');
+  });
+});
+
+describe('the Group and Ungroup reviews entry is read against the phone code', () => {
+  const layout = noComments(mobile('src/lib/dynamic-type-layout.ts'));
+  const group = noComments(mobile('app/group-selected.tsx'));
+  const ungroup = noComments(mobile('app/ungroup-selected.tsx'));
+
+  it('"at the largest text sizes": the rule is the stacked-row rule', () => {
+    expect(layout).toMatch(/export function groupHeadScrolls\([^)]*\): boolean \{\s*return shouldStackRow\(fontScale\);/);
+    expect(group).toContain('const headScrolls = groupHeadScrolls(fontScale);');
+    expect(ungroup).toContain('const headScrolls = groupHeadScrolls(fontScale);');
+  });
+
+  it('"the title and the sentence under it scroll up with the records": the heading is drawn above the scroll only when it does not scroll, and as the scroll\'s first child when it does', () => {
+    for (const src of [group, ungroup]) {
+      expect(src).toContain('{headScrolls ? null : head}');
+      expect(src).toContain('{headScrolls ? <View style={{ marginHorizontal: lg ? -16 : -20 }}>{head}</View> : null}');
+      expect(src.indexOf('{headScrolls ? null : head}')).toBeLessThan(src.indexOf('<ScrollView'));
+      expect(src.indexOf('<ScrollView')).toBeLessThan(src.indexOf('{headScrolls ? <View'));
+    }
+    expect(group).toContain('{GROUP_COPY.title(itemIds.length)}');
+    expect(group).toContain('{GROUP_COPY.intro}');
+    expect(entry(REVIEWS_ENTRY).whatChanged).toContain('the title and the sentence under it in the Group review and in the Ungroup review now scroll up with the records');
+  });
+
+  it('"the buttons at the bottom stay where they were": the footer is not inside the scroll', () => {
+    expect(ungroup).toMatch(/position: 'absolute'/);
+    expect(ungroup).toContain('footerReservation(');
+    expect(group).toContain('footerReservation(');
+    expect(entry(REVIEWS_ENTRY).howItAffectsYou).toContain('The buttons at the bottom stay where they were.');
+  });
+
+  it('"the Group name box where the Group review has one": the name field is in the Group review only when a new group is chosen, so no sentence promises one everywhere', () => {
+    expect(group).toContain("{mode === 'new' ? (");
+    expect(group).toContain('label={GROUP_COPY.nameLabel}');
+    expect(group.indexOf("{mode === 'new' ? (")).toBeLessThan(group.indexOf('label={GROUP_COPY.nameLabel}'));
+    expect(entry(REVIEWS_ENTRY).howItAffectsYou).toContain('the Group name box where the Group review has one');
+    expect(words(REVIEWS_ENTRY)).not.toMatch(/name box (on|in) Books/i);
+  });
+});
+
+describe('the registry comment records where the release comes from', () => {
+  it('names the update, its group, the build and the runtime 1.4.0 note', () => {
+    const src = readFileSync(resolve(__dirname, 'registry.ts'), 'utf8');
+    for (const s of ['01a26219-dea7-7d19-a89b-b31ddbbf99fd', '63a5f0b7-2d16-48ab-8d53-e74f3bb8f518', '2026-12-10T22:36:32Z', '24c9af92a', 'Runtime 1.4.0 got no update']) {
+      expect(src, s).toContain(s);
+    }
+  });
+});

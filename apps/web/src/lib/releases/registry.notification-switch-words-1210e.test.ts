@@ -45,9 +45,10 @@ const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules:
 describe('the N85 release: order, status and date', () => {
   it('is published directly below the rack counts release and above the portal access release, at its own minute, and validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
-    expect(RELEASES[3]?.id).toBe('rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12');
-    expect(RELEASES[4]?.id).toBe(ID);
-    expect(RELEASES[5]?.id).toBe('portal-says-when-access-could-not-be-checked-2026-12');
+    // Re-pinned by wn/phone-n105-published (2026-12-10; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T21:25:00Z): the phone select bar More release (N105) is published at 1, directly below the Liquid Glass placeholder, so the What's New notice and label sheet release and every release below it are one place lower, the lists of newer releases take the new id, and the placeholder takes 2026-12-10T22:37:00Z. Nothing is loosened.
+    expect(RELEASES[4]?.id).toBe('rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12');
+    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe('portal-says-when-access-could-not-be-checked-2026-12');
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-10T21:22:00Z');
@@ -60,8 +61,8 @@ describe('the N85 release: order, status and date', () => {
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
       const list = buildReleaseList(RELEASES, viewer, [], null);
       expect(list.releases.map((r) => r.id)).toContain(ID);
-      expect(list.latestUnread?.id).toBe('notice-print-and-label-sheet-pages-2026-12');
-      expect(legacyAnnouncementsFor(RELEASES, viewer, { 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true }).map((a) => a.id)).toContain(ID);
+      expect(list.latestUnread?.id).toBe(viewer === everything ? 'phone-select-bar-more-at-the-largest-text-sizes-2026-12' : 'notice-print-and-label-sheet-pages-2026-12');
+      expect(legacyAnnouncementsFor(RELEASES, viewer, { 'phone-select-bar-more-at-the-largest-text-sizes-2026-12': true, 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true }).map((a) => a.id)).toContain(ID);
     }
     expect(registryFingerprint(RELEASES)).toContain(ID);
     expect(registryFingerprint(RELEASES)).not.toBe(
