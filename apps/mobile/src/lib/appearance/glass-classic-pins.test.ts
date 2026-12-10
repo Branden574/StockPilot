@@ -409,7 +409,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // it's you to unlock." otherwise, and Touch ID keeps the fingerprint glyph; owner's delegation
   // 2026-12-08), on top of N68. Before this the pin was 304f0825...3c6c79.
   'src/components/biometric-lock-screen.tsx':
-    'PENDING_N67',
+    '78315916a0c354c7692ff45e24d7483ad010bf2816cff493053ca8e7010d838c',
   'src/components/mfa-challenge-screen.tsx':
     '636e013c36904f03910de06311115558d58471d4d4e77acb75cc07ecce34b49c',
   // The Books and Counts tabs (native-core).
