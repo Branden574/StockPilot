@@ -969,6 +969,24 @@ export function destinationMatchesOption(fields: DestinationFields, d: MoveDesti
   );
 }
 
+/**
+ * N89: switching FROM to a holding whose warehouse no longer fits the picked
+ * destination drops the pick (see the FROM chip handler). For a BOOK a chip
+ * also FILLED the four boxes, and the boxes are the destination, so they are
+ * emptied too, but only while they still equal that chip. Text the person
+ * changed by hand is kept, as an item keeps what was typed under "+ New rack".
+ */
+export function fieldsAfterFromSwitch(args: {
+  isBook: boolean;
+  fields: DestinationFields;
+  picked: MoveDestination | undefined;
+  stale: boolean;
+}): DestinationFields {
+  const { isBook, fields, picked, stale } = args;
+  if (!isBook || !stale || !picked) return fields;
+  return destinationMatchesOption(fields, picked) ? { ...EMPTY_DESTINATION_FIELDS } : fields;
+}
+
 /** What the four boxes describe, for a BOOK. */
 export type BookDestination =
   | { mode: 'existing'; destination: MoveDestination }

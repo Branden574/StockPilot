@@ -331,7 +331,8 @@ describe('the phone words are pinned to the code', () => {
     // N78 (#1041): free-form Move stock narrows to the warehouse of the holding chosen under FROM, and a pick outside it is cleared.
     expect(modal).toContain('scope: source ? moveDestinationScope(source, selected) : { kind: \'none\' },');
     expect(modal).toContain('moveDestinationScope(source, h),');
-    expect(modal).toContain('if (stale) setToId(\'\');');
+    // Re-pinned by fix/n89-book-move-from-switch (2026-12-10; was: toContain('if (stale) setToId(\'\');')): N89 also clears a book's chip-filled boxes in the same block.
+    expect(modal).toContain('if (stale) {\n                              setToId(\'\');');
     expect(modal).toContain('FROM');
     const form = mobileSrc('src/lib/move-stock-form.ts');
     expect(form).toContain("if (source.mode === 'choice') return { kind: 'all' };");
