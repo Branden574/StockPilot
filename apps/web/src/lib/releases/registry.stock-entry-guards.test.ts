@@ -25,12 +25,13 @@ const MAINT_ID = 'maintenance-photos-link-2026-12';
 const AT = '2026-12-01T16:30:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the stock entry guards release', () => {
   it('is published once, at revision 1, directly below the rack and crate release and above the maintenance photos link release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[47]?.id).toBe(ID);
-    expect(RELEASES[48]?.id).toBe(MAINT_ID);
+    expect(RELEASES[48]?.id).toBe(ID);
+    expect(RELEASES[49]?.id).toBe(MAINT_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -39,7 +40,7 @@ describe('the stock entry guards release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-crate-on-rack-and-assistant (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the rack and crate release.
     // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the Liquid Glass placeholder takes the minute of the count notes and maintenance release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === MAINT_ID)!.publishedAt),

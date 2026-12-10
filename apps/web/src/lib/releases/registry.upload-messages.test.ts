@@ -25,6 +25,7 @@ const PHONE_POLICY_ID = 'policy-sign-off-phone-2026-11';
 const AT = '2026-11-29T07:09:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the clearer upload messages release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone policy release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -33,12 +34,12 @@ describe('the clearer upload messages release', () => {
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[52]?.id).toBe(ID);
+    expect(RELEASES[53]?.id).toBe(ID);
     // Re-pinned by docs/whats-new-phone-photos (2026-11-30; was: RELEASES[20]): the phone item photos release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-bundle-search (2026-11-30; was: earlier positions, lists and reads): the bundle component search release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: earlier positions, lists and reads): the PO import number release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: earlier positions, lists and reads): the maintenance photos link release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-    expect(RELEASES[53]?.id).toBe(PHONE_POLICY_ID);
+    expect(RELEASES[54]?.id).toBe(PHONE_POLICY_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

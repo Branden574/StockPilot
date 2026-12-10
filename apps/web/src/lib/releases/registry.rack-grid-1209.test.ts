@@ -19,12 +19,13 @@ const entry = () => release().entries.find((e) => e.id === ENTRY_ID)!;
 const source = (path: string) => readFileSync(resolve(__dirname, path), 'utf8');
 const web = (path: string) => source(`../../${path}`);
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the rack grid release is published with one entry', () => {
   it('is in the registry once, at revision 1, published below the Liquid Glass draft, the phone filtered counts draft and the filtered cycle counts release, and above the phone Grid racks release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[6]?.id).toBe(ID);
-    expect(RELEASES[7]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
+    expect(RELEASES[7]?.id).toBe(ID);
+    expect(RELEASES[8]?.id).toBe('phone-1-5-0-grid-racks-and-offline-order-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -34,10 +35,10 @@ describe('the rack grid release is published with one entry', () => {
 
   it('is dated the whole minute after #1022 went live (build 060d00d8b, 2026-12-10T01:46:34Z), in the past, after the release below it, and the Liquid Glass placeholder takes the same minute', () => {
     expect(release().publishedAt).toBe(AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:46:34Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[7]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[8]!.publishedAt));
   });
 
   it('is for whoever may place or transfer stock, names no page, and uses no banned wording', () => {

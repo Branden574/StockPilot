@@ -41,14 +41,15 @@ const web = (path: string) => source(`../../${path}`);
 const ITEMS_LINK = { href: '/dashboard/inventory', label: 'Open Items' };
 const ITEMS_AUDIENCE = { anyPermission: ['items:read'] };
 
+// Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are published once each, at revision 1, directly below the Liquid Glass draft and above the plain refusals release, the sign-in one on top', () => {
     expect(RELEASES.filter((r) => r.id === A_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === B_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[13]?.id).toBe(B_ID);
-    expect(RELEASES[14]?.id).toBe(A_ID);
-    expect(RELEASES[15]?.id).toBe(PLAIN_ID);
+    expect(RELEASES[14]?.id).toBe(B_ID);
+    expect(RELEASES[15]?.id).toBe(A_ID);
+    expect(RELEASES[16]?.id).toBe(PLAIN_ID);
     for (const r of [releaseA(), releaseB()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);
@@ -59,10 +60,10 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
   it('are dated whole minutes in the past, each after the release below, and the Liquid Glass placeholder takes the newest minute', () => {
     expect(releaseA().publishedAt).toBe(A_AT);
     expect(releaseB().publishedAt).toBe(B_AT);
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T06:28:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T08:24:00Z');
     expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
-    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[15]!.publishedAt));
+    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[16]!.publishedAt));
   });
 
   it('carry entries 1 to 9 in the first release and entries 10 to 17 and the portal plan rule in the second, in order', () => {
