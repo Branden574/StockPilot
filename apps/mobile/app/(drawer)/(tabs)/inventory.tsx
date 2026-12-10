@@ -468,7 +468,7 @@ export default function Inventory() {
   // The window's size picks the Grid's column count (F13).
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const gridMode = listView === 'grid';
-  const gridColumns = gridColumnsFor(windowWidth, windowHeight);
+  const gridColumns = gridColumnsFor(windowWidth, windowHeight, fontScale);
   const gridCellW = gridCellWidth({
     windowWidth,
     columns: gridColumns,
@@ -1587,9 +1587,12 @@ export default function Inventory() {
           data={groupedRows}
           keyExtractor={gridMode ? gridKeyExtractor : keyExtractor}
           numColumns={gridMode ? gridColumns : 1}
-          columnWrapperStyle={gridMode ? gridColumnWrapperStyle : undefined}
+          columnWrapperStyle={gridMode && gridColumns > 1 ? gridColumnWrapperStyle : undefined}
           contentContainerStyle={{
             paddingHorizontal: lg ? 16 : 20,
+            // N93: a one-column Grid has no column wrapper to space its
+            // cards, so the list spaces them.
+            ...(gridMode && gridColumns === 1 ? { gap: GRID_GAP } : null),
             // In select mode the bar floats 12pt above the tab bar: the list
             // ends 12pt above the bar, so the pager under the last row is
             // never hidden behind it (it was: the bar covered about 45pt).

@@ -125,8 +125,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // staying pinned above it, where at the largest size they took the whole screen; the search field,
   // Table/Grid and the Tour stay pinned; below those sizes nothing changes; no new words; owner's
   // delegation 2026-12-08). Before this the pin was 11c04389...cdc2 (after N66).
+  // Re-pinned for N93 (Classic is meant to change: at the accessibility text sizes the Grid takes one
+  // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
+  // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 35e48acf...d457.
   'app/(drawer)/(tabs)/inventory.tsx':
-    '35e48acfb1d4a149ec09c2fb35f0035777af144b91b3cae7350bae16cd7cd457',
+    '15d7137ecf08fc4e6b32190aca671099790eb6c9b84c4b0ea8277670593a0730',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, scan card, section line, notes, empty states
   // and purchase orders are laid out again at the new size instead of keeping the old size and
@@ -487,8 +490,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // title and the "Showing the first 1,000" note scroll with the list instead of filling the fixed
   // block, as Items does since N79; no new words, nothing capped; owner's delegation 2026-12-08).
   // Before this the pin was e00374a5...4f62.
+  // Re-pinned for N93 (Classic is meant to change: at the accessibility text sizes the Grid takes one
+  // full-width column instead of two, so words are not broken mid-word; below those sizes nothing
+  // changes; no new words; owner's delegation 2026-12-10). Before this the pin was 37ddeb12...cbb8.
   'app/(drawer)/(tabs)/books.tsx':
-    '37ddeb12c9392a3487925d5b7694071e528d749e714f2a17ee8b787abd52cbb8',
+    'a435a6f4d61a4f3d225a89c0400281412ed6afaad840d619e45d5a36da51556c',
   // Re-pinned for S75 (Classic is meant to change: the counts downloaded to this phone are shown
   // only to a member who may see cycle counts, never in place of the server's refusal). Before
   // S75 the projection was 1c00180e...c412, the pin it had.

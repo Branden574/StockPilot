@@ -9,6 +9,7 @@ import { Thumb } from '@/components/ui/thumb';
 import type { StockPill } from '@/lib/expected-items';
 import { gridLocationLabel } from '@/lib/grid-location';
 import {
+  gridThumbSize,
   groupCellAccessibilityLabel,
   recordCellAccessibilityLabel,
 } from '@/lib/list-view-mode';
@@ -105,7 +106,12 @@ function PhotoGridCellView<T>({
       ]}
     >
       <View style={styles.photo}>
-        <Thumb size={width - PAD * 2 - 2} icon={icon} imageUrl={imageUrl} recyclingKey={id} />
+        <Thumb
+          size={gridThumbSize({ room: width - PAD * 2 - 2, stacked })}
+          icon={icon}
+          imageUrl={imageUrl}
+          recyclingKey={id}
+        />
         {selectMode ? (
           <View style={styles.tick}>
             <CheckboxMark checked={picked} />
@@ -222,7 +228,12 @@ export const GroupGridCell = React.memo(function GroupGridCell({
       ]}
     >
       <View style={styles.photo}>
-        <Thumb size={width - PAD * 2 - 2} icon={icon} imageUrl={imageUrl} recyclingKey={groupKey} />
+        <Thumb
+          size={gridThumbSize({ room: width - PAD * 2 - 2, stacked })}
+          icon={icon}
+          imageUrl={imageUrl}
+          recyclingKey={groupKey}
+        />
         <View style={styles.chevron}>
           <ChevronRight
             size={18}
