@@ -32,6 +32,7 @@ const PLACEHOLDER_AT = '2026-12-10T17:32:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
 describe('the choosing the rack when picking release', () => {
   it('is published once, at revision 1, directly below the Liquid Glass draft and above the phone workspaces release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
@@ -39,8 +40,8 @@ describe('the choosing the rack when picking release', () => {
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[34]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
-    expect(RELEASES[38]?.id).toBe(ID);
-    expect(RELEASES[39]?.id).toBe(PHONE_WS_ID);
+    expect(RELEASES[39]?.id).toBe(ID);
+    expect(RELEASES[40]?.id).toBe(PHONE_WS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

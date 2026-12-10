@@ -386,7 +386,8 @@ describe('globals.css palette (redesign P2.1)', () => {
     TREE.walkAtRules('media', (rule) => {
       if (/\bprint\b/.test(rule.params)) print.push(rule.params);
     });
-    expect(print).toEqual([]);
+    // Re-pinned by n97-n98-print-and-notice (2026-12-10; was: no print rule at all): one print block is added on purpose, hiding toasts and dropping the room kept for the update notice, so they do not print over or after a printed page (N97, N103); its contents are pinned in the Liquid Glass test below, and nothing else may print from here.
+    expect(print).toEqual(['print']);
   });
 
   it('builds the new utilities, and component utilities still beat the .sp-shell size', async () => {
@@ -718,6 +719,9 @@ describe('globals.css and Liquid Glass (stage 2)', () => {
         });
       }
     });
-    expect(print).toEqual(['[data-glass-only]']);
+    // Re-pinned by n97-n98-print-and-notice (2026-12-10; was: only '[data-glass-only]'): the transient-layer print block hides toasts and drops the update notice's room (N97, N103); no other selector may print.
+    expect([...print].sort()).toEqual(
+      ['[data-glass-only]', 'html[data-sp-update-card] #main-content', 'ol[data-sonner-toaster],\n  [data-sonner-toaster]'].sort(),
+    );
   });
 });

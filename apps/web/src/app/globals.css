@@ -645,6 +645,22 @@ html[data-sp-update-card] #main-content {
   padding-bottom: var(--sp-update-card-offset, 0px);
 }
 
+/* ── Transient layers never print ─────────────────────────────────────────────
+   A toast sits at a fixed spot over the page and would be printed on top of
+   whatever is under it (a packing slip's footer). The update notice and the
+   shell's edge-swipe strip carry their own print:!hidden. */
+@media print {
+  ol[data-sonner-toaster],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+
+  /* The notice does not print, so the room the page keeps for it is blank paper after the last line. */
+  html[data-sp-update-card] #main-content {
+    padding-bottom: 0 !important;
+  }
+}
+
 /* ── Keyboard focus clears the item page's sticky header (P68-KBD-01) ─────────
    The item page's header (back link, title, actions and tab strip) sticks to
    the top of the dashboard's scroller, 200 to 410 px tall, and its tab strip
