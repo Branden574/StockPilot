@@ -82,6 +82,13 @@ describe('the role re-read (roleNeedsRead) with the phone clock changed', () => 
     expect(roleNeedsRead('u1', 'o1')).toBe(false);
   });
 
+  it('a small clock set back after the interval has passed (the stamp is still in the past): due by the awake-time clock', () => {
+    storeRole('u1', 'o1', 'manager');
+    vi.advanceTimersByTime(ROLE_REVALIDATE_MS);
+    vi.setSystemTime(T0 + 10_000);
+    expect(roleNeedsRead('u1', 'o1')).toBe(true);
+  });
+
   it('SLEPT: the awake-time clock barely moved but the wall clock passed the interval: due', () => {
     storeRole('u1', 'o1', 'manager');
     vi.setSystemTime(T0 + 30 * 60 * 1000); // no timer advance: performance.now stays put
