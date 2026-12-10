@@ -1,10 +1,10 @@
 /**
  * RECURRENCE GUARD: counts and exceptions say "stock on record", never "book".
  *
- * Owner report 2026-09-27: an L4L Chromebook's Physical count card read "Book
+ * Owner report 2026-09-27: an ACE Chromebook's Physical count card read "Book
  * corrected from 50 to 0 (-50)", "Book now: 0" and "EX-000058 · Count did not
  * match the book". "Book" was accounting shorthand for the quantity StockPilot
- * has on record, but L4L stocks real books (the Books section), so the owner
+ * has on record, but ACE stocks real books (the Books section), so the owner
  * read it as the product and asked why an electronics item showed as a book.
  *
  * The words live here in core, so the web app and the phone read the same.

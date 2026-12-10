@@ -39,7 +39,7 @@ describe('InventoryService.stagedWorklist', () => {
             locations: { id: 'stg-loc', kind: 'staging', warehouse_id: 'wh-1' },
             inventory_items: {
               id: STAGING_ITEM,
-              name: 'Acer Chromebook (Madera)',
+              name: 'Acer Chromebook (Marlow)',
               sku: 'SP-9DEM3-CB1',
               item_type: 'product',
               deleted_at: null,
@@ -52,7 +52,7 @@ describe('InventoryService.stagedWorklist', () => {
             locations: { id: 'unp-loc', kind: 'unplaced', warehouse_id: 'wh-1' },
             inventory_items: {
               id: UNPLACED_ITEM,
-              name: 'Acer Chromebook (Manchester)',
+              name: 'Acer Chromebook (Brookfield)',
               sku: 'SP-EDEM1-AAA',
               item_type: 'product',
               deleted_at: null,
@@ -183,7 +183,7 @@ describe('InventoryService.stagedWorklist', () => {
             receipt_number: 'R-COMBO',
             received_at: '2026-06-26T00:00:00Z',
             status: 'posted',
-            purchase_orders: { po_number: 'CVW-COMBINED' },
+            purchase_orders: { po_number: 'ALP-COMBINED' },
           },
         ],
         error: null,
@@ -200,7 +200,7 @@ describe('InventoryService.stagedWorklist', () => {
     // Staging row carries the PO source + age.
     expect(stagingRow.sourceKind).toBe('staging');
     expect(stagingRow.quantity).toBe(40);
-    expect(stagingRow.sourcePoNumber).toBe('CVW-COMBINED');
+    expect(stagingRow.sourcePoNumber).toBe('ALP-COMBINED');
     expect(stagingRow.receiptNumber).toBe('R-COMBO');
 
     // Unplaced row of the SAME item must NOT inherit the PO source.

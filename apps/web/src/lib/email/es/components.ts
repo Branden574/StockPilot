@@ -455,7 +455,7 @@ export interface HeroSlotOptions {
   src: string;
   /**
    * Alt text CARRIES THE MESSAGE when images are blocked (MOTION_GLOBAL
-   * pattern, e.g. "Route progress: package en route to CVW — Manchester").
+   * pattern, e.g. "Route progress: package en route to ALP — Brookfield").
    */
   alt: string;
   /** Optional annotation comment rendered before the table (archetype style). */

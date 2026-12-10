@@ -5,7 +5,7 @@
  * server enforced a subcategory's `requiredAttributes` while the web item form
  * labelled every sports field "(optional)" and checked nothing, so the first
  * place a person learned that a Jersey needs a size was a toast after Save
- * (L4L, 2026-09-29: three failed creates in a row). The web form, the phone's
+ * (ACE, 2026-09-29: three failed creates in a row). The web form, the phone's
  * New Item screen and the PO-import review now ask this module the same
  * question the server asks, with the same inputs, so the label, the inline
  * error and the server's refusal cannot disagree.

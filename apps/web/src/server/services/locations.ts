@@ -272,7 +272,7 @@ export class LocationsService {
    * rack 43-B" (see packages/core/src/inventory/book-storage.ts). That is
    * deliberate and it is what makes this function safe for crates.
    *
-   * Production, L4L North Region: "gray BIN" is FIVE physically distinct bins
+   * Production, ACE North Region: "gray BIN" is FIVE physically distinct bins
    * (43-B, 43-C, 42-B, 42-C, 41-C), "yellow 5" is two, "blue 0" is three. If
    * identity stayed colour+number, putting away into gray BIN on 43-B and gray
    * BIN on 41-C would COLLAPSE FIVE BINS INTO ONE `locations` row and stamp one
@@ -307,7 +307,7 @@ export class LocationsService {
    *
    * WHY (owner decision D1, 2026-08-17). The book put-away's default
    * destination is the crate the book's own label already names — "Yellow #6
-   * on rack 38-B" — and for 113 of L4L's 124 books that crate exists ONLY as
+   * on rack 38-B" — and for 113 of ACE's 124 books that crate exists ONLY as
    * the label, so placing into it means minting the row first. Through
    * `create` that mint asserted `locations:manage`; the Staff preset holds
    * `stock:transfer` only, so staff saw "needs the Manage locations
@@ -446,7 +446,7 @@ export class LocationsService {
    *
    * The placement gate must run BEFORE the destination row is created, or
    * "Go back" at the confirmation leaves an empty rack/crate behind that no
-   * flow ever cleans up. (L4L runs 50 racks and zero crates today, so an orphan
+   * flow ever cleans up. (ACE runs 50 racks and zero crates today, so an orphan
    * would be visible clutter in their locations list from day one.)
    *
    * The gate's safety-critical half — the ITEM's current summary — still comes

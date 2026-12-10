@@ -107,7 +107,7 @@ export const PLACEMENT_RULES: readonly ExceptionRule[] = [
 /**
  * The same kind of ceiling for count_variance's source: one row per item the
  * org has ever counted (_latest_count_lines). Hitting it marks count_variance
- * truncated, so nothing of it resolves on that run. L4L has counted ~100
+ * truncated, so nothing of it resolves on that run. ACE has counted ~100
  * items.
  */
 export const COUNT_LINES_SOURCE_CAP = 20_000;
@@ -416,7 +416,7 @@ async function placementRules(ctx: SystemServiceContext, nowMs: number): Promise
  * A CRATE SITS ON A RACK, and a positioned crate's rack lives only inside its
  * name: "Gray #5 on rack 43-B". An exact string comparison read that crate as
  * "not 43-B" and flagged every book stored in a crate on its own labelled rack
- * (a pattern L4L uses widely), and it also flagged a legacy rack spelled
+ * (a pattern ACE uses widely), and it also flagged a legacy rack spelled
  * "22 - B" against a label "22-B". `locationNameSitsOnRack` understands both
  * shapes. Its canonical comparison is a superset of the old case-insensitive
  * equality, so nothing that matched before stops matching.

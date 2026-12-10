@@ -108,7 +108,7 @@ function zonedDayStartMs(dayUtcMs: number, timeZone: string): number {
  * its bounds silently shift by 7-8 hours. A caller that DOES pass a value is
  * passing `organizations.timezone`, so it goes through core's
  * `resolveOrgTimezone`: a stored zone this runtime does not recognise
- * ('America/Fresno') would otherwise RangeError out of a page render, and
+ * ('America/Ashton') would otherwise RangeError out of a page render, and
  * degrading to the documented org default keeps the filter agreeing with
  * what the screen shows instead of silently reverting to UTC.
  */

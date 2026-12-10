@@ -42,7 +42,7 @@ vi.mock('@/server/actions/schedule', () => ({
 
 import { ScheduleEventForm } from './schedule-event-form';
 
-const WAREHOUSES = [{ id: 'wh-1', name: 'Fresno HQ' }];
+const WAREHOUSES = [{ id: 'wh-1', name: 'Ashton HQ' }];
 
 beforeEach(() => {
   // The viewer is in Manila; the organization is in Los Angeles.

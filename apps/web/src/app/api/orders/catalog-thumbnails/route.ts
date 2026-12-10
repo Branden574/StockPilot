@@ -46,7 +46,7 @@ export const dynamic = 'force-dynamic';
  *     (086c41982); the storefront ships its photos with the catalog.
  *   - `includeRentals=1`: what the rentals form sent before rentalsOnly
  *     (#266, 2026-09-26). It only dropped the is_rental=false filter, the
- *     ~5 s wait for rental photos on L4L.
+ *     ~5 s wait for rental photos on ACE.
  * Neither web nor phone sends either one, and a tab still running a bundle
  * that old only keeps its placeholders.
  *

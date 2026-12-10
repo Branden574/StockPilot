@@ -53,7 +53,7 @@ function makeService() {
     // Serves BOTH assertPlanAllows (billing fields) and the sender-identity
     // read (name) — same row either way.
     'organizations.select': {
-      data: { name: 'L4L North Region', plan: null, access_tier: 'business' },
+      data: { name: 'ACE North Region', plan: null, access_tier: 'business' },
       error: null,
     },
     'customers.select': {
@@ -102,11 +102,11 @@ describe('CustomersService.inviteUser — es portal-invite wiring', () => {
     };
     expect(msg.to).toBe('maya@harborpine.example');
     // Registry sender: supplier-branded portal@ + replies to the supplier.
-    expect(msg.from).toBe('L4L North Region via StockPilot <portal@stockpilotusa.com>');
+    expect(msg.from).toBe('ACE North Region via StockPilot <portal@stockpilotusa.com>');
     expect(msg.replyTo).toBe('carsten@north.example');
     // Registry subject, byte-equal (supplier org, not the customer record).
     expect(msg.subject).toBe(
-      'You’re invited to order from L4L North Region’s supplier portal',
+      'You’re invited to order from ACE North Region’s supplier portal',
     );
     // The magic link still routes through our server-verified confirm page.
     expect(msg.html).toContain(`/auth/confirm?token_hash=${LINK_HASH}&amp;type=invite`);

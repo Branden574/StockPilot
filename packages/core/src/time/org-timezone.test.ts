@@ -79,12 +79,12 @@ describe('resolveOrgTimezone — a stored zone must never take a screen down', (
   });
 
   it('falls back for a zone that does not exist, instead of throwing', () => {
-    // 'America/Fresno' is the real shape of this bug: a plausible-looking
+    // 'America/Ashton' is the real shape of this bug: a plausible-looking
     // string a human would type into a settings field. Before this, it threw
     // RangeError out of formatOrgDateTime — and that call sits inside a
     // React.useMemo on the native order screen, so one bad organizations row
     // took the whole screen white rather than mis-formatting one line.
-    expect(resolveOrgTimezone('America/Fresno')).toBe(ORG_TIMEZONE_DEFAULT);
+    expect(resolveOrgTimezone('America/Ashton')).toBe(ORG_TIMEZONE_DEFAULT);
     expect(resolveOrgTimezone('Not/AZone')).toBe(ORG_TIMEZONE_DEFAULT);
     expect(resolveOrgTimezone('')).toBe(ORG_TIMEZONE_DEFAULT);
     expect(resolveOrgTimezone(null)).toBe(ORG_TIMEZONE_DEFAULT);
@@ -92,7 +92,7 @@ describe('resolveOrgTimezone — a stored zone must never take a screen down', (
   });
 
   it('formatOrgDateTime does not throw on any of them', () => {
-    for (const tz of ['America/Fresno', 'Not/AZone', '', 'Etc/Nope']) {
+    for (const tz of ['America/Ashton', 'Not/AZone', '', 'Etc/Nope']) {
       expect(() =>
         formatOrgDateTime('2026-08-18T09:00', { dateStyle: 'medium' }, tz),
       ).not.toThrow();
@@ -104,7 +104,7 @@ describe('resolveOrgTimezone — a stored zone must never take a screen down', (
     // bad-zone result must equal the default-zone result for the same instant.
     const instant = '2026-08-18T16:00:00.000Z';
     const opts = { dateStyle: 'medium', timeStyle: 'short' } as const;
-    expect(formatOrgDateTime(instant, opts, 'America/Fresno')).toBe(
+    expect(formatOrgDateTime(instant, opts, 'America/Ashton')).toBe(
       formatOrgDateTime(instant, opts, ORG_TIMEZONE_DEFAULT),
     );
     // ...and is genuinely different from another real zone, so the assertion
@@ -361,7 +361,7 @@ describe('formatOrgDateTime: the same words on the web and the phone', () => {
     expect(formatOrgDateTime('garbage', { dateStyle: 'medium', timeStyle: 'short' }, PT)).toBe('—');
     useHermesLikeIntl();
     expect(
-      formatOrgDateTime(AT, { dateStyle: 'medium', timeStyle: 'short' }, 'America/Fresno'),
+      formatOrgDateTime(AT, { dateStyle: 'medium', timeStyle: 'short' }, 'America/Ashton'),
     ).toBe('Sep 27, 2026, 4:32 PM');
   });
 });

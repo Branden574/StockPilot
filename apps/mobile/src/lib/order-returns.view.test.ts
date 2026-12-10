@@ -30,7 +30,7 @@ import {
  * status word or the per-line rows leaves this file — and every other suite —
  * green. The web suite (page.returns.test.tsx) scans the screen source for
  * the helper CALLS, which catches a hand-rolled copy, not a dropped render.
- * The owed check is a simulator hand-test on Demo Co (fenced from L4L): a
+ * The owed check is a simulator hand-test on Demo Co (fenced from ACE): a
  * completed order with a closed, noted return, opened on the phone — see the
  * RENDER DEBT comment above the returns section in the screen for the exact
  * checklist. Do not read a green run here as coverage of the cards.

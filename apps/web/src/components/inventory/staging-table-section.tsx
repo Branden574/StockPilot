@@ -151,7 +151,7 @@ export async function StagingTableSection({
   // racks and crates, and its SITE(s).
   //
   // THE SITE (L121). A cancelled pick restocks to Staging, and a warehouse whose
-  // stock sits on its Site (no racks: Demo's Main Distribution Center; L4L's
+  // stock sits on its Site (no racks: Demo's Main Distribution Center; ACE's
   // no-rack items on Warehouse A) had no screen that could put it back. A Site is
   // kind NULL with a site-ish type — never backfill that kind — so the ONE
   // classifier decides (isSiteLocation): a NULL-kind row typed shelf/bin is a
@@ -160,7 +160,7 @@ export async function StagingTableSection({
   //
   // SITES COME LAST, after the racks and crates (slice 3 review, F3). Put-away
   // means shelving: the owner's 2026-09-24 direction is that stock with no rack
-  // lands in Unplaced and L4L's Warehouse A Site stays a label (67 items were moved off
+  // lands in Unplaced and ACE's Warehouse A Site stays a label (67 items were moved off
   // it to rack 31-C). A Site at the top of the list would make "Warehouse A (site)" the
   // first of 87 options, and a mis-pick clears the worklist without shelving
   // anything. The phone's chips follow the same order (offeredDestinationOrder).

@@ -123,7 +123,7 @@ const LOOKUPS = {
     ['loc-south', { name: 'South DC' }],
   ]),
   charters: new Map<string, { name: string; code: string | null }>([
-    ['ch-1', { name: 'Learn4Life Academy', code: 'L4LA' }],
+    ['ch-1', { name: 'Brightpath Academy', code: 'ACEA' }],
   ]),
 };
 
@@ -481,7 +481,7 @@ describe('Grid card content: what the row shows, nothing else', () => {
       initialView: 'grid',
       items: [
         row('bp', {
-          name: 'L4L Laptop Backpack — Heather Gray, a name long enough to need two lines',
+          name: 'ACE Laptop Backpack — Heather Gray, a name long enough to need two lines',
           sku: 'SP-BK7Q2-GRY',
           image_url: null,
           image_thumb_url: 'https://img.test/bp-thumb.webp',
@@ -498,14 +498,14 @@ describe('Grid card content: what the row shows, nothing else', () => {
     expect(img).toHaveAttribute('src', 'https://img.test/bp-thumb.webp');
     expect(img).toHaveAttribute('data-unoptimized', 'true');
     // The master loads on hover only, on demand for a thumb-only row.
-    expect(previews.find((p) => p.title?.startsWith('L4L Laptop'))?.srcLoader).toBeTypeOf(
+    expect(previews.find((p) => p.title?.startsWith('ACE Laptop'))?.srcLoader).toBeTypeOf(
       'function',
     );
     const link = within(card).getByRole('link');
     expect(link).toHaveAttribute('title', link.textContent);
     expect(within(card).getByText('SP-BK7Q2-GRY')).toBeInTheDocument();
     expect(within(card).getByText('Swag')).toBeInTheDocument();
-    expect(within(card).getByTitle('Learn4Life Academy')).toHaveTextContent('L4LA');
+    expect(within(card).getByTitle('Brightpath Academy')).toHaveTextContent('ACEA');
     expect(card.querySelector('[data-slot="grid-card-quantity"]')).toHaveTextContent('142on hand');
     expect(within(card).getByText('120 placed ·', { exact: false })).toBeInTheDocument();
     expect(within(card).getByText('22 awaiting put-away')).toHaveClass('text-warning');

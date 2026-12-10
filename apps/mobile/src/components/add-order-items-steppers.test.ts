@@ -17,8 +17,8 @@ import { addItemsStepperLabel } from './add-order-items';
 
 describe('addItemsStepperLabel: the stepper names its item', () => {
   it('says which way and which item', () => {
-    expect(addItemsStepperLabel(1, 'L4L - Pen Black & Rose Gold')).toBe(
-      'Increase quantity of L4L - Pen Black & Rose Gold',
+    expect(addItemsStepperLabel(1, 'ACE - Pen Black & Rose Gold')).toBe(
+      'Increase quantity of ACE - Pen Black & Rose Gold',
     );
     expect(addItemsStepperLabel(-1, 'Hold Base Item')).toBe('Decrease quantity of Hold Base Item');
   });

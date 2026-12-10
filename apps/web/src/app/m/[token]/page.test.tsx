@@ -73,7 +73,7 @@ const RESOLVED = {
   requestNumber: 'MR-2026-000042',
   subject: 'AC not working in Room 204',
   description: 'Blowing warm air since yesterday afternoon.\nStarted Monday.',
-  siteName: 'Fresno Warehouse A',
+  siteName: 'Ashton Warehouse A',
   createdAt: '2026-08-01T12:00:00Z',
   photos: [{ filename: 'break-room.jpg', kind: 'requester' as const }],
   resolution: null as { note: string; resolvedAtDisplay: string } | null,
@@ -97,7 +97,7 @@ describe('GET /m/[token] (page render)', () => {
     const { getByText, getAllByRole } = await renderPage(TOKEN);
     expect(getByText('MR-2026-000042')).toBeTruthy();
     expect(getByText('AC not working in Room 204')).toBeTruthy();
-    expect(getByText(/Fresno Warehouse A/)).toBeTruthy();
+    expect(getByText(/Ashton Warehouse A/)).toBeTruthy();
     expect(getByText(/Blowing warm air/)).toBeTruthy();
     // Fix wave m8 — createdAt is rendered, not silently carried and dropped.
     expect(getByText(/Submitted:/)).toBeTruthy();

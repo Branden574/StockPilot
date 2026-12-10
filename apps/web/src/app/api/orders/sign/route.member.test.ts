@@ -64,7 +64,7 @@ const RAW = '3c'.repeat(32);
 const DIGEST = sha256Hex(RAW);
 const LEGACY = '5e'.repeat(32);
 const ORDER_ID = '0a000000-0000-4000-8000-000000000389';
-const ORG = 'org-l4l';
+const ORG = 'org-ace';
 const OTHER_ORG = 'org-other';
 const DRIVER = 'driver-1';
 // A real (tiny, made-up) PNG: the upload check (part 6) reads the picture.

@@ -233,11 +233,11 @@ function wireFullAdmin(
       error: null,
     },
     'warehouses.select.maybeSingle': {
-      data: { name: 'Fresno DC', code: 'DCIV', address: { city: 'Fresno' } },
+      data: { name: 'Ashton DC', code: 'DCIV', address: { city: 'Ashton' } },
       error: null,
     },
     'charters.select.maybeSingle': {
-      data: { name: 'Manchester', code: 'CVW' },
+      data: { name: 'Brookfield', code: 'ALP' },
       error: null,
     },
     'user_profiles.select.maybeSingle': {

@@ -5,7 +5,7 @@
  * only stops the same units being promised to another order or the
  * storefront. Holds were minted at approval (approve_order_request,
  * approve_partial) and at resume only, so a line ADDED to an approved order,
- * or RAISED on one, was never held (L4L SO-60 and SO-77, Demo Co SO-4).
+ * or RAISED on one, was never held (ACE SO-60 and SO-77, Demo Co SO-4).
  * `hold_order_stock` tops an order's holds up to what its lines still owe, as
  * far as free stock allows, and never refuses for want of stock.
  *

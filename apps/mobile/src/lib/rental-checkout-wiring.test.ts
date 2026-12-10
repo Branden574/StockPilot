@@ -332,7 +332,7 @@ describe('rentals/new.tsx — refusals are shown, not swallowed (SP-012)', () =>
 });
 
 describe('rentals/new.tsx — a borrower who is not in StockPilot (2026-09-25)', () => {
-  // L4L asked how to rent to "someone else from a site" with no StockPilot
+  // ACE asked how to rent to "someone else from a site" with no StockPilot
   // access. The phone always took a typed name and an optional email; it now
   // says, in the web picker's words (shared from @stockpilot/core), that no
   // account is needed and which emails go to that address.

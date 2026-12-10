@@ -68,8 +68,8 @@ const SUGGESTED_LINE: LineWithSuggestion = {
   auxiliary_number: null,
   coa_code: null,
   item_id: null,
-  suggested_item_id: 'itm-cvw',
-  suggestionLabel: 'Chromebook · SKU-X · CVW',
+  suggested_item_id: 'itm-alp',
+  suggestionLabel: 'Chromebook · SKU-X · ALP',
   match_status: 'suggested',
   match_confidence: null,
   extraction_confidence: null,
@@ -93,7 +93,7 @@ const SUGGESTED_LINE: LineWithSuggestion = {
 type DetailItems = ComponentProps<typeof PoImportDetail>['items'];
 
 const ITEMS: DetailItems = [
-  { id: 'itm-cvw', sku: 'SKU-X', name: 'Chromebook', quantityOnHand: 500, createdAt: '2024-01-01T00:00:00Z' },
+  { id: 'itm-alp', sku: 'SKU-X', name: 'Chromebook', quantityOnHand: 500, createdAt: '2024-01-01T00:00:00Z' },
 ];
 
 function renderDetail(opts: { line?: Partial<LineWithSuggestion> } = {}) {
@@ -116,7 +116,7 @@ describe('PoImportDetail advisory "Possible match" chip (matching is advisory-on
     renderDetail();
 
     expect(screen.getByText(/possible match/i)).toBeInTheDocument();
-    expect(screen.getByText(/Chromebook · SKU-X · CVW/)).toBeInTheDocument();
+    expect(screen.getByText(/Chromebook · SKU-X · ALP/)).toBeInTheDocument();
 
     // The combobox trigger still shows the create-new default (placeholder),
     // never the suggested item — accepting the chip is the ONLY way in.

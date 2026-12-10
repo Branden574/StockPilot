@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * The first paint comes from the cached default-view loader; the second from
  * the full dataset the page streams behind it (instant mode). This suite runs
  * BOTH real loaders, the real page and the real table over one synthetic,
- * L4L-shaped view (src/test/inventory-first-page-fixture.ts) and asserts the
+ * ACE-shaped view (src/test/inventory-first-page-fixture.ts) and asserts the
  * page the server paints is the page the table settles on: the same rows in
  * the same order, the same groups and group sizes, the same "Showing a–b of
  * N", the same page count and the same footer. Only the data layer is faked

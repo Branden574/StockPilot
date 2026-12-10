@@ -31,7 +31,7 @@ function makeStub() {
         role: 'staff',
         token: 'tokHvwVujKf',
         accepted_at: null,
-        organizations: { name: 'L4L North Region' },
+        organizations: { name: 'ACE North Region' },
       },
       error: null,
     },
@@ -70,7 +70,7 @@ describe('TeamService.resendInvite — es invite-reminder wiring', () => {
     expect(msg.from).toBe('StockPilot <hello@stockpilotusa.com>');
     // Registry subject, byte-equal.
     expect(msg.subject).toBe(
-      'Reminder: you’re invited to join L4L North Region on StockPilot',
+      'Reminder: you’re invited to join ACE North Region on StockPilot',
     );
     // Explicitly a reminder + the NEW (bumped) expiry, formatted date.
     expect(msg.html).toContain('Reminder · still pending');
@@ -96,7 +96,7 @@ describe('TeamService.resendInvite — es invite-reminder wiring', () => {
           role: 'staff',
           token: 'tok',
           accepted_at: '2026-07-01T00:00:00Z',
-          organizations: { name: 'L4L North Region' },
+          organizations: { name: 'ACE North Region' },
         },
         error: null,
       },

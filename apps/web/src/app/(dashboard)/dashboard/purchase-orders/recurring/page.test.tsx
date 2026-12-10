@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 //    purchase order's items too.
 // 4. Its destination can be one the form does not offer: a staging area (four
 //    Demo Co purchase orders, production 2026-10-06) or a deleted location
-//    (three of Learn4Life's). The form showed it blank and saved it anyway.
+//    (three of Brightpath's). The form showed it blank and saved it anyway.
 //    The page reads where that purchase order went, in the caller's
 //    organization, so the form can open with no destination and say so.
 // 5. The form offers what the purchase order form offers: sites linked to a

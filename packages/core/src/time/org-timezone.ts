@@ -75,7 +75,7 @@ export const ORG_TIMEZONE_DEFAULT = 'America/Los_Angeles';
  *
  * AND SO WOULD A NON-EMPTY STRING THIS RUNTIME DOES NOT RECOGNISE (added
  * 2026-08-13). The whitespace note above had the right instinct and too narrow
- * a rule: `'America/Fresno'` is not blank, and it throws exactly the same
+ * a rule: `'America/Ashton'` is not blank, and it throws exactly the same
  * RangeError. That matters more than a mis-formatted date, because these
  * formatters are called inside React render paths — including a `useMemo` on
  * the native order screen — so one bad `organizations.timezone` row would not
@@ -89,7 +89,7 @@ export const ORG_TIMEZONE_DEFAULT = 'America/Los_Angeles';
  *
  * IT RETURNS THE ZONE RATHER THAN FORMATTING, so callers can label output with
  * the zone actually USED. Formatting in Pacific while printing
- * "(America/Fresno)" beside it would state a specific, checkable falsehood in
+ * "(America/Ashton)" beside it would state a specific, checkable falsehood in
  * mail to a warehouse — a quieter failure than the crash it replaces.
  */
 const VALID_TIMEZONES = new Map<string, boolean>();

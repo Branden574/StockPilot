@@ -30,7 +30,7 @@ import { DELIVERY_REQUEST_RECIPIENTS } from '@/lib/site';
 
 /**
  * The routing DTO every render below hands the component — the COMPILED
- * pair, i.e. exactly what the server resolves for L4L (whose migration seed
+ * pair, i.e. exactly what the server resolves for ACE (whose migration seed
  * preserves today's values), so every byte-level pin in this file still
  * asserts "unchanged behavior for the compiled recipients". The per-org
  * flow (a different pair, the hidden states) is pinned in
@@ -51,11 +51,11 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
       address: {
         line1: '1200 Test Ave',
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
@@ -73,7 +73,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
         {
           id: 'i-1',
           sku: 'APP-POLO-W',
-          name: "L4L Polo (Women's)",
+          name: "ACE Polo (Women's)",
           warehouseId: 'wh-1',
           quantityOnHand: 10,
           reservedQuantity: 0,
@@ -210,10 +210,10 @@ describe('DeliveryRequestAction — the primary Outlook path', () => {
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
     // The subject no longer carries the order number (owner decision
     // 2026-08-02) — it lives in the body's Order: line only.
-    expect(decoded.subject).toBe('Delivery Request — CVW Clovis');
+    expect(decoded.subject).toBe('Delivery Request — ALP Elmont');
     expect(decoded.subject).not.toContain('SO-000049');
     expect(decoded.body).toContain('Order: SO-000049');
-    expect(decoded.body).toContain('CVW Clovis');
+    expect(decoded.body).toContain('ALP Elmont');
   });
 
   it('opens in a new tab with NO features string, and severs the opener itself', async () => {
@@ -421,7 +421,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
     const copied = String(writeText.mock.calls[0]![0]);
     expect(copied).toContain('TO: wh-a@sampleorg.test');
     expect(copied).toContain('CC: jstone@site1.test');
-    expect(copied).toContain('SUBJECT: Delivery Request — CVW Clovis');
+    expect(copied).toContain('SUBJECT: Delivery Request — ALP Elmont');
     expect(copied).not.toContain('StockPilot Order');
     expect(copied).toContain('MESSAGE:');
   });
@@ -633,7 +633,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     // "...StockPilot" + "Order: SO-000049" butting together. Asserting the
     // subject paragraph's own exact text proves the number is gone from
     // the subject without that collision.
-    expect(within(dialog).getByText('Delivery Request — CVW Clovis')).toBeInTheDocument();
+    expect(within(dialog).getByText('Delivery Request — ALP Elmont')).toBeInTheDocument();
     expect(dialog).toHaveTextContent('Order: SO-000049');
     expect(dialog).toHaveTextContent('1200 Test Ave');
   });
@@ -724,7 +724,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     expect((box as HTMLTextAreaElement).value).toContain('TO: wh-a@sampleorg.test');
     expect((box as HTMLTextAreaElement).value).toContain('CC: jstone@site1.test');
     expect((box as HTMLTextAreaElement).value).toContain('MESSAGE:');
-    expect((box as HTMLTextAreaElement).value).toContain('CVW Clovis');
+    expect((box as HTMLTextAreaElement).value).toContain('ALP Elmont');
     // The standalone fallback panel (Finding 1's OLD only render site) was
     // never triggered on this path — handleOpen was never called — so it
     // must not be required, and must not appear, for the textarea to show.

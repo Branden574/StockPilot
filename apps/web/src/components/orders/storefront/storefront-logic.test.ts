@@ -34,7 +34,7 @@ import type { DeliveryRequestInput } from './storefront-logic';
 // The wrappers take the org's resolved recipients explicitly since the
 // per-org routing feature (migration 0337). This suite's delivery pins all
 // run the COMPILED pair — the exact value every org received before the
-// feature and the value L4L's seed preserves — so every byte-level
+// feature and the value ACE's seed preserves — so every byte-level
 // assertion below still pins "output is unchanged for the compiled
 // recipients". The recipients-FLOW pins (a different pair reaches the urls)
 // live in the dedicated per-org describe block at the end of this file and
@@ -122,7 +122,7 @@ describe('availableOf / statusOf', () => {
 describe('filterCatalog', () => {
   const planner = makeItem({
     id: 'planner',
-    name: 'L4L Weekly Planner',
+    name: 'ACE Weekly Planner',
     sku: 'PLN-001',
     categoryId: 'cat-office',
     categoryName: 'Office',
@@ -130,7 +130,7 @@ describe('filterCatalog', () => {
   });
   const poloW = makeItem({
     id: 'polo-w',
-    name: "L4L Polo (Women's)",
+    name: "ACE Polo (Women's)",
     sku: 'POL-W',
     categoryId: 'cat-apparel',
     categoryName: 'Apparel',
@@ -341,7 +341,7 @@ describe('clampQty', () => {
 });
 
 describe('misc helpers', () => {
-  it('glyphFor strips the L4L prefix and takes two initials', () => {
+  it('glyphFor strips the item prefix and takes two initials', () => {
     expect(glyphFor('L4L Water Bottle')).toBe('WB');
     expect(glyphFor('Planner')).toBe('P');
   });
@@ -410,12 +410,12 @@ describe('formatSiteAddressLines', () => {
       formatSiteAddressLines({
         line1: '1200 Test Ave',
         line2: null,
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
       }),
-    ).toEqual(['1200 Test Ave', 'Fresno, California 93612', 'United States']);
+    ).toEqual(['1200 Test Ave', 'Ashton, California 93612', 'United States']);
   });
 
   it('keeps line2 as its own line when present', () => {
@@ -423,12 +423,12 @@ describe('formatSiteAddressLines', () => {
       formatSiteAddressLines({
         line1: '1200 Test Ave',
         line2: 'Suite 200',
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
       }),
-    ).toEqual(['1200 Test Ave', 'Suite 200', 'Fresno, California 93612', 'United States']);
+    ).toEqual(['1200 Test Ave', 'Suite 200', 'Ashton, California 93612', 'United States']);
   });
 
   it('returns NO lines at all for a null address — 4 of 16 sites have none', () => {
@@ -461,8 +461,8 @@ describe('formatSiteAddressLines', () => {
   it('passes a typo through verbatim instead of guessing — a stored site address may really say "Calfornia"', () => {
     // Data quality is the owner's to fix. Silently "correcting" a site address
     // in an outbound delivery instruction would be worse than reproducing it.
-    expect(formatSiteAddressLines({ city: 'Fresno', region: 'Calfornia', postalCode: '00000' })).toEqual([
-      'Fresno, Calfornia 00000',
+    expect(formatSiteAddressLines({ city: 'Ashton', region: 'Calfornia', postalCode: '00000' })).toEqual([
+      'Ashton, Calfornia 00000',
     ]);
   });
 
@@ -479,8 +479,8 @@ describe('formatSiteAddressLines', () => {
  * about instead of building up from nothing.
  */
 function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryRequestInput {
-  const polo = makeItem({ id: 'i-1', sku: 'APP-POLO-W', name: "L4L Polo (Women's)" });
-  const bottle = makeItem({ id: 'i-2', sku: 'GEN-BOTL', name: 'L4L Water Bottle' });
+  const polo = makeItem({ id: 'i-1', sku: 'APP-POLO-W', name: "ACE Polo (Women's)" });
+  const bottle = makeItem({ id: 'i-2', sku: 'GEN-BOTL', name: 'ACE Water Bottle' });
   return {
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
@@ -488,12 +488,12 @@ function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): Delivery
     warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
-      name: 'CVW Clovis',
-      code: 'CVW-CLO',
+      name: 'ALP Elmont',
+      code: 'ALP-CLO',
       address: {
         line1: '1200 Test Ave',
         line2: null,
-        city: 'Fresno',
+        city: 'Ashton',
         region: 'California',
         postalCode: '93612',
         country: 'United States',
@@ -555,7 +555,7 @@ describe('buildDeliveryRequestDraft — recipients', () => {
 describe('buildDeliveryRequestDraft — subject', () => {
   it('carries just the destination for delivery — owner decision 2026-08-02 dropped the order number from the subject', () => {
     expect(buildDeliveryRequestDraft(makeDraftInput()).subject).toBe(
-      'Delivery Request — CVW Clovis',
+      'Delivery Request — ALP Elmont',
     );
     expect(buildDeliveryRequestDraft(makeDraftInput()).subject).not.toContain('StockPilot Order');
   });
@@ -622,7 +622,7 @@ describe('buildDeliveryRequestDraft — subject', () => {
       makeDraftInput({ orderNumber: null }),
     ).subject;
     expect(withoutNumber).toBe(withNumber);
-    expect(withoutNumber).toBe('Delivery Request — CVW Clovis');
+    expect(withoutNumber).toBe('Delivery Request — ALP Elmont');
     expect(withoutNumber).not.toContain('SO-');
     expect(withoutNumber).not.toContain('b3f1c2d4');
   });
@@ -630,7 +630,7 @@ describe('buildDeliveryRequestDraft — subject', () => {
   it('is a single line — a newline in a subject is a header-injection shape', () => {
     const draft = buildDeliveryRequestDraft(
       makeDraftInput({
-        destination: { id: 'x', name: 'Clovis\nBcc: evil@evil.test', code: null, address: null },
+        destination: { id: 'x', name: 'Elmont\nBcc: evil@evil.test', code: null, address: null },
       }),
     );
     expect(draft.subject).not.toContain('\n');
@@ -643,9 +643,9 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('Fulfillment method: Delivery');
     expect(body).toContain('FROM (WAREHOUSE)\nWarehouse A');
-    expect(body).toContain('DELIVERY DESTINATION\nCVW Clovis (CVW-CLO)');
+    expect(body).toContain('DELIVERY DESTINATION\nALP Elmont (ALP-CLO)');
     expect(body).toContain('1200 Test Ave');
-    expect(body).toContain('Fresno, California 93612');
+    expect(body).toContain('Ashton, California 93612');
   });
 
   it('renders needed-by in the ORG timezone with the zone named, never a raw ISO string', () => {
@@ -664,8 +664,8 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
   it('lists every line with name, SKU and quantity, and a counted heading', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('ITEMS (2 lines, 7 units)');
-    expect(body).toContain("1. L4L Polo (Women's) — APP-POLO-W — qty 5");
-    expect(body).toContain('2. L4L Water Bottle — GEN-BOTL — qty 2');
+    expect(body).toContain("1. ACE Polo (Women's) — APP-POLO-W — qty 5");
+    expect(body).toContain('2. ACE Water Bottle — GEN-BOTL — qty 2');
   });
 
   it('singularizes one line and one unit', () => {
@@ -777,7 +777,7 @@ describe('buildDeliveryRequestDraft — block order is a truncation contract', (
     destination: body.indexOf('DELIVERY DESTINATION'),
     neededBy: body.indexOf('NEEDED BY'),
     items: body.indexOf('ITEMS ('),
-    firstRow: body.indexOf("1. L4L Polo (Women's)"),
+    firstRow: body.indexOf("1. ACE Polo (Women's)"),
   });
 
   it('puts the order handle, the destination and the needed-by BEFORE the item rows', () => {
@@ -796,9 +796,9 @@ describe('buildDeliveryRequestDraft — block order is a truncation contract', (
     // index arithmetic: chop the body at the first item row and check what a
     // recipient would actually still have.
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
-    const survives = body.slice(0, body.indexOf("1. L4L Polo (Women's)"));
+    const survives = body.slice(0, body.indexOf("1. ACE Polo (Women's)"));
     expect(survives).toContain('Order: SO-000049');
-    expect(survives).toContain('CVW Clovis');
+    expect(survives).toContain('ALP Elmont');
     expect(survives).toContain('NEEDED BY');
   });
 
@@ -854,7 +854,7 @@ describe('buildDeliveryRequestDraft — pickup body (owner decision: pickup gets
     // destination the order does not have.
     const { body } = buildDeliveryRequestDraft(makeDraftInput({ fulfillmentType: 'pickup' }));
     expect(body).not.toContain('DELIVERY DESTINATION');
-    expect(body).not.toContain('CVW Clovis');
+    expect(body).not.toContain('ALP Elmont');
   });
 });
 
@@ -1018,7 +1018,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
     expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
-    expect(draft.subject).toBe('Delivery Request — CVW Clovis');
+    expect(draft.subject).toBe('Delivery Request — ALP Elmont');
     expect(draft.condensed).toBe(true);
     expect(draft.body).toContain('ITEMS (2 lines, 7 units)');
   });
@@ -1058,7 +1058,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
 
   it('keeps the site name so Warehouse A still knows where it goes', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
-    expect(draft.body).toContain('CVW Clovis');
+    expect(draft.body).toContain('ALP Elmont');
   });
 
   it('still adapts to pickup', () => {
@@ -1386,7 +1386,7 @@ describe('buildDeliveryRequestDraft — shortened rows (maxRows)', () => {
 describe('prepareDeliveryRequest — the ladder, measured end to end', () => {
   /*
    * SO-000080 as its own fixture: 11 lines, 295 units, ~30-character item
-   * names, SP-XXXXX-XXX SKUs, Warehouse A, destination CVW Clovis, and no
+   * names, SP-XXXXX-XXX SKUs, Warehouse A, destination ALP Elmont, and no
    * requester on the row (`requested_for` and the email are both NULL, so the
    * body renders its "(requester not recorded)" fallback).
    */
@@ -1572,7 +1572,7 @@ describe('prepareDeliveryRequest — the ladder, measured end to end', () => {
     const prepared = prepareDeliveryRequest(makeDraftInput());
     expect(prepared.draft.condensed).toBe(false);
     expect(prepared.draft.listedLineCount).toBe(2);
-    expect(prepared.draft.body).toContain("1. L4L Polo (Women's) — APP-POLO-W — qty 5");
+    expect(prepared.draft.body).toContain("1. ACE Polo (Women's) — APP-POLO-W — qty 5");
     expect(prepared.draft.body).toContain('ORDER NOTES');
   });
 });

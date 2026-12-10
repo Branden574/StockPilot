@@ -21,7 +21,7 @@ import { makeServiceContext, makeSupabaseStub, servedLikePostgrest } from '@/tes
  * skip the scope read altogether.
  *
  * So this drives the three REAL routes through the REAL service and loaders,
- * as an L4L-shaped VIEWER (category grants plus a charter-scoped warehouse
+ * as an ACE-shaped VIEWER (category grants plus a charter-scoped warehouse
  * assignment), with the cookie client and the request-cached module read made
  * to THROW, and checks that every scope helper went to the caller's own client
  * (ctx.supabase) and that the answer is exactly the viewer's rows. The shared

@@ -108,7 +108,7 @@ beforeEach(() => {
   locationsList.mockResolvedValue([{ id: 'l1', name: 'Warehouse A' }]);
   suppliersList.mockResolvedValue([{ id: 's1', name: 'Acme' }]);
   warehousesList.mockResolvedValue([{ id: 'w1', name: 'North WH' }]);
-  chartersList.mockResolvedValue([{ id: 'ch1', name: 'Visalia' }]);
+  chartersList.mockResolvedValue([{ id: 'ch1', name: 'Hilltop' }]);
 });
 
 describe('buildInventoryExportRows', () => {
@@ -122,7 +122,7 @@ describe('buildInventoryExportRows', () => {
     expect(r.primary_location).toBe('Warehouse A');
     expect(r.supplier).toBe('Acme');
     expect(r.warehouse).toBe('North WH');
-    expect(r.charter).toBe('Visalia');
+    expect(r.charter).toBe('Hilltop');
     expect(res.total).toBe(1);
     expect(res.truncated).toBe(false);
   });
@@ -289,7 +289,7 @@ describe('buildInventoryExportSourceRows', () => {
     expect(r.crateNumber).toBe('12');
     expect(r.crateLabel).toBe('Blue 12');
     expect(r.category).toBe('Electronics');
-    expect(r.charter).toBe('Visalia');
+    expect(r.charter).toBe('Hilltop');
     expect(res.slug).toBe('books');
   });
 

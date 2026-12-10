@@ -14,7 +14,7 @@ import {
 /**
  * WHAT THE NEW RENTAL PAGE ASKS FOR ITS PHOTOS.
  *
- * L4L, 2026-09-25: "rental photos take about 5 seconds to pop up on the new
+ * ACE, 2026-09-25: "rental photos take about 5 seconds to pop up on the new
  * rentals page". The page shows a handful of rental items, and its deferred
  * photo request sent `includeRentals=1`, which only DROPPED this route's
  * is_rental=false filter: the route read every orderable item in the warehouse
@@ -103,7 +103,7 @@ type Fixture = {
 };
 
 /**
- * A warehouse shaped like L4L's Warehouse A: 400 orderable items (320 with an
+ * A warehouse shaped like ACE's Warehouse A: 400 orderable items (320 with an
  * uploaded photo, 20 with a book cover URL, 60 with neither), 2 bundles, and
  * 7 rental items (4 photos, 1 cover, 1 with nothing, and 1 rental that is also
  * a bundle, with a photo). Each run gets its own ids, so the service's

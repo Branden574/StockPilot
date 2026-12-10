@@ -147,7 +147,7 @@ describe('MaintenanceSettingsPanel — notification audience', () => {
 describe('MaintenanceSettingsPanel — recipients pin (mutation self-check 3)', () => {
   it('no compiled tenant mailbox is printed; the card links to the per-org Email routing page instead', () => {
     // Per-org email routing (migration 0337): this card used to print
-    // L4L's compiled mailboxes to EVERY org's admins with "Recipients are
+    // ACE's compiled mailboxes to EVERY org's admins with "Recipients are
     // fixed in this release. Contact support to change them." — that
     // support path now exists, so the fixed display is gone.
     const { container } = renderPanel();

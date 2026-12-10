@@ -550,7 +550,7 @@ describe('ShortLineFixes (F2-2, decision D18)', () => {
       <ShortLineFixes
         orderId={ORDER}
         lineId={LINE}
-        itemName="L4L - Pen Black & Rose Gold"
+        itemName="ACE - Pen Black & Rose Gold"
         quantityRequested={60}
         fixes={fixes}
       />,
@@ -567,7 +567,7 @@ describe('ShortLineFixes (F2-2, decision D18)', () => {
       note: null,
     });
 
-    const lower = screen.getByRole('button', { name: 'Lower to 30: L4L - Pen Black & Rose Gold' });
+    const lower = screen.getByRole('button', { name: 'Lower to 30: ACE - Pen Black & Rose Gold' });
     expect(lower).toHaveAttribute('data-short-line-fix');
     await user.click(lower);
 
@@ -585,10 +585,10 @@ describe('ShortLineFixes (F2-2, decision D18)', () => {
     });
 
     await user.click(
-      screen.getByRole('button', { name: 'Remove from order: L4L - Pen Black & Rose Gold' }),
+      screen.getByRole('button', { name: 'Remove from order: ACE - Pen Black & Rose Gold' }),
     );
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('L4L - Pen Black & Rose Gold');
+    expect(dialog).toHaveTextContent('ACE - Pen Black & Rose Gold');
     expect(removeLine).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: /remove item/i }));

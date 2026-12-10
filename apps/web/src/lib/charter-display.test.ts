@@ -15,10 +15,10 @@ import {
  * definition, shared, so the two surfaces cannot drift again.
  */
 describe('formatCharterCell', () => {
-  const names = new Map([['ch-1', 'Visalia']]);
+  const names = new Map([['ch-1', 'Hilltop']]);
 
   it('resolves a real charter to its name', () => {
-    expect(formatCharterCell('ch-1', names)).toBe('Visalia');
+    expect(formatCharterCell('ch-1', names)).toBe('Hilltop');
   });
 
   it('says Generic for a null charter — never a blank, never an em dash', () => {

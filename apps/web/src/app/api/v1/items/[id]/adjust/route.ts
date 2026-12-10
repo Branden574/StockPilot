@@ -79,7 +79,7 @@ export const maxDuration = 30;
  *      receipt. adjustStock resolves the item's rack/Unplaced instead.
  *   3. DRAW MODE. Omitting p_mode leaves the default 'placed' path, which
  *      raises `insufficient_placed_stock` for an item whose only unit sits in
- *      Staging — the L4L 2026-08-17 incident. adjustStock passes mode 'any' for
+ *      Staging — the ACE 2026-08-17 incident. adjustStock passes mode 'any' for
  *      manual null-location removals. The phone gets no mode of its own: its
  *      -1/-5 is a manual removal, drawn exactly as the web adjust dialog's
  *      (the shelf first, in the 'placed' order, then Staging only for what the

@@ -199,7 +199,7 @@ describe('GET /api/cron/rental-overdue', () => {
 
   // Mutation caught: the gate reading the comp (effectiveModules or
   // module_enabled) instead of the explicit row, which would restart emails an
-  // admin turned off in a comped org like L4L.
+  // admin turned off in a comped org like ACE.
   it('a comped org with its rentals row off still sends nothing, and the comp is never read', async () => {
     const { stub, claims } = arrange({
       rentals: [rental('r-comp', 'org-comp')],

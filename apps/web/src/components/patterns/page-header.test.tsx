@@ -96,7 +96,7 @@ describe('PageHeader', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-[28px]');
     rerender(<PageHeader title="Good afternoon, Carsten." variant="greeting" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-[32px]');
-    rerender(<PageHeader title="L4L Insulated Bottle 20 oz" variant="item" />);
+    rerender(<PageHeader title="ACE Insulated Bottle 20 oz" variant="item" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-[26px]');
   });
 
@@ -126,7 +126,7 @@ describe('PageHeader', () => {
     // 64 px photo and the title block (measured: both centred at 118 px).
     rerender(
       <PageHeader
-        title="L4L Insulated Bottle 20 oz"
+        title="ACE Insulated Bottle 20 oz"
         variant="item"
         media={<span data-testid="media" />}
         actions={<button type="button">Adjust</button>}

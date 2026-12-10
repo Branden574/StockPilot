@@ -26,7 +26,7 @@ function RowCheckbox({ checked, onToggle }: { checked: boolean; onToggle: () => 
       type="button"
       role="checkbox"
       aria-checked={checked}
-      aria-label="Select L4L Polo — Men’s"
+      aria-label="Select ACE Polo — Men’s"
       onClick={onToggle}
     />
   );
@@ -36,11 +36,11 @@ function card(overrides: Partial<React.ComponentProps<typeof GridCard>> = {}) {
   return (
     <GridCard
       name={
-        <Link href="/dashboard/inventory/i1?return=%2Fdashboard%2Finventory">L4L Polo — Men’s</Link>
+        <Link href="/dashboard/inventory/i1?return=%2Fdashboard%2Finventory">ACE Polo — Men’s</Link>
       }
       sku="SP-POM-8SZ"
       imageSrc="https://example.test/thumb.webp"
-      imageAlt="L4L Polo — Men’s"
+      imageAlt="ACE Polo — Men’s"
       checkbox={<RowCheckbox checked={false} onToggle={() => {}} />}
       status={<span>In stock</span>}
       badge={<span>8 sizes</span>}
@@ -59,7 +59,7 @@ describe('GridCard', () => {
     expect(slot).toHaveClass('absolute', 'left-2', 'top-2');
     expect(slot.parentElement).toHaveAttribute('data-slot', 'grid-card-media');
     const box = within(slot as HTMLElement).getByRole('checkbox', {
-      name: 'Select L4L Polo — Men’s',
+      name: 'Select ACE Polo — Men’s',
     });
     expect(box).toHaveAttribute('aria-checked', 'true');
     expect(box.closest('a')).toBeNull();
@@ -73,7 +73,7 @@ describe('GridCard', () => {
     const media = container.querySelector('[data-slot="grid-card-media"]')!;
     expect(media).toHaveClass('aspect-square', 'relative', 'overflow-hidden');
     expect(media).not.toHaveClass('bg-white');
-    const img = within(media as HTMLElement).getByRole('img', { name: 'L4L Polo — Men’s' });
+    const img = within(media as HTMLElement).getByRole('img', { name: 'ACE Polo — Men’s' });
     expect(img).toHaveClass('absolute', 'inset-0', 'h-full', 'w-full', 'object-cover');
     expect(img).not.toHaveClass('object-contain');
     expect(img).toHaveAttribute('src', 'https://example.test/thumb.webp');
@@ -223,14 +223,14 @@ describe('GridCard', () => {
           <Checkbox
             checked={false}
             onCheckedChange={onCheckedChange}
-            label="Select L4L Polo — Men’s"
+            label="Select ACE Polo — Men’s"
           />
         ),
       }),
     );
     const slot = container.querySelector('[data-slot="grid-card-checkbox"]')!;
     // The rule reaches the box only as the chip's direct child with role="checkbox".
-    const box = screen.getByRole('checkbox', { name: 'Select L4L Polo — Men’s' });
+    const box = screen.getByRole('checkbox', { name: 'Select ACE Polo — Men’s' });
     expect(box.parentElement).toBe(slot);
     expect(slot).toHaveClass(
       '[&>[role=checkbox]]:before:absolute',

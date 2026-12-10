@@ -76,7 +76,7 @@ import { audit } from './audit';
 import { ServiceError } from './context';
 import { MaintenanceRequestsService } from './maintenance-requests';
 
-// `maintenance_requests` is `defaultOnFor: []` in the module registry (L4L-
+// `maintenance_requests` is `defaultOnFor: []` in the module registry (ACE-
 // only for now — 0314's own doc comment), so it is NOT part of
 // DEFAULT_MODULE_IDS the way every other service-test module is. Every test
 // below that expects success must opt it in explicitly; the module-gate
@@ -719,12 +719,12 @@ describe('list', () => {
   it('maps a row including nested charter name and attachment count', async () => {
     const { ctx } = build({
       'maintenance_requests.select': {
-        data: [{ ...BASE_ROW, charters: { name: 'Fresno Warehouse A' }, maintenance_request_attachments: [{ count: 3 }] }],
+        data: [{ ...BASE_ROW, charters: { name: 'Ashton Warehouse A' }, maintenance_request_attachments: [{ count: 3 }] }],
         error: null,
       },
     });
     const [row] = await new MaintenanceRequestsService(ctx).list({ scope: 'mine' });
-    expect(row!.siteName).toBe('Fresno Warehouse A');
+    expect(row!.siteName).toBe('Ashton Warehouse A');
     expect(row!.photoCount).toBe(3);
     expect(row!.draftOpened).toBe(false);
   });
@@ -2307,7 +2307,7 @@ describe('emailInput', () => {
           sku: 'HVAC-1',
           barcode: '012345678905',
           model_number: 'ACX',
-          locations: { name: 'Room 204 Closet', warehouses: { name: 'Fresno Distribution Center' } },
+          locations: { name: 'Room 204 Closet', warehouses: { name: 'Ashton Distribution Center' } },
         },
         error: null,
       },
@@ -2322,7 +2322,7 @@ describe('emailInput', () => {
       sku: 'HVAC-1',
       barcode: '012345678905',
       modelNumber: 'ACX',
-      warehouseName: 'Fresno Distribution Center',
+      warehouseName: 'Ashton Distribution Center',
       locationName: 'Room 204 Closet',
       url: expect.stringMatching(/^https:\/\/.+\/dashboard\/inventory\/i1$/),
     });
@@ -2367,7 +2367,7 @@ describe('emailInput', () => {
           id: 'o1',
           order_number: 49,
           requester_name: 'Ms. Rivera',
-          charters: { name: 'Fresno Learning Center' },
+          charters: { name: 'Ashton Learning Center' },
           order_request_lines: [
             { inventory_items: { name: 'Copy paper' } },
             { inventory_items: { name: 'Dry erase markers' } },
@@ -2381,7 +2381,7 @@ describe('emailInput', () => {
     expect(input.relatedOrder).toEqual({
       handle: 'SO-000049',
       requestedFor: 'Ms. Rivera',
-      deliverySiteName: 'Fresno Learning Center',
+      deliverySiteName: 'Ashton Learning Center',
       itemNames: ['Copy paper', 'Dry erase markers'],
       totalItemCount: 2,
       url: expect.stringMatching(/\/dashboard\/orders\/o1$/),
@@ -2595,7 +2595,7 @@ describe('emailInput', () => {
       });
     });
 
-    it('any OTHER org-read error is NOT the deploy window: it throws instead of quietly mailing L4L', async () => {
+    it('any OTHER org-read error is NOT the deploy window: it throws instead of quietly mailing ACE', async () => {
       const { ctx } = build({
         'maintenance_requests.select': { data: BASE_ROW, error: null },
         'organizations.select': { data: null, error: { code: 'XX000', message: 'boom' } },
@@ -2715,11 +2715,11 @@ describe('emailInput: the related location (F1-5)', () => {
   it('looks the location up in THIS org and hands the builder its name and warehouse', async () => {
     const { stub, ctx } = build({
       'maintenance_requests.select': { data: { ...BASE_ROW, related_location_id: 'loc-1' }, error: null },
-      'locations.select': { data: { id: 'loc-1', name: 'Staging', warehouses: { name: 'Warehouse A Fresno' } }, error: null },
+      'locations.select': { data: { id: 'loc-1', name: 'Staging', warehouses: { name: 'Warehouse A Ashton' } }, error: null },
       'organizations.select': { data: { timezone: null }, error: null },
     });
     const { content } = await new MaintenanceRequestsService(ctx).emailInput('r1', { shareUrl: null });
-    expect(content.relatedLocation).toEqual({ name: 'Staging', warehouseName: 'Warehouse A Fresno' });
+    expect(content.relatedLocation).toEqual({ name: 'Staging', warehouseName: 'Warehouse A Ashton' });
     // The org filter: without it recorded, a foreign location id would name
     // another tenant's rack in this org's email.
     expect(stub.chainArgs.get('locations.select')).toContainEqual(['organization_id', ctx.organizationId]);

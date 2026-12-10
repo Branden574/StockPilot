@@ -132,7 +132,7 @@ export const FULFILLMENT_ORDERS_FROM = 'StockPilot <orders@stockpilotusa.com>';
 /**
  * Display-from for the signer receipt — "<supplier> via StockPilot
  * <orders@stockpilotusa.com>" per the registry (whose sample world reads
- * "L4L North Region via StockPilot <...>"). Org names stay unquoted when
+ * "ACE North Region via StockPilot <...>"). Org names stay unquoted when
  * they are a plain RFC-5322 phrase (matching the registry byte-form) and
  * get display-name quoting only when they carry specials. Falls back to
  * the plain StockPilot sender when the org name is unavailable.

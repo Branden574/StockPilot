@@ -241,7 +241,7 @@ describe('remaining partials render sane email-safe markup', () => {
       dow: 'Thu',
       titleHtml: 'Cycle count — Aisle 4',
       timeHtml: '9:00 AM – 11:00 AM <span>PT</span>',
-      metaHtml: 'DCIV — Fresno · Assigned to Theo Marsh',
+      metaHtml: 'DCIV — Ashton · Assigned to Theo Marsh',
       descHtml: 'Full count of bin locations A4-01 through A4-36.',
     });
     expect(full).toContain('role="presentation"');
@@ -267,7 +267,7 @@ describe('remaining partials render sane email-safe markup', () => {
         { label: 'Checked out', valueHtml: 'Jun 2, 10:15 AM PT' },
         { label: 'Due back', valueHtml: 'Jun 9, 2026', strong: true },
         { label: 'Borrower', valueHtml: 'Theo Marsh' },
-        { label: 'Return to', valueHtml: 'DCIV — Fresno · Equipment cage' },
+        { label: 'Return to', valueHtml: 'DCIV — Ashton · Equipment cage' },
       ],
     });
     expect(html).toContain('Asset AST-0142');
@@ -289,7 +289,7 @@ describe('remaining partials render sane email-safe markup', () => {
   it('workspaceCard: initials, org identity, role line', () => {
     const html = workspaceCard({
       initials: 'BW',
-      orgHtml: 'L4L North Region',
+      orgHtml: 'ACE North Region',
       metaHtml: 'Regional roastery · 3 locations · 7 members',
       roleName: 'Operator',
       roleBlurbHtml: 'can scan, receive, count, and place purchase orders.',

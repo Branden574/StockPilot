@@ -53,7 +53,7 @@ const ICON_TONE: Record<TimelineTone, string> = {
 };
 
 export interface TimelineEntryProps extends Omit<React.ComponentProps<'li'>, 'title'> {
-  /** Line one: what happened ("Order submitted", "Receive · L4L Polo"). */
+  /** Line one: what happened ("Order submitted", "Receive · ACE Polo"). */
   title: React.ReactNode;
   /** Line two: who and when. */
   meta?: React.ReactNode;

@@ -1130,7 +1130,7 @@ describe('placementAlertFor — the create screens must interrupt when stock mis
 });
 
 // ---------------------------------------------------------------------------
-// 2026-09-29, L4L: a Jersey create was refused "A size is required for this
+// 2026-09-29, ACE: a Jersey create was refused "A size is required for this
 // product." on web. The phone asks the SAME core rule before it sends, shows
 // the inputs a single-item create needs, and names the field in its alerts.
 // ---------------------------------------------------------------------------

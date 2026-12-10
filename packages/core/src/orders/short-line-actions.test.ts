@@ -273,7 +273,7 @@ describe('short-line actions: a lower is always to a whole number (integration f
 
 // ── Every line the completion confirm names short offers its fix ─────────────
 // Review 2026-09-28: the one-click confirm ("Not everything will be picked.
-// L4L - Pen: 0 of 60 ... or you can remove it from the order first") also
+// ACE - Pen: 0 of 60 ... or you can remove it from the order first") also
 // names a line waiting on a PO, or one whose records disagree, and "Review
 // short lines" focuses it, yet only state 'short' offered Lower or Remove.
 // A line is short now when stock does not cover what it owes (units.awaiting

@@ -11,7 +11,7 @@ import type { EmbeddedImage } from './export-images';
  * nor @react-pdf/renderer can decode WebP. Until 2026-08-18 the exporters
  * worked around that by asking Supabase's on-demand image transformation
  * endpoint for a PNG/JPEG re-encode of every thumb. That endpoint is
- * rate-limited: one L4L Excel export issued 272 transform requests in 24
+ * rate-limited: one ACE Excel export issued 272 transform requests in 24
  * seconds and 30 of them came back HTTP 429, each one a blank picture cell.
  * Decoding here, on the export function, means the exporter can fetch the
  * stored WebP thumb through the plain (CDN-cached, un-throttled) object URL

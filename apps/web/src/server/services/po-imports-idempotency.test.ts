@@ -382,7 +382,7 @@ describe('a second import of the SAME file after cancellation', () => {
       },
       'po_imports.insert': { data: { id: 'new-import' }, error: null },
       'po_imports.update': { data: [{ id: 'old-import' }], error: null },
-      'purchase_orders.select': { data: [{ id: 'po-1', status: 'cancelled', po_number: 'CVW-1' }], error: null },
+      'purchase_orders.select': { data: [{ id: 'po-1', status: 'cancelled', po_number: 'ALP-1' }], error: null },
     });
     const svc = new (PoImportsService as unknown as new (ctx: unknown) => PoImportsService)(
       makeServiceContext(stub.client, {

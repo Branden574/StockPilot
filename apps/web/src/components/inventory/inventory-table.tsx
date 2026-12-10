@@ -1907,7 +1907,7 @@ export function InventoryTable({
   // below take over), but they absolutely split ITEM rows: mig 0234 made
   // SKU uniqueness (organization_id, sku, charter_id, bin_location), so
   // one title legitimately exists as several inventory_items rows, one
-  // per charter/rack. Measured on L4L North Region: 19 book SKUs covering
+  // per charter/rack. Measured on ACE North Region: 19 book SKUs covering
   // 47 rows, i.e. the Books list rendered the same title up to 4 times.
   // `displayed` is already one row per (sku, charter, rack) holding
   // (the existing placement split from instant-mode/page.tsx). We feed
@@ -3579,7 +3579,7 @@ export function InventoryTable({
               <tbody>
                 {styledRenderItems.map((se) => {
                   // Size-run (apparel) header — one collapsed row per style
-                  // base (e.g. "L4L - Pink Shirt"), stacked ABOVE the SKU
+                  // base (e.g. "ACE - Pink Shirt"), stacked ABOVE the SKU
                   // grouping. Expanding splices its member rows (the SAME
                   // `<tr>`s below) in right after it.
                   if (se.kind === 'style') {
@@ -5683,7 +5683,7 @@ function styleHeaderFacts(
 
 /**
  * Size-run (apparel) group header — one collapsed row for a run of same-base
- * sized items ("L4L - Pink Shirt - L / - XL / - 2XL"). A clone of
+ * sized items ("ACE - Pink Shirt - L / - XL / - 2XL"). A clone of
  * SkuGroupHeaderRow adapted for a run: the SKU line reads "—" (members have
  * distinct SKUs), the roll-up total sums member on-hand, and a "N sizes" chip
  * shows the run size. Not selectable (bulk actions target the member rows).

@@ -37,7 +37,7 @@ function payload(): DigestPayload {
 }
 
 const OPTS = {
-  orgName: 'L4L North Region',
+  orgName: 'ACE North Region',
   appUrl: 'https://app.test',
   settingsUrl: 'https://app.test/dashboard/settings/notifications',
   recipientName: 'Dana Whitfield',

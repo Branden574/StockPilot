@@ -50,7 +50,7 @@ const RENTAL_ROW = {
   organization_id: 'org-1',
   borrower_user_id: 'user-1',
   borrower_name: 'Theo Marsh',
-  borrower_email: 'theo@l4l.example',
+  borrower_email: 'theo@ace.example',
   checked_out_at: '2026-06-02T17:15:00Z',
   expected_return_at: '2026-06-09T19:00:00Z',
   returned_at: '2026-06-08T23:05:00Z',
@@ -72,8 +72,8 @@ function stubFor(overrides: Partial<Record<keyof typeof RENTAL_ROW, unknown>> = 
       ],
       error: null,
     },
-    'organizations.select': { data: [{ name: 'L4L North Region' }], error: null },
-    'warehouses.select': { data: [{ name: 'DCIV — Fresno' }], error: null },
+    'organizations.select': { data: [{ name: 'ACE North Region' }], error: null },
+    'warehouses.select': { data: [{ name: 'DCIV — Ashton' }], error: null },
   });
 }
 
@@ -88,12 +88,12 @@ describe('rental email dispatch', () => {
 
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const args = sendEmailMock.mock.calls[0]![0];
-    expect(args.to).toBe('theo@l4l.example');
+    expect(args.to).toBe('theo@ace.example');
     expect(args.subject).toBe('Your rental is checked out');
     expect(args.from).toBe('StockPilot <rentals@stockpilotusa.com>');
     expect(args.headers).toBeUndefined();
     expect(args.html).toContain('Handheld Scanner Z-220');
-    expect(args.html).toContain('DCIV — Fresno');
+    expect(args.html).toContain('DCIV — Ashton');
     // Signed-in borrower → CTA links the rental detail page.
     expect(args.html).toContain(
       `https://stockpilotusa.com/dashboard/rentals/${RENTAL_ROW.id}`,

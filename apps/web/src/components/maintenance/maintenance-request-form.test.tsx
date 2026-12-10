@@ -29,7 +29,7 @@ vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => toastError(...a)
 
 import { MaintenanceRequestForm } from './maintenance-request-form';
 
-const SITES = [{ id: '44444444-4444-4444-4444-444444444444', name: 'Fresno Learning Center' }];
+const SITES = [{ id: '44444444-4444-4444-4444-444444444444', name: 'Ashton Learning Center' }];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,7 +96,7 @@ describe('MaintenanceRequestForm', () => {
 
   it('(3) site defaults from the provided default charter', () => {
     renderForm({ charterId: '44444444-4444-4444-4444-444444444444' });
-    expect(screen.getByText('Fresno Learning Center')).toBeInTheDocument();
+    expect(screen.getByText('Ashton Learning Center')).toBeInTheDocument();
   });
 
   it('(4) related item prepopulates from launch-point defaults and is shown to the user', () => {

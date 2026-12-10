@@ -157,7 +157,7 @@ const FIXTURES: Fixture[] = [
     booksRack: ['43-B'],
   },
   {
-    // THE LEAK (Hunger Games, L4L, 2026-08-17): 97 loose on rack 38-B and 20
+    // THE LEAK (Hunger Games, ACE, 2026-08-17): 97 loose on rack 38-B and 20
     // in crate "Blue #0 on rack 38-B" rendered the Rack column as
     // "38-B, Blue #0 on rack 38-B" — two entries for ONE rack, and a header
     // counting two. The slips and the count sheet legitimately name both

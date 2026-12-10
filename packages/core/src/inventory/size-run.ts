@@ -2,7 +2,7 @@
  * Apparel size-run parsing — the shared identity for grouping sized variants.
  *
  * A "size run" is a set of items that share a base name and differ only by a
- * trailing size token: `L4L - Pink Shirt - L / - XL / - 2XL`. Each size is its
+ * trailing size token: `ACE - Pink Shirt - L / - XL / - 2XL`. Each size is its
  * OWN item with its OWN SKU (the (org, sku, charter, bin) uniqueness index
  * forbids sharing a SKU at the same rack), so they can't be grouped by SKU.
  * This module derives a display-only "style" identity from the NAME so the
@@ -41,8 +41,8 @@ export function hasSizeSuffix(name: string): boolean {
 }
 
 /**
- * Strip a trailing size suffix from a name, leaving the base ("L4L - Pink
- * Shirt - XL" -> "L4L - Pink Shirt"). Returns the trimmed original when there
+ * Strip a trailing size suffix from a name, leaving the base ("ACE - Pink
+ * Shirt - XL" -> "ACE - Pink Shirt"). Returns the trimmed original when there
  * is no recognized suffix.
  */
 export function stripSizeSuffix(name: string): string {

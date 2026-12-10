@@ -247,10 +247,10 @@ describe('back-shipped (Backordered Items Shipped)', () => {
       recipientFirstName: 'Dana',
       recipientEmail: 'dana@example.com',
       unitsShipped: 8,
-      warehouse: 'DCIV — Fresno',
+      warehouse: 'DCIV — Ashton',
       shipDate: 'May 8',
       method: 'ground',
-      destination: 'CVW — Manchester',
+      destination: 'ALP — Brookfield',
       trackUrl: 'https://app.example.com/dashboard/orders/abc',
       urls: URLS,
     });
@@ -261,9 +261,9 @@ describe('back-shipped (Backordered Items Shipped)', () => {
     expect(r.subject).toBe(def.subject({ orderNumber: '#7741-2205' }));
     expect(r.subject).toBe('Order #7741-2205: backordered items shipped');
     expect(r.preheader).toBe(
-      def.preheader({ units: 8, warehouse: 'DCIV — Fresno', shipDate: 'May 8', method: 'ground' }),
+      def.preheader({ units: 8, warehouse: 'DCIV — Ashton', shipDate: 'May 8', method: 'ground' }),
     );
-    expect(r.preheader).toBe('The remaining 8 units left DCIV — Fresno May 8 via ground.');
+    expect(r.preheader).toBe('The remaining 8 units left DCIV — Ashton May 8 via ground.');
     expectClean(r);
   });
 
@@ -271,7 +271,7 @@ describe('back-shipped (Backordered Items Shipped)', () => {
     const r = full();
     expect(r.html).toContain('https://stockpilotusa.com/email/motion/route@2x.gif');
     expect(r.html).toContain('width="528" height="194"');
-    expect(r.html).toContain('Route progress: package en route to CVW — Manchester');
+    expect(r.html).toContain('Route progress: package en route to ALP — Brookfield');
   });
 
   it('odd cell count: the trailing "To" destination cell renders (not dropped)', () => {
@@ -281,7 +281,7 @@ describe('back-shipped (Backordered Items Shipped)', () => {
     expect(r.html).toContain('>To</div>');
     const gridIdx = r.html.indexOf('>To</div>');
     expect(gridIdx).toBeGreaterThan(-1);
-    expect(r.html.slice(gridIdx, gridIdx + 400)).toContain('CVW — Manchester');
+    expect(r.html.slice(gridIdx, gridIdx + 400)).toContain('ALP — Brookfield');
   });
 
   it('hero alt escapes the destination (attribute context)', () => {
@@ -337,10 +337,10 @@ describe('partial-receipt (Partial Delivery Receipt)', () => {
   const full = () =>
     renderPartialReceiptEmail({
       orderNumber: '#7741-2205',
-      supplierName: 'L4L North Region',
+      supplierName: 'ACE North Region',
       signerName: 'M. Okafor',
       signedAt: 'Apr 29, 2:12 PM PT',
-      destination: 'CVW — Manchester',
+      destination: 'ALP — Brookfield',
       unitsReceived: 38,
       unitsTotal: 46,
       unitsPending: 8,
@@ -355,7 +355,7 @@ describe('partial-receipt (Partial Delivery Receipt)', () => {
     expect(r.subject).toBe(def.subject({ orderNumber: '#7741-2205' }));
     expect(r.subject).toBe('Order #7741-2205: partial delivery receipt');
     expect(r.preheader).toBe(
-      def.preheader({ units: 38, destination: 'CVW — Manchester', date: 'Apr 29, 2:12 PM PT' }),
+      def.preheader({ units: 38, destination: 'ALP — Brookfield', date: 'Apr 29, 2:12 PM PT' }),
     );
     expectClean(r);
   });
@@ -365,7 +365,7 @@ describe('partial-receipt (Partial Delivery Receipt)', () => {
     expect(r.html).not.toContain('Unsubscribe');
     expect(r.html).not.toContain('Manage email preferences');
     expect(r.html).toContain(
-      'one-time receipt because you signed for a delivery managed by L4L North Region through StockPilot',
+      'one-time receipt because you signed for a delivery managed by ACE North Region through StockPilot',
     );
     expect(r.html).toContain('>Contact the sender</a>');
   });
@@ -387,7 +387,7 @@ describe('partial-receipt (Partial Delivery Receipt)', () => {
     const r = full();
     expect(r.html).toContain('M. Okafor');
     expect(r.html).toContain('Signature time');
-    expect(r.html).toContain('L4L North Region &middot; via StockPilot');
+    expect(r.html).toContain('ACE North Region &middot; via StockPilot');
     expect(r.html).toContain('38 of 46');
     expect(r.html).toContain('8 units &middot; expected within 2 weeks');
   });
@@ -431,7 +431,7 @@ describe('return-prompt (Return Prompt)', () => {
       recipientEmail: 'dana@example.com',
       deliveredOn: 'Apr 29',
       returnBy: 'May 27, 2026',
-      destination: 'CVW — Manchester',
+      destination: 'ALP — Brookfield',
       startUrl: 'https://app.example.com/returns/request/tok123',
       urls: URLS,
     });
@@ -528,10 +528,10 @@ describe('greeting contract: a full name is always greeted by first name', () =>
       recipientFirstName: 'Dana Fulton',
       recipientEmail: 'dana@example.com',
       unitsShipped: 8,
-      warehouse: 'DCIV — Fresno',
+      warehouse: 'DCIV — Ashton',
       shipDate: 'May 8',
       method: 'ground',
-      destination: 'CVW — Manchester',
+      destination: 'ALP — Brookfield',
       trackUrl: 'https://app.example.com/dashboard/orders/abc',
       urls: URLS,
     });
@@ -549,7 +549,7 @@ describe('greeting contract: a full name is always greeted by first name', () =>
       recipientEmail: 'dana@example.com',
       deliveredOn: 'Apr 29',
       returnBy: 'May 27, 2026',
-      destination: 'CVW — Manchester',
+      destination: 'ALP — Brookfield',
       startUrl: 'https://app.example.com/returns/request/tok123',
       urls: URLS,
     });

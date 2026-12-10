@@ -128,7 +128,7 @@ export default async function RecurringPosPage({
   // Where that purchase order went. The form offers only the sites below, and
   // a purchase order can go elsewhere: a staging area (four Demo Co purchase
   // orders, production 2026-10-06) or a location deleted since (three of
-  // Learn4Life's). The form showed such a destination blank and saved it
+  // Brightpath's). The form showed such a destination blank and saved it
   // anyway, so every purchase order the template created would have gone
   // there. Read here (the caller's organization, through RLS), not taken from
   // the seed, which sat in the browser: the form then opens with no

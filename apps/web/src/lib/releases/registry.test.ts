@@ -4701,7 +4701,7 @@ describe('count differences say what clears them (release 1) is published', () =
     expect(example).toBe('CC-000035 found 2 where 100 was on record (-98)');
     expect(text).toContain(`for example, ${example}, and its page says at the top what clears it`);
     // Review 2026-09-29: the audience is every reader of exceptions (most
-    // L4L members are viewers), and only a manager who may assign counts
+    // ACE members are viewers), and only a manager who may assign counts
     // sees Recount; the page tells everyone else who to ask.
     expect(text).toContain('a later count that matches the stock on record, which a manager can start with Recount');
     expect(text).not.toMatch(/which you can start/);
@@ -5237,7 +5237,7 @@ describe('the signature image in the mobile app is for approvers and the driver,
  * DRAFT until 0391 was pushed and verified (2026-10-04 11:31:36-40Z), the web
  * deploy was live (web build 64f2e87634bb), the production smoke test that
  * writes nothing passed with the Demo Co check (28 checks), and the first
- * Learn4Life web order after the deploy (2026-10-05 16:13:14Z) had exactly
+ * Brightpath web order after the deploy (2026-10-05 16:13:14Z) had exactly
  * one placed web submission row and one created audit row (phone-orders plan
  * 10.1 steps 5 to 9). This follow-up (plan PO-5) publishes it, with the dates
  * fixes and public link releases above it and directly above slice 2's, and
@@ -5259,7 +5259,7 @@ describe('one order per submission (phone ordering PO-2) is published', () => {
   // Re-pinned by docs/whats-new-dates-link-submit (2026-10-06; was: "is a
   // draft, so no feed carries it, and preparing it changes nothing a client
   // can observe": a draft, in no feed, no legacy list and no fingerprint).
-  it('is published after 0391, the web deploy, the smoke test, the Demo Co check and the first Learn4Life web order, so every feed it reaches carries it', () => {
+  it('is published after 0391, the web deploy, the smoke test, the Demo Co check and the first Brightpath web order, so every feed it reaches carries it', () => {
     // Re-pinned by docs/whats-new-s43a-2026-11 (2026-11-02; was: the reads and seen sets below without them): the authenticator code and integration retries releases are published after it, directly below the B44 phone update draft; the first reaches every member and the second whoever manages integrations, so each reader here reads or sees them with the reads and seen sets they already had (authRetriesRead(), authRetriesSeen()), and every notice this test checks is the one it checked before.
     // Re-pinned by docs/whats-new-2026-11-02 (2026-11-02; was: the reads and seen sets below without it): the update-ready-and-fixes release, which folds in the B44 phone update draft, is published directly below the lists-delivery-sites-and-fixes release and above the export fixes release, and reaches every member, so each reader here reads or sees it with the newer reads and seen sets they already had (updateReadyRead(), updateReadySeen()), and every notice this test checks is the one it checked before.
     // Re-pinned by docs/whats-new-2026-11-02b (2026-11-02; was: the reads and seen sets below without it): the lists-delivery-sites-and-fixes release is published after it, the newest published release, and reaches every member, so each reader here reads or sees it with the reads and seen sets they already had, and every notice this test checks is the one it checked before.
@@ -5807,7 +5807,7 @@ describe('one order per submission (phone ordering PO-2) is published', () => {
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
     expect(ANNOUNCEMENTS.map((a) => a.id)).toContain(ID);
     // A real time on a whole minute, after the read-only re-check of the
-    // first Learn4Life web order (2026-10-06 12:32Z): never the draft's
+    // first Brightpath web order (2026-10-06 12:32Z): never the draft's
     // placeholder date (2026-10-11T17:10Z).
     expect(release().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
     expect(Date.parse(release().publishedAt)).toBeGreaterThan(Date.parse('2026-10-06T12:32:00Z'));

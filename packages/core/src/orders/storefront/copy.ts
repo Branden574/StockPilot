@@ -12,7 +12,7 @@
 //     personal; the RPC counts every member's orders at the warehouse.
 //   - "Submit Order Request" sat on a button that only opened the review.
 //   - "You'll get an email…" was wrong on an on-behalf order (the email goes
-//     to the person it is for), 64% of L4L's orders.
+//     to the person it is for), 64% of ACE's orders.
 //   - "Ready within 1 business day of approval" was a promise nothing
 //     computed (owner decision O2: the plain will-call sentence until the
 //     owner confirms it).

@@ -19,7 +19,7 @@ export const ORG_SWEEP_SLOT_MS = 30 * 60_000;
  * deliberately skips — see route.ts.
  */
 export const KNOWN_HOT_ORG_IDS = [
-  // L4L North Region (owner's production org)
+  // ACE North Region (owner's production org)
   '63c13e64-92a6-4ea4-9936-6a2c26a85b4a',
   // StockPilot Demo Co (demo workspace, App Store screenshots/testing)
   '71b27a4a-7948-4638-bc3f-535974713bd2',

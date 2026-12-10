@@ -1352,7 +1352,7 @@ describe('deleteOwnAccountAction', () => {
           ? { data: [{ organization_id: 'org-1' }], error: null } // the owner's own row
           : { data: [{ organization_id: 'org-1', role: 'staff' }], error: null }; // another member
       },
-      'organizations.select': { data: [{ id: 'org-1', name: 'Learn4Life' }], error: null },
+      'organizations.select': { data: [{ id: 'org-1', name: 'Brightpath' }], error: null },
       'user_profiles.update': { data: null, error: null },
     });
     const result = await deleteOwnAccountAction({ confirm: 'DELETE', password: PASSWORD });
@@ -1360,7 +1360,7 @@ describe('deleteOwnAccountAction', () => {
     if (!result.ok) {
       expect(result.error.code).toBe('conflict');
       expect(result.error.message).toBe(
-        'You are the only owner of Learn4Life. On the Team page, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
+        'You are the only owner of Brightpath. On the Team page, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
       );
       expect((result.error.details as { reason?: string } | undefined)?.reason).toBe('last_owner');
     }

@@ -8,7 +8,7 @@ import { BorrowerPicker, type BorrowerValue } from './borrower-picker';
 
 // ═══ A BORROWER WHO IS NOT IN STOCKPILOT IS EASY TO ENTER ═══
 //
-// L4L, 2026-09-25: "no way for someone to enter a email thats not in the
+// ACE, 2026-09-25: "no way for someone to enter a email thats not in the
 // system what if we have someone else from a site who needs to rent
 // something". The rental has always stored a non-member borrower's name and
 // email; the picker hid the email field until a name was typed, under the open

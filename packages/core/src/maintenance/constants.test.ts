@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  L4L_MAINTENANCE_EMAIL,
-  L4L_MAINTENANCE_EMAIL_NAMES,
+  SAMPLE_MAINTENANCE_EMAIL,
+  SAMPLE_MAINTENANCE_EMAIL_NAMES,
   MAINTENANCE_CC_NOTICE,
   maintenanceCcNotice,
   MAINTENANCE_CATEGORIES,
@@ -23,62 +23,62 @@ import {
  */
 describe('maintenance recipient constants', () => {
   it('pins the exact addresses (LITERALS — Global Constraint 19)', () => {
-    expect(L4L_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test');
-    expect(L4L_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
-    expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL)).toBe(true);
+    expect(SAMPLE_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test');
+    expect(SAMPLE_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
+    expect(Object.isFrozen(SAMPLE_MAINTENANCE_EMAIL)).toBe(true);
   });
 
   it('has exactly two recipient keys — no third address sneaks in', () => {
-    expect(Object.keys(L4L_MAINTENANCE_EMAIL).sort()).toEqual(['cc', 'to']);
+    expect(Object.keys(SAMPLE_MAINTENANCE_EMAIL).sort()).toEqual(['cc', 'to']);
   });
 
   it('never concatenates the two addresses into one field', () => {
-    expect(L4L_MAINTENANCE_EMAIL.to).not.toContain(',');
-    expect(L4L_MAINTENANCE_EMAIL.to).not.toContain(';');
-    expect(L4L_MAINTENANCE_EMAIL.to).not.toContain(L4L_MAINTENANCE_EMAIL.cc);
-    expect(L4L_MAINTENANCE_EMAIL.cc).not.toContain(',');
-    expect(L4L_MAINTENANCE_EMAIL.cc).not.toContain(';');
+    expect(SAMPLE_MAINTENANCE_EMAIL.to).not.toContain(',');
+    expect(SAMPLE_MAINTENANCE_EMAIL.to).not.toContain(';');
+    expect(SAMPLE_MAINTENANCE_EMAIL.to).not.toContain(SAMPLE_MAINTENANCE_EMAIL.cc);
+    expect(SAMPLE_MAINTENANCE_EMAIL.cc).not.toContain(',');
+    expect(SAMPLE_MAINTENANCE_EMAIL.cc).not.toContain(';');
   });
 
   it('is frozen at runtime, so no caller can mutate the shared object', () => {
-    expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL)).toBe(true);
+    expect(Object.isFrozen(SAMPLE_MAINTENANCE_EMAIL)).toBe(true);
     expect(() => {
-      (L4L_MAINTENANCE_EMAIL as unknown as Record<string, string>).cc = 'attacker@evil.test';
+      (SAMPLE_MAINTENANCE_EMAIL as unknown as Record<string, string>).cc = 'attacker@evil.test';
     }).toThrow();
-    expect(L4L_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
+    expect(SAMPLE_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
   });
 
   it('display names are free of RFC 5322 specials', () => {
-    for (const name of Object.values(L4L_MAINTENANCE_EMAIL_NAMES)) {
+    for (const name of Object.values(SAMPLE_MAINTENANCE_EMAIL_NAMES)) {
       expect(name).not.toMatch(/[<>,"@;]/);
     }
-    expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL_NAMES)).toBe(true);
+    expect(Object.isFrozen(SAMPLE_MAINTENANCE_EMAIL_NAMES)).toBe(true);
   });
 
   it('pins the exact compiled display-name pair', () => {
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.to).toBe('Warehouse A Delivery');
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.cc).toBe('Jordan Stone');
+    expect(SAMPLE_MAINTENANCE_EMAIL_NAMES.to).toBe('Warehouse A Delivery');
+    expect(SAMPLE_MAINTENANCE_EMAIL_NAMES.cc).toBe('Jordan Stone');
   });
 
   it('display names never contain an address — names and addresses stay separate constants', () => {
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.to).not.toContain('@');
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.cc).not.toContain('@');
+    expect(SAMPLE_MAINTENANCE_EMAIL_NAMES.to).not.toContain('@');
+    expect(SAMPLE_MAINTENANCE_EMAIL_NAMES.cc).not.toContain('@');
   });
 
   it('is frozen at runtime for the display names too', () => {
     expect(() => {
-      (L4L_MAINTENANCE_EMAIL_NAMES as unknown as Record<string, string>).cc = 'Someone Else';
+      (SAMPLE_MAINTENANCE_EMAIL_NAMES as unknown as Record<string, string>).cc = 'Someone Else';
     }).toThrow();
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.cc).toBe('Jordan Stone');
+    expect(SAMPLE_MAINTENANCE_EMAIL_NAMES.cc).toBe('Jordan Stone');
   });
 
   it('CC notice promises only what StockPilot can observe', () => {
     // REWORDED 2026-08-16 (per-org email routing): the previous "The Warehouse A
     // address creates the maintenance ticket in the email system" sentence
-    // was L4L-Zendesk-specific knowledge the platform cannot truthfully
+    // was ACE-Zendesk-specific knowledge the platform cannot truthfully
     // claim for an arbitrary org's configured mailbox, so the notice is now
     // a pure function of the recipients (`maintenanceCcNotice`) claiming
-    // only where the mail is addressed — L4L's screens deliberately lose
+    // only where the mail is addressed — ACE's screens deliberately lose
     // that one sentence.
     expect(MAINTENANCE_CC_NOTICE).toBe(
       'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
@@ -91,7 +91,7 @@ describe('maintenance recipient constants', () => {
   /**
    * The notice used to hand-type the CC address a second time, which made this
    * sentence a silent SECOND definition of where the copy goes: changing
-   * L4L_MAINTENANCE_EMAIL.cc would have left every screen showing this notice
+   * SAMPLE_MAINTENANCE_EMAIL.cc would have left every screen showing this notice
    * naming the old mailbox while the mail went to the new one — telling the
    * requester in writing that a copy was sent somewhere it was not.
    *
@@ -102,8 +102,8 @@ describe('maintenance recipient constants', () => {
    */
   it('names BOTH recipients by INTERPOLATION — to then cc, nothing else', () => {
     expect(MAINTENANCE_CC_NOTICE.match(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g)).toEqual([
-      L4L_MAINTENANCE_EMAIL.to,
-      L4L_MAINTENANCE_EMAIL.cc,
+      SAMPLE_MAINTENANCE_EMAIL.to,
+      SAMPLE_MAINTENANCE_EMAIL.cc,
     ]);
   });
 

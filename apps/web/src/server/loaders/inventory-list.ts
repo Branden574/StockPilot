@@ -687,7 +687,7 @@ function toPlanRow(
  * population the instant dataset carries), narrowly, in the default order
  * (newest first, id tiebreak), so its leading rows are also the fixed slice.
  *
- * One request for a view of up to 1,000 rows, which is every view today (L4L
+ * One request for a view of up to 1,000 rows, which is every view today (ACE
  * Items: 460). 1,001-2,000 rows takes a second, serial request; a write
  * between the two can shift the window, so a short or repeated read THROWS
  * (nothing half-read is cached; the next request reads again). Over the
@@ -1083,7 +1083,7 @@ function assembleInventoryRows(
     //
     // A NULL `locations.kind` IS the Site encoding — 0292/0331 and
     // reference_locations_kind_null_is_a_site: Site rows are created without a
-    // kind and are NEVER backfilled (L4L's Warehouse A holds hundreds of units that
+    // kind and are NEVER backfilled (ACE's Warehouse A holds hundreds of units that
     // way; most of Demo Co's active locations are NULL-kind). Coalescing NULL
     // to 'unplaced' printed the word "Unplaced" for stock the SAME row's
     // summary counts as PLACED (the branch above adds a NULL-kind holding to

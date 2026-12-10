@@ -2178,7 +2178,7 @@ describe('orders/[id]: one stock check, one definition of owed (pattern #26)', (
 // action, the fixes calling the line edits) is pinned in their own tests.
 
 describe('orders/[id]: held, and caught before it leaves (F2-2)', () => {
-  const PENS = 'L4L - Pen Black & Rose Gold';
+  const PENS = 'ACE - Pen Black & Rose Gold';
   function orderLine(
     id: string,
     itemId: string,

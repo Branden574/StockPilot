@@ -48,20 +48,20 @@ function row(id: string, overrides: Partial<StorefrontItem> = {}): StorefrontIte
 }
 
 const BACKPACK_18A = row('backpack-18a', {
-  name: 'L4L - New Hire - Backpack',
+  name: 'ACE - New Hire - Backpack',
   sku: 'SP-X6IN2-E84',
   rackLabel: '18-A',
   quantityOnHand: 60,
 });
 const BACKPACK_16B = row('backpack-16b', {
-  name: 'L4L - New Hire - Backpack',
+  name: 'ACE - New Hire - Backpack',
   sku: 'SP-X6IN2-E84',
   rackLabel: '16-B',
   quantityOnHand: 134,
 });
-const MUG = row('mug', { name: 'L4L - New Hire - Coffee mug', quantityOnHand: 235 });
-const PAD = row('pad', { name: 'L4L - New Hire - Mouse Pad', quantityOnHand: 204 });
-const PLANNER = row('planner', { name: 'L4L - New Hire - Planner', quantityOnHand: 204 });
+const MUG = row('mug', { name: 'ACE - New Hire - Coffee mug', quantityOnHand: 235 });
+const PAD = row('pad', { name: 'ACE - New Hire - Mouse Pad', quantityOnHand: 204 });
+const PLANNER = row('planner', { name: 'ACE - New Hire - Planner', quantityOnHand: 204 });
 
 const NEW_HIRE: KitOffer = {
   bundleId: 'bundle-new-hire',
@@ -787,10 +787,10 @@ describe('shortComponentNames', () => {
   it('drops the words every name starts with', () => {
     expect(
       shortComponentNames([
-        'L4L - New Hire - Backpack',
-        'L4L - New Hire - Coffee mug',
-        'L4L - New Hire - Mouse Pad',
-        'L4L - New Hire - Planner',
+        'ACE - New Hire - Backpack',
+        'ACE - New Hire - Coffee mug',
+        'ACE - New Hire - Mouse Pad',
+        'ACE - New Hire - Planner',
       ]),
     ).toEqual(['Backpack', 'Coffee mug', 'Mouse Pad', 'Planner']);
   });
@@ -808,7 +808,7 @@ describe('shortComponentNames', () => {
     // Local walk 2026-09-27: a kit of both polo sizes read "2 items: (M), (L)"
     // and, when one ran out, "Out of stock: (L)".
     expect(
-      shortComponentNames(['L4L - New Hire - Polo (M)', 'L4L - New Hire - Polo (L)']),
+      shortComponentNames(['ACE - New Hire - Polo (M)', 'ACE - New Hire - Polo (L)']),
     ).toEqual(['Polo (M)', 'Polo (L)']);
     expect(shortComponentNames(['Polo Shirt (M)', 'Polo Shirt (L)'])).toEqual([
       'Polo Shirt (M)',
@@ -818,6 +818,6 @@ describe('shortComponentNames', () => {
 
   it('keeps the whole names when one would be left empty, and a single name as it is', () => {
     expect(shortComponentNames(['Mug', 'Mug - Large'])).toEqual(['Mug', 'Mug - Large']);
-    expect(shortComponentNames(['L4L - New Hire - Backpack'])).toEqual(['L4L - New Hire - Backpack']);
+    expect(shortComponentNames(['ACE - New Hire - Backpack'])).toEqual(['ACE - New Hire - Backpack']);
   });
 });

@@ -45,7 +45,7 @@ export function membershipRoleLabel(role: string): string {
 /**
  * Sidebar org selector: a full-width control under the brand row. Interactive
  * when the user belongs to >1 org, otherwise a static label so single-org
- * users (the common case for L4L right now) don't see a useless menu.
+ * users (the common case for ACE right now) don't see a useless menu.
  *
  * The name is in the ink, as the reference's switcher draws it (DESIGN-SPEC
  * 5.1; FX12: it was ink 2). Only the name: the row keeps ink 2, so the static

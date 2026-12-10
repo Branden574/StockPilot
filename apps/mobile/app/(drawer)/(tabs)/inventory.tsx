@@ -601,7 +601,7 @@ export default function Inventory() {
         if (query.trim()) {
           // Match items containing EVERY word of the query (across name / sku /
           // barcode), so a multi-word search like "purple shirt" matches
-          // "L4L Purple T-Shirt" — instead of a literal substring search for the
+          // "ACE Purple T-Shirt" — instead of a literal substring search for the
           // whole phrase, which matched nothing. Each .or() group is AND-ed with
           // the others by PostgREST. Double-quote each value so reserved chars
           // (, ( ) . — common in titles / model numbers / ISBNs) stay literal.
@@ -1617,7 +1617,7 @@ const LIST_GLYPH_ICON: Record<ItemListGlyph, LucideIcon> = {
 };
 
 /** Collapsible size-run header row — one per run of same-base sized items
- *  (e.g. "L4L - Pink Shirt", 3 sizes). Tapping toggles the run's member rows. */
+ *  (e.g. "ACE - Pink Shirt", 3 sizes). Tapping toggles the run's member rows. */
 const GroupHeaderRow = React.memo(function GroupHeaderRow({
   baseName,
   total,

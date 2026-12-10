@@ -14,7 +14,7 @@ import type { RenderedEsEmail } from './security';
 
 // Registry sample world (ES.W) adapted to real merge params.
 const SEED = {
-  org: 'L4L North Region',
+  org: 'ACE North Region',
   inviterName: 'Carsten Hartley Fowler',
   inviterEmail: 'carsten@north.example',
   inviteeEmail: 'theo@north.example',
@@ -72,7 +72,7 @@ describe('team-invite (renderTeamInviteEmail)', () => {
     assertNoLeakage(res);
     assertWeight(res);
     expect(res.html).toContain('Carsten invited you.');
-    expect(res.html).toContain('Join L4L North Region.');
+    expect(res.html).toContain('Join ACE North Region.');
     expect(res.html).toContain('Carsten Hartley Fowler (carsten@north.example)');
     // ROLE_LABELS-driven role line inside the workspace card.
     expect(res.html).toContain('Warehouse User');
@@ -90,7 +90,7 @@ describe('team-invite (renderTeamInviteEmail)', () => {
     const def = esEmailById('team-invite');
     const res = render();
     expect(res.subject).toBe(def.subject({ org: SEED.org }));
-    expect(res.subject).toBe('You’re invited to join L4L North Region on StockPilot');
+    expect(res.subject).toBe('You’re invited to join ACE North Region on StockPilot');
     expect(res.preheader).toBe(
       def.preheader({
         inviterFirst: 'Carsten',
@@ -170,7 +170,7 @@ describe('invite-reminder (renderInviteReminderEmail)', () => {
     const def = esEmailById('invite-reminder');
     const res = render();
     expect(res.subject).toBe(def.subject({ org: SEED.org }));
-    expect(res.subject).toBe('Reminder: you’re invited to join L4L North Region on StockPilot');
+    expect(res.subject).toBe('Reminder: you’re invited to join ACE North Region on StockPilot');
     expect(res.preheader).toBe(def.preheader({ expiresOn: SEED.expiresOn }));
     expect(res.html).toContain(res.preheader);
   });
@@ -216,7 +216,7 @@ describe('ws-ready (renderWorkspaceReadyEmail)', () => {
     assertWeight(res);
     expect(res.html).toContain('Your workspace is ready.');
     expect(res.html).toContain('Let&rsquo;s get it stocked.');
-    expect(res.html).toContain('L4L North Region');
+    expect(res.html).toContain('ACE North Region');
     expect(res.html).toContain('Invite your team');
     expect(res.html).toContain('Configure inventory');
     expect(res.html).toContain('Place a first order');
@@ -228,7 +228,7 @@ describe('ws-ready (renderWorkspaceReadyEmail)', () => {
     const def = esEmailById('ws-ready');
     const res = render();
     expect(res.subject).toBe(def.subject({ org: SEED.org }));
-    expect(res.subject).toBe('Your L4L North Region workspace on StockPilot is ready');
+    expect(res.subject).toBe('Your ACE North Region workspace on StockPilot is ready');
     expect(res.preheader).toBe(def.preheader({}));
     expect(res.html).toContain(res.preheader);
   });
@@ -275,9 +275,9 @@ describe('portal-invite (renderPortalInviteEmail)', () => {
     const res = render();
     assertNoLeakage(res);
     assertWeight(res);
-    expect(res.html).toContain('L4L North Region invited you to order online.');
+    expect(res.html).toContain('ACE North Region invited you to order online.');
     expect(res.html).toContain('Their catalog, your account.');
-    expect(res.html).toContain('L4L North Region — supplier portal');
+    expect(res.html).toContain('ACE North Region — supplier portal');
     expect(res.html).toContain('Access for Harbor &amp; Pine Outfitters &middot; maya@harborpine.example');
     // Magic-link semantics explained for a reader with zero StockPilot context.
     expect(res.html).toContain('How this link works');
@@ -293,7 +293,7 @@ describe('portal-invite (renderPortalInviteEmail)', () => {
     const def = esEmailById('portal-invite');
     const res = render();
     expect(res.subject).toBe(def.subject({ org: SEED.org }));
-    expect(res.subject).toBe('You’re invited to order from L4L North Region’s supplier portal');
+    expect(res.subject).toBe('You’re invited to order from ACE North Region’s supplier portal');
     expect(res.preheader).toBe(def.preheader({}));
     expect(res.html).toContain(res.preheader);
   });
@@ -301,7 +301,7 @@ describe('portal-invite (renderPortalInviteEmail)', () => {
   it('sends as "<Org> via StockPilot <portal@...>" with replies to the supplier', () => {
     const res = render();
     // Byte-equal to the registry sample-world sender.
-    expect(res.from).toBe('L4L North Region via StockPilot <portal@stockpilotusa.com>');
+    expect(res.from).toBe('ACE North Region via StockPilot <portal@stockpilotusa.com>');
     expect(res.replyTo).toBe('carsten@north.example');
   });
 
@@ -331,7 +331,7 @@ describe('portal-invite (renderPortalInviteEmail)', () => {
 
   it('avoids claiming a link duration it cannot verify (no expiry passed)', () => {
     const res = render();
-    expect(res.html).toContain('if it stops working, request a fresh one from L4L North Region');
+    expect(res.html).toContain('if it stops working, request a fresh one from ACE North Region');
     expect(res.html).not.toContain('works for');
   });
 

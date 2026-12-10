@@ -297,7 +297,7 @@ export function DigitalPick({
   // completion with what the picker ENTERED, over the order's readiness (core
   // digitalPickCompletionConfirm, word for word what the phone's digital pick
   // and the one-click "Mark picking complete" say). It speaks when a line
-  // comes up short ("Not everything will be picked. L4L - Pen Black & Rose
+  // comes up short ("Not everything will be picked. ACE - Pen Black & Rose
   // Gold: 0 of 60. ..."), when the pick would fail (units still in Staging),
   // and when stock could not be checked; otherwise Complete runs at once.
   const completionConfirm = digitalPickCompletionConfirm(

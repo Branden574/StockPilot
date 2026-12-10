@@ -1,7 +1,7 @@
 /**
  * Shared Outlook Web compose transport — extracted VERBATIM from the
  * delivery-request assistant (apps/web storefront-logic.ts), where every
- * mechanic below was owner-tested against the live L4L Microsoft 365 tenant:
+ * mechanic below was owner-tested against the live ACE Microsoft 365 tenant:
  *
  *  - outlook.cloud.microsoft, never outlook.office.com (2026-08-02: the
  *    office.com domain-migration redirect DROPS the compose path — bare
@@ -137,7 +137,7 @@ export function assertSafeDisplayName(name: string): string {
  * factories are twins and must not drift on this).
  *
  * NON-BLANK NAMES PASS THROUGH BYTE-IDENTICAL — deliberately NOT trimmed.
- * Every currently-valid stored value (the seeded L4L names included) must
+ * Every currently-valid stored value (the seeded ACE names included) must
  * compose the exact urls it composed before this helper existed; the
  * golden-diff in the factory tests pins that.
  */

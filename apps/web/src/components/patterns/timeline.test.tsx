@@ -79,7 +79,7 @@ describe('Timeline (rows)', () => {
         <TimelineRow
           title={
             <>
-              <TimelineLabel tone="accent">Receive</TimelineLabel> · L4L Polo — Men’s
+              <TimelineLabel tone="accent">Receive</TimelineLabel> · ACE Polo — Men’s
             </>
           }
           meta="Jordan Lee · Today, 3:40 PM"
@@ -90,7 +90,7 @@ describe('Timeline (rows)', () => {
     const list = screen.getByRole('list', { name: 'Recent activity' });
     expect(list).toHaveAttribute('data-variant', 'rows');
     const row = within(list).getByRole('listitem');
-    expect(row).toHaveTextContent('Receive · L4L Polo — Men’s');
+    expect(row).toHaveTextContent('Receive · ACE Polo — Men’s');
     expect(row).toHaveTextContent('Jordan Lee · Today, 3:40 PM');
     expect(screen.getByText('Receive')).toHaveClass('font-medium', 'text-accent');
   });
@@ -102,14 +102,14 @@ describe('Timeline (rows)', () => {
           title={
             <>
               <TimelineLabel tone="muted">Pick</TimelineLabel> ·{' '}
-              <Link href="/dashboard/inventory/i1">L4L Insulated Bottle 20 oz</Link>
+              <Link href="/dashboard/inventory/i1">ACE Insulated Bottle 20 oz</Link>
             </>
           }
           meta="Ana Ruiz · Today, 4:12 PM"
         />
       </Timeline>,
     );
-    const link = screen.getByRole('link', { name: 'L4L Insulated Bottle 20 oz' });
+    const link = screen.getByRole('link', { name: 'ACE Insulated Bottle 20 oz' });
     const title = link.closest('[data-slot="timeline-row-title"]')!;
     // The ellipsis (overflow hidden) cut the link's own ring to two side bars.
     expect(title).toHaveClass('truncate');

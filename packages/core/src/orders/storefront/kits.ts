@@ -520,9 +520,9 @@ const PREFIX_BREAK = /[\-–—:·/|,]\s*$/;
 
 /**
  * Short names for a kit's item list: the words every name starts with are
- * dropped ("L4L - New Hire - Backpack", "L4L - New Hire - Planner" read
+ * dropped ("ACE - New Hire - Backpack", "ACE - New Hire - Planner" read
  * "Backpack", "Planner"). Only a prefix ending at a separator mark is dropped,
- * so words the names share after it stay ("L4L - New Hire - Polo (M)" and
+ * so words the names share after it stay ("ACE - New Hire - Polo (M)" and
  * "... Polo (L)" read "Polo (M)", "Polo (L)", not "(M)", "(L)"), and only when
  * every name keeps some text; one name, or names with nothing in common, stay
  * whole.

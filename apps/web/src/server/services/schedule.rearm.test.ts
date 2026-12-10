@@ -118,8 +118,8 @@ function adminClientOver(store: { row: Row }) {
     'organization_members.select': { data: [{ user_id: 'user-manager' }], error: null },
     'user_profiles.select': {
       data: [
-        { id: 'user-assignee', email: 'assignee@l4l.example', full_name: 'Theo Marsh' },
-        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Sam Taylor' },
+        { id: 'user-assignee', email: 'assignee@ace.example', full_name: 'Theo Marsh' },
+        { id: 'user-manager', email: 'manager@ace.example', full_name: 'Sam Taylor' },
       ],
       error: null,
     },

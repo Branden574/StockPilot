@@ -1,10 +1,10 @@
 /**
  * RECURRENCE GUARD: phone screens never call the recorded quantity "the book".
  *
- * Owner report 2026-09-27: an L4L Chromebook's Physical count card read "Book
+ * Owner report 2026-09-27: an ACE Chromebook's Physical count card read "Book
  * corrected from 50 to 0 (-50)", "Book now: 0" and "Count did not match the
  * book". "Book" was accounting shorthand for the quantity StockPilot has on
- * record, but L4L stocks real books (the Books section), so the owner read it
+ * record, but ACE stocks real books (the Books section), so the owner read it
  * as the product. The words were changed to "stock on record".
  *
  * Most of that copy lives in core, and packages/core/src/warehouse/

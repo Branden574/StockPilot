@@ -1,6 +1,6 @@
 /**
  * How an organisation's B2B portal treats money. Some orgs sell to their
- * customers; others (L4L North Region distributing to its schools) hand stock
+ * customers; others (ACE North Region distributing to its schools) hand stock
  * out at no cost, where a price column, a request-quote action and an order
  * total are all meaningless.
  *

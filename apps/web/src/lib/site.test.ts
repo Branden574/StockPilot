@@ -68,10 +68,10 @@ describe('DELIVERY_REQUEST_CC_NOTICE', () => {
   it('states where the mail goes WITHOUT claiming Zendesk assignment', () => {
     // REWORDED 2026-08-16 (per-org email routing): the previous "The Warehouse A
     // address creates the delivery-request ticket" sentence was
-    // L4L-Zendesk-specific knowledge the platform cannot truthfully claim
+    // ACE-Zendesk-specific knowledge the platform cannot truthfully claim
     // for an arbitrary org's configured mailbox, so the notice is now a
     // pure function of the recipients (`deliveryRequestCcNotice` in core)
-    // claiming only where the mail is addressed — L4L's screens
+    // claiming only where the mail is addressed — ACE's screens
     // deliberately lose that one sentence.
     expect(DELIVERY_REQUEST_CC_NOTICE).toBe(
       'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',

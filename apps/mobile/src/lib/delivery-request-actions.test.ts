@@ -89,11 +89,11 @@ const ROUTED_VALID: OrgEmailRoutingReadState = { state: 'valid', recipients: CON
 
 const SITE = {
   id: 'ch-1',
-  name: 'CVW Clovis',
-  code: 'CVW-CLO',
+  name: 'ALP Elmont',
+  code: 'ALP-CLO',
   address: {
     line1: '1234 Herndon Ave',
-    city: 'Clovis',
+    city: 'Elmont',
     region: 'CA',
     postalCode: '93611',
     country: 'USA',
@@ -104,7 +104,7 @@ function order(over: Partial<DeliveryRequestOrderData> = {}): DeliveryRequestOrd
   return {
     id: '9f8e7d6c-5b4a-4321-9876-543210fedcba',
     orderNumber: 80,
-    warehouseName: 'Fresno Warehouse A',
+    warehouseName: 'Ashton Warehouse A',
     requesterName: 'Jane Smith',
     requesterLabel: 'Jane Smith',
     requesterEmail: 'jane@site1.test',
@@ -1152,9 +1152,9 @@ describe('buildDeliveryRequestInput', () => {
 
 describe('parseCharterAddress (charters.address is jsonb — anything can be in there)', () => {
   it('passes a plain object through', () => {
-    expect(parseCharterAddress({ line1: '1 Main St', city: 'Clovis' })).toEqual({
+    expect(parseCharterAddress({ line1: '1 Main St', city: 'Elmont' })).toEqual({
       line1: '1 Main St',
-      city: 'Clovis',
+      city: 'Elmont',
     });
   });
 

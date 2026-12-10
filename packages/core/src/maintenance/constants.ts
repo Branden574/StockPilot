@@ -30,14 +30,14 @@ import { maintenanceEmailRecipients, type MaintenanceEmailRecipients } from './r
  * open a compose window or navigate a mailto against an org's stored
  * routing: string assertions only (plan Global Constraint 2).
  */
-export const L4L_MAINTENANCE_EMAIL = Object.freeze({
+export const SAMPLE_MAINTENANCE_EMAIL = Object.freeze({
   to: 'wh-a@sampleorg.test',
   cc: 'jstone@site1.test',
 } as const);
 
 /** Cosmetic OWA chip names, the same sample names as the delivery twin. Must
  *  stay free of RFC 5322 specials (< > , " @ ;). */
-export const L4L_MAINTENANCE_EMAIL_NAMES = Object.freeze({
+export const SAMPLE_MAINTENANCE_EMAIL_NAMES = Object.freeze({
   to: 'Warehouse A Delivery',
   cc: 'Jordan Stone',
 } as const);
@@ -48,11 +48,11 @@ export const L4L_MAINTENANCE_EMAIL_NAMES = Object.freeze({
  * below and the tests share this one already-validated instance; no surface
  * imports it as "the recipients" any more.
  */
-export const L4L_MAINTENANCE_RECIPIENTS: MaintenanceEmailRecipients = maintenanceEmailRecipients({
-  to: L4L_MAINTENANCE_EMAIL.to,
-  cc: L4L_MAINTENANCE_EMAIL.cc,
-  toName: L4L_MAINTENANCE_EMAIL_NAMES.to,
-  ccName: L4L_MAINTENANCE_EMAIL_NAMES.cc,
+export const SAMPLE_MAINTENANCE_RECIPIENTS: MaintenanceEmailRecipients = maintenanceEmailRecipients({
+  to: SAMPLE_MAINTENANCE_EMAIL.to,
+  cc: SAMPLE_MAINTENANCE_EMAIL.cc,
+  toName: SAMPLE_MAINTENANCE_EMAIL_NAMES.to,
+  ccName: SAMPLE_MAINTENANCE_EMAIL_NAMES.cc,
 });
 
 /**
@@ -76,7 +76,7 @@ export function maintenanceCcNotice(recipients: { to: string; cc: string }): str
  * hand-typed sentence once could (recurring pattern #26; the delivery twin
  * is redefined identically).
  */
-export const MAINTENANCE_CC_NOTICE = maintenanceCcNotice(L4L_MAINTENANCE_EMAIL);
+export const MAINTENANCE_CC_NOTICE = maintenanceCcNotice(SAMPLE_MAINTENANCE_EMAIL);
 
 /**
  * Map a routing READ to the recipients a maintenance surface may compose
@@ -98,7 +98,7 @@ export function maintenanceRecipientsForRouting(
 ): MaintenanceEmailRecipients | null {
   switch (read.state) {
     case 'fallback':
-      return L4L_MAINTENANCE_RECIPIENTS;
+      return SAMPLE_MAINTENANCE_RECIPIENTS;
     case 'valid':
       try {
         return maintenanceEmailRecipients(read.recipients);

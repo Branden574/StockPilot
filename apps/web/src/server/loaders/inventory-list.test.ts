@@ -454,7 +454,7 @@ describe('loadInventoryList (cached payload shape)', () => {
   // holding with the site NAME under a distinct 'site' kind. This loader
   // computes the SAME lines from the SAME rows for the cached default view,
   // and still printed "Unplaced" — so which of the two paths served the page
-  // decided whether L4L's Warehouse A stock looked misplaced. See the fix comment in
+  // decided whether ACE's Warehouse A stock looked misplaced. See the fix comment in
   // assembleInventoryRows.
   it('labels a NULL-kind SITE holding with the site NAME and a distinct "site" kind (parity with placementBreakdown)', async () => {
     createAdminClientMock.mockReturnValue(

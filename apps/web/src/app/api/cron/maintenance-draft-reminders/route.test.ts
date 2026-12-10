@@ -241,7 +241,7 @@ describe('GET /api/cron/maintenance-draft-reminders', () => {
     // compose notices): 0337 made the maintenance recipients PER-ORG data, so
     // no emit point may name one tenant's warehouse. This cron said "finish
     // sending it to Warehouse A" for EVERY org — a second tenant's requester was told
-    // to mail L4L's Fresno warehouse. The literal assertion above is the
+    // to mail ACE's Ashton warehouse. The literal assertion above is the
     // real pin; this is the revert-proof that names the class.
     expect(call.body).not.toMatch(/Warehouse A/i);
     expect(call.title).not.toMatch(/Warehouse A/i);

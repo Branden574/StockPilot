@@ -17,7 +17,7 @@ import { sanitizeDescriptionBlock, sanitizeSubjectLine } from '../maintenance/te
  * refuses the payload outright instead of quietly dropping the extra key
  * (the export-builder program's tautology — Global Constraint 19/plan
  * lesson — was exactly this failure mode at a DIFFERENT object depth).
- * Recipients are compile-time constants (`L4L_MAINTENANCE_EMAIL`) read
+ * Recipients are compile-time constants (`SAMPLE_MAINTENANCE_EMAIL`) read
  * server-side; they are never client input and must never become one.
  *
  * Fix wave 1 (owner §7 gap): `sanitizeSubjectLine`/`sanitizeDescriptionBlock`

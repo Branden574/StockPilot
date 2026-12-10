@@ -1945,7 +1945,7 @@ describe('syncBookCratePlacement — the rack pair follows the holdings', () => 
 // ═══════════════════════════════════════════════════════════════════════════
 // THE CRATE ERASURE NEEDS PERMISSION TOO — Maus I, 2026-08-17 17:50:52.779
 //
-// THE INCIDENT, from prod audit_logs (L4L North Region). Maus I, My Father
+// THE INCIDENT, from prod audit_logs (ACE North Region). Maus I, My Father
 // Bleeds History was recorded {crate yellow 6, rack 38-B}. Ten units were put
 // away from Staging onto rack "38-B" — a plain rack row, and the ONLY holding
 // the book then had. The reconciliation derived the crate half from that rack
@@ -1957,8 +1957,8 @@ describe('syncBookCratePlacement — the rack pair follows the holdings', () => 
 // WHY THE RACK GUARD DID NOT SAVE IT. The rack half already had this rule
 // ("an erasure nobody was shown is not performed", rackClearAcknowledged); the
 // crate half had no twin — the code said so in as many words. Yet the crate is
-// the MORE fragile fact: 113 of L4L's 124 books carry a crate label with NO
-// crate location row (the crate exists only as the item's summary — L4L has
+// the MORE fragile fact: 113 of ACE's 124 books carry a crate label with NO
+// crate location row (the crate exists only as the item's summary — ACE has
 // exactly one crate row org-wide), so for those books the label is the only
 // record there is. Deriving "no crate" from a rack row and writing it over that
 // label is not a reconciliation, it is data loss.
@@ -2084,7 +2084,7 @@ describe('syncBookCratePlacement — a crate erasure needs permission (Maus)', (
   });
 
   it('a transfer OUT of a REAL crate holding onto a bare shelf, gate answered, still clears', async () => {
-    // Blue #0 on rack 38-B is a real crate row (the one crate row L4L has).
+    // Blue #0 on rack 38-B is a real crate row (the one crate row ACE has).
     // Every unit was moved from it onto rack 40-A and the operator was shown
     // "Blue 0 will be cleared" and pressed Continue. That is a true clear.
     const { svc, stub } = svcWith({

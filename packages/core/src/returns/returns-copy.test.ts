@@ -187,7 +187,7 @@ describe('returns copy', () => {
 
   // RX-3 (found by the requester tracking, web stage): an apostrophe-s is a
   // possessive, never the size S, so "Women's Polo" in size S kept no size
-  // at all ("Women's Polo ×1" beside "Women's Polo, M ×1"). L4L's own
+  // at all ("Women's Polo ×1" beside "Women's Polo, M ×1"). ACE's own
   // exchange items are the New Hire Men's and Women's Polos (plan RX-0).
   it("never reads a possessive's s as the size S (Women's, Men's, curly or straight)", () => {
     expect(returnLineLabel("Women's Polo", 'Size S')).toBe("Women's Polo, S");

@@ -299,7 +299,7 @@ describe('the table', () => {
         organizationId: ORG,
         organizationName: 'Example School District',
         country: 'US',
-        city: 'Fresno',
+        city: 'Ashton',
         count: 3,
       }),
       row({
@@ -336,7 +336,7 @@ describe('the table', () => {
         '20 Nov 2026, 10:15 AM UTC',
         'Wrong password at sign-inPassword guessing · Blocked',
         'Example School District',
-        'Fresno, US',
+        'Ashton, US',
         'Website',
         '3',
         'Stopped: nothing to doHow to respond',

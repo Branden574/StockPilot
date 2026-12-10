@@ -708,7 +708,7 @@ describe('BulkPlaceDialog — book crates', () => {
   // ═══ THE FOUR FIELDS ARE THE DESTINATION — Maus I / The Joy Luck Club ═══
   it('an ALL-BOOKS batch that shares ONE recorded storage opens PRE-FILLED and places INTO it by default', async () => {
     const user = userEvent.setup();
-    // Both books record Red 4 on rack 38-B; no such crate row exists (L4L's
+    // Both books record Red 4 on rack 38-B; no such crate row exists (ACE's
     // shape). Before this fix the batch could only go to an existing row.
     renderDialog(
       ROWS.map((r) => ({

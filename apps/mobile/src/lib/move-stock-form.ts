@@ -839,7 +839,7 @@ export function removeStockCrateWarning(
 // THE FOUR FIELDS ARE THE DESTINATION — books, after Maus I (2026-08-17)
 //
 // The sheet offered existing rack/crate chips plus "+ New rack / crate…" with
-// the crate boxes behind a Rack|Crate chip pair. Most crates in the L4L
+// the crate boxes behind a Rack|Crate chip pair. Most crates in the ACE
 // warehouse are label-only (113 of 124 books record a crate; the org has ONE
 // crate row), so the crate a book records was never among the chips, and the
 // reachable choice was the bare rack — which clears the crate. Web fixed this
@@ -1030,7 +1030,7 @@ export function bookDestinationNeedsMint(
  * Owner decision D1 (2026-08-17): putting stock into the crate a book's own
  * label names — the sheet's DEFAULT destination, seeded from the recorded
  * storage — is a STOCK operation, not location administration. For 113 of
- * L4L's 124 books that crate exists ONLY as the label, so the put-away must
+ * ACE's 124 books that crate exists ONLY as the label, so the put-away must
  * mint the row, and the server now does that under `stock:transfer` (or
  * `locations:manage`) through the SECURITY DEFINER `mint_placement_location`
  * (migration 0340), invoked ONLY from the placement path

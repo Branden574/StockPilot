@@ -90,7 +90,7 @@ export function availabilityLabel(
   return form === 'long' ? `${available} available` : `${available} avail`;
 }
 
-/** Two-letter serif glyph for photo-less items ("L4L Water Bottle" → "WB"). */
+/** Two-letter serif glyph for photo-less items ("ACE Water Bottle" → "WB"). */
 export function glyphFor(name: string): string {
   return name
     .replace(/^L4L\s+/i, '')
@@ -112,7 +112,7 @@ export interface CatalogFilterInput {
  * Composable filter pipeline: category → search → availability.
  * Search matches every whitespace-separated token against the
  * combined name + SKU + category haystack, so "polo w" finds
- * "L4L Polo (Women's)" while single-token queries behave exactly like
+ * "ACE Polo (Women's)" while single-token queries behave exactly like
  * a substring match on any one field.
  */
 export function filterCatalog<T extends StorefrontItem>(

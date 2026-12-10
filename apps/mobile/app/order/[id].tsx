@@ -3833,7 +3833,7 @@ export default function OrderDetail() {
               this file for the helper CALLS, but nothing automated proves the
               cards actually RENDER the notes / status / lines. Deleting the
               `r.notes` block below leaves every suite green. What is owed:
-              a simulator hand-test on Demo Co (71b27a4a-…, fenced from L4L —
+              a simulator hand-test on Demo Co (71b27a4a-…, fenced from ACE —
               never fixture on the live org): complete an order, create a
               return against it, approve / receive / close it with a note,
               then open the order and check (1) the line reads "fulfilled ·

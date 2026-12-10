@@ -29,9 +29,9 @@ const RECIPIENTS = deliveryRequestRecipients({
 
 const SITE = {
   id: 'c0c0c0c0-0000-4000-8000-000000000001',
-  name: 'CVW Clovis',
-  code: 'CVW-CLO',
-  address: { line1: '1200 Test Ave', city: 'Fresno', region: 'California', postalCode: '93612' },
+  name: 'ALP Elmont',
+  code: 'ALP-CLO',
+  address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
 };
 
 function summary(patch: Partial<OrderSummary> = {}): OrderSummary {
@@ -67,7 +67,7 @@ function setup(
       { itemId: 'i-2', quantity: 2 },
     ],
     itemMap: new Map([
-      ['i-1', { name: "L4L Polo (Women's)", sku: 'APP-POLO-W' }],
+      ['i-1', { name: "ACE Polo (Women's)", sku: 'APP-POLO-W' }],
       ['i-2', { name: 'Planner', sku: 'PLN-001' }],
     ]),
     ...patch,
@@ -120,7 +120,7 @@ describe('deliveryRequestInputFromSubmission', () => {
     expect(input.destination).toBeNull();
     const draft = prepareDeliveryRequest(input).draft;
     expect(draft.subject.toLowerCase()).toContain('pickup');
-    expect(draft.body).not.toContain('CVW Clovis');
+    expect(draft.body).not.toContain('ALP Elmont');
     expect(draft.body).not.toContain('1200 Test Ave');
   });
 
@@ -210,7 +210,7 @@ describe('deliveryRequestInputFromSubmission', () => {
   it("the same message the web overlay builds, when the browser's zone is the organization's", () => {
     // The overlay passes the cart's wall clock, which the builder reads in the
     // browser's zone. The server stores that wall clock converted in the
-    // organization's zone. With the two zones equal (L4L today), both drafts
+    // organization's zone. With the two zones equal (ACE today), both drafts
     // are the same bytes.
     const zone = 'America/Los_Angeles';
     process.env.TZ = zone;

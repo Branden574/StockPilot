@@ -434,7 +434,7 @@ describe('POST /api/v1/account/delete', () => {
           ? { data: [{ organization_id: 'org-1' }], error: null }
           : { data: [{ organization_id: 'org-1', role: 'viewer' }], error: null };
       },
-      'organizations.select': { data: [{ id: 'org-1', name: 'Learn4Life' }], error: null },
+      'organizations.select': { data: [{ id: 'org-1', name: 'Brightpath' }], error: null },
     });
     vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx(stub, 'owner') as never);
 
@@ -444,7 +444,7 @@ describe('POST /api/v1/account/delete', () => {
     expect(await res.json()).toEqual({
       error: 'last_owner',
       message:
-        'You are the only owner of Learn4Life. On the Team page on the web, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
+        'You are the only owner of Brightpath. On the Team page on the web, choose Transfer ownership on another member, or remove the other members, then delete your account. Nothing was changed.',
     });
     expect(checkRateLimit).not.toHaveBeenCalled();
     expect(getUserById).not.toHaveBeenCalled();

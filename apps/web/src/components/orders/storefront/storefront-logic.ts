@@ -135,7 +135,7 @@ export {
 /**
  * WEB'S RECIPIENTS ARE NOW AN EXPLICIT PARAMETER — the per-org routing seam
  * (2026-08-16), replacing the module constant `WEB_DELIVERY_RECIPIENTS` that
- * pinned every org's delivery mail to the compiled L4L pair.
+ * pinned every org's delivery mail to the compiled ACE pair.
  *
  * THE CC IS STILL THE ACCEPTANCE GATE, guaranteed one level up now: the
  * parameter's type is the BRANDED `DeliveryRequestRecipients`, producible

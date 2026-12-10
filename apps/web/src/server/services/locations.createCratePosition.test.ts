@@ -220,7 +220,7 @@ describe('everything that is not a positioned crate keeps its name verbatim', ()
  */
 describe('a caller that already composed is not composed again', () => {
   const CASES: Array<[string, NewLocationFields, string]> = [
-    // The five real L4L "gray BIN" bins — the reason the position is in the name.
+    // The five real ACE "gray BIN" bins — the reason the position is in the name.
     ['positioned crate', { crateColor: 'gray', crateNumber: 'BIN', rackNumber: '43', rackRow: 'B' }, 'Gray #BIN on rack 43-B'],
     ['positioned crate, other row', { crateColor: 'gray', crateNumber: 'BIN', rackNumber: '41', rackRow: 'C' }, 'Gray #BIN on rack 41-C'],
     // A whole label typed into the "On rack" box.

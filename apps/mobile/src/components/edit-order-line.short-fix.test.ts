@@ -34,7 +34,7 @@ function line(over: Partial<EditableOrderLine> = {}): EditableOrderLine {
   return {
     orderRequestLineId: 'l1',
     itemId: 'pens',
-    name: 'L4L - Pen Black & Rose Gold',
+    name: 'ACE - Pen Black & Rose Gold',
     requested: 60,
     fulfilled: 0,
     picked: 0,
@@ -76,7 +76,7 @@ function readinessLine(
       {
         itemId: 'pens',
         visible: true,
-        name: 'L4L - Pen Black & Rose Gold',
+        name: 'ACE - Pen Black & Rose Gold',
         sku: null,
         supplierId: null,
         itemWarehouseId: WH,

@@ -150,7 +150,7 @@ describe('StockTransferDialog: "+ New location…" beside the rack grid (N64; #1
 // pair with no toggle, and always send the rack number ALONGSIDE the crate
 // fields; then a Rack|Crate toggle behind "+ New location…". Both hid the crate
 // from the operator moving a crated book — for a label-only crate (most of the
-// L4L warehouse) the crate the book records was never in the dropdown, so the
+// ACE warehouse) the crate the book records was never in the dropdown, so the
 // reachable destination was a bare rack, which clears the crate (Maus I,
 // 2026-08-17). Now the four fields ARE the destination: rack number, row,
 // crate colour, crate number — seeded from the recorded storage, filled by the

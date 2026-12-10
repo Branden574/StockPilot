@@ -76,13 +76,13 @@ function item(id: string, name: string, sku: string): CatalogItem {
   };
 }
 
-const POLO = item('0a0a0a0a-0000-4000-8000-00000000000a', "L4L Polo (Women's)", 'APP-POLO-W');
-const PLANNER = item('0b0b0b0b-0000-4000-8000-00000000000b', 'L4L Weekly Planner', 'PLN-001');
+const POLO = item('0a0a0a0a-0000-4000-8000-00000000000a', "ACE Polo (Women's)", 'APP-POLO-W');
+const PLANNER = item('0b0b0b0b-0000-4000-8000-00000000000b', 'ACE Weekly Planner', 'PLN-001');
 const SITE: StorefrontCharter = {
   id: 'c0c0c0c0-0000-4000-8000-000000000001',
-  name: 'CVW Clovis',
-  code: 'CVW-CLO',
-  address: { line1: '1200 Test Ave', city: 'Fresno', region: 'California', postalCode: '93612' },
+  name: 'ALP Elmont',
+  code: 'ALP-CLO',
+  address: { line1: '1200 Test Ave', city: 'Ashton', region: 'California', postalCode: '93612' },
 };
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -308,7 +308,7 @@ describe("the overlay reads the PLACED order, not the cart", () => {
 // orders-storefront.tsx passed it), written out field for field: the cart's
 // method, site, requester and WALL CLOCK needed-by, untouched by the server.
 // The prepared email must be the same, byte for byte, for every case the
-// page can send (the organization's zone being the browser's, as at L4L).
+// page can send (the organization's zone being the browser's, as at ACE).
 function inputBeforePo2(sub: Submission, viewerLabel: string, viewerEmail: string) {
   const itemMap = new Map([
     [POLO.id, POLO],

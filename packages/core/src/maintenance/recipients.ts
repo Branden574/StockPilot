@@ -4,7 +4,7 @@
  * THE MAINTENANCE TWIN of `DeliveryRequestRecipients` in
  * `../orders/delivery-request.ts` (2026-08-16, per-org email routing). Until
  * now the maintenance builder was the one compose path in core that read a
- * recipient CONSTANT directly (`L4L_MAINTENANCE_EMAIL`) instead of taking
+ * recipient CONSTANT directly (`SAMPLE_MAINTENANCE_EMAIL`) instead of taking
  * recipients as input — which meant the per-org seam the delivery feature
  * shipped with did not exist here at all. It does now: the builder reads
  * `input.recipients`, and this module is where a valid value comes from.

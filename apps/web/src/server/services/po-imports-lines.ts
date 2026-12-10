@@ -758,7 +758,7 @@ export async function createItemsFromPoLines(
         // same-SKU instance under the SELECTED charter — find it, or create a
         // separate instance, leaving the chosen item untouched. 0234's
         // charter-aware SKU uniqueness makes (org, sku, selectedCharter, null)
-        // its own row, so e.g. KVA and CVW stock stay separate.
+        // its own row, so e.g. KVA and ALP stock stay separate.
         const existingSku = existing.sku as string;
         let sibQuery = supabase
           .from('inventory_items')
@@ -837,7 +837,7 @@ export async function createItemsFromPoLines(
     } else {
       // DEFAULT: create a new instance under the CHOSEN charter. A
       // barcode/ISBN hit does NOT link here — matching is advisory only
-      // (owner decision: a KVA import must never land on an existing CVW
+      // (owner decision: a KVA import must never land on an existing ALP
       // item just because a barcode/ISBN happens to match). The match is
       // recorded as a suggestion on the line below instead, for a human
       // to review later; it never changes what gets created here.

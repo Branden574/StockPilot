@@ -47,7 +47,7 @@ function loadEmbeddings(): Promise<typeof Embeddings> {
  * gave a new SKU). It lives here, not in inventory.ts, so both services share
  * one copy; server/embedding-calls.guard.test.ts pins every call site.
  *
- * WHY (2026-10-13): 12 Learn4Life items had no embedding, so semantic search
+ * WHY (2026-10-13): 12 Brightpath items had no embedding, so semantic search
  * never found them. They were size runs: bulkCreateSizedVariants never
  * embedded at all, and neither did duplicateItem (0299 says the embedding is
  * "rebuilt by their own paths"; there was none). Both call this now. create()

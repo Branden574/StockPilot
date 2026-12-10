@@ -155,7 +155,7 @@ export default async function NewRentalPage({
   // the browser made after the page loaded, and that request resolved a
   // signed URL for EVERY orderable item in the warehouse (up to 500) to show
   // a handful of rentals: about five seconds before any rental photo
-  // appeared (L4L, 2026-09-25). The photos now come from the orders
+  // appeared (ACE, 2026-09-25). The photos now come from the orders
   // storefront's warehouse thumbnail map (server/loaders/orders-new-catalog.ts):
   // one cached entry per warehouse, signed in ONE batched storage call and
   // not per item, kept warm by the prewarm cron for the busiest

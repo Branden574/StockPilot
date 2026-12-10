@@ -376,7 +376,7 @@ describe('New rental: 300 rental items', () => {
 });
 
 describe('New rental: photos arrive with the page', () => {
-  // L4L, 2026-09-25: "rental photos take about 5 seconds to pop up". The page
+  // ACE, 2026-09-25: "rental photos take about 5 seconds to pop up". The page
   // shipped every card with imageUrl null and waited on a browser request that
   // signed a photo for every item in the warehouse. The cards now carry their
   // photo from the cached warehouse thumbnail map (the Orders storefront's).
