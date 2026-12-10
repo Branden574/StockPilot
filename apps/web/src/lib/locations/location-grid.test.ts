@@ -312,6 +312,19 @@ describe('buildLocationGrid across warehouses (N102)', () => {
     expect(grid.map((s) => s.warehouseTitle)).toEqual(['Main', UNKNOWN_WAREHOUSE_TITLE]);
   });
 
+  it('two unreadable warehouses are numbered so they differ; one stays plain (N102 follow-up, C)', () => {
+    const grid = buildLocationGrid(
+      [inWh('1-A', 'wh-main'), inWh('1-A', 'wh-y'), inWh('1-A', 'wh-x')],
+      { warehouseNames: NAMES },
+    );
+    expect(grid.map((s) => s.warehouseTitle)).toEqual([
+      'Main',
+      `${UNKNOWN_WAREHOUSE_TITLE} (1)`,
+      `${UNKNOWN_WAREHOUSE_TITLE} (2)`,
+    ]);
+    expect(grid.map((s) => s.warehouseKey)).toEqual(['wh-main', 'wh-x', 'wh-y']);
+  });
+
   it('a source with no warehouse leads when asked for by NO_WAREHOUSE_KEY (review 1070, 7)', () => {
     const grid = buildLocationGrid(
       [inWh('1-A', 'wh-main'), inWh('9-Z', null), inWh('1-A', 'wh-big')],

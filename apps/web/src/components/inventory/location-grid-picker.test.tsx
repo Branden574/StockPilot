@@ -387,4 +387,54 @@ describe('LocationGridPicker across warehouses (N102)', () => {
     await user.click(within(big).getByText('3-A'));
     expect(onChange).toHaveBeenCalledWith('b-3a');
   });
+  it('keeps the chosen tile in view when the first warehouse re-orders the groups (N102 follow-up, B)', () => {
+    const spy = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = spy;
+    try {
+      const { rerender } = render(
+        <LocationGridPicker
+          labelledBy="to-label"
+          options={two}
+          value="b-3a"
+          onChange={() => {}}
+          warehouseNames={names}
+          firstWarehouseId="wh-main"
+        />,
+      );
+      const before = spy.mock.calls.length;
+      expect(before).toBeGreaterThan(0);
+      rerender(
+        <LocationGridPicker
+          labelledBy="to-label"
+          options={two}
+          value="b-3a"
+          onChange={() => {}}
+          warehouseNames={names}
+          firstWarehouseId="wh-big"
+        />,
+      );
+      expect(spy.mock.calls.length).toBeGreaterThan(before);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('two warehouses with no readable name get different headings and tile names (N102 follow-up, C)', () => {
+    render(<Harness options={two} warehouseNames={{}} />);
+    const grid = screen.getByRole('grid', { name: 'To location' });
+    const headings = within(grid)
+      .getAllByTestId('loc-grid-warehouse')
+      .map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Warehouse name not available (1)',
+      'Warehouse name not available (2)',
+    ]);
+    const cells = within(grid)
+      .getAllByRole('gridcell')
+      .map((c) => c.getAttribute('aria-label'));
+    expect(new Set(cells).size).toBe(cells.length);
+    expect(cells).toContain('Rack 3-A, Warehouse name not available (1)');
+    expect(cells).toContain('Rack 3-A, Warehouse name not available (2)');
+  });
 });
