@@ -16786,7 +16786,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'A change could be lost without a message, or sent to the wrong workspace and refused there. Signing out deleted changes still waiting to be sent, and on a shared phone the next person could send the previous person’s counts under their own name. Clear said Cleared without removing anything.',
         howItAffectsYou:
-          'Changes you keep at sign-out are sent the next time you sign in on that phone, and never under another account. Settings, Unsent work lists changes left by another account, with a Discard button for work whose owner is not coming back. Clearing the offline cache needs a connection and never removes unsent changes.',
+          'Changes you keep at sign-out are sent the next time you sign in on that phone, and never under another account. Settings, Unsent work lists only your own changes, and one line says when changes saved by another account on this phone are waiting for that account. Clearing the offline cache needs a connection and never removes unsent changes.',
         whatToDo:
           'No action needed. On a shared phone, let your changes sync before you sign out when you can.',
       },

@@ -20,8 +20,8 @@ import { REPLACED_BY_LATER_COUNT, outboxSendDecision } from './outbox-scope';
  *   - every pending / badge / "Sync first" counter and the Unsent work lists
  *     see only the live account's rows (and legacy ones), never another's;
  *   - a legacy row is stamped at its first send, an owned row never re-stamped;
- *   - another account's held row is never deleted automatically, and only a
- *     held row can be discarded from Unsent work;
+ *   - another account's held row is never deleted automatically, and
+ *     Unsent work only counts it (N70: no Discard for another account's rows);
  *   - this code never writes a NULL owner, and a disabled account's eviction
  *     parks only that account's work (and legacy rows), never another's;
  *   - a new row is queued only under the workspace its own account saved:
