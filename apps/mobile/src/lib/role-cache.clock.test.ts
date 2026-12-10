@@ -24,11 +24,12 @@ vi.mock('./api', () => ({
 
 /**
  * N80: three "at most once per interval" guards keep the time of the last
- * ask in memory. They must measure the interval on a clock the phone's clock
- * setting cannot move (monotonic-clock.ts), as the set-up read guards do
- * since N62: a clock set back must not stop every ask until the clock passes
- * the old time, and a clock set forward must not let a second ask through
- * early.
+ * ask in memory, one stamp per clock (monotonic-clock.ts). An ask is due when
+ * EITHER clock says the interval has passed, or the wall stamp is in the
+ * future: a clock set back must not stop every ask until the clock passes the
+ * old time (monotonic side), and a phone that slept (the awake-time clock
+ * stops) must ask as on main (wall side). A clock change may let ONE ask
+ * through early; the interval then holds again.
  *
  * Fake timers: advanceTimersByTime moves both clocks (time really passes);
  * setSystemTime moves only the wall clock (the phone's clock was changed).
@@ -62,19 +63,29 @@ describe('the role re-read (roleNeedsRead) with the phone clock changed', () => 
     expect(roleNeedsRead('u1', 'o1')).toBe(true);
   });
 
-  it('a clock set back before the interval has passed: not due early, due when it has', () => {
+  it('a clock set back before the interval has passed: one early re-read is allowed, then the interval holds', () => {
     storeRole('u1', 'o1', 'manager');
     vi.advanceTimersByTime(ROLE_REVALIDATE_MS - 1);
     vi.setSystemTime(T0 - DAY);
+    expect(roleNeedsRead('u1', 'o1')).toBe(true); // a stamp in the future is due
+    storeRole('u1', 'o1', 'manager');
     expect(roleNeedsRead('u1', 'o1')).toBe(false);
-    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(ROLE_REVALIDATE_MS);
     expect(roleNeedsRead('u1', 'o1')).toBe(true);
   });
 
-  it('a clock set forward: no early re-read', () => {
+  it('a clock set forward: one early re-read is allowed, then the interval holds', () => {
     storeRole('u1', 'o1', 'manager');
     vi.setSystemTime(T0 + DAY);
+    expect(roleNeedsRead('u1', 'o1')).toBe(true);
+    storeRole('u1', 'o1', 'manager');
     expect(roleNeedsRead('u1', 'o1')).toBe(false);
+  });
+
+  it('SLEPT: the awake-time clock barely moved but the wall clock passed the interval: due', () => {
+    storeRole('u1', 'o1', 'manager');
+    vi.setSystemTime(T0 + 30 * 60 * 1000); // no timer advance: performance.now stays put
+    expect(roleNeedsRead('u1', 'o1')).toBe(true);
   });
 
   it('no role held, or another identity: always due', () => {
@@ -94,17 +105,35 @@ describe('the last-seen beacon with the phone clock changed', () => {
     expect(api).toHaveBeenCalledTimes(2);
   });
 
-  it('a clock set back before the interval has passed: nothing early', async () => {
+  it('a clock set back before the interval has passed: one early report is allowed, then the interval holds', async () => {
     await reportSeen('u1');
     vi.advanceTimersByTime(BEACON_MIN_INTERVAL_MS - 1);
     vi.setSystemTime(T0 - DAY);
     await reportSeen('u1');
-    expect(api).toHaveBeenCalledTimes(1);
+    expect(api).toHaveBeenCalledTimes(2);
+    await reportSeen('u1');
+    expect(api).toHaveBeenCalledTimes(2);
   });
 
-  it('a clock set forward: no second report early', async () => {
+  it('a clock set forward: one early report is allowed, then the interval holds', async () => {
     await reportSeen('u1');
     vi.setSystemTime(T0 + DAY);
+    await reportSeen('u1');
+    expect(api).toHaveBeenCalledTimes(2);
+    await reportSeen('u1');
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  it('SLEPT: the awake-time clock barely moved but the wall clock passed the interval: reports', async () => {
+    await reportSeen('u1');
+    vi.setSystemTime(T0 + 30 * 60 * 1000);
+    await reportSeen('u1');
+    expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  it('a burst inside the interval still sends one', async () => {
+    await Promise.all([reportSeen('u1'), reportSeen('u1'), reportSeen('u1')]);
+    vi.advanceTimersByTime(1000);
     await reportSeen('u1');
     expect(api).toHaveBeenCalledTimes(1);
   });
@@ -121,21 +150,43 @@ describe('the unauthorized probe throttle with the phone clock changed', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it('a clock set back before the interval has passed: nothing early', () => {
+  it('a clock set back before the interval has passed: one early probe is allowed, then the interval holds', () => {
     const handler = vi.fn();
     setUnauthorizedHandler(handler);
     notifyUnauthorized({ status: 401 });
     vi.advanceTimersByTime(PROBE_MIN_INTERVAL_MS - 1);
     vi.setSystemTime(T0 - DAY);
     notifyUnauthorized({ status: 401 });
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(2);
+    notifyUnauthorized({ status: 401 });
+    expect(handler).toHaveBeenCalledTimes(2);
   });
 
-  it('a clock set forward: no second probe early', () => {
+  it('a clock set forward: one early probe is allowed, then the interval holds', () => {
     const handler = vi.fn();
     setUnauthorizedHandler(handler);
     notifyUnauthorized({ status: 401 });
     vi.setSystemTime(T0 + DAY);
+    notifyUnauthorized({ status: 401 });
+    expect(handler).toHaveBeenCalledTimes(2);
+    notifyUnauthorized({ status: 401 });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('SLEPT: the awake-time clock barely moved but the wall clock passed the interval: probes', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401 });
+    vi.setSystemTime(T0 + 10 * 60 * 1000);
+    notifyUnauthorized({ status: 401 });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it('inside the interval on both clocks: no second probe', () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    notifyUnauthorized({ status: 401 });
+    vi.advanceTimersByTime(PROBE_MIN_INTERVAL_MS - 1);
     notifyUnauthorized({ status: 401 });
     expect(handler).toHaveBeenCalledTimes(1);
   });

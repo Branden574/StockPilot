@@ -28,7 +28,7 @@
  */
 import type { Role } from '@stockpilot/core';
 
-import { monotonicNow } from './monotonic-clock';
+import { stampIntervalPassed, stampNow, type IntervalStamp } from './monotonic-clock';
 
 /** How old a cached role may be before a screen that asks re-reads it. */
 export const ROLE_REVALIDATE_MS = 30_000;
@@ -38,11 +38,12 @@ interface Entry {
   orgId: string;
   role: Role;
   /**
-   * When it was read, on monotonic-clock.ts: the entry lives in memory only,
-   * and a change of the phone's clock must neither stop the re-read (set
-   * back) nor bring it early (set forward) (N80).
+   * When it was read, one stamp per clock (monotonic-clock.ts): the entry
+   * lives in memory only. Due when either clock says 30 s have passed or the
+   * wall stamp is in the future, so a clock set back neither stops the
+   * re-read nor does a sleep (N80).
    */
-  readAt: number;
+  readAt: IntervalStamp;
 }
 
 let entry: Entry | null = null;
@@ -60,9 +61,9 @@ export function cachedRoleFor(userId: string, orgId: string): Role | null {
 }
 
 /** True when there is no role for this identity, or it is due a re-read. */
-export function roleNeedsRead(userId: string, orgId: string, now: number = monotonicNow()): boolean {
+export function roleNeedsRead(userId: string, orgId: string, now?: number): boolean {
   if (!entry || entry.userId !== userId || entry.orgId !== orgId) return true;
-  return now - entry.readAt >= ROLE_REVALIDATE_MS;
+  return stampIntervalPassed(entry.readAt, ROLE_REVALIDATE_MS, now);
 }
 
 function notify(): void {
@@ -74,10 +75,10 @@ export function storeRole(
   userId: string,
   orgId: string,
   role: Role | null,
-  now: number = monotonicNow(),
+  now?: number,
 ): void {
   const before = cachedRoleFor(userId, orgId);
-  entry = role ? { userId, orgId, role, readAt: now } : null;
+  entry = role ? { userId, orgId, role, readAt: stampNow(now) } : null;
   if (before !== role) notify();
 }
 
