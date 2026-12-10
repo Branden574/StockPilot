@@ -61,20 +61,28 @@ describe('New count: the Filter inventory mode', () => {
     );
   });
 
+  // Review of #1032, finding 3: a role that arrives late, or a demotion, while Filter inventory is
+  // chosen must not leave the person in the form with no switch.
+  it('falls back to Selected items whenever the person cannot start a count', () => {
+    expect(code).toContain("const filterMode = mode === 'filter' && !managerOnly;");
+    expect(code).not.toMatch(/\{mode === 'filter' \?/);
+    expect(code).not.toMatch(/mode === 'filter' \? COUNT_FILTER_NOTES_PLACEHOLDER/);
+    expect(code).toContain('const filter = useCountFilter({ enabled: filterMode, managerOnly });');
+  });
+
   it('the filter form replaces the picker in filter mode; the Counter and Notes serve both', () => {
     expect(code).toMatch(
-      /\{mode === 'filter' \? \( <CountFilterForm filter=\{filter\} \/> \) : \( <> <ItemPicker selectedCount=\{picks\.length\} \/>/,
+      /\{filterMode \? \( <CountFilterForm filter=\{filter\} \/> \) : \( <> <ItemPicker selectedCount=\{picks\.length\} \/>/,
     );
-    expect(code).toContain('const filter = useCountFilter({ enabled: mode === \'filter\', managerOnly });');
     expect(code).toMatch(/\{managerOnly \? null : \( <CounterPicker/);
     expect(code).toContain(
-      "placeholder={mode === 'filter' ? COUNT_FILTER_NOTES_PLACEHOLDER : 'e.g. Spot count · Rack 3'}",
+      "placeholder={filterMode ? COUNT_FILTER_NOTES_PLACEHOLDER : 'e.g. Spot count · Rack 3'}",
     );
   });
 
   it('the footer starts the filtered count in filter mode, and keeps the selection Start count otherwise', () => {
     expect(code).toMatch(
-      /\{mode === 'filter' \? \( <CountFilterStartBar filter=\{filter\} managerOnly=\{managerOnly\} onStart=\{startFiltered\} \/> \) : \( <Button block onPress=\{start\} disabled=\{busy \|\| picks\.length === 0 \|\| managerOnly\}/,
+      /\{filterMode \? \( <CountFilterStartBar filter=\{filter\} managerOnly=\{managerOnly\} onStart=\{startFiltered\} \/> \) : \( <Button block onPress=\{start\} disabled=\{busy \|\| picks\.length === 0 \|\| managerOnly\}/,
     );
   });
 
@@ -138,6 +146,19 @@ describe('the filter form', () => {
     expect(code).toContain("Alert.alert('Could not start count', failure.message);");
   });
 
+  // Review of #1032, finding 1: released in a finally, busy came back while New count was still on
+  // screen after a success, and a tap in those frames made a new key and a second count. Only a
+  // failure gives Start count back, as the selection start does.
+  it('after a success Start count stays off until the screen is gone; only a failure releases it', () => {
+    const body = /async function start\(o: [\s\S]*?\n  \}\n/.exec(codeOnly(read(FORM)))?.[0] ?? '';
+    expect(body).not.toBe('');
+    expect(body).not.toContain('finally');
+    expect(body.replace(/\s+/g, ' ')).toMatch(
+      /\} catch \(e\) \{ busyRef\.current = false; setBusy\(false\); const failure = countFilterStartFailure\(e\);/,
+    );
+    expect(body.match(/busyRef\.current = false/g)).toHaveLength(1);
+  });
+
   it('every choice is a radio button with its state, in a 44pt frame', () => {
     const { sf, els } = elements(FORM, (el, s) => TOUCHABLE_TAG.test(tagOf(el, s)));
     const radios = els.filter((el) => attrText(el, 'accessibilityRole', sf) === 'radio');
@@ -166,6 +187,11 @@ describe('the filter form', () => {
 
 describe('the count screen: its filter and Print count sheet', () => {
   const code = flat(COUNT);
+
+  // Review of #1032, finding 2: a workspace switch cleared the scope but left the old filter line.
+  it('clears the filter with the scope when the count on screen changes account or workspace', () => {
+    expect(code).toContain('setScope(null); setCriteria(null);');
+  });
 
   it("reads the count's filter with the header and says it under the title, by the filter's own warehouse", () => {
     expect(code).toMatch(/warehouse_id, assigned_to, notes, scope, filter_criteria,/);

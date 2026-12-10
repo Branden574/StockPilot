@@ -74,6 +74,10 @@ export const COUNT_FILTER_NEEDS_CONNECTION_COPY = 'Starting a count needs a conn
 export const COUNT_FILTER_LOADING_COPY = 'Finding matching records…';
 export const COUNT_FILTER_PREVIEW_FAILED_COPY =
   'Could not load the preview. Check your connection and try again.';
+/** A 401: the session ended, or it owes its authenticator code (the Bearer path answers that 401
+ *  before any route runs, and the phone raises its own code screen). Not the connection. */
+export const COUNT_FILTER_SESSION_COPY =
+  'This session needs you to sign in again or enter your authenticator code. Then try again.';
 export const COUNT_FILTER_ZERO_TITLE = 'Nothing to count';
 export const COUNT_FILTER_FOOTNOTE =
   'Quantities can change before you start. The count uses the quantities at the moment you select Start count.';
@@ -321,6 +325,7 @@ export function describeCountFilterPreviewError(e: unknown): CountFilterPreviewE
   const reason = reasonOf(e);
   if (status === 403 && reason === 'aal2_required') return { kind: 'step-up', text: COUNT_FILTER_PHONE_AAL2_COPY };
   if (status === 403 && reason === 'mfa_required') return { kind: 'step-up', text: COUNT_FILTER_PHONE_MFA_COPY };
+  if (status === 401) return { kind: 'failed', text: COUNT_FILTER_SESSION_COPY };
   if (status === 400 || status === 403 || status === 409 || status === 429 || status === 503) {
     const said = sentenceOf(e);
     if (said) return { kind: 'failed', text: said };

@@ -211,7 +211,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // reads "Print this count from the web."; New count's alert for a filtered start is said here with
   // Print count sheet beside OK; owner's delegation 2026-10-31, design F14 revision 2). Before this
   // the pin was 83aa1b5a...0c4a.
-  'app/cycle-count/[id].tsx': 'b8c2e3a88c8af9a89105eb666cfff5628575c06cd1c3797508b2dbbb9788de3e',
+  // Re-pinned for the F14-6 review (Classic is meant to change: the filter line is cleared with the
+  // scope when the count on screen changes account or workspace). Before this the pin was
+  // b8c2e3a8...de3e.
+  'app/cycle-count/[id].tsx': 'eca8c4b0c6d38c3b2883237aad2b91452e59871464d577772b38e99596669cbb',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.
@@ -526,7 +529,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // quantity form with its preview in place of the picker, its own Notes example, and the record
   // total over Start count; the Counter also hands its name on for the start alert; owner's
   // delegation 2026-10-31, design F14 revision 2). Before this the pin was da6cf865...c46e.
-  'app/cycle-count/new.tsx': '3b55220e1869877b935bb19e48a07bc8425f521234d309257a8ac186fa125bb0',
+  // Re-pinned for the F14-6 review (Classic is meant to change: someone who cannot start a count is
+  // back on Selected items even if Filter inventory was chosen before their role was known).
+  // Before this the pin was 3b55220e...5bb0.
+  'app/cycle-count/new.tsx': 'cb6b7e335acf7ef267819dd316abdf5c9e24a46e9758f5763192d79d668b21f7',
   // Re-pinned for S75 (Classic is meant to change: the lines saved on this phone are read only for
   // a member who may see cycle counts, who is otherwise told so and taken back; a scanned count the
   // phone could not store is said with Count not saved and never marked counted, and OK reads the

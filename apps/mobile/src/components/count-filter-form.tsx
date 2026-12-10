@@ -241,12 +241,13 @@ export function useCountFilter({ enabled, managerOnly }: { enabled: boolean; man
       );
       router.replace({ pathname: '/cycle-count/[id]', params: { id: res.id } });
     } catch (e) {
+      // Only a failure gives Start count back. After a success New count is being replaced by
+      // the count: a tap in those frames would make a new key and a second count.
+      busyRef.current = false;
+      setBusy(false);
       const failure = countFilterStartFailure(e);
       Alert.alert('Could not start count', failure.message);
       if (failure.reloadPreview) retry();
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
     }
   }
 

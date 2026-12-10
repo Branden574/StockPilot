@@ -128,7 +128,10 @@ export default function NewCycleCount() {
   // a quantity, previewed, started as one count by the server). Offered to someone who can start a
   // count; anyone else keeps the picker and the manager-only sentence.
   const [mode, setMode] = React.useState<CountStartMode>('selection');
-  const filter = useCountFilter({ enabled: mode === 'filter', managerOnly });
+  // Someone who cannot start a count (a role that arrives late, a demotion) is back on Selected
+  // items, whatever was chosen: the switch is hidden from them, so they could not leave the form.
+  const filterMode = mode === 'filter' && !managerOnly;
+  const filter = useCountFilter({ enabled: filterMode, managerOnly });
 
   const books = picks.filter((p) => p.itemType === 'book');
   const products = picks.filter((p) => p.itemType !== 'book');
@@ -184,7 +187,7 @@ export default function NewCycleCount() {
 
   const intro = (
     <View style={[styles.head, introScrolls && styles.headInScroll]}>
-      {mode === 'filter' ? (
+      {filterMode ? (
         <Eyebrow>FILTER INVENTORY</Eyebrow>
       ) : (
         <Eyebrow>{`${picks.length} ITEM${picks.length === 1 ? '' : 'S'} SELECTED`}</Eyebrow>
@@ -192,7 +195,7 @@ export default function NewCycleCount() {
       <Display size={32} style={{ marginTop: 12 }}>
         New <Em>count.</Em>
       </Display>
-      {mode === 'filter' ? (
+      {filterMode ? (
         <Body muted size={13} style={{ marginTop: 8 }}>
           {COUNT_FILTER_INTRO_COPY}
         </Body>
@@ -251,7 +254,7 @@ export default function NewCycleCount() {
             />
           </View>
         )}
-        {mode === 'filter' ? (
+        {filterMode ? (
           <CountFilterForm filter={filter} />
         ) : (
           <>
@@ -282,7 +285,7 @@ export default function NewCycleCount() {
           <TextInput
             value={notes}
             onChangeText={setNotes}
-            placeholder={mode === 'filter' ? COUNT_FILTER_NOTES_PLACEHOLDER : 'e.g. Spot count · Rack 3'}
+            placeholder={filterMode ? COUNT_FILTER_NOTES_PLACEHOLDER : 'e.g. Spot count · Rack 3'}
             placeholderTextColor={c.ink3}
             accessibilityLabel="Notes (optional)"
             multiline
@@ -322,7 +325,7 @@ export default function NewCycleCount() {
             {COUNT_START_MANAGER_ONLY_COPY}
           </Body>
         ) : null}
-        {mode === 'filter' ? (
+        {filterMode ? (
           <CountFilterStartBar filter={filter} managerOnly={managerOnly} onStart={startFiltered} />
         ) : (
           <Button

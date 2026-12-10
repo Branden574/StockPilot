@@ -11,6 +11,7 @@ import {
   COUNT_FILTER_PHONE_AAL2_COPY,
   COUNT_FILTER_PHONE_MFA_COPY,
   COUNT_FILTER_PREVIEW_FAILED_COPY,
+  COUNT_FILTER_SESSION_COPY,
   COUNT_FILTER_UNCONFIRMED_COPY,
   appendCountFilterRows,
   countFilterCanStart,
@@ -259,8 +260,20 @@ describe('why a preview failed, in words', () => {
     }
   });
 
-  it('a lone code, a 500, no answer at all: the one plain sentence; a timeout says so', () => {
+  // A session that owes its code is answered 401 on the Bearer path (the phone raises its code screen);
+  // coming back, the card must not blame the connection (review of #1032, finding 4).
+  it('a 401 says the session needs signing in again or the code, with Try again', () => {
     expect(describeCountFilterPreviewError(apiError('unauthenticated', 401))).toEqual({
+      kind: 'failed',
+      text: COUNT_FILTER_SESSION_COPY,
+    });
+    expect(COUNT_FILTER_SESSION_COPY).toBe(
+      'This session needs you to sign in again or enter your authenticator code. Then try again.',
+    );
+  });
+
+  it('a lone code, a 500, no answer at all: the one plain sentence; a timeout says so', () => {
+    expect(describeCountFilterPreviewError(apiError('not_found', 404))).toEqual({
       kind: 'failed',
       text: COUNT_FILTER_PREVIEW_FAILED_COPY,
     });

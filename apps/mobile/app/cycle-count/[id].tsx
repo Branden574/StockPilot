@@ -970,12 +970,13 @@ export default function CycleCountDetail() {
       // Every other state read for the count on screen goes with it: the
       // linked exceptions (their chips match lines by item, so another
       // count's would show on lines that share an item), the server's line
-      // locations, the scope, the conflict banner, and the Post gate (the one
+      // locations, the scope and the filter, the conflict banner, and the Post gate (the one
       // remembered for this account and workspace, or loading). The Reassign
       // and Release sheets opened for it close.
       setLinked({ kind: 'none' });
       setServerLocations(new Map());
       setScope(null);
+      setCriteria(null);
       setConflictBanner(null);
       const knownGate = rememberedCloseGate(key.userId, key.orgId);
       setCloseGate(knownGate ? { kind: 'known', gate: knownGate } : { kind: 'loading' });
