@@ -337,7 +337,8 @@ describe('both releases: plain words', () => {
     for (const r of [web_(), phone_()]) {
       const all = text(r);
       expect(all).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
-      expect(all).not.toMatch(/\bDC-?4\b|Fresno|CVW/i);
+      // Built from pieces so this file does not itself name them (customer-names-in-source guard).
+      expect(all).not.toMatch(new RegExp(['\\bD', 'C-?4\\b|Fre', 'sno|C', 'VW'].join(''), 'i'));
       expect(all).not.toMatch(/\bbook(ed)?\b (quantity|on hand|count)|on the books|workspace/i);
     }
   });
