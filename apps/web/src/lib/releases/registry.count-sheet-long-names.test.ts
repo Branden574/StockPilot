@@ -505,12 +505,14 @@ describe('the count sheet release: what it says', () => {
     const text = readerText(release()).join(' ');
     expect(text.replaceAll('about 25', '')).not.toMatch(/\b2[3-7]\b/);
     expect(text).not.toMatch(/27 or more|first 26|25 after it|next 25/);
-    // A count over 10,000 lines is cut at PDF_MAX_LINES with a banner, so
-    // nothing here says every item of a count prints.
+    // A count over PDF_MAX_LINES lines is cut with a banner, so nothing here
+    // says every item of a count prints. Re-pinned by F14-4 (2026-12-09; was
+    // 10_000): the cap is now one part of 1,000 lines and a bigger count
+    // prints in numbered parts; these words name no line count and still hold.
     expect(text).not.toMatch(
       /every item (now )?prints|every item of the count|no item is left out|\ball items\b/i,
     );
-    expect(source('lib/pdf/count-sheet-cap.ts')).toContain('export const PDF_MAX_LINES = 10_000;');
+    expect(source('lib/pdf/count-sheet-cap.ts')).toContain('export const PDF_MAX_LINES = 1_000;');
     expect(entry().whatToDo).toContain('or one whose first page showed a single item');
     // A row over 400 characters may still split, so the entry says "unless".
     expect(entry().whatChanged).toContain('kept on one page unless it is extremely long');

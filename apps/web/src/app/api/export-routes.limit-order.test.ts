@@ -291,6 +291,32 @@ const ROUTES: RouteCase[] = [
     permit: () => signIn(OWNER),
   },
   {
+    // F14-4: the FORM of ?part= is a request check, made before the budget.
+    name: 'cycle count PDF with a malformed part (the request)',
+    file: 'cycle-counts/[id]/pdf/route.tsx',
+    load: () => import('./cycle-counts/[id]/pdf/route'),
+    method: 'GET',
+    path: `/api/cycle-counts/${CYCLE_COUNT_ID}/pdf?part=abc`,
+    permitPath: `/api/cycle-counts/${CYCLE_COUNT_ID}/pdf?part=1`,
+    params: { id: CYCLE_COUNT_ID },
+    refuse: () => signIn(OWNER),
+    refusedStatus: 400,
+    permit: () => signIn(OWNER),
+  },
+  {
+    // F14-4: the same request check through the phone's /api/v1 path.
+    name: 'cycle count PDF under /api/v1 with a malformed part (the request)',
+    file: 'v1/cycle-counts/[id]/pdf/route.tsx',
+    load: () => import('./v1/cycle-counts/[id]/pdf/route'),
+    method: 'GET',
+    path: `/api/v1/cycle-counts/${CYCLE_COUNT_ID}/pdf?part=0`,
+    permitPath: `/api/v1/cycle-counts/${CYCLE_COUNT_ID}/pdf?part=1`,
+    params: { id: CYCLE_COUNT_ID },
+    refuse: () => signIn(OWNER),
+    refusedStatus: 400,
+    permit: () => signIn(OWNER),
+  },
+  {
     name: 'PO import CSV (purchase_orders:manage)',
     file: 'po-imports/[id]/export.csv/route.ts',
     load: () => import('./po-imports/[id]/export.csv/route'),
@@ -350,6 +376,66 @@ describe('export routes check the caller before the shared export budget', () =>
       expect([r.name, res.status]).toEqual([r.name, 401]);
     }
     expect(exportRateLimited).not.toHaveBeenCalled();
+  });
+});
+
+// F14-4 (design 4.5, review C4): the cycle count PDF's ?part= is checked in
+// two halves. Its FORM (absent, or a whole number 1 to 9,999) before the
+// budget, so a malformed part spends nothing; whether the part EXISTS only
+// after the budget and the one get() read, against the lines that read
+// returned. get() is never called before the limiter.
+describe('cycle count PDF parts and the export budget', () => {
+  const r = ROUTES.find((x) => x.name === 'cycle count PDF (cycle_counts:read or stock:adjust)')!;
+  const lineFor = (i: number) => ({
+    id: `0a000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    cycle_count_id: CYCLE_COUNT_ID,
+    item_id: `0b000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    warehouse_id: null,
+    expected_quantity: 1,
+    counted_quantity: null,
+    item: { id: 'x', name: `Lab Widget ${i}`, sku: `LW-${i}`, unit_of_measure: 'each', group_id: null },
+  });
+  const countWith = (n: number) => ({
+    header: { id: CYCLE_COUNT_ID, organization_id: 'org', warehouse_id: null, scope: 'selection', status: 'in_progress', count_number: 7 },
+    lines: Array.from({ length: n }, (_, i) => lineFor(i + 1)),
+  });
+
+  for (const bad of ['abc', '0', '10000', '']) {
+    it(`?part=${JSON.stringify(bad)}: 400, the budget untouched, nothing read`, async () => {
+      signIn(OWNER);
+      const get = vi.spyOn(CycleCountsService.prototype, 'get');
+      const res = await call(r.load, 'GET', `${r.path}?part=${bad}`, r.params);
+      expect(res.status).toBe(400);
+      expect(exportRateLimited).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    });
+  }
+
+  it('a well-formed part over the limit: 429, and get() never runs', async () => {
+    signIn(OWNER);
+    const get = vi.spyOn(CycleCountsService.prototype, 'get');
+    vi.mocked(exportRateLimited).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429 }) as never,
+    );
+    const res = await call(r.load, 'GET', `${r.path}?part=2`, r.params);
+    expect(res.status).toBe(429);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('a part past the end: 400 after one unit and one read', async () => {
+    signIn(OWNER);
+    const get = vi.spyOn(CycleCountsService.prototype, 'get').mockResolvedValue(countWith(2) as never);
+    const res = await call(r.load, 'GET', `${r.path}?part=2`, r.params);
+    expect(res.status).toBe(400);
+    expect(res.json).toEqual({
+      error: 'validation_error',
+      message: 'That part of the count sheet does not exist. This count prints in 1 part.',
+    });
+    expect(exportRateLimited).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(exportRateLimited).mock.invocationCallOrder[0]!).toBeLessThan(
+      get.mock.invocationCallOrder[0]!,
+    );
   });
 });
 

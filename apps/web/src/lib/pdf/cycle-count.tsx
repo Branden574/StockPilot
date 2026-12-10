@@ -1,13 +1,24 @@
 import { Document, Page, Text, View } from '@react-pdf/renderer';
 
 import { BrandedHeader } from './branding';
-import { capCountSheetLines } from './count-sheet-cap';
+import { capCountSheetLines, countSheetLinesSpan, countSheetPartsBanner } from './count-sheet-cap';
+import {
+  compareCountSheetGroups,
+  countSheetPart,
+  orderCountSheetLines,
+  UNGROUPED_BLOCK_KEY,
+  type CountSheetPartInfo,
+} from './count-sheet-parts';
 import { breakIdentifierLines, breakOverwideWords } from './identifier-lines';
-import { cycleCountScopeLabel, formatCycleCountNumber } from '@stockpilot/core';
+import { countSheetPartLabel, cycleCountScopeLabel, formatCycleCountNumber } from '@stockpilot/core';
 
 import { PDF_COLORS, formatDateForPdf, pdfStyles } from './styles';
 
 export interface CycleCountPdfLine {
+  /** The cycle_count_lines id: the last tie-break of the sheet's total order
+   *  (count-sheet-parts.ts), so duplicate or empty SKUs print in the same
+   *  order every time. The route always sets it. */
+  lineId?: string;
   sku: string;
   name: string;
   unitOfMeasure: string;
@@ -59,8 +70,11 @@ interface CountSheetGroup {
  */
 export function groupCountSheetLines(
   lines: readonly CycleCountPdfLine[],
+  opts: { grouped?: boolean } = {},
 ): CountSheetGroup[] {
-  const hasAnyGroup = lines.some((l) => l.groupId);
+  // A part of a grouped count prints in blocks even when its own lines are
+  // all ungrouped, so every part of one count looks the same.
+  const hasAnyGroup = opts.grouped ?? lines.some((l) => l.groupId);
   if (!hasAnyGroup) {
     return [
       {
@@ -79,7 +93,7 @@ export function groupCountSheetLines(
     // Bucket on the group ID, never the name: two groups can legitimately
     // share a display name (different seasons, different colourways), and
     // merging them would print one subtotal for two products.
-    const key = l.groupId ?? '__ungrouped';
+    const key = l.groupId ?? UNGROUPED_BLOCK_KEY;
     const bucket = byKey.get(key);
     if (bucket) bucket.push(l);
     else byKey.set(key, [l]);
@@ -87,7 +101,7 @@ export function groupCountSheetLines(
 
   const blocks: CountSheetGroup[] = [];
   for (const [key, groupLines] of byKey) {
-    if (key === '__ungrouped') continue; // appended last, below
+    if (key === UNGROUPED_BLOCK_KEY) continue; // appended last, below
     blocks.push({
       key,
       name: groupLines.find((l) => l.groupName)?.groupName ?? 'Product group',
@@ -97,12 +111,14 @@ export function groupCountSheetLines(
       unit: dominantUnit(groupLines),
     });
   }
-  blocks.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
+  // The same block order as the sheet's total order (name, then group id),
+  // so the row numbers, which follow that order, run down the printed blocks.
+  blocks.sort((a, b) => compareCountSheetGroups(a.lines[0]!, b.lines[0]!));
 
-  const ungrouped = byKey.get('__ungrouped');
+  const ungrouped = byKey.get(UNGROUPED_BLOCK_KEY);
   if (ungrouped && ungrouped.length > 0) {
     blocks.push({
-      key: '__ungrouped',
+      key: UNGROUPED_BLOCK_KEY,
       name: 'Ungrouped items',
       lines: ungrouped,
       expectedSubtotal: ungrouped.reduce((a, l) => a + l.expectedQuantity, 0),
@@ -158,6 +174,17 @@ export interface CycleCountPdfHeader {
   status: string;
   /** Workspace timezone for the printed start date. */
   timeZone?: string;
+  /** F14: "DC-4 · Books only · Under 10 units at start" for a count started
+   *  from a filter (warehouse named by the filter's own warehouse id); null
+   *  for every other count, which prints no Filters line. */
+  filterLabel?: string | null;
+  /** Whether the count has an assignee. Undefined prints no Assigned line. */
+  assigned?: boolean;
+  /** The assignee's name, when it could be read. */
+  assigneeName?: string | null;
+  /** When this sheet was made. Printed on every page: two parts printed at
+   *  different times can differ if names or SKUs were edited in between. */
+  generatedAt?: Date | string;
 }
 
 export interface CycleCountPdfOrg {
@@ -165,11 +192,44 @@ export interface CycleCountPdfOrg {
   logoUrl: string | null;
 }
 
+/** Where the lines handed to the sheet sit in the whole count. */
+export type CycleCountSheetPart = CountSheetPartInfo;
+
 interface CycleCountSheetPdfProps {
   cycle: CycleCountPdfHeader;
+  /** The lines to print: the whole count, or (with `part`) that part's lines. */
   lines: CycleCountPdfLine[];
   org: CycleCountPdfOrg;
+  /** Set when `lines` are one part of the count (countSheetPart). Without it
+   *  the lines are the whole count, and over PDF_MAX_LINES the sheet is part 1. */
+  part?: CycleCountSheetPart | null;
 }
+
+/** "Dec 9, 2026, 2:15 PM PST" in the workspace's timezone. Helvetica has no
+ *  narrow no-break space, so the one Intl puts before AM/PM becomes a space. */
+export function formatDateTimeForPdf(
+  input: Date | string,
+  timeZone: string = 'America/Los_Angeles',
+): string {
+  const d = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return '—';
+  return d
+    .toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone,
+      timeZoneName: 'short',
+    })
+    .replace(/[\u202f\u00a0]/g, ' ');
+}
+
+const COUNT_FMT = new Intl.NumberFormat('en-US');
+
+/** One of the Filters / Assigned to / Lines lines under the title. */
+const CC_HEADER_LINE = { fontSize: 9, marginBottom: 2, color: PDF_COLORS.ink };
 
 const CC_COLS = {
   num: 5,
@@ -255,6 +315,7 @@ export function CycleCountSheetPdf({
   cycle,
   lines,
   org,
+  part = null,
 }: CycleCountSheetPdfProps) {
   const reference = formatCycleCountNumber(cycle.countNumber);
   // Status pivots PDF behavior: 'in_progress' renders a printable count
@@ -291,34 +352,38 @@ export function CycleCountSheetPdf({
       ? 'Cycle count variance report'
       : 'Cycle count sheet';
 
-  // Pre-sort: SKU for count sheets so the printed list matches a
-  // shelf-walk pass; variance-magnitude descending for variance
-  // reports so the biggest discrepancies show first.
-  const sortedLines = [...lines].sort((a, b) => {
-    if (isVarianceReport) {
-      const va = Math.abs((a.countedQuantity ?? a.expectedQuantity) - a.expectedQuantity);
-      const vb = Math.abs((b.countedQuantity ?? b.expectedQuantity) - b.expectedQuantity);
-      if (vb !== va) return vb - va;
-    }
-    return (a.sku ?? '').localeCompare(b.sku ?? '');
-  });
+  // The sheet's ONE total order (count-sheet-parts.ts): group block, then SKU
+  // for a count sheet so the printed list matches a shelf walk, or biggest
+  // variance first for a variance report; the line id settles every tie. A
+  // part's lines are a slice of that order, so ordering them again changes
+  // nothing.
+  const orderedLines = orderCountSheetLines(lines, isVarianceReport ? 'variance_report' : 'count_sheet');
 
   // DISCLOSED render cap (PDF_MAX_LINES): react-pdf builds the whole document
-  // in memory, so an unbounded line set is an OOM/timeout, not a big PDF.
-  // Applied AFTER the sort so the rendered prefix is the sheet's first N
-  // (SKU order / biggest variances). ≤ cap renders the full sheet unchanged;
-  // over the cap, `capBanner` discloses the cut on the first page below.
-  const { lines: renderLines, banner: capBanner } = capCountSheetLines(sortedLines);
+  // in memory, so an unbounded line set is an OOM/timeout, not a big PDF. The
+  // route hands one part at a time; for any other caller over the cap, what
+  // renders is part 1 and the banner says so.
+  const { lines: renderLines, banner: capBanner } = capCountSheetLines(orderedLines);
+  const partInfo: CountSheetPartInfo = part ?? countSheetPart(orderedLines, 1)!;
+  const partsBanner = part ? countSheetPartsBanner(part) : capBanner;
+  const lineTotal = partInfo.lineTotal;
+  const isParted = partInfo.parts > 1;
+  const continuing = new Set(partInfo.continuingGroupKeys);
+  const linesLine = isParted
+    ? `Lines: ${COUNT_FMT.format(lineTotal)} · ${countSheetPartLabel(partInfo.part, partInfo.parts)} (${countSheetLinesSpan(partInfo.firstLine, partInfo.lastLine)})`
+    : `Lines: ${COUNT_FMT.format(lineTotal)}`;
+  const generatedAt = cycle.generatedAt ?? new Date();
+  const madeLabel = `Made ${formatDateTimeForPdf(generatedAt, cycle.timeZone)}`;
 
   // Bucket into product-group blocks AFTER the cap, so the printed sheet's
   // subtotals always describe the rows actually on it.
-  const blocks = groupCountSheetLines(renderLines);
+  const blocks = groupCountSheetLines(renderLines, { grouped: partInfo.grouped });
   // A single unnamed block = nothing on this sheet is grouped. Render the flat
   // sheet exactly as before: no headers, no subtotals, no new ink.
   const showGroupBlocks = blocks.length > 1 || blocks[0]?.name != null;
-  // Running sheet-wide row number, so "#" stays a single sequence across
-  // blocks rather than restarting per group.
-  let rowNumber = 0;
+  // Running row number, so "#" stays a single sequence across blocks and, on
+  // a part, runs on from the part before it.
+  let rowNumber = Math.max(partInfo.firstLine, 1) - 1;
 
   return (
     <Document title={title}>
@@ -340,7 +405,8 @@ export function CycleCountSheetPdf({
                 {org.name} ·{' '}
                 {isVarianceReport
                   ? 'Cycle count variance report'
-                  : 'Cycle count sheet · Print and count by hand'}
+                  : 'Cycle count sheet · Print and count by hand'}{' '}
+                · {madeLabel}
               </Text>
               <Text style={pdfStyles.pageNumber}>{`Page ${pageNumber} of ${totalPages}`}</Text>
             </View>
@@ -352,12 +418,35 @@ export function CycleCountSheetPdf({
           orgLogoUrl={org.logoUrl}
           title={title}
           subtitle={subtitle}
-          documentDate={new Date()}
+          documentDate={generatedAt}
         />
 
-        {/* Truncation disclosure — first page, above everything else, so a
-            capped sheet can never pass as complete coverage. */}
-        {capBanner ? (
+        {/* What the count is (F14): its filter, who counts it, and how many
+            lines it has. The total is the lines this reader read, never a
+            stored figure. */}
+        <View style={{ marginBottom: 12 }}>
+          {cycle.filterLabel ? (
+            <Text style={CC_HEADER_LINE}>
+              {breakOverwideWords(`Filters: ${cycle.filterLabel}`, CC_ROW_INNER_PT, CC_BODY_FONT_PT)}
+            </Text>
+          ) : null}
+          {cycle.assigned !== undefined ? (
+            <Text style={CC_HEADER_LINE}>
+              {breakOverwideWords(
+                `Assigned to: ${
+                  cycle.assigned ? (cycle.assigneeName ?? 'A member (name not available)') : 'Unassigned'
+                }`,
+                CC_ROW_INNER_PT,
+                CC_BODY_FONT_PT,
+              )}
+            </Text>
+          ) : null}
+          <Text style={CC_HEADER_LINE}>{linesLine}</Text>
+        </View>
+
+        {/* Parts disclosure — first page, above everything else, so a part
+            can never pass as the whole count. */}
+        {partsBanner ? (
           <View
             style={{
               marginBottom: 14,
@@ -371,7 +460,7 @@ export function CycleCountSheetPdf({
             wrap={false}
           >
             <Text style={[pdfStyles.bold, { fontSize: 9, color: PDF_COLORS.ink }]}>
-              {capBanner}
+              {partsBanner}
             </Text>
           </View>
         ) : null}
@@ -385,7 +474,8 @@ export function CycleCountSheetPdf({
 
         <View style={pdfStyles.section}>
           <Text style={pdfStyles.sectionTitle}>
-            {isVarianceReport ? 'Counted lines' : 'Items to count'} · {sortedLines.length}
+            {isVarianceReport ? 'Counted lines' : 'Items to count'}
+            {isParted ? ' (this part)' : ''} · {renderLines.length}
           </Text>
           <View style={pdfStyles.table}>
             <View style={pdfStyles.tHeadRow} fixed>
@@ -454,7 +544,7 @@ export function CycleCountSheetPdf({
                     const location = clampCellText(l.location ?? '—', CC_LOCATION_MAX_CHARS);
                     return (
                       <View
-                        key={`${block.key}-${l.sku}-${i}`}
+                        key={l.lineId ?? `${block.key}-${l.sku}-${i}`}
                         style={[pdfStyles.tRow, { minHeight: 22 }]}
                         // Kept whole across a page break (see
                         // CC_KEEP_ROW_TOGETHER_MAX_CHARS); a long description
@@ -550,7 +640,8 @@ export function CycleCountSheetPdf({
                           { flex: CC_COLS.num + CC_COLS.sku + CC_COLS.name + CC_COLS.loc },
                         ]}
                       >
-                        Subtotal{block.unit ? ` · ${block.unit}` : ''}
+                        Subtotal{continuing.has(block.key) ? ' (this part)' : ''}
+                        {block.unit ? ` · ${block.unit}` : ''}
                       </Text>
                       <Text
                         style={[
