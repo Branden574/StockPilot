@@ -25,9 +25,7 @@ import { RELEASES } from './registry';
  *
  * Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the N79 entry named Items only and the Move stock entry said a book's boxes keep what a place filled in): the N79 entry now also covers Books (N83, #1054, merged) and the Move stock entry says a book's boxes are emptied (N89, #1055, merged c483ec2a5, so the N89 source pins read its code on main). The review (REVIEW-1058) then changed the Move stock sentence again (a book whose boxes were never picked keeps them), the summary clause, the release title and the publish checklist, and N75 (#1040) got its own phone entry, so the draft now has nine entries.
  *
- * When the phone update is published, the flip is written in registry.ts above the draft: status 'published', publishedAt the
- * minute the update went live, the Liquid Glass placeholder to the same minute, and the tests below that say "draft" edited,
- * not loosened, to say published.
+ * Published by wn/phone-1210-n83-n89 (2026-12-10): the phone update went out at 2026-12-10T10:04:20.967Z (runtime 1.5.0, group a325cf4c, update 01a25f69, built from c483ec2a5), so the phone release is status 'published' at 2026-12-10T10:05:00Z, the Liquid Glass placeholder holds the same minute, and the tests below that said "draft" now say published.
  */
 const WEB_ID = 'size-receive-headings-link-removal-and-count-sheet-speed-2026-12';
 const PHONE_ID = 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12';
@@ -56,7 +54,7 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const staffNoPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
-describe('the web release and the phone draft: order, status and date', () => {
+describe('the web release and the phone release: order, status and date', () => {
   it('sit below the Liquid Glass draft: the phone release first, then the two newer web releases and this web release, above the filtered counts draft, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
@@ -115,7 +113,8 @@ describe('the web release and the phone draft: order, status and date', () => {
     expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse('2026-12-10T10:04:20.967Z'));
     expect(Date.parse(PHONE_AT) - Date.parse('2026-12-10T10:04:20.967Z')).toBeLessThan(60_000);
     expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
-    expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(RELEASES[2]!.publishedAt));
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[2]!.publishedAt));
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe(PHONE_ID);
   });
 
   it('the registry says, above the phone release, which update it went out with and which pull requests it holds', () => {
@@ -137,14 +136,17 @@ describe('the web release and the phone draft: order, status and date', () => {
 });
 
 describe('the phone release is offered to the readers its entries reach, and is in the key /api/version serves', () => {
-  // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: describe 'the phone draft never leaves the server', an assertion that the draft is offered to no reader, in no list, notice or old phone announcement, and not in registryFingerprint): the release is published, so a draft's rule no longer applies; the same four surfaces are checked the other way round, and a reader no entry reaches still sees nothing.
-  it('is offered to an owner with every permission and module, in the list, as the newest notice, and in the fingerprint', () => {
-    expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(PHONE_ID);
-    const list = buildReleaseList(RELEASES, everything, [], null);
-    expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
-    expect(list.latestUnread?.id).toBe(PHONE_ID);
-    expect(legacyAnnouncementsFor(RELEASES, everything, {}).map((x) => x.id)).toContain(PHONE_ID);
-    expect(registryFingerprint(RELEASES)).toContain(PHONE_ID);
+  // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: describe 'the phone draft never leaves the server', an assertion that the draft is offered to no reader, in no list, notice or old phone announcement, and not in registryFingerprint): the release is published, so a draft's rule no longer applies; the same four surfaces are checked the other way round for the same three readers (four entries name no audience, so every member is offered the release), and the key /api/version hashes holds it first.
+  it('is offered to each of the three readers, in the list, as the newest notice and in the old phone announcements, and is first in the fingerprint', () => {
+    for (const viewer of [everything, noModule, staffNoPermission]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(PHONE_ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
+      expect(list.latestUnread?.id).toBe(PHONE_ID);
+      expect(legacyAnnouncementsFor(RELEASES, viewer, {}).map((x) => x.id)).toContain(PHONE_ID);
+    }
+    expect(registryFingerprint(RELEASES).startsWith(`${PHONE_ID}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
   });
 
   it('shows a reader with no module only the entries that name no module, and a reader with no permission the entries that name none', () => {
@@ -158,12 +160,13 @@ describe('the phone release is offered to the readers its entries reach, and is 
       'phone-unsent-work-lists-only-your-own-changes',
     ]);
     expect(ids(staffNoPermission)).toEqual(noAudience);
-    expect(ids(noModule)).not.toContain('phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off');
+    expect(ids(noModule)).toEqual(phone_().entries.map((e) => e.id).filter((id) => id !== 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off'));
   });
 });
 
 describe('the older phone drafts stay out', () => {
-  it('the filtered counts phone release is still a draft and is offered to nobody', () => {
+  // The filtered counts phone release reached phones with the same update (group a325cf4c) and is published next, in its own What's New pull request; until then it is a draft and a draft is offered to nobody.
+  it('the filtered counts phone release is still a draft, to be published in the next What\'s New pull request, and is offered to nobody', () => {
     for (const viewer of [everything, noModule, staffNoPermission]) {
       expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain('phone-filtered-counts-2026-12');
     }

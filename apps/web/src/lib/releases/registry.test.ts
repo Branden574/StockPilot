@@ -823,6 +823,7 @@ const updateReadySeen = (): Record<string, boolean> => ({ [UPDATE_READY_ID]: tru
 const REDESIGN_LIVE_AT = '2026-10-20T15:37:00Z';
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the phone release a draft below the web release): it is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so the lists of drafts lose it, the lists of newer ids, reads and statuses take it first, the newest published id is its id, and the slices of the published and read lists move by one.
 describe('release registry', () => {
   it('is valid against the shared schema', () => {
     const parsed = releaseRegistrySchema.safeParse(RELEASES);

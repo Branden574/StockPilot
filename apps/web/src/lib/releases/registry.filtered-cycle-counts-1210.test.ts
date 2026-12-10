@@ -25,8 +25,8 @@ import { RELEASES } from './registry';
  * Added by release-notes/whats-new-f14-7 (2026-12-10): the What's New for filtered cycle counts (F14).
  *
  * - WEB release, published: the web form (#1031, F14-5, live 2026-12-10T03:16:22Z) and the count sheet (#1020, F14-4, live earlier).
- * - PHONE release, DRAFT: the phone half (#1032, F14-6) reaches phones only with the next phone update. A draft never leaves the
- *   server, so nobody is told about it before it is true. When that update is live, the flip is written in registry.ts above the
+ * - PHONE release, DRAFT: the phone half (#1032, F14-6) reached phones with the update of 2026-12-10T10:04Z (group a325cf4c) and is
+ *   published next, in its own What's New pull request; until then a draft never leaves the server. When it is published, the flip is written in registry.ts above the
  *   draft: status 'published', publishedAt the minute the update went live (after the web release's minute), the Liquid Glass
  *   placeholder to the same minute, and these DRAFT tests (the ones that say "draft" below) edited, not loosened, to say published.
  *
@@ -70,7 +70,7 @@ const viewerWithRead: ReleaseViewer = { role: 'viewer', permissions: ['cycle_cou
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the newest-notice read set without the phone release): the phone release is published at 2026-12-10T10:05:00Z, directly below the Liquid Glass placeholder, so its read comes first.
 describe('the two filtered cycle counts releases: order, status and date', () => {
-  it('sit below the Liquid Glass draft, the tonight web release and the tonight phone draft, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
+  it('sit below the Liquid Glass draft, the published phone release and the three newer web releases, the phone one first and the web one under it, above the rack grid release, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
@@ -86,7 +86,7 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('the web release is published on the whole minute after #1031 went live (2026-12-10T03:16:22Z), in the past, and the Liquid Glass placeholder takes the later minute of the tonight web release', () => {
+  it('the web release is published on the whole minute after #1031 went live (2026-12-10T03:16:22Z), in the past, and the Liquid Glass placeholder takes the later minute of the newest release', () => {
     expect(web_().status).toBe('published');
     expect(web_().publishedAt).toBe(WEB_AT);
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T03:16:22Z'));
@@ -97,8 +97,8 @@ describe('the two filtered cycle counts releases: order, status and date', () =>
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(TONIGHT_AT));
   });
 
-  it('the phone release is a DRAFT (until the phone update is out), held at the web release minute, so the dates still run newest first', () => {
-    // DRAFT TEST: when the phone update is published, this says 'published' and the date is the minute the update went live.
+  it('the phone release is a DRAFT (its update is out, and it is published next, in its own What\'s New pull request), held at the web release minute, so the dates still run newest first', () => {
+    // DRAFT TEST: the update carrying #1032 is out (group a325cf4c); when the next What's New pull request publishes this release, it says 'published' and the date is that pull request's minute.
     expect(phone_().status).toBe('draft');
     expect(phone_().publishedAt).toBe(WEB_AT);
     expect(Date.parse(phone_().publishedAt)).toBeGreaterThanOrEqual(Date.parse(web_().publishedAt));

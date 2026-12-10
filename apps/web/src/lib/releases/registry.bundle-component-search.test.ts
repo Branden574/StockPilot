@@ -25,6 +25,7 @@ const PHOTOS_ID = 'phone-item-photos-2026-11';
 const PO_ID = 'po-import-keeps-number-2026-11';
 // Re-pinned by docs/whats-new-count-notes-and-maintenance (2026-12-02; was: '2026-12-01T20:50:00Z'): the count notes and maintenance release is published above the rack and crate release, so the Liquid Glass placeholder takes its minute, 2026-12-02T02:39:00Z.
 // Re-pinned by release-notes/settings-messages-and-page-rules (2026-12-08; was: '2026-12-07T15:46:00Z'): the settings messages and page rules release is published at the top, so the Liquid Glass placeholder takes its minute.
+// Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: '2026-12-10T08:24:00Z'): the phone release is published at 2026-12-10T10:05:00Z, so the Liquid Glass placeholder takes its minute.
 const PLACEHOLDER_AT = '2026-12-10T10:05:00Z';
 const AT = '2026-11-30T23:22:00Z';
 const release = () => RELEASES.find((r) => r.id === ID)!;

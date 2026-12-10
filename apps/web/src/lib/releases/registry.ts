@@ -374,7 +374,8 @@ export const RELEASES: Release[] = [
   // to the Grid racks; it adds to the Grid racks entry already published.
   // Who is told: stock:transfer is what the item screen and Staging check for Move stock and put-away; items:read is what the
   // Grid entry names (as the published Grid entries do); the sign-in, lock, tour and Unsent work entries reach every member;
-  // the N75 line reaches who can start a count (manager or above, cycle_counts:assign, Cycle counts on).
+  // the N75 line reaches who can start a count (manager or above, cycle_counts:assign, Cycle counts on). Runtime 1.4.0 got
+  // no update (refused by the native check), which is what the summary's sentence about older versions says.
   {
     id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
     revision: 1,
@@ -517,7 +518,7 @@ export const RELEASES: Release[] = [
     // Web only. Four web pull requests merged since the printed PDF dates release, none with an entry: #1053 (N90, merged
     // 982655463, deployed 2026-12-10T08:22Z), #1048 (B135, 03685c351), #1046 (N82, d13809c10) and #1040 (N75, ca670e404; its
     // phone half is quoted in the published phone entry phone-1-5-0-storefront-counts-kits-and-photo-grid-2026-12, which phones
-    // show once a phone update carrying #1040 goes out). All are live on the website (each deploys on
+    // show since the update of 2026-12-10T10:04Z (group a325cf4c); the phone entry for it is in the phone release above). All are live on the website (each deploys on
     // merge). Not here, on purpose: #1045 (N80, the phone's role re-read, last-seen report and sign-in probe waits no longer
     // depend on the phone clock: nothing on screen changes), #1047 (N81, made-up names in docs and tests), #1049 (N84, a count sheet
     // part collapsed only when its rows averaged over about 65 pt, which no real count reaches; nothing a reader has seen changes) and #1051 (F11-3, a report to Sentry). publishedAt is a whole minute after the
@@ -765,9 +766,10 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 2026-12-10T03:17:15Z). It reaches phones with the
-  // NEXT phone update (an OTA for runtime 1.5.0, JS only), so it stays a draft: a draft never leaves the server
-  // (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
+  // DRAFT: the phone half of filtered cycle counts (F14-6, #1032, merged 7a030e055 at 2026-12-10T03:17:15Z). It reached
+  // phones with the update of 2026-12-10T10:04:20Z (runtime 1.5.0, group a325cf4c-5bdb-4752-a2e4-b5fc200d1973, built from
+  // c483ec2a5, which has #1032), so it is due to be published in its own pull request, the next What's New. Until then it stays
+  // a draft, and a draft never leaves the server (logic.ts visibleReleases and registryFingerprint).
   // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
   //   1. change `status: 'draft'` to `status: 'published'`;
   //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the web
@@ -776,7 +778,7 @@ export const RELEASES: Release[] = [
   //   4. add the "Re-pinned by" lines in the release tests, as #1030 did (the draft's own tests are in
   //      registry.filtered-cycle-counts-1210.test.ts: they say "draft" and are meant to be edited then, not loosened);
   //   5. read each sentence below against the code at the head the update was built from.
-  // The release is already in the position it will keep: directly below the Liquid Glass draft, above the web release.
+  // When published it moves up, to directly below the Liquid Glass placeholder: its minute is 2026-12-10T10:05:00Z or later.
   // Who is told: the start entry names the roles, permission and module the New count screen checks for a manager
   // (countStartAllowed: manager or above, cycle_counts:assign, stock:adjust, Cycle counts on; an audience lists any-of
   // permissions, so it names cycle_counts:assign, the permission the start is named for); the print entry names what
