@@ -401,10 +401,7 @@ export function CycleCountSheetPdf({ cycle, lines, org, part = null }: CycleCoun
   // variance first for a variance report; the line id settles every tie. A
   // part's lines are a slice of that order, so ordering them again changes
   // nothing.
-  const orderedLines = orderCountSheetLines(
-    lines,
-    isVarianceReport ? 'variance_report' : 'count_sheet',
-  );
+  const orderedLines = orderCountSheetLines(lines, isVarianceReport ? 'variance_report' : 'count_sheet');
 
   // DISCLOSED render cap (PDF_MAX_LINES): react-pdf builds the whole document
   // in memory, so an unbounded line set is an OOM/timeout, not a big PDF. The
