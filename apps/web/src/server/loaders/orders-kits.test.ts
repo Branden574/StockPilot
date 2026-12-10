@@ -12,13 +12,13 @@ vi.mock('@/lib/dashboard/request-cache', () => ({ getModulesForRequest: modulesM
 import { loadOrderKits, resolveKits } from './orders-kits';
 
 const ORG = 'org-1';
-const DC4 = 'wh-dc4';
+const WAREHOUSE_A = 'wh-warehouse-a';
 
 type Named = { id: string; sku: string | null; warehouse_id: string | null; charter_id: string | null; deleted_at: string | null };
 const named = (id: string, sku: string, over: Partial<Named> = {}): Named => ({
   id,
   sku,
-  warehouse_id: DC4,
+  warehouse_id: WAREHOUSE_A,
   charter_id: null,
   deleted_at: null,
   ...over,
@@ -42,13 +42,13 @@ const cat = (id: string, sku: string, over: { charterId?: string | null; rackLab
   rackLabel: over.rackLabel ?? null,
 });
 
-// DC4 as production holds it: the backpack is two rows of one SKU, and the
+// Warehouse A as production holds it: the backpack is two rows of one SKU, and the
 // bundle names the 18-A row.
 const BACKPACK_18A = named('backpack-18a', 'SP-X6IN2-E84');
 const MUG = named('mug', 'SP-KS0UB-GLY');
 const PAD = named('pad', 'SP-MN6U7-JW2');
 const PLANNER = named('planner', 'SP-LQ5IM-K59');
-const DC4_CATALOG = [
+const WAREHOUSE_A_CATALOG = [
   cat('backpack-16b', 'SP-X6IN2-E84', { rackLabel: '16-B' }),
   cat('backpack-18a', 'SP-X6IN2-E84', { rackLabel: '18-A' }),
   cat('mug', 'SP-KS0UB-GLY'),
@@ -88,7 +88,7 @@ describe('loadOrderKits', () => {
   it("reads active, unarchived bundles of the org with the visitor's own client", async () => {
     const stub = client({ data: [NEW_HIRE], error: null });
     createClientMock.mockResolvedValue(stub.client);
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }));
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }));
     expect(out.status).toBe('ok');
     expect(stub.from).toHaveBeenCalledWith('bundles');
     expect(stub.calls).toContainEqual(['eq', ['organization_id', ORG]]);
@@ -101,7 +101,7 @@ describe('loadOrderKits', () => {
   it('the backpack component uses both rows of its SKU, the named row first', async () => {
     const stub = client({ data: [NEW_HIRE], error: null });
     createClientMock.mockResolvedValue(stub.client);
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }));
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }));
     expect(out).toEqual({
       status: 'ok',
       kits: [
@@ -122,7 +122,7 @@ describe('loadOrderKits', () => {
 
   it('returns no kits, and reads nothing, when the Bundles module is off', async () => {
     modulesMock.mockResolvedValue(new Set(['orders']));
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }));
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }));
     expect(out).toEqual({ status: 'ok', kits: [] });
     expect(createClientMock).not.toHaveBeenCalled();
   });
@@ -131,18 +131,18 @@ describe('loadOrderKits', () => {
     const stub = client({ data: null, error: { message: 'boom', code: '57014' } });
     createClientMock.mockResolvedValue(stub.client);
     await expect(
-      loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG })),
+      loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG })),
     ).resolves.toEqual({ status: 'error' });
   });
 
   it('a failed catalog or module read is an error too', async () => {
     createClientMock.mockResolvedValue(client({ data: [NEW_HIRE], error: null }).client);
-    await expect(loadOrderKits(ORG, DC4, Promise.reject(new Error('catalog')))).resolves.toEqual({
+    await expect(loadOrderKits(ORG, WAREHOUSE_A, Promise.reject(new Error('catalog')))).resolves.toEqual({
       status: 'error',
     });
     modulesMock.mockRejectedValue(new Error('org row'));
     await expect(
-      loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG })),
+      loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG })),
     ).resolves.toEqual({ status: 'error' });
   });
 });
@@ -155,7 +155,7 @@ describe('loadOrderKits with the caller handed over (a Bearer request)', () => {
     createClientMock.mockRejectedValue(new Error('cookie client used on a Bearer request'));
     modulesMock.mockRejectedValue(new Error('request cache used on a Bearer request'));
     const stub = client({ data: [NEW_HIRE], error: null });
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }), {
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }), {
       modules: new Set(['orders', 'bundles']),
       client: stub.client as never,
     });
@@ -168,7 +168,7 @@ describe('loadOrderKits with the caller handed over (a Bearer request)', () => {
 
   it("the caller's modules decide: Bundles off reads nothing", async () => {
     const stub = client({ data: [NEW_HIRE], error: null });
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }), {
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }), {
       modules: new Set(['orders']),
       client: stub.client as never,
     });
@@ -180,7 +180,7 @@ describe('loadOrderKits with the caller handed over (a Bearer request)', () => {
   it("a failed read through the caller's client is still an error, never no kits", async () => {
     const stub = client({ data: null, error: { message: 'boom', code: '57014' } });
     await expect(
-      loadOrderKits(ORG, DC4, Promise.resolve({ items: DC4_CATALOG }), {
+      loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: WAREHOUSE_A_CATALOG }), {
         modules: new Set(['orders', 'bundles']),
         client: stub.client as never,
       }),
@@ -194,42 +194,42 @@ describe('resolveKits: which bundles are offered', () => {
     // Home & Kitchen chopping board, so the kit is not offered to them.
     const football = named('football', 'FB-1');
     const b = bundle('b-game-day', 'Game Day Kit', [comp(football), comp(null, 1, false, 'board')]);
-    expect(resolveKits([b], [cat('football', 'FB-1')], DC4)).toEqual([]);
+    expect(resolveKits([b], [cat('football', 'FB-1')], WAREHOUSE_A)).toEqual([]);
   });
 
   it('a component whose SKU has no row in the visitor catalog here drops the kit', () => {
-    expect(resolveKits([NEW_HIRE], DC4_CATALOG.filter((c) => c.id !== 'mug'), DC4)).toEqual([]);
+    expect(resolveKits([NEW_HIRE], WAREHOUSE_A_CATALOG.filter((c) => c.id !== 'mug'), WAREHOUSE_A)).toEqual([]);
   });
 
   it('a kit whose rows are at another warehouse is not offered here', () => {
-    expect(resolveKits([NEW_HIRE], DC4_CATALOG, 'wh-lancaster')).toEqual([]);
+    expect(resolveKits([NEW_HIRE], WAREHOUSE_A_CATALOG, 'wh-lancaster')).toEqual([]);
   });
 
   it('a bundle with no required components is dropped, never unlimited', () => {
-    expect(resolveKits([bundle('b-empty', 'Mid-edit', [])], DC4_CATALOG, DC4)).toEqual([]);
-    expect(resolveKits([bundle('b-opt', 'Optional only', [comp(MUG, 1, true)])], DC4_CATALOG, DC4)).toEqual([]);
+    expect(resolveKits([bundle('b-empty', 'Mid-edit', [])], WAREHOUSE_A_CATALOG, WAREHOUSE_A)).toEqual([]);
+    expect(resolveKits([bundle('b-opt', 'Optional only', [comp(MUG, 1, true)])], WAREHOUSE_A_CATALOG, WAREHOUSE_A)).toEqual([]);
   });
 
   it('a per-kit quantity that is not a whole number drops the kit', () => {
-    expect(resolveKits([bundle('b-frac', 'Half', [comp(MUG, '0.5000')])], DC4_CATALOG, DC4)).toEqual([]);
-    expect(resolveKits([bundle('b-frac', 'Half', [comp(MUG, '1.5000')])], DC4_CATALOG, DC4)).toEqual([]);
+    expect(resolveKits([bundle('b-frac', 'Half', [comp(MUG, '0.5000')])], WAREHOUSE_A_CATALOG, WAREHOUSE_A)).toEqual([]);
+    expect(resolveKits([bundle('b-frac', 'Half', [comp(MUG, '1.5000')])], WAREHOUSE_A_CATALOG, WAREHOUSE_A)).toEqual([]);
     // numeric(14,4) arrives as "2.0000": a whole number.
-    expect(resolveKits([bundle('b-two', 'Two', [comp(MUG, '2.0000')])], DC4_CATALOG, DC4)[0]!.components[0]!.perKit).toBe(2);
+    expect(resolveKits([bundle('b-two', 'Two', [comp(MUG, '2.0000')])], WAREHOUSE_A_CATALOG, WAREHOUSE_A)[0]!.components[0]!.perKit).toBe(2);
   });
 
   it('optional components are left out of the kit', () => {
     const b = bundle('b', 'With extra', [comp(MUG), comp(PAD, 1, true)]);
-    expect(resolveKits([b], DC4_CATALOG, DC4)[0]!.components.map((c) => c.anchorItemId)).toEqual(['mug']);
+    expect(resolveKits([b], WAREHOUSE_A_CATALOG, WAREHOUSE_A)[0]!.components.map((c) => c.anchorItemId)).toEqual(['mug']);
   });
 
   it('a deleted named row drops the kit', () => {
     const b = bundle('b', 'Deleted', [comp(named('mug', 'SP-KS0UB-GLY', { deleted_at: '2026-09-01T00:00:00Z' }))]);
-    expect(resolveKits([b], DC4_CATALOG, DC4)).toEqual([]);
+    expect(resolveKits([b], WAREHOUSE_A_CATALOG, WAREHOUSE_A)).toEqual([]);
   });
 
   it('the named row archived (not in the catalog) still offers the kit from its SKU other rows', () => {
-    const catalog = DC4_CATALOG.filter((c) => c.id !== 'backpack-18a');
-    const kit = resolveKits([NEW_HIRE], catalog, DC4)[0]!;
+    const catalog = WAREHOUSE_A_CATALOG.filter((c) => c.id !== 'backpack-18a');
+    const kit = resolveKits([NEW_HIRE], catalog, WAREHOUSE_A)[0]!;
     expect(kit.components[0]).toEqual({
       anchorItemId: 'backpack-16b',
       itemIds: ['backpack-16b'],
@@ -240,10 +240,10 @@ describe('resolveKits: which bundles are offered', () => {
   it('never sends an item id the viewer catalog does not hold (review F8)', async () => {
     // 18-A archived: the walk found its id in the page's document stream as
     // the component's anchor, although the viewer was never given that row.
-    const catalog = DC4_CATALOG.filter((c) => c.id !== 'backpack-18a');
+    const catalog = WAREHOUSE_A_CATALOG.filter((c) => c.id !== 'backpack-18a');
     const stub = client({ data: [NEW_HIRE], error: null });
     createClientMock.mockResolvedValue(stub.client);
-    const out = await loadOrderKits(ORG, DC4, Promise.resolve({ items: catalog }));
+    const out = await loadOrderKits(ORG, WAREHOUSE_A, Promise.resolve({ items: catalog }));
     expect(out.status).toBe('ok');
     const given = new Set(catalog.map((c) => c.id));
     const sent = JSON.stringify(out);
@@ -256,8 +256,8 @@ describe('resolveKits: which bundles are offered', () => {
   });
 
   it('never mixes stock earmarked for a charter into a generic component', () => {
-    const catalog = [...DC4_CATALOG, cat('backpack-charter', 'SP-X6IN2-E84', { charterId: 'charter-9' })];
-    const kit = resolveKits([NEW_HIRE], catalog, DC4)[0]!;
+    const catalog = [...WAREHOUSE_A_CATALOG, cat('backpack-charter', 'SP-X6IN2-E84', { charterId: 'charter-9' })];
+    const kit = resolveKits([NEW_HIRE], catalog, WAREHOUSE_A)[0]!;
     expect(kit.components[0]!.itemIds).toEqual(['backpack-18a', 'backpack-16b']);
   });
 
@@ -266,7 +266,7 @@ describe('resolveKits: which bundles are offered', () => {
       comp(BACKPACK_18A),
       comp(named('backpack-16b', 'SP-X6IN2-E84'), 2),
     ]);
-    expect(resolveKits([b], DC4_CATALOG, DC4)[0]!.components).toEqual([
+    expect(resolveKits([b], WAREHOUSE_A_CATALOG, WAREHOUSE_A)[0]!.components).toEqual([
       { anchorItemId: 'backpack-18a', itemIds: ['backpack-18a', 'backpack-16b'], perKit: 3 },
     ]);
   });
@@ -274,6 +274,6 @@ describe('resolveKits: which bundles are offered', () => {
   it('a row with no SKU matches only itself', () => {
     const b = bundle('b', 'No SKU', [comp(named('loose', ''))]);
     const catalog = [cat('loose', ''), cat('other-blank', '')];
-    expect(resolveKits([b], catalog, DC4)[0]!.components[0]!.itemIds).toEqual(['loose']);
+    expect(resolveKits([b], catalog, WAREHOUSE_A)[0]!.components[0]!.itemIds).toEqual(['loose']);
   });
 });

@@ -75,7 +75,7 @@ export async function GET(
     // where to physically look: the structured rack/crate from custom_fields
     // first (books "Rack 39-B · Crate Red 5", items "Rack 38-A"), then the
     // free-text bin_location, then the site name. The site name alone (old
-    // behavior) printed "DC4" on every row — useless for finding the stock.
+    // behavior) printed "Warehouse A" on every row — useless for finding the stock.
     // inventory_items already belongs to the same org via RLS.
     const itemIds = lines
       .map((l) => l.item_id)

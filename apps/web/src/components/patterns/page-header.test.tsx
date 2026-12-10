@@ -28,7 +28,7 @@ function everySlot() {
         </>
       }
       meta={<span>SP-WB20-KX9</span>}
-      titleAside={<span>DC4</span>}
+      titleAside={<span>Warehouse A</span>}
       media={<span data-testid="media" />}
       back={<PageHeaderBackLink href="/dashboard/settings">← Back to settings</PageHeaderBackLink>}
       tour={<button type="button">Tour</button>}
@@ -104,7 +104,7 @@ describe('PageHeader', () => {
     everySlot();
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(h1).toHaveTextContent(/^Inventory$/);
-    expect(h1.parentElement).toHaveTextContent('DC4');
+    expect(h1.parentElement).toHaveTextContent('Warehouse A');
   });
 
   it('bottom-aligns the actions with the title block, and centres them beside a record`s photo', () => {

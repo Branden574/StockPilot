@@ -116,7 +116,7 @@ function detailFixture(overrides: Record<string, unknown> = {}) {
     status: 'saved',
     priority: 'high',
     category: 'Heating or air conditioning',
-    siteName: 'Fresno Warehouse DC4',
+    siteName: 'Warehouse A Delivery',
     requesterName: 'Jane Smith',
     requesterUserId: 'other-user',
     photoCount: 0,
@@ -199,7 +199,7 @@ beforeEach(() => {
       requesterName: 'Jane Smith',
       requesterEmail: 'jane@example.com',
       requesterPhone: null,
-      siteName: 'Fresno Warehouse DC4',
+      siteName: 'Warehouse A Delivery',
       department: null,
       building: null,
       roomOrArea: null,
@@ -213,9 +213,9 @@ beforeEach(() => {
     emailRouting: {
       state: 'valid',
       recipients: {
-        to: 'dc4@sampleorg.test',
+        to: 'wh-a@sampleorg.test',
         cc: 'jstone@site1.test',
-        toName: 'Fresno Warehouse DC4',
+        toName: 'Warehouse A Delivery',
         ccName: 'Jordan Stone',
       },
     },
@@ -493,7 +493,7 @@ describe('StockPilot activity timeline honesty sweep (brief §20/§23)', () => {
   const FORBIDDEN = [
     'Ticket created',
     'Request submitted to Zendesk',
-    'DC4 notified',
+    'Warehouse A notified',
     'Ticket assigned',
     'Email sent',
     'Zendesk comment',
@@ -1038,7 +1038,7 @@ describe('Maintenance Resolved — §GC-4 forbidden-vocabulary sweep on a resolv
   const FORBIDDEN = [
     'Ticket created',
     'Request submitted to Zendesk',
-    'DC4 notified',
+    'Warehouse A notified',
     'Ticket assigned',
     'Email sent',
     'Zendesk comment',
@@ -1099,10 +1099,10 @@ describe('related location (F1-5)', () => {
 
   // Mutation caught: the row left off the Details list.
   it('the detail page shows the related location with its warehouse', async () => {
-    withLocation({ name: 'Staging', warehouseName: 'DC4 Warehouse' });
+    withLocation({ name: 'Staging', warehouseName: 'Warehouse A' });
     render(await MaintenanceRequestDetailPage(args()));
     const row = screen.getByText('Related location').closest('div')!;
-    expect(within(row).getByText('Staging (DC4 Warehouse)')).toBeInTheDocument();
+    expect(within(row).getByText('Staging (Warehouse A)')).toBeInTheDocument();
   });
 
   it('no related location, no row', async () => {
@@ -1143,7 +1143,7 @@ describe('redesign structure (P4.F3)', () => {
     render(await MaintenanceRequestDetailPage(args()));
     for (const [label, value] of [
       ['Requester', 'Jane Smith'],
-      ['Site', 'Fresno Warehouse DC4'],
+      ['Site', 'Warehouse A Delivery'],
       ['Building', 'North wing'],
       ['Room or area', 'Room 204'],
     ]) {

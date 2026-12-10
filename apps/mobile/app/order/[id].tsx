@@ -393,7 +393,7 @@ interface OrderHeader {
   /** The joined `user_profiles.email`. Kept ALONGSIDE the denormalized
    *  `requester_email` rather than folded into the display label, because the
    *  delivery request needs a real reply-to address and internal self-submits
-   *  leave the denormalized column NULL — this is the only contact DC4 gets
+   *  leave the denormalized column NULL — this is the only contact Warehouse A gets
    *  on those orders. Previously fetched and thrown away. */
   requesterProfileEmail: string | null;
   /** `order_requests.needed_by` (timestamptz ISO instant). Fed to the shared
@@ -3757,7 +3757,7 @@ export default function OrderDetail() {
                   is why it is a named function and not a `> 1` typed here: the
                   two thresholds are unreadable side by side from this file, and
                   an off-by-one between them is invisible on screen until
-                  someone mails DC4 twice. Both live in the tested module. */}
+                  someone mails Warehouse A twice. Both live in the tested module. */}
               {shouldWarnDuplicateDrafts(deliveryDraftCount) ? (
                 <Body size={12} color={c.ink3}>
                   {DR_DUPLICATE_WARNING}

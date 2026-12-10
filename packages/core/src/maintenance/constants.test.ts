@@ -23,7 +23,7 @@ import {
  */
 describe('maintenance recipient constants', () => {
   it('pins the exact addresses (LITERALS — Global Constraint 19)', () => {
-    expect(L4L_MAINTENANCE_EMAIL.to).toBe('dc4@sampleorg.test');
+    expect(L4L_MAINTENANCE_EMAIL.to).toBe('wh-a@sampleorg.test');
     expect(L4L_MAINTENANCE_EMAIL.cc).toBe('jstone@site1.test');
     expect(Object.isFrozen(L4L_MAINTENANCE_EMAIL)).toBe(true);
   });
@@ -56,7 +56,7 @@ describe('maintenance recipient constants', () => {
   });
 
   it('pins the exact compiled display-name pair', () => {
-    expect(L4L_MAINTENANCE_EMAIL_NAMES.to).toBe('Fresno Warehouse DC4');
+    expect(L4L_MAINTENANCE_EMAIL_NAMES.to).toBe('Warehouse A Delivery');
     expect(L4L_MAINTENANCE_EMAIL_NAMES.cc).toBe('Jordan Stone');
   });
 
@@ -73,7 +73,7 @@ describe('maintenance recipient constants', () => {
   });
 
   it('CC notice promises only what StockPilot can observe', () => {
-    // REWORDED 2026-08-16 (per-org email routing): the previous "The DC4
+    // REWORDED 2026-08-16 (per-org email routing): the previous "The Warehouse A
     // address creates the maintenance ticket in the email system" sentence
     // was L4L-Zendesk-specific knowledge the platform cannot truthfully
     // claim for an arbitrary org's configured mailbox, so the notice is now
@@ -81,7 +81,7 @@ describe('maintenance recipient constants', () => {
     // only where the mail is addressed — L4L's screens deliberately lose
     // that one sentence.
     expect(MAINTENANCE_CC_NOTICE).toBe(
-      'This request will be emailed to dc4@sampleorg.test. A copy will also be sent to jstone@site1.test.',
+      'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
     );
     for (const banned of ['assigned', 'Ticket created', 'notified', 'ticket']) {
       expect(MAINTENANCE_CC_NOTICE).not.toContain(banned);
@@ -147,7 +147,7 @@ describe('status labels — the ONLY five states (Maintenance Resolved spec §1.
     for (const banned of [
       'Ticket created',
       'Request submitted to Zendesk',
-      'DC4 notified',
+      'Warehouse A notified',
       'Ticket assigned',
       'Email sent',
       'Ticket closed',

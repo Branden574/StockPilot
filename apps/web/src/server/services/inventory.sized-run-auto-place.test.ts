@@ -50,7 +50,7 @@ import { InventoryService } from './inventory';
 
 /** The caller's own primary location — a SITE, which is the only thing that
  *  column is ever allowed to hold. Every test asserts it survives untouched. */
-const SITE = 'site-dc4';
+const SITE = 'site-warehouse-a';
 
 const RUN = {
   baseName: 'Nike Vapor',

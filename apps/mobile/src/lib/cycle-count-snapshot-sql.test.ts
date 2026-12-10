@@ -48,7 +48,7 @@ beforeEach(() => {
   // A count the operator opened offline: fully cached, one line edited locally.
   db.prepare(
     `insert into cycle_counts (id, organization_id, status, warehouse_id, warehouse_name, started_at, posted_at, assigned_to, notes, last_synced_at, cached_at)
-     values ('c1', 'org1', 'in_progress', 'wh1', 'DC4', '2026-09-01T00:00:00Z', null, null, null, 1, 123)`,
+     values ('c1', 'org1', 'in_progress', 'wh1', 'Warehouse A', '2026-09-01T00:00:00Z', null, null, null, 1, 123)`,
   ).run();
   db.prepare(
     `insert into cycle_count_lines (id, count_id, item_id, item_name, item_sku, item_barcode, item_variant_label, expected, counted, updated_at, local_dirty)
@@ -64,7 +64,7 @@ describe('cycle-count snapshot SQL (SP-011)', () => {
     snapshotPull([{ id: 'dirty', itemId: 'i1', expected: 10, counted: 4 }, { id: 'clean', itemId: 'i2', expected: 5, counted: 6 }]);
     const h = db.prepare('select * from cycle_counts where id = ?').get('c1') as Record<string, unknown>;
     expect(h.cached_at).toBe(123); // the old insert-or-replace nulled this -> "never cached"
-    expect(h.warehouse_name).toBe('DC4');
+    expect(h.warehouse_name).toBe('Warehouse A');
     expect(h.organization_id).toBe('org1');
     // ... while what the snapshot DOES carry is refreshed.
     expect(h.assigned_to).toBe('user-assignee');
@@ -130,7 +130,7 @@ describe('the count reference in the cache (server 0358)', () => {
 
   function cacheHeader(countNumber: number | null, notes: string | null) {
     db.prepare(CYCLE_COUNT_CACHE_HEADER_SQL).run(
-      'c1', 'org1', 'in_progress', 'wh1', 'DC4', '2026-09-01T00:00:00Z', null, null, 2000, 2000,
+      'c1', 'org1', 'in_progress', 'wh1', 'Warehouse A', '2026-09-01T00:00:00Z', null, null, 2000, 2000,
       countNumber, 'c1', notes, 'c1',
     );
   }
@@ -143,7 +143,7 @@ describe('the count reference in the cache (server 0358)', () => {
   it('a full cache write without them keeps what is stored (insert or replace no longer wipes them)', () => {
     cacheHeader(42, 'Aisle 4');
     cacheHeader(null, null);
-    expect(header()).toMatchObject({ count_number: 42, notes: 'Aisle 4', cached_at: 2000, warehouse_name: 'DC4' });
+    expect(header()).toMatchObject({ count_number: 42, notes: 'Aisle 4', cached_at: 2000, warehouse_name: 'Warehouse A' });
   });
 
   it('the full cache write never touches the lines or their unsynced counts', () => {
@@ -156,7 +156,7 @@ describe('the count reference in the cache (server 0358)', () => {
 describe('the downloaded-counts list', () => {
   it('lists open counts newest first, with the reference, notes and a warehouse name from the synced warehouses', () => {
     db.prepare("insert into warehouses (id, name) values ('wh1', 'North DC'), ('wh2', 'South DC')").run();
-    // c1 (fixture): opened, has its own warehouse_name 'DC4'.
+    // c1 (fixture): opened, has its own warehouse_name 'Warehouse A'.
     db.prepare(CYCLE_COUNT_HEADER_UPSERT_SQL).run('c2', 'in_progress', 'wh2', '2026-09-03T00:00:00Z', null, 'aisle 9', 12, 5);
     db.prepare(CYCLE_COUNT_HEADER_UPSERT_SQL).run('c3', 'completed', 'wh1', '2026-09-04T00:00:00Z', null, null, 13, 5);
     db.prepare(CYCLE_COUNT_HEADER_UPSERT_SQL).run('c4', 'in_progress', null, '2026-09-02T00:00:00Z', null, null, 11, 5);
@@ -165,6 +165,6 @@ describe('the downloaded-counts list', () => {
     expect(rows[0]).toMatchObject({ warehouse_name: 'South DC', count_number: 12, notes: 'aisle 9' });
     expect(rows[1]).toMatchObject({ warehouse_name: null, count_number: 11 });
     // A name the count itself carries wins over the warehouses table.
-    expect(rows[2]).toMatchObject({ id: 'c1', warehouse_name: 'DC4' });
+    expect(rows[2]).toMatchObject({ id: 'c1', warehouse_name: 'Warehouse A' });
   });
 });

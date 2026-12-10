@@ -834,7 +834,7 @@ export function bookReportIdentifiersLine(row: {
     .join(' · ');
 }
 
-/** 'DC4 · Rack 12-B' (the row's third line). */
+/** 'Warehouse A · Rack 12-B' (the row's third line). */
 export function bookReportPlaceLine(row: {
   sku: string | null;
   identifier: string | null;
@@ -873,7 +873,7 @@ export function bookReportRowAccessibilityLabel(row: BookReportRow): string {
 export interface BookReportOrderRowPresentation {
   /** 'SO-000049', or 'Order' when the order has no number yet. */
   title: string;
-  /** 'Sep 20, 2026 · DC4 · Approved'. */
+  /** 'Sep 20, 2026 · Warehouse A · Approved'. */
   details: string;
   /** 'Charter: Alder · CH-A' or 'Charter: No charter', only with All
    *  charters chosen (one charter would repeat the header on every row). */

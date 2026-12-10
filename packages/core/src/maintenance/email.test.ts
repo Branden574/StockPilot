@@ -115,8 +115,8 @@ const MODERATE_INPUT: MaintenanceEmailInput = {
 describe('buildMaintenanceEmailDraft — recipients and subject', () => {
   const draft = buildMaintenanceEmailDraft(FULL_INPUT);
 
-  it('(1) To is the literal DC4 address; (2) CC is the literal CC address', () => {
-    expect(draft.to).toBe('dc4@sampleorg.test');
+  it('(1) To is the literal Warehouse A address; (2) CC is the literal CC address', () => {
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 
@@ -133,7 +133,7 @@ describe('buildMaintenanceEmailDraft — recipients and subject', () => {
   });
 
   it('recipients never appear in the BODY (they enter at the compose layer only)', () => {
-    expect(draft.body).not.toContain('dc4@sampleorg.test');
+    expect(draft.body).not.toContain('wh-a@sampleorg.test');
     expect(draft.body).not.toContain('jstone@site1.test');
   });
 });
@@ -264,7 +264,7 @@ describe('buildMaintenanceEmailDraft — body blocks', () => {
     for (const phrase of [
       'Ticket created',
       'Request submitted to Zendesk',
-      'DC4 notified',
+      'Warehouse A notified',
       'Ticket assigned',
       'Email sent',
     ]) {
@@ -281,7 +281,7 @@ describe('prepareMaintenanceEmail — transport', () => {
   it('(19) Outlook URL: cloud.microsoft base, single mailtouri, name-addr chips', () => {
     expect(prepared.outlookUrl.startsWith(`${OUTLOOK_COMPOSE_BASE}?mailtouri=`)).toBe(true);
     const { to, params } = decodeCompose(prepared.outlookUrl);
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(params.cc).toBe('Jordan Stone <jstone@site1.test>');
   });
   it('(14)(16) special characters encode once — decode recovers the exact body, %20 never +', () => {
@@ -291,10 +291,10 @@ describe('prepareMaintenanceEmail — transport', () => {
     expect(prepared.outlookUrl).not.toContain('+');
   });
   it('(20) mailto URL is bare-address RFC 6068 with cc/subject/body params', () => {
-    expect(prepared.mailtoUrl.startsWith('mailto:dc4@sampleorg.test?cc=jstone%40site1.test&subject=')).toBe(true);
+    expect(prepared.mailtoUrl.startsWith('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test&subject=')).toBe(true);
   });
   it('(21) clipboard carries labelled TO and CC blocks', () => {
-    expect(prepared.clipboardText).toContain('TO: dc4@sampleorg.test');
+    expect(prepared.clipboardText).toContain('TO: wh-a@sampleorg.test');
     expect(prepared.clipboardText).toContain('CC: jstone@site1.test');
   });
   it('measured reality: a MAXIMALLY-detailed request (every optional field populated at once, matching the brief\'s own worked example) legitimately condenses', () => {
@@ -465,7 +465,7 @@ describe('display-name throw safety (Task 4 forward-note) — requester/site can
     const { to, params } = decodeCompose(prepared.outlookUrl);
     // The To/Cc chips are STILL the frozen constants — unsafe requester/site
     // text never reaches a display-name slot, it can only land in the body:
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(params.cc).toBe('Jordan Stone <jstone@site1.test>');
     expect(prepared.draft.body).toContain(`Name: ${unsafe}`);
   });
@@ -485,7 +485,7 @@ describe('type-level: the builder accepts NO recipient input', () => {
     const withCc: MaintenanceEmailInput = { ...FULL_INPUT, cc: 'attacker@evil.test' };
     // Runtime confirmation that even if such a key were smuggled in via `any`,
     // the builder ignores it and still uses only the frozen constant:
-    expect(buildMaintenanceEmailDraft(withTo as MaintenanceEmailInput).to).toBe('dc4@sampleorg.test');
+    expect(buildMaintenanceEmailDraft(withTo as MaintenanceEmailInput).to).toBe('wh-a@sampleorg.test');
     expect(buildMaintenanceEmailDraft(withCc as MaintenanceEmailInput).cc).toBe('jstone@site1.test');
   });
 });
@@ -769,21 +769,21 @@ describe('golden — one complete, fully-populated email, literal-pinned', () =>
     // derived from OUTLOOK_COMPOSE_BASE or from calling the module under
     // test to build the expectation):
     expect(prepared.outlookUrl).toBe(
-      'https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AFresno%2520Warehouse%2520DC4%2520%253Cdc4%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000123%255D%2520Air%2520conditioner%2520is%2520not%2520working%2520in%2520Room%2520204%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000123%250A%250AREQUESTER%250A%250AName%253A%2520Jane%2520Smith%250ASite%253A%2520Fresno%2520Learning%2520Center%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520air%2520conditioner%2520has%2520been%2520blowing%2520warm%2520air%2520since%2520yesterday%2520afternoon.%250AThe%2520room%2520is%2520becoming%2520too%2520warm%2520for%2520normal%2520use.%250A%250AThis%2520message%2520was%2520shortened%2520because%2520the%2520full%2520request%2520details%2520did%2520not%2520fit%2520in%2520a%2520compose%2520link.%2520The%2520complete%2520request%2520is%2520in%2520StockPilot%2520under%2520the%2520request%2520number%2520above.%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttps%253A%252F%252Fstockpilotusa.com%252Fm%252Fabcdef1234567890%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000123',
+      'https://outlook.cloud.microsoft/mail/deeplink/compose?mailtouri=mailto%3AWarehouse%2520A%2520Delivery%2520%253Cwh-a%2540sampleorg.test%253E%3Fcc%3DJordan%2520Stone%2520%253Cjstone%2540site1.test%253E%26subject%3D%255BStockPilot%2520Maintenance%2520MR-2026-000123%255D%2520Air%2520conditioner%2520is%2520not%2520working%2520in%2520Room%2520204%26body%3DMAINTENANCE%2520REQUEST%250A%250AStockPilot%2520Request%253A%2520MR-2026-000123%250A%250AREQUESTER%250A%250AName%253A%2520Jane%2520Smith%250ASite%253A%2520Fresno%2520Learning%2520Center%250A%250AISSUE%2520DESCRIPTION%250A%250AThe%2520air%2520conditioner%2520has%2520been%2520blowing%2520warm%2520air%2520since%2520yesterday%2520afternoon.%250AThe%2520room%2520is%2520becoming%2520too%2520warm%2520for%2520normal%2520use.%250A%250AThis%2520message%2520was%2520shortened%2520because%2520the%2520full%2520request%2520details%2520did%2520not%2520fit%2520in%2520a%2520compose%2520link.%2520The%2520complete%2520request%2520is%2520in%2520StockPilot%2520under%2520the%2520request%2520number%2520above.%250A%250APHOTOS%250AView%2520request%2520photos%253A%250Ahttps%253A%252F%252Fstockpilotusa.com%252Fm%252Fabcdef1234567890%250A%250AGenerated%2520from%2520StockPilot.%250AStockPilot%2520Request%253A%2520MR-2026-000123',
     );
     const { to, params } = decodeCompose(prepared.outlookUrl);
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(params.cc).toBe('Jordan Stone <jstone@site1.test>');
     expect(params.subject).toBe(prepared.draft.subject);
     expect(params.body).toBe(prepared.draft.body);
 
     expect(prepared.mailtoUrl).toBe(
-      'mailto:dc4@sampleorg.test?cc=jstone%40site1.test&subject=%5BStockPilot%20Maintenance%20MR-2026-000123%5D%20Air%20conditioner%20is%20not%20working%20in%20Room%20204&body=MAINTENANCE%20REQUEST%0A%0AStockPilot%20Request%3A%20MR-2026-000123%0A%0AREQUESTER%0A%0AName%3A%20Jane%20Smith%0ASite%3A%20Fresno%20Learning%20Center%0A%0AISSUE%20DESCRIPTION%0A%0AThe%20air%20conditioner%20has%20been%20blowing%20warm%20air%20since%20yesterday%20afternoon.%0AThe%20room%20is%20becoming%20too%20warm%20for%20normal%20use.%0A%0AThis%20message%20was%20shortened%20because%20the%20full%20request%20details%20did%20not%20fit%20in%20a%20compose%20link.%20The%20complete%20request%20is%20in%20StockPilot%20under%20the%20request%20number%20above.%0A%0APHOTOS%0AView%20request%20photos%3A%0Ahttps%3A%2F%2Fstockpilotusa.com%2Fm%2Fabcdef1234567890%0A%0AGenerated%20from%20StockPilot.%0AStockPilot%20Request%3A%20MR-2026-000123',
+      'mailto:wh-a@sampleorg.test?cc=jstone%40site1.test&subject=%5BStockPilot%20Maintenance%20MR-2026-000123%5D%20Air%20conditioner%20is%20not%20working%20in%20Room%20204&body=MAINTENANCE%20REQUEST%0A%0AStockPilot%20Request%3A%20MR-2026-000123%0A%0AREQUESTER%0A%0AName%3A%20Jane%20Smith%0ASite%3A%20Fresno%20Learning%20Center%0A%0AISSUE%20DESCRIPTION%0A%0AThe%20air%20conditioner%20has%20been%20blowing%20warm%20air%20since%20yesterday%20afternoon.%0AThe%20room%20is%20becoming%20too%20warm%20for%20normal%20use.%0A%0AThis%20message%20was%20shortened%20because%20the%20full%20request%20details%20did%20not%20fit%20in%20a%20compose%20link.%20The%20complete%20request%20is%20in%20StockPilot%20under%20the%20request%20number%20above.%0A%0APHOTOS%0AView%20request%20photos%3A%0Ahttps%3A%2F%2Fstockpilotusa.com%2Fm%2Fabcdef1234567890%0A%0AGenerated%20from%20StockPilot.%0AStockPilot%20Request%3A%20MR-2026-000123',
     );
 
     expect(prepared.clipboardText).toBe(
       [
-        'TO: dc4@sampleorg.test',
+        'TO: wh-a@sampleorg.test',
         'CC: jstone@site1.test',
         `SUBJECT: ${EXPECTED_SUBJECT}`,
         '',
@@ -838,15 +838,15 @@ describe('golden — one complete, fully-populated email, literal-pinned', () =>
     );
 
     const { to, params } = decodeCompose(prepared.outlookUrl);
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(params.cc).toBe('Jordan Stone <jstone@site1.test>');
     expect(params.subject).toBe(EXPECTED_SUBJECT);
     expect(params.body).toBe(prepared.draft.body);
-    expect(prepared.mailtoUrl.startsWith('mailto:dc4@sampleorg.test?cc=jstone%40site1.test&subject=')).toBe(
+    expect(prepared.mailtoUrl.startsWith('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test&subject=')).toBe(
       true,
     );
     expect(prepared.clipboardText).toBe(
-      ['TO: dc4@sampleorg.test', 'CC: jstone@site1.test', `SUBJECT: ${EXPECTED_SUBJECT}`, '', 'MESSAGE:', prepared.draft.body].join(
+      ['TO: wh-a@sampleorg.test', 'CC: jstone@site1.test', `SUBJECT: ${EXPECTED_SUBJECT}`, '', 'MESSAGE:', prepared.draft.body].join(
         '\n',
       ),
     );
@@ -893,7 +893,7 @@ describe('prepareMaintenanceEmail — native mobile transport (CC ACCEPTANCE GAT
       expect(prepared.outlookMobileUrl.startsWith('ms-outlook://compose?')).toBe(true);
       const params = decodeMobileCompose(prepared.outlookMobileUrl);
       expect(params.cc).toBe('jstone@site1.test');
-      expect(params.to).toBe('dc4@sampleorg.test');
+      expect(params.to).toBe('wh-a@sampleorg.test');
       // Identical recipients to the draft the web path sends — one builder,
       // one source of truth, two transports:
       expect(params.cc).toBe(prepared.draft.cc);
@@ -931,7 +931,7 @@ describe('prepareMaintenanceEmail — native mobile transport (CC ACCEPTANCE GAT
     const prepared = prepareMaintenanceEmail(FULL_INPUT);
     expect(prepared.outlookUrl.startsWith(`${OUTLOOK_COMPOSE_BASE}?mailtouri=`)).toBe(true);
     const { to, params } = decodeCompose(prepared.outlookUrl);
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(params.cc).toBe('Jordan Stone <jstone@site1.test>');
     // The native URL is an ADDITION, never a rename of the web one:
     expect(prepared.outlookMobileUrl).not.toBe(prepared.outlookUrl);
@@ -941,12 +941,12 @@ describe('prepareMaintenanceEmail — native mobile transport (CC ACCEPTANCE GAT
     const unsafe = 'Evil <injected@attacker.test>, "quoted"; @nope';
     const prepared = prepareMaintenanceEmail({ ...FULL_INPUT, requesterName: unsafe, siteName: unsafe });
     const params = decodeMobileCompose(prepared.outlookMobileUrl);
-    expect(params.to).toBe('dc4@sampleorg.test');
+    expect(params.to).toBe('wh-a@sampleorg.test');
     expect(params.cc).toBe('jstone@site1.test');
     // The unsafe text is BODY content (exactly as on the web path) and must
     // never appear in the RECIPIENT segment — everything before `&subject=`:
     const recipients = prepared.outlookMobileUrl.slice(0, prepared.outlookMobileUrl.indexOf('&subject='));
-    expect(recipients).toBe('ms-outlook://compose?to=dc4%40sampleorg.test&cc=jstone%40site1.test');
+    expect(recipients).toBe('ms-outlook://compose?to=wh-a%40sampleorg.test&cc=jstone%40site1.test');
     expect(recipients).not.toContain('injected');
     expect(prepared.draft.body).toContain(`Name: ${unsafe}`);
   });
@@ -1087,7 +1087,7 @@ describe('prepareMaintenanceEmail — the transport option: fit against the url 
   it('the mandatory CC survives the native-fitted draft on every transport it could open', () => {
     const native = prepareMaintenanceEmail(REALISTIC_LONG, { transport: 'outlook-native' });
     expect(decodeMobileCompose(native.outlookMobileUrl).cc).toBe('jstone@site1.test');
-    expect(native.mailtoUrl.startsWith('mailto:dc4@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
+    expect(native.mailtoUrl.startsWith('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
     expect(decodeCompose(native.outlookUrl).params.cc).toBe('Jordan Stone <jstone@site1.test>');
     expect(native.clipboardText).toContain('CC: jstone@site1.test');
   });
@@ -1202,9 +1202,9 @@ describe('per-org recipients — the builder composes with what it is HANDED', (
     expect(p.draft.toName).toBeUndefined();
     const { to } = decodeCompose(p.outlookUrl);
     // A builder that still read L4L_MAINTENANCE_EMAIL_NAMES would produce
-    // 'Fresno Warehouse DC4 <...>' here.
+    // 'Warehouse A Delivery <...>' here.
     expect(to).toBe('intake@other-tenant.invalid');
-    expect(p.outlookUrl).not.toContain(encodeURIComponent(encodeURIComponent('Fresno Warehouse DC4')));
+    expect(p.outlookUrl).not.toContain(encodeURIComponent(encodeURIComponent('Warehouse A Delivery')));
   });
 
   it('a malformed recipients value smuggled past the brand throws at draft time', () => {
@@ -1237,11 +1237,11 @@ const ESCALATION_INPUT: MaintenanceEmailInput = {
     sku: 'CB-CHG-65W',
     barcode: null,
     modelNumber: null,
-    warehouseName: 'DC4 Fresno',
+    warehouseName: 'Warehouse A Fresno',
     locationName: '12-B',
     url: 'https://stockpilotusa.com/dashboard/inventory/22222222-2222-4222-8222-222222222222',
   },
-  relatedLocation: { name: 'Staging', warehouseName: 'DC4 Fresno' },
+  relatedLocation: { name: 'Staging', warehouseName: 'Warehouse A Fresno' },
 };
 
 /** Whether a draft's web compose url and mailto both fit (the builder's own
@@ -1298,11 +1298,11 @@ describe('F1-5: the Related Location line', () => {
         '',
         'Item: Chromebook charger',
         'SKU: CB-CHG-65W',
-        'Warehouse: DC4 Fresno',
+        'Warehouse: Warehouse A Fresno',
         'Location: 12-B',
         'StockPilot Item: https://stockpilotusa.com/dashboard/inventory/22222222-2222-4222-8222-222222222222',
         '',
-        'Related Location: Staging (DC4 Fresno)',
+        'Related Location: Staging (Warehouse A Fresno)',
         '',
         'Please reply to this email thread for updates so the responses remain attached to the same Zendesk ticket.',
         '',
@@ -1321,7 +1321,7 @@ describe('F1-5: the Related Location line', () => {
       relatedLocation: { name: 'Unplaced', warehouseName: null },
     }).body;
     expect(noWarehouse).toContain('\n\nRelated Location: Unplaced\n\n');
-    for (const relatedLocation of [null, undefined, { name: '   ', warehouseName: 'DC4 Fresno' }]) {
+    for (const relatedLocation of [null, undefined, { name: '   ', warehouseName: 'Warehouse A Fresno' }]) {
       const body = buildMaintenanceEmailDraft({ ...ESCALATION_INPUT, relatedLocation }).body;
       expect(body).not.toContain('Related Location');
       expect(body).not.toContain('undefined');
@@ -1330,13 +1330,13 @@ describe('F1-5: the Related Location line', () => {
   });
 
   it('the screens read the same words as the email line (relatedLocationText)', () => {
-    expect(relatedLocationText({ name: ' Staging ', warehouseName: ' DC4 Fresno ' })).toBe('Staging (DC4 Fresno)');
+    expect(relatedLocationText({ name: ' Staging ', warehouseName: ' Warehouse A Fresno ' })).toBe('Staging (Warehouse A Fresno)');
     expect(relatedLocationText({ name: 'Unplaced', warehouseName: null })).toBe('Unplaced');
     expect(relatedLocationText({ name: 'Unplaced', warehouseName: '  ' })).toBe('Unplaced');
-    expect(relatedLocationText({ name: '   ', warehouseName: 'DC4 Fresno' })).toBeNull();
+    expect(relatedLocationText({ name: '   ', warehouseName: 'Warehouse A Fresno' })).toBeNull();
     expect(relatedLocationText(null)).toBeNull();
     expect(relatedLocationText(undefined)).toBeNull();
-    const loc = { name: '12-B', warehouseName: 'DC4 Fresno' };
+    const loc = { name: '12-B', warehouseName: 'Warehouse A Fresno' };
     expect(buildMaintenanceEmailDraft({ ...ESCALATION_INPUT, relatedLocation: loc }).body).toContain(
       `Related Location: ${relatedLocationText(loc)}`,
     );
@@ -1348,7 +1348,7 @@ describe('F1-5: the Related Location line', () => {
       relatedRental: { itemNames: ['Projector'], borrowerName: 'Room 12', url: 'https://stockpilotusa.com/r/1' },
     }).body;
     expect(body).toContain(
-      'StockPilot Rental: https://stockpilotusa.com/r/1\n\nRelated Location: Staging (DC4 Fresno)\n\nPlease reply',
+      'StockPilot Rental: https://stockpilotusa.com/r/1\n\nRelated Location: Staging (Warehouse A Fresno)\n\nPlease reply',
     );
   });
 
@@ -1383,7 +1383,7 @@ describe('F1-5: the Related Location line', () => {
     expect(prepared.draft.body).toContain('Item: Chromebook charger');
     expect(prepared.draft.body).toContain('Category: Inventory or equipment');
     // The clipboard still carries the whole thing.
-    expect(prepared.clipboardText).toContain('Related Location: Staging (DC4 Fresno)');
+    expect(prepared.clipboardText).toContain('Related Location: Staging (Warehouse A Fresno)');
   });
 
   it('adding a location never makes a request condense that did not condense without it', () => {
@@ -1396,11 +1396,11 @@ describe('F1-5: the Related Location line', () => {
   });
 
   it('the condensed body never carries the location (it is not on the preserve list)', () => {
-    const prepared = prepareMaintenanceEmail({ ...FULL_INPUT, relatedLocation: { name: 'Staging', warehouseName: 'DC4' } });
+    const prepared = prepareMaintenanceEmail({ ...FULL_INPUT, relatedLocation: { name: 'Staging', warehouseName: 'Warehouse A' } });
     expect(prepared.draft.condensed).toBe(true);
     expect(prepared.draft.body).not.toContain('Related Location');
     expect(prepared.draft.body).toBe(prepareMaintenanceEmail(FULL_INPUT).draft.body);
-    expect(prepared.clipboardText).toContain('Related Location: Staging (DC4)');
+    expect(prepared.clipboardText).toContain('Related Location: Staging (Warehouse A)');
   });
 
   it('the native transport walks the same ladder against its own url', () => {

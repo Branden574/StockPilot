@@ -209,9 +209,9 @@ const getCachedOrgTimezoneMock = vi.fn(async (_orgId: string) => 'America/Chicag
 const getOrgEmailRoutingMock = vi.fn(async (_orgId: string, _feature: string) => ({
   state: 'valid' as const,
   recipients: {
-    to: 'dc4@sampleorg.test',
+    to: 'wh-a@sampleorg.test',
     cc: 'jstone@site1.test',
-    toName: 'Fresno Warehouse DC4',
+    toName: 'Warehouse A Delivery',
     ccName: 'Jordan Stone',
   },
 }));
@@ -1328,9 +1328,9 @@ describe('orders/[id] host — delivery-request assistant re-entry gating + prop
       // The org's resolved routing (per-org email routing, migration 0337),
       // flattened to plain strings for the RSC boundary.
       recipients: {
-        to: 'dc4@sampleorg.test',
+        to: 'wh-a@sampleorg.test',
         cc: 'jstone@site1.test',
-        toName: 'Fresno Warehouse DC4',
+        toName: 'Warehouse A Delivery',
         ccName: 'Jordan Stone',
       },
       orderId: ORDER_ID,
@@ -1372,7 +1372,7 @@ describe('orders/[id] host — delivery-request assistant re-entry gating + prop
     await renderPage();
     expect(sendDeliveryRequestProps).toHaveBeenCalledTimes(1);
     expect(sendDeliveryRequestProps.mock.calls[0]![0]).toMatchObject({
-      recipients: { to: 'dc4@sampleorg.test', cc: 'jstone@site1.test' },
+      recipients: { to: 'wh-a@sampleorg.test', cc: 'jstone@site1.test' },
     });
   });
 

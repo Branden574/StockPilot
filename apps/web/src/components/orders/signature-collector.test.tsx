@@ -43,7 +43,7 @@ const SUMMARY: OrderSignSummary = {
   requesterEmail: 'requester@example.com',
   requesterNotified: true,
   fulfillmentType: 'pickup',
-  warehouseName: 'DC4',
+  warehouseName: 'Warehouse A',
   charterName: null,
   lines: [{ itemName: 'Sample item', quantityPicked: 1, quantityRequested: 1 }],
 };

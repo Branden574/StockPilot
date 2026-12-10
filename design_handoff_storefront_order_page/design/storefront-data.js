@@ -93,7 +93,7 @@
   ];
 
   const WAREHOUSES = [
-    { id: "DC4", name: "DC4 — Fresno",       sub: "L4L North Region · default" },
+    { id: "Warehouse A", name: "Warehouse A — Fresno",       sub: "L4L North Region · default" },
     { id: "DC1", name: "DC1 — Sacramento",   sub: "L4L North Region" },
     { id: "DC2", name: "DC2 — San Diego",    sub: "L4L South Region" },
     { id: "DC7", name: "DC7 — Bakersfield",  sub: "L4L Central Region" },

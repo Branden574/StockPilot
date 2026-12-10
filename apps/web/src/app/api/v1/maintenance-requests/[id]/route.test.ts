@@ -50,7 +50,7 @@ const DETAIL = {
   status: 'saved',
   priority: 'normal',
   category: null,
-  siteName: 'DC4',
+  siteName: 'Warehouse A',
   requesterName: 'Raj',
   requesterUserId: 'u-1',
   photoCount: 2,
@@ -155,7 +155,7 @@ beforeEach(() => {
     },
     emailRouting: {
       state: 'valid',
-      recipients: { to: 'dc4@sampleorg.test', cc: 'jstone@site1.test' },
+      recipients: { to: 'wh-a@sampleorg.test', cc: 'jstone@site1.test' },
     },
   }));
   signedViewUrls.mockResolvedValue([

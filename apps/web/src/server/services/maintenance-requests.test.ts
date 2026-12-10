@@ -719,12 +719,12 @@ describe('list', () => {
   it('maps a row including nested charter name and attachment count', async () => {
     const { ctx } = build({
       'maintenance_requests.select': {
-        data: [{ ...BASE_ROW, charters: { name: 'Fresno DC4' }, maintenance_request_attachments: [{ count: 3 }] }],
+        data: [{ ...BASE_ROW, charters: { name: 'Fresno Warehouse A' }, maintenance_request_attachments: [{ count: 3 }] }],
         error: null,
       },
     });
     const [row] = await new MaintenanceRequestsService(ctx).list({ scope: 'mine' });
-    expect(row!.siteName).toBe('Fresno DC4');
+    expect(row!.siteName).toBe('Fresno Warehouse A');
     expect(row!.photoCount).toBe(3);
     expect(row!.draftOpened).toBe(false);
   });
@@ -2587,9 +2587,9 @@ describe('emailInput', () => {
       expect(emailRouting).toEqual({
         state: 'valid',
         recipients: {
-          to: 'dc4@sampleorg.test',
+          to: 'wh-a@sampleorg.test',
           cc: 'jstone@site1.test',
-          toName: 'Fresno Warehouse DC4',
+          toName: 'Warehouse A Delivery',
           ccName: 'Jordan Stone',
         },
       });
@@ -2715,11 +2715,11 @@ describe('emailInput: the related location (F1-5)', () => {
   it('looks the location up in THIS org and hands the builder its name and warehouse', async () => {
     const { stub, ctx } = build({
       'maintenance_requests.select': { data: { ...BASE_ROW, related_location_id: 'loc-1' }, error: null },
-      'locations.select': { data: { id: 'loc-1', name: 'Staging', warehouses: { name: 'DC4 Fresno' } }, error: null },
+      'locations.select': { data: { id: 'loc-1', name: 'Staging', warehouses: { name: 'Warehouse A Fresno' } }, error: null },
       'organizations.select': { data: { timezone: null }, error: null },
     });
     const { content } = await new MaintenanceRequestsService(ctx).emailInput('r1', { shareUrl: null });
-    expect(content.relatedLocation).toEqual({ name: 'Staging', warehouseName: 'DC4 Fresno' });
+    expect(content.relatedLocation).toEqual({ name: 'Staging', warehouseName: 'Warehouse A Fresno' });
     // The org filter: without it recorded, a foreign location id would name
     // another tenant's rack in this org's email.
     expect(stub.chainArgs.get('locations.select')).toContainEqual(['organization_id', ctx.organizationId]);

@@ -69,7 +69,7 @@ const CAT_NOT = '00000000-0000-4000-8000-0000000000d3';
 const BUNDLE = '00000000-0000-4000-8000-0000000000e1';
 const id = (n: number) => `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
 
-/** DC4-like rows: generic and charter-earmarked stock across granted and
+/** Warehouse A-like rows: generic and charter-earmarked stock across granted and
  *  ungranted categories, plus rows the catalog never shows. */
 type ItemRow = Record<string, unknown> & { id: string };
 const ITEMS: ItemRow[] = [];
@@ -227,7 +227,7 @@ function adminClient() {
 function callerClient(role: Role) {
   return makeSupabaseStub({
     'warehouses.select': servedLikePostgrest([
-      { id: WH, name: 'DC4', organization_id: ORG, status: 'active' },
+      { id: WH, name: 'Warehouse A', organization_id: ORG, status: 'active' },
     ]),
     'user_profiles.select': { data: { full_name: 'Pat', email: 'pat@example.org' }, error: null },
     'organizations.select': { data: { timezone: 'America/Los_Angeles', email_routing: null }, error: null },
@@ -341,7 +341,7 @@ describe('Security invariant: the phone storefront reads never use the cookie cl
     const caller = asCaller('viewer');
     const { status, body } = await get(GET_STOREFRONT, '/api/v1/orders/storefront');
     expect(status).toBe(200);
-    expect(body.warehouses).toEqual([{ id: WH, name: 'DC4' }]);
+    expect(body.warehouses).toEqual([{ id: WH, name: 'Warehouse A' }]);
     expect(body.viewer).toMatchObject({ name: 'Pat', email: 'pat@example.org', role: 'viewer' });
     expect(body.orgTimezone).toBe('America/Los_Angeles');
     expect(caller.fromCalls.sort()).toEqual(['organizations', 'user_profiles', 'warehouses']);

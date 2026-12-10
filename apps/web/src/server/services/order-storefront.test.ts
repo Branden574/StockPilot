@@ -75,7 +75,7 @@ const CHARTER = '00000000-0000-4000-8000-0000000000c1';
 /** What warehouses_select lets this caller read: WH_HIDDEN is filtered out by
  *  row level security for them, so it is simply not served. */
 const WAREHOUSE_ROWS = [
-  { id: WH, name: 'DC4', organization_id: ORG, status: 'active' },
+  { id: WH, name: 'Warehouse A', organization_id: ORG, status: 'active' },
   { id: WH_ARCHIVED, name: 'Old DC', organization_id: ORG, status: 'archived' },
 ];
 
@@ -272,7 +272,7 @@ describe('GET storefront', () => {
       organizationId: ORG,
       enabled: true,
       serverNow: expect.any(String),
-      warehouses: [{ id: WH, name: 'DC4' }],
+      warehouses: [{ id: WH, name: 'Warehouse A' }],
       viewer: {
         userId: USER,
         role: 'viewer',
@@ -433,7 +433,7 @@ describe('the warehouse perimeter (catalog and photos)', () => {
     ['another organization', WH_FOREIGN],
     ['one row level security hides', WH_HIDDEN],
     ['an archived one', WH_ARCHIVED],
-    ['not an id', 'dc4'],
+    ['not an id', 'warehouse-a'],
   ])('%s: warehouse_not_available before any shared read', async (_label, id) => {
     for (const call of ['catalog', 'photos'] as const) {
       const { service } = ctxFor({ role: 'owner' });

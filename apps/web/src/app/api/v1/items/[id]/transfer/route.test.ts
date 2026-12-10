@@ -843,7 +843,7 @@ describe('POST /api/v1/items/[id]/transfer — D1: staff mints the labelled crat
 // The route always accepted a Site destination (transfer_stock restricts no
 // kind), but a put-away stamped the placement label, so the Site's NAME went
 // over bin_location: the rack label the pick slip prints, and a Site name in
-// the rack column is the "items went under rack DC4" confusion. A put-away onto
+// the rack column is the "items went under rack Warehouse A" confusion. A put-away onto
 // a Site now moves the stock and keeps the label. The destination read hands
 // back only the SELECTED columns here, as PostgREST does: `type` is what tells
 // a Site (kind NULL, warehouse/room) from a NULL-kind legacy shelf or bin.

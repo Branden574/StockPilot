@@ -28,8 +28,8 @@ describe('parseCycleCountStatusFilter', () => {
 
 describe('cycleCountScopeLabel', () => {
   it('names the header warehouse', () => {
-    expect(cycleCountScopeLabel({ warehouseId: 'w1', warehouseName: 'DC4', scope: 'warehouse' })).toBe('DC4');
-    expect(cycleCountScopeLabel({ warehouseId: 'w1', warehouseName: 'DC4', scope: 'selection' })).toBe('DC4');
+    expect(cycleCountScopeLabel({ warehouseId: 'w1', warehouseName: 'Warehouse A', scope: 'warehouse' })).toBe('Warehouse A');
+    expect(cycleCountScopeLabel({ warehouseId: 'w1', warehouseName: 'Warehouse A', scope: 'selection' })).toBe('Warehouse A');
   });
 
   it('says All warehouses only for a real org-wide count', () => {

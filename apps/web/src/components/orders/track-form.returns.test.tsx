@@ -19,7 +19,7 @@ function trackResult(lines: Array<Record<string, unknown>>) {
     id: '11111111-1111-1111-1111-111111111111',
     status: 'completed',
     requesterName: 'Reggie Requester',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     fulfillmentType: 'pickup',
     lines,
     createdAt: '2026-08-17T15:00:00Z',

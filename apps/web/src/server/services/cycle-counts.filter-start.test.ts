@@ -39,7 +39,7 @@ const CRITERIA = {
   v: 1,
   kind: 'filter',
   warehouseId: WH,
-  warehouseName: 'DC-4',
+  warehouseName: 'Warehouse A',
   types: 'both',
   below: 10,
 };
@@ -350,7 +350,7 @@ describe('CycleCountsService.start (scope filter)', () => {
         'rpc:start_filtered_cycle_count': { data: null, error },
         'warehouses.select': (call: MockCall) => {
           void call;
-          return { data: { name: 'DC-4' }, error: null };
+          return { data: { name: 'Warehouse A' }, error: null };
         },
         ...extra,
       });
@@ -379,7 +379,7 @@ describe('CycleCountsService.start (scope filter)', () => {
       const e = await startWith({ code: 'P0001', message: 'cycle_count_no_items', hint: 'cycle_count_no_items' });
       expect(e?.code).toBe('validation_error');
       expect(e?.message).toBe(
-        'Nothing matched when the count started: DC-4 · Books only · Under 10 units. Stock may have changed since the preview. Change the filters and try again.',
+        'Nothing matched when the count started: Warehouse A · Books only · Under 10 units. Stock may have changed since the preview. Change the filters and try again.',
       );
     });
 

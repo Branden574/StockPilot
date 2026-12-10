@@ -580,7 +580,7 @@ describe('assertBookCratePlacementAllowed', () => {
   //
   // syncBookCratePlacement deliberately SKIPS a book whose stock is split
   // across two placements. For this org that is the common outcome, not the
-  // rare one (405 units sit directly on Site DC4 — migration 0292), so the
+  // rare one (405 units sit directly on Site Warehouse A — migration 0292), so the
   // gate used to raise a destructive-edit prompt and then change nothing.
   // ─────────────────────────────────────────────────────────────────────────
   const CRATE_GREEN_2_ID = 'loc-green-2';
@@ -601,7 +601,7 @@ describe('assertBookCratePlacementAllowed', () => {
       ...blueFourItems,
       'item_stock_levels.select': {
         // Also sitting on a NULL-kind Site. Not a system bucket, so it counts.
-        data: [holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' })],
+        data: [holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' })],
         error: null,
       },
     });
@@ -736,7 +736,7 @@ describe('syncBookCratePlacement', () => {
     expect(res.failedItemIds).toEqual([]);
     // REPORTED, not silent. A skip that says nothing is indistinguishable from
     // a success, and for an org whose books also sit on a Site (migration
-    // 0292: 405 units on DC4 alone) the skip is the COMMON outcome — the whole
+    // 0292: 405 units on Warehouse A alone) the skip is the COMMON outcome — the whole
     // feature would look like it worked and changed nothing.
     expect(res.skippedItemIds).toEqual([BOOK_A]);
     expect(stub.rpcCalls.some((c) => c.name === 'inventory_set_book_placement')).toBe(false);
@@ -754,7 +754,7 @@ describe('syncBookCratePlacement', () => {
       'item_stock_levels.select': {
         data: [
           holding(BOOK_A, 'loc-green', { kind: 'crate', crate_color: 'green', crate_number: '2' }),
-          holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' }),
+          holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' }),
         ],
         error: null,
       },
@@ -1804,7 +1804,7 @@ describe('syncBookCratePlacement — the rack pair follows the holdings', () => 
     // …and the skip is REPORTED through the existing vocabulary, so the caller
     // can say the label was deliberately left alone instead of showing a plain
     // success toast for a sync that changed nothing. For this org the split is
-    // the COMMON outcome (405 units sit on Site DC4 per migration 0292).
+    // the COMMON outcome (405 units sit on Site Warehouse A per migration 0292).
     expect(res.skippedItemIds).toEqual([BOOK_A]);
     expect(res.syncedItemIds).toEqual([]);
     expect(res.failedItemIds).toEqual([]);
@@ -1817,7 +1817,7 @@ describe('syncBookCratePlacement — the rack pair follows the holdings', () => 
     // the bug migration 0292 fixed for the placed draw-down, in this exact area.
     // Dropped, this book would look UNPLACED and keep naming Blue 4 on 38-A.
     // Kept, it is the single placement: on no rack and in no crate.
-    const { svc, stub } = world([holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' })]);
+    const { svc, stub } = world([holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' })]);
 
     const res = await svc.syncBookCratePlacement([BOOK_A], {
       // BOTH erasures shown and agreed: a Site destination is a placed location
@@ -2683,7 +2683,7 @@ describe('bulkUpdate set_rack — the crate summary follows the stock', () => {
       [
         holding(BOOK_A, RACK_28A, { kind: 'rack', type: 'shelf', rack_number: '28', rack_row: 'A' }),
         // Also on a NULL-kind Site — a real second placement (migration 0292).
-        holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' }),
+        holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' }),
       ],
     );
 
@@ -2946,9 +2946,9 @@ describe('removeStockFromLocation — the crate summary follows the stock OUT', 
         holding(BOOK_A, RACK_22B_ID, rackLoc),
         // A NULL-kind Site holding — a real third placement (migration 0292),
         // and the row a `.in('locations.kind', …)` filter would silently drop.
-        holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' }),
+        holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' }),
       ],
-      after: [holding(BOOK_A, RACK_22B_ID, rackLoc), holding(BOOK_A, 'loc-dc4', { kind: null, type: 'warehouse' })],
+      after: [holding(BOOK_A, RACK_22B_ID, rackLoc), holding(BOOK_A, 'loc-warehouse-a', { kind: null, type: 'warehouse' })],
     });
 
     const res = await svc.removeStockFromLocation({

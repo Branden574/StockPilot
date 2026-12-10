@@ -38,7 +38,7 @@ export interface BookReportShowingEchoes {
  *
  *   Showing
  *   Charter Alder · CH-A · Sep 1 – Sep 30, 2026        (announced when it changes)
- *   Warehouse: DC4 (your warehouse view)               (whenever one warehouse is in effect)
+ *   Warehouse: Warehouse A (your warehouse view)               (whenever one warehouse is in effect)
  *   Eligible orders
  *   [chips]  Clear filters
  *

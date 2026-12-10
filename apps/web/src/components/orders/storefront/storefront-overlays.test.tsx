@@ -75,7 +75,7 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     itemMap: new Map([['i-1', ITEM]]),
     notes: 'Please stage these by Friday.',
     summary: {
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       method: 'delivery' as const,
       deliverTo: 'CVW Clovis',
       requestedFor: 'Carsten Hartley-Fowler',
@@ -128,7 +128,7 @@ beforeEach(() => {
 describe('ReviewModal success stage', () => {
   it('prints the CANONICAL order number, never a uuid-derived SO- handle', () => {
     renderSuccess();
-    expect(screen.getByText('SO-000049 · DC4 · 5 units')).toBeInTheDocument();
+    expect(screen.getByText('SO-000049 · Warehouse A · 5 units')).toBeInTheDocument();
   });
 
   it('renders the delivery-request action alongside View order and Done', () => {
@@ -143,9 +143,9 @@ describe('ReviewModal success stage', () => {
       // The placed order decides the method (phone ordering PO-2).
       submitted: { ...PLACED, order: { ...PLACED.order, fulfillmentType: 'pickup', deliveryCharterId: null } },
       summary: {
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         method: 'pickup',
-        deliverTo: 'DC4 will-call desk',
+        deliverTo: 'Warehouse A will-call desk',
         requestedFor: 'Carsten Hartley-Fowler',
         requesterEmail: 'carsten@site1.test',
         orgTimezone: 'America/Los_Angeles',
@@ -185,7 +185,7 @@ describe('ReviewModal success stage', () => {
         itemMap={new Map()}
         notes=""
         summary={{
-          warehouseName: 'DC4',
+          warehouseName: 'Warehouse A',
           method: 'delivery',
           deliverTo: 'CVW Clovis',
           requestedFor: 'X',
@@ -257,7 +257,7 @@ describe('ReviewModal accessibility', () => {
       itemMap: new Map([['i-1', ITEM]]),
       notes: '',
       summary: {
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         method: 'delivery',
         deliverTo: 'CVW Clovis',
         requestedFor: 'Carsten Hartley-Fowler',
@@ -328,7 +328,7 @@ describe('ReviewModal accessibility', () => {
       itemMap: new Map([['i-1', ITEM]]),
       notes: '',
       summary: {
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         method: 'delivery',
         deliverTo: 'CVW Clovis',
         requestedFor: 'Carsten Hartley-Fowler',

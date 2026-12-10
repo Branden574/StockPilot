@@ -153,7 +153,7 @@ function filler(i: number, over: Partial<ItemRow> = {}): ItemRow {
     quantity_on_hand: 1,
     reorder_point: 0,
     warehouse_id: 'wh-1',
-    warehouse: { name: 'DC4' },
+    warehouse: { name: 'Warehouse A' },
     ...over,
   };
 }
@@ -170,7 +170,7 @@ const HOT: ItemRow = {
   quantity_on_hand: 300,
   reorder_point: 500,
   warehouse_id: 'wh-1',
-  warehouse: { name: 'DC4' },
+  warehouse: { name: 'Warehouse A' },
 };
 
 /** These read low stock; the open purchase orders' OVERDUE flag, which this
@@ -203,7 +203,7 @@ describe('getDigestData low stock', () => {
     const payload = await getDigestData(client, 'org-1', CLOCK);
 
     expect(lowStockIds(payload.lowStock)).toContain('hot');
-    expect(payload.lowStock[0]?.warehouseName).toBe('DC4');
+    expect(payload.lowStock[0]?.warehouseName).toBe('Warehouse A');
   });
 
   it('pages past the 1000-row PostgREST cap to reach a low item ranked after a full page of candidates', async () => {
@@ -421,7 +421,7 @@ describe('buildDigestPayload: totals', () => {
         warehouseId: 'wh-1',
         charterId: null,
         categoryId: null,
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
       })),
       openPos: Array.from({ length: 25 }, (_, i) => ({
         id: `po-${String(i).padStart(2, '0')}`,

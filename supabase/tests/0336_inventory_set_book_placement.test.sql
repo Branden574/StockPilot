@@ -206,7 +206,7 @@ select is(
 
 -- 13-14. CASE 4 — the stock resolves to a location that is NEITHER a rack nor a
 --        crate: a NULL-kind SITE holding, which is REAL in this data (405 units
---        on DC4 per migration 0292) and must never be filtered out of the
+--        on Warehouse A per migration 0292) and must never be filtered out of the
 --        derivation. The book is in no crate and on no rack, so all four go.
 select is(
   public.inventory_set_book_placement(array[:bookA]::uuid[], null, null, null, null),

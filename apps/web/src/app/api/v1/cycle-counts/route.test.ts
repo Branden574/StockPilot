@@ -121,7 +121,7 @@ describe('POST /api/v1/cycle-counts: filtered counts (F14)', () => {
       books: 1,
       items: 2,
       replay: false,
-      criteria: { v: 1, kind: 'filter', warehouseId: WH, warehouseName: 'DC-4', types: 'both', below: 10 },
+      criteria: { v: 1, kind: 'filter', warehouseId: WH, warehouseName: 'Warehouse A', types: 'both', below: 10 },
     };
     const start = mockStart(result);
     const res = await POST(

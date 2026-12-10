@@ -210,7 +210,7 @@ export async function GET(req: Request) {
         type: 'maintenance_request',
         title: `Reminder: finish your ${handle} draft`,
         // TENANT-NEUTRAL COPY (2026-09, fix of a 0337 leftover). This
-        // sentence used to end "...to finish sending it to DC4." — DC4 is
+        // sentence used to end "...to finish sending it to Warehouse A." — Warehouse A is
         // L4L's Fresno warehouse, and this loop runs for EVERY org with the
         // maintenance_requests module enabled. Migration 0337 made the
         // maintenance recipients per-org data

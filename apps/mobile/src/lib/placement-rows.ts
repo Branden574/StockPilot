@@ -70,7 +70,7 @@ export interface PlacementRowsInput {
   itemType: string | null;
   warehouseName: string | null;
   charterName: string | null;
-  /** The primary location (SITE) name, e.g. "DC4". */
+  /** The primary location (SITE) name, e.g. "Warehouse A". */
   locationName: string | null;
   /**
    * The item's own rack SUMMARY, as the PAIR it is stored as. The screen picks

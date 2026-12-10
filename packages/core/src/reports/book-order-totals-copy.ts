@@ -241,8 +241,8 @@ export const BOOK_REPORT_ALL_WAREHOUSES = 'All warehouses you can see';
 export const BOOK_REPORT_ALL_CATEGORIES = 'All categories';
 export const BOOK_REPORT_NO_CATEGORY = 'No category';
 
-/** 'Warehouse: All warehouses you can see', 'Warehouse: DC4',
- *  'Warehouse: DC4 (your warehouse view)', 'Warehouse: North (archived)'. */
+/** 'Warehouse: All warehouses you can see', 'Warehouse: Warehouse A',
+ *  'Warehouse: Warehouse A (your warehouse view)', 'Warehouse: North (archived)'. */
 export function bookReportWarehouseLine(
   warehouse: BookReportWarehouseEcho | null,
   source: BookReportWarehouseSource,
@@ -835,7 +835,7 @@ export function bookReportViewOrdersLabel(title: string): string {
 /**
  * The notice when a report reached through the person's warehouse view is
  * still showing the warehouse it was opened with, but the view has changed
- * since: 'Your warehouse view is now DC5. This report still shows DC4.'
+ * since: 'Your warehouse view is now DC5. This report still shows Warehouse A.'
  * `now.id` null means the view now covers every warehouse; a known id whose
  * name is not at hand is worded without it.
  */
@@ -892,7 +892,7 @@ export interface BookReportShowingAnswer {
  * The Showing block (brief 8), in order: the charter ('All charters',
  * 'Marconi · MAR-01', 'No charter'), the range ('This month (Sep 1 – Sep 29,
  * 2026)'), the warehouse WHENEVER the report covers one warehouse, the
- * warehouse view included ('Warehouse: DC4 (your warehouse view)'; plan
+ * warehouse view included ('Warehouse: Warehouse A (your warehouse view)'; plan
  * D20), then the status part. Built from the answer's echoes, so it always
  * describes the figures under it.
  */

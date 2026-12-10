@@ -135,9 +135,9 @@ vi.mock('@/lib/dashboard/cached-org', () => ({
   getOrgEmailRouting: async () => ({
     state: 'valid',
     recipients: {
-      to: 'dc4@sampleorg.test',
+      to: 'wh-a@sampleorg.test',
       cc: 'jstone@site1.test',
-      toName: 'Fresno Warehouse DC4',
+      toName: 'Warehouse A Delivery',
       ccName: 'Jordan Stone',
     },
   }),
@@ -517,7 +517,7 @@ describe('delivery request — web and the phone map the SAME row to the SAME bu
     expect(web.requesterEmail).toBe(phone.requesterEmail);
     expect(web.requesterEmail).toBe('jane@site1.test');
     // The phone used to produce '' here, which the draft builder then dropped,
-    // so DC4 received a request with no way to reply.
+    // so Warehouse A received a request with no way to reply.
     expect(phone.requesterEmail).not.toBe('');
   });
 

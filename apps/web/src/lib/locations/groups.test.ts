@@ -8,7 +8,7 @@ import {
 } from './groups';
 
 // Rows mirror the real data shapes seen in prod:
-//   DC4 = {type:'warehouse', kind:null}; a room = {type:'room', kind:null};
+//   Warehouse A = {type:'warehouse', kind:null}; a room = {type:'room', kind:null};
 //   racks = {type:'shelf', kind:'rack'} or {type:'shelf', kind:null};
 //   a bin = {type:'bin', kind:null}; Staging/Unplaced = {type:'other', kind:...}.
 const WAREHOUSE = { type: 'warehouse', kind: null };

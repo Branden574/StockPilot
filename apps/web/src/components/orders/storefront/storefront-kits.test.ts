@@ -18,7 +18,7 @@ import {
   type KitOffer,
 } from './storefront-kits';
 
-// The New Hire Bundle as DC4 holds it (production, 2026-09-27): the backpack is
+// The New Hire Bundle as Warehouse A holds it (production, 2026-09-27): the backpack is
 // TWO rows of SKU SP-X6IN2-E84, 16-B with 134 and 18-A with 60, and the bundle
 // names 18-A. Mug 235, mouse pad 204, planner 204, one of each per kit.
 
@@ -27,7 +27,7 @@ function row(id: string, overrides: Partial<CatalogItem> = {}): CatalogItem {
     id,
     sku: `SKU-${id}`,
     name: id,
-    warehouseId: 'wh-dc4',
+    warehouseId: 'wh-warehouse-a',
     quantityOnHand: 0,
     reservedQuantity: 0,
     itemType: null,
@@ -77,9 +77,9 @@ const NEW_HIRE: KitOffer = {
 function catalog(...items: CatalogItem[]): Map<string, CatalogItem> {
   return new Map(items.map((i) => [i.id, i]));
 }
-const DC4 = catalog(BACKPACK_18A, BACKPACK_16B, MUG, PAD, PLANNER);
+const WAREHOUSE_A = catalog(BACKPACK_18A, BACKPACK_16B, MUG, PAD, PLANNER);
 
-const empty = (): CartState => initialCartState({ warehouseId: 'wh-dc4', fulfillmentType: 'pickup' });
+const empty = (): CartState => initialCartState({ warehouseId: 'wh-warehouse-a', fulfillmentType: 'pickup' });
 const qtyOf = (s: CartState) => new Map(s.lines.map((l) => [l.itemId, l.quantity]));
 const lineQty = (s: CartState, id: string) => s.lines.find((l) => l.itemId === id)?.quantity ?? 0;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -89,7 +89,7 @@ function setKits(
   s: CartState,
   target: number,
   kit: KitOffer = NEW_HIRE,
-  items: Map<string, CatalogItem> = DC4,
+  items: Map<string, CatalogItem> = WAREHOUSE_A,
 ): CartState {
   const plan = planKitChange(kit, target, items, s.kits[kit.bundleId], qtyOf(s));
   if (!plan.ok) throw new Error(`short: ${plan.short.anchorItemId}`);
@@ -98,11 +98,11 @@ function setKits(
 
 describe('kit availability counts every rack of a component SKU', () => {
   it('the backpack counts 134 + 60 = 194, not the 60 on the row the bundle names', () => {
-    expect(componentAvailable(NEW_HIRE.components[0]!, DC4)).toBe(194);
+    expect(componentAvailable(NEW_HIRE.components[0]!, WAREHOUSE_A)).toBe(194);
   });
 
   it('kits available is the smallest component total: 194, limited by the backpack', () => {
-    const a = kitAvailability(NEW_HIRE, DC4);
+    const a = kitAvailability(NEW_HIRE, WAREHOUSE_A);
     expect(a.kits).toBe(194);
     expect(a.limiting?.component.anchorItemId).toBe(BACKPACK_18A.id);
     expect(a.limiting?.available).toBe(194);
@@ -125,7 +125,7 @@ describe('kit availability counts every rack of a component SKU', () => {
       ...NEW_HIRE,
       components: [{ anchorItemId: MUG.id, itemIds: [MUG.id], perKit: 2 }],
     };
-    expect(kitAvailability(kit, DC4).kits).toBe(117);
+    expect(kitAvailability(kit, WAREHOUSE_A).kits).toBe(117);
   });
 
   it('a component with nothing left names itself as short and the kit is out', () => {
@@ -137,7 +137,7 @@ describe('kit availability counts every rack of a component SKU', () => {
   });
 
   it('a kit with no components is never unlimited', () => {
-    expect(kitAvailability({ ...NEW_HIRE, components: [] }, DC4).kits).toBe(0);
+    expect(kitAvailability({ ...NEW_HIRE, components: [] }, WAREHOUSE_A).kits).toBe(0);
   });
 });
 
@@ -183,8 +183,8 @@ describe('Add kit allocates each component across its racks', () => {
   it('194 kits takes every backpack on both racks; the 195th is refused whole', () => {
     const s = setKits(empty(), 194);
     expect(lineQty(s, BACKPACK_16B.id) + lineQty(s, BACKPACK_18A.id)).toBe(194);
-    expect(maxKits(NEW_HIRE, DC4, s.kits[NEW_HIRE.bundleId], qtyOf(s))).toBe(194);
-    const plan = planKitChange(NEW_HIRE, 195, DC4, s.kits[NEW_HIRE.bundleId], qtyOf(s));
+    expect(maxKits(NEW_HIRE, WAREHOUSE_A, s.kits[NEW_HIRE.bundleId], qtyOf(s))).toBe(194);
+    const plan = planKitChange(NEW_HIRE, 195, WAREHOUSE_A, s.kits[NEW_HIRE.bundleId], qtyOf(s));
     expect(plan.ok).toBe(false);
   });
 
@@ -350,7 +350,7 @@ describe('removing a kit takes back only the kit own units', () => {
 // kit's own units, never more, and never a unit added by hand.
 describe('one kit less takes exactly one kit of each item', () => {
   /** The plan for `target`, and the cart after it. */
-  function lower(s: CartState, target: number, kit: KitOffer = NEW_HIRE, items = DC4) {
+  function lower(s: CartState, target: number, kit: KitOffer = NEW_HIRE, items = WAREHOUSE_A) {
     const plan = planKitChange(kit, target, items, s.kits[kit.bundleId], qtyOf(s));
     if (!plan.ok) throw new Error('short');
     return { changes: plan.changes, after: setKits(s, target, kit, items) };
@@ -499,7 +499,7 @@ describe('one kit less takes exactly one kit of each item', () => {
 describe('raising a kit never takes units out of the cart', () => {
   /** The plan for `target`, and the cart after it. */
   function raise(s: CartState, target: number) {
-    const plan = planKitChange(NEW_HIRE, target, DC4, s.kits[NEW_HIRE.bundleId], qtyOf(s));
+    const plan = planKitChange(NEW_HIRE, target, WAREHOUSE_A, s.kits[NEW_HIRE.bundleId], qtyOf(s));
     if (!plan.ok) throw new Error('short');
     return { changes: plan.changes, after: setKits(s, target) };
   }
@@ -636,7 +636,7 @@ describe('a raise is planned over the kit whole count', () => {
     let s = cartReducer(empty(), { type: 'add', itemId: BACKPACK_18A.id, quantity: 2 });
     s = setKits(s, 1);
     expect(lineQty(s, BACKPACK_18A.id)).toBe(3);
-    const plan = planKitChange(NEW_HIRE, 100, DC4, s.kits[NEW_HIRE.bundleId], qtyOf(s));
+    const plan = planKitChange(NEW_HIRE, 100, WAREHOUSE_A, s.kits[NEW_HIRE.bundleId], qtyOf(s));
     expect(plan.ok && plan.changes.every((c) => c.delta > 0)).toBe(true);
     s = setKits(s, 100);
     expect(lineQty(s, BACKPACK_18A.id)).toBe(3);
@@ -650,7 +650,7 @@ describe('a raise is planned over the kit whole count', () => {
     let s = setKits(empty(), 3);
     s = cartReducer(s, { type: 'set-qty', itemId: BACKPACK_18A.id, quantity: 2 });
     expect(kitsInCart(NEW_HIRE, s.kits[NEW_HIRE.bundleId], qtyOf(s))).toBe(2);
-    const plan = planKitChange(NEW_HIRE, 100, DC4, s.kits[NEW_HIRE.bundleId], qtyOf(s));
+    const plan = planKitChange(NEW_HIRE, 100, WAREHOUSE_A, s.kits[NEW_HIRE.bundleId], qtyOf(s));
     expect(plan.ok && plan.changes.every((c) => c.delta > 0)).toBe(true);
     s = setKits(s, 100);
     expect(lineQty(s, BACKPACK_18A.id)).toBe(2);
@@ -660,7 +660,7 @@ describe('a raise is planned over the kit whole count', () => {
 
   it('a move takes only this kit own units, and the component total never falls', () => {
     const before = setKits(empty(), 60);
-    const plan = planKitChange(NEW_HIRE, 61, DC4, before.kits[NEW_HIRE.bundleId], qtyOf(before));
+    const plan = planKitChange(NEW_HIRE, 61, WAREHOUSE_A, before.kits[NEW_HIRE.bundleId], qtyOf(before));
     if (!plan.ok) throw new Error('short');
     const backpack = plan.changes.filter(
       (c) => c.itemId === BACKPACK_18A.id || c.itemId === BACKPACK_16B.id,

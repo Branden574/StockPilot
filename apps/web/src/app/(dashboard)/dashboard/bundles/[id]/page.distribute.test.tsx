@@ -72,7 +72,7 @@ vi.mock('@/server/services/bundles', () => ({
 }));
 vi.mock('@/server/services/warehouses', () => ({
   WarehousesService: {
-    forCurrentUser: vi.fn(async () => ({ listNames: vi.fn(async () => [{ id: 'wh-1', name: 'DC4' }]) })),
+    forCurrentUser: vi.fn(async () => ({ listNames: vi.fn(async () => [{ id: 'wh-1', name: 'Warehouse A' }]) })),
   },
 }));
 vi.mock('@/components/bundles/distribute-bundle-modal', () => ({

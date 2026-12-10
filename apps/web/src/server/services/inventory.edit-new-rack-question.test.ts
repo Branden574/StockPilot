@@ -47,9 +47,9 @@ const RACKS = [
   { id: 'rack-7b', organization_id: ORG, warehouse_id: 'wh-1', kind: 'rack', name: '7-B', deleted_at: null },
 ];
 const WAREHOUSES = [
-  { id: 'wh-1', organization_id: ORG, name: 'DC4' },
+  { id: 'wh-1', organization_id: ORG, name: 'Warehouse A' },
   { id: 'wh-2', organization_id: ORG, name: 'DC7' },
-  { id: 'wh-3', organization_id: ORG, name: 'DC9' },
+  { id: 'wh-3', organization_id: ORG, name: 'Warehouse C' },
 ];
 
 type Holding = {
@@ -160,7 +160,7 @@ describe('InventoryService.update asks before an edit creates a rack', () => {
       title: 'Create new rack 99?',
       canCreateRack: true,
     });
-    expect(String(e.message)).toContain('99 does not exist in DC4 yet.');
+    expect(String(e.message)).toContain('99 does not exist in Warehouse A yet.');
     expect(writes(stub)).toEqual([]);
   });
 
@@ -299,7 +299,7 @@ describe('InventoryService.bulkUpdate set_rack asks before it creates a rack', (
     );
     expect(e.details).toMatchObject({ title: 'Create new rack 99?', canCreateRack: true });
     expect(String(e.message)).toContain(
-      '99 does not exist in DC4, DC7 and DC9 yet. Continuing creates it and moves 17 units into it.',
+      '99 does not exist in Warehouse A, DC7 and Warehouse C yet. Continuing creates it and moves 17 units into it.',
     );
     expect(writes(stub)).toEqual([]);
   });
@@ -330,7 +330,7 @@ describe('InventoryService.bulkUpdate set_rack asks before it creates a rack', (
       svcOf(stub).bulkUpdate({ ids: ['item-1', 'item-2', 'item-3'], op, askBeforeNewRack: true }),
     );
     expect(String(e.message)).toContain(
-      '99 does not exist in DC4 and DC7 yet. Continuing creates it and moves 15 units into it.',
+      '99 does not exist in Warehouse A and DC7 yet. Continuing creates it and moves 15 units into it.',
     );
   });
 

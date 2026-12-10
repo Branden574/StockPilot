@@ -26,7 +26,7 @@ function criteria(over: Partial<CountFilterCriteria> = {}): CountFilterCriteria 
     v: 1,
     kind: 'filter',
     warehouseId: WH_A,
-    warehouseName: 'DC-4',
+    warehouseName: 'Warehouse A',
     types: 'books',
     below: 10,
     ...over,
@@ -53,7 +53,7 @@ describe('parseCountFilterCriteria', () => {
         v: 1,
         kind: 'filter',
         warehouseId: WH_A,
-        warehouseName: 'DC-4',
+        warehouseName: 'Warehouse A',
         types: 'both',
         below: 10,
       }),
@@ -145,26 +145,26 @@ describe('countFilterDescription', () => {
 });
 
 describe('countFilterWarehouseName / countFilterLabel', () => {
-  it('reads like the brief: "DC-4 · Books only · Under 10 units at start"', () => {
-    expect(countFilterLabel(criteria())).toBe('DC-4 · Books only · Under 10 units at start');
+  it('reads like the brief: "Warehouse A · Books only · Under 10 units at start"', () => {
+    expect(countFilterLabel(criteria())).toBe('Warehouse A · Books only · Under 10 units at start');
     expect(countFilterLabel(criteria({ types: 'both', below: null }))).toBe(
-      'DC-4 · Items and books · Any quantity',
+      'Warehouse A · Items and books · Any quantity',
     );
   });
 
   it("resolves the name by the criteria's own warehouse id, preferring the current name", () => {
-    const names = new Map([[WH_A, 'DC-4 North']]);
+    const names = new Map([[WH_A, 'Warehouse B']]);
     const byId = (id: string) => names.get(id);
-    expect(countFilterWarehouseName(criteria(), byId)).toBe('DC-4 North');
-    expect(countFilterLabel(criteria(), byId)).toBe('DC-4 North · Books only · Under 10 units at start');
+    expect(countFilterWarehouseName(criteria(), byId)).toBe('Warehouse B');
+    expect(countFilterLabel(criteria(), byId)).toBe('Warehouse B · Books only · Under 10 units at start');
   });
 
   it("never uses another warehouse's name, even when the lookup knows one", () => {
     // The lookup knows only WH_B (say, the count header's warehouse). The label
     // must not borrow it for criteria that were taken in WH_A.
-    const byId = (id: string) => (id === WH_B ? 'DC-9' : undefined);
-    expect(countFilterWarehouseName(criteria(), byId)).toBe('DC-4');
-    expect(countFilterLabel(criteria(), byId)).toBe('DC-4 · Books only · Under 10 units at start');
+    const byId = (id: string) => (id === WH_B ? 'Warehouse C' : undefined);
+    expect(countFilterWarehouseName(criteria(), byId)).toBe('Warehouse A');
+    expect(countFilterLabel(criteria(), byId)).toBe('Warehouse A · Books only · Under 10 units at start');
   });
 
   it('falls back to the stored name, then to "Warehouse unavailable"', () => {
@@ -207,17 +207,17 @@ describe('countFilterMatchSentence', () => {
 
 describe('zero and start sentences', () => {
   it('explains an empty preview with the warehouse and filters applied', () => {
-    expect(countFilterZeroPreview('DC-4', 'books', 10)).toBe(
-      'No records in DC-4 match Books only · Under 10 units. Change the filters above, or choose another warehouse.',
+    expect(countFilterZeroPreview('Warehouse A', 'books', 10)).toBe(
+      'No records in Warehouse A match Books only · Under 10 units. Change the filters above, or choose another warehouse.',
     );
-    expect(countFilterZeroPreview('F14 DC-4', 'books', 1)).toBe(
-      'No records in F14 DC-4 match Books only · Under 1 unit. Change the filters above, or choose another warehouse.',
+    expect(countFilterZeroPreview('F14 Warehouse A', 'books', 1)).toBe(
+      'No records in F14 Warehouse A match Books only · Under 1 unit. Change the filters above, or choose another warehouse.',
     );
   });
 
   it('explains a start that found nothing', () => {
-    expect(countFilterNothingMatchedAtStart('DC-4', 'books', 10)).toBe(
-      'Nothing matched when the count started: DC-4 · Books only · Under 10 units. Stock may have changed since the preview. Change the filters and try again.',
+    expect(countFilterNothingMatchedAtStart('Warehouse A', 'books', 10)).toBe(
+      'Nothing matched when the count started: Warehouse A · Books only · Under 10 units. Stock may have changed since the preview. Change the filters and try again.',
     );
   });
 

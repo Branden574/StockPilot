@@ -844,7 +844,7 @@ export default function NewItem() {
    * The server's manual-create auto-place resolves-or-CREATES the typed rack
    * and moves the opening stock onto it, silently. So before sending, a rack
    * that does not exist in the warehouse is confirmed, with near-matches
-   * offered first ("1-B does not exist in DC4 yet... Did you mean 17-B?").
+   * offered first ("1-B does not exist in Warehouse A yet... Did you mean 17-B?").
    * The racks are read FRESH here, not from the hint's copy, because another
    * operator may have added one since the screen opened.
    *

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** After an employee places an internal order at `/dashboard/orders/new`, offer them a one-click assistant on the success screen that opens a fully prefilled, plain-text Outlook compose window addressed To `dc4@sampleorg.test` and CC `jstone@site1.test` — carrying the canonical order number, the requester, the destination or pickup handoff, the needed-by date and every line item — falling back to `mailto:` then to the clipboard, never auto-sending, and never claiming a ticket was created.
+**Goal:** After an employee places an internal order at `/dashboard/orders/new`, offer them a one-click assistant on the success screen that opens a fully prefilled, plain-text Outlook compose window addressed To `wh-a@sampleorg.test` and CC `jstone@site1.test` — carrying the canonical order number, the requester, the destination or pickup handoff, the needed-by date and every line item — falling back to `mailto:` then to the clipboard, never auto-sending, and never claiming a ticket was created.
 
 **Architecture:** three layers, all client-side by necessity.
 
@@ -22,7 +22,7 @@
 
 Binding on every task. Copied in substance from the owner brief, `docs/superpowers/specs/2026-08-01-delivery-request-assistant-audit.md` ("Audit §n" / "R n") and `.superpowers/sdd/delivery-request-requirements-addendum.md` ("Addendum").
 
-1. **Recipients are `To: dc4@sampleorg.test` and `CC: jstone@site1.test`, defined ONCE as constants** (Task 2). Both addresses ride EVERY pathway: the Outlook URL, the mailto URL, the preview dialog and the clipboard text. Never both inside `to`. Never the CC in the body only.
+1. **Recipients are `To: wh-a@sampleorg.test` and `CC: jstone@site1.test`, defined ONCE as constants** (Task 2). Both addresses ride EVERY pathway: the Outlook URL, the mailto URL, the preview dialog and the clipboard text. Never both inside `to`. Never the CC in the body only.
 2. **The recipients are NEVER overridable by any client-controlled input** — not URL query params, not localStorage, not order notes, not requester-entered form values, not API parameters, not destination-site data. The builder takes NO recipient argument; it reads the constant. Outlook owns the final draft after it opens; StockPilot must always GENERATE both correctly.
 3. **StockPilot NEVER auto-sends and NEVER claims a ticket was created.** Allowed: "A copy will also be sent to jstone@site1.test." FORBIDDEN: "This ticket will be assigned to him", "Ticket created", "Ticket #", any claim of Zendesk assignment or receipt. The system records only that a DRAFT WAS OPENED.
 4. **The order is already persisted before the assistant appears.** Nothing in this feature may create a second order, re-submit, or mutate the existing order. No writes to `order_requests` or `order_request_lines` at all. The only write of any kind is one best-effort `audit_logs` row (Task 10).
@@ -37,7 +37,7 @@ Binding on every task. Copied in substance from the owner brief, `docs/superpowe
 13. **No emojis** anywhere — code, comments, copy, commit messages, docs, email body.
 14. **No Claude/Anthropic co-author trailer** on any commit. History is `Branden574` only.
 15. **`internal_notes` and every staff-only datum must never reach the body.** The builder takes an explicit allow-list of fields; it never spreads a DTO into a template. Nothing from reservations, assigned picker, `unit_cost_at_request` or `unit_price_at_request` appears (R7).
-16. **Never send a raw ISO timestamp to DC4.** Dates render through `formatOrgDateTime` from `apps/web/src/lib/timezone.ts` with the timezone label appended. Never introduce a `slice(0, 10)`-on-ISO pattern (R2).
+16. **Never send a raw ISO timestamp to Warehouse A.** Dates render through `formatOrgDateTime` from `apps/web/src/lib/timezone.ts` with the timezone label appended. Never introduce a `slice(0, 10)`-on-ISO pattern (R2).
 17. **Every surface prints the SAME order handle** — `formatOrderNumber(orderNumber)` from `@stockpilot/core`. The fabricated `SO-<uuid8>` is deleted, not worked around (Owner decision 2, R1).
 
 ### Owner decisions that override the brief
@@ -59,7 +59,7 @@ Binding on every task. Copied in substance from the owner brief, `docs/superpowe
 
 1. **Subject format for pickup orders.** Brief section 10 demands ONE consistent subject for Zendesk routing. This plan's default (Owner decision 1's stated default): keep the single `Delivery Request — StockPilot Order SO-000049 — <site or warehouse>` format for both types, and let the body's "Fulfillment Method: Pickup" carry the distinction. A pickup-specific subject is a SECOND format and needs the owner's explicit sign-off.
 2. **Is the recipient pair L4L-only or a product feature every org gets?** This plan hard-codes it (Task 2, with the reasoning). A per-org config column is the only option needing a migration and is explicitly deferred.
-3. **Zendesk intake contract** — does DC4's email intake need a subject prefix, a form token or a structured block to route correctly? Nothing in this repo touches email intake; we cannot detect a mis-route from the app side.
+3. **Zendesk intake contract** — does Warehouse A's email intake need a subject prefix, a form token or a structured block to route correctly? Nothing in this repo touches email intake; we cannot detect a mis-route from the app side.
 4. **Durable second home.** The success surface is React state and dies on refresh. `/dashboard/orders/[id]` already has the full `OrderRequestDetail` server-side and would host the same action naturally. This plan ships the success screen ONLY; the order-detail entry point is recorded as the recommended next phase (Task 12, section I) because it needs R8 handling (5 of 41 prod delivery orders have a NULL charter under a `NOT VALID` CHECK).
 
 ### Gaps where the brief's sections 1-40 are not on disk
@@ -119,14 +119,14 @@ The owner's brief is a chat message; only its tail (criteria 20 to section 42) a
 ```ts
 describe('successRefLine', () => {
   it('prints the CANONICAL order number, zero-padded, exactly as every other surface does', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7)).toBe(
-      'SO-000049 · DC4 · 7 units',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7)).toBe(
+      'SO-000049 · Warehouse A · 7 units',
     );
   });
 
   it('singularizes one unit', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-000049 · DC4 · 1 unit',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-000049 · Warehouse A · 1 unit',
     );
   });
 
@@ -134,20 +134,20 @@ describe('successRefLine', () => {
     // The old orderRef() produced "SO-B3F1C2D4", which looks canonical and is
     // not. When the number is genuinely unavailable we fall back to a handle
     // that is visibly NOT an SO number, so nobody searches for it.
-    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7);
-    expect(line).toBe('Order b3f1c2d4 · DC4 · 7 units');
+    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7);
+    expect(line).toBe('Order b3f1c2d4 · Warehouse A · 7 units');
     expect(line).not.toContain('SO-');
   });
 
   it('treats 0 as missing — order_number is a 1-based sequence', () => {
-    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 2)).toBe(
-      'Order b3f1c2d4 · DC4 · 2 units',
+    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 2)).toBe(
+      'Order b3f1c2d4 · Warehouse A · 2 units',
     );
   });
 
   it('pads a large number without truncating it', () => {
-    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-1234567 · DC4 · 1 unit',
+    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-1234567 · Warehouse A · 1 unit',
     );
   });
 });
@@ -169,14 +169,14 @@ Expected: FAIL — the import of `successRefLine` is undefined, reported as `No 
 
 ```ts
 /**
- * Success-state reference line, e.g. "SO-000049 · DC4 · 7 units".
+ * Success-state reference line, e.g. "SO-000049 · Warehouse A · 7 units".
  *
  * This used to be `orderRef()`, which rendered `SO-` plus the first 8 hex
  * characters of the order UUID. That string is visually indistinguishable from
  * the canonical `formatOrderNumber()` output but exists NOWHERE else in the
  * product — not in the orders list, not on the detail page, not in any email,
  * not on a pick or packing slip. An employee who quoted it (and, once the
- * delivery-request assistant ships, an employee who mails it to DC4) quoted a
+ * delivery-request assistant ships, an employee who mails it to Warehouse A) quoted a
  * number nobody can look up.
  *
  * The canonical number now reaches the client (createOrderRequestAction returns
@@ -297,7 +297,7 @@ The addendum's hardest security requirement: both addresses are defined ONCE and
 - Create: `apps/web/src/lib/site.test.ts`
 
 **Interfaces:**
-- Produces for Tasks 4, 5, 6, 7, 8, 10: `DELIVERY_REQUEST_EMAIL: { readonly to: 'dc4@sampleorg.test'; readonly cc: 'jstone@site1.test' }` and `DELIVERY_REQUEST_CC_NOTICE: string`.
+- Produces for Tasks 4, 5, 6, 7, 8, 10: `DELIVERY_REQUEST_EMAIL: { readonly to: 'wh-a@sampleorg.test'; readonly cc: 'jstone@site1.test' }` and `DELIVERY_REQUEST_CC_NOTICE: string`.
 - Consumes: nothing.
 
 **Steps:**
@@ -317,7 +317,7 @@ import { DELIVERY_REQUEST_CC_NOTICE, DELIVERY_REQUEST_EMAIL } from './site';
  */
 describe('DELIVERY_REQUEST_EMAIL', () => {
   it('is the exact approved pair', () => {
-    expect(DELIVERY_REQUEST_EMAIL.to).toBe('dc4@sampleorg.test');
+    expect(DELIVERY_REQUEST_EMAIL.to).toBe('wh-a@sampleorg.test');
     expect(DELIVERY_REQUEST_EMAIL.cc).toBe('jstone@site1.test');
   });
 
@@ -345,7 +345,7 @@ describe('DELIVERY_REQUEST_EMAIL', () => {
 describe('DELIVERY_REQUEST_CC_NOTICE', () => {
   it('states what the CC does WITHOUT claiming Zendesk assignment', () => {
     expect(DELIVERY_REQUEST_CC_NOTICE).toBe(
-      'The DC4 address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.',
+      'The Warehouse A address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.',
     );
   });
 
@@ -369,7 +369,7 @@ Expected: FAIL — `No "DELIVERY_REQUEST_EMAIL" export is defined on the "./site
 /**
  * Delivery-request assistant recipients — the ONE definition in the codebase.
  *
- * `to` is Learn4Life's DC4 intake mailbox: mail sent there becomes a Zendesk
+ * `to` is Learn4Life's Warehouse A intake mailbox: mail sent there becomes a Zendesk
  * ticket through Zendesk's EMAIL INTAKE, which is entirely outside this
  * application. Nothing in StockPilot talks to that intake, so StockPilot can
  * never confirm a ticket exists and must never say that it does.
@@ -395,13 +395,13 @@ Expected: FAIL — `No "DELIVERY_REQUEST_EMAIL" export is defined on the "./site
  * option that needs a migration and it is deliberately deferred.
  */
 export const DELIVERY_REQUEST_EMAIL = Object.freeze({
-  to: 'dc4@sampleorg.test',
+  to: 'wh-a@sampleorg.test',
   cc: 'jstone@site1.test',
 } as const);
 
 /** Helper text shown wherever the recipients are displayed. Accuracy, not optimism. */
 export const DELIVERY_REQUEST_CC_NOTICE =
-  'The DC4 address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.';
+  'The Warehouse A address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.';
 ```
 
 - [ ] **Step 4: Run the test to verify it passes.**
@@ -762,7 +762,7 @@ The whole email, assembled from plain data with no React, no DOM, no network and
 | Per-line note | Column exists; the storefront maps only `{itemId, quantity}` and **0 of 150** prod line rows have one | Omit. |
 | Unit of measure | Column exists but is not selected by the order path, and the data is messy free text (`unit` 446, `each` 12, `''` 11, `ea` 11, `pair` 8, `Pack of 2` 1) | Omit. Quantities read as bare counts, which is what the storefront itself shows. |
 
-**The honest substitute for a destination**, in descending order of confidence: site name + code (always present, already on screen as `summary.deliverTo`, and what DC4 staff already recognise); then the street address when the site has one; then nothing. The requester — whose name and email ARE reliable — is the honest person for DC4 to contact, so the body names them instead of a site contact.
+**The honest substitute for a destination**, in descending order of confidence: site name + code (always present, already on screen as `summary.deliverTo`, and what Warehouse A staff already recognise); then the street address when the site has one; then nothing. The requester — whose name and email ARE reliable — is the honest person for Warehouse A to contact, so the body names them instead of a site contact.
 
 **Pickup (Owner decision D1).** A pickup order has no destination in the data at all: `delivery_charter_id` is NULL by CHECK constraint, and `pickup_location_notes` is NULL on all 78 prod rows. The body therefore prints PICKUP FROM (the origin warehouse) and COLLECTED BY (the requester) and NO destination block whatsoever.
 
@@ -797,7 +797,7 @@ function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): Delivery
     orderNumber: 49,
     orderUrlBase: 'https://app.stockpilotusa.com',
     fulfillmentType: 'delivery',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
       name: 'CVW Clovis',
@@ -833,13 +833,13 @@ describe('buildDeliveryRequestDraft — recipients', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     expect(draft.to).toBe(DELIVERY_REQUEST_EMAIL.to);
     expect(draft.cc).toBe(DELIVERY_REQUEST_EMAIL.cc);
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 
   it('never puts either recipient in the body — the CC is a real field, not prose', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
-    expect(draft.body).not.toContain('dc4@sampleorg.test');
+    expect(draft.body).not.toContain('wh-a@sampleorg.test');
     expect(draft.body).not.toContain('jstone@site1.test');
   });
 
@@ -859,7 +859,7 @@ describe('buildDeliveryRequestDraft — recipients', () => {
         },
       }),
     );
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 });
@@ -879,7 +879,7 @@ describe('buildDeliveryRequestDraft — subject', () => {
     const draft = buildDeliveryRequestDraft(
       makeDraftInput({ fulfillmentType: 'pickup', destination: null }),
     );
-    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — DC4');
+    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — Warehouse A');
   });
 
   it('falls back to the warehouse when a delivery order somehow has no site', () => {
@@ -887,7 +887,7 @@ describe('buildDeliveryRequestDraft — subject', () => {
     // delivery rows have delivery_charter_id = NULL. New orders cannot reach
     // this state, but the builder must not print "undefined".
     const draft = buildDeliveryRequestDraft(makeDraftInput({ destination: null }));
-    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — DC4');
+    expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — Warehouse A');
     expect(draft.subject).not.toContain('undefined');
     expect(draft.subject).not.toContain('null');
   });
@@ -913,7 +913,7 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
   it('states the method, the origin, the destination and the needed-by date', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('Fulfillment method: Delivery');
-    expect(body).toContain('FROM (WAREHOUSE)\nDC4');
+    expect(body).toContain('FROM (WAREHOUSE)\nWarehouse A');
     expect(body).toContain('DELIVERY DESTINATION\nCVW Clovis (CVW-CLO)');
     expect(body).toContain('1200 Test Ave');
     expect(body).toContain('Fresno, California 93612');
@@ -1009,7 +1009,7 @@ describe('buildDeliveryRequestDraft — pickup body (owner decision: pickup gets
 
   it('names where to collect from and who is collecting', () => {
     const { body } = pickup();
-    expect(body).toContain('PICKUP FROM\nDC4 will-call desk');
+    expect(body).toContain('PICKUP FROM\nWarehouse A will-call desk');
     expect(body).toContain('COLLECTED BY\nCarsten Hartley-Fowler (carsten@site1.test)');
   });
 
@@ -1117,7 +1117,7 @@ describe('buildDeliveryRequestDraft — plain text and safety', () => {
 describe('buildDeliveryRequestDraft — condensed mode', () => {
   it('keeps both recipients, the subject, the counts and the link', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
     expect(draft.subject).toBe('Delivery Request — StockPilot Order SO-000049 — CVW Clovis');
     expect(draft.condensed).toBe(true);
@@ -1143,7 +1143,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
     );
   });
 
-  it('keeps the site name so DC4 still knows where it goes', () => {
+  it('keeps the site name so Warehouse A still knows where it goes', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
     expect(draft.body).toContain('CVW Clovis');
   });
@@ -1180,7 +1180,7 @@ describe('buildDeliveryRequestDraft — a 100-line order (the zod maximum)', () 
 
   it('keeps both recipients at that size', () => {
     const draft = buildDeliveryRequestDraft(bigInput(), { condensed: true });
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 });
@@ -1237,7 +1237,7 @@ export interface DeliveryRequestInput {
   destination: StorefrontCharter | null;
   /** Who the order is for — on-behalf-of name, else the viewer's name, else their email. */
   requestedFor: string;
-  /** The requester's email when known. The one contact DC4 can actually reach. */
+  /** The requester's email when known. The one contact Warehouse A can actually reach. */
   requesterEmail: string | null;
   /** Raw `datetime-local` value ('YYYY-MM-DDTHH:mm') or ''. NOT an ISO instant. */
   neededByLocal: string;
@@ -1475,7 +1475,7 @@ describe('buildOutlookComposeUrl', () => {
   it('carries to, cc, subject and body as REAL query parameters', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     const url = new URL(buildOutlookComposeUrl(draft));
-    expect(url.searchParams.get('to')).toBe('dc4@sampleorg.test');
+    expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
     expect(url.searchParams.get('subject')).toBe(draft.subject);
     expect(url.searchParams.get('body')).toBe(draft.body);
@@ -1521,7 +1521,7 @@ describe('buildOutlookComposeUrl', () => {
         ),
       ),
     );
-    expect(url.searchParams.get('to')).toBe('dc4@sampleorg.test');
+    expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
   });
 
@@ -1536,7 +1536,7 @@ describe('buildOutlookComposeUrl', () => {
 describe('buildMailtoUrl', () => {
   it('puts the To address in the PATH and the cc in the query string', () => {
     const url = buildMailtoUrl(buildDeliveryRequestDraft(makeDraftInput()));
-    expect(url.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(url.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
   });
 
   it('carries cc, subject and body, decodable back to the originals', () => {
@@ -1551,7 +1551,7 @@ describe('buildMailtoUrl', () => {
   it('carries the CC exactly once and never inside the To path segment', () => {
     const url = buildMailtoUrl(buildDeliveryRequestDraft(makeDraftInput()));
     expect(url.match(/[?&]cc=/g)).toHaveLength(1);
-    expect(url.slice(0, url.indexOf('?'))).toBe('mailto:dc4@sampleorg.test');
+    expect(url.slice(0, url.indexOf('?'))).toBe('mailto:wh-a@sampleorg.test');
   });
 
   it('keeps the CC in condensed mode and with everything optional missing', () => {
@@ -1568,7 +1568,7 @@ describe('buildClipboardText', () => {
   it('emits labelled TO / CC / SUBJECT / MESSAGE blocks', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     const text = buildClipboardText(draft);
-    expect(text).toContain('TO: dc4@sampleorg.test');
+    expect(text).toContain('TO: wh-a@sampleorg.test');
     expect(text).toContain('CC: jstone@site1.test');
     expect(text).toContain(`SUBJECT: ${draft.subject}`);
     expect(text).toContain('MESSAGE:');
@@ -1584,13 +1584,13 @@ describe('buildClipboardText', () => {
 
   it('names BOTH recipients — copy instructions that omit the CC are non-compliant', () => {
     const text = buildClipboardText(buildDeliveryRequestDraft(makeDraftInput()));
-    expect(text).toContain('dc4@sampleorg.test');
+    expect(text).toContain('wh-a@sampleorg.test');
     expect(text).toContain('jstone@site1.test');
   });
 
   it('keeps both recipients in condensed mode', () => {
     const text = buildClipboardText(buildDeliveryRequestDraft(makeDraftInput(), { condensed: true }));
-    expect(text).toContain('TO: dc4@sampleorg.test');
+    expect(text).toContain('TO: wh-a@sampleorg.test');
     expect(text).toContain('CC: jstone@site1.test');
   });
 });
@@ -1600,7 +1600,7 @@ describe('prepareDeliveryRequest', () => {
     const prepared = prepareDeliveryRequest(makeDraftInput());
     expect(prepared.draft.condensed).toBe(false);
     expect(prepared.outlookUrl.length).toBeLessThanOrEqual(DRAFT_URL_LIMIT);
-    expect(prepared.mailtoUrl.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(prepared.mailtoUrl.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
     expect(prepared.clipboardText).toContain('CC: jstone@site1.test');
   });
 
@@ -1640,7 +1640,7 @@ describe('prepareDeliveryRequest', () => {
     );
     const prepared = prepareDeliveryRequest(makeDraftInput({ lines, itemMap }));
     const url = new URL(prepared.outlookUrl);
-    expect(url.searchParams.get('to')).toBe('dc4@sampleorg.test');
+    expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
   });
 
@@ -1653,7 +1653,7 @@ describe('prepareDeliveryRequest', () => {
       }),
     );
     const url = new URL(prepared.outlookUrl);
-    expect(url.searchParams.getAll('to')).toEqual(['dc4@sampleorg.test']);
+    expect(url.searchParams.getAll('to')).toEqual(['wh-a@sampleorg.test']);
     expect(url.searchParams.getAll('cc')).toEqual(['jstone@site1.test']);
   });
 });
@@ -1779,7 +1779,7 @@ Expected: PASS. Record the total assertion count — it is quoted in the Task 12
 
 - [ ] **Step 5: Prove there is no second recipient literal in the codebase.**
 
-Run: `grep -rn "dc4@sampleorg.test\|jstone@site1.test" apps/web/src apps/mobile packages --include=*.ts --include=*.tsx | grep -v "site.test.ts" | grep -v "storefront-logic.test.ts"`
+Run: `grep -rn "wh-a@sampleorg.test\|jstone@site1.test" apps/web/src apps/mobile packages --include=*.ts --include=*.tsx | grep -v "site.test.ts" | grep -v "storefront-logic.test.ts"`
 Expected: exactly one line — the definition in `apps/web/src/lib/site.ts`. Any other production hit is a duplicated constant and must be removed.
 
 - [ ] **Step 6: Commit.**
@@ -1841,7 +1841,7 @@ function makeInput(overrides: Partial<DeliveryRequestInput> = {}): DeliveryReque
     orderNumber: 49,
     orderUrlBase: 'https://app.stockpilotusa.com',
     fulfillmentType: 'delivery',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
       name: 'CVW Clovis',
@@ -1942,7 +1942,7 @@ describe('DeliveryRequestAction — the primary Outlook path', () => {
     expect(open).toHaveBeenCalledTimes(1);
     const url = new URL(open.mock.calls[0]![0] as string);
     expect(url.origin + url.pathname).toBe('https://outlook.office.com/mail/deeplink/compose');
-    expect(url.searchParams.get('to')).toBe('dc4@sampleorg.test');
+    expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
     expect(url.searchParams.get('subject')).toContain('SO-000049');
     expect(url.searchParams.get('body')).toContain('CVW Clovis');
@@ -1986,7 +1986,7 @@ describe('DeliveryRequestAction — popup blocked', () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
     const mailto = String(assign.mock.calls[0]![0]);
-    expect(mailto.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(mailto.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
     const params = new URLSearchParams(mailto.slice(mailto.indexOf('?') + 1));
     expect(params.get('cc')).toBe('jstone@site1.test');
   });
@@ -2000,7 +2000,7 @@ describe('DeliveryRequestAction — popup blocked', () => {
     await user.click(screen.getByRole('button', { name: /Email delivery request/i }));
 
     const fallback = await screen.findByTestId('delivery-request-fallback');
-    expect(fallback).toHaveTextContent('dc4@sampleorg.test');
+    expect(fallback).toHaveTextContent('wh-a@sampleorg.test');
     expect(fallback).toHaveTextContent('jstone@site1.test');
     expect(screen.getByRole('button', { name: /Copy the details/i })).toBeInTheDocument();
   });
@@ -2033,7 +2033,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const copied = String(writeText.mock.calls[0]![0]);
-    expect(copied).toContain('TO: dc4@sampleorg.test');
+    expect(copied).toContain('TO: wh-a@sampleorg.test');
     expect(copied).toContain('CC: jstone@site1.test');
     expect(copied).toContain('SUBJECT: Delivery Request — StockPilot Order SO-000049');
     expect(copied).toContain('MESSAGE:');
@@ -2052,7 +2052,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const msg = String(toastSuccess.mock.calls.at(-1)![0]);
     expect(msg).toBe(
-      'Delivery request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+      'Delivery request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
     );
   });
 
@@ -2067,7 +2067,7 @@ describe('DeliveryRequestAction — clipboard fallback', () => {
     await user.click(await screen.findByRole('button', { name: /Copy the details/i }));
 
     const box = await screen.findByLabelText(/Delivery request text to copy manually/i);
-    expect((box as HTMLTextAreaElement).value).toContain('TO: dc4@sampleorg.test');
+    expect((box as HTMLTextAreaElement).value).toContain('TO: wh-a@sampleorg.test');
     expect((box as HTMLTextAreaElement).value).toContain('CC: jstone@site1.test');
     expect(toastError).toHaveBeenCalled();
   });
@@ -2297,7 +2297,7 @@ import DeliveryRequestAction from './delivery-request-action';
 - [ ] **Step 5: Widen `ReviewSummary` for the two values the email needs.** In the same file, add to `ReviewSummary` (lines 185-191):
 
 ```ts
-  /** The requester's email — the one contact DC4 can reliably reach. */
+  /** The requester's email — the one contact Warehouse A can reliably reach. */
   requesterEmail: string | null;
   /** `organizations.timezone`; the draft renders needed-by in it. */
   orgTimezone: string;
@@ -2412,7 +2412,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('EMAIL RECIPIENTS');
-    expect(dialog).toHaveTextContent('dc4@sampleorg.test');
+    expect(dialog).toHaveTextContent('wh-a@sampleorg.test');
     expect(dialog).toHaveTextContent('jstone@site1.test');
   });
 
@@ -2423,7 +2423,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent(
-      'The DC4 address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.',
+      'The Warehouse A address creates the delivery-request ticket. A copy will also be sent to jstone@site1.test.',
     );
     expect(dialog.textContent?.toLowerCase()).not.toContain('assigned to');
   });
@@ -2452,7 +2452,7 @@ describe('DeliveryRequestAction — preview dialog', () => {
     await user.click(screen.getByRole('button', { name: /Open in Outlook/i }));
 
     const url = new URL(open.mock.calls[0]![0] as string);
-    expect(url.searchParams.get('to')).toBe('dc4@sampleorg.test');
+    expect(url.searchParams.get('to')).toBe('wh-a@sampleorg.test');
     expect(url.searchParams.get('cc')).toBe('jstone@site1.test');
   });
 
@@ -2674,7 +2674,7 @@ The brief's hardest non-functional requirement and the one most easily lost: the
 
 1. **There is no `Alert` component.** `apps/web/src/components/ui/alert.tsx` does not exist and there are zero imports of `@/components/ui/alert`. The notice reuses the repo's hand-rolled inline banner pattern (28 occurrences of `bg-destructive/10` / `border-destructive/40` on plain divs, e.g. `dashboard/orders/[id]/page.tsx:855-861`) — but rendered with an `sf-note` class inside the storefront so it does not import Tailwind semantics into hand-rolled CSS. Introducing the first `Alert` is out of scope for this feature.
 2. **The existing success paragraph makes a claim of its own.** `storefront-overlays.tsx:353-357` says "Your manager has been notified. You'll get an email when it's approved and stock is reserved for delivery." Verify that claim is still true against the notification path before shipping copy beside it; if it is true, leave it, and make sure the new notice does not contradict it. A fresh internal order is inserted at `'pending_approval'` — not approved, not reserved, not scheduled.
-3. **Repeated clicks.** Nothing prevents an employee pressing the button three times and sending DC4 three near-identical emails. We cannot detect a send, so we warn rather than block: the second and later opens are still allowed (the first draft may have been closed by accident) but the UI says a draft was already opened for this order.
+3. **Repeated clicks.** Nothing prevents an employee pressing the button three times and sending Warehouse A three near-identical emails. We cannot detect a send, so we warn rather than block: the second and later opens are still allowed (the first draft may have been closed by accident) but the UI says a draft was already opened for this order.
 
 **Files:**
 - Modify: `apps/web/src/components/orders/storefront/delivery-request-action.tsx`
@@ -2707,7 +2707,7 @@ describe('DeliveryRequestAction — honesty', () => {
       'ticket created',
       'ticket submitted',
       'ticket has been',
-      'request submitted to dc4',
+      'request submitted to warehouse-a',
       'assigned to',
       'we have sent',
       'email sent',
@@ -2729,7 +2729,7 @@ describe('DeliveryRequestAction — honesty', () => {
     await user.click(btn);
     const repeat = await screen.findByTestId('delivery-request-repeat');
     expect(repeat).toHaveTextContent(
-      'You have already opened a draft for this order. Sending more than one creates duplicate requests for DC4.',
+      'You have already opened a draft for this order. Sending more than one creates duplicate requests for Warehouse A.',
     );
     // Still allowed — the first draft may have been closed by accident.
     expect(btn).toBeEnabled();
@@ -2827,7 +2827,7 @@ function renderSuccess(overrides: Record<string, unknown> = {}) {
     itemMap: new Map([['i-1', ITEM]]),
     notes: 'Please stage these by Friday.',
     summary: {
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       method: 'delivery' as const,
       deliverTo: 'CVW Clovis',
       requestedFor: 'Carsten Hartley-Fowler',
@@ -2861,7 +2861,7 @@ beforeEach(() => {
 describe('ReviewModal success stage', () => {
   it('prints the CANONICAL order number, never a uuid-derived SO- handle', () => {
     renderSuccess();
-    expect(screen.getByText('SO-000049 · DC4 · 5 units')).toBeInTheDocument();
+    expect(screen.getByText('SO-000049 · Warehouse A · 5 units')).toBeInTheDocument();
   });
 
   it('renders the delivery-request action alongside View order and Done', () => {
@@ -2874,9 +2874,9 @@ describe('ReviewModal success stage', () => {
   it('renders the action for a PICKUP order too (owner decision D1)', () => {
     renderSuccess({
       summary: {
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         method: 'pickup',
-        deliverTo: 'DC4 will-call desk',
+        deliverTo: 'Warehouse A will-call desk',
         requestedFor: 'Carsten Hartley-Fowler',
         requesterEmail: 'carsten@site1.test',
         orgTimezone: 'America/Los_Angeles',
@@ -2914,7 +2914,7 @@ describe('ReviewModal success stage', () => {
           itemMap: new Map(),
           notes: '',
           summary: {
-            warehouseName: 'DC4',
+            warehouseName: 'Warehouse A',
             method: 'delivery',
             deliverTo: 'CVW Clovis',
             requestedFor: 'X',
@@ -2952,7 +2952,7 @@ Expected: FAIL — `Unable to find an element by: [data-testid="delivery-request
    * We cannot detect a send — no integration observes the mailbox — so a repeat
    * is warned about, not blocked. Blocking would strand an employee whose first
    * draft was closed by accident, which is the more common case; sending two
-   * near-identical requests to DC4 is the less common but noisier one, so it
+   * near-identical requests to Warehouse A is the less common but noisier one, so it
    * gets a visible warning.
    */
   const [draftCount, setDraftCount] = React.useState(0);
@@ -2982,7 +2982,7 @@ and render the three notices, the first two immediately after the buttons and th
       {draftCount > 1 && (
         <p className="sf-note sf-note-warn" data-testid="delivery-request-repeat" role="status">
           You have already opened a draft for this order. Sending more than one creates duplicate
-          requests for DC4.
+          requests for Warehouse A.
         </p>
       )}
 
@@ -3105,7 +3105,7 @@ describe('ReviewModal accessibility', () => {
           itemMap: new Map([['i-1', ITEM]]),
           notes: '',
           summary: {
-            warehouseName: 'DC4',
+            warehouseName: 'Warehouse A',
             method: 'delivery',
             deliverTo: 'CVW Clovis',
             requestedFor: 'Carsten Hartley-Fowler',
@@ -3167,7 +3167,7 @@ describe('DeliveryRequestAction accessibility', () => {
     expect(live).toHaveAttribute('aria-atomic', 'true');
     await waitFor(() =>
       expect(live).toHaveTextContent(
-        'Delivery request copied. Create a new email to dc4@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
+        'Delivery request copied. Create a new email to wh-a@sampleorg.test, CC jstone@site1.test, and paste the copied details.',
       ),
     );
   });
@@ -3387,7 +3387,7 @@ describe('recordDeliveryRequestDraftedAction', () => {
 
     const payload = auditSpy.mock.calls[0]![0] as { extra: Record<string, unknown> };
     expect(payload.extra).toEqual({
-      recipient_type: 'dc4-delivery-request',
+      recipient_type: 'warehouse-a-delivery-request',
       included_cc_recipient: true,
       is_condensed: true,
     });
@@ -3415,7 +3415,7 @@ describe('recordDeliveryRequestDraftedAction', () => {
     await recordDeliveryRequestDraftedAction({ orderId: ORDER, isCondensed: false });
 
     const serialized = JSON.stringify(auditSpy.mock.calls[0]![0]);
-    expect(serialized).not.toContain('dc4@sampleorg.test');
+    expect(serialized).not.toContain('wh-a@sampleorg.test');
     expect(serialized).not.toContain('jstone@site1.test');
   });
 
@@ -3455,7 +3455,7 @@ Expected: FAIL — `Failed to resolve import "./delivery-request"`. Record the r
    * from the order-success screen. It records that a draft was OPENED and
    * nothing more: StockPilot cannot observe whether the employee pressed Send,
    * cannot confirm the message arrived, and cannot know whether a Zendesk
-   * ticket was created — DC4's intake is email-based and entirely outside this
+   * ticket was created — Warehouse A's intake is email-based and entirely outside this
    * application. Never widen this event's meaning.
    *
    * No migration: audit_logs.event is plain text with no CHECK and no enum
@@ -3514,7 +3514,7 @@ export async function recordDeliveryRequestDraftedAction(input: {
       entityType: 'order_request',
       entityId: parsed.data.orderId,
       extra: {
-        recipient_type: 'dc4-delivery-request',
+        recipient_type: 'warehouse-a-delivery-request',
         included_cc_recipient: true,
         is_condensed: parsed.data.isCondensed,
       },
@@ -3684,7 +3684,7 @@ Expected: on `feat/delivery-request-assistant`, ten local commits (Tasks 1-10), 
 
 ```bash
 git diff --stat main -- supabase/
-grep -rn "dc4@sampleorg.test\|jstone@site1.test" apps/web/src apps/mobile packages --include=*.ts --include=*.tsx | grep -v ".test."
+grep -rn "wh-a@sampleorg.test\|jstone@site1.test" apps/web/src apps/mobile packages --include=*.ts --include=*.tsx | grep -v ".test."
 grep -rn "orderRef" apps/web/src apps/mobile packages
 ```
 
@@ -3831,7 +3831,7 @@ Every criterion the addendum records, and the task that satisfies it.
 
 The owner's brief is a chat message; only its tail and the CC rules were captured. These four points needed a section 1-40 detail that neither the addendum nor the audit records. Each is resolved here with a stated default that must be confirmed, not assumed correct.
 
-1. **The exact subject string.** Section 10 is known to demand ONE consistent format for Zendesk routing, but the format itself is not on disk. This plan uses `Delivery Request — StockPilot Order SO-000049 — <site or warehouse>` for both fulfillment types. If the brief specified different words, a different separator, or a routing prefix that DC4's intake filters on, the subject in Task 4 must change and the tests with it.
+1. **The exact subject string.** Section 10 is known to demand ONE consistent format for Zendesk routing, but the format itself is not on disk. This plan uses `Delivery Request — StockPilot Order SO-000049 — <site or warehouse>` for both fulfillment types. If the brief specified different words, a different separator, or a routing prefix that Warehouse A's intake filters on, the subject in Task 4 must change and the tests with it.
 2. **The exact body template.** The audit establishes which FIELDS exist; the brief's actual headings, ordering and wording are not recorded. This plan's block order (header, method/status, from, destination or pickup, needed by, items, notes, link, footer) is a reasoned construction, not a transcription.
 3. **Whether a "requester site" was required.** Section 41-D asks for a "requester site" mapping. No such datum exists on the internal storefront — the only site on an order is the delivery charter, and the requester's own site is not captured anywhere. The report records it as ABSENT. If the brief meant the requester's home charter, that is a new data-capture requirement and a separate spec.
 4. **The precise on-screen copy** for the "does not create a ticket" notice, the duplicate warning and the truncation disclosure. The addendum fixes the post-copy sentence verbatim and this plan uses it exactly; the other three sentences are written to the brief's stated PRINCIPLE (accuracy over optimism, never claim a ticket) rather than to recorded strings. If the brief specified wording, replace them and update the assertions in Tasks 6 and 8.
@@ -3844,7 +3844,7 @@ None blocks starting this plan. Each blocks the thing it names.
 
 1. **Pickup subject format.** Keep the single "Delivery Request" subject for pickup orders (this plan's default, which keeps Zendesk routing uniform), or introduce a second pickup-specific format? A second format needs explicit sign-off.
 2. **Is the recipient pair L4L-only, or a product feature every org gets?** Hard-coded today. Per-org configuration is the only option that needs a migration.
-3. **What is DC4's real Zendesk intake contract?** A required subject prefix, a ticket-form token or a structured body block would change Task 4's output. We cannot detect a mis-route from the app side.
+3. **What is Warehouse A's real Zendesk intake contract?** A required subject prefix, a ticket-form token or a structured body block would change Task 4's output. We cannot detect a mis-route from the app side.
 4. **Should the assistant have a durable second home on `/dashboard/orders/[id]`?** Recommended as the next phase (Task 12 section I). It needs R8 handling for the 5 orphaned delivery orders and a decision on who may draft one.
 5. **Who may draft a delivery request?** Today anyone with `orders:request` reaches the success screen and inherits the existing gate. Should it be narrowed to a role?
-6. **Is the street address worth carrying at all?** This plan carries it (one column on an already-cached loader, cache key bumped). Given 4 of 16 sites have none and at least one has a typo, site name plus code alone may serve DC4 better.
+6. **Is the street address worth carrying at all?** This plan carries it (one column on an already-cached loader, cache key bumped). Given 4 of 16 sites have none and at least one has a typo, site name plus code alone may serve Warehouse A better.

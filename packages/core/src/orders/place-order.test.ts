@@ -1936,7 +1936,7 @@ describe('readOrderRefusalDetails', () => {
 describe('the words', () => {
   const ctx = {
     surface: 'phone' as const,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     itemName: (id: string) => ({ [ITEM_A]: 'Backpack', [ITEM_B]: 'Mug' })[id] ?? null,
   };
   const d = (patch: Record<string, unknown>) => readOrderRefusalDetails(patch);
@@ -1960,7 +1960,7 @@ describe('the words', () => {
       "This order request was started by a different account, so it wasn't sent.",
     );
     expect(orderRefusalCopy('site_not_available', d({ site: 'not_serviced' }), ctx)).toBe(
-      "DC4 doesn't deliver to that site anymore. Choose another site.",
+      "Warehouse A doesn't deliver to that site anymore. Choose another site.",
     );
     expect(orderRefusalCopy('site_not_available', d({ site: 'inactive' }), ctx)).toBe(
       ORDER_SITE_INACTIVE_COPY,

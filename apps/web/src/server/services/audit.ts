@@ -352,7 +352,7 @@ export type AuditEvent =
    * from the order-success screen. It records that a draft was OPENED and
    * nothing more: StockPilot cannot observe whether the employee pressed Send,
    * cannot confirm the message arrived, and cannot know whether a Zendesk
-   * ticket was created — DC4's intake is email-based and entirely outside this
+   * ticket was created — Warehouse A's intake is email-based and entirely outside this
    * application. Never widen this event's meaning.
    *
    * No migration: audit_logs.event is plain text with no CHECK and no enum

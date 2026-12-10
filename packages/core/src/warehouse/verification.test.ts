@@ -212,11 +212,11 @@ describe('verificationSummaryCopy: every state', () => {
     const warehouse = summary({
       lastCount: count({
         countedLocationId: 'wh',
-        countedLocation: { name: 'DC4', kind: null, type: 'warehouse', archived: false },
+        countedLocation: { name: 'Warehouse A', kind: null, type: 'warehouse', archived: false },
       }),
     });
     expect(verificationSummaryCopy(warehouse, { timeZone: TZ }).scope).toBe(
-      'Counted while DC4 was its only place outside Staging',
+      'Counted while Warehouse A was its only place outside Staging',
     );
     // A server that sends no type: a NULL-kind location is a Site (core
     // isSiteLocation's catch-all), so never a shelf.

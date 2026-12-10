@@ -16,7 +16,7 @@ import {
  *
  * On 2026-09-24 an item meant for rack 17-B was saved as "1-B". A manual
  * create resolves-or-CREATES the rack its opening stock is typed onto, so a
- * new rack 1-B appeared in DC4 and 130 units moved onto it. The phone has
+ * new rack 1-B appeared in Warehouse A and 130 units moved onto it. The phone has
  * asked first since #249; the web item form never did, and the server created
  * whatever rack any caller typed.
  *
@@ -58,17 +58,17 @@ function location(id: string, name: string, over: Record<string, unknown> = {}) 
   };
 }
 
-/** DC4's racks, the set the phone guard's own test uses (create-rack-check.test.ts). */
-const DC4_RACKS = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'].map((n) =>
+/** Warehouse A's racks, the set the phone guard's own test uses (create-rack-check.test.ts). */
+const WAREHOUSE_A_RACKS = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'].map((n) =>
   location(`rack-${n.toLowerCase()}`, n),
 );
 
 /**
- * Five rows named 1-B that are NOT DC4's rack 1-B: a crate, a Site
+ * Five rows named 1-B that are NOT Warehouse A's rack 1-B: a crate, a Site
  * (locations.kind NULL is a Site), another warehouse's rack, a deleted rack
  * and another organization's rack. None of them may stop the question.
  */
-const NOT_DC4_RACK_1B = [
+const NOT_WAREHOUSE_A_RACK_1B = [
   location('crate-1b', '1-B', { kind: 'crate' }),
   location('site-1b', '1-B', { kind: null }),
   location('rack-1b-wh2', '1-B', { warehouse_id: 'wh-2' }),
@@ -76,15 +76,15 @@ const NOT_DC4_RACK_1B = [
   location('rack-1b-other-org', '1-B', { organization_id: 'org-other' }),
 ];
 
-const LOCATIONS = [...DC4_RACKS, ...NOT_DC4_RACK_1B];
+const LOCATIONS = [...WAREHOUSE_A_RACKS, ...NOT_WAREHOUSE_A_RACK_1B];
 
 const WAREHOUSES = [
-  { id: 'wh-1', organization_id: ORG, name: 'DC4' },
+  { id: 'wh-1', organization_id: ORG, name: 'Warehouse A' },
   { id: 'wh-2', organization_id: ORG, name: 'DC5' },
 ];
 
 const INCIDENT_MESSAGE =
-  '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?';
+  '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?';
 
 const BASE = {
   name: 'Test item',
@@ -394,7 +394,7 @@ describe('InventoryService.create asks before it creates a rack', () => {
   // right after a question that promised the move.
   describe('a member whose yes cannot put the stock on the new rack', () => {
     const STAFF_MESSAGE =
-      '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?';
+      '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?';
 
     it('a Staff member is told they cannot create the rack, and nothing is written', async () => {
       const stub = buildStub();
@@ -478,7 +478,7 @@ describe('InventoryService.create asks before it creates a rack', () => {
       expect(e.details).toMatchObject({
         title: 'Rack 1-B does not exist',
         message:
-          '1-B does not exist in DC4 yet, and moving stock onto a rack needs the Transfer stock permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
+          '1-B does not exist in Warehouse A yet, and moving stock onto a rack needs the Transfer stock permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
         canCreateRack: false,
       });
 
@@ -655,7 +655,7 @@ describe('InventoryService.bulkCreateSizedVariants asks once for the whole run',
       label: '1-B',
       title: 'Create new rack 1-B?',
       message:
-        '1-B does not exist in DC4 yet. Continuing creates it and moves 15 units into it. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet. Continuing creates it and moves 15 units into it. Did you mean 17-B or 18-B?',
       suggestions: ['17-B', '18-B'],
       canCreateRack: true,
     });
@@ -698,7 +698,7 @@ describe('InventoryService.bulkCreateSizedVariants asks once for the whole run',
     expect(e.details).toMatchObject({
       title: 'Rack 1-B does not exist',
       message:
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 15 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 15 units on a rack. Did you mean 17-B or 18-B?',
       canCreateRack: false,
     });
     expect(writes(stub)).toEqual([]);
@@ -796,7 +796,7 @@ describe('InventoryService.duplicateItem asks before the copy is made', () => {
       'inventory_items.select': { data: { sku: 'SP-POLO', warehouse_id: 'wh-1' }, error: null },
       'rpc:duplicate_inventory_item': { data: 'dup-1', error: null },
       'item_stock_levels.select': {
-        data: [{ item_id: 'dup-1', location_id: 'site-dc4', quantity: 4 }],
+        data: [{ item_id: 'dup-1', location_id: 'site-warehouse-a', quantity: 4 }],
         error: null,
       },
     });
@@ -809,7 +809,7 @@ describe('InventoryService.duplicateItem asks before the copy is made', () => {
 
     expect(e.code).toBe('conflict');
     expect(e.message).toBe(
-      '1-B does not exist in DC4 yet. Continuing creates it and moves 4 units into it. Did you mean 17-B or 18-B?',
+      '1-B does not exist in Warehouse A yet. Continuing creates it and moves 4 units into it. Did you mean 17-B or 18-B?',
     );
     expect(writes(stub)).toEqual([]);
   });
@@ -855,9 +855,9 @@ describe('InventoryService.duplicateItem asks before the copy is made', () => {
         data: [
           {
             item_id: 'dup-1',
-            location_id: 'site-dc4',
+            location_id: 'site-warehouse-a',
             quantity: 4,
-            locations: { name: 'DC4', kind: null, type: null },
+            locations: { name: 'Warehouse A', kind: null, type: null },
           },
         ],
         error: null,
@@ -894,7 +894,7 @@ describe('InventoryService.duplicateItem asks before the copy is made', () => {
     expect(e.details).toMatchObject({
       title: 'Rack 1-B does not exist',
       message:
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 4 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 4 units on a rack. Did you mean 17-B or 18-B?',
       canCreateRack: false,
     });
     expect(writes(stub)).toEqual([]);
@@ -912,7 +912,7 @@ describe('InventoryService.duplicateItem asks before the copy is made', () => {
       'inventory_items.select': { data: { sku: 'SP-POLO', warehouse_id: 'wh-1' }, error: null },
       'rpc:duplicate_inventory_item': { data: 'dup-1', error: null },
       'item_stock_levels.select': {
-        data: [{ item_id: 'dup-1', location_id: 'site-dc4', quantity: 4 }],
+        data: [{ item_id: 'dup-1', location_id: 'site-warehouse-a', quantity: 4 }],
         error: null,
       },
       'rpc:transfer_stock': { data: null, error: { message: 'insufficient stock' } },

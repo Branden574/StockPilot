@@ -62,7 +62,7 @@ export interface DeliveryRequestOrderLine {
  * the surface's own already-resolved display label) that the fallbacks need.
  *
  * Mapping happens in one place so a missing column is a type error rather than
- * a blank line in an email nobody reads until DC4 asks what happened.
+ * a blank line in an email nobody reads until Warehouse A asks what happened.
  */
 export interface DeliveryRequestOrderData {
   id: string;
@@ -104,7 +104,7 @@ export interface DeliveryRequestOrderData {
  * a null, never a stand-in that reads like real data — the builder owns the
  * honest admissions ("(warehouse not recorded)", "(requester not recorded)")
  * and states them in one voice across both surfaces. Inventing a value here
- * would launder a gap into something DC4 would act on.
+ * would launder a gap into something Warehouse A would act on.
  *
  * The one field with a real default is `orgTimezone`: a delivery time printed
  * in no zone at all is worse than one printed in the documented fallback. That
@@ -142,7 +142,7 @@ export function buildDeliveryRequestInput(
     // display label the surface already resolved. `?? ''` because the builder's
     // input takes a string and turns a blank into "(requester not recorded)".
     requestedFor: resolveRequesterIdentity(order.requesterName, order.requesterLabel) ?? '',
-    // THE CONTACT DC4 CAN ACTUALLY REACH. `requester_email` is NULL on
+    // THE CONTACT Warehouse A CAN ACTUALLY REACH. `requester_email` is NULL on
     // internal self-submitted orders — 46 of 103 prod rows — while the joined
     // `user_profiles.email` is populated. Without this fallback the common case
     // drafts with no requester email at all and the recipient cannot reply.

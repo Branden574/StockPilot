@@ -105,7 +105,7 @@ beforeEach(() => {
   listMock.mockResolvedValue({ items: [sampleItem], total: 1 });
   listByIdsMock.mockResolvedValue({ items: [sampleItem], total: 1 });
   categoriesList.mockResolvedValue([{ id: 'c1', name: 'Electronics' }]);
-  locationsList.mockResolvedValue([{ id: 'l1', name: 'DC4' }]);
+  locationsList.mockResolvedValue([{ id: 'l1', name: 'Warehouse A' }]);
   suppliersList.mockResolvedValue([{ id: 's1', name: 'Acme' }]);
   warehousesList.mockResolvedValue([{ id: 'w1', name: 'North WH' }]);
   chartersList.mockResolvedValue([{ id: 'ch1', name: 'Visalia' }]);
@@ -119,7 +119,7 @@ describe('buildInventoryExportRows', () => {
     const r = res.rows[0]!;
     expect(r.name).toBe('Lenovo 300e');
     expect(r.category).toBe('Electronics');
-    expect(r.primary_location).toBe('DC4');
+    expect(r.primary_location).toBe('Warehouse A');
     expect(r.supplier).toBe('Acme');
     expect(r.warehouse).toBe('North WH');
     expect(r.charter).toBe('Visalia');

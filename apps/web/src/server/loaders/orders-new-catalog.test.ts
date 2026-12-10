@@ -600,7 +600,7 @@ describe("loadCatalogItems — the caller's own client (a Bearer request)", () =
 
 /* ---- every orderable item, not the first 500 by name ---- */
 
-// Production, 2026-09-25: DC4 held 565 orderable items and the catalog read
+// Production, 2026-09-25: Warehouse A held 565 orderable items and the catalog read
 // only the first 500 by name, so "The Distance Between Us", "The Hunger Games
 // Book 1" and "The Outsiders" (after "Suitcase") could not be found or ordered.
 // The storefront's search runs over these rows, so a row left out is gone.
@@ -609,7 +609,7 @@ describe('loadCatalogItems — every orderable item in the warehouse', () => {
     vi.clearAllMocks();
   });
 
-  it('returns items past the old 500-row cut-off (the DC4 shape)', async () => {
+  it('returns items past the old 500-row cut-off (the Warehouse A shape)', async () => {
     const rows: Array<Row & { name: string }> = [];
     for (let i = 0; i < 499; i += 1) {
       rows.push({ ...item(`a-${i}`, WH, null, CAT_X), name: `A item ${String(i).padStart(3, '0')}` });

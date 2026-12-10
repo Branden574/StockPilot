@@ -309,7 +309,7 @@ describe('both lists — the location filter is the web rule (B28, 2026-10-25)',
   // matched stock HELD at the chosen site, which since the no-rack rule (#253)
   // can only be stock left there by mistake: stock nobody placed waits in
   // Unplaced and racks are their own locations. It listed a handful of
-  // leftovers for "DC4" while the web listed every DC4 record.
+  // leftovers for "Warehouse A" while the web listed every Warehouse A record.
   for (const [name, src] of screens) {
     it(`${name}: a record matches on its primary location, never on its holdings`, () => {
       const body = loadBody(src);

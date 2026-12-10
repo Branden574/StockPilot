@@ -104,7 +104,7 @@ function order(over: Partial<DeliveryRequestOrderData> = {}): DeliveryRequestOrd
   return {
     id: '9f8e7d6c-5b4a-4321-9876-543210fedcba',
     orderNumber: 80,
-    warehouseName: 'Fresno DC4',
+    warehouseName: 'Fresno Warehouse A',
     requesterName: 'Jane Smith',
     requesterLabel: 'Jane Smith',
     requesterEmail: 'jane@site1.test',
@@ -296,10 +296,10 @@ describe('CC GATE at the actual openURL call site (not merely in the composer)',
     });
     expect(res).toEqual({ outcome: 'opened', used: 'default-mail' });
     const url = vi.mocked(Linking.openURL).mock.calls[0]![0] as string;
-    expect(url.startsWith('mailto:dc4@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
+    expect(url.startsWith('mailto:wh-a@sampleorg.test?cc=jstone%40site1.test')).toBe(true);
   });
 
-  it('exactly ONE openURL per tap — never auto-retried into a duplicate request to DC4', async () => {
+  it('exactly ONE openURL per tap — never auto-retried into a duplicate request to Warehouse A', async () => {
     const prepared = prepareOrderDeliveryRequest(order(), RECIPIENTS, true);
     await openDeliveryRequestDraft('outlook', prepared, 'ios', () => {});
     expect(Linking.openURL).toHaveBeenCalledTimes(1);
@@ -357,7 +357,7 @@ describe('CC GATE at the actual openURL call site (not merely in the composer)',
 // pinned per-feature here AND in maintenance-email-actions.test.ts so a
 // future de-share of the opener cannot silently drop it from either — the
 // screens' `disabled` props demonstrably do not close the same-frame window;
-// two calls in one frame both opened before this existed, and for DC4 two
+// two calls in one frame both opened before this existed, and for Warehouse A two
 // compose screens are two real delivery requests).
 // =========================================================================
 
@@ -1057,7 +1057,7 @@ describe('buildDeliveryRequestInput', () => {
     // mapping copies it verbatim and reads nothing recipient-shaped off the
     // order row.
     const input = buildDeliveryRequestInput(order(), RECIPIENTS);
-    expect(input.recipients.to).toBe('dc4@sampleorg.test');
+    expect(input.recipients.to).toBe('wh-a@sampleorg.test');
     expect(input.recipients.cc).toBe('jstone@site1.test');
     const configured = buildDeliveryRequestInput(order(), CONFIGURED);
     expect(configured.recipients.to).toBe('warehouse-intake@acme-tenant.invalid');
@@ -1071,7 +1071,7 @@ describe('buildDeliveryRequestInput', () => {
   it('falls back to the JOINED profile email when the denormalized column is null (internal self-submits)', () => {
     // The real defect this guards: internal orders leave requester_email NULL,
     // and the profile email was already fetched but thrown away — so most
-    // internal orders would have drafted with no contact for DC4 at all.
+    // internal orders would have drafted with no contact for Warehouse A at all.
     const input = buildDeliveryRequestInput(
       order({ requesterEmail: null, requesterProfileEmail: 'jane@site1.test' }), RECIPIENTS);
     expect(input.requesterEmail).toBe('jane@site1.test');
@@ -1207,7 +1207,7 @@ describe('copy', () => {
     expect(DUPLICATE_WARNING).toBe(
       'You have already opened a draft for this order. Sending more than one creates duplicate requests for the warehouse.',
     );
-    expect(DUPLICATE_WARNING).not.toMatch(/DC4/);
+    expect(DUPLICATE_WARNING).not.toMatch(/Warehouse A/);
   });
 
   /**

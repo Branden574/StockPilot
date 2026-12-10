@@ -144,7 +144,7 @@ const SOURCE_ROW = {
   unitCost: 42,
   retailPrice: 89,
   category: 'Mathematics',
-  primaryLocation: 'DC4',
+  primaryLocation: 'Warehouse A',
   supplier: '',
   warehouse: 'North',
   charter: 'Generic',

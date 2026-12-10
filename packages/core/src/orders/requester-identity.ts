@@ -32,7 +32,7 @@
  * accepts an external address validates it with `z.string().trim().email()`. So
  * this is a latent divergence rather than a live incident — but the column is
  * plain nullable text with no CHECK, both surfaces claim to send the same
- * message, and the cost of the two disagreeing is a delivery request DC4 cannot
+ * message, and the cost of the two disagreeing is a delivery request Warehouse A cannot
  * reply to. Unifying is a one-line change; discovering the drift from a
  * warehouse phone call is not.
  */

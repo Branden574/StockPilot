@@ -132,7 +132,7 @@ describe('DuplicateItemDialog: a book copy waits in Unplaced', () => {
   it('names the place a book copy stock was left when it could not be moved', async () => {
     vi.mocked(duplicateItemAction).mockResolvedValueOnce({
       ok: true,
-      data: { id: 'dup-b', stockLeftAt: { locationName: 'DC4' } },
+      data: { id: 'dup-b', stockLeftAt: { locationName: 'Warehouse A' } },
     } as never);
     render(<DuplicateItemDialog itemId={ITEM_ID} itemName="Maus I" itemType="book" />);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -141,7 +141,7 @@ describe('DuplicateItemDialog: a book copy waits in Unplaced', () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard/inventory/dup-b'));
     expect(toast.warning).toHaveBeenCalledWith(
-      'Duplicated "Maus I", but its stock could not be moved to Unplaced: it is still at DC4. Check before picking.',
+      'Duplicated "Maus I", but its stock could not be moved to Unplaced: it is still at Warehouse A. Check before picking.',
       { duration: 10000 },
     );
     expect(toast.success).not.toHaveBeenCalled();

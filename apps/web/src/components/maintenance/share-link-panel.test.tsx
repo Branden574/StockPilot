@@ -68,7 +68,7 @@ afterEach(() => {
 const FORBIDDEN = [
   'Ticket created',
   'Request submitted to Zendesk',
-  'DC4 notified',
+  'Warehouse A notified',
   'Ticket assigned',
   'Email sent',
   'Zendesk comment',

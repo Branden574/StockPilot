@@ -74,7 +74,7 @@ const NOTE =
 const FORBIDDEN = [
   'Ticket created',
   'Request submitted to Zendesk',
-  'DC4 notified',
+  'Warehouse A notified',
   'Ticket assigned',
   'Email sent',
 ];
@@ -89,7 +89,7 @@ function row(overrides: Partial<Record<string, unknown>> = {}) {
     status: 'saved',
     priority: 'high',
     category: 'Heating or air conditioning',
-    siteName: 'Fresno Warehouse DC4',
+    siteName: 'Warehouse A Delivery',
     requesterName: 'Jane Smith',
     requesterUserId: 'u-1',
     photoCount: 0,

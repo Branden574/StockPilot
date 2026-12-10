@@ -125,15 +125,15 @@ found and reused:
    StockPilot. Outlook will open with the email details filled in, but the
    email will not be sent automatically."
 5. The employee clicks **Open in Outlook**. A new tab opens with a fully
-   prefilled Outlook Web compose window (To `dc4@sampleorg.test`, CC
+   prefilled Outlook Web compose window (To `wh-a@sampleorg.test`, CC
    `jstone@site1.test`, subject, body). StockPilot records that a draft was
    opened; it does not and cannot know whether the employee actually presses
    Send.
 6. The employee reviews the draft, optionally downloads and attaches the
    photos (Outlook compose links cannot pre-attach files), and clicks Send
    themselves.
-7. Sending to `dc4@sampleorg.test` creates the Zendesk ticket through the
-   org's existing Zendesk email intake. The CC gives the DC4 lead a copy.
+7. Sending to `wh-a@sampleorg.test` creates the Zendesk ticket through the
+   org's existing Zendesk email intake. The CC gives the Warehouse A lead a copy.
 8. All further conversation happens in the Outlook/Zendesk email thread — not
    inside StockPilot.
 
@@ -157,13 +157,13 @@ explicit shape of this phase, enforced at multiple levels:
   StockPilot ever records are `Saved`, `Email draft opened`, `Archived`, and
   `Cancelled` (`MAINTENANCE_STATUS_LABELS`,
   `packages/core/src/maintenance/constants.ts:52-57`). A repo-wide forbidden-phrase
-  sweep (`Ticket created`, `Request submitted to Zendesk`, `DC4 notified`,
+  sweep (`Ticket created`, `Request submitted to Zendesk`, `Warehouse A notified`,
   `Jordan notified`, `Ticket assigned`, `Email sent`) returns zero matches in
   production source; the only hits anywhere are inside the sweep tests' own
   banned-word arrays, which have to spell the phrase to assert it never
   renders.
 - **The email body itself tells the employee this**, in the drafted text sent
-  to DC4: "Please reply to this email thread for updates so the responses
+  to Warehouse A: "Please reply to this email thread for updates so the responses
   remain attached to the same Zendesk ticket" (§20/§16 truth summary below has
   the exact wording). The detail page and the mobile detail screen both carry
   an explicit disclosure ("Ticket replies happen in the Outlook/Zendesk email
@@ -286,9 +286,9 @@ Four permissions, each with a narrow, product-accurate meaning:
   rather than a parallel grants UI.
 - **Owner.** The organization owner role always has full access through the
   existing owner short-circuit in `has_permission()` — no separate code path.
-- **The DC4 lead's grant.** Verified end to end against the shipped code: Settings
+- **The Warehouse A lead's grant.** Verified end to end against the shipped code: Settings
   → Maintenance requests → "Manage who can view or manage all requests" →
-  `/dashboard/settings/roles` → Per-user exceptions → select the DC4 lead → toggle
+  `/dashboard/settings/roles` → Per-user exceptions → select the Warehouse A lead → toggle
   "View all maintenance requests" and "Manage maintenance requests". This
   works because all four maintenance permissions carry
   `group: 'Maintenance'` in `packages/core/src/constants/permissions.ts:651-669`,
@@ -734,7 +734,7 @@ was proven patched before every click of Open in Outlook, exactly one
 compose URL was ever captured (never opened), the network log was audited
 clean of any request to `outlook.cloud.microsoft` or the customer's mail
 domains, and the real mailto path was never clicked at all. The
-double-encoded `dc4%2540sampleorg.test` To and `jstone%2540site1.test` CC,
+double-encoded `wh-a%2540sampleorg.test` To and `jstone%2540site1.test` CC,
 the correct subject with request number, the description and `/m/<token>`
 share link in the body, the draft-opened stamp and audit row, cross-org
 isolation (a second org sees the module-off fallback, not a 404 that would
@@ -756,7 +756,7 @@ remains open:
   the email body, and a **Download Photos for Outlook** action lets the
   employee attach them manually.
 - Photo links in the email require either StockPilot access or the share
-  link; DC4 and its lead are expected to use the share link, since they are
+  link; Warehouse A and its lead are expected to use the share link, since they are
   not necessarily StockPilot users.
 - The employee must manually click Send in Outlook — nothing sends
   automatically, ever.
@@ -767,7 +767,7 @@ remains open:
   later without a rewrite), another organization's own owner *could*
   self-enable it through the same configuration surface an owner already has
   for every other optional module. If that happened, the drafted emails
-  would still target the L4L-specific constants (`dc4@sampleorg.test` /
+  would still target the L4L-specific constants (`wh-a@sampleorg.test` /
   `jstone@site1.test`) — a real, if unlikely, misconfiguration risk that has
   no code-level guard today beyond "no other org's owner has a reason to
   enable it." Worth a per-org recipient override in a future phase if this
@@ -944,7 +944,7 @@ catch something real enough to need a fix wave:
   the §20 honesty sweep (checking that no forbidden phrase like "Email
   sent" ever renders) was only checking two of five UI states and was
   checking the wrong DOM node — Radix portals dialogs outside the tested
-  container — so a reviewer-planted "Email sent to DC4." string in a success
+  container — so a reviewer-planted "Email sent to Warehouse A." string in a success
   node passed all 20 existing tests. Fixed by sweeping all five states
   against `document.body`.
 - **Task 17 (related-record launch points) — cross-tenant disclosure via
@@ -1046,9 +1046,9 @@ disconnected during this program's audit phase).
    NEVER click Open in Outlook in prod), verify mobile drawer + deep link,
    then DISABLE the module for Demo Co again and record both SQL statements
    and timestamps in the ship log.
-7. The DC4 lead's grant via the UI (zero new code): /dashboard/settings/roles ->
+7. The Warehouse A lead's grant via the UI (zero new code): /dashboard/settings/roles ->
    per-user exceptions -> grant maintenance_requests:read_all + :manage to
-   the DC4 lead's member row; confirm their session updates WITHOUT re-login
+   the Warehouse A lead's member row; confirm their session updates WITHOUT re-login
    (broadcastPermissionsChanged / PermissionsRealtime + use-permissions-realtime)
    on both web and mobile.
 8. Owner hand-test on the live L4L tenant: one real request, owner reviews

@@ -10,7 +10,7 @@ import { DELIVERY_REQUEST_CC_NOTICE, DELIVERY_REQUEST_EMAIL, DELIVERY_REQUEST_EM
  */
 describe('DELIVERY_REQUEST_EMAIL', () => {
   it('is the exact approved pair', () => {
-    expect(DELIVERY_REQUEST_EMAIL.to).toBe('dc4@sampleorg.test');
+    expect(DELIVERY_REQUEST_EMAIL.to).toBe('wh-a@sampleorg.test');
     expect(DELIVERY_REQUEST_EMAIL.cc).toBe('jstone@site1.test');
   });
 
@@ -42,7 +42,7 @@ describe('DELIVERY_REQUEST_EMAIL', () => {
  */
 describe('DELIVERY_REQUEST_EMAIL_NAMES', () => {
   it('is the exact compiled display-name pair', () => {
-    expect(DELIVERY_REQUEST_EMAIL_NAMES.to).toBe('Fresno Warehouse DC4');
+    expect(DELIVERY_REQUEST_EMAIL_NAMES.to).toBe('Warehouse A Delivery');
     expect(DELIVERY_REQUEST_EMAIL_NAMES.cc).toBe('Jordan Stone');
   });
 
@@ -66,7 +66,7 @@ describe('DELIVERY_REQUEST_EMAIL_NAMES', () => {
 
 describe('DELIVERY_REQUEST_CC_NOTICE', () => {
   it('states where the mail goes WITHOUT claiming Zendesk assignment', () => {
-    // REWORDED 2026-08-16 (per-org email routing): the previous "The DC4
+    // REWORDED 2026-08-16 (per-org email routing): the previous "The Warehouse A
     // address creates the delivery-request ticket" sentence was
     // L4L-Zendesk-specific knowledge the platform cannot truthfully claim
     // for an arbitrary org's configured mailbox, so the notice is now a
@@ -74,7 +74,7 @@ describe('DELIVERY_REQUEST_CC_NOTICE', () => {
     // claiming only where the mail is addressed — L4L's screens
     // deliberately lose that one sentence.
     expect(DELIVERY_REQUEST_CC_NOTICE).toBe(
-      'This request will be emailed to dc4@sampleorg.test. A copy will also be sent to jstone@site1.test.',
+      'This request will be emailed to wh-a@sampleorg.test. A copy will also be sent to jstone@site1.test.',
     );
   });
 

@@ -38,7 +38,7 @@ import { LocationsManager } from './locations-manager';
 const ROWS = [
   {
     id: 'site-1',
-    name: 'DC4',
+    name: 'Warehouse A',
     type: 'warehouse',
     kind: null,
     notes: null,
@@ -50,7 +50,7 @@ const ROWS = [
     type: null,
     kind: 'staging',
     notes: null,
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
   },
   {
     id: 'sys-2',
@@ -70,7 +70,7 @@ describe('LocationsManager warehouse column + system-row lock', () => {
     await user.click(screen.getByRole('button', { name: /system/i }));
 
     expect(screen.getByText('Warehouse')).toBeInTheDocument();
-    expect(screen.getByText('DC4', { selector: 'td' })).toBeInTheDocument(); // Warehouse column
+    expect(screen.getByText('Warehouse A', { selector: 'td' })).toBeInTheDocument(); // Warehouse column
     expect(screen.getByText('ETC Lancaster')).toBeInTheDocument();
 
     expect(screen.getAllByText('Auto-managed')).toHaveLength(2);
@@ -80,12 +80,12 @@ describe('LocationsManager warehouse column + system-row lock', () => {
 
   it('keeps Edit/Archive on normal rows (Sites tab)', () => {
     render(<LocationsManager initial={ROWS} canManage />);
-    const siteRow = screen.getByRole('link', { name: 'DC4' }).closest('tr')!;
+    const siteRow = screen.getByRole('link', { name: 'Warehouse A' }).closest('tr')!;
     expect(
       within(siteRow as HTMLElement).getByRole('button', { name: 'Edit' }),
     ).toBeInTheDocument();
     expect(
-      within(siteRow as HTMLElement).getByRole('button', { name: /archive dc4/i }),
+      within(siteRow as HTMLElement).getByRole('button', { name: /archive warehouse a/i }),
     ).toBeInTheDocument();
   });
 });
@@ -94,7 +94,7 @@ describe('LocationsManager rows open the location page (F1-3)', () => {
   it('each row name links to /dashboard/locations/<id>, on every tab', async () => {
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage={false} />);
-    expect(screen.getByRole('link', { name: 'DC4' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Warehouse A' })).toHaveAttribute(
       'href',
       '/dashboard/locations/site-1',
     );
@@ -106,7 +106,7 @@ describe('LocationsManager rows open the location page (F1-3)', () => {
 
   it('archived rows link too (the page shows them as archived)', () => {
     render(<LocationsManager initial={[ROWS[0]!]} view="archived" canManage />);
-    expect(screen.getByRole('link', { name: 'DC4' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Warehouse A' })).toHaveAttribute(
       'href',
       '/dashboard/locations/site-1',
     );
@@ -139,7 +139,7 @@ describe('LocationsManager — header, groups and archive guard (redesign)', () 
     render(<LocationsManager initial={ROWS} canManage={false} />);
     expect(screen.queryByRole('button', { name: /New location/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /archive dc4/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /archive warehouse a/i })).not.toBeInTheDocument();
   });
 
   it('the groups keep their counts and say which is shown (aria-pressed)', async () => {
@@ -181,7 +181,7 @@ describe('LocationsManager — header, groups and archive guard (redesign)', () 
       .mockResolvedValueOnce({ ok: true, data: undefined } as never);
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     await user.click(await screen.findByRole('button', { name: 'Archive' }));
     expect(await screen.findByText('12 units of 3 items are still here.')).toBeInTheDocument();
     // Announced: the guard's words are the dialog's alert line. A screen reader
@@ -198,7 +198,7 @@ describe('LocationsManager — header, groups and archive guard (redesign)', () 
 
   it('the action buttons sit in a flex row inside the cell, not a flex cell', () => {
     render(<LocationsManager initial={ROWS} canManage />);
-    const siteRow = screen.getByRole('link', { name: 'DC4' }).closest('tr')!;
+    const siteRow = screen.getByRole('link', { name: 'Warehouse A' }).closest('tr')!;
     const edit = within(siteRow as HTMLElement).getByRole('button', { name: 'Edit' });
     const cell = edit.closest('td')!;
     expect(cell.className.split(/\s+/)).not.toContain('flex');
@@ -241,7 +241,7 @@ describe('LocationsManager — refusals are announced inside the dialog', () => 
       .mockResolvedValueOnce({ ok: true, data: undefined } as never);
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
     await waitFor(() =>
@@ -264,7 +264,7 @@ describe('LocationsManager — refusals are announced inside the dialog', () => 
     vi.mocked(archiveLocationAction).mockResolvedValueOnce(STOCK as never);
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
     await within(dialog).findByRole('button', { name: 'Archive anyway' });
@@ -286,7 +286,7 @@ describe('LocationsManager — refusals are announced inside the dialog', () => 
       .mockResolvedValueOnce({ ok: true, data: undefined } as never);
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Archive anyway' }));
@@ -318,14 +318,14 @@ describe('LocationsManager — refusals are announced inside the dialog', () => 
     vi.mocked(archiveLocationAction).mockResolvedValueOnce(STOCK as never);
     const user = userEvent.setup();
     render(<LocationsManager initial={ROWS} canManage />);
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const first = await screen.findByRole('dialog');
     await user.click(within(first).getByRole('button', { name: 'Archive' }));
     await within(first).findByRole('button', { name: 'Archive anyway' });
     await user.click(within(first).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    await user.click(screen.getByRole('button', { name: /archive dc4/i }));
+    await user.click(screen.getByRole('button', { name: /archive warehouse a/i }));
     const again = await screen.findByRole('dialog');
     expect(within(again).queryByRole('alert')).toBeNull();
     expect(within(again).getByRole('button', { name: 'Archive' })).toBeInTheDocument();
@@ -383,7 +383,7 @@ describe('LocationsManager — edit and create payloads', () => {
     await openAndSave(user, true);
     await waitFor(() => expect(updateLocationAction).toHaveBeenCalledTimes(1));
     expect(updateLocationAction).toHaveBeenCalledWith('site-1', {
-      name: 'DC4',
+      name: 'Warehouse A',
       type: 'warehouse',
       notes: '',
     });

@@ -216,10 +216,10 @@ export function QuickViewDrawer({
 export interface ReviewSummary {
   warehouseName: string;
   method: 'pickup' | 'delivery';
-  /** "DC4 will-call desk" or the delivery site (charter) name. */
+  /** "Warehouse A will-call desk" or the delivery site (charter) name. */
   deliverTo: string;
   requestedFor: string;
-  /** The requester's email — the one contact DC4 can reliably reach. */
+  /** The requester's email — the one contact Warehouse A can reliably reach. */
   requesterEmail: string | null;
   /** `organizations.timezone`; the draft renders needed-by in it. */
   orgTimezone: string;

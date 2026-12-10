@@ -58,7 +58,7 @@ export const STOREFRONT_ON_BEHALF_NAME_PLACEHOLDER_COPY = 'Their name';
 export const STOREFRONT_ON_BEHALF_EMAIL_PLACEHOLDER_COPY = 'their.email@example.com';
 export const STOREFRONT_PICKUP_OR_DELIVERY_COPY = 'Pickup or delivery';
 export const STOREFRONT_PICK_UP_AT_COPY = 'Pick up at';
-/** "DC4 will-call desk". */
+/** "Warehouse A will-call desk". */
 export function storefrontWillCallDeskCopy(warehouseName: string): string {
   return `${warehouseName} will-call desk`;
 }

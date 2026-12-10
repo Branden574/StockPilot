@@ -107,7 +107,7 @@ export function normalizePoImportDisplayName(raw: string | null | undefined): st
  *
  * Ordinary punctuation is PRESERVED on purpose — `-`, `_`, `&`, `'`, `(`, `)`,
  * `#`, `.`, `,`, `/` and friends all survive, because real import names read
- * "August DC4 Book Order (Follett) #2" and an allowlist that mangled them
+ * "August Warehouse A Book Order (Follett) #2" and an allowlist that mangled them
  * would push users straight back to living with `image.jpg`.
  *
  * Expects an ALREADY-normalized value (see normalizePoImportDisplayName).

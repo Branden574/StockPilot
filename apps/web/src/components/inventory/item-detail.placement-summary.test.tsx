@@ -297,8 +297,8 @@ describe('storage card — absence of evidence keeps the label', () => {
   it('SITE holdings are not rack evidence — a NULL-kind holding leaves the label alone', async () => {
     // `locations.kind` is NULL for a SITE (never backfill it), and the card
     // narrows to rack/crate rows before asking. Dropping that filter would make
-    // "DC4" refute rack 39-B and blank a true row.
-    await renderCard(bookFixture(), [holding('DC4', null, 9)]);
+    // "Warehouse A" refute rack 39-B and blank a true row.
+    await renderCard(bookFixture(), [holding('Warehouse A', null, 9)]);
     expect(detailRow('Rack')).toBe('39-B');
   });
 });

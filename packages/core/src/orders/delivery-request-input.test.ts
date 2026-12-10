@@ -16,7 +16,7 @@ function order(over: Partial<DeliveryRequestOrderData> = {}): DeliveryRequestOrd
   return {
     id: '9f8e7d6c-5b4a-4321-9876-543210fedcba',
     orderNumber: 80,
-    warehouseName: 'Fresno DC4',
+    warehouseName: 'Fresno Warehouse A',
     requesterName: 'Jane Smith',
     requesterLabel: 'Jane Smith',
     requesterEmail: 'jane@site1.test',
@@ -118,7 +118,7 @@ describe('buildDeliveryRequestInput', () => {
   it('THE FIX: an EMPTY-STRING requester_email is absent, so the profile email is still reachable', () => {
     // Under the old mobile spelling (`??`) the empty string was "present" and
     // won, and the draft builder's truthiness check then dropped it — so the
-    // message reached DC4 with no contact at all, while web named one.
+    // message reached Warehouse A with no contact at all, while web named one.
     for (const empty of ['', '   ']) {
       const input = buildDeliveryRequestInput(
         order({ requesterEmail: empty, requesterProfileEmail: 'jane@site1.test' }),
@@ -128,7 +128,7 @@ describe('buildDeliveryRequestInput', () => {
     }
   });
 
-  it('THE CONSEQUENCE, in the body: an empty column still yields a requester DC4 can reply to', () => {
+  it('THE CONSEQUENCE, in the body: an empty column still yields a requester Warehouse A can reply to', () => {
     const body = buildDeliveryRequestDraft(
       buildDeliveryRequestInput(
         order({ requesterEmail: '', requesterProfileEmail: 'jane@site1.test' }),

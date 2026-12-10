@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-01 (evening session, after perf fixes 4–6 shipped)
 **Scope:** the owner's account, org L4L North Region
-(`63c13e64-92a6-4ea4-9936-6a2c26a85b4a`), warehouse DC4, 353 catalog items.
+(`63c13e64-92a6-4ea4-9936-6a2c26a85b4a`), Warehouse A, 353 catalog items.
 **Bar:** warm loads <500ms to the real storefront shell and <1.5s to the full
 grid; cold loads never show a blank/generic skeleton for more than ~1s.
 
@@ -82,7 +82,7 @@ The owner has effectively **never seen the warm path** of fixes 4–6.
 | warehouses **heavy embed** (`WarehousesService.list`) | 6,045 | 25.1ms | **731.7ms** |
 | inventory_items catalog select | 144 | 70.3ms | 173.7ms |
 
-### 2.3 Data-shape facts (prod SQL, org L4L / warehouse DC4)
+### 2.3 Data-shape facts (prod SQL, org L4L / Warehouse A)
 
 - 353 catalog items, 10 categories + 6 uncategorized (→ 11 sections in "All").
 - 355 `item_images` rows; 348 items with an image.
@@ -90,7 +90,7 @@ The owner has effectively **never seen the warm path** of fixes 4–6.
   only) → individual transform signs. The code comment says "typically a
   handful"; it is 76% of the catalog.
 - LQIP total is 89KB (not the ~700KB the older comment assumed).
-- 0 open stock reservations; warehouses: DC4 (362 raw items), ETC Lancaster (1).
+- 0 open stock reservations; warehouses: Warehouse A (362 raw items), ETC Lancaster (1).
 - `organizations.mfa_policy = 'admins_required'` → MFA branch always runs for
   the owner.
 - Estimated RSC flight for the catalog row: 353 items × ~450B + 348 signed

@@ -3,7 +3,7 @@ import * as React from 'react';
 import { bookReportIdentityParts } from '@stockpilot/core';
 
 /**
- * A book's identity line ('SKU BK-A · ISBN 978-0-14-044913-6 · DC4 · Rack
+ * A book's identity line ('SKU BK-A · ISBN 978-0-14-044913-6 · Warehouse A · Rack
  * 12-B') laid out so a narrow column breaks it only between pieces: an SKU,
  * ISBN/Barcode or rack label is kept whole (a browser otherwise breaks
  * 'ISBN 978-0-' over '14-044913-6' at a hyphen), while a warehouse name may

@@ -205,7 +205,7 @@ export interface LocationArchiveHiddenStock {
  *
  * That is exactly the trap this guard exists to close. An operator who finds a
  * rack that should not exist reaches for delete; on 2026-07-23 a test rack
- * 100-A was created at DC4 and 22 units are sitting on it still. Archiving it
+ * 100-A was created at Warehouse A and 22 units are sitting on it still. Archiving it
  * would have turned a visible phantom into an invisible one, and the item
  * wording would have told them they were writing the stock off while doing it.
  *

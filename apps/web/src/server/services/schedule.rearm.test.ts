@@ -119,7 +119,7 @@ function adminClientOver(store: { row: Row }) {
     'user_profiles.select': {
       data: [
         { id: 'user-assignee', email: 'assignee@l4l.example', full_name: 'Theo Marsh' },
-        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Dana Reyes' },
+        { id: 'user-manager', email: 'manager@l4l.example', full_name: 'Sam Taylor' },
       ],
       error: null,
     },

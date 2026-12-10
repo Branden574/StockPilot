@@ -380,7 +380,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     //
     // NEVER ONTO A SITE (L121), again as placeStockAction: the Site's NAME is not
     // a rack label, and writing it over bin_location (the label every pick slip
-    // prints) is the "items went under rack DC4" confusion. Stock put back on
+    // prints) is the "items went under rack Warehouse A" confusion. Stock put back on
     // the Site keeps the label naming the rack the rest of the item is on.
     // Best-effort: stock is already placed, so a stamp failure never fails here.
     if (

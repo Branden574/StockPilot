@@ -29,7 +29,7 @@ function makeRow(overrides: Partial<InventoryExportSourceRow> = {}): InventoryEx
     unitCost: 42.5,
     retailPrice: 89,
     category: 'Mathematics',
-    primaryLocation: 'DC4',
+    primaryLocation: 'Warehouse A',
     supplier: 'Ingram',
     warehouse: 'North Region',
     charter: 'Generic',

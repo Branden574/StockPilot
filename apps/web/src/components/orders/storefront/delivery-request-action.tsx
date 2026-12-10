@@ -139,7 +139,7 @@ function DeliveryRequestActionInner({
    * We cannot detect a send — no integration observes the mailbox — so a repeat
    * is warned about, not blocked. Blocking would strand an employee whose first
    * draft was closed by accident, which is the more common case; sending two
-   * near-identical requests to DC4 is the less common but noisier one, so it
+   * near-identical requests to Warehouse A is the less common but noisier one, so it
    * gets a visible warning.
    *
    * Only the branches that can actually produce a draft count: the successful

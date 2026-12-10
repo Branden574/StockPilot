@@ -923,15 +923,15 @@ describe('BulkPlaceDialog — the warehouse Site (L121)', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // A SITE'S NAME IS NEVER A RACK NAME (slice 3 review, F1). The map now carries
 // the warehouse's Site; a typed rack resolves on the server only among racks
-// and crates, so a Site named "DC4" must not make a typed "DC4" read as an
-// existing rack (the server would mint rack DC4 and move EVERY selected row
+// and crates, so a Site named "Warehouse A" must not make a typed "Warehouse A" read as an
+// existing rack (the server would mint rack Warehouse A and move EVERY selected row
 // into it unasked), and must never be suggested as one.
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('BulkPlaceDialog — a Site name is never a rack name (F1)', () => {
-  const DC4_SITE = {
-    id: 'site-dc4',
-    name: 'DC4',
+  const WAREHOUSE_A_SITE = {
+    id: 'site-warehouse-a',
+    name: 'Warehouse A',
     kind: '',
     type: 'warehouse',
     rackNumber: null,
@@ -940,11 +940,11 @@ describe('BulkPlaceDialog — a Site name is never a rack name (F1)', () => {
     crateNumber: null,
   };
 
-  function renderWithDc4(rows: BulkPlaceRow[], opts: { canMintDestination?: boolean } = {}) {
+  function renderWithWarehouseA(rows: BulkPlaceRow[], opts: { canMintDestination?: boolean } = {}) {
     return render(
       <BulkPlaceDialog
         rows={rows}
-        destinationsMap={{ 'wh-1': [DC4_SITE, ...DESTINATIONS_MAP['wh-1']] }}
+        destinationsMap={{ 'wh-1': [WAREHOUSE_A_SITE, ...DESTINATIONS_MAP['wh-1']] }}
         warehouseNames={{ 'wh-1': 'Main Warehouse' }}
         onPlaced={() => {}}
         canMintDestination={opts.canMintDestination ?? true}
@@ -953,49 +953,49 @@ describe('BulkPlaceDialog — a Site name is never a rack name (F1)', () => {
     );
   }
 
-  it('an ALL-BOOKS batch typing rack "DC4" is still asked "Create new rack DC4?"', async () => {
+  it('an ALL-BOOKS batch typing rack "Warehouse A" is still asked "Create new rack Warehouse A?"', async () => {
     const user = userEvent.setup();
-    renderWithDc4(ROWS);
+    renderWithWarehouseA(ROWS);
     await open(user);
-    await user.type(screen.getByLabelText(/rack number/i), 'DC4');
+    await user.type(screen.getByLabelText(/rack number/i), 'Warehouse A');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
     expect(mockBulkPlace).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Create new rack DC4?');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Create new rack Warehouse A?');
   });
 
-  it('a MIXED batch typing "DC4" behind "+ New rack" is asked too', async () => {
+  it('a MIXED batch typing "Warehouse A" behind "+ New rack" is asked too', async () => {
     const user = userEvent.setup();
-    renderWithDc4(MIXED);
+    renderWithWarehouseA(MIXED);
     await open(user);
     await chooseDestination(user, '+ New rack');
-    await user.type(screen.getByLabelText(/rack number/i), 'DC4');
+    await user.type(screen.getByLabelText(/rack number/i), 'Warehouse A');
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
     expect(mockBulkPlace).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Create new rack DC4?');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Create new rack Warehouse A?');
   });
 
-  it.each(['C4', '4', 'DC4-A'])('a near-miss "%s" never offers the Site as a rack to use instead', async (typed) => {
+  it.each(['C4', '4', 'Warehouse A-A'])('a near-miss "%s" never offers the Site as a rack to use instead', async (typed) => {
     const user = userEvent.setup();
-    renderWithDc4(ROWS);
+    renderWithWarehouseA(ROWS);
     await open(user);
     await user.type(screen.getByLabelText(/rack number/i), typed);
     await user.click(screen.getByRole('button', { name: /^place 2$/i }));
 
     const confirm = screen.getByRole('alertdialog');
-    expect(within(confirm).queryByRole('button', { name: /use DC4 instead/i })).not.toBeInTheDocument();
+    expect(within(confirm).queryByRole('button', { name: /use Warehouse A instead/i })).not.toBeInTheDocument();
     expect(confirm).not.toHaveTextContent(/did you mean/i);
   });
 
-  it('without the mint grant, a typed "DC4" is said inline as a rack to create, and Place is held', async () => {
+  it('without the mint grant, a typed "Warehouse A" is said inline as a rack to create, and Place is held', async () => {
     const user = userEvent.setup();
-    renderWithDc4(ROWS, { canMintDestination: false });
+    renderWithWarehouseA(ROWS, { canMintDestination: false });
     await open(user);
-    await user.type(screen.getByLabelText(/rack number/i), 'DC4');
+    await user.type(screen.getByLabelText(/rack number/i), 'Warehouse A');
 
     expect(
-      screen.getByText(/DC4 does not exist yet, and placing into a new rack or crate needs the Transfer stock permission/i),
+      screen.getByText(/Warehouse A does not exist yet, and placing into a new rack or crate needs the Transfer stock permission/i),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^place 2$/i })).toBeDisabled();
   });

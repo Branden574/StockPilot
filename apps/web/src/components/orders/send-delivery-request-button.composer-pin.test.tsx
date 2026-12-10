@@ -36,7 +36,7 @@ const props = {
   },
   orderId: '0000000f-0000-4000-8000-000000000001',
   orderNumber: 16,
-  warehouseName: 'DC4',
+  warehouseName: 'Warehouse A',
   destination: { id: 'c1', name: 'CVW Clovis', code: 'CVW-CLO', address: { line1: '1 Main St', city: 'Clovis' } },
   requestedFor: 'Lena Hale',
   requesterEmail: 'lena@example.invalid',

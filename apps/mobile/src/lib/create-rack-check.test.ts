@@ -30,8 +30,8 @@ vi.mock('./supabase', () => {
 
 const { loadWarehouseRackNames } = await import('./warehouse-racks');
 
-// DC4's real neighbourhood on 2026-09-24 (L4L North Region).
-const DC4 = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
+// Warehouse A's real neighbourhood on 2026-09-24 (L4L North Region).
+const WAREHOUSE_A = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
 
 describe('checkCreateRack — the New Item screen must ask before a rack is minted', () => {
   it('replays the incident: "1" + "B" is a NEW rack, and 17-B is offered first', () => {
@@ -46,14 +46,14 @@ describe('checkCreateRack — the New Item screen must ask before a rack is mint
     const check = checkCreateRack({
       binLocation,
       units: 130,
-      warehouseName: 'DC4',
-      existingRacks: DC4,
+      warehouseName: 'Warehouse A',
+      existingRacks: WAREHOUSE_A,
     });
     expect(check.kind).toBe('new');
     if (check.kind !== 'new') return;
     expect(check.title).toBe('Create new rack 1-B?');
     expect(check.message).toBe(
-      '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
+      '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
     );
     expect(check.suggestions[0]).toBe('17-B');
     expect(check.createsRack).toBe(true);
@@ -72,42 +72,42 @@ describe('checkCreateRack — the New Item screen must ask before a rack is mint
     expect(picked.binLocation).toBe('17-B');
     expect(picked.customFields).toEqual({ rack_number: '17', rack_row: 'B' });
     expect(
-      checkCreateRack({ binLocation: picked.binLocation, units: 130, warehouseName: 'DC4', existingRacks: DC4 }),
+      checkCreateRack({ binLocation: picked.binLocation, units: 130, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A }),
     ).toEqual({ kind: 'existing', label: '17-B' });
   });
 
   it('an existing rack goes straight through, whatever the casing or spacing', () => {
     for (const typed of ['17-B', '17-b', ' 17 - B ']) {
       expect(
-        checkCreateRack({ binLocation: typed, units: 5, warehouseName: 'DC4', existingRacks: DC4 }),
+        checkCreateRack({ binLocation: typed, units: 5, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A }),
       ).toEqual({ kind: 'existing', label: '17-B' });
     }
   });
 
   it('asks nothing when nothing would be created: no rack typed, or no stock moving', () => {
-    expect(checkCreateRack({ binLocation: null, units: 9, warehouseName: 'DC4', existingRacks: DC4 })).toEqual({
+    expect(checkCreateRack({ binLocation: null, units: 9, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toEqual({
       kind: 'none',
     });
-    expect(checkCreateRack({ binLocation: '  ', units: 9, warehouseName: 'DC4', existingRacks: DC4 })).toEqual({
+    expect(checkCreateRack({ binLocation: '  ', units: 9, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toEqual({
       kind: 'none',
     });
     // The server only auto-places (and so only mints) when on-hand > 0.
-    expect(checkCreateRack({ binLocation: '1-B', units: 0, warehouseName: 'DC4', existingRacks: DC4 })).toEqual({
+    expect(checkCreateRack({ binLocation: '1-B', units: 0, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toEqual({
       kind: 'none',
     });
     expect(
-      checkCreateRack({ binLocation: '1-B', units: Number.NaN, warehouseName: 'DC4', existingRacks: DC4 }),
+      checkCreateRack({ binLocation: '1-B', units: Number.NaN, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A }),
     ).toEqual({ kind: 'none' });
   });
 
   it('a failed rack read ASKS, it never counts as "exists" or as an empty warehouse', () => {
-    const check = checkCreateRack({ binLocation: '17-B', units: 1, warehouseName: 'DC4', existingRacks: null });
+    const check = checkCreateRack({ binLocation: '17-B', units: 1, warehouseName: 'Warehouse A', existingRacks: null });
     expect(check).toEqual({
       kind: 'unchecked',
       label: '17-B',
       title: 'Put the stock on 17-B?',
       message:
-        'Could not check the racks in DC4 just now. If 17-B does not exist yet, saving creates it and moves 1 unit into it.',
+        'Could not check the racks in Warehouse A just now. If 17-B does not exist yet, saving creates it and moves 1 unit into it.',
     });
   });
 
@@ -129,8 +129,8 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
     const check = checkCreateRack({
       binLocation: '1-B',
       units: 130,
-      warehouseName: 'DC4',
-      existingRacks: DC4,
+      warehouseName: 'Warehouse A',
+      existingRacks: WAREHOUSE_A,
       blockedBy: 'create_rack',
     });
     expect(check).toEqual({
@@ -138,7 +138,7 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
       label: '1-B',
       title: 'Rack 1-B does not exist',
       message:
-        '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
+        '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
       suggestions: ['17-B', '18-B'],
       createsRack: false,
     });
@@ -149,7 +149,7 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
       checkCreateRack({
         binLocation: '17-B',
         units: 1,
-        warehouseName: 'DC4',
+        warehouseName: 'Warehouse A',
         existingRacks: null,
         blockedBy: 'create_rack',
       }),
@@ -158,7 +158,7 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
       label: '17-B',
       title: 'Put the stock on 17-B?',
       message:
-        'Could not check the racks in DC4 just now. If 17-B does not exist yet, saving does not put the 1 unit on it, because creating a rack needs the Manage locations permission.',
+        'Could not check the racks in Warehouse A just now. If 17-B does not exist yet, saving does not put the 1 unit on it, because creating a rack needs the Manage locations permission.',
     });
   });
 
@@ -183,8 +183,8 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
       checkCreateRack({
         binLocation: '17-b',
         units: 5,
-        warehouseName: 'DC4',
-        existingRacks: DC4,
+        warehouseName: 'Warehouse A',
+        existingRacks: WAREHOUSE_A,
         blockedBy: 'create_rack',
       }),
     ).toEqual({ kind: 'existing', label: '17-B' });
@@ -193,26 +193,26 @@ describe('checkCreateRack — a member whose yes cannot put the stock on the new
 
 describe('rackDestinationHint — the line under the rack boxes', () => {
   it('names the rack the stock is going to', () => {
-    expect(rackDestinationHint({ binLocation: '17-b', warehouseName: 'DC4', existingRacks: DC4 })).toEqual({
-      text: 'Goes on rack 17-B in DC4.',
+    expect(rackDestinationHint({ binLocation: '17-b', warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toEqual({
+      text: 'Goes on rack 17-B in Warehouse A.',
       tone: 'ok',
     });
   });
   it('flags a new rack with the likely typo', () => {
-    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'DC4', existingRacks: DC4 })).toEqual({
-      text: '1-B is a new rack in DC4. Did you mean 17-B or 18-B?',
+    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toEqual({
+      text: '1-B is a new rack in Warehouse A. Did you mean 17-B or 18-B?',
       tone: 'warn',
     });
   });
   it('says so while loading and when the read failed, and is silent with no rack', () => {
-    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'DC4', existingRacks: undefined })?.tone).toBe(
+    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'Warehouse A', existingRacks: undefined })?.tone).toBe(
       'muted',
     );
-    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'DC4', existingRacks: null })).toEqual({
-      text: 'Rack 1-B. Could not check the racks in DC4.',
+    expect(rackDestinationHint({ binLocation: '1-B', warehouseName: 'Warehouse A', existingRacks: null })).toEqual({
+      text: 'Rack 1-B. Could not check the racks in Warehouse A.',
       tone: 'warn',
     });
-    expect(rackDestinationHint({ binLocation: null, warehouseName: 'DC4', existingRacks: DC4 })).toBeNull();
+    expect(rackDestinationHint({ binLocation: null, warehouseName: 'Warehouse A', existingRacks: WAREHOUSE_A })).toBeNull();
   });
 });
 

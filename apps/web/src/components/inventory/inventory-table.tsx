@@ -4134,8 +4134,8 @@ function ItemsRackContent({ item }: { item: Item }) {
       return <span className="text-muted-foreground">{item.placement_label}</span>;
     }
     // A SITE is not a rack. Stock recorded at the warehouse's own site location
-    // (a NULL-kind row such as "DC4") used to print its name here, which read
-    // as "rack DC4" (owner report 2026-09-24). Say what it is.
+    // (a NULL-kind row such as "Warehouse A") used to print its name here, which read
+    // as "rack Warehouse A" (owner report 2026-09-24). Say what it is.
     if (item.placement_kind === 'site' && item.placement_label) {
       return (
         <span

@@ -364,14 +364,14 @@ describe('misc helpers', () => {
 
 describe('successRefLine', () => {
   it('prints the CANONICAL order number, zero-padded, exactly as every other surface does', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7)).toBe(
-      'SO-000049 · DC4 · 7 units',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7)).toBe(
+      'SO-000049 · Warehouse A · 7 units',
     );
   });
 
   it('singularizes one unit', () => {
-    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-000049 · DC4 · 1 unit',
+    expect(successRefLine(49, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-000049 · Warehouse A · 1 unit',
     );
   });
 
@@ -379,20 +379,20 @@ describe('successRefLine', () => {
     // The old orderRef() produced "SO-B3F1C2D4", which looks canonical and is
     // not. When the number is genuinely unavailable we fall back to a handle
     // that is visibly NOT an SO number, so nobody searches for it.
-    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 7);
-    expect(line).toBe('Order b3f1c2d4 · DC4 · 7 units');
+    const line = successRefLine(null, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 7);
+    expect(line).toBe('Order b3f1c2d4 · Warehouse A · 7 units');
     expect(line).not.toContain('SO-');
   });
 
   it('treats 0 as missing — order_number is a 1-based sequence', () => {
-    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 2)).toBe(
-      'Order b3f1c2d4 · DC4 · 2 units',
+    expect(successRefLine(0, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 2)).toBe(
+      'Order b3f1c2d4 · Warehouse A · 2 units',
     );
   });
 
   it('pads a large number without truncating it', () => {
-    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'DC4', 1)).toBe(
-      'SO-1234567 · DC4 · 1 unit',
+    expect(successRefLine(1234567, 'b3f1c2d4-0000-0000-0000-000000000000', 'Warehouse A', 1)).toBe(
+      'SO-1234567 · Warehouse A · 1 unit',
     );
   });
 });
@@ -485,7 +485,7 @@ function makeDraftInput(overrides: Partial<DeliveryRequestInput> = {}): Delivery
     orderId: 'b3f1c2d4-1111-2222-3333-444455556666',
     orderNumber: 49,
     fulfillmentType: 'delivery',
-    warehouseName: 'DC4',
+    warehouseName: 'Warehouse A',
     destination: {
       id: 'ch-1',
       name: 'CVW Clovis',
@@ -521,13 +521,13 @@ describe('buildDeliveryRequestDraft — recipients', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     expect(draft.to).toBe(DELIVERY_REQUEST_EMAIL.to);
     expect(draft.cc).toBe(DELIVERY_REQUEST_EMAIL.cc);
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 
   it('never puts either recipient in the body — the CC is a real field, not prose', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
-    expect(draft.body).not.toContain('dc4@sampleorg.test');
+    expect(draft.body).not.toContain('wh-a@sampleorg.test');
     expect(draft.body).not.toContain('jstone@site1.test');
   });
 
@@ -547,7 +547,7 @@ describe('buildDeliveryRequestDraft — recipients', () => {
         },
       }),
     );
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 });
@@ -567,11 +567,11 @@ describe('buildDeliveryRequestDraft — subject', () => {
     // pickup order's mail announces itself as a pickup. The location is the
     // origin warehouse — a pickup order has no destination site by CHECK
     // constraint. The Zendesk-side risk of the rewording is recorded in
-    // docs/integrations/zendesk-dc4-intake.md (unverified assumption 2).
+    // docs/integrations/zendesk-warehouse-a-intake.md (unverified assumption 2).
     const draft = buildDeliveryRequestDraft(
       makeDraftInput({ fulfillmentType: 'pickup', destination: null }),
     );
-    expect(draft.subject).toBe('Pickup Request — DC4');
+    expect(draft.subject).toBe('Pickup Request — Warehouse A');
     // The old shared wording must be GONE for pickup — a subject saying
     // "Delivery Request" over a will-call body was the misstatement the owner
     // is correcting.
@@ -586,10 +586,10 @@ describe('buildDeliveryRequestDraft — subject', () => {
     // text) and against the zero-row condensed rung.
     const input = makeDraftInput({ fulfillmentType: 'pickup', destination: null });
     expect(buildClipboardText(buildDeliveryRequestDraft(input))).toContain(
-      'SUBJECT: Pickup Request — DC4',
+      'SUBJECT: Pickup Request — Warehouse A',
     );
     const condensed = buildDeliveryRequestDraft(input, { condensed: true, maxRows: 0 });
-    expect(condensed.subject).toBe('Pickup Request — DC4');
+    expect(condensed.subject).toBe('Pickup Request — Warehouse A');
   });
 
   it('pickup falls back to the same honest warehouse placeholder as delivery', () => {
@@ -604,7 +604,7 @@ describe('buildDeliveryRequestDraft — subject', () => {
     // delivery rows have delivery_charter_id = NULL. New orders cannot reach
     // this state, but the builder must not print "undefined".
     const draft = buildDeliveryRequestDraft(makeDraftInput({ destination: null }));
-    expect(draft.subject).toBe('Delivery Request — DC4');
+    expect(draft.subject).toBe('Delivery Request — Warehouse A');
     expect(draft.subject).not.toContain('undefined');
     expect(draft.subject).not.toContain('null');
   });
@@ -642,7 +642,7 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
   it('states the method, the origin, the destination and the needed-by date', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).toContain('Fulfillment method: Delivery');
-    expect(body).toContain('FROM (WAREHOUSE)\nDC4');
+    expect(body).toContain('FROM (WAREHOUSE)\nWarehouse A');
     expect(body).toContain('DELIVERY DESTINATION\nCVW Clovis (CVW-CLO)');
     expect(body).toContain('1200 Test Ave');
     expect(body).toContain('Fresno, California 93612');
@@ -712,7 +712,7 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
     expect(body).not.toContain('ORDER NOTES');
   });
 
-  it('never contains an order link — owner decision 2026-08-01: DC4 recipients are org members who can already see every order in StockPilot', () => {
+  it('never contains an order link — owner decision 2026-08-01: Warehouse A recipients are org members who can already see every order in StockPilot', () => {
     const { body } = buildDeliveryRequestDraft(makeDraftInput());
     expect(body).not.toContain('Order link:');
     expect(body).not.toContain('/dashboard/orders/');
@@ -745,7 +745,7 @@ describe('buildDeliveryRequestDraft — delivery body', () => {
 
   it('no longer states an order status line — owner decision 2026-08-02 removed it as redundant noise', () => {
     // The status line was a mount-time snapshot ("Pending approval") that
-    // could go stale between when the draft opened and when DC4 read the
+    // could go stale between when the draft opened and when Warehouse A read the
     // email; the owner cut it rather than caveat it. The order number
     // remains findable in the body's own `Order:` line, so the status claim
     // was the only thing removed here.
@@ -769,7 +769,7 @@ describe('buildDeliveryRequestDraft — block order is a truncation contract', (
    * `DRAFT_URL_LIMIT` is a conservative GUESS at where a transport starts
    * silently truncating, not a guarantee — a tenant redirect wrapper appends
    * to the URL after we measure. So the body is ordered defensively: if a
-   * transport cuts it anyway, whatever survives must still let DC4 act.
+   * transport cuts it anyway, whatever survives must still let Warehouse A act.
    * Identity and routing first, the long item list last.
    */
   const indexOfEach = (body: string) => ({
@@ -837,7 +837,7 @@ describe('buildDeliveryRequestDraft — pickup body (owner decision: pickup gets
 
   it('names where to collect from and who is collecting', () => {
     const { body } = pickup();
-    expect(body).toContain('PICKUP FROM\nDC4 will-call desk');
+    expect(body).toContain('PICKUP FROM\nWarehouse A will-call desk');
     expect(body).toContain('COLLECTED BY\nCarsten Hartley-Fowler (carsten@site1.test)');
   });
 
@@ -1016,7 +1016,7 @@ describe('buildDeliveryRequestDraft — plain text and safety', () => {
 describe('buildDeliveryRequestDraft — condensed mode', () => {
   it('keeps both recipients, the subject and the counts', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
     expect(draft.subject).toBe('Delivery Request — CVW Clovis');
     expect(draft.condensed).toBe(true);
@@ -1056,7 +1056,7 @@ describe('buildDeliveryRequestDraft — condensed mode', () => {
     expect(draft.body.length).toBeLessThan(buildDeliveryRequestDraft(input).body.length);
   });
 
-  it('keeps the site name so DC4 still knows where it goes', () => {
+  it('keeps the site name so Warehouse A still knows where it goes', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput(), { condensed: true });
     expect(draft.body).toContain('CVW Clovis');
   });
@@ -1112,7 +1112,7 @@ describe('buildDeliveryRequestDraft — a 100-line order (the zod maximum)', () 
 
   it('keeps both recipients at that size', () => {
     const draft = buildDeliveryRequestDraft(bigInput(), { condensed: true });
-    expect(draft.to).toBe('dc4@sampleorg.test');
+    expect(draft.to).toBe('wh-a@sampleorg.test');
     expect(draft.cc).toBe('jstone@site1.test');
   });
 });
@@ -1121,7 +1121,7 @@ describe('buildDeliveryRequestDraft — a 100-line order (the zod maximum)', () 
  * THE DEGRADATION LADDER (2026-08-13, order SO-000080).
  *
  * A site requester's order — 11 lines, 295 units — produced an email whose entire item
- * section was the heading `ITEMS (11 lines, 295 units)`. DC4 received a
+ * section was the heading `ITEMS (11 lines, 295 units)`. Warehouse A received a
  * delivery request naming no items. The cause was not the URL limit: it was
  * that condensing was ALL-OR-NOTHING. `{ condensed: true }` dropped every row
  * and the code never asked how many would have fitted. Measured, six of the
@@ -1190,7 +1190,7 @@ describe('buildDeliveryRequestDraft — shortened rows (maxRows)', () => {
     // The whole SKU argument, pinned in one place. Measured on this fixture:
     // a full row costs 126 characters of Outlook URL, `Name — SKU x12` costs
     // 99, and `Name x12` costs 62 — the difference between 7 of 11 lines
-    // named and all 11. DC4 picks by name off a shelf, and a SKU cannot
+    // named and all 11. Warehouse A picks by name off a shelf, and a SKU cannot
     // disambiguate a line that is not in the message at all.
     //
     // Dropping it in the FULL body instead would be a straight loss, so this
@@ -1386,7 +1386,7 @@ describe('buildDeliveryRequestDraft — shortened rows (maxRows)', () => {
 describe('prepareDeliveryRequest — the ladder, measured end to end', () => {
   /*
    * SO-000080 as its own fixture: 11 lines, 295 units, ~30-character item
-   * names, SP-XXXXX-XXX SKUs, warehouse DC4, destination CVW Clovis, and no
+   * names, SP-XXXXX-XXX SKUs, Warehouse A, destination CVW Clovis, and no
    * requester on the row (`requested_for` and the email are both NULL, so the
    * body renders its "(requester not recorded)" fallback).
    */
@@ -1427,7 +1427,7 @@ describe('prepareDeliveryRequest — the ladder, measured end to end', () => {
   it('SO-000080 NAMES ITS ITEMS — 10 of 11 lines, where it used to name none', () => {
     // THE REPORTED BUG, as an assertion. Before: `listedLineCount` 0, the item
     // section was the heading and nothing else. After (measured 2026-08-13):
-    // 10 rows, Outlook url 1785 of 1800.
+    // 10 rows, Outlook url 1798 of 1800.
     const prepared = prepareDeliveryRequest(order80());
     expect(prepared.draft.condensed).toBe(true);
     expect(prepared.draft.lineCount).toBe(11);
@@ -1466,7 +1466,7 @@ describe('prepareDeliveryRequest — the ladder, measured end to end', () => {
     };
     expect(at(k)).toBeLessThanOrEqual(DRAFT_URL_LIMIT);
     expect(at(k + 1)).toBeGreaterThan(DRAFT_URL_LIMIT);
-    expect(prepared.outlookUrl.length).toBe(1785);
+    expect(prepared.outlookUrl.length).toBe(1798);
   });
 
   it('both transports of the CHOSEN draft measure under the limit', () => {
@@ -1660,7 +1660,7 @@ describe('buildOutlookComposeUrl', () => {
     // The path segment is now a percent-encoded name-addr, not a bare
     // address — starts with the encoded display name, ends in the encoded
     // "<addr>?" boundary.
-    expect(mailtouri!.startsWith('mailto:Fresno%20Warehouse%20DC4%20%3Cdc4%40sampleorg.test%3E?')).toBe(
+    expect(mailtouri!.startsWith('mailto:Warehouse%20A%20Delivery%20%3Cwh-a%40sampleorg.test%3E?')).toBe(
       true,
     );
 
@@ -1702,7 +1702,7 @@ describe('buildOutlookComposeUrl', () => {
     const queryStart = mailtouri.indexOf('?');
     const path = decodeURIComponent(mailtouri.slice(0, queryStart));
     const query = mailtouri.slice(queryStart + 1);
-    expect(path).toBe('mailto:Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(path).toBe('mailto:Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(path).not.toContain('jstone');
     expect(query.match(/(?:^|&)cc=/g)).toHaveLength(1);
     expect(new URLSearchParams(query).getAll('cc')).toEqual(['Jordan Stone <jstone@site1.test>']);
@@ -1711,7 +1711,7 @@ describe('buildOutlookComposeUrl', () => {
   it('never concatenates the CC into the To address', () => {
     const url = buildOutlookComposeUrl(buildDeliveryRequestDraft(makeDraftInput()));
     const to = decodeCompose(url).to;
-    expect(to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(to).not.toContain('jstone');
     expect(to).not.toContain(',');
   });
@@ -1751,7 +1751,7 @@ describe('buildOutlookComposeUrl', () => {
       ),
     );
     const decoded = decodeCompose(url);
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
   });
 
@@ -1774,16 +1774,16 @@ describe('buildOutlookComposeUrl', () => {
     expect(decodeCompose(url).body).toContain('Size L+ jerseys');
   });
 
-  it('carries the tenant-verified display-name chips — "Fresno Warehouse DC4 <addr>" (To) and "Jordan Stone <addr>" (Cc) — with the routing address appearing exactly once inside each', () => {
+  it('carries the tenant-verified display-name chips — "Warehouse A Delivery <addr>" (To) and "Jordan Stone <addr>" (Cc) — with the routing address appearing exactly once inside each', () => {
     // The owner's mailtouri test (2026-08-01) produced OWA compose chips
-    // reading 'Fresno Warehouse DC4 <dc4@sampleorg.test>' and 'Jordan Stone
+    // reading 'Warehouse A Delivery <wh-a@sampleorg.test>' and 'Jordan Stone
     // <jstone@site1.test>' with the correct addresses underneath. This pins
     // the exact byte shape that verification confirmed.
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     const decoded = decodeCompose(buildOutlookComposeUrl(draft));
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
-    expect(decoded.to.match(/dc4@sampleorg\.test/g)).toHaveLength(1);
+    expect(decoded.to.match(/wh-a@sampleorg\.test/g)).toHaveLength(1);
     expect(decoded.cc.match(/jstone@site1\.test/g)).toHaveLength(1);
     expect(decoded.subject).toBe(draft.subject);
     expect(decoded.body).toBe(draft.body);
@@ -1793,7 +1793,7 @@ describe('buildOutlookComposeUrl', () => {
 describe('buildMailtoUrl', () => {
   it('puts the To address in the PATH and the cc in the query string', () => {
     const url = buildMailtoUrl(buildDeliveryRequestDraft(makeDraftInput()));
-    expect(url.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(url.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
   });
 
   it('carries cc, subject and body, decodable back to the originals', () => {
@@ -1808,7 +1808,7 @@ describe('buildMailtoUrl', () => {
   it('carries the CC exactly once and never inside the To path segment', () => {
     const url = buildMailtoUrl(buildDeliveryRequestDraft(makeDraftInput()));
     expect(url.match(/[?&]cc=/g)).toHaveLength(1);
-    expect(url.slice(0, url.indexOf('?'))).toBe('mailto:dc4@sampleorg.test');
+    expect(url.slice(0, url.indexOf('?'))).toBe('mailto:wh-a@sampleorg.test');
   });
 
   it('keeps the CC in condensed mode and with everything optional missing', () => {
@@ -1839,7 +1839,7 @@ describe('buildClipboardText', () => {
   it('emits labelled TO / CC / SUBJECT / MESSAGE blocks', () => {
     const draft = buildDeliveryRequestDraft(makeDraftInput());
     const text = buildClipboardText(draft);
-    expect(text).toContain('TO: dc4@sampleorg.test');
+    expect(text).toContain('TO: wh-a@sampleorg.test');
     expect(text).toContain('CC: jstone@site1.test');
     expect(text).toContain(`SUBJECT: ${draft.subject}`);
     expect(text).toContain('MESSAGE:');
@@ -1855,13 +1855,13 @@ describe('buildClipboardText', () => {
 
   it('names BOTH recipients — copy instructions that omit the CC are non-compliant', () => {
     const text = buildClipboardText(buildDeliveryRequestDraft(makeDraftInput()));
-    expect(text).toContain('dc4@sampleorg.test');
+    expect(text).toContain('wh-a@sampleorg.test');
     expect(text).toContain('jstone@site1.test');
   });
 
   it('keeps both recipients in condensed mode', () => {
     const text = buildClipboardText(buildDeliveryRequestDraft(makeDraftInput(), { condensed: true }));
-    expect(text).toContain('TO: dc4@sampleorg.test');
+    expect(text).toContain('TO: wh-a@sampleorg.test');
     expect(text).toContain('CC: jstone@site1.test');
   });
 });
@@ -1871,7 +1871,7 @@ describe('prepareDeliveryRequest', () => {
     const prepared = prepareDeliveryRequest(makeDraftInput());
     expect(prepared.draft.condensed).toBe(false);
     expect(prepared.outlookUrl.length).toBeLessThanOrEqual(DRAFT_URL_LIMIT);
-    expect(prepared.mailtoUrl.startsWith('mailto:dc4@sampleorg.test?')).toBe(true);
+    expect(prepared.mailtoUrl.startsWith('mailto:wh-a@sampleorg.test?')).toBe(true);
     expect(prepared.clipboardText).toContain('CC: jstone@site1.test');
     expect(prepared.linkFits).toBe(true);
   });
@@ -1919,7 +1919,7 @@ describe('prepareDeliveryRequest', () => {
     // The clipboard path has no URL-length limit and must still carry the
     // complete body — recipients plus content that condensing would have
     // dropped (the order notes).
-    expect(prepared.clipboardText).toContain('TO: dc4@sampleorg.test');
+    expect(prepared.clipboardText).toContain('TO: wh-a@sampleorg.test');
     expect(prepared.clipboardText).toContain('CC: jstone@site1.test');
     expect(prepared.clipboardText).toContain('Please stage these by Friday.');
     expect(prepared.clipboardText).toContain('APP-POLO-W');
@@ -1945,7 +1945,7 @@ describe('prepareDeliveryRequest', () => {
     );
     const prepared = prepareDeliveryRequest(makeDraftInput({ lines, itemMap }));
     const decoded = decodeCompose(prepared.outlookUrl);
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
   });
 
@@ -1980,7 +1980,7 @@ describe('prepareDeliveryRequest', () => {
     ]);
 
     const decoded = decodeCompose(prepared.outlookUrl);
-    expect(decoded.to).toBe('Fresno Warehouse DC4 <dc4@sampleorg.test>');
+    expect(decoded.to).toBe('Warehouse A Delivery <wh-a@sampleorg.test>');
     expect(decoded.cc).toBe('Jordan Stone <jstone@site1.test>');
   });
 });

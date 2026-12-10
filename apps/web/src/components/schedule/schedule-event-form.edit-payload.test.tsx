@@ -47,7 +47,7 @@ const DEFAULTS = {
   allDay: false,
   locationText: 'Gym',
   warehouseId: WH_MAIN,
-  requesterName: 'Dana Reyes',
+  requesterName: 'Sam Taylor',
   details: 'Bring two carts',
   status: 'scheduled' as const,
   bundleId: KIT,
@@ -105,7 +105,7 @@ describe('the event edit form (B158 e): an emptied field is cleared', () => {
     await user.clear(screen.getByLabelText('Location'));
     await user.type(screen.getByLabelText('Location'), 'Library');
     const payload = await save(user);
-    expect(payload).toMatchObject({ locationText: 'Library', requesterName: 'Dana Reyes' });
+    expect(payload).toMatchObject({ locationText: 'Library', requesterName: 'Sam Taylor' });
   });
 });
 

@@ -523,7 +523,7 @@ describe('Grid card content: what the row shows, nothing else', () => {
           ...row('site'),
           rowKey: 'site:S',
           line_quantity: 3,
-          placement_label: 'DC4',
+          placement_label: 'Warehouse A',
           placement_kind: 'site',
         },
         {
@@ -540,7 +540,7 @@ describe('Grid card content: what the row shows, nothing else', () => {
     expect(within(site).getByText('No rack')).toHaveClass('text-warning');
     expect(within(site).getByText('No rack')).toHaveAttribute(
       'title',
-      'At DC4 (the site), not on a rack. Use Set rack to put it away.',
+      'At Warehouse A (the site), not on a rack. Use Set rack to put it away.',
     );
     expect(within(site).getByTitle(/Generic stock/)).toHaveTextContent('Generic');
     const stg = container.querySelector('[data-row-key="stg:G"]')! as HTMLElement;

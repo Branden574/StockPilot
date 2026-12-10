@@ -153,20 +153,20 @@ describe('describeNewRackPlacement — shared copy', () => {
 // without either cannot have the stock put on a new rack by saying yes. The
 // question then says what saving really does, and never "Continuing creates it".
 describe('describeNewRackPlacement — a yes that cannot put the stock on the new rack', () => {
-  const DC4 = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
+  const WAREHOUSE_A = ['17-B', '18-B', '20-A', '22-A', '35', '35-A', '36-A'];
 
   it('a member who cannot create racks is told so, with the near-matches still offered', () => {
     const d = describeNewRackPlacement({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
       blockedBy: 'create_rack',
     });
     expect(d.exists).toBe(false);
     expect(d.title).toBe('Rack 1-B does not exist');
     expect(d.message).toBe(
-      '1-B does not exist in DC4 yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
+      '1-B does not exist in Warehouse A yet, and creating a rack needs the Manage locations permission. Saving does not put the 130 units on a rack. Did you mean 17-B or 18-B?',
     );
     expect(d.suggestions).toEqual(['17-B', '18-B']);
   });
@@ -187,19 +187,19 @@ describe('describeNewRackPlacement — a yes that cannot put the stock on the ne
   it('changes nothing for a member who can, or for a rack that exists', () => {
     const can = describeNewRackPlacement({
       label: '1-B',
-      warehouseName: 'DC4',
+      warehouseName: 'Warehouse A',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
       blockedBy: null,
     });
     expect(can.title).toBe('Create new rack 1-B?');
     expect(can.message).toBe(
-      '1-B does not exist in DC4 yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
+      '1-B does not exist in Warehouse A yet. Continuing creates it and moves 130 units into it. Did you mean 17-B or 18-B?',
     );
     const existing = describeNewRackPlacement({
       label: '17-b',
       quantity: 130,
-      existingLabels: DC4,
+      existingLabels: WAREHOUSE_A,
       blockedBy: 'create_rack',
     });
     expect(existing).toMatchObject({ exists: true, title: '', message: '', suggestions: [] });

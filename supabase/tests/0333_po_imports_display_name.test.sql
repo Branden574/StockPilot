@@ -121,7 +121,7 @@ select ok(
 -- FUNCTIONAL: a different name does NOT make a different file. repeat('a',64)
 -- was already inserted above with a NULL name; naming this one must not help.
 select throws_ok(
-  $$ select pg_temp.mk_import(repeat('a', 64), 'August DC4 Book Order') $$,
+  $$ select pg_temp.mk_import(repeat('a', 64), 'August Warehouse A Book Order') $$,
   '23505', null,
   'a second live import of the SAME sha256 is refused even under a different display_name');
 

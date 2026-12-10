@@ -45,7 +45,7 @@ function card(overrides: Partial<React.ComponentProps<typeof GridCard>> = {}) {
       status={<span>In stock</span>}
       badge={<span>8 sizes</span>}
       quantity={{ value: '214' }}
-      placement="DC4 · 21-A"
+      placement="Warehouse A · 21-A"
       {...overrides}
     />
   );
@@ -176,7 +176,7 @@ describe('GridCard', () => {
       '214on hand',
     );
     expect(container.querySelector('[data-slot="grid-card-placement"]')).toHaveTextContent(
-      'DC4 · 21-A',
+      'Warehouse A · 21-A',
     );
     rerender(card({ quantity: { value: '3', label: 'avail' } }));
     expect(container.querySelector('[data-slot="grid-card-quantity"]')).toHaveTextContent('3avail');

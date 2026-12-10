@@ -44,7 +44,7 @@ describe('gridPlaceText (one record card)', () => {
   });
 
   it('a NULL-kind building row is a Site: No rack, never Unplaced', () => {
-    expect(gridPlaceText([{ name: 'DC4', kind: null, type: 'warehouse', quantity: 3 }])).toBe(
+    expect(gridPlaceText([{ name: 'Warehouse A', kind: null, type: 'warehouse', quantity: 3 }])).toBe(
       'No rack',
     );
   });

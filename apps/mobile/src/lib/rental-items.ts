@@ -180,7 +180,7 @@ export interface RentalPickerItem {
  *
  * It was one request with `.limit(500)` by name. The picker searches the rows
  * it holds, on the phone, so an item past row 500 could not be found at all
- * (the same limit hid 65 DC4 items from the Orders catalog, 2026-09-25).
+ * (the same limit hid 65 Warehouse A items from the Orders catalog, 2026-09-25).
  *
  * THROWS when any page fails (fetchAllRows): the screen shows its load error
  * and a retry, never "No rental items in this warehouse", and never the pages

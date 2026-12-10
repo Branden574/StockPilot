@@ -136,7 +136,7 @@ describe('ResolveRequestDialog — copy pins + §GC-4 forbidden-vocabulary sweep
   const FORBIDDEN = [
     'Ticket created',
     'Request submitted to Zendesk',
-    'DC4 notified',
+    'Warehouse A notified',
     'Ticket assigned',
     'Email sent',
     'Zendesk comment',

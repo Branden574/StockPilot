@@ -43,7 +43,7 @@ describe('rackAisle (N64)', () => {
   it('reads <letters><number> as aisle letters and the rest', () => {
     expect(rackAisle('A3')).toEqual({ aisle: 'A', rest: '3' });
     expect(rackAisle('a12')).toEqual({ aisle: 'A', rest: '12' });
-    expect(rackAisle('DC-4')).toEqual({ aisle: 'DC', rest: '4' });
+    expect(rackAisle('AB-4')).toEqual({ aisle: 'AB', rest: '4' });
   });
 
   it('gives null for a name that fits no pattern', () => {
