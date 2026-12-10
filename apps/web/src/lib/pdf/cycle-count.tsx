@@ -227,13 +227,29 @@ export function ccTextWidthPt(share: number): number {
 /**
  * A row moves to the next page whole rather than splitting, which left its
  * write-in lines as a blank strip at the top of the next page, away from the
- * item. A row taller than a page cannot move anywhere, and react-pdf would
- * then print it past the page bottom, so a row with more text than this in
- * its cells may still split. 400 characters of ordinary text is under 35
- * lines even in the narrow Location column (about 12 characters a line),
- * about half a page.
+ * item. Under the page layout's pagination (N63) a table row is never split
+ * at all, whatever this flag says: a row taller than a page would print past
+ * the page bottom and lose its text. So the cells' text is capped instead
+ * (CC_DESCRIPTION_MAX_CHARS and the two below), which keeps the tallest
+ * possible row well under a page. The app's own limits (names 200
+ * characters, SKUs and bins 64) never reach the caps; they only stop text
+ * written around those limits from running off the paper.
  */
 const CC_KEEP_ROW_TOGETHER_MAX_CHARS = 400;
+
+/** The most characters a row prints in each cell; longer text ends in "…".
+ *  At these lengths the tallest row (the Location column wraps at about 13
+ *  characters a line) is about a third of a page. */
+export const CC_DESCRIPTION_MAX_CHARS = 500;
+export const CC_LOCATION_MAX_CHARS = 300;
+export const CC_SKU_MAX_CHARS = 100;
+
+/** `text` cut to at most `max` characters (whole code points), ending in "…" when cut. */
+export function clampCellText(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  return `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
 
 export function CycleCountSheetPdf({
   cycle,
@@ -306,7 +322,31 @@ export function CycleCountSheetPdf({
 
   return (
     <Document title={title}>
-      <Page size="LETTER" style={pdfStyles.page}>
+      <Page
+        size="LETTER"
+        style={pdfStyles.page}
+        // N63: a page layout puts the sheet on react-pdf's newer pagination,
+        // which measures the rows once and packs them into pages. The default
+        // pagination lays every remaining row out again for each new page, so
+        // its time grew with the square of the row count (1,600 rows: about
+        // 19 s; with this, about 1.4 s). The footer lives in the layout: it
+        // is page chrome, drawn on every page, and only the layout can read
+        // the page number there.
+        layout={({ children, pageNumber, totalPages }) => (
+          <>
+            {children}
+            <View style={pdfStyles.footer}>
+              <Text>
+                {org.name} ·{' '}
+                {isVarianceReport
+                  ? 'Cycle count variance report'
+                  : 'Cycle count sheet · Print and count by hand'}
+              </Text>
+              <Text style={pdfStyles.pageNumber}>{`Page ${pageNumber} of ${totalPages}`}</Text>
+            </View>
+          </>
+        )}
+      >
         <BrandedHeader
           orgName={org.name}
           orgLogoUrl={org.logoUrl}
@@ -406,18 +446,20 @@ export function CycleCountSheetPdf({
                     // The variant is WHAT THE COUNTER IS HOLDING. Printing the
                     // bare name for six sizes of one shoe is how the 10s end
                     // up in the 10.5 column.
-                    const description = l.variantLabel
-                      ? `${l.name} · ${l.variantLabel}`
-                      : l.name;
-                    const sku = l.sku || '—';
-                    const location = l.location ?? '—';
+                    const description = clampCellText(
+                      l.variantLabel ? `${l.name} · ${l.variantLabel}` : l.name,
+                      CC_DESCRIPTION_MAX_CHARS,
+                    );
+                    const sku = clampCellText(l.sku || '—', CC_SKU_MAX_CHARS);
+                    const location = clampCellText(l.location ?? '—', CC_LOCATION_MAX_CHARS);
                     return (
                       <View
                         key={`${block.key}-${l.sku}-${i}`}
                         style={[pdfStyles.tRow, { minHeight: 22 }]}
                         // Kept whole across a page break (see
                         // CC_KEEP_ROW_TOGETHER_MAX_CHARS); a long description
-                        // still wraps inside the row, never truncates.
+                        // wraps inside the row, and only text past the cell
+                        // caps above is cut.
                         wrap={
                           description.length + sku.length + location.length >
                           CC_KEEP_ROW_TOGETHER_MAX_CHARS
@@ -554,20 +596,6 @@ export function CycleCountSheetPdf({
           </View>
         )}
 
-        <View style={pdfStyles.footer} fixed>
-          <Text>
-            {org.name} ·{' '}
-            {isVarianceReport
-              ? 'Cycle count variance report'
-              : 'Cycle count sheet · Print and count by hand'}
-          </Text>
-          <Text
-            style={pdfStyles.pageNumber}
-            render={({ pageNumber, totalPages }) =>
-              `Page ${pageNumber} of ${totalPages}`
-            }
-          />
-        </View>
       </Page>
     </Document>
   );
