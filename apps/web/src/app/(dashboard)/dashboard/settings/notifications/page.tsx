@@ -69,7 +69,7 @@ export default async function NotificationsSettingsPage() {
     <SettingsPage>
       <PageHeader
         title="Notifications"
-        subline="Control which emails and in-app notifications StockPilot sends you."
+        subline="Control which emails, in-app notifications and phone push alerts StockPilot sends you."
         back={
           <PageHeaderBackLink href="/dashboard/settings">← Back to settings</PageHeaderBackLink>
         }

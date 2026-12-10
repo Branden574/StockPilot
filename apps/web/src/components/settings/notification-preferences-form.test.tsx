@@ -56,9 +56,9 @@ describe('NotificationPreferencesForm — Maintenance Resolved (Task 4)', () => 
     ).toBeInTheDocument();
   });
 
-  it('the resolved toggle renders in the "In-app notifications" (push) group, not the email group', () => {
+  it('the resolved toggle renders in the "In-app and push notifications" group, not the email group', () => {
     render(<NotificationPreferencesForm initial={allOnPrefs()} />);
-    const pushSection = screen.getByText('In-app notifications').closest('section');
+    const pushSection = screen.getByText('In-app and push notifications').closest('section');
     expect(pushSection).not.toBeNull();
     expect(pushSection).toHaveTextContent('Maintenance request resolved');
     const emailSection = screen.getByText('Email notifications').closest('section');
@@ -85,7 +85,7 @@ describe('NotificationPreferencesForm — Maintenance Resolved (Task 4)', () => 
  */
 describe('Maintenance draft reminders says when the reminder comes (B45)', () => {
   const HINT =
-    'One in-app reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later.';
+    'One in-app and push reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later. Turn off to stop this reminder.';
 
   it('the row shows the new words', () => {
     render(<NotificationPreferencesForm initial={allOnPrefs()} />);
@@ -95,7 +95,7 @@ describe('Maintenance draft reminders says when the reminder comes (B45)', () =>
     expect(
       within(row!).getByRole('switch', { name: 'Toggle Maintenance draft reminders' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('In-app notifications').closest('section')).toContainElement(row);
+    expect(screen.getByText('In-app and push notifications').closest('section')).toContainElement(row);
   });
 
   it('the old claim cannot come back', () => {
@@ -144,7 +144,7 @@ describe('NotificationPreferencesForm — Cycle count assigned to me (N82)', () 
     expect(
       screen.getByText('In-app and push alert when a cycle count is assigned to you. Turn off to stop these alerts.'),
     ).toBeInTheDocument();
-    const pushSection = screen.getByText('In-app notifications').closest('section');
+    const pushSection = screen.getByText('In-app and push notifications').closest('section');
     expect(pushSection).toHaveTextContent('Cycle count assigned to me');
     const emailSection = screen.getByText('Email notifications').closest('section');
     expect(emailSection).not.toHaveTextContent('Cycle count assigned to me');

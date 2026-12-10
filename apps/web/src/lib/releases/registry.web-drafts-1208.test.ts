@@ -49,9 +49,10 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
     expect(RELEASES.filter((r) => r.id === B_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[14]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(RELEASES[16]?.id).toBe(B_ID);
-    expect(RELEASES[17]?.id).toBe(A_ID);
-    expect(RELEASES[18]?.id).toBe(PLAIN_ID);
+    // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
+    expect(RELEASES[17]?.id).toBe(B_ID);
+    expect(RELEASES[18]?.id).toBe(A_ID);
+    expect(RELEASES[19]?.id).toBe(PLAIN_ID);
     for (const r of [releaseA(), releaseB()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);
@@ -68,7 +69,7 @@ describe('the web drafts of 2026-12-08: the two releases', () => {
     expect(Date.parse(B_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(B_AT)).toBeGreaterThan(Date.parse(A_AT));
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[16]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[18]!.publishedAt));
+    expect(Date.parse(A_AT)).toBeGreaterThan(Date.parse(RELEASES[19]!.publishedAt));
   });
 
   it('carry entries 1 to 9 in the first release and entries 10 to 17 and the portal plan rule in the second, in order', () => {

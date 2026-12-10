@@ -36,9 +36,10 @@ describe('the web list limits and small fixes releases', () => {
     // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: RELEASES[10] to RELEASES[12]): the email changes started in StockPilot release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-email-change-1206 (2026-12-06; was: RELEASES[11] to RELEASES[13]): the phone delete account release is published at the top too, so every position below it moves down by one more.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[27]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(RELEASES[29]?.id).toBe(LIMITS_ID);
-    expect(RELEASES[30]?.id).toBe(FIXES_ID);
-    expect(RELEASES[31]?.id).toBe(PPM_ID);
+    // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
+    expect(RELEASES[30]?.id).toBe(LIMITS_ID);
+    expect(RELEASES[31]?.id).toBe(FIXES_ID);
+    expect(RELEASES[32]?.id).toBe(PPM_ID);
     for (const r of [limits(), fixes()]) {
       expect(r.status).toBe('published');
       expect(r.revision).toBe(1);

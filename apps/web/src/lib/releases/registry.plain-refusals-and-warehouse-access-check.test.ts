@@ -40,8 +40,9 @@ describe('the plain refusals and warehouse access check release', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[16]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(RELEASES[18]?.id).toBe(ID);
-    expect(RELEASES[19]?.id).toBe(SETTINGS_ID);
+    // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
+    expect(RELEASES[19]?.id).toBe(ID);
+    expect(RELEASES[20]?.id).toBe(SETTINGS_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });
@@ -53,7 +54,7 @@ describe('the plain refusals and warehouse access check release', () => {
     expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T17:32:00Z');
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[17]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[19]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[20]!.publishedAt));
   });
 
   it('has the two entries, in order, the first for every member and the second for whoever counts', () => {

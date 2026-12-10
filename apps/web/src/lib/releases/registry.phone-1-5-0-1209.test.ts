@@ -83,8 +83,9 @@ describe('the phone release of 2026-12-09', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[9]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(RELEASES[11]?.id).toBe(ID);
-    expect(RELEASES[12]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
+    // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
+    expect(RELEASES[12]?.id).toBe(ID);
+    expect(RELEASES[13]?.id).toBe('sports-size-fields-and-stale-tab-downloads-2026-12');
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
     expect(release().audience).toBeUndefined();
@@ -98,7 +99,7 @@ describe('the phone release of 2026-12-09', () => {
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-09T19:37:00Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[10]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[12]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[13]!.publishedAt));
   });
 
   it('says in its summary and in every entry that it is for version 1.5.0, and reaches older versions after the App Store update', () => {

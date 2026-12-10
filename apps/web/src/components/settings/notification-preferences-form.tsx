@@ -32,23 +32,16 @@ interface ToggleDef {
 // PO state live in the weekly digest, and invite emails are transactional
 // (the recipient isn't a member yet, so a preference can't apply). Their
 // DB columns remain, just unread.
+// push_low_stock / push_stock_transfer hidden 2026-12-10 (N85): no code reads
+// them (the low stock alert goes to every owner, admin and manager, and no
+// alert is made for a transfer). Their keys stay in NOTIFICATION_PREF_KEYS and
+// the stored values are untouched, so a later change can read them and show
+// the switches again.
 const TOGGLE_DEFS: ToggleDef[] = [
-  {
-    key: 'push_low_stock',
-    label: 'Low / out of stock',
-    hint: 'In-app notification when an item drops to or below its reorder point.',
-    group: 'push',
-  },
   {
     key: 'push_po_status',
     label: 'Purchase order status',
-    hint: 'In-app notification when a PO moves between statuses.',
-    group: 'push',
-  },
-  {
-    key: 'push_stock_transfer',
-    label: 'Stock transfers',
-    hint: 'In-app notification when stock is transferred between warehouses you can see.',
+    hint: 'In-app and push alert when a PO moves between statuses or items are received against it. Turn off to stop these alerts.',
     group: 'push',
   },
   {
@@ -60,13 +53,13 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'email_order_status_changed',
     label: 'Order status changes',
-    hint: 'Email when your order is approved, denied, packaged, or staged.',
+    hint: 'Email when your order is approved, denied, packaged, or staged. Turning this off also stops the in-app and push alerts that your order or replacement is ready, that part of a replacement was handed over, and the alerts about a return you asked for.',
     group: 'email',
   },
   {
     key: 'email_order_in_transit',
     label: 'Order in transit',
-    hint: 'Email when a delivery order is on the way.',
+    hint: 'Email when a delivery order is on the way. Turning this off also stops the in-app and push alert that your order or replacement is on the way.',
     group: 'email',
   },
   {
@@ -78,7 +71,7 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'push_order_assigned_to_me',
     label: 'Order assigned to me',
-    hint: "In-app notification when you're assigned as picker or driver.",
+    hint: "In-app and push alert when you're assigned as picker or driver. Turn off to stop these alerts.",
     group: 'push',
   },
   {
@@ -96,49 +89,49 @@ const TOGGLE_DEFS: ToggleDef[] = [
   {
     key: 'push_schedule_reminders',
     label: 'Schedule reminders',
-    hint: 'Push + in-app reminder 24 hours and 1 hour before scheduled events.',
+    hint: 'In-app and push reminder 24 hours and 1 hour before scheduled events. Turn off to stop these reminders.',
     group: 'push',
   },
   {
     key: 'push_item_auto_archived',
     label: 'Items auto-archived',
-    hint: 'In-app alert when an out-of-stock item is auto-archived.',
+    hint: 'In-app and push alert when an out-of-stock item is auto-archived. Turn off to stop these alerts.',
     group: 'push',
   },
   {
     key: 'push_maintenance_new_request',
     label: 'New maintenance requests',
-    hint: 'In-app notification when a new maintenance request is saved, if your account is set to receive it.',
+    hint: 'In-app and push alert when a new maintenance request that is not urgent is saved, if your account is set to receive it. Turn off to stop these alerts.',
     group: 'push',
   },
   {
     key: 'push_maintenance_urgent_request',
     label: 'Urgent maintenance requests',
-    hint: 'In-app notification when an urgent maintenance request is saved, if your account is set to receive it.',
+    hint: 'In-app and push alert when an urgent maintenance request is saved, if your account is set to receive it. Turn off to stop these alerts.',
     group: 'push',
   },
   {
     key: 'push_maintenance_assigned',
     label: 'Maintenance assigned to me',
-    hint: 'In-app notification when you are set as the local owner of a maintenance request.',
+    hint: 'In-app and push alert when you are set as the local owner of a maintenance request. Turn off to stop these alerts.',
     group: 'push',
   },
   {
     key: 'push_maintenance_draft_reminder',
     label: 'Maintenance draft reminders',
-    hint: 'One in-app reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later.',
+    hint: 'One in-app and push reminder to open the email draft for a maintenance request you saved, if the request still reads Saved a day or more later. Turn off to stop this reminder.',
     group: 'push',
   },
   {
     key: 'push_maintenance_resolved',
     label: 'Maintenance request resolved',
-    hint: 'In-app notification when a maintenance request you submitted is marked resolved.',
+    hint: 'In-app and push alert when a maintenance request you submitted is marked resolved. Turn off to stop these alerts.',
     group: 'push',
   },
   {
     key: 'push_return_requested',
     label: 'New return and exchange requests',
-    hint: 'In-app notification when a requester asks for a return on an order in a warehouse you manage returns for.',
+    hint: 'In-app and push alert when a requester asks for a return on an order in a warehouse you manage returns for. Turn off to stop these alerts.',
     group: 'push',
   },
   {
@@ -217,8 +210,8 @@ export function NotificationPreferencesForm({ initial }: NotificationPreferences
         onToggle={toggle}
       />
       <Group
-        title="In-app notifications"
-        subtitle="Shown in the bell menu on the dashboard."
+        title="In-app and push notifications"
+        subtitle="Shown in the bell menu on the dashboard and sent to your phone as a push alert. Turning one off stops both."
         defs={pushDefs}
         prefs={prefs}
         savingKeys={savingKeys}

@@ -41,7 +41,7 @@ describe('NotificationPreferencesForm saves', () => {
   it('keeps the second switch busy until its own save returns', async () => {
     render(<NotificationPreferencesForm initial={allOn()} />);
     const a = screen.getByRole('switch', { name: 'Toggle Order received' });
-    const b = screen.getByRole('switch', { name: 'Toggle Stock transfers' });
+    const b = screen.getByRole('switch', { name: 'Toggle Purchase order status' });
     fireEvent.click(a);
     fireEvent.click(b);
     expect(update).toHaveBeenCalledTimes(2);
