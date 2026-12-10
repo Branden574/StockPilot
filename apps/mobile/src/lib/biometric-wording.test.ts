@@ -113,6 +113,20 @@ describe('the screens use them', () => {
     expect(signIn).not.toContain('enable Face ID');
     expect(signIn).not.toContain('Enable Face ID');
   });
+  // Review of #1027: Settings named Face ID while the device was still being
+  // read, and sign-in drew the face glyph on "Sign in with Touch ID".
+  it('Settings is neutral until the device type is known', () => {
+    const settings = read('app/(drawer)/settings.tsx');
+    expect(settings).toContain("const biometricLabel = cap?.label ?? 'Biometric';");
+    expect(settings).not.toContain("?? 'Face ID'");
+  });
+  it('sign-in draws the fingerprint glyph for Touch ID and Fingerprint', () => {
+    expect(signIn).toContain(
+      "const BioIcon = bioLabel === 'Fingerprint' || bioLabel === 'Touch ID' ? Fingerprint : ScanFace;",
+    );
+    expect(signIn).toContain('leading={<BioIcon size={20} color={c.ink} strokeWidth={1.4} />}');
+    expect(signIn).not.toContain('leading={<ScanFace');
+  });
   it('Touch ID draws the fingerprint glyph, as Fingerprint does', () => {
     for (const src of [lock, optIn]) {
       expect(src).toMatch(

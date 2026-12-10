@@ -381,9 +381,12 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 (Classic is meant to change: the two sentences of "Sign in with Touch ID / Face
   // ID" name the type the device has, Touch ID, Face ID or "biometric unlock", instead of always
   // Face ID; owner's delegation 2026-12-08). Before this the pin was 2e69fb5f...1d20.
+  // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
+  // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
+  // 1fdc7ebf...8f10.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '1fdc7ebf0d639ab3a1426e4a426709e7716733ebc5c42a14149a9333b3348f10',
+    'f65d5f3a70a3693fd3bc70f23b346ae0597a417448b2ed7ada36ec38cc31896d',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -1024,7 +1027,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B158 (Classic is meant to change: Clear offline cache says
   // "Cleared, not yet refreshed" when the fresh copy did not download, instead of saying one was).
   // Before this the pin was ae41dc41...60f4.
-  'app/(drawer)/settings.tsx': '4f6c75f36e5a87b0aa213fddca77747b5bb6e8aa819b8d087976a2e9e2dde529',
+  // Re-pinned for N67 review (Classic is meant to change: Security's unlock row reads "Biometric
+  // unlock" while the device type is being read, instead of naming Face ID on a Touch ID phone).
+  // Before this the pin was 4f6c75f3...e529.
+  'app/(drawer)/settings.tsx': '9ad098c3dfc4fdc035b4d1335f97f54c23743417ae9aecc00b69b802eb83d872',
   'app/(drawer)/settings/appearance.tsx':
     '5be7c846e7321ca0bb6176b29f9374888e0ae3cc101f13c40c2b5a1ff94bafd8',
   'app/(drawer)/settings/change-email.tsx':
