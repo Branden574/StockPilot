@@ -52,6 +52,13 @@ type Screen = {
 };
 
 const k = (tag: string, name: string) => `${tag} \`${name}-\${scaleKey}\``;
+/**
+ * The Grid's list on Items and Books (N66, simulator walk D): a new list at
+ * each text size, so its jump back to the same cards measures only cards of
+ * the new size. The Table's list is never keyed and keeps its place.
+ */
+const GRID_LIST_KEY = "`list-${gridMode ? `grid-${gridColumns}-${scaleKey}` : 'list'}`";
+const GRID_LIST = `FlatList ${GRID_LIST_KEY}`;
 
 const SCREENS: readonly Screen[] = [
   {
@@ -78,6 +85,7 @@ const SCREENS: readonly Screen[] = [
       k('Eyebrow', 'eyebrow'),
       k('Display', 'title'),
       k('View', 'search'),
+      GRID_LIST,
       // In no workspace at all, then did not load.
       k('View', 'empty'),
       k('View', 'empty'),
@@ -98,6 +106,7 @@ const SCREENS: readonly Screen[] = [
       k('Eyebrow', 'eyebrow'),
       k('Display', 'title'),
       k('View', 'search'),
+      GRID_LIST,
       k('View', 'empty'),
       k('View', 'empty'),
       k('View', 'empty'),
@@ -281,7 +290,8 @@ describe.each(SCREENS)('$file lays its text out again at a new text size', (scre
     walkJsx(sf, (el, ancestors) => {
       if (!SCROLLERS.has(tagOf(el, sf))) return;
       scrollers.push(el);
-      expect(isScaleKeyed(el, sf)).toBe(false);
+      // Only the Grid's list, and only in the Grid (N66); the Table keeps its place.
+      expect(isScaleKeyed(el, sf) && attrText(el, 'key', sf) !== GRID_LIST_KEY).toBe(false);
       expect(ancestors.some((a) => isScaleKeyed(a, sf))).toBe(false);
     });
     expect(scrollers.length).toBeGreaterThan(0);

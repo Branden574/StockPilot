@@ -105,6 +105,10 @@ describe('wiring', () => {
     expect(src).toMatch(
       /const \{ reveal: revealGroup, onScrollToIndexFailed: onRevealScrollFailed \} =\s*useDisplayGroupReveal\(\{\s*units,\s*rows: groupedRows,\s*page: pageView\.page,\s*groupsPerPage: GROUPS_PER_PAGE,\s*onPageChange,\s*listRef,\s*focused: isFocused,\s*\}\);/,
     );
-    expect(src).toContain('onScrollToIndexFailed={onRevealScrollFailed}');
+    // N66: through the Grid's own handler first (grid-keeps-place.test.ts pins that it hands on).
+    expect(src).toContain('onScrollToIndexFailed={onGridScrollFailed}');
+    expect(src).toContain(
+      'if (!keepGridPlace.onScrollToIndexFailed(info)) onRevealScrollFailed(info);',
+    );
   });
 });

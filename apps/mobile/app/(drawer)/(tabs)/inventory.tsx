@@ -106,6 +106,7 @@ import {
   readIsComplete,
 } from '@/lib/inventory-paging';
 import { useDisplayGroupReveal } from '@/lib/use-display-group-reveal';
+import { useKeepGridPlace } from '@/lib/use-keep-grid-place';
 import { supabase } from '@/lib/supabase';
 import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useRole } from '@/lib/use-role';
@@ -1076,6 +1077,21 @@ export default function Inventory() {
       listRef,
       focused: isFocused,
     });
+  // N66: a live text-size change brings the Grid back to the cards that were
+  // on screen; it kept its offset in points while every card changed height,
+  // so other cards showed. The Table is unchanged.
+  const keepGridPlace = useKeepGridPlace<GroupedRow>({
+    listRef,
+    scaleKey,
+    columns: gridColumns,
+    enabled: gridMode,
+  });
+  const onGridScrollFailed = React.useCallback(
+    (info: { index: number; highestMeasuredFrameIndex: number; averageItemLength: number }) => {
+      if (!keepGridPlace.onScrollToIndexFailed(info)) onRevealScrollFailed(info);
+    },
+    [keepGridPlace, onRevealScrollFailed],
+  );
 
   // A grouping saved elsewhere (the review screen, the item screen): re-read
   // the memberships only. A display group changes nothing on a record, so the
@@ -1515,8 +1531,10 @@ export default function Inventory() {
       ) : (
         <FlatList
           // numColumns cannot change on a mounted list: a new mode or column
-          // count mounts a fresh one.
-          key={`list-${gridMode ? `grid-${gridColumns}` : 'list'}`}
+          // count mounts a fresh one. A new text size does too in the Grid
+          // (N66, walk D): a kept list kept the old card heights, and the
+          // jump back to the same cards fell short at the end of a page.
+          key={`list-${gridMode ? `grid-${gridColumns}-${scaleKey}` : 'list'}`}
           ref={listRef}
           data={groupedRows}
           keyExtractor={gridMode ? gridKeyExtractor : keyExtractor}
@@ -1577,7 +1595,9 @@ export default function Inventory() {
             />
           }
           renderItem={gridMode ? renderGridItem : renderItem}
-          onScrollToIndexFailed={onRevealScrollFailed}
+          onScrollToIndexFailed={onGridScrollFailed}
+          onViewableItemsChanged={gridMode ? keepGridPlace.onViewableItemsChanged : undefined}
+          viewabilityConfig={gridMode ? keepGridPlace.viewabilityConfig : undefined}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           initialNumToRender={12}
