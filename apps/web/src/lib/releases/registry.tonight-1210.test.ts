@@ -23,7 +23,7 @@ import { RELEASES } from './registry';
  * N66 is not mentioned says each of the three is; the newer web release (registry.printed-pdf-dates-1210b.test.ts) is
  * published above this web release, so every position moves down by one and the placeholder takes 2026-12-10T06:28:00Z.
  *
- * Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the N79 entry named Items only and the Move stock entry said a book's boxes keep what a place filled in): the N79 entry now also covers Books (N83, #1054, merged) and the Move stock entry says a book's boxes are emptied (N89, #1055, a branch when written, so the N89 source pins pass only with #1055 in the tree). No entry was added; the count stays eight.
+ * Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: the N79 entry named Items only and the Move stock entry said a book's boxes keep what a place filled in): the N79 entry now also covers Books (N83, #1054, merged) and the Move stock entry says a book's boxes are emptied (N89, #1055, a branch when written, so the N89 source pins pass only with #1055 in the tree). The review (REVIEW-1058) then changed the Move stock sentence again (a book whose boxes were never picked keeps them), the summary clause, the release title and the publish checklist, and N75 (#1040) got its own phone entry, so the draft now has nine entries.
  *
  * When the phone update is published, the flip is written in registry.ts above the draft: status 'published', publishedAt the
  * minute the update went live, the Liquid Glass placeholder to the same minute, and the tests below that say "draft" edited,
@@ -87,6 +87,7 @@ describe('the web release and the phone draft: order, status and date', () => {
       'phone-move-stock-places-in-rows-by-aisle',
       'phone-items-and-books-grid-keep-their-place-at-a-new-text-size',
       'phone-items-heading-and-note-scroll-away-at-the-largest-text-sizes',
+      'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off',
     ]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
@@ -120,6 +121,8 @@ describe('the web release and the phone draft: order, status and date', () => {
     expect(block).toContain('N66');
     expect(block).toContain('N78');
     expect(block).toContain('N79');
+    expect(block).toContain('has all of #1028, #1041, #1042, #1054 and #1055 (git merge-base');
+    expect(phone_().title).toBe('Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock, and Items and Books at large text sizes');
   });
 });
 
@@ -353,7 +356,8 @@ describe('the phone words are pinned to the code', () => {
     expect(e.howItAffectsYou).toContain('is no longer selected');
     // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toContain('For a book, the rack and crate boxes keep what that place filled in, so check them before you move.')): N89 empties them.
     expect(e.howItAffectsYou).not.toContain('keep what that place filled in');
-    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you choose a place in the new warehouse. If you had typed or changed a box yourself, the boxes are kept, so check them before you move.');
+    expect(e.howItAffectsYou).toContain('For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you pick or type a place in the new warehouse. If you had picked no place, or had typed or changed a box yourself, the boxes are kept, so check them before you move.');
+    expect(modal).toContain('const seeded = seedDestinationFromStorage(recorded);');
     expect(modal).toContain('fieldsAfterFromSwitch({ isBook, fields: prev, picked, stale }),');
     expect(form).toContain('export function fieldsAfterFromSwitch(args: {');
     expect(form).toContain('if (!isBook || !stale || !picked) return fields;');
@@ -428,8 +432,44 @@ describe('the phone words are pinned to the code', () => {
     expect(e.title).toBe('At the largest text sizes, the Items and Books heading, title and note scroll away with the list');
     expect(e.area).toBe('Items and Books');
     expect(e.audience).toEqual({ anyPermission: ['items:read'] });
-    expect(phone_().summary).toContain('Items and Books titles scroll away at the largest sizes');
-    expect(phone_().entries).toHaveLength(8);
+    expect(phone_().summary).toContain('Items and Books headings and notes scroll away at the largest sizes');
+    expect(phone_().entries).toHaveLength(9);
+  });
+});
+
+describe('N75 (#1040): the help line under Counter and Assign to', () => {
+  const E = 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off';
+  const LINE = 'The assignee is notified to start the count, unless they turned off cycle count notifications.';
+  it('both phone screens show the words the entry quotes, only the Counter row for someone else, and the old words are gone from the entry\'s present tense', () => {
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain(LINE);
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('{value !== null && value !== COUNTER_NONE ? (');
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).toContain(LINE);
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).toContain('ASSIGN TO (OPTIONAL)');
+    expect(mobileSrc('app/cycle-count/new.tsx')).not.toContain('gets a notification to start the count');
+    expect(mobileSrc('src/components/exception-recount-sheet.tsx')).not.toContain('gets a notification to start the count');
+    const e = p(E);
+    expect(e.whatChanged).toContain(`"${LINE}"`);
+    expect(e.whyItMatters).toContain('"The assignee gets a notification to start the count."');
+    expect(e.whatChanged.startsWith('In the iPhone app')).toBe(true);
+  });
+
+  it('is told to who can reach either screen: a manager or above with Cycle counts on and cycle_counts:assign, as the Counter entry and the code say', () => {
+    expect(p(E).audience).toEqual({ roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] });
+    expect(RELEASES.flatMap((r) => r.entries).find((x) => x.id === 'phone-new-count-counter-and-large-text')?.audience).toEqual(p(E).audience);
+    // New count draws the Counter only for someone who may start a count; the Recount sheet opens only when the server says canRecount.
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('{managerOnly ? null : (\n          <CounterPicker');
+    expect(mobileSrc('app/cycle-count/new.tsx')).toContain('const managerOnly = countStartManagerOnly({ role, permissions });');
+    const rule = coreSrc('warehouse/exception-recount.ts');
+    expect(rule).toContain("return isManagerOrAbove(input.role) && can(ctx, 'cycle_counts:assign') && can(ctx, 'stock:adjust');");
+    expect(rule).toContain('if (!input.role || !input.cycleCountsEnabled) return false;');
+    expect(webSrc('server/services/verification.ts')).toContain('canRecount: block === null,');
+    expect(webSrc('server/services/lib/count-start-preflight.ts')).toContain('assertCountStartFloors(ctx);');
+    expect(PERMISSIONS).toContain('cycle_counts:assign');
+    const ok = { role: 'manager' as const, permissions: ['cycle_counts:assign'] as never, enabledModules: ['cycle_counts'] as ModuleId[] };
+    expect(audienceIncludes(p(E).audience, ok)).toBe(true);
+    expect(audienceIncludes(p(E).audience, { ...ok, role: 'staff' })).toBe(false);
+    expect(audienceIncludes(p(E).audience, { ...ok, enabledModules: [] })).toBe(false);
+    expect(audienceIncludes(p(E).audience, { ...ok, permissions: [] })).toBe(false);
   });
 });
 
@@ -448,7 +488,7 @@ describe('the wording rules', () => {
     }
     expect(text(phone_())).toMatch(/keep their place/i);
     expect(text(phone_())).toMatch(/scroll away/i);
-    expect(phone_().entries).toHaveLength(8);
+    expect(phone_().entries).toHaveLength(9);
     expect(phone_().summary.startsWith('In the iPhone app')).toBe(true);
   });
 

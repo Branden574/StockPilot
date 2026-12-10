@@ -624,7 +624,7 @@ export const RELEASES: Release[] = [
   // the update's head, or put the old sentence back ("the rack and crate boxes keep what that place filled in"). They reach phones with the NEXT phone update (an OTA for
   // runtime 1.5.0, JS only), so this stays a draft: a draft never leaves the server (logic.ts visibleReleases and
   // registryFingerprint). N65 is the only change here to the Grid racks; it adds to the Grid racks entry already published.
-  // Before publishing, check the update was built from a head that has all of #1028, #1041 and #1042 (git merge-base
+  // Before publishing, check the update was built from a head that has all of #1028, #1041, #1042, #1054 and #1055 (git merge-base
   // --is-ancestor <PR merge commit> <head the update was built from>); drop any entry whose change is not in it.
   // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
   //   1. change `status: 'draft'` to `status: 'published'`;
@@ -640,9 +640,9 @@ export const RELEASES: Release[] = [
     id: 'phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12',
     revision: 1,
     status: 'draft',
-    title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock and Items at large text sizes',
+    title: 'Phone: Touch ID wording, lock sheet, tour, Unsent work, Grid, Move stock, and Items and Books at large text sizes',
     summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place at a new text size, and Items and Books titles scroll away at the largest sizes.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), a Touch ID iPhone is told about Touch ID, the lock sheet\'s "Use password instead" goes to sign-in, a finished tour stays answered, Unsent work lists only your own changes, Grid size-run cards list their racks, Move stock offers one warehouse\'s places in rows, the Grid keeps its place at a new text size, and the Items and Books headings and notes scroll away at the largest sizes.',
     publishedAt: '2026-12-10T05:03:00Z',
     entries: [
       {
@@ -721,7 +721,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the chips were one long wrap in text order, so 3-A came after 29-C. Move stock from an item also offered one Unplaced for every warehouse, all with the same name, and the racks of other warehouses.',
         howItAffectsYou:
-          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you choose a place in the new warehouse. If you had typed or changed a box yourself, the boxes are kept, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
+          'What a tap does is unchanged. Choosing another holding under FROM switches the list to that holding\'s warehouse, and a place you had already picked in a different warehouse is no longer selected, so you pick again. For a book, the rack and crate boxes that the place filled in are emptied too, and Move stock stays off until you pick or type a place in the new warehouse. If you had picked no place, or had typed or changed a box yourself, the boxes are kept, so check them before you move. Put-away is unchanged: it already offered only the warehouse of the stock being put away.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['stock:transfer'] },
       },
@@ -752,6 +752,23 @@ export const RELEASES: Release[] = [
           'At the other text sizes nothing changes. The words are the same. At the largest text sizes, while the list is still loading, the heading and title appear when the list does. On Books the search field, Table and Grid and the filter pill stay where they are, and with the Liquid Glass look the title, "Book catalog", moves with the note and there is no heading line. Books is a tab only where Books is turned on.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'phone-assign-help-line-says-the-assignee-may-have-turned-alerts-off',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The help line under Counter and Assign to no longer says every assignee is notified',
+        whatChanged:
+          'In the iPhone app, version 1.5.0 and later, when you choose a member as the Counter on New count, and under Assign to in the Recount sheet, the help line now reads "The assignee is notified to start the count, unless they turned off cycle count notifications."',
+        whyItMatters:
+          'It used to read "The assignee gets a notification to start the count.", which was not true for an assignee who had turned the alert off.',
+        howItAffectsYou: 'Nothing about assigning a count changes.',
+        whatToDo: 'No action needed.',
+        // Who sees the line: New count shows the Counter only when countStartManagerOnly is false and the Recount sheet opens
+        // only when the server says canRecount (countStartBlock), both the manager role with cycle_counts:assign and
+        // stock:adjust (core countStartAllowed) and the Cycle counts module. An audience cannot say "both permissions", so it
+        // names cycle_counts:assign, as the Counter entry above does.
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['cycle_counts:assign'], modules: ['cycle_counts'] },
       },
     ],
   },
