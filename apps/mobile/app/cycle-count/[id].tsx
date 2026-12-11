@@ -69,6 +69,7 @@ import {
   countFooterNoteScrolls,
   fontScaleKey,
   footerReservation,
+  postLabelCapped,
   shouldCountHeaderScroll,
   shouldGlassCountHeaderScroll,
 } from '@/lib/dynamic-type-layout';
@@ -1644,7 +1645,9 @@ export default function CycleCountDetail() {
               </Text>
             </Pressable>
           ) : (
-            <Text style={[styles.subtitle, { color: c.ink3 }]}>{COUNT_SHEET_PRINT_ON_WEB_COPY}</Text>
+            <Text style={[styles.subtitle, { color: c.ink3 }]}>
+              {COUNT_SHEET_PRINT_ON_WEB_COPY}
+            </Text>
           )}
           {printing ? (
             <View style={styles.printing}>
@@ -2077,6 +2080,7 @@ export default function CycleCountDetail() {
               ]}
             >
               <Text
+                maxFontSizeMultiplier={postLabelCapped(fontScale) ? POST_LABEL_CAP : undefined}
                 style={[
                   styles.postBtnText,
                   { color: post.fg },
@@ -2127,6 +2131,13 @@ export default function CycleCountDetail() {
  * out of the title.
  */
 const SCAN_LABEL_CAP = capTo(13, TYPE_CEILING.chrome);
+
+/**
+ * The Post label's cap from the first accessibility size up (postLabelCapped):
+ * uncapped it wrapped to several lines and the pinned bar took 29 % of an
+ * iPhone SE at the largest size (docket N154). The shared Button's control cap.
+ */
+const POST_LABEL_CAP = capTo(16, TYPE_CEILING.control);
 
 /** The start alert's print button: a count just started is open, so it prints its count sheet. */
 const COUNT_START_PRINT_LABEL = countSheetPrintLabels(true).action;
