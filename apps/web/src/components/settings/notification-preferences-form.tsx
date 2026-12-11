@@ -32,12 +32,17 @@ interface ToggleDef {
 // PO state live in the weekly digest, and invite emails are transactional
 // (the recipient isn't a member yet, so a preference can't apply). Their
 // DB columns remain, just unread.
-// push_low_stock / push_stock_transfer hidden 2026-12-10 (N85): no code reads
-// them (the low stock alert goes to every owner, admin and manager, and no
-// alert is made for a transfer). Their keys stay in NOTIFICATION_PREF_KEYS and
-// the stored values are untouched, so a later change can read them and show
-// the switches again.
+// push_stock_transfer hidden 2026-12-10 (N85): no code reads it (no alert is
+// made for a transfer). Its key stays in NOTIFICATION_PREF_KEYS and the stored
+// value is untouched, so a later change can read it and show the switch again.
+// push_low_stock shown again (N96): _notify_low_stock now reads it.
 const TOGGLE_DEFS: ToggleDef[] = [
+  {
+    key: 'push_low_stock',
+    label: 'Low / out of stock',
+    hint: 'In-app and push alert to owners, admins and managers when an item falls below its reorder point or runs out of stock. Turn off to stop these alerts.',
+    group: 'push',
+  },
   {
     key: 'push_po_status',
     label: 'Purchase order status',

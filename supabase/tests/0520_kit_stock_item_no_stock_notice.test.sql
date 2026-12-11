@@ -1,4 +1,5 @@
 -- supabase/tests/0520_kit_stock_item_no_stock_notice.test.sql
+-- Re-pinned by n96-low-stock-pref (0537): the md5(prosrc) pin of _notify_low_stock 04ec21b7->dfe3c08b moved (S3, the stripped-body part too); the added preference check is stripped before the 0091 comparison.
 -- pgTAP proof for migration 0520 (docket B101).
 --
 -- A bundle that is assembled ahead of time keeps its finished kits on an item
@@ -290,19 +291,32 @@ select is(
 
 select is(
   (select md5(p.prosrc) || '|'
-          || md5(replace(p.prosrc,
-               E'  -- A kit item is the one a bundle points at (bundles.phantom_item_id: the row\n'
-               || E'  -- its pre-assembled kits are counted on); the is_bundle flag alone is not\n'
-               || E'  -- enough. It is not stock anyone reorders: no notice when it runs low or out.\n'
-               || E'  if coalesce(new.is_bundle, false) then\n'
-               || E'    if exists (select 1 from public.bundles b where b.phantom_item_id = new.id) then\n'
-               || E'      return new;\n'
-               || E'    end if;\n'
-               || E'  end if;\n'
-               || E'\n', ''))
+          || md5(regexp_replace(
+               replace(replace(replace(p.prosrc,
+                 E'  -- A kit item is the one a bundle points at (bundles.phantom_item_id: the row\n'
+                 || E'  -- its pre-assembled kits are counted on); the is_bundle flag alone is not\n'
+                 || E'  -- enough. It is not stock anyone reorders: no notice when it runs low or out.\n'
+                 || E'  if coalesce(new.is_bundle, false) then\n'
+                 || E'    if exists (select 1 from public.bundles b where b.phantom_item_id = new.id) then\n'
+                 || E'      return new;\n'
+                 || E'    end if;\n'
+                 || E'  end if;\n'
+                 || E'\n', ''),
+                 E'    -- Per-user opt-out (0265 pattern) for the low / out of stock notice: a\n'
+                 || E'    -- member who turned Low / out of stock off is skipped. A member with no\n'
+                 || E'    -- preferences row, or with the switch on, is told as before. The push to\n'
+                 || E'    -- the phone is sent for every row written, so no row is no push.\n'
+                 || E'    if exists (\n'
+                 || E'      select 1 from public.notification_preferences\n'
+                 || E'      where user_id = rec.user_id and push_low_stock = true\n'
+                 || E'    ) or not exists (\n'
+                 || E'      select 1 from public.notification_preferences where user_id = rec.user_id\n'
+                 || E'    ) then\n', ''),
+                 E'    end if;\n  end loop;', E'  end loop;'),
+               '\s+', ' ', 'g'))
      from pg_proc p where p.oid = to_regprocedure('public._notify_low_stock()')),
-  '04ec21b785abd151ce61c3985e6418d3|0cbdea25e2210e1202876f038156dba7',
-  'S3: the body is the one 0520 states, and without its one added block it is 0091''s body byte for byte');
+  'dfe3c08bcf96da89cbb97dadcdc98198|5dae9c194a411aa7ad93385cd853c20c',
+  'S3: the body is the one 0537 states, and without 0520''s kit block and 0537''s preference check it is 0091''s body (whitespace aside)');
 
 select * from finish();
 rollback;
