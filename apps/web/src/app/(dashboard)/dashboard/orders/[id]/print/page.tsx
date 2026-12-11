@@ -174,7 +174,9 @@ export default async function OrderPrintPage({
           aside, header:not([data-print-slip-header]) { display: none !important; }
           a[href="#main-content"] { display: none !important; }
 
-          /* Reset document-level paint. */
+          /* Reset document-level paint. A dark theme sets color-scheme: dark on the root, and Chrome then paints
+             the page canvas (the 0.5 in margin around the slip) near-black although html and body are white (N99). */
+          html { color-scheme: light !important; }
           html, body {
             background: white !important;
             color: black !important;
