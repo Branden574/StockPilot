@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 import { chooseLook, glassBuild, settleIntroNotice, waitForLook, type Look } from './look';
 
@@ -15,6 +15,19 @@ import { chooseLook, glassBuild, settleIntroNotice, waitForLook, type Look } fro
  * organisation with an item (the integrator's lab run; CI does not run
  * Playwright). In a build without Liquid Glass each test skips.
  */
+
+const signedIn = (info: TestInfo) => typeof info.project.use.storageState === 'string';
+const role = process.env.STAGE5_ROLE ?? 'manager';
+
+/** Only an organisation member's session reaches the item list: skip, with the reason, where there is none. */
+function skipWithoutMemberSession(): void {
+  test.skip(!signedIn(test.info()), 'This project has no session.');
+  test.skip(role === 'portal', 'The customer portal has no inventory list.');
+  test.skip(role === 'platform', "Items are an organisation member's.");
+}
+
+/** A viewer has no held-back action, so the item page draws no More actions control. */
+const noMoreControl = role === 'viewer';
 
 const GLASS: Look = { design: 'liquid-glass', theme: 'light' };
 
@@ -40,6 +53,8 @@ const duplicate = (page: Page) =>
 const more = (page: Page) => page.getByRole('button', { name: 'More actions' });
 
 test.describe('More actions with JavaScript delayed', () => {
+  test.beforeEach(skipWithoutMemberSession);
+  test.beforeEach(() => test.skip(noMoreControl, 'A viewer has no More actions control.'));
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test('a press before hydration opens it and the page stays open once hydrated', async ({
@@ -98,11 +113,13 @@ test.describe('More actions with JavaScript delayed', () => {
 });
 
 test.describe('the item head from 320 to 768 px (N107)', () => {
+  test.beforeEach(skipWithoutMemberSession);
   for (const width of [320, 360, 390, 430, 640, 768]) {
     for (const open of [false, true]) {
       test(`Liquid Glass at ${width}: title readable, no control over another, ${open ? 'open' : 'closed'}`, async ({
         page,
       }) => {
+        test.skip(open && noMoreControl, 'A viewer has no More actions control.');
         // The look menu is drawn only from 680 px up (topbar.tsx): choose the look first, then narrow the window.
         await page.setViewportSize({ width: 1280, height: 900 });
         const url = await openFirstItemUrl(page);
