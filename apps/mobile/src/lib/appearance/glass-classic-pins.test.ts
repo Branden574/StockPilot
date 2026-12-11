@@ -298,8 +298,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 (Classic is meant to change: a Touch ID iPhone, now labelled "Touch ID", keeps
   // the fingerprint glyph that "Fingerprint" had; owner's delegation 2026-12-08). Before this the pin
   // was 2a1823f2...b30e.
+  // Re-pinned by fix/n155-biometric-offer-read (N155: a failed capability read answers the sheet quietly instead of leaving it open). Before this the pin was 24f0b8b7...5423.
   'src/components/biometric-optin-sheet.tsx':
-    '24f0b8b7fe618981a0ae1015636f92e23056d12e8fdaa2b383004d1660965423',
+    'ce295695a8278123a980d78d6af41c860c6a94299f1ac33da47f91af960dc5e9',
   // Re-pinned for centring the access states' headings (Classic is meant to change: an opt-in
   // centerStateHeadings, off by default, centres the empty and failed headings, so a heading that
   // wraps at a large text size is centred like the glyph and words under it; with it off both
