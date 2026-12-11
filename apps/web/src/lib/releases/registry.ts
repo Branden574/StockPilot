@@ -375,21 +375,31 @@ export const RELEASES: Release[] = [
     ],
   },
   // DRAFT: the phone update of 2026-12-11 (JS only, runtime 1.5.0; not released when this was written). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
-  // 9723a9a0b), #1088 (N112, N113, N114, N115, N119, b2c9fb5d8), #1091 (N154, dddbbaa79) and #1093 (N158, 066f93d92). It stays a draft because it reaches phones only with the
+  // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92). It stays a draft because it reaches phones only with the
   // next phone update: a draft never leaves the server (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
   // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
   //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the procedure video release below, 2026-12-11T16:43:00Z, and may
-  //      not be in the future); today it holds that release's minute only so that dates do not increase going down;
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
-  //   4. re-pin the release tests as the earlier phone drafts did, and edit the DRAFT TEST lines in registry.whats-new-1211c.test.ts (status, date, and the test that the
-  //      draft is offered to nobody) to say published. It is already in the position it keeps: directly below the Liquid Glass draft, above the procedure video release;
-  //   5. read each sentence against the code at the head the update was built from, and check that every PR above is in that build.
+  //   2. set `publishedAt` to the first whole minute after the update's creation time (`createdAt` of the iOS update, as `eas update:list --branch production
+  //      --runtime-version 1.5.0 --json` prints it); it must be later than the procedure video release below (2026-12-11T16:43:00Z) and may not be in the
+  //      future; today it holds that release's minute only so that dates do not increase going down;
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute and add its "Moved again by <branch>" line above it;
+  //   4. if another release was published above this one in the meantime, move this one up to directly below the Liquid Glass draft (newest first); otherwise
+  //      it is already in the position it keeps;
+  //   5. rewrite the first lines of this comment as the earlier phone publishes did: "PUBLISHED <minute>:", the commit the update was built from, the update
+  //      group, the update id and its creation time, and "Published by <branch> (was: a draft with publishedAt 2026-12-11T16:43:00Z)";
+  //   6. re-pin the release tests. With steps 1 to 3 alone about 214 tests in 90 files under src/lib/releases fail (REVIEW-1094): the pins of the placeholder's
+  //      minute, the lists of drafts and of statuses, the visible lists, the newest release offered to every reader this release reaches and the /api/version key; and take this id
+  //      out of the three date filters in registry.test.ts that leave it out as a draft. In registry.whats-new-1211c.test.ts edit the two DRAFT TEST tests (status and date; offered to
+  //      nobody) to say published, who is offered it, and that the /api/version key now holds it;
+  //   7. read each sentence against the code at the commit the update was built from, and check that every commit named above is an ancestor of it
+  //      (`git merge-base --is-ancestor <sha> <build commit>`).
   // Texts: N111 is REVIEW-1082's C7 sentence; N116 and N118 are REVIEW-1087's R5 sentences and N117 its third (optional, kept as a small entry); the list screens entry is
   // #1088's drafted entry with "label, count or switch" (REVIEW-1088 delta, note 5); N154 and N158 are the replacement texts in the bodies of #1091 and #1093 after their reviews.
   // The sentence that Release and Reassign are no longer under the Post button is NOT used (REVIEW-1093: a count started from a filter still opens Release at 674 on an iPhone SE).
-  // Who is told: Maintenance (the page checks a request permission and the Maintenance requests module, as the earlier Maintenance entry), the two cycle count entries (what the
-  // count page and its sheets check, as the filtered counts release), and everybody for the sign-in offer, the error screen, Locations (open to every member) and the list screens.
+  // Who is told: the Maintenance switch reaches who has the All requests half (maintenance_requests:read_all or :manage, Maintenance requests on; a member with
+  // only :submit sees My requests alone); the Post button reaches who is shown it (cycleCountCloseGate: manager or above with stock:adjust, Cycle counts on); the
+  // count title entry names what the count page and its sheets check, as the filtered counts release; Locations reaches who has its menu row (locations:read; the
+  // screen itself has no check); the sign-in offer, the error screen and the list screens entry (it covers the sign-in screen) reach everybody.
   // None of these entries has a link.
   {
     id: 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12',
@@ -397,7 +407,7 @@ export const RELEASES: Release[] = [
     status: 'draft',
     title: 'Phone: the Face ID or Touch ID offer, warehouse names on Locations, and easier reading at the largest text sizes',
     summary:
-      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID, Locations shows each location\'s warehouse, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID on a phone that has it set up, Locations shows a location\'s warehouse under its name, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
     publishedAt: '2026-12-11T16:43:00Z',
     entries: [
       {
@@ -410,7 +420,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the phone did not offer this after a password sign-in, so you had to find the setting yourself.',
         howItAffectsYou:
-          'The offer appears once after each password sign-in, after your authenticator code if your account uses one. Not now closes it. Enable asks the phone to confirm it is you, and after that the app is locked behind Face ID or Touch ID when you open it. A sign-in with Face ID or Touch ID does not show the offer. The Home tour offer and What\'s New wait until you have answered it.',
+          'While Face ID or Touch ID unlock is off, the offer appears once after each password sign-in, after your authenticator code if your account uses one. Not now closes it. Enable asks the phone to confirm it is you, and after that the app is locked behind Face ID or Touch ID when you open it. A sign-in with Face ID or Touch ID does not show the offer. The offer, the Home tour offer and What\'s New appear one at a time, never one over another; which comes first can vary.',
         whatToDo: 'No action needed. When the offer appears, choose Enable or Not now.',
       },
       {
@@ -425,6 +435,7 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'A location that belongs to no warehouse shows nothing extra, and a warehouse you do not work in is not named.',
         whatToDo: 'No action needed.',
+        audience: { anyPermission: ['locations:read'] },
       },
       {
         id: 'phone-maintenance-requests-switch-is-easier-to-tap',
@@ -432,14 +443,14 @@ export const RELEASES: Release[] = [
         area: 'Maintenance',
         title: 'The My requests and All requests switch on Maintenance is easier to tap',
         whatChanged:
-          'On Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
+          'In the phone app, on Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
         whyItMatters:
           'Before, the part of the switch that took a tap was a little shorter than the switch itself, so a tap near its top or bottom edge could miss.',
         howItAffectsYou:
           'The switch looks the same and shows the same requests as before.',
         whatToDo: 'No action needed.',
         audience: {
-          anyPermission: ['maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'],
+          anyPermission: ['maintenance_requests:read_all', 'maintenance_requests:manage'],
           modules: ['maintenance_requests'],
         },
       },
@@ -460,13 +471,13 @@ export const RELEASES: Release[] = [
         id: 'phone-easier-to-read-at-the-largest-text-sizes',
         category: 'improved',
         area: 'Text size',
-        title: 'Easier to read at the largest text size',
+        title: 'Easier to read at the largest text sizes',
         whatChanged:
-          'At the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
+          'In the phone app, at the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
         whyItMatters:
           'Before, at the largest text sizes the label or switch beside a name left the name only a letter or two wide, the Release and Reassign sheets were taller than the screen, and the sentence under the sign-in heading pushed the email field off the first screen.',
         howItAffectsYou:
-          'At the largest text sizes the sentence under the sign-in heading is shortened to "Pick up where you left off." At the other text sizes these screens look as before. At every size the Release and Reassign sheets now scroll as one page, with Cancel and the action button pinned below.',
+          'At the largest text sizes the sentence under the sign-in heading is shortened to "Pick up where you left off." At the other text sizes these screens look as before. At every size the Release and Reassign sheets now scroll as one page instead of a small list inside the sheet, with Cancel and the action button pinned below; at the other text sizes the Reason box on Reassign stays pinned above them.',
         whatToDo: 'No action needed.',
       },
       {
@@ -481,7 +492,7 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'At the largest text sizes the button\'s words stop growing at the size of the app\'s other buttons. At the other text sizes nothing changes.',
         whatToDo: 'No action needed.',
-        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
       },
       {
         id: 'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
@@ -489,7 +500,7 @@ export const RELEASES: Release[] = [
         area: 'Cycle counts',
         title: 'The cycle count title keeps its width at the largest text sizes',
         whatChanged:
-          'In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count\'s title instead of beside it, so the title has the full width. In Liquid Glass, the count\'s reference has its own row under Back and the sync status.',
+          'In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count\'s title instead of beside it, so the title has the full width. In Liquid Glass, on a phone where the count\'s header scrolls with the page at these sizes, such as an iPhone SE, the count\'s reference has its own row under Back and the sync status.',
         whyItMatters:
           'Before, at the largest text sizes, in a workspace with AI Scan on, the two buttons squeezed the title into a narrow column and pushed Release and Reassign about a third of a screen down, off the first screen of a small phone.',
         howItAffectsYou:

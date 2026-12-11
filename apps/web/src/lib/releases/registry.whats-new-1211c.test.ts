@@ -76,22 +76,22 @@ describe('the phone release of wn/whats-new-1211c: entries and who is told', () 
 
   it('names the permission and module each screen checks, and tells everybody about the rest', () => {
     expect(entry('phone-offers-face-id-or-touch-id-after-password-sign-in').audience).toBeUndefined();
-    expect(entry('phone-locations-show-their-warehouse').audience).toBeUndefined();
+    expect(entry('phone-locations-show-their-warehouse').audience).toEqual({ anyPermission: ['locations:read'] });
     expect(entry('phone-error-screen-clock-and-battery-readable').audience).toBeUndefined();
     expect(entry('phone-easier-to-read-at-the-largest-text-sizes').audience).toBeUndefined();
     expect(entry('phone-maintenance-requests-switch-is-easier-to-tap').audience).toEqual({
-      anyPermission: ['maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'],
+      anyPermission: ['maintenance_requests:read_all', 'maintenance_requests:manage'],
       modules: ['maintenance_requests'],
     });
-    for (const id of [
-      'phone-count-post-button-stays-one-line-at-the-largest-text-sizes',
-      'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
-    ]) {
-      expect(entry(id).audience).toEqual({
-        anyPermission: ['cycle_counts:read', 'stock:adjust'],
-        modules: ['cycle_counts'],
-      });
-    }
+    expect(entry('phone-count-post-button-stays-one-line-at-the-largest-text-sizes').audience).toEqual({
+      roles: ['owner', 'admin', 'manager'],
+      anyPermission: ['stock:adjust'],
+      modules: ['cycle_counts'],
+    });
+    expect(entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes').audience).toEqual({
+      anyPermission: ['cycle_counts:read', 'stock:adjust'],
+      modules: ['cycle_counts'],
+    });
   });
 });
 
@@ -104,7 +104,7 @@ describe('the phone release of wn/whats-new-1211c: the reviewed texts, word for 
       'On the phone, a location now shows its warehouse under its name, so the Staging and Unplaced spots of different warehouses are easy to tell apart. Only warehouses you work in are named.',
     );
     expect(entry('phone-maintenance-requests-switch-is-easier-to-tap').whatChanged).toBe(
-      'On Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
+      'In the phone app, on Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
     );
     expect(entry('phone-error-screen-clock-and-battery-readable').whatChanged).toBe(
       'On the phone, the clock and battery stay readable on the error screen in light mode.',
@@ -113,12 +113,13 @@ describe('the phone release of wn/whats-new-1211c: the reviewed texts, word for 
 
   it('the largest text sizes entry has the title and sentence of #1088 with "label, count or switch"', () => {
     const e = entry('phone-easier-to-read-at-the-largest-text-sizes');
-    expect(e.title).toBe('Easier to read at the largest text size');
+    expect(e.title).toBe('Easier to read at the largest text sizes');
     expect(e.whatChanged).toBe(
-      'At the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
+      'In the phone app, at the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
     );
     expect(e.whatChanged).not.toContain('label or switch');
     expect(e.howItAffectsYou).toContain('"Pick up where you left off."');
+    expect(e.howItAffectsYou).toContain('at the other text sizes the Reason box on Reassign stays pinned above them.');
   });
 
   it('N154 and N158 are the replacement texts of #1091 and #1093, and say nothing the review withdrew', () => {
@@ -134,7 +135,7 @@ describe('the phone release of wn/whats-new-1211c: the reviewed texts, word for 
     const title = entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes');
     expect(title.title).toBe('The cycle count title keeps its width at the largest text sizes');
     expect(title.whatChanged).toBe(
-      "In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count's title instead of beside it, so the title has the full width. In Liquid Glass, the count's reference has its own row under Back and the sync status.",
+      "In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count's title instead of beside it, so the title has the full width. In Liquid Glass, on a phone where the count's header scrolls with the page at these sizes, such as an iPhone SE, the count's reference has its own row under Back and the sync status.",
     );
     expect(title.howItAffectsYou).toContain(
       'A count started from a filter is still long enough to need one swipe.',
@@ -145,6 +146,9 @@ describe('the phone release of wn/whats-new-1211c: the reviewed texts, word for 
 
   it('says "1.5.0 and later" in the summary, names no real person or place, and never says book for a recorded quantity', () => {
     expect(rel().summary).toContain('version 1.5.0 and later');
+    expect(rel().summary).not.toContain("each location's warehouse");
+    expect(entry('phone-offers-face-id-or-touch-id-after-password-sign-in').howItAffectsYou).toContain('which comes first can vary');
+    expect(entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes').whatChanged).toContain("where the count's header scrolls with the page");
     expect(texts().join('\n')).not.toMatch(/\bbook\b/i);
     expect(texts().join('\n')).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
   });
