@@ -1,0 +1,274 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  MODULE_REGISTRY,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by wn/whats-new-1211b (2026-12-11): five web releases published below the Liquid Glass placeholder, each at its own whole minute
+ * after the production deployment of its pull request: #1081 (N120, N121), #1083 (N130, N131), #1086 (N152), #1085 (N150) and
+ * #1084 (N140, N141, N153). The texts of the reviewed entries are pinned word for word.
+ */
+const PO = 'po-import-picker-and-rack-grid-long-names-2026-12';
+const KEYS = 'keyboard-focus-and-upload-boxes-2026-12';
+const FAILED = 'failed-page-reads-show-in-the-page-2026-12';
+const PHOTOS = 'items-and-books-preview-photos-follow-the-mouse-2026-12';
+const VIDEO = 'procedure-video-and-delivery-map-fixes-2026-12';
+const SINGLE = 'single-label-prints-at-the-avery-first-label-2026-12';
+const NEW_IDS = [VIDEO, PHOTOS, FAILED, KEYS, PO];
+const rel = (id: string) => RELEASES.find((r) => r.id === id)!;
+const entry = (id: string, eid: string) => rel(id).entries.find((e) => e.id === eid)!;
+const web = (p: string) => readFileSync(resolve(__dirname, '../../', p), 'utf8');
+const texts = (id: string) => [
+  rel(id).title,
+  rel(id).summary,
+  ...rel(id).entries.flatMap((e) => [
+    e.title,
+    e.whatChanged,
+    e.whyItMatters,
+    e.howItAffectsYou,
+    e.whatToDo,
+  ]),
+];
+
+const everything: ReleaseViewer = {
+  role: 'owner',
+  permissions: [
+    'items:read',
+    'items:update',
+    'items:create',
+    'items:import',
+    'categories:manage',
+    'stock:transfer',
+    'purchase_orders:manage',
+  ],
+  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
+};
+const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
+
+describe('the five releases of wn/whats-new-1211b: order, status, minutes and offering', () => {
+  it('are published, newest first, directly below the Liquid Glass placeholder and above the single label release', () => {
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[0]!.status).toBe('draft');
+    expect(RELEASES.slice(1, 7).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
+    for (const id of NEW_IDS) {
+      expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
+      expect(rel(id).status).toBe('published');
+      expect(rel(id).revision).toBe(1);
+    }
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('each has a whole minute after the production deployment of its pull request, in the past, and the placeholder takes the newest', () => {
+    // Production deployments (GitHub deployments, state success): #1081 14:11:12Z, #1083 14:22:34Z, #1086 15:12:28Z, #1085 16:39:45Z, #1084 16:42:07Z.
+    const deployed: Record<string, string> = {
+      [PO]: '2026-12-11T14:11:12Z',
+      [KEYS]: '2026-12-11T14:22:34Z',
+      [FAILED]: '2026-12-11T15:12:28Z',
+      [PHOTOS]: '2026-12-11T16:39:45Z',
+      [VIDEO]: '2026-12-11T16:42:07Z',
+    };
+    expect(rel(PO).publishedAt).toBe('2026-12-11T14:12:00Z');
+    expect(rel(KEYS).publishedAt).toBe('2026-12-11T14:23:00Z');
+    expect(rel(FAILED).publishedAt).toBe('2026-12-11T15:13:00Z');
+    expect(rel(PHOTOS).publishedAt).toBe('2026-12-11T16:40:00Z');
+    expect(rel(VIDEO).publishedAt).toBe('2026-12-11T16:43:00Z');
+    for (const id of NEW_IDS) {
+      const at = Date.parse(rel(id).publishedAt);
+      expect(rel(id).publishedAt).toMatch(/:00Z$/);
+      expect(at).toBeGreaterThan(Date.parse(deployed[id]!));
+      expect(at - Date.parse(deployed[id]!)).toBeLessThan(120_000);
+      expect(at).toBeLessThanOrEqual(Date.now());
+    }
+    const minutes = [...NEW_IDS, SINGLE].map((id) => rel(id).publishedAt);
+    expect(new Set(minutes).size).toBe(6);
+    expect([...minutes].sort().reverse()).toEqual(minutes);
+    expect(RELEASES[0]!.publishedAt).toBe(rel(VIDEO).publishedAt);
+  });
+
+  it('are offered, are in the key /api/version serves, and the newest one is unread first', () => {
+    for (const id of NEW_IDS) {
+      expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(id);
+    }
+    expect(
+      registryFingerprint(RELEASES).startsWith(
+        NEW_IDS.map((id) => `${id}@1:published`).join('|') + `|${SINGLE}@1:published`,
+      ),
+    ).toBe(true);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(VIDEO);
+  });
+
+  it('read state is keyed by the release id: reading one release leaves the others unread', () => {
+    const read = {
+      release_id: FAILED,
+      revision: 1,
+      dismissed_at: null,
+      opened_at: '2026-12-11T16:44:00Z',
+      read_at: '2026-12-11T16:44:00Z',
+    };
+    const list = buildReleaseList(RELEASES, everything, [read], null);
+    expect(list.latestUnread?.id).toBe(VIDEO);
+    const unread = list.releases.filter((r) => !r.state.read).map((r) => r.id);
+    expect(unread).toEqual(expect.arrayContaining([VIDEO, PHOTOS, KEYS, PO]));
+    expect(unread).not.toContain(FAILED);
+  });
+
+  it('plain text, no markup characters, no exclamation mark, and never the recorded-quantity word', () => {
+    for (const id of NEW_IDS) {
+      for (const t of texts(id)) {
+        expect(t).not.toMatch(/[<>!]/);
+        expect(t.toLowerCase()).not.toMatch(/\bbook\b/);
+      }
+    }
+  });
+});
+
+describe('who is told', () => {
+  it('names the permission and module the feature needs', () => {
+    expect(
+      entry(PO, 'po-import-long-matched-item-name-does-not-stretch-the-table').audience,
+    ).toEqual({
+      anyPermission: ['purchase_orders:manage'],
+      modules: ['po_imports'],
+    });
+    expect(
+      entry(PO, 'rack-grid-long-other-row-names-are-not-cut-to-a-few-letters').audience,
+    ).toEqual({
+      anyPermission: ['stock:transfer'],
+    });
+    expect(
+      entry(KEYS, 'notice-no-longer-covers-the-control-you-tabbed-to').audience,
+    ).toBeUndefined();
+    expect(entry(KEYS, 'tab-skips-the-invisible-file-input-in-upload-boxes').audience).toEqual({
+      anyPermission: ['items:update', 'items:create', 'categories:manage', 'items:import'],
+    });
+    expect(entry(FAILED, 'failed-read-shows-in-the-page-with-try-again').audience).toBeUndefined();
+    expect(
+      entry(PHOTOS, 'preview-photos-are-fetched-when-the-mouse-is-on-the-list').audience,
+    ).toEqual({
+      anyPermission: ['items:read'],
+    });
+    expect(entry(VIDEO, 'procedure-video-that-cannot-play-says-so').audience).toEqual({
+      modules: ['procedures'],
+    });
+    expect(
+      entry(VIDEO, 'delivery-map-shows-driver-and-delivery-site-and-comes-back').audience,
+    ).toEqual({ modules: ['live_tracking'] });
+  });
+
+  it('a member with no permission and no module is told only of the two entries that name nobody', () => {
+    const ids = visibleReleases(RELEASES, nobody).map((r) => r.id);
+    expect(ids).toContain(KEYS);
+    expect(ids).toContain(FAILED);
+    for (const id of [PO, PHOTOS, VIDEO]) expect(ids).not.toContain(id);
+    const keys = visibleReleases(RELEASES, nobody).find((r) => r.id === KEYS)!;
+    expect(keys.entries.map((e) => e.id)).toEqual([
+      'notice-no-longer-covers-the-control-you-tabbed-to',
+    ]);
+  });
+
+  it('the delivery map entry is for organizations with Live tracking, because the map is on a public page members do not open', () => {
+    expect(web('app/r/track/page.tsx').length).toBeGreaterThan(0);
+    expect(web('components/orders/track-form.tsx')).toContain('<DeliveryMap');
+    expect(MODULE_REGISTRY.live_tracking.title).toBe('Live tracking');
+    expect(
+      entry(VIDEO, 'delivery-map-shows-driver-and-delivery-site-and-comes-back').link,
+    ).toBeUndefined();
+  });
+});
+
+describe('the reviewed words, pinned', () => {
+  it('N120 and N121: the replacement texts of REVIEW-1081', () => {
+    const a = entry(PO, 'po-import-long-matched-item-name-does-not-stretch-the-table');
+    expect(a.title).toBe('A long matched item name no longer stretches the PO import review table');
+    expect(a.whatChanged).toBe(
+      'On the purchase order import review page, the Internal item picker now shrinks when the table is short of room. A long item name is cut off with an ellipsis instead of stretching the table, and the whole name shows when you rest the pointer on the picker. On a wider window the picker grows again and shows the whole name when it fits.',
+    );
+    expect(a.whyItMatters).toBe(
+      'Before, a line matched to an item with a long name made the Internal item column as wide as the whole name. At a 1280 pixel wide window that pushed the Skip column, and in the Classic design the edge of the picker, past the right edge.',
+    );
+    expect(a.howItAffectsYou).toBe(
+      'At a 1280 pixel wide window the table fits without scrolling sideways when its other columns are short. It can still scroll sideways on narrower windows, or when another column is wide (a long vendor number or a product group name, for example). The Create button is under the picker, as before. The phone is unchanged.',
+    );
+    expect(a.whatToDo).toBe('No action needed.');
+    const b = entry(PO, 'rack-grid-long-other-row-names-are-not-cut-to-a-few-letters');
+    expect(b.title).toBe(
+      'Rack grid: long names in the Other row are no longer cut to a few letters',
+    );
+    expect(b.whatChanged).toBe(
+      'On the web, in Place on a Staging line, Place selected and Transfer stock, a place in the Other row of the rack grid whose name is long (one that fits no aisle, such as Receiving Dock or Overflow Shelf East) now gets a wider tile and up to two lines, instead of being cut to a few letters.',
+    );
+    expect(b.whyItMatters).toBe(
+      'Before, two places that start the same way, such as Receiving Dock and Receiving Bay, both read "Recei..." and could not be told apart.',
+    );
+    expect(b.howItAffectsYou).toBe(
+      'Racks in aisle rows, such as 28-A, look the same as before, and so does an Other row that holds only short names, such as 100 or Rack 5. A name too long for two lines is still cut at the end of the second line. This is a web change.',
+    );
+  });
+
+  it('N120: the hover title the entry relies on is on the picker, in the form "SKU · name" (a middle dot)', () => {
+    const src = web('components/inventory/item-combobox.tsx');
+    expect(src).toContain('title');
+    expect(src).toContain('·');
+  });
+
+  it('N130 and N131: the drafted sentences, with REVIEW-1083 R3 (photo and video upload boxes)', () => {
+    expect(entry(KEYS, 'notice-no-longer-covers-the-control-you-tabbed-to').whatChanged).toContain(
+      "Keyboard users: the What's New notice no longer covers the control you tabbed to; the page scrolls it clear of the notice.",
+    );
+    expect(entry(KEYS, 'tab-skips-the-invisible-file-input-in-upload-boxes').whatChanged).toBe(
+      "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (an item's Photos, New item, a procedure's Videos). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
+    );
+    const center = web('components/updates/update-center.tsx');
+    expect(center).toContain("root.setAttribute('data-sp-tab-focus', '')");
+    expect(web('components/inventory/image-uploader.tsx')).toContain('tabIndex={-1}');
+  });
+
+  it('N152: the REVIEW-1086 R4 sentence, and the four pages use the in-page read', () => {
+    expect(entry(FAILED, 'failed-read-shows-in-the-page-with-try-again').whatChanged).toBe(
+      'On the web, if Items, Books, Reports or the Overview cannot be read, the page now says so in place: the page title stays, with a "We couldn\'t load…" notice and a Try again button, instead of an error card in place of the whole page.',
+    );
+    for (const p of [
+      'app/(dashboard)/dashboard/inventory/page.tsx',
+      'app/(dashboard)/dashboard/books/page.tsx',
+      'app/(dashboard)/dashboard/reports/page.tsx',
+      'app/(dashboard)/dashboard/page.tsx',
+    ]) {
+      expect(web(p)).toContain('readInPage');
+    }
+  });
+
+  it('N150: the REVIEW-1085 R3 text, with no speed claim and no "full-size"', () => {
+    const e = entry(PHOTOS, 'preview-photos-are-fetched-when-the-mouse-is-on-the-list');
+    expect(e.whatChanged).toBe(
+      'Items and Books used to fetch a larger preview photo for each row on the first page every time the page opened, on every device. A phone or tablet no longer fetches them, and a computer fetches them when your mouse first moves onto the list. Hover previews work as before.',
+    );
+    expect(rel(PHOTOS).summary).toContain(e.whatChanged);
+    for (const t of texts(PHOTOS)) {
+      expect(t).not.toMatch(/full-size|faster|speed|quicker/i);
+    }
+  });
+
+  it('N140, N141 and N153: the REVIEW-1084 texts, with the delta sentence for the gap', () => {
+    expect(entry(VIDEO, 'procedure-video-that-cannot-play-says-so').whatChanged).toBe(
+      'A procedure video that cannot be played now says "This video failed to load — its link may have expired. Refresh the page to try again." instead of showing a black box with controls that do nothing. On the Procedures list, a video thumbnail that cannot be shown is replaced by the plain colour placeholder. Web only.',
+    );
+    expect(web('components/procedures/video-player.tsx')).toContain(
+      'This video failed to load — its link may have expired. Refresh the page to try again.',
+    );
+    const map = entry(
+      VIDEO,
+      'delivery-map-shows-driver-and-delivery-site-and-comes-back',
+    ).whatChanged;
+    expect(map).toBe(
+      "On a requester's tracking page, the delivery map now shows the driver and the delivery site together, zoomed to fit both, and refits as the driver moves. If the requester pans or zooms the map, the view stays where they put it and the driver pin keeps moving; reloading the page starts following again. If the driver's location stops for more than five minutes and then comes back, the map draws again by itself; before, it stayed empty until the page was reloaded. A delivery site with no map position shows the driver only, as before. Needs Live tracking.",
+    );
+    expect(web('server/services/delivery-tracking.ts')).toContain('const STALE_SEC = 5 * 60;');
+  });
+});

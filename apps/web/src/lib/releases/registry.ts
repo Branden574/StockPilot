@@ -284,7 +284,9 @@ export const RELEASES: Release[] = [
     // published at 2026-12-10T22:37:00Z, directly below this one, above the What's New notice and label sheet release, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1211a (2026-12-11; was: '2026-12-10T22:37:00Z'): 4 releases are published directly below this one, the newest
     // (the single label on an Avery size release) at 2026-12-11T03:36:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-11T03:36:00Z',
+    // Moved again by wn/whats-new-1211b (2026-12-11; was: '2026-12-11T03:36:00Z'): 5 releases are published directly below this one, the newest
+    // (the video and delivery map release) at 2026-12-11T16:43:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-11T16:43:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -369,6 +371,191 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T16:43:00Z: N140, N141 and N153 (#1084, merged d5ad23bca at 2026-12-11T16:40:57Z; its production deployment succeeded at 16:42:07Z, so publishedAt is a whole minute after it). Web only.
+  // Texts are REVIEW-1084's (R1 for the video, R2 for the map; both "my texts, character for character" in its delta), with the delta's optional N153 sentence added to the map entry.
+  // - N140: video-player.tsx:93 holds the message 'This video failed to load — its link may have expired. Refresh the page to try again.'; the Procedures list thumbnail shows the plain colour placeholder when it cannot be shown. Nothing about the phone changed.
+  // - N141 and N153: components/orders/delivery-map.tsx on the requester's tracking page (app/r/track, track-form.tsx:244), which is a public page, not a member page; the entry is for the members whose organization has Live tracking, because that is the module the map needs (modules/registry.ts live_tracking). The five minutes is STALE_SEC in delivery-tracking.ts.
+  // - The hover tooltip itself and Safari and Firefox were not run by the reviewer; none of them is claimed here.
+  {
+    id: 'procedure-video-and-delivery-map-fixes-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A video that cannot play says so, and the delivery map shows the driver and the delivery site',
+    summary:
+      "On the web, a procedure video that cannot be played now says so instead of showing a black box with controls that do nothing. The delivery map on a requester's tracking page now shows the driver and the delivery site together, and draws again by itself after a gap in the driver's location.",
+    publishedAt: '2026-12-11T16:43:00Z',
+    entries: [
+      {
+        id: 'procedure-video-that-cannot-play-says-so',
+        category: 'fixed',
+        area: 'Procedures',
+        title: 'A procedure video that cannot be played says so instead of showing a black box',
+        whatChanged:
+          'A procedure video that cannot be played now says "This video failed to load — its link may have expired. Refresh the page to try again." instead of showing a black box with controls that do nothing. On the Procedures list, a video thumbnail that cannot be shown is replaced by the plain colour placeholder. Web only.',
+        whyItMatters:
+          'Before, a clip that could not play showed a black box with controls that did nothing, and nothing said why.',
+        howItAffectsYou:
+          'The message is shown where the video would play. Videos that play are not changed. The phone is unchanged.',
+        whatToDo: 'No action needed. If you see the message, refresh the page.',
+        audience: { modules: ['procedures'] },
+      },
+      {
+        id: 'delivery-map-shows-driver-and-delivery-site-and-comes-back',
+        category: 'fixed',
+        area: 'Orders',
+        title: 'The delivery map shows the driver and the delivery site, and draws again after a gap',
+        whatChanged:
+          "On a requester's tracking page, the delivery map now shows the driver and the delivery site together, zoomed to fit both, and refits as the driver moves. If the requester pans or zooms the map, the view stays where they put it and the driver pin keeps moving; reloading the page starts following again. If the driver's location stops for more than five minutes and then comes back, the map draws again by itself; before, it stayed empty until the page was reloaded. A delivery site with no map position shows the driver only, as before. Needs Live tracking.",
+        whyItMatters:
+          "Before, the map showed the driver but not the delivery site, and after a gap in the driver's location it stayed an empty box until the page was reloaded.",
+        howItAffectsYou:
+          'Nothing changes in how you share the tracking link or start tracking. The change is on the page the requester opens, on the web.',
+        whatToDo: 'No action needed.',
+        audience: { modules: ['live_tracking'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T16:40:00Z: N150 (#1085, merged f8535be23 at 2026-12-11T16:38:43Z; its production deployment succeeded at 16:39:45Z, so publishedAt is a whole minute after it). Web only.
+  // The what-changed text is REVIEW-1085's R3 text word for word (no speed claim, no "full-size": the photos are 640 or 1,200 px preview copies). The other three fields say nothing the reviewer did not support.
+  // Who is told: Items and Books are read with items:read.
+  {
+    id: 'items-and-books-preview-photos-follow-the-mouse-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Items and Books fetch hover preview photos only when a mouse is on the list',
+    summary:
+      'On the web, Items and Books used to fetch a larger preview photo for each row on the first page every time the page opened, on every device. A phone or tablet no longer fetches them, and a computer fetches them when your mouse first moves onto the list. Hover previews work as before.',
+    publishedAt: '2026-12-11T16:40:00Z',
+    entries: [
+      {
+        id: 'preview-photos-are-fetched-when-the-mouse-is-on-the-list',
+        category: 'improved',
+        area: 'Items',
+        title: 'Items and Books fetch hover preview photos only when a mouse is on the list',
+        whatChanged:
+          'Items and Books used to fetch a larger preview photo for each row on the first page every time the page opened, on every device. A phone or tablet no longer fetches them, and a computer fetches them when your mouse first moves onto the list. Hover previews work as before.',
+        whyItMatters:
+          'Before, those photos were fetched every time the page opened, whether or not anyone pointed at a row.',
+        howItAffectsYou: 'Nothing changes on the screen. This is a web change.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T15:13:00Z: N152 (#1086, merged 9d43b4ab3 at 2026-12-11T15:11:11Z; its production deployment succeeded at 15:12:28Z, so publishedAt is a whole minute after it). Web only.
+  // The what-changed text is REVIEW-1086's R4 text word for word. All four pages were walked by the reviewer (Items and Books: crash card before, in-page panel after; Reports and the Overview: the panel under the title). A problem checking access (the shell read, and the three could-not-check-access classes) still answers as before, which is what the how-it-affects-you sentence says.
+  // Who is told: every member; Items, Books, Reports and the Overview are different permissions and modules, so the entry names none.
+  {
+    id: 'failed-page-reads-show-in-the-page-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Items, Books, Reports and the Overview say in the page when they cannot be read',
+    summary:
+      'On the web, if Items, Books, Reports or the Overview cannot be read, the page now says so in place, with the page title and a Try again button, instead of an error card in place of the whole page.',
+    publishedAt: '2026-12-11T15:13:00Z',
+    entries: [
+      {
+        id: 'failed-read-shows-in-the-page-with-try-again',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'A page that cannot be read says so in place, with Try again',
+        whatChanged:
+          'On the web, if Items, Books, Reports or the Overview cannot be read, the page now says so in place: the page title stays, with a "We couldn\'t load…" notice and a Try again button, instead of an error card in place of the whole page.',
+        whyItMatters:
+          'Before, the whole page was replaced by an error card, and the page title was gone.',
+        howItAffectsYou:
+          'Try again reads the page again and keeps your address, search and filters. If StockPilot cannot check your access, the full page error card is still shown, as before.',
+        whatToDo: 'No action needed. Press Try again if you see the notice.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T14:23:00Z: N130 and N131 (#1083, merged 326f59210 at 2026-12-11T14:21:34Z; its production deployment succeeded at 14:22:34Z, so publishedAt is a whole minute after it). Web only.
+  // The first sentence of each what-changed is the PR's drafted entry, with REVIEW-1083 R3's correction (photo and video upload boxes) for the second; the reviewer's delta says both can be published as written. The rest is from the PR body:
+  // - N130: update-center.tsx sets data-sp-tab-focus while Tab was the last key pressed and clears it on any other key or a pointer press; globals.css carries the scroll padding only then. Known limit: arrow keys inside a control and a screen reader's own cursor do not get it.
+  // - N131: tabIndex -1 on the hidden file input where a Choose files button opens the picker (an item's Photos, New item, a procedure's Videos); csv-import.tsx keeps the input as the Tab stop because it has no button, and the drop zone draws a focus ring.
+  // Who is told: the notice entry has no audience (every member sees the notice); the upload boxes need items:update (item page Photos), items:create (New item), categories:manage (procedure videos) or items:import (CSV import).
+  {
+    id: 'keyboard-focus-and-upload-boxes-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Keyboard focus: the notice no longer covers it, and upload boxes have no invisible Tab stop',
+    summary:
+      "On the web, for keyboard users, the What's New notice no longer covers the control you tabbed to, and Tab no longer stops on an invisible control in the photo and video upload boxes. The CSV import drop zone now shows a focus ring.",
+    publishedAt: '2026-12-11T14:23:00Z',
+    entries: [
+      {
+        id: 'notice-no-longer-covers-the-control-you-tabbed-to',
+        category: 'fixed',
+        area: 'Web app',
+        title: "The What's New notice no longer covers the control you tabbed to",
+        whatChanged:
+          "Keyboard users: the What's New notice no longer covers the control you tabbed to; the page scrolls it clear of the notice. This holds for Tab and Shift+Tab while the notice is on the screen.",
+        whyItMatters:
+          'Before, a control you tabbed to could sit under the notice, so you could not see where the focus was.',
+        howItAffectsYou:
+          "The page scrolls only while the notice is showing and Tab was the last key you pressed; a mouse click or typing does not move the page. Focus moved by the arrow keys inside a control, or by a screen reader's own cursor, is not scrolled clear of the notice.",
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'tab-skips-the-invisible-file-input-in-upload-boxes',
+        category: 'fixed',
+        area: 'Web app',
+        title: 'Tab no longer stops on an invisible control in the photo and video upload boxes',
+        whatChanged:
+          "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (an item's Photos, New item, a procedure's Videos). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
+        whyItMatters:
+          'Before, Tab stopped on a control that drew nothing, so you could not see where the focus was.',
+        howItAffectsYou:
+          'In the CSV import the drop zone itself is still the Tab stop, because that page has no Choose files button, and it now shows a ring when it has the focus.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: ['items:update', 'items:create', 'categories:manage', 'items:import'],
+        },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T14:12:00Z: N120 and N121 (#1081, merged da7baf180 at 2026-12-11T14:10:19Z; its production deployment succeeded at 14:11:12Z, so publishedAt is a whole minute after it). Web only.
+  // Both entries are REVIEW-1081's replacement texts, which its delta (2a703867) checked as the PR body's texts character for character. The picker's hover title is "SKU · name" (a middle dot), not "SKU, name"; this text does not name it. The reviewer did not see the hover tooltip itself (a headless browser shows none), only the title attribute on the picker.
+  // Who is told: the import review page is under the imports layout (purchase_orders:manage) and the po_imports module; the rack grid is in Transfer stock, Place on a Staging line and Place selected (stock:transfer).
+  {
+    id: 'po-import-picker-and-rack-grid-long-names-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A long matched item name no longer stretches the PO import table, and the rack grid shows long names',
+    summary:
+      'On the web, the purchase order import review table no longer stretches when a line is matched to an item with a long name, and a long name in the Other row of the rack grid is no longer cut to a few letters.',
+    publishedAt: '2026-12-11T14:12:00Z',
+    entries: [
+      {
+        id: 'po-import-long-matched-item-name-does-not-stretch-the-table',
+        category: 'fixed',
+        area: 'Purchase orders',
+        title: 'A long matched item name no longer stretches the PO import review table',
+        whatChanged:
+          'On the purchase order import review page, the Internal item picker now shrinks when the table is short of room. A long item name is cut off with an ellipsis instead of stretching the table, and the whole name shows when you rest the pointer on the picker. On a wider window the picker grows again and shows the whole name when it fits.',
+        whyItMatters:
+          'Before, a line matched to an item with a long name made the Internal item column as wide as the whole name. At a 1280 pixel wide window that pushed the Skip column, and in the Classic design the edge of the picker, past the right edge.',
+        howItAffectsYou:
+          'At a 1280 pixel wide window the table fits without scrolling sideways when its other columns are short. It can still scroll sideways on narrower windows, or when another column is wide (a long vendor number or a product group name, for example). The Create button is under the picker, as before. The phone is unchanged.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['purchase_orders:manage'], modules: ['po_imports'] },
+      },
+      {
+        id: 'rack-grid-long-other-row-names-are-not-cut-to-a-few-letters',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Rack grid: long names in the Other row are no longer cut to a few letters',
+        whatChanged:
+          'On the web, in Place on a Staging line, Place selected and Transfer stock, a place in the Other row of the rack grid whose name is long (one that fits no aisle, such as Receiving Dock or Overflow Shelf East) now gets a wider tile and up to two lines, instead of being cut to a few letters.',
+        whyItMatters:
+          'Before, two places that start the same way, such as Receiving Dock and Receiving Bay, both read "Recei..." and could not be told apart.',
+        howItAffectsYou:
+          'Racks in aisle rows, such as 28-A, look the same as before, and so does an Other row that holds only short names, such as 100 or Rack 5. A name too long for two lines is still cut at the end of the second line. This is a web change.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['stock:transfer'] },
       },
     ],
   },

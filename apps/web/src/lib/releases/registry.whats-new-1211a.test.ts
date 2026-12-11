@@ -48,17 +48,18 @@ const everything: ReleaseViewer = {
 const noItems: ReleaseViewer = { ...everything, permissions: [] };
 
 describe('the four releases: order, status, minutes and offering', () => {
-  it('are published, newest first, directly below the Liquid Glass placeholder and above the select bar release', () => {
+  // Re-pinned by wn/whats-new-1211b (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-11T03:36:00Z): 5 releases are published at 1 to 5, directly below the Liquid Glass placeholder, so the single label release and every release below it are 5 places lower, the lists of newer releases take the 5 new ids, and the placeholder takes 2026-12-11T16:43:00Z. Nothing is loosened.
+  it('are published, newest first, below the five releases of wn/whats-new-1211b and above the select bar release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
-    expect(RELEASES.slice(1, 6).map((r) => r.id)).toEqual([
+    expect(RELEASES.slice(6, 11).map((r) => r.id)).toEqual([
       SINGLE,
       HEAD,
       SWITCH,
       SHEETS,
       SELECT_BAR,
     ]);
-    expect(RELEASES[6]!.id).toBe(NOTICE);
+    expect(RELEASES[11]!.id).toBe(NOTICE);
     for (const id of [SINGLE, HEAD, SWITCH, SHEETS]) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');
@@ -67,12 +68,12 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('have distinct whole minutes in the past, newest first, and the placeholder takes the newest minute', () => {
+  it('have distinct whole minutes in the past, newest first, and the placeholder takes the newest minute of the five releases above them', () => {
     expect(rel(SINGLE).publishedAt).toBe('2026-12-11T03:36:00Z');
     expect(rel(HEAD).publishedAt).toBe('2026-12-11T03:13:00Z');
     expect(rel(SWITCH).publishedAt).toBe('2026-12-11T03:12:00Z');
     expect(rel(SHEETS).publishedAt).toBe('2026-12-11T03:11:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe(rel(SINGLE).publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T16:43:00Z');
     const minutes = [SINGLE, HEAD, SWITCH, SHEETS, SELECT_BAR].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(5);
     expect([...minutes].sort().reverse()).toEqual(minutes);
@@ -88,10 +89,10 @@ describe('the four releases: order, status, minutes and offering', () => {
     }
     expect(
       registryFingerprint(RELEASES).startsWith(
-        `${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
+        `procedure-video-and-delivery-map-fixes-2026-12@1:published|items-and-books-preview-photos-follow-the-mouse-2026-12@1:published|failed-page-reads-show-in-the-page-2026-12@1:published|keyboard-focus-and-upload-boxes-2026-12@1:published|po-import-picker-and-rack-grid-long-names-2026-12@1:published|${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
       ),
     ).toBe(true);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(SINGLE);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('procedure-video-and-delivery-map-fixes-2026-12');
   });
 
   it('the Low / out of stock release reaches a member with no item permission; the other three do not', () => {
@@ -100,7 +101,7 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(ids).not.toContain(SINGLE);
     expect(ids).not.toContain(HEAD);
     expect(ids).not.toContain(SHEETS);
-    expect(buildReleaseList(RELEASES, noItems, [], null).latestUnread?.id).toBe(SWITCH);
+    expect(buildReleaseList(RELEASES, noItems, [], null).latestUnread?.id).toBe('procedure-video-and-delivery-map-fixes-2026-12');
   });
 
   it('the entries name items:read, but the switch entry names nobody: the settings page checks only the session', () => {
