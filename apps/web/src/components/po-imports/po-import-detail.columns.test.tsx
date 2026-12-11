@@ -171,3 +171,40 @@ describe('PoImportDetail column widths (N91)', () => {
     expect(col?.querySelector('button[type=button]')?.className).toContain('min-w-[180px]');
   });
 });
+
+// N120: with one line matched to a long item name the Internal item column was
+// as wide as the whole name, because the picker's label was a single
+// unwrappable line (`truncate`) and text that cannot wrap has a minimum width
+// equal to its whole length. At a 1280 px window that pushed the Skip column
+// (and, in Classic, the edge of the picker) past the right edge. The label is
+// now a one-line clamp that can wrap, so the column can shrink to the picker's
+// own 180 px when the table is short of room and still shows the whole name
+// when there is room, and the trigger carries "SKU, name" in its title. The row
+// itself is not capped: nothing was cut off before this change.
+describe('PoImportDetail Internal item picker label (N120)', () => {
+  it('clamps the matched item label to one line that can wrap, with SKU and name in the title', () => {
+    renderDetail(HEADER, [{ ...LINE_A, suggested_item_id: null, item_id: 'itm-alp' }]);
+    const trigger = document.querySelector('td div.flex-col button[type=button]') as HTMLElement;
+    expect(trigger.getAttribute('title')).toMatch(/ · /);
+    const label = trigger.querySelector('span') as HTMLElement;
+    expect(label.className).toContain('line-clamp-1');
+    expect(label.className).toContain('break-all');
+    expect(label.className).not.toContain('truncate');
+  });
+
+  it('does not cap the picker + Create row, so a wide window shows the whole name', () => {
+    const { container } = renderDetail(HEADER, [{ ...LINE_A, suggested_item_id: null }]);
+    const create = container.querySelector('td button[title="Pick a vendor first"]');
+    expect(create).not.toBeNull();
+    const row = create!.parentElement as HTMLElement;
+    expect(row.className).toContain('flex-wrap');
+    expect(row.className).not.toContain('max-w-[180px]');
+    expect(row.querySelectorAll('button')).toHaveLength(2);
+  });
+
+  it('a mapped line has no cap on its row either', () => {
+    renderDetail(HEADER, [{ ...LINE_A, suggested_item_id: null, item_id: 'itm-alp' }]);
+    const row = document.querySelector('td div.flex-col > div') as HTMLElement;
+    expect(row.className).not.toContain('max-w-[180px]');
+  });
+});

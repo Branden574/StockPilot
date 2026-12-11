@@ -24,6 +24,7 @@ import { Modal } from '@/components/ui/modal';
 import { Body } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
+import { BIOMETRIC_OFFER_LOCK_ID } from '@/lib/biometric-offer';
 import {
   getUnseenAnnouncements,
   recordAnnouncementsSeen,
@@ -93,6 +94,7 @@ export function WhatsNew() {
   // its effects, so the pop-up can come up in that gap; then the sheet steps
   // aside, as a tour's does, and comes back when the pop-up is answered.
   const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);
+  const biometricOfferOpen = useTourVisible(BIOMETRIC_OFFER_LOCK_ID);
 
   React.useEffect(() => {
     if (!uid || shownForUserId === uid) return;
@@ -180,7 +182,7 @@ export function WhatsNew() {
 
   return (
     <Modal
-      visible={open && !updatePromptOpen}
+      visible={open && !updatePromptOpen && !biometricOfferOpen}
       transparent
       statusBarTranslucent
       animationType="none"

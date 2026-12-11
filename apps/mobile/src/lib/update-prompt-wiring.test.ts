@@ -183,7 +183,7 @@ describe('sheets hold the pop-up', () => {
     expect(tour).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
     // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(tour).toContain(
-      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen && !biometricOfferOpen}',
     );
   });
 
@@ -194,7 +194,7 @@ describe('sheets hold the pop-up', () => {
   it('What’s New steps aside for the pop-up too, and comes back after it', () => {
     const whatsNew = flatCode('src/components/onboarding/whats-new.tsx');
     expect(whatsNew).toContain('const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);');
-    expect(whatsNew).toContain('visible={open && !updatePromptOpen}');
+    expect(whatsNew).toContain('visible={open && !updatePromptOpen && !biometricOfferOpen}');
     expect(whatsNew).not.toContain('visible={open}');
   });
 });

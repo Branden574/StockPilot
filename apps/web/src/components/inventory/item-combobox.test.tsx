@@ -109,3 +109,29 @@ describe('ItemCombobox trigger', () => {
     expect(trigger).not.toHaveClass('disabled:opacity-50');
   });
 });
+
+// N120: the trigger's label is a one-line clamp (not `truncate`, which cannot
+// wrap and so sets a table column's minimum width to the whole name), and the
+// trigger carries "SKU, name" in its title so a cut name can be read, also when
+// the picker is disabled.
+describe('ItemCombobox trigger label', () => {
+  it('shows SKU and name in the title when an item is chosen', () => {
+    render(<ItemCombobox items={ITEMS} value="i1" onChange={vi.fn()} />);
+    const trigger = screen.getByRole('button');
+    expect(trigger).toHaveAttribute('title', 'BK-001 · Blue Widget');
+    const label = trigger.querySelector('span') as HTMLElement;
+    expect(label.className).toContain('line-clamp-1');
+    expect(label.className).toContain('min-w-0');
+    expect(label.className).not.toContain('truncate');
+  });
+
+  it('keeps the title when the picker is disabled', () => {
+    render(<ItemCombobox items={ITEMS} value="i2" onChange={vi.fn()} disabled />);
+    expect(screen.getByRole('button')).toHaveAttribute('title', 'BK-250 · Red Widget');
+  });
+
+  it('has no title on the placeholder', () => {
+    render(<ItemCombobox items={ITEMS} value={null} onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /pick item/i })).not.toHaveAttribute('title');
+  });
+});

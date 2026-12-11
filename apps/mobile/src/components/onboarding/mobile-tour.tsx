@@ -22,6 +22,7 @@ import { Modal } from '@/components/ui/modal';
 import { Body } from '@/components/ui/text';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
 import { useAuth } from '@/lib/auth-context';
+import { BIOMETRIC_OFFER_LOCK_ID } from '@/lib/biometric-offer';
 import { fontScaleKey } from '@/lib/dynamic-type-layout';
 import { isOfflineState } from '@/lib/exceptions-api';
 import {
@@ -90,6 +91,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
   // restarting: a native alert sits above any sheet, and the tour keeps its
   // phase, so it presents again once the pop-up is answered.
   const updatePromptOpen = useTourVisible(UPDATE_PROMPT_LOCK_ID);
+  const biometricOfferOpen = useTourVisible(BIOMETRIC_OFFER_LOCK_ID);
   // Tab navigators keep every screen MOUNTED — without this gate all
   // screens' offers open their Modals at once and the topmost (wrong)
   // one wins. Only the focused screen may present.
@@ -281,7 +283,7 @@ export function MobileTour({ tour }: { tour: MobileTourDefinition }) {
       </Pressable>
 
       <Modal
-        visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}
+        visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen && !biometricOfferOpen}
         transparent
         statusBarTranslucent
         animationType="none"

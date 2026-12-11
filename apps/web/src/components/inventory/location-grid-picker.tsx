@@ -326,7 +326,16 @@ const GridSection = React.memo(function GridSection({
   onFocusTile: (id: string) => void;
   onTileKeyDown: (event: React.KeyboardEvent, id: string) => void;
 }) {
-  const wide = section.key !== 'racks';
+  // N121: the "Other" row of a racks section holds names that fit no aisle
+  // pattern (an area like "Receiving Dock"). When a name in it is longer than
+  // 7 letters the row gets the wide tile and the two-line wrap of crates and
+  // sites; a narrow tile at 1280 px fits about 7 ("Rack 12", "Cage 12",
+  // "Freezer" fit; "Rack 123", "Overflow", "Receiving" do not). An Other row of
+  // short names ("100", "Rack 5") keeps the narrow tile, five to a row. Rack
+  // names in aisle rows stay short and single-line.
+  const wide = (row: LocationGridSection['rows'][number]) =>
+    section.key !== 'racks' ||
+    (row.key === 'other' && row.options.some((o) => o.name.trim().length > 7));
   const groupLabel =
     [section.warehouseTitle, section.title].filter(Boolean).join(', ') || undefined;
   return (
@@ -365,7 +374,7 @@ const GridSection = React.memo(function GridSection({
             <div
               className={cn(
                 'grid min-w-0 flex-1 gap-1.5',
-                wide
+                wide(row)
                   ? 'grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]'
                   : 'grid-cols-[repeat(auto-fill,minmax(4.25rem,1fr))]',
               )}
@@ -405,7 +414,7 @@ const GridSection = React.memo(function GridSection({
                         'text-[14px] font-medium leading-tight',
                         // A rack name is short; a crate or site name may wrap
                         // to two lines rather than lose its end.
-                        wide ? 'line-clamp-2 break-words' : 'truncate',
+                        wide(row) ? 'line-clamp-2 break-words' : 'truncate',
                         selected && 'font-semibold',
                       )}
                     >

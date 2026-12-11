@@ -165,6 +165,7 @@ vi.mock('@/components/onboarding/demo-scenarios', () => ({
 
 import { effectivePermissions } from '@stockpilot/core';
 import { ForbiddenError } from '@/lib/auth/warehouse';
+import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { getThirtyDayMetrics } from '@/server/services/movements';
 
 import DashboardHome from './page';
@@ -707,5 +708,16 @@ describe('/dashboard data body: one failed read', () => {
     getDashboardSummary.mockRejectedValueOnce(new ForbiddenError('No.'));
     await expect((await startBody()).done).rejects.toBeInstanceOf(ForbiddenError);
     expect(widgetProps).not.toHaveBeenCalled();
+  });
+});
+
+// N152: a failed body read is the page's own failed state, not the crash card.
+describe('/dashboard data body: a read the page cannot answer', () => {
+  it('shows "We couldn\'t load the overview" with Try again where the cards would be', async () => {
+    getDashboardSummary.mockRejectedValueOnce(new ModulesUnavailableError());
+    const out = (await (await startBody()).done) as AnyElement;
+    expect(widgetProps).not.toHaveBeenCalled();
+    expect((out.type as { name?: string }).name).toBe('ReadFailedPanel');
+    expect(out.props.what).toBe('the overview');
   });
 });

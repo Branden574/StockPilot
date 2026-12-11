@@ -418,10 +418,11 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
   // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
   // 1fdc7ebf...8f10.
-  // Re-pinned by fix/n112-n119-phone-text-sizes (N119: at the accessibility text sizes the line under the heading is its first sentence, so the form is on the first screen; no other change; Classic is meant to change). Before this the pin was f65d5f3a...896d.
+  // Re-pinned by fix/n116-n118-phone (N116: Classic is meant to change: the Face ID / Touch ID offer after a password sign-in is shown from the root, not inside this screen, which the redirect unmounts first; the offer is marked for the account that typed the password and each new sign-in attempt clears an older one (R2); nothing is drawn differently). Before this the pin was f65d5f3a...896d.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N119: at the accessibility text sizes the line under the heading is its first sentence, so the form is on the first screen; no other change; Classic is meant to change). Before this the pin was f679cffa...6fc9.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    '63625409786d5f7cfddd5b460106900df19515b8d49ac18a5b3fd0c5899507c1',
+    'a27e8288d4d4ceed97911a0070e98d999ca649a438965b1397c139b4faef20f4',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -662,8 +663,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
   // closes What's New, as its X does; the background's existing label is unchanged; owner's yes
   // 2026-12-08). Before this the pin was 27fa3281...1c8e.
+  // Re-pinned by fix/n116-n118-phone (N116 review R1: Classic is meant to change: What's New steps aside while the Face ID / Touch ID offer is on screen, as it does for the update pop-up, and comes back after; nothing is drawn differently and no new words). Before this the pin was 09a49a30...a53a.
   'src/components/onboarding/whats-new.tsx':
-    '09a49a30e5ae6ae9000f89665f86629910a69e7a384edcec90f860cbbb28a53a',
+    '4ac4e2a1b59ad4ea55884f93e2934cfa0e7b7b67c6b2d7336611236f19de0774',
   // Re-pinned for B30 (Classic is meant to change: the VoiceOver two-finger scrub closes the scanner
   // tip, as its button does; no new label; owner's yes 2026-12-08). Before this the pin was
   // 0c4a16e8...f560.
@@ -698,8 +700,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // nothing, so a tour finished or waved off is not offered again after a restart; nothing is drawn
   // differently and no new words; owner's delegation 2026-12-08). Before this the pin was
   // 2e060b84...9626.
+  // Re-pinned by fix/n116-n118-phone (N116 review R1: Classic is meant to change: a tour's Modal steps aside while the Face ID / Touch ID offer is on screen and is offered again when it is answered; nothing is drawn differently and no new words). Before this the pin was d66a91f2...1d44.
   'src/components/onboarding/mobile-tour.tsx':
-    'd66a91f2bc257dc1a77d75c3af2ed11eee144de62533113bd2ff0f293aa41d44',
+    'c929996c72d9bd99f18bdbd2b6f397b9c83e1ac52b8539414db7ce912a87cf40',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
@@ -867,8 +870,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Before this the pin was 3c31c776...a9d6.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the count sits under the name; Classic is meant to change). Before this the pin was 779977b0...5568.
   'src/screens/categories.tsx': 'bcd4241f6bb440e4789a0debc2863641eb4b067030e528656663cc7fdd0a1f08',
-  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the type chip sits under the name; Classic is meant to change). Before this the pin was 1555608e...1389.
-  'src/screens/locations.tsx': '8195f0d50be36d049946a2d9dc32d560e0c3f2226652aa54b6829ff98efc1e2f',
+  // Re-pinned by fix/n116-n118-phone (N118: Classic is meant to change: each location row names its warehouse under the name, so the Staging and Unplaced rows of two warehouses can be told apart). Before this the pin was 1555608e...1389.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the type chip sits under the name; Classic is meant to change). Before this the pin was c0128f18...6616.
+  'src/screens/locations.tsx': 'b789bb6d7287000daa390b931409127d440671273f44b15cefb13cf761c9794a',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
   // Re-pinned for B61 part 2 (Classic is meant to change: at the accessibility text sizes a
@@ -1056,7 +1060,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was d605027a...acf7.
   // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the match chip sits under the lines and the code, arrow and SKU wrap at the accessibility text sizes; Classic is meant to change). Before this the pin was d7ff8b28...10f3.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    'a40d9fffbb605a823caed0ebc11df401305b560794ca6c5530d9c526bed61977',
+    '1bf20e0eb4d3f9cd099f378983e891c857950b29c26901be384718cfec7778cd',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.

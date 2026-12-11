@@ -26,7 +26,10 @@ describe('readLocationList', () => {
   it("reads this workspace's live locations, by name with the id tiebreak", async () => {
     const client = fakePostgrest(rowsServer(() => locations(3)));
     const res = await readLocationList(client, ORG);
-    expect(res).toEqual({ rows: locations(3), atCeiling: false });
+    expect(res).toEqual({
+      rows: locations(3).map((l) => ({ ...l, warehouseName: null })),
+      atCeiling: false,
+    });
     const [call] = client.calls;
     expect(call!.table).toBe('locations');
     expect(filterValue(call!, 'eq', 'organization_id')).toBe(ORG);
@@ -35,6 +38,39 @@ describe('readLocationList', () => {
       ['name', true],
       ['id', true],
     ]);
+  });
+
+  // N118: every warehouse owns its own Staging and Unplaced location (the
+  // unique index locations_one_special_per_wh), so two warehouses give two rows
+  // of the same name. The row says whose each is, as the web list's Warehouse
+  // column does.
+  it('carries the owning warehouse name on each row (N118)', async () => {
+    const client = fakePostgrest(
+      rowsServer(() => [
+        {
+          id: uuid(1),
+          name: 'Staging',
+          type: 'other',
+          parent_id: null,
+          notes: null,
+          warehouse: { name: 'Alpha Depot' },
+        },
+        {
+          id: uuid(2),
+          name: 'Staging',
+          type: 'other',
+          parent_id: null,
+          notes: null,
+          warehouse: { name: 'Beta Depot' },
+        },
+        { id: uuid(3), name: 'Loose', type: null, parent_id: null, notes: null, warehouse: null },
+      ]),
+    );
+    const res = await readLocationList(client, ORG);
+    expect(res.rows.map((r) => r.warehouseName)).toEqual(['Alpha Depot', 'Beta Depot', null]);
+    expect(res.rows[0]).not.toHaveProperty('warehouse');
+    const [call] = client.calls;
+    expect(call!.select).toContain('warehouses');
   });
 
   // Mutation caught: a single read, which returned the first 1000 locations

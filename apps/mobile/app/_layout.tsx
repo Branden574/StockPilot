@@ -11,6 +11,7 @@ import { BiometricLockScreen } from '@/components/biometric-lock-screen';
 import { ColdLaunchSplash } from '@/components/cold-launch-splash';
 import { AppErrorBoundary } from '@/components/error-boundary';
 import { MfaChallengeScreen } from '@/components/mfa-challenge-screen';
+import { BiometricOfferHost } from '@/components/biometric-offer-host';
 import { WhatsNew } from '@/components/onboarding/whats-new';
 import { UpdatePromptHost } from '@/components/update-prompt-host';
 import { clearSessionEnded, signedOutRoute } from '@/lib/account-eviction';
@@ -466,6 +467,10 @@ function RootGate() {
           and cold deep-links into pushed card screens). MFA/lock states early-
           return above, so this only renders in the normal authed shell. */}
       {session && !loading && !mfaRequired && !locked ? <WhatsNew /> : null}
+      {/* The Face ID / Touch ID offer after a password sign-in (N116): here, not
+          in the sign-in screen, which the redirect above unmounts. Draws nothing
+          unless a password sign-in marked an offer. */}
+      {session && !loading && !mfaRequired && !locked ? <BiometricOfferHost /> : null}
       {/* The phone update pop-up's eyes on the screen, and the launch-screen
           overlay while Restart now restarts (update-prompt-host.tsx). Only in
           the signed-in shell, like What's New: never over sign-in, MFA, the

@@ -29,6 +29,24 @@ export function VideoPlayer({ videos }: VideoPlayerProps) {
   // unplayable codec). Without this a failure is a black box with dead
   // controls — indistinguishable from "still loading".
   const [erroredIds, setErroredIds] = React.useState<Set<string>>(new Set());
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  const activeId = videos.length === 0 ? null : videos[Math.min(activeIdx, videos.length - 1)]!.id;
+  // The page is server-rendered, so the <video src> is in the HTML and the
+  // browser starts loading it before React attaches onError. A clip that
+  // cannot be played can fail in that window, and the `error` event is
+  // never heard (N140). Once mounted, read the element's own `error`.
+  // Only `error`: a <video src> that failed always carries one, while
+  // networkState 3 (NETWORK_NO_SOURCE) is also the state of a brand-new
+  // element whose load has not started yet (a clip tab just clicked, a page
+  // opened from the list), so reading it marks good clips as failed.
+  // onError below still catches every failure that comes later.
+  React.useEffect(() => {
+    const el = videoRef.current;
+    if (!el || activeId === null) return;
+    if (el.error) {
+      setErroredIds((prev) => (prev.has(activeId) ? prev : new Set(prev).add(activeId)));
+    }
+  }, [activeId]);
   if (videos.length === 0) return null;
   const active = videos[Math.min(activeIdx, videos.length - 1)]!;
   return (
@@ -58,6 +76,7 @@ export function VideoPlayer({ videos }: VideoPlayerProps) {
         {active.signed_url && !erroredIds.has(active.id) ? (
           <video
             key={active.id}
+            ref={videoRef}
             src={active.signed_url}
             controls
             preload="metadata"

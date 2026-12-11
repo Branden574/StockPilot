@@ -528,15 +528,12 @@ describe('Sign in: every control, word and path', () => {
     expect(signIn).toContain('if (shownError) AccessibilityInfo.announceForAccessibility(shownError);');
   });
 
-  it('Face ID sign-in, the opt-in sheet, autofill and the keyboard behaviour are unchanged', () => {
+  it('Face ID sign-in, the opt-in offer, autofill and the keyboard behaviour are unchanged', () => {
     expect(signIn).toContain('{bioCapable ? (');
     expect(signIn).toContain('<Button block variant="outline" onPress={signInWithBiometric}');
-    expect(signIn).toContain(
-      '<BiometricOptInSheet visible={showOptIn} onDismiss={() => setShowOptIn(false)} />',
-    );
-    expect(signIn).toContain(
-      'if (uid && !(await isBiometricEnabledForUser(uid))) { setShowOptIn(true); }',
-    );
+    // N116: the offer moved out of this screen (the root redirect unmounts it
+    // before it can show); see biometric-offer.test.ts.
+    expect(signIn).toContain('offerBiometricOptIn(data.session?.user?.id);');
     expect(signIn).toContain('textContentType="username"');
     expect(signIn).toContain('textContentType="password"');
     expect(signIn).toContain('autoComplete="current-password"');

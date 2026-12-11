@@ -123,6 +123,10 @@ vi.mock('@/components/inventory/inventory-table', () => ({
   },
 }));
 
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('@/lib/auth/session', () => ({ requireOrgContext: m.requireOrgContext }));
 // The request's cookies: the Items list reads its Table / Grid choice there.
 vi.mock('next/headers', () => ({
@@ -137,7 +141,10 @@ vi.mock('@/lib/nav-labels', () => ({ effectiveNavLabel: vi.fn(async () => 'Inven
 vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilter: vi.fn(async () => h.filter),
 }));
-vi.mock('@/lib/auth/warehouse', () => ({ getWarehouseAccess: m.getWarehouseAccess }));
+vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
+  getWarehouseAccess: m.getWarehouseAccess,
+}));
 vi.mock('@/lib/auth/page-warehouse', () => ({
   forcedWarehouseForPage: vi.fn(async () => h.pageWarehouse),
 }));
@@ -229,6 +236,7 @@ vi.mock('@/server/services/charters', () => ({
 
 import { effectivePermissions, ELSEWHERE_UNAVAILABLE_NOTE } from '@stockpilot/core';
 
+import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { getModulesForRequest } from '@/lib/dashboard/request-cache';
 import { createClient } from '@/lib/supabase/server';
 
@@ -751,27 +759,70 @@ describe('Items page: the table starts with the header, not after it', () => {
     h.savedViewsError = new Error('saved views down');
 
     const page = callPage();
-    page.catch(() => {});
     // Saved views have failed and nothing awaits them yet: the section is
     // still waiting on the rows. Macrotasks pass here, so an unobserved
     // rejection would be reported.
     await flush();
     expect(events).toContain('savedViews:error');
     racks.reject(new Error('racks down'));
-    await expect(page).rejects.toThrow('racks down');
+    // Re-pinned by fix/n152-inpage-failed-reads (2026-12-11; was: page.catch(() => {}) then rejects.toThrow('racks down') before list.resolve(), and the next test was 'a saved-views failure alone still fails the page, as before' with rejects.toThrow('saved views down')): a failed racks or saved-views read is the page's own failed panel now (N152) and the page waits for both reads, so main's two lines below describe the old order; the next/navigation and @/lib/auth/warehouse mocks keep the real modules because the panel reads the router and readInPage tells a refusal by its class.
 
     // The section finishes after the page has already failed, and throws on
     // its saved views: Promise.all observed it from the start.
     list.resolve();
+    const { container } = render(await page);
+    expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
     await flush();
     expect(unhandled).toEqual([]);
   });
 
-  it('a saved-views failure alone still fails the page, as before', async () => {
+  it('a saved-views failure alone shows the failed panel in the page, and the table is not drawn', async () => {
     h.savedViewsError = new Error('saved views down');
-    await expect(callPage()).rejects.toThrow('saved views down');
+    const { container, getByRole } = render(await callPage());
     await flush();
     expect(unhandled).toEqual([]);
+    expect(getByRole('heading', { level: 1 }).textContent).toBe('Inventory');
+    const panel = container.querySelector('[data-state-kind="failed"]');
+    expect(panel?.textContent).toContain("We couldn't load items");
+    expect(m.tableProps).not.toHaveBeenCalled();
+  });
+
+  it('a failed live list read (staff) shows the failed panel under the page title', async () => {
+    h.role = 'staff';
+    m.inventoryList.mockImplementation(() => Promise.reject(new Error('relation unreadable')));
+    const { container, getByRole } = render(await callPage());
+    expect(getByRole('heading', { level: 1 }).textContent).toBe('Inventory');
+    expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
+    expect(m.tableProps).not.toHaveBeenCalled();
+  });
+
+  it('a failed racks read shows the failed panel, not a crash', async () => {
+    m.listDistinctRacks.mockImplementation(() => Promise.reject(new Error('racks down')));
+    const { container } = render(await callPage());
+    expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
+  });
+
+  it('a read that comes back fine shows the table and no failed panel', async () => {
+    const { container } = render(await callPage());
+    expect(container.querySelector('[data-state-kind="failed"]')).toBeNull();
+    expect(m.tableProps).toHaveBeenCalledTimes(1);
+  });
+
+  it('the shell read that fails closed (#229) still reaches the full-page boundary', async () => {
+    m.requireOrgContext.mockImplementation(() =>
+      Promise.reject(new AccountStatusUnavailableError()),
+    );
+    await expect(callPage()).rejects.toBeInstanceOf(AccountStatusUnavailableError);
+    await flush();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('the instant dataset failing keeps the server path (no failed panel)', async () => {
+    m.loadInventoryDataset.mockImplementation(() => Promise.reject(new Error('dataset down')));
+    const { container } = render(await callPage({ sort: 'name_asc' }));
+    expect(container.querySelector('[data-state-kind="failed"]')).toBeNull();
+    expect(m.tableProps).toHaveBeenCalledTimes(1);
+    expect(m.tableProps.mock.calls[0]![0]).not.toHaveProperty('instant');
   });
 });
 
