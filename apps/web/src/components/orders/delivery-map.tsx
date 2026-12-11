@@ -93,10 +93,22 @@ export function DeliveryMap({ orderId, token, email }: { orderId: string; token:
             if (e.originalEvent) userMoved.current = true;
           };
           const m = mapObj.current;
+          // movestart covers the keyboard arrows, which pan without a dragstart.
+          m.on('movestart', markMoved);
           m.on('dragstart', markMoved);
           m.on('zoomstart', markMoved);
           m.on('rotatestart', markMoved);
           m.on('pitchstart', markMoved);
+          // A single mouse-wheel notch reaches MapLibre's zoom events with no
+          // originalEvent (its scroll handler only records the wheel event in
+          // a burst), so hear the wheel itself.
+          m.getCanvasContainer().addEventListener(
+            'wheel',
+            () => {
+              userMoved.current = true;
+            },
+            { passive: true },
+          );
         }
         const map = mapObj.current;
         const firstFit = !markers.current.driver;
@@ -134,8 +146,25 @@ export function DeliveryMap({ orderId, token, email }: { orderId: string; token:
     return () => { disposed = true; };
   }, [payload]);
 
+  // N153: the map's box is only in the page while a driver location is
+  // available. When locations stop (older than the server's limit), the box
+  // goes and the page shows its own message; the map must go with it, or a
+  // fresh point later makes a new empty box that the old map (still bound to
+  // the removed one) never draws into. A map made after the gap is a new view,
+  // so the visitor's "I moved it" and the old pins start over too.
+  const available = Boolean(payload?.available && payload.driver);
+  const releaseMap = React.useCallback(() => {
+    mapObj.current?.remove();
+    mapObj.current = null;
+    markers.current = {};
+    userMoved.current = false;
+  }, []);
+  React.useEffect(() => {
+    if (!available) releaseMap();
+  }, [available, releaseMap]);
+
   // Tear the map down on unmount.
-  React.useEffect(() => () => { mapObj.current?.remove(); mapObj.current = null; }, []);
+  React.useEffect(() => releaseMap, [releaseMap]);
 
   if (!payload) return null;
   if (!payload.available) {

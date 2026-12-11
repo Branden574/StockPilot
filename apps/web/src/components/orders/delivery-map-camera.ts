@@ -10,8 +10,12 @@ export interface LngLat {
   lat: number;
 }
 
-/** Room kept around the pins, in px. The top is larger: a pin is drawn above its point. */
-export const FIT_PADDING = { top: 56, bottom: 24, left: 40, right: 40 } as const;
+/**
+ * Room kept around the pins, in px. The top is larger: a pin is drawn above
+ * its point. The bottom clears the attribution box (24 px tall, 10 px from the
+ * edge), which otherwise covers the point of the lower pin.
+ */
+export const FIT_PADDING = { top: 56, bottom: 44, left: 40, right: 40 } as const;
 
 /** Two pins on top of each other (or a few metres apart) must not zoom in to roof level. */
 export const FIT_MAX_ZOOM = 15;

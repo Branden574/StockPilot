@@ -44,5 +44,7 @@ describe('planCamera (N141)', () => {
   it('caps the zoom and keeps room for the pin above its point', () => {
     expect(FIT_MAX_ZOOM).toBeLessThanOrEqual(16);
     expect(FIT_PADDING.top).toBeGreaterThan(FIT_PADDING.bottom);
+    // The attribution box is 24 px tall and sits 10 px above the bottom edge.
+    expect(FIT_PADDING.bottom).toBeGreaterThanOrEqual(40);
   });
 });

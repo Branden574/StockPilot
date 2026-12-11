@@ -17,6 +17,14 @@ describe('ProcedureVideoThumb video mode (N140 same pattern)', () => {
     expect(container.querySelector('video')).toBeNull();
   });
 
+  it('keeps the video while its load has not started (networkState 3, no error)', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'networkState', 'get').mockReturnValue(3);
+    const { container } = render(
+      <ProcedureVideoThumb src="https://lab/x.mp4" kind="video" fallbackColor="#445566" />,
+    );
+    expect(container.querySelector('video')).not.toBeNull();
+  });
+
   it('keeps the video when nothing failed', () => {
     const { container } = render(
       <ProcedureVideoThumb src="https://lab/x.mp4" kind="video" fallbackColor="#445566" />,

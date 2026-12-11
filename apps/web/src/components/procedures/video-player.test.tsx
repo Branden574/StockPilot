@@ -65,10 +65,15 @@ describe('VideoPlayer', () => {
       expect(screen.getByRole('status')).toHaveTextContent(FAILED);
     });
 
-    it('shows it when the element has no source (networkState 3) on mount', () => {
+    it('a new element whose load has not started (networkState 3, no error) keeps its player', () => {
+      // What a browser reports for a <video> it has only just been given: a
+      // clip tab just clicked, or a page opened from the list.
       vi.spyOn(HTMLMediaElement.prototype, 'networkState', 'get').mockReturnValue(3);
-      render(<VideoPlayer videos={[two[0]!]} />);
-      expect(screen.getByRole('status')).toHaveTextContent(FAILED);
+      const { container } = render(<VideoPlayer videos={two} />);
+      expect(screen.queryByRole('status')).toBeNull();
+      fireEvent.click(screen.getAllByRole('tab')[1]!);
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(container.querySelector('video')).not.toBeNull();
     });
 
     it('a good clip (no error, still loading) keeps its player', () => {

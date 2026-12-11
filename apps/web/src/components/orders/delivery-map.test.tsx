@@ -7,6 +7,9 @@ const h = vi.hoisted(() => ({
     handlers: Record<string, (e: unknown) => void>;
     fitBounds: ReturnType<typeof vi.fn>;
     easeTo: ReturnType<typeof vi.fn>;
+    canvasContainer: HTMLElement;
+    container: HTMLElement;
+    remove: ReturnType<typeof vi.fn>;
   }>,
   markers: [] as Array<{ lngLat: number[] | null; opts: unknown }>,
 }));
@@ -17,14 +20,20 @@ vi.mock('maplibre-gl', () => {
     handlers: Record<string, (e: unknown) => void> = {};
     fitBounds = vi.fn();
     easeTo = vi.fn();
+    canvasContainer = document.createElement('div');
+    container: HTMLElement;
+    remove = vi.fn();
+    getCanvasContainer() {
+      return this.canvasContainer;
+    }
     constructor(opts: Record<string, unknown>) {
       this.opts = opts;
+      this.container = opts.container as HTMLElement;
       h.maps.push(this);
     }
     on(name: string, fn: (e: unknown) => void) {
       this.handlers[name] = fn;
     }
-    remove() {}
   }
   class Marker {
     rec: { lngLat: number[] | null; opts: unknown };
@@ -146,6 +155,63 @@ describe('DeliveryMap camera (N141)', () => {
     }
   });
 
+  it.each([
+    [
+      'the keyboard arrows (movestart, no dragstart)',
+      (map: (typeof h.maps)[number]) =>
+        map.handlers.movestart?.({ originalEvent: new KeyboardEvent('keydown') }),
+    ],
+    [
+      'one mouse-wheel notch (zoomstart arrives with no originalEvent)',
+      (map: (typeof h.maps)[number]) => {
+        map.canvasContainer.dispatchEvent(new Event('wheel'));
+        map.handlers.zoomstart?.({});
+      },
+    ],
+  ])('also holds the camera after %s', async (_name, gesture) => {
+    const poll = capturePoll();
+    try {
+      const second = payload({
+        driver: { lat: 38.55, lng: -121.45, heading: null, recordedAt: '2026-12-11T10:00:12Z' },
+      });
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => payload() })
+        .mockResolvedValue({ ok: true, json: async () => second });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<DeliveryMap orderId="o1" token="t" email="a@example.com" />);
+      await waitFor(() => expect(h.maps[0]?.fitBounds).toHaveBeenCalledTimes(1));
+      const map = h.maps[0]!;
+      gesture(map);
+      await poll.fire();
+      await waitFor(() => expect(h.markers[0]!.lngLat).toEqual([-121.45, 38.55]));
+      expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    } finally {
+      poll.restore();
+    }
+  });
+
+  it('a move of our own (no originalEvent) does not count as the visitor', async () => {
+    const poll = capturePoll();
+    try {
+      const second = payload({
+        driver: { lat: 38.55, lng: -121.45, heading: null, recordedAt: '2026-12-11T10:00:12Z' },
+      });
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => payload() })
+        .mockResolvedValue({ ok: true, json: async () => second });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<DeliveryMap orderId="o1" token="t" email="a@example.com" />);
+      await waitFor(() => expect(h.maps[0]?.fitBounds).toHaveBeenCalledTimes(1));
+      h.maps[0]!.handlers.movestart?.({});
+      await poll.fire();
+      await waitFor(() => expect(h.maps[0]!.fitBounds).toHaveBeenCalledTimes(2));
+    } finally {
+      poll.restore();
+    }
+  });
+
   it('refits on a poll while the visitor has not touched the map', async () => {
     const poll = capturePoll();
     try {
@@ -161,6 +227,38 @@ describe('DeliveryMap camera (N141)', () => {
       await waitFor(() => expect(h.maps[0]?.fitBounds).toHaveBeenCalledTimes(1));
       await poll.fire();
       await waitFor(() => expect(h.maps[0]!.fitBounds).toHaveBeenCalledTimes(2));
+    } finally {
+      poll.restore();
+    }
+  });
+
+  it('draws a new map in the new box after a gap in the driver location (N153)', async () => {
+    const poll = capturePoll();
+    try {
+      const resumed = payload({
+        driver: { lat: 38.55, lng: -121.45, heading: null, recordedAt: '2026-12-11T10:09:00Z' },
+      });
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: true, json: async () => payload() })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ available: false }) })
+        .mockResolvedValue({ ok: true, json: async () => resumed });
+      vi.stubGlobal('fetch', fetchMock);
+      const view = render(<DeliveryMap orderId="o1" token="t" email="a@example.com" />);
+      await waitFor(() => expect(h.maps[0]?.fitBounds).toHaveBeenCalledTimes(1));
+      const first = h.maps[0]!;
+      // the gap: the page keeps its own message and the old map is let go
+      await poll.fire();
+      await waitFor(() => expect(view.container.textContent).toContain('Live location'));
+      expect(view.container.querySelector('.h-64')).toBeNull();
+      expect(first.remove).toHaveBeenCalled();
+      // locations resume: a map must be made in the new box
+      await poll.fire();
+      await waitFor(() => expect(h.maps).toHaveLength(2));
+      const second = h.maps[1]!;
+      expect(second.container).toBe(view.container.querySelector('.h-64'));
+      await waitFor(() => expect(second.fitBounds).toHaveBeenCalledTimes(1));
+      expect(h.markers.at(-2)!.lngLat).toEqual([-121.45, 38.55]);
     } finally {
       poll.restore();
     }

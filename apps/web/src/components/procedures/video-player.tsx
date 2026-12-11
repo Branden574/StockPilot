@@ -34,13 +34,16 @@ export function VideoPlayer({ videos }: VideoPlayerProps) {
   // The page is server-rendered, so the <video src> is in the HTML and the
   // browser starts loading it before React attaches onError. A clip that
   // cannot be played can fail in that window, and the `error` event is
-  // never heard (N140). Once mounted, read the element's own state: an
-  // `error`, or a source search that found nothing (NETWORK_NO_SOURCE = 3).
+  // never heard (N140). Once mounted, read the element's own `error`.
+  // Only `error`: a <video src> that failed always carries one, while
+  // networkState 3 (NETWORK_NO_SOURCE) is also the state of a brand-new
+  // element whose load has not started yet (a clip tab just clicked, a page
+  // opened from the list), so reading it marks good clips as failed.
   // onError below still catches every failure that comes later.
   React.useEffect(() => {
     const el = videoRef.current;
     if (!el || activeId === null) return;
-    if (el.error || el.networkState === 3) {
+    if (el.error) {
       setErroredIds((prev) => (prev.has(activeId) ? prev : new Set(prev).add(activeId)));
     }
   }, [activeId]);
