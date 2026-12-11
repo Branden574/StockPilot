@@ -10,6 +10,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -37,6 +38,7 @@ import {
   subscribeSignInNotice,
 } from '@/lib/sign-in-notice';
 import { supabase } from '@/lib/supabase';
+import { signInIntro } from '@/lib/sign-in-intro';
 import { useTheme } from '@/lib/use-theme';
 
 export default function SignIn() {
@@ -45,6 +47,8 @@ export default function SignIn() {
   // rule, Face ID and the invitation note under it); every field, link,
   // toggle, message and the Face ID path stay.
   const lg = useGlass();
+  // The intro line is one short sentence at the accessibility text sizes (N119).
+  const { fontScale } = useWindowDimensions();
   const { signIn } = useAuth();
   const { c } = useTheme();
   const [email, setEmail] = React.useState('');
@@ -217,7 +221,7 @@ export default function SignIn() {
               color={lg ? lg.c.ink2 : undefined}
               style={lg ? GLASS_AUTH.h1Line : { marginTop: 12, maxWidth: 320 }}
             >
-              Pick up where you left off. Counts, cycle audits, and pending POs sync as soon as you&apos;re back online.
+              {signInIntro(fontScale)}
             </Body>
           </View>
 

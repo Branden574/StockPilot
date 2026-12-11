@@ -8,12 +8,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { Modal } from '@/components/ui/modal';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
 import { api } from '@/lib/api';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { FONT, RADIUS, SHADOW, space } from '@/lib/theme';
 import { useTheme } from '@/lib/use-theme';
 
@@ -92,6 +94,9 @@ function ReleaseSheetContent({
   onReleased: () => void;
 }) {
   const { c, mode } = useTheme();
+  // N113: at the AX text sizes Cancel and the commit button each get the sheet's whole
+  // width (side by side they broke 'Cancel' and 'Release' mid-word).
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   const [category, setCategory] = React.useState<Category | null>(null);
   const [notes, setNotes] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -164,69 +169,74 @@ function ReleaseSheetContent({
             <View style={[styles.grabber, { backgroundColor: c.hair2 }]} />
           </View>
 
-          <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>
-            Release this cycle count?
-          </Text>
-          <Text style={[styles.body, { color: c.ink3 }]}>
-            You will no longer be able to edit or submit this count unless a manager assigns it back
-            to you. Your counts so far are kept. Your reason is recorded.
-          </Text>
-
-          <Text style={[styles.label, { color: c.ink }]}>Reason</Text>
+          {/* N113: at the largest text sizes the heading, the sentence and the reasons
+              are taller than the screen, so they scroll in one list and the buttons
+              stay pinned under it (the recount sheet's shape). */}
           <ScrollView
-            style={{ maxHeight: 220 }}
+            style={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.reasons}>
-              {REASON_CATEGORIES.map((cat) => {
-                const selected = category === cat;
-                return (
-                  <Pressable
-                    key={cat}
-                    onPress={() => setCategory(cat)}
-                    // One of nine choices: VoiceOver says which one is chosen.
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={({ pressed }) => [
-                      styles.reason,
-                      {
-                        borderColor: selected ? c.ink : c.hair2,
-                        backgroundColor: selected ? c.ink : c.card,
-                        opacity: pressed ? 0.7 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.reasonLabel,
+            <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>
+              Release this cycle count?
+            </Text>
+            <Text style={[styles.body, { color: c.ink3 }]}>
+              You will no longer be able to edit or submit this count unless a manager assigns it
+              back to you. Your counts so far are kept. Your reason is recorded.
+            </Text>
+
+            <Text style={[styles.label, { color: c.ink }]}>Reason</Text>
+            <View>
+              <View style={styles.reasons}>
+                {REASON_CATEGORIES.map((cat) => {
+                  const selected = category === cat;
+                  return (
+                    <Pressable
+                      key={cat}
+                      onPress={() => setCategory(cat)}
+                      // One of nine choices: VoiceOver says which one is chosen.
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={({ pressed }) => [
+                        styles.reason,
                         {
-                          color: selected ? c.paper : c.ink,
-                          fontFamily: selected ? FONT.displaySemi : FONT.display,
+                          borderColor: selected ? c.ink : c.hair2,
+                          backgroundColor: selected ? c.ink : c.card,
+                          opacity: pressed ? 0.7 : 1,
                         },
                       ]}
                     >
-                      {cat}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        style={[
+                          styles.reasonLabel,
+                          {
+                            color: selected ? c.paper : c.ink,
+                            fontFamily: selected ? FONT.displaySemi : FONT.display,
+                          },
+                        ]}
+                      >
+                        {cat}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-            <TextInput
-              value={notes}
-              onChangeText={setNotes}
-              placeholder={notePrompt}
-              placeholderTextColor={c.ink3}
-              // Named once it holds words (an empty box reads its placeholder,
-              // and a name as well would say it twice).
-              accessibilityLabel={notes.length > 0 ? notePrompt : undefined}
-              multiline
-              style={[
-                styles.notes,
-                { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink },
-              ]}
-            />
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder={notePrompt}
+                placeholderTextColor={c.ink3}
+                // Named once it holds words (an empty box reads its placeholder,
+                // and a name as well would say it twice).
+                accessibilityLabel={notes.length > 0 ? notePrompt : undefined}
+                multiline
+                style={[
+                  styles.notes,
+                  { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink },
+                ]}
+              />
+            </View>
           </ScrollView>
 
           {error ? (
@@ -235,7 +245,7 @@ function ReleaseSheetContent({
             </Text>
           ) : null}
 
-          <View style={styles.actions}>
+          <View style={[styles.actions, stacked && styles.actionsStacked]}>
             <Pressable
               onPress={onClose}
               disabled={submitting}
@@ -243,6 +253,7 @@ function ReleaseSheetContent({
               accessibilityState={{ disabled: submitting }}
               style={({ pressed }) => [
                 styles.action,
+                stacked && styles.actionStacked,
                 {
                   backgroundColor: cancelTone.bg,
                   borderColor: cancelTone.border,
@@ -261,6 +272,7 @@ function ReleaseSheetContent({
               accessibilityState={{ disabled: !canSubmit, busy: submitting }}
               style={({ pressed }) => [
                 styles.action,
+                stacked && styles.actionStacked,
                 {
                   backgroundColor: releaseTone.bg,
                   borderColor: releaseTone.border,
@@ -279,6 +291,8 @@ function ReleaseSheetContent({
 }
 
 const styles = StyleSheet.create({
+  // The list takes what the sheet's 88% leaves over the buttons, and scrolls.
+  scroll: { flexShrink: 1 },
   sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
@@ -322,6 +336,8 @@ const styles = StyleSheet.create({
   },
   error: { fontFamily: FONT.displayRegular, fontSize: 13, marginTop: 12 },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: 18 },
+  actionsStacked: { flexDirection: 'column' },
+  actionStacked: { flex: 0, alignSelf: 'stretch' },
   // The shared Button's md recipe (52pt, radius 14), drawn here so a long
   // label wraps inside its half of the row instead of being cut short.
   action: {

@@ -1,6 +1,6 @@
 import { Layers } from 'lucide-react-native';
 import * as React from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -10,6 +10,7 @@ import { Pill } from '@/components/ui/pill';
 import { Body, Mono } from '@/components/ui/text';
 import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { useOrg } from '@/lib/use-org';
 import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
@@ -236,6 +237,15 @@ export default function VendorMappingsAdmin() {
 function MappingCard({ mapping }: { mapping: MappingRow }) {
   const { c } = useTheme();
   const lg = useGlass();
+  // N112: at the AX text sizes the match chip beside the column left it little width and
+  // the arrow's target SKU ran past the edge; past the shared switch the chip sits under
+  // the lines, and the code, arrow and SKU wrap.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const matchPill = (
+    <Pill status={mapping.match_source === 'manual' ? 'ok' : 'default'}>
+      {mapping.match_source.toUpperCase()}
+    </Pill>
+  );
   return (
     <Card padding={14} style={lg ? GLASS_BARE_CARD : undefined}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
@@ -243,7 +253,7 @@ function MappingCard({ mapping }: { mapping: MappingRow }) {
           <Mono size={9.5} tracking={0.18} upper color={c.ink3}>
             — {mapping.vendor?.name ?? 'Unknown vendor'}
           </Mono>
-          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 6 }}>
             <Mono size={14} tracking={0.01} color={c.ink}>
               {mapping.vendor_item_number ?? mapping.vendor_product_number ?? '?'}
             </Mono>
@@ -265,10 +275,9 @@ function MappingCard({ mapping }: { mapping: MappingRow }) {
               {mapping.conversion_factor ? ` · ×${mapping.conversion_factor}` : ''}
             </Mono>
           ) : null}
+          {stacked ? <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>{matchPill}</View> : null}
         </View>
-        <Pill status={mapping.match_source === 'manual' ? 'ok' : 'default'}>
-          {mapping.match_source.toUpperCase()}
-        </Pill>
+        {!stacked ? matchPill : null}
       </View>
     </Card>
   );

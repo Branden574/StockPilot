@@ -300,7 +300,8 @@ describe('Locations list', () => {
     const fn = code.slice(code.indexOf('function LocationCard('));
     expect(fn).toContain('backgroundColor: c.sunk');
     expect(fn).toContain('<MapPin size={16} color={c.ink} strokeWidth={1.5} />');
-    expect(fn).toContain('{loc.type ? <Pill>{loc.type.toUpperCase()}</Pill> : null}');
+    // N112: beside the name at ordinary sizes, under it at the accessibility sizes.
+    expect(fn).toContain('{loc.type && !stacked ? <Pill>{loc.type.toUpperCase()}</Pill> : null}');
     expect(fn).toContain('accessibilityRole="button" accessibilityHint="Opens the location"');
   });
 });

@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react-native';
 import * as React from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Toggle } from '@/components/ui/toggle';
 import { Body, Mono } from '@/components/ui/text';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { supabase } from '@/lib/supabase';
 import {
   destinationBlocksRuns,
@@ -339,11 +340,31 @@ function TemplateCard({
     : '—';
   const destinationProblem = destinationBlocksRuns(row.destination_location_id, destinationRows);
   const lineCount = Array.isArray(row.line_items) ? row.line_items.length : 0;
+  // N112: at the AX text sizes the chip and the switch beside the name left it one
+  // short line; past the shared switch they sit under the name and it wraps.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  // The mode marks a purchase order as ordered and sends nothing to the
+  // supplier (B105): the short name of the web's "Mark as ordered
+  // automatically", as the web's template list says.
+  const mode = (
+    <Pill status={row.send_mode === 'send' ? 'ok' : 'default'}>
+      {row.send_mode === 'send' ? 'Auto-order' : 'Draft'}
+    </Pill>
+  );
+  // No visible label sits with the switch, so it carries the template's name:
+  // VoiceOver said "switch, on" and nothing else.
+  const toggle = (
+    <Toggle
+      value={row.enabled}
+      onValueChange={busy ? undefined : onToggle}
+      accessibilityLabel={row.name}
+    />
+  );
   return (
     <Card padding={14}>
       <View style={styles.row}>
         <View style={styles.body}>
-          <Body size={15} color={c.ink} numberOfLines={1}>
+          <Body size={15} color={c.ink} numberOfLines={stacked ? undefined : 1}>
             {row.name}
           </Body>
           <Mono size={10.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}>
@@ -362,20 +383,15 @@ function TemplateCard({
               {destinationProblem}
             </Body>
           ) : null}
+          {stacked ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}>
+              {mode}
+              {toggle}
+            </View>
+          ) : null}
         </View>
-        {/* The mode marks a purchase order as ordered and sends nothing to
-            the supplier (B105): the short name of the web's "Mark as
-            ordered automatically", as the web's template list says. */}
-        <Pill status={row.send_mode === 'send' ? 'ok' : 'default'}>
-          {row.send_mode === 'send' ? 'Auto-order' : 'Draft'}
-        </Pill>
-        {/* No visible label sits with the switch, so it carries the
-            template's name: VoiceOver said "switch, on" and nothing else. */}
-        <Toggle
-          value={row.enabled}
-          onValueChange={busy ? undefined : onToggle}
-          accessibilityLabel={row.name}
-        />
+        {!stacked ? mode : null}
+        {!stacked ? toggle : null}
       </View>
       {/* Refusal-red words on no fill, in the shared small button's 44pt
           frame (it was the height of its 10.5pt line and a fixed red under

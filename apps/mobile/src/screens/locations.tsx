@@ -1,7 +1,7 @@
 import { type Href, useRouter } from 'expo-router';
 import { ChevronRight, MapPin } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { DataListScreen } from '@/components/data-list-screen';
@@ -9,6 +9,7 @@ import { Pill } from '@/components/ui/pill';
 import { Body } from '@/components/ui/text';
 import { glassIconWell } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import {
   LOCATIONS_LIST_CEILING_COPY,
   LOCATIONS_LIST_UNAVAILABLE_COPY,
@@ -164,6 +165,9 @@ function LocationCard({ loc, onPress }: { loc: LocationListRow; onPress: () => v
   const { c } = useTheme();
   // Liquid Glass: the pin's well on the iOS fill.
   const lg = useGlass();
+  // N112: at the AX text sizes the type chip grew until the name had a column about
+  // one letter wide; past the shared switch it sits under the name instead.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   return (
     <Pressable
       onPress={onPress}
@@ -201,8 +205,13 @@ function LocationCard({ loc, onPress }: { loc: LocationListRow; onPress: () => v
                 {loc.notes}
               </Body>
             ) : null}
+            {loc.type && stacked ? (
+              <View style={{ alignSelf: 'flex-start', marginTop: 6 }}>
+                <Pill>{loc.type.toUpperCase()}</Pill>
+              </View>
+            ) : null}
           </View>
-          {loc.type ? <Pill>{loc.type.toUpperCase()}</Pill> : null}
+          {loc.type && !stacked ? <Pill>{loc.type.toUpperCase()}</Pill> : null}
           <ChevronRight size={16} color={c.ink4} strokeWidth={1.5} />
         </View>
       </Card>

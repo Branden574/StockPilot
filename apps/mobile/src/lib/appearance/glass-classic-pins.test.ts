@@ -418,9 +418,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
   // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
   // 1fdc7ebf...8f10.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N119: at the accessibility text sizes the line under the heading is its first sentence, so the form is on the first screen; no other change; Classic is meant to change). Before this the pin was f65d5f3a...896d.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    'f65d5f3a70a3693fd3bc70f23b346ae0597a417448b2ed7ada36ec38cc31896d',
+    '63625409786d5f7cfddd5b460106900df19515b8d49ac18a5b3fd0c5899507c1',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -760,7 +761,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned again for S75 last round (Classic is meant to change: the kits are kept with the
   // account and workspace they were read for, a read for another is dropped, and only this
   // account's kits in this workspace are drawn). Before this the pin was 3baa922e...68bd.
-  'app/bundles/index.tsx': '742f56ff506e66974fb1c9ba32ea98df2d629b9e4300cbbb0a0a1dd841312bbd',
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N114: at the accessibility text sizes Back and Refresh share a wrapping row with the title under it; Classic is meant to change). Before this the pin was 742f56ff...2bbd.
+  'app/bundles/index.tsx': '064925827f82b098f2f971e969efc35755af96337f1012386cff5f4742e073e0',
   'app/exceptions/[id].tsx': '7562d38c59ec2f655fabac8cf198bfabb9b367a436b0720a80c5916d62b0fa11',
   // Re-pinned with the owner's yes for B58 (Classic is meant to change: the list shows the group
   // that was just made). Before this the pin was a3ad2b67...9832.
@@ -863,8 +865,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
     '3595eb16fc99559446bdc1b6d8d476bf41919422abb320aba23893ea4c9a90ee',
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 3c31c776...a9d6.
-  'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
-  'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the count sits under the name; Classic is meant to change). Before this the pin was 779977b0...5568.
+  'src/screens/categories.tsx': 'bcd4241f6bb440e4789a0debc2863641eb4b067030e528656663cc7fdd0a1f08',
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the type chip sits under the name; Classic is meant to change). Before this the pin was 1555608e...1389.
+  'src/screens/locations.tsx': '8195f0d50be36d049946a2d9dc32d560e0c3f2226652aa54b6829ff98efc1e2f',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
   // Re-pinned for B61 part 2 (Classic is meant to change: at the accessibility text sizes a
@@ -1028,8 +1032,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // c33aa8c4...04c5.
   // Re-pinned with the owner's yes of 2026-12-08 (decision B2b; Classic is meant to change: an unknown result and a list that is too long have their own titles). Before this the pin was
   // c98b3f16...29f6.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the role pills sit under the email; Classic is meant to change). Before this the pin was fea25656...65c3.
   'app/(drawer)/admin/users.tsx':
-    'fea256569a901ceaae57372e6a10ce1e087e7baf02a2c564b47f4b90759d65c3',
+    'ec85463effb8ad6a7ddcfe5f50a08e0d3a0ac0109dbb53d8bff21dbd4ba49968',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // e2c340ce...a6b3, the pin it had.
@@ -1049,8 +1054,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 5f70475d...97ea.
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was d605027a...acf7.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the match chip sits under the lines and the code, arrow and SKU wrap; Classic is meant to change). Before this the pin was d7ff8b28...10f3.
   'app/(drawer)/admin/vendor-mappings.tsx':
-    'd7ff8b28a5a27d5a77ce3d66c346602405bdbb827fcc90e90e78019ab7bf10f3',
+    'a40d9fffbb605a823caed0ebc11df401305b560794ca6c5530d9c526bed61977',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen
   // are drawn, and an older read that lands last is dropped). Before B124 the projection was
   // 4fa3b12d...8a08, the pin it had.
@@ -1113,8 +1119,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // not synced is never told the module is off; then the module, then the permission, under No
   // access. with words that name no role; the owner said yes on 2026-12-03). Before this the pin was
   // bc783ca9...b41f.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N115: the No access / not enabled / denied state scrolls; Classic is meant to change). Before this the pin was 18a53788...2dba.
   'app/(drawer)/settings/integrations.tsx':
-    '18a53788361c4ccc30939f146796430ddbddda7bbc69cff97604505d3e1e2dba',
+    '25f7809115161da7bf2017275556d9ee55fe31a39ea37b778a71eb77a89bc055',
   // Re-pinned for the "Not sent" heading (Classic is meant to change: the group of changes that
   // were never applied is headed NOT SENT, as the Settings row and the sync badge count it; the
   // owner said yes to changing this file for this change). The Classic projection and the Liquid

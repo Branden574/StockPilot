@@ -413,9 +413,9 @@ describe('Sign in: every control, word and path', () => {
         'New to StockPilot? Your organization admin can invite you.',
       ]),
     ).toBe(true);
-    expect(signIn).toContain(
-      'Pick up where you left off. Counts, cycle audits, and pending POs sync as soon as you&apos;re back online.',
-    );
+    // N119: the line is signInIntro(fontScale): the full sentence at ordinary sizes, one short
+    // sentence at the accessibility sizes (sign-in-intro.ts, phone-text-sizes-structure.test.ts).
+    expect(signIn).toContain('{signInIntro(fontScale)}');
     expect(signIn).toContain('{`Sign in with ${bioLabel}`}');
   });
 

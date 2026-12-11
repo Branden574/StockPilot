@@ -580,8 +580,15 @@ function HealthList({ health }: { health: SyncHealthRow[] }) {
 function EmptyState({ title, body }: { title: string; body: string }) {
   const { c } = useTheme();
   const lg = useGlass();
+  // N115: at the largest text sizes the head takes most of the screen and this block is
+  // taller than what is left; centred in a plain View it rose over the head and ran past
+  // the bottom. In a ScrollView it centres when it fits and scrolls when it does not.
   return (
-    <View style={styles.center}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.centerScroll}
+      showsVerticalScrollIndicator={false}
+    >
       <View
         style={{
           width: 56,
@@ -606,7 +613,7 @@ function EmptyState({ title, body }: { title: string; body: string }) {
       <Body size={13.5} muted style={{ marginTop: 6, textAlign: 'center', maxWidth: 300 }}>
         {body}
       </Body>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -639,6 +646,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
+  },
+  centerScroll: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 16,
   },
   healthRow: {
     flexDirection: 'row',
