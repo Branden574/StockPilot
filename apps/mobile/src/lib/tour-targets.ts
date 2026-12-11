@@ -176,6 +176,11 @@ export function setWhatsNewOpen(open: boolean): void {
   whatsNewListeners.forEach((fn) => fn(open));
 }
 
+/** Plain read of setWhatsNewOpen's value, for an effect that must see it as of now. */
+export function isWhatsNewOpen(): boolean {
+  return whatsNewOpen;
+}
+
 /** Reactive: true while the global What's New sheet is on screen. */
 export function useWhatsNewOpen(): boolean {
   const [open, setOpen] = React.useState(whatsNewOpen);

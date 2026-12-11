@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 
 import { AuthShell } from '@/components/auth/auth-shell';
-import { BiometricOptInSheet } from '@/components/biometric-optin-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -36,6 +35,7 @@ import {
   signInNotice,
   subscribeSignInNotice,
 } from '@/lib/sign-in-notice';
+import { clearBiometricOffer, offerBiometricOptIn } from '@/lib/biometric-offer';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
 
@@ -53,7 +53,6 @@ export default function SignIn() {
   const [keepIn, setKeepIn] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [showOptIn, setShowOptIn] = React.useState(false);
   const [bioCapable, setBioCapable] = React.useState(false);
   const [bioLabel, setBioLabel] = React.useState<'Face ID' | 'Touch ID' | 'Fingerprint' | 'Biometric'>('Face ID');
   // The glyph follows the device type, as on the lock screen (review of #1027).
@@ -101,6 +100,7 @@ export default function SignIn() {
   // store passwords on-device, only the encrypted Supabase refresh
   // token which Supabase itself manages via SecureStore.
   async function signInWithBiometric() {
+    clearBiometricOffer();
     setError(null);
     clearSignInNotice();
     const { data } = await supabase.auth.getSession();
@@ -125,6 +125,7 @@ export default function SignIn() {
   }
 
   async function submit() {
+    clearBiometricOffer();
     setError(null);
     clearSignInNotice();
     setBusy(true);
@@ -134,18 +135,11 @@ export default function SignIn() {
       setError(res.error);
       return;
     }
-    try {
-      const cap = await getBiometricCapability();
-      if (cap.hasHardware && cap.isEnrolled) {
-        const { data } = await supabase.auth.getUser();
-        const uid = data.user?.id;
-        if (uid && !(await isBiometricEnabledForUser(uid))) {
-          setShowOptIn(true);
-        }
-      }
-    } catch {
-      // capability probe failure is non-fatal — proceed without prompt
-    }
+    // The offer is shown by RootGate's host (N116), not here: the root redirect
+    // unmounts this screen as soon as the session exists.
+    // The offer belongs to the account that typed the password (a local read, no request).
+    const { data } = await supabase.auth.getSession();
+    offerBiometricOptIn(data.session?.user?.id);
     setBusy(false);
   }
 
@@ -193,10 +187,6 @@ export default function SignIn() {
     >
       {/* Its own ScrollView and keyboard-avoiding view: the shell's stay off. */}
       <AuthShell scroll={false}>
-        <BiometricOptInSheet
-          visible={showOptIn}
-          onDismiss={() => setShowOptIn(false)}
-        />
         <ScrollView
           contentContainerStyle={lg ? GLASS_AUTH.panel : { paddingBottom: 30 }}
           showsVerticalScrollIndicator={false}

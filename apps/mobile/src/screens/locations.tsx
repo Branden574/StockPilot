@@ -196,6 +196,11 @@ function LocationCard({ loc, onPress }: { loc: LocationListRow; onPress: () => v
             <Body size={15} color={c.ink} style={{ fontFamily: FONT.display }}>
               {loc.name}
             </Body>
+            {loc.warehouseName ? (
+              <Body muted size={12.5} style={{ marginTop: 3 }}>
+                {loc.warehouseName}
+              </Body>
+            ) : null}
             {loc.notes ? (
               <Body muted size={12.5} style={{ marginTop: 3 }}>
                 {loc.notes}

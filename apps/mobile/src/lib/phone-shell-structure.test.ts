@@ -1112,7 +1112,7 @@ describe('tours: the same targets, the same start rules, the reference buttons',
     expect(code).toContain('if (params.tour === tour.id && !autoStarted.current) {');
     // (!offerHeld: an offer waits offline, onboarding-tour-state.test.ts.)
     expect(code).toContain(
-      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}',
+      'visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen && !biometricOfferOpen}',
     );
     expect(code).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
     expect(code).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');

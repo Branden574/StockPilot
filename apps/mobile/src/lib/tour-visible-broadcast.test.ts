@@ -149,6 +149,6 @@ describe('mobile-tour.tsx wiring', () => {
   });
 
   it("the Modal shows on the same condition the lock is held on, and yields to What's New and the update pop-up", () => {
-    expect(src).toMatch(/visible=\{tourOnScreen && !whatsNewOpen && !updatePromptOpen\}/);
+    expect(src).toMatch(/visible=\{tourOnScreen && !whatsNewOpen && !updatePromptOpen && !biometricOfferOpen\}/);
   });
 });

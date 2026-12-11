@@ -329,7 +329,7 @@ describe('mobile-tour.tsx runs the offer through them', () => {
     expect(tour).toContain('const offerHeld = tourOfferHeld(phase, offline);');
     expect(tour).toContain("const tourOnScreen = isFocused && phase !== 'idle' && !offerHeld;");
     expect(tour).toContain('useBroadcastTourVisible(tour.id, tourOnScreen);');
-    expect(tour).toContain('visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen}');
+    expect(tour).toContain('visible={tourOnScreen && !whatsNewOpen && !updatePromptOpen && !biometricOfferOpen}');
   });
 });
 

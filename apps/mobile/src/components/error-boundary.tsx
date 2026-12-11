@@ -1,4 +1,5 @@
 import type { AppearanceStyle } from '@stockpilot/core';
+import { StatusBar } from 'expo-status-bar';
 import * as Updates from 'expo-updates';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -126,6 +127,9 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
             padding: 24,
           }}
         >
+          {/* The screen is dark in both themes, so its clock and battery are light
+              in both: the root bar follows the theme and was dark in the light one (N117). */}
+          <StatusBar style="light" />
           <Text
             accessibilityRole="header"
             style={{

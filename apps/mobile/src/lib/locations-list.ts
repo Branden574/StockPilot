@@ -23,7 +23,19 @@ export interface LocationListRow {
   type: string | null;
   parent_id: string | null;
   notes: string | null;
+  /**
+   * The warehouse this location belongs to (null for a location with none).
+   * Every warehouse has its own Staging and Unplaced location, so the same name
+   * repeats across warehouses; the row says whose each is (N118), as the web
+   * list's Warehouse column does.
+   */
+  warehouseName: string | null;
 }
+
+/** One row as PostgREST returns it: the warehouse arrives as an embed. */
+type LocationListRead = Omit<LocationListRow, 'warehouseName'> & {
+  warehouse?: { name: string | null } | null;
+};
 
 /** Rows read at most. Far above any real workspace; reaching it is said. */
 export const LOCATIONS_LIST_CEILING = 5_000;
@@ -32,16 +44,24 @@ export async function readLocationList(
   client: IdReadClient,
   orgId: string,
 ): Promise<{ rows: LocationListRow[]; atCeiling: boolean }> {
-  const rows = await fetchAllRows<LocationListRow>(
+  const read = await fetchAllRows<LocationListRead>(
     (from, to) =>
-      idReadSelect(client, 'locations', 'id, name, type, parent_id, notes')
+      idReadSelect(
+        client,
+        'locations',
+        'id, name, type, parent_id, notes, warehouse:warehouses!warehouse_id (name)',
+      )
         .eq('organization_id', orgId)
         .is('deleted_at', null)
         .order('name', { ascending: true })
         .order('id', { ascending: true })
-        .range(from, to) as PromiseLike<PageResult<LocationListRow>>,
+        .range(from, to) as PromiseLike<PageResult<LocationListRead>>,
     { cap: LOCATIONS_LIST_CEILING },
   );
+  const rows: LocationListRow[] = read.map(({ warehouse, ...rest }) => ({
+    ...rest,
+    warehouseName: warehouse?.name ?? null,
+  }));
   return { rows, atCeiling: rows.length >= LOCATIONS_LIST_CEILING };
 }
 
