@@ -198,10 +198,7 @@ function ReassignSheetContent({
       // and a name as well would say it twice).
       accessibilityLabel={reason.length > 0 ? 'Reason (required)' : undefined}
       multiline
-      style={[
-        styles.reason,
-        { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink },
-      ]}
+      style={[styles.reason, { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink }]}
     />
   );
 
