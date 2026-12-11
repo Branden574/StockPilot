@@ -38,13 +38,21 @@ export function BiometricOptInSheet({
     if (!visible) return;
     let cancelled = false;
     void (async () => {
-      const probed = await getBiometricCapability();
-      if (!cancelled) setCap(probed);
+      try {
+        const probed = await getBiometricCapability();
+        if (!cancelled) setCap(probed);
+      } catch {
+        // A failed read is not worth interrupting anyone: answer the sheet
+        // quietly (nothing drawn, no message), as the host does for its own
+        // failed probe. The host then clears the offer and gives the
+        // one-interruption slot back.
+        if (!cancelled) onDismiss();
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [visible]);
+  }, [visible, onDismiss]);
 
   React.useEffect(() => {
     if (!visible || !cap) return;

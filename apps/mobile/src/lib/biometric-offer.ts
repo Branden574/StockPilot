@@ -49,7 +49,6 @@ export function subscribeBiometricOffer(listener: () => void): () => void {
  * What the host does next. `cap` and `enabled` are null until read.
  * - none: nothing was marked.
  * - wait: marked, but the session or a read is not here yet.
-
  * - show: biometrics are available and not yet switched on for this user.
  * - drop: not available, or already on: the offer is cleared.
  */
