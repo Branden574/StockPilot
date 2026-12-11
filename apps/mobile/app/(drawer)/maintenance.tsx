@@ -369,26 +369,29 @@ function ScopeSegment({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={({ pressed }) => [
-        styles.segment,
-        selected
-          ? { backgroundColor: c.ink, borderColor: c.ink }
-          : { backgroundColor: 'transparent', borderColor: 'transparent' },
-        { opacity: pressed ? 0.7 : 1 },
-        lg && [glassSegment(lg, selected), { borderColor: selected ? c.ink3 : 'transparent' }],
-      ]}
+      style={({ pressed }) => [styles.segmentFrame, { opacity: pressed ? 0.7 : 1 }]}
     >
-      <Text
+      <View
         style={[
-          styles.segmentLabel,
-          { color: selected ? c.paper : c.ink3 },
-          // Liquid Glass: every segment's words in ink (.ios-seg > button).
-          lg && [glassSegLabel(lg), { color: c.ink }],
+          styles.segment,
+          selected
+            ? { backgroundColor: c.ink, borderColor: c.ink }
+            : { backgroundColor: 'transparent', borderColor: 'transparent' },
+          lg && [glassSegment(lg, selected), { borderColor: selected ? c.ink3 : 'transparent' }],
         ]}
-        maxFontSizeMultiplier={CONTROL_CAP}
       >
-        {label}
-      </Text>
+        <Text
+          style={[
+            styles.segmentLabel,
+            { color: selected ? c.paper : c.ink3 },
+            // Liquid Glass: every segment's words in ink (.ios-seg > button).
+            lg && [glassSegLabel(lg), { color: c.ink }],
+          ]}
+          maxFontSizeMultiplier={CONTROL_CAP}
+        >
+          {label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -561,15 +564,22 @@ const styles = StyleSheet.create({
   // DESIGN-SPEC 6.5 (the phone's action segmented control): a recessed track
   // with a hairline edge. The chosen segment takes the ink fill, as a chosen
   // chip does, so which scope is on reads at 3:1 or more (the reference's
-  // raised white segment is 1.1:1 on its track). Each segment is 38pt, so the
-  // track reaches 44pt.
+  // raised white segment is 1.1:1 on its track). Each segment looks 38pt and
+  // sits in a real 44pt frame (segmentFrame, never hitSlop), whose 3pt top and
+  // bottom padding is the track's, so the track is still 44pt and the target
+  // is the whole frame.
   segmentTrack: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
     gap: 2,
-    padding: 3,
+    paddingHorizontal: 3,
     borderRadius: 10,
     borderWidth: 1,
+  },
+  segmentFrame: {
+    minHeight: 44,
+    paddingVertical: 3,
+    justifyContent: 'center',
   },
   segment: {
     minHeight: 38,

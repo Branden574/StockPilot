@@ -709,8 +709,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // size changes while the screen is open, its New button, title, switch, chips, search box, notes,
   // empty and error states and rows are laid out again at the new size instead of keeping the old
   // size and clipping; the list keeps its place). Before this the pin was 9bf1602f...1557.
+  // Re-pinned by fix/n111-segment-targets (Classic is meant to change: the My / All requests segments are a real 44pt target, the 38pt look unchanged). Before this the pin was 3f3094fc...5b4b.
   'app/(drawer)/maintenance.tsx':
-    '3f3094fc39d69a4942341ff67aa70de4581f6c5e68fb4c7ba9f09b77cc935b4b',
+    '1fb91a79bef01876b244e04aae5348fc5262b93e78e90cf03d53c75de085b3c3',
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its title, filter chips, search box, notes, empty and
   // error states and rows are laid out again at the new size instead of keeping the old size and
