@@ -1,14 +1,7 @@
 import 'server-only';
 
-import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
-import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
-import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
-import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
-import { isSessionEndedError } from '@/lib/auth/session-ended';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { isControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
-import { ServiceError } from '@/server/services/context';
+import { mustReachPage } from './must-reach-page';
 
 /**
  * Await one of a page's own reads (its list, its racks, its hub's module
@@ -21,11 +14,12 @@ import { ServiceError } from '@/server/services/context';
  * as before is thrown again: Next's own redirect and not-found signals, an
  * ended session, a refusal (a ForbiddenError or a service "forbidden"), and
  * the shell's fail-closed read (AccountStatusUnavailableError, #229), and an
- * access check that could not be made on the organization row, the permissions
- * or the membership (#226, S19), which keep their own "We couldn't check your
- * access" card and never become a page's failed read. A module state that
- * could not be read stays a failed read here (the Reports hub and the
- * Overview answer it in place, decision 2026-12-11). (The layout reads the
+ * access check that could not be made on the organization row, the permissions,
+ * the membership or the module state (#226, S19), which reach the dashboard's
+ * error card as before (the "We couldn't check your access" card for the
+ * organization row and the module state) and never become a page's failed
+ * read. The
+ * list is mustReachPage (./must-reach-page), shared with settlePart. (The layout reads the
  * shell before any page runs; this keeps a page from swallowing the same
  * class if it ever surfaces here.)
  *
@@ -38,16 +32,7 @@ export async function readInPage<T>(tag: string, read: Promise<T>): Promise<InPa
   try {
     return { ok: true, value: await read };
   } catch (e) {
-    if (
-      isControlFlow(e) ||
-      isSessionEndedError(e) ||
-      e instanceof AccountStatusUnavailableError ||
-      e instanceof OrganizationRowUnavailableError ||
-      e instanceof PermissionsUnavailableError ||
-      e instanceof MembershipUnavailableError ||
-      e instanceof ForbiddenError ||
-      (e instanceof ServiceError && e.code !== 'internal_error')
-    ) {
+    if (mustReachPage(e)) {
       throw e;
     }
     void reportError(e, { tag, level: 'warning' });

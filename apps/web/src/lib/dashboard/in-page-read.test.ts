@@ -14,6 +14,7 @@ import { ModulesUnavailableError } from '@/lib/modules/module-state';
 import { mfaGateError, permissionRefusal, ServiceError } from '@/server/services/context';
 
 import { readInPage } from './in-page-read';
+import { settlePart } from './settle-part';
 
 const caught = (f: () => unknown) => {
   try {
@@ -39,13 +40,11 @@ describe('readInPage', () => {
     );
   });
 
-  it('an internal service error and an unreadable module state are failed reads too', async () => {
+  // Re-pinned by fix/n156-in-page-read-modules (2026-12-11; was: 'an internal service error and an unreadable module state are failed reads too', which expected ModulesUnavailableError to be { ok: false }): an unreadable module state is the "We couldn't check your access" card again (settlePart already threw it), so it moved to the table below.
+  it('an internal service error is a failed read too', async () => {
     expect(
       await readInPage('t.a', Promise.reject(new ServiceError('internal_error', 'x'))),
     ).toEqual({ ok: false });
-    expect(await readInPage('t.b', Promise.reject(new ModulesUnavailableError()))).toEqual({
-      ok: false,
-    });
   });
 
   it.each([
@@ -63,8 +62,28 @@ describe('readInPage', () => {
     ],
     ['permissions that could not be read (S19)', () => new PermissionsUnavailableError()],
     ['a membership that could not be read', () => new MembershipUnavailableError()],
+    ['a module state that could not be read', () => new ModulesUnavailableError()],
   ])('%s still reaches the page', async (_n, make) => {
     const e = make();
     await expect(readInPage('t.x', Promise.reject(e))).rejects.toBe(e);
+  });
+});
+
+// One list, two readers: the page-level helper and the Overview's per-part helper
+// answer an access check that could not be made the same way (N156).
+describe('readInPage and settlePart rethrow the same classes', () => {
+  it.each([
+    ['AccountStatusUnavailableError', () => new AccountStatusUnavailableError()],
+    ['ForbiddenError', () => new ForbiddenError('No.')],
+    ['a service refusal', () => new ServiceError('forbidden', 'No.')],
+    ['SessionEndedError', () => new SessionEndedError()],
+    ['OrganizationRowUnavailableError', () => new OrganizationRowUnavailableError()],
+    ['PermissionsUnavailableError', () => new PermissionsUnavailableError()],
+    ['MembershipUnavailableError', () => new MembershipUnavailableError()],
+    ['ModulesUnavailableError', () => new ModulesUnavailableError()],
+  ])('%s', async (_n, make) => {
+    const e = make();
+    await expect(readInPage('t.same', Promise.reject(e))).rejects.toBe(e);
+    await expect(settlePart(new Set(), 'metrics', Promise.reject(e), 0)).rejects.toBe(e);
   });
 });

@@ -18,6 +18,8 @@ const calls = vi.hoisted(() => ({
   profile: { onboarding_dismissed_at: null as string | null },
   /** The viewer's role and effective permissions (requireOrgContext). */
   viewer: { role: 'owner', permissions: new Set<string>() },
+  /** Makes the warehouse list read (a read no part settles) fail. */
+  warehousesFail: false,
   /** The organization-wide pendingCount, removed in docket S36: the page must never ask it. */
   pendingApprovals: vi.fn(async () => 0),
   /** Those of them the viewer could approve (approvablePendingCount). */
@@ -92,7 +94,10 @@ vi.mock('@/lib/auth/session', () => ({
 vi.mock('@/lib/dashboard/request-cache', () => ({
   getOrgRowForRequest: async () => ({ timezone: 'UTC', dashboard_layout: null }),
   getMfaFactorsForRequest: async () => ({ userId: 'u1', factors: [] }),
-  getWarehousesForRequest: async () => [{ id: 'wh-1', name: 'Main' }],
+  getWarehousesForRequest: async () => {
+    if (calls.warehousesFail) throw new Error('warehouses read failed');
+    return [{ id: 'wh-1', name: 'Main' }];
+  },
 }));
 vi.mock('@/lib/warehouse-filter', () => ({ getActiveWarehouseFilter: async () => 'wh-1' }));
 vi.mock('@/lib/modules/module-gate', () => ({
@@ -205,6 +210,7 @@ beforeEach(() => {
   calls.reads.length = 0;
   calls.profile.onboarding_dismissed_at = null;
   calls.viewer = { role: 'owner', permissions: new Set<string>() };
+  calls.warehousesFail = false;
   calls.pendingApprovals.mockResolvedValue(0);
   calls.approvableApprovals.mockResolvedValue(0);
   calls.awaitingSignature.mockResolvedValue(0);
@@ -714,10 +720,17 @@ describe('/dashboard data body: one failed read', () => {
 // N152: a failed body read is the page's own failed state, not the crash card.
 describe('/dashboard data body: a read the page cannot answer', () => {
   it('shows "We couldn\'t load the overview" with Try again where the cards would be', async () => {
-    getDashboardSummary.mockRejectedValueOnce(new ModulesUnavailableError());
+    // Re-pinned by fix/n156-in-page-read-modules (2026-12-11; was: mockRejectedValueOnce(new ModulesUnavailableError())): an unreadable module state is the access card again, so a failed warehouse read (one no part settles) stands in here, and the module state is thrown (next test).
+    calls.warehousesFail = true;
     const out = (await (await startBody()).done) as AnyElement;
     expect(widgetProps).not.toHaveBeenCalled();
     expect((out.type as { name?: string }).name).toBe('ReadFailedPanel');
     expect(out.props.what).toBe('the overview');
+  });
+
+  it('a module state that could not be read is thrown, not drawn as a failed overview', async () => {
+    getDashboardSummary.mockRejectedValueOnce(new ModulesUnavailableError());
+    await expect((await startBody()).done).rejects.toBeInstanceOf(ModulesUnavailableError);
+    expect(widgetProps).not.toHaveBeenCalled();
   });
 });
