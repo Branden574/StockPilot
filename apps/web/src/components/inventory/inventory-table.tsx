@@ -104,6 +104,7 @@ import { IntentLink } from '@/components/ui/intent-link';
 import { Button } from '@/components/ui/button';
 import { DestructiveConfirm } from '@/components/ui/destructive-confirm';
 import { ImageHoverPreview, prewarmPreviewImages } from '@/components/ui/image-hover-preview';
+import { canShowHoverPreview } from '@/components/ui/hover-preview-capability';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { InventoryExportRequest } from '@/lib/download-export';
@@ -1890,14 +1891,37 @@ export function InventoryTable({
   // thumbnail, the bigger preview variant is already in HTTP cache
   // and the popover paints in the same frame as the open delay.
   // De-duped internally by the preloader, so re-renders are free.
+  //
+  // N150: only for a pointer that can open the preview, and only once it is
+  // over the list. It used to run on EVERY load, for every row, in the Table
+  // and the Grid and on a phone: 30 optimizer fetches of 640 px masters (9 MB
+  // on a photo-heavy organization, one billed transformation each) that a touch
+  // browser can never show and a mouse user may never reach. A pointer coming
+  // into the list is the intent signal: the rows are warmed then (the idle
+  // spacing above is unchanged), and again for the next page while the pointer
+  // stays, so the first hover is as fast as before. Touch and hover-less
+  // browsers, and a page nobody points at, fetch nothing.
   const displayedImageSrcs = displayed.map((i) => i.image_url ?? null);
   const prewarmKey = displayedImageSrcs.filter(Boolean).join('|');
+  const [hoverIntent, setHoverIntent] = React.useState(false);
+  const noteHoverIntent = React.useCallback((e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') return;
+    if (canShowHoverPreview()) setHoverIntent(true);
+  }, []);
+  // The masters the rows carried when they last carried any. The first page
+  // arrives with its master addresses; once the whole dataset lands (instant
+  // mode) its rows are thumb-only and the master is fetched on hover, so a
+  // pointer that arrives after that moment must still find the first page's
+  // addresses to warm. Declared before the warming effect: it runs first.
+  const knownMasterSrcs = React.useRef<Array<string | null>>([]);
   React.useEffect(() => {
-    prewarmPreviewImages(displayedImageSrcs);
-    // The string-joined key is the cheap stable dep — the array would
-    // be a fresh reference every render and re-fire on every keystroke.
+    if (prewarmKey) knownMasterSrcs.current = displayedImageSrcs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prewarmKey]);
+  React.useEffect(() => {
+    if (!hoverIntent) return;
+    prewarmPreviewImages(knownMasterSrcs.current);
+  }, [prewarmKey, hoverIntent]);
 
   // ── Model B: SKU-grouped rows (Items AND Books) ────────────────────
   // Books were gated out of this on the premise that "books never split
@@ -3502,6 +3526,7 @@ export function InventoryTable({
       {/* Table */}
       <div
         aria-busy={isFilterPending}
+        onPointerEnter={noteHoverIntent}
         data-glass="items-card"
         className={cn(
           'border-border bg-card overflow-hidden rounded-lg border transition-opacity',
