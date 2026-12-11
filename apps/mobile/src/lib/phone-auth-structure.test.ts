@@ -534,7 +534,7 @@ describe('Sign in: every control, word and path', () => {
     expect(signIn).toContain('<Button block variant="outline" onPress={signInWithBiometric}');
     // N116: the offer moved out of this screen (the root redirect unmounts it
     // before it can show); see biometric-offer.test.ts.
-    expect(signIn).toContain('offerBiometricOptIn();');
+    expect(signIn).toContain('offerBiometricOptIn(data.session?.user?.id);');
     expect(signIn).toContain('textContentType="username"');
     expect(signIn).toContain('textContentType="password"');
     expect(signIn).toContain('autoComplete="current-password"');

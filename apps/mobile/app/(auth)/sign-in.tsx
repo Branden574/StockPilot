@@ -35,7 +35,7 @@ import {
   signInNotice,
   subscribeSignInNotice,
 } from '@/lib/sign-in-notice';
-import { offerBiometricOptIn } from '@/lib/biometric-offer';
+import { clearBiometricOffer, offerBiometricOptIn } from '@/lib/biometric-offer';
 import { supabase } from '@/lib/supabase';
 import { useTheme } from '@/lib/use-theme';
 
@@ -100,6 +100,7 @@ export default function SignIn() {
   // store passwords on-device, only the encrypted Supabase refresh
   // token which Supabase itself manages via SecureStore.
   async function signInWithBiometric() {
+    clearBiometricOffer();
     setError(null);
     clearSignInNotice();
     const { data } = await supabase.auth.getSession();
@@ -124,6 +125,7 @@ export default function SignIn() {
   }
 
   async function submit() {
+    clearBiometricOffer();
     setError(null);
     clearSignInNotice();
     setBusy(true);
@@ -135,7 +137,9 @@ export default function SignIn() {
     }
     // The offer is shown by RootGate's host (N116), not here: the root redirect
     // unmounts this screen as soon as the session exists.
-    offerBiometricOptIn();
+    // The offer belongs to the account that typed the password (a local read, no request).
+    const { data } = await supabase.auth.getSession();
+    offerBiometricOptIn(data.session?.user?.id);
     setBusy(false);
   }
 

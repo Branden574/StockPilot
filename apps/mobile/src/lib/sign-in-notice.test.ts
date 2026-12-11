@@ -116,8 +116,8 @@ describe('the sign-in screen says it, and stops when the person signs in again',
 
   // Mutation caught: a stale "disabled" over a new attempt or a new session.
   it('cleared by Sign in, Face ID and any new session', () => {
-    expect(signIn).toContain('async function submit() { setError(null); clearSignInNotice();');
-    expect(signIn).toContain('async function signInWithBiometric() { setError(null); clearSignInNotice();');
+    expect(signIn).toContain('async function submit() { clearBiometricOffer(); setError(null); clearSignInNotice();');
+    expect(signIn).toContain('async function signInWithBiometric() { clearBiometricOffer(); setError(null); clearSignInNotice();');
     const auth = code('src/lib/auth-context.tsx');
     expect(auth).toContain("if (event === 'SIGNED_IN') { clearSignInNotice();");
   });

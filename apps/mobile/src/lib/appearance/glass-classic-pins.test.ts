@@ -418,10 +418,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
   // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
   // 1fdc7ebf...8f10.
-  // Re-pinned by fix/n116-n118-phone (N116: Classic is meant to change: the Face ID / Touch ID offer after a password sign-in is shown from the root, not inside this screen, which the redirect unmounts first; nothing is drawn differently). Before this the pin was f65d5f3a...896d.
+  // Re-pinned by fix/n116-n118-phone (N116: Classic is meant to change: the Face ID / Touch ID offer after a password sign-in is shown from the root, not inside this screen, which the redirect unmounts first; the offer is marked for the account that typed the password and each new sign-in attempt clears an older one (R2); nothing is drawn differently). Before this the pin was f65d5f3a...896d.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    'c0c241e703a26e353e7d19bccfc9baaf671493d4dfb1f5bd6d54fd86212987d6',
+    'f679cffadf3bd8afd059250e09ee18e2732abf0a089d17d4fdb5813d83b96fc9',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -662,8 +662,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for B30 (Classic is meant to change: a VoiceOver double tap on the dimmed background
   // closes What's New, as its X does; the background's existing label is unchanged; owner's yes
   // 2026-12-08). Before this the pin was 27fa3281...1c8e.
+  // Re-pinned by fix/n116-n118-phone (N116 review R1: Classic is meant to change: What's New steps aside while the Face ID / Touch ID offer is on screen, as it does for the update pop-up, and comes back after; nothing is drawn differently and no new words). Before this the pin was 09a49a30...a53a.
   'src/components/onboarding/whats-new.tsx':
-    '09a49a30e5ae6ae9000f89665f86629910a69e7a384edcec90f860cbbb28a53a',
+    '4ac4e2a1b59ad4ea55884f93e2934cfa0e7b7b67c6b2d7336611236f19de0774',
   // Re-pinned for B30 (Classic is meant to change: the VoiceOver two-finger scrub closes the scanner
   // tip, as its button does; no new label; owner's yes 2026-12-08). Before this the pin was
   // 0c4a16e8...f560.
@@ -698,8 +699,9 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // nothing, so a tour finished or waved off is not offered again after a restart; nothing is drawn
   // differently and no new words; owner's delegation 2026-12-08). Before this the pin was
   // 2e060b84...9626.
+  // Re-pinned by fix/n116-n118-phone (N116 review R1: Classic is meant to change: a tour's Modal steps aside while the Face ID / Touch ID offer is on screen and is offered again when it is answered; nothing is drawn differently and no new words). Before this the pin was d66a91f2...1d44.
   'src/components/onboarding/mobile-tour.tsx':
-    'd66a91f2bc257dc1a77d75c3af2ed11eee144de62533113bd2ff0f293aa41d44',
+    'c929996c72d9bd99f18bdbd2b6f397b9c83e1ac52b8539414db7ce912a87cf40',
   // ---- Stage 4, native-ops lane (lg/s4-native-ops): the operations screens. ----
   // Re-pinned for the list at a live text-size change (Classic is meant to change: after the text
   // size changes while the screen is open, its buttons, title, tabs, notes, empty and error states,
@@ -865,7 +867,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 3c31c776...a9d6.
   'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
-  // Re-pinned by fix/n116-n118-phone (N118: Classic is meant to change: each location row names its warehouse under the name, so the Staging and Unplaced rows of two warehouses can be told apart). Before this the pin was 1555608e...9389.
+  // Re-pinned by fix/n116-n118-phone (N118: Classic is meant to change: each location row names its warehouse under the name, so the Staging and Unplaced rows of two warehouses can be told apart). Before this the pin was 1555608e...1389.
   'src/screens/locations.tsx': 'c0128f180d84bec9aeabc88f8264cbeff4978b3446f3c0ffa64e112740c76616',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
