@@ -32,7 +32,7 @@ function fileInputs(): { file: string; tag: string }[] {
   const found: { file: string; tag: string }[] = [];
   for (const full of walk(SRC)) {
     const text = readFileSync(full, 'utf8');
-    for (const m of text.matchAll(/<input\b[\s\S]*?\/>/g)) {
+    for (const m of text.matchAll(/<(?:input|Input)\b[\s\S]*?\/>/g)) {
       if (/type="file"/.test(m[0])) found.push({ file: relative(WEB_ROOT, full), tag: m[0] });
     }
   }
@@ -41,7 +41,7 @@ function fileInputs(): { file: string; tag: string }[] {
 
 describe('a visually hidden file input never takes a Tab stop that shows nothing (N131)', () => {
   it('finds the file inputs it audits', () => {
-    expect(fileInputs().length).toBeGreaterThanOrEqual(15);
+    expect(fileInputs().length).toBe(17);
   });
 
   it('every sr-only file input is either out of the tab order or has a label that shows its focus', () => {
@@ -77,12 +77,26 @@ describe('a visually hidden file input never takes a Tab stop that shows nothing
     expect(label).toContain('has-[:focus-visible]:ring-2');
   });
 
+  it('every drop-zone label around an sr-only input is positioned, so the input stays inside the zone (it was the Glass pane shifting)', () => {
+    for (const file of [
+      'src/components/inventory/csv-import.tsx',
+      'src/components/inventory/image-uploader.tsx',
+      'src/components/inventory/item-form.tsx',
+      'src/components/procedures/video-uploader.tsx',
+    ]) {
+      const text = read(file);
+      const at = text.indexOf('className="sr-only"');
+      const label = text.slice(text.lastIndexOf('<label', at), at);
+      expect(label, file).toMatch(/'[^']*\brelative\b[^']*'/);
+    }
+  });
+
   it('the other file inputs are hidden with the hidden attribute or class (never a Tab stop) or are visible inputs', () => {
     const others = fileInputs().filter((i) => !/\bsr-only\b/.test(i.tag));
     for (const i of others) {
       const hiddenOrVisible =
         /className="hidden"|\bhidden\b\s*$|\n\s*hidden\n|file:/.test(i.tag) ||
-        /aria-label=|id="po-file"/.test(i.tag);
+        /id="po-file"/.test(i.tag);
       expect(hiddenOrVisible, i.file).toBe(true);
     }
   });

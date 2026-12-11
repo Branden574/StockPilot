@@ -122,10 +122,12 @@ describe('a focused control is scrolled clear of the notice (N130, WCAG 2.4.11)'
   const SELECTOR = 'html[data-sp-update-card] #main-content';
   const css = noComments(GLOBALS);
 
-  it('the scroller keeps the notice height as scroll padding, next to the room the page keeps', () => {
+  it('the scroller keeps the room the page keeps, and the scroll padding sits on the Tab-focus rule only', () => {
     const body = rule(css, SELECTOR);
     expect(body).toContain('padding-bottom: var(--sp-update-card-offset, 0px);');
-    expect(body).toContain(
+    expect(body).not.toContain('scroll-padding');
+    const tab = rule(css, `${'html[data-sp-update-card]'}[data-sp-tab-focus] #main-content`);
+    expect(tab).toContain(
       'scroll-padding-bottom: calc(var(--sp-update-card-offset, 0px) + 1.5rem);',
     );
   });
@@ -141,6 +143,20 @@ describe('a focused control is scrolled clear of the notice (N130, WCAG 2.4.11)'
     const clears = CENTER.match(/root\.removeAttribute\('data-sp-update-card'/g) ?? [];
     expect(sets).toHaveLength(1);
     expect(clears).toHaveLength(2);
+  });
+
+  it('the Tab-focus attribute is set on Tab, cleared on any other key, on pointer down and on cleanup', () => {
+    expect(CENTER).toMatch(
+      /if \(e\.key === 'Tab'\) root\.setAttribute\('data-sp-tab-focus', ''\);\s*else root\.removeAttribute\('data-sp-tab-focus'\);/,
+    );
+    expect(CENTER).toMatch(/onPointerDown = \(\) => root\.removeAttribute\('data-sp-tab-focus'\)/);
+    expect(CENTER).toContain("document.addEventListener('keydown', onKeyDown, true)");
+    expect(CENTER).toContain("document.addEventListener('pointerdown', onPointerDown, true)");
+    expect(CENTER).toContain("document.removeEventListener('keydown', onKeyDown, true)");
+    expect(CENTER).toContain("document.removeEventListener('pointerdown', onPointerDown, true)");
+    expect(CENTER.match(/removeAttribute\('data-sp-tab-focus'\)/g)?.length).toBeGreaterThanOrEqual(
+      4,
+    );
   });
 
   it('it costs no :has() on the scroller, and the print block does not carry it', () => {

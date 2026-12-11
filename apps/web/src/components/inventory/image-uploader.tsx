@@ -381,7 +381,7 @@ export function ImageUploader({ itemId, initialImages }: ImageUploaderProps) {
           // The drop zone: a quiet dashed box on the stronger hairline (the
           // reference's "+ Save view" recipe), the neutral hover fill, and the
           // accent edge on the accent wash while a file is dragged over it.
-          'bg-card hover:bg-muted flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--ed-line-strong)] px-6 py-7 text-center transition-colors',
+          'bg-card hover:bg-muted relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--ed-line-strong)] px-6 py-7 text-center transition-colors',
           dragOver && 'border-accent bg-success-wash hover:bg-success-wash',
         )}
       >

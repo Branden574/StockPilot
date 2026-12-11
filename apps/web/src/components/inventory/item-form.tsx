@@ -2188,7 +2188,7 @@ export function ItemForm({
               // The item page uploader's drop zone: a quiet dashed box on the
               // stronger hairline, the neutral hover fill, and the accent edge on
               // the accent wash while a file is dragged over it.
-              'bg-card hover:bg-muted border-line-strong flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-6 text-center transition-colors',
+              'bg-card hover:bg-muted border-line-strong relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-6 text-center transition-colors',
               dragOver && 'border-accent bg-success-wash hover:bg-success-wash',
             )}
           >

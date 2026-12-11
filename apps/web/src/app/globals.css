@@ -649,9 +649,15 @@ html[data-sp-update-card] ol[data-sonner-toaster][data-y-position='bottom'] {
    card floats 16 to 24 px above the window's foot, so 1.5rem more puts the
    focused control's whole ring above the card's top edge. Keyed on the
    notice's own attribute, so with no notice the scroller is untouched; no
-   :has() (see the item header rule below). */
+   :has() (see the item header rule below). The scroll padding is under a
+   second attribute that update-center.tsx sets only while Tab is the last key
+   pressed: the padding treats the whole bottom strip as covered, so left on,
+   a mouse click, a menu handing focus back, or a typed character in a field
+   in that strip would scroll the page for no reason (review of #1083). */
 html[data-sp-update-card] #main-content {
   padding-bottom: var(--sp-update-card-offset, 0px);
+}
+html[data-sp-update-card][data-sp-tab-focus] #main-content {
   scroll-padding-bottom: calc(var(--sp-update-card-offset, 0px) + 1.5rem);
 }
 
