@@ -15,8 +15,10 @@ import { mustReachPage } from './must-reach-page';
  * ended session, a refusal (a ForbiddenError or a service "forbidden"), and
  * the shell's fail-closed read (AccountStatusUnavailableError, #229), and an
  * access check that could not be made on the organization row, the permissions,
- * the membership or the module state (#226, S19), which keep their own "We
- * couldn't check your access" card and never become a page's failed read. The
+ * the membership or the module state (#226, S19), which reach the dashboard's
+ * error card as before (the "We couldn't check your access" card for the
+ * organization row and the module state) and never become a page's failed
+ * read. The
  * list is mustReachPage (./must-reach-page), shared with settlePart. (The layout reads the
  * shell before any page runs; this keeps a page from swallowing the same
  * class if it ever surfaces here.)

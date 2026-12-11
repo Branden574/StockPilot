@@ -17,8 +17,11 @@ import { ServiceError } from '@/server/services/context';
  * signals, an ended session, a refusal (ForbiddenError, or a ServiceError
  * other than internal_error), and every access check that could not be made:
  * the account status (#229), the organization row (#226), the permissions
- * (S19), the membership and the module state. Those carry the "We couldn't
- * check your access just now" card, never a page's own failed state.
+ * (S19), the membership and the module state. None of them is a page's own
+ * failed state. The organization row and the module state carry the access
+ * digest and show the "We couldn't check your access just now" card; the other
+ * three carry none and reach the dashboard's crash card (the root card when a
+ * layout throws them).
  *
  * ONE LIST for readInPage (a page's reads) and settlePart (the Overview's
  * parts), so the two cannot drift apart again (N156).
