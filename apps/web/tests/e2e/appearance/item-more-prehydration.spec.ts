@@ -26,6 +26,9 @@ function skipWithoutMemberSession(): void {
   test.skip(role === 'platform', "Items are an organisation member's.");
 }
 
+/** A viewer has no held-back action, so the item page draws no More actions control. */
+const noMoreControl = role === 'viewer';
+
 const GLASS: Look = { design: 'liquid-glass', theme: 'light' };
 
 /** The first item's URL. Waits for the list to draw and FAILS when there is no item (seed one): a skip here would read as a pass. */
@@ -51,6 +54,7 @@ const more = (page: Page) => page.getByRole('button', { name: 'More actions' });
 
 test.describe('More actions with JavaScript delayed', () => {
   test.beforeEach(skipWithoutMemberSession);
+  test.beforeEach(() => test.skip(noMoreControl, 'A viewer has no More actions control.'));
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test('a press before hydration opens it and the page stays open once hydrated', async ({
@@ -115,6 +119,7 @@ test.describe('the item head from 320 to 768 px (N107)', () => {
       test(`Liquid Glass at ${width}: title readable, no control over another, ${open ? 'open' : 'closed'}`, async ({
         page,
       }) => {
+        test.skip(open && noMoreControl, 'A viewer has no More actions control.');
         // The look menu is drawn only from 680 px up (topbar.tsx): choose the look first, then narrow the window.
         await page.setViewportSize({ width: 1280, height: 900 });
         const url = await openFirstItemUrl(page);
