@@ -79,17 +79,37 @@ describe('the page head (.page-h, .acts)', () => {
   });
 
   it('open: the actions take the row under the title, More at its end; phones stack them from the left', () => {
+    // Re-pinned by item-header-n107-n108 (More is a native details/summary; every head template names the tabs area)
     expect(
-      value(`${HEAD}:has([data-glass='item-more'] [aria-expanded='true'])`, 'grid-template-areas'),
-    ).toBe("'back back back' 'title title title' 'acts acts more'");
+      value(`${HEAD}:has([data-glass='item-more'] details[open])`, 'grid-template-areas'),
+    ).toBe("'back back back' 'title title title' 'acts acts more' 'tabs tabs tabs'");
     expect(value(HEAD, 'grid-template-areas', '(max-width: 760px)')).toBe(
-      "'back back' 'title title' 'acts more'",
+      "'back back' 'title title' 'acts more' 'tabs tabs'",
     );
     expect(value("[data-tour='item-actions'] > div", 'justify-content')).toBe('flex-end');
     expect(value("[data-tour='item-actions'] > div", 'justify-content', '(max-width: 760px)')).toBe(
       'flex-start',
     );
     expect(value("[data-tour='item-actions'] > div", 'flex-wrap')).toBe('wrap');
+  });
+
+  it('N107: every head template names every area its children use, so no implicit track squeezes the title', () => {
+    // grid-area names an item puts on a name the template lacks become
+    // implicit lines and an extra column the tabs' width, which left the
+    // title about 70 px wide and More over Edit from 760 px down.
+    const areas = DECLS.filter(
+      (d) => d.prop === 'grid-template-areas' && d.selector.includes('[data-item-detail-header]'),
+    );
+    expect(areas.length).toBeGreaterThan(0);
+    for (const d of areas) {
+      const names = new Set(d.value.replace(/['"]/gu, ' ').split(/\s+/u).filter(Boolean));
+      for (const area of ['back', 'title', 'acts', 'more', 'tabs']) {
+        expect(names.has(area), `${d.media || 'base'} ${d.selector}: ${d.value}`).toBe(true);
+      }
+    }
+    expect(value(HEAD, 'grid-template-areas', '(max-width: 760px)')).toBe(
+      "'back back' 'title title' 'acts more' 'tabs tabs'",
+    );
   });
 
   it('every action is the board’s secondary button: 36 px, 14 / 600, the field frost', () => {
@@ -100,7 +120,7 @@ describe('the page head (.page-h, .acts)', () => {
     expect(value(btn, 'background-color')).toBe('var(--lg-field-fill)');
     expect(value(btn, 'border-color')).toBe('var(--lg-field-line)');
     expect(value(btn, 'color')).toBe('var(--lg-ink)');
-    expect(value("[data-glass='item-more'] > [data-glass='button']", 'width')).toBe('36px');
+    expect(value("[data-glass='item-more'] summary", 'width')).toBe('36px');
   });
 });
 
@@ -112,7 +132,8 @@ describe('no Classic control is hidden for good', () => {
     expect(hidden.sort()).toEqual(
       [
         `${PAGE} [data-glass='page-header'] div:has(> [data-slot='thumb'])`,
-        `${PAGE} [data-item-detail-header]:has([data-glass='item-more'] [aria-expanded='false']) [data-tour='item-actions'] > div:has(> [data-glass-action]) > :not([data-glass-action])`,
+        `${PAGE} [data-glass='item-more'] summary::-webkit-details-marker`,
+        `${PAGE} [data-item-detail-header]:has([data-glass='item-more'] details:not([open])) [data-tour='item-actions'] > div:has(> [data-glass-action]) > :not([data-glass-action])`,
         `${PAGE} [data-item-detail-header]:not(:has([data-tour='item-actions'] [data-glass-action])) [data-glass='item-more']`,
         // Stage 3: the classic middle dot on the meta line (aria-hidden).
         `${PAGE} [data-glass='page-header'] span.text-ink-4[aria-hidden='true']`,
