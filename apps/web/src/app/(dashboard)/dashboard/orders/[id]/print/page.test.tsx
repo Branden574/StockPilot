@@ -206,7 +206,8 @@ describe('order print page: the slip keeps its own header on paper (D6)', () => 
           .replace(/\/\*[\s\S]*?\*\//g, '')
           .split(',')
           .map((s) => s.trim())
-          .filter(Boolean),
+          // Re-pinned by print-n109-n110 (2026-12-10; was: every display: none selector): the two N110 rules use :has() and a complex :not(), which happy-dom does not evaluate (it matches every box); page.print-class-chrome.test.ts runs them in real Chrome.
+          .filter((s) => Boolean(s) && !s.includes(':has(') && !s.startsWith('html >')),
       );
     }
     return out;

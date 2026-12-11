@@ -204,6 +204,13 @@ export default async function OrderPrintPage({
             color: black !important;
           }
 
+          /* Nothing but the slip, what is inside it and what holds it takes part in print layout (N110). An
+             absolutely positioned box with no positioned parent is placed against the page, and one that lands past
+             its edge makes Chrome shrink the whole slip to fit; this closes the class for every box inside the body
+             and, with the next rule, for a box that is a direct child of the html element beside head and body. */
+          body :not(.print-slip):not(.print-slip *):not(:has(.print-slip)) { display: none !important; }
+          html > :not(head):not(body) { display: none !important; }
+
           .print-slip { box-shadow: none !important; border: none !important; }
           .print-slip table { color: black !important; }
           .print-slip th, .print-slip td { border-color: #000 !important; }
