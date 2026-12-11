@@ -1101,7 +1101,21 @@ describe('Maintenance list: the scope switch and status chips are buttons with a
     expect(seg).toContain('{ backgroundColor: c.ink, borderColor: c.ink }');
     expect(seg).toContain('color: selected ? c.paper : c.ink3');
     expect(styleBlock(MAINTENANCE, 'segment')).toMatch(/minHeight: 38,/);
-    expect(styleBlock(MAINTENANCE, 'segmentTrack')).toMatch(/padding: 3,[\s\S]*borderWidth: 1,/);
+    // Re-pinned by fix/n111-segment-targets (N111): the track's "padding: 3" pin is now "paddingHorizontal: 3" and no vertical padding, because the 3pt top and bottom moved into segmentFrame.
+    // N111: the 38pt segment is the look; the target is a real 44pt frame
+    // around it (the pattern of chipFrame, never hitSlop). The track's 3pt
+    // top and bottom padding moved into the frame, so the track is the same
+    // height and the segment looks the same.
+    expect(seg).toContain('styles.segmentFrame');
+    expect(seg).toMatch(/<Pressable[^>]*?style=\{\(\{ pressed \}\) => \[styles\.segmentFrame,/);
+    expect(seg).not.toContain('hitSlop');
+    expect(styleBlock(MAINTENANCE, 'segmentFrame')).toMatch(
+      /minHeight: 44,[\s\S]*paddingVertical: 3,/,
+    );
+    const track = styleBlock(MAINTENANCE, 'segmentTrack');
+    expect(track).toMatch(/paddingHorizontal: 3,[\s\S]*borderWidth: 1,/);
+    expect(track).not.toMatch(/\bpadding: 3,/);
+    expect(track).not.toMatch(/paddingVertical/);
     // The All scope stays behind read_all / manage.
     expect(code).toMatch(/\{canReadAll \? \(\s*<ScopeSegment\s+label="All requests"/);
   });
