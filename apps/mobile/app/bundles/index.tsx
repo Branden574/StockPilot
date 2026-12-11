@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -27,6 +28,7 @@ import {
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { Body, Display, Mono } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { listBundles, type CachedBundle } from '@/lib/db-reads';
 import { bundlesGateView } from '@/lib/bundles-gate-view';
 import { syncNow } from '@/lib/sync';
@@ -182,6 +184,62 @@ export default function BundlesList() {
     ? bundlesListBody(shownRead, shownRows.length, refreshing, pulling)
     : { spinner: gate.spinner && !pulling, words: null, staleNote: false };
 
+  // N114: at the AX text sizes "← Back" and Refresh are together wider than a 375pt
+  // phone, and the title (flex: 1) cannot shrink them, so Refresh ran off the edge.
+  // Past the shared switch they share a row that wraps, and the title sits under it.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const backButton = (
+    <Pressable
+      onPress={() => router.back()}
+      style={[styles.backBtn, lg && GLASS_NAV_CIRCLE, stacked && styles.stackedBtn]}
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+    >
+      {lg ? (
+        <GlassCircleLook icon={ChevronLeft} />
+      ) : (
+        <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
+      )}
+    </Pressable>
+  );
+  const titleText = (
+    <Display
+      size={lg ? 17 : 24}
+      style={[styles.title, lg && GLASS_NAV_TITLE, stacked && styles.stackedTitle]}
+      accessibilityRole={lg ? 'header' : undefined}
+    >
+      Bundles
+    </Display>
+  );
+  const refreshButton =
+    gate.refresh !== null ? (
+      <Pressable
+        onPress={refresh}
+        style={[styles.refreshBtn, lg && GLASS_NAV_CAPSULE, stacked && styles.stackedBtn]}
+        accessibilityRole="button"
+        accessibilityLabel="Refresh"
+        accessibilityState={{ busy: refreshing }}
+      >
+        {lg ? <GlassCapsuleBackdrop /> : null}
+        {/* While it syncs, a spinner stands in for the arrow; the word
+          stays, so the button keeps its name on screen. */}
+        {refreshing ? (
+          <ActivityIndicator size="small" color={c.ink} />
+        ) : (
+          <RefreshCw size={14} color={c.ink} strokeWidth={1.75} />
+        )}
+        <Text
+          style={[
+            styles.refreshLabel,
+            { color: c.ink },
+            lg && [lg.font.displaySemi, GLASS_NAV_CAPSULE_LABEL],
+          ]}
+        >
+          Refresh
+        </Text>
+      </Pressable>
+    ) : null;
+
   return (
     <SafeAreaView
       style={[styles.root, { backgroundColor: lg ? 'transparent' : c.paper }]}
@@ -189,53 +247,29 @@ export default function BundlesList() {
     >
       {lg ? <SceneBackground /> : null}
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.header, { borderBottomColor: c.hair }, lg && GLASS_OPS_NAV]}>
-        <Pressable
-          onPress={() => router.back()}
-          style={[styles.backBtn, lg && GLASS_NAV_CIRCLE]}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          {lg ? (
-            <GlassCircleLook icon={ChevronLeft} />
-          ) : (
-            <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
-          )}
-        </Pressable>
-        <Display
-          size={lg ? 17 : 24}
-          style={[styles.title, lg && GLASS_NAV_TITLE]}
-          accessibilityRole={lg ? 'header' : undefined}
-        >
-          Bundles
-        </Display>
-        {gate.refresh !== null ? (
-          <Pressable
-            onPress={refresh}
-            style={[styles.refreshBtn, lg && GLASS_NAV_CAPSULE]}
-            accessibilityRole="button"
-            accessibilityLabel="Refresh"
-            accessibilityState={{ busy: refreshing }}
-          >
-            {lg ? <GlassCapsuleBackdrop /> : null}
-            {/* While it syncs, a spinner stands in for the arrow; the word
-              stays, so the button keeps its name on screen. */}
-            {refreshing ? (
-              <ActivityIndicator size="small" color={c.ink} />
-            ) : (
-              <RefreshCw size={14} color={c.ink} strokeWidth={1.75} />
-            )}
-            <Text
-              style={[
-                styles.refreshLabel,
-                { color: c.ink },
-                lg && [lg.font.displaySemi, GLASS_NAV_CAPSULE_LABEL],
-              ]}
-            >
-              Refresh
-            </Text>
-          </Pressable>
-        ) : null}
+      <View
+        style={[
+          styles.header,
+          { borderBottomColor: c.hair },
+          lg && GLASS_OPS_NAV,
+          stacked && styles.headerStacked,
+        ]}
+      >
+        {stacked ? (
+          <>
+            <View style={styles.headerTopRow}>
+              {backButton}
+              {refreshButton}
+            </View>
+            {titleText}
+          </>
+        ) : (
+          <>
+            {backButton}
+            {titleText}
+            {refreshButton}
+          </>
+        )}
       </View>
 
       <ScrollView
@@ -309,6 +343,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
   },
+  headerStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: space.sm,
+    paddingVertical: space.sm,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    columnGap: space.md,
+    rowGap: space.xs,
+  },
+  stackedBtn: { marginVertical: 0 },
+  stackedTitle: { flex: 0 },
   // "← Back" and Refresh are buttons in frames at least 44pt tall (they were
   // the ~25pt text). -9 top and bottom leaves each a 26pt slot, the title's
   // line, so the row keeps its height; the frames reach into the header's

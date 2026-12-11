@@ -1,6 +1,6 @@
 import { Handshake } from 'lucide-react-native';
 import * as React from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, useWindowDimensions, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { CutShortNote } from '@/components/cut-short-note';
@@ -12,6 +12,7 @@ import { Body, Mono } from '@/components/ui/text';
 import { useAuth } from '@/lib/auth-context';
 import { changeCustomerStatus, type CustomerStatusOutcome } from '@/lib/customer-status';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { supabase } from '@/lib/supabase';
 import { retryWorkspace, useWorkspace } from '@/lib/use-workspace';
 import { useTheme } from '@/lib/use-theme';
@@ -230,11 +231,27 @@ function CustomerCard({
   const plObj = Array.isArray(row.price_list) ? row.price_list[0] : row.price_list;
   const users = row.customer_users?.[0]?.count ?? 0;
   const catalog = row.customer_catalog?.[0]?.count ?? 0;
+  // N112: at the AX text sizes the chip and the switch beside the name left it one
+  // short line; past the shared switch they sit under the name and it wraps.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  const status = (
+    <Pill status={row.status === 'active' ? 'ok' : 'default'}>
+      {row.status === 'active' ? 'Active' : 'Archived'}
+    </Pill>
+  );
+  // No label sits beside the switch, so it is named for its row.
+  const toggle = (
+    <Toggle
+      value={row.status === 'active'}
+      onValueChange={busy ? undefined : onToggle}
+      accessibilityLabel={row.name}
+    />
+  );
   return (
     <Card padding={14}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Body size={15} color={c.ink} numberOfLines={1}>
+          <Body size={15} color={c.ink} numberOfLines={stacked ? undefined : 1}>
             {row.name}
           </Body>
           <Mono size={10.5} tracking={0.04} color={c.ink3} style={{ marginTop: 3 }}>
@@ -244,16 +261,15 @@ function CustomerCard({
               `${catalog} item${catalog === 1 ? '' : 's'}`,
             ].join(' · ')}
           </Mono>
+          {stacked ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}>
+              {status}
+              {toggle}
+            </View>
+          ) : null}
         </View>
-        <Pill status={row.status === 'active' ? 'ok' : 'default'}>
-          {row.status === 'active' ? 'Active' : 'Archived'}
-        </Pill>
-        {/* No label sits beside the switch, so it is named for its row. */}
-        <Toggle
-          value={row.status === 'active'}
-          onValueChange={busy ? undefined : onToggle}
-          accessibilityLabel={row.name}
-        />
+        {!stacked ? status : null}
+        {!stacked ? toggle : null}
       </View>
     </Card>
   );

@@ -1,6 +1,6 @@
 import { Tag } from 'lucide-react-native';
 import * as React from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
 import { safeHexColor } from '@stockpilot/core';
 
@@ -10,6 +10,7 @@ import { Body, Mono } from '@/components/ui/text';
 import { glassIconWell } from '@/components/ui/glass/screens/ops';
 import { useGlass } from '@/components/ui/glass/use-glass';
 import { countItemsByCategory } from '@/lib/category-counts';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { useOrg } from '@/lib/use-org';
 import { retryWorkspace } from '@/lib/use-workspace';
 import { type PageResult } from '@/lib/id-batches';
@@ -232,6 +233,9 @@ function CategoryCard({ category, depth = 0 }: { category: Category; depth?: num
   // the Data API, and anything else draws the no-colour mark (docket T14).
   const swatch = safeHexColor(category.color) ?? c.ink3;
   const isChild = depth > 0;
+  // N112: at the AX text sizes the count beside the name left it a column about one
+  // letter wide; past the shared switch the count sits under the name.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   return (
     <View style={{ marginLeft: depth * 20 }}>
       <Card padding={isChild ? 12 : 14}>
@@ -269,12 +273,23 @@ function CategoryCard({ category, depth = 0 }: { category: Category; depth?: num
                 {category.description}
               </Body>
             ) : null}
+            {stacked ? (
+              <Mono
+                size={14}
+                color={category.itemCount === null ? c.ink3 : c.ink}
+                style={{ marginTop: 6 }}
+              >
+                {category.itemCount ?? '—'}
+              </Mono>
+            ) : null}
           </View>
           {/* The count is a quantity: mono, the reference's figure face. The
               dash for a tally that could not be read is muted ink3. */}
-          <Mono size={14} color={category.itemCount === null ? c.ink3 : c.ink}>
-            {category.itemCount ?? '—'}
-          </Mono>
+          {!stacked ? (
+            <Mono size={14} color={category.itemCount === null ? c.ink3 : c.ink}>
+              {category.itemCount ?? '—'}
+            </Mono>
+          ) : null}
         </View>
       </Card>
     </View>

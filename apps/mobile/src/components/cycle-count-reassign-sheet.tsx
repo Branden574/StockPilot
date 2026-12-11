@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -8,12 +9,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { Modal } from '@/components/ui/modal';
 import { BUTTON_RADIUS, buttonTone } from '@/components/ui/tones';
 import { api } from '@/lib/api';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { buildReassignCandidates, loadOrgMembers, type ReassignCandidate } from '@/lib/org-members';
 import { supabase } from '@/lib/supabase';
 import { FONT, RADIUS, SHADOW, space } from '@/lib/theme';
@@ -93,6 +96,20 @@ function ReassignSheetContent({
   onReassigned: () => void;
 }) {
   const { c, mode } = useTheme();
+  // N113: at the AX text sizes Cancel and the commit button each get the sheet's whole
+  // width (side by side they broke 'Cancel' and 'Release' mid-word).
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  // The reason box is in the scroller only at the AX sizes; there the keyboard takes
+  // the scroller's room, so the box is brought back into view when it shows. At ordinary
+  // sizes the box is pinned above the buttons, outside the scroller, as it always was.
+  const scrollRef = React.useRef<ScrollView>(null);
+  React.useEffect(() => {
+    if (!stacked) return undefined;
+    const sub = Keyboard.addListener('keyboardDidShow', () =>
+      scrollRef.current?.scrollToEnd({ animated: true }),
+    );
+    return () => sub.remove();
+  }, [stacked]);
   const [members, setMembers] = React.useState<Member[]>([]);
   // True exactly when the mount effect below will fetch — the remount above
   // makes the initial value the spinner switch, replacing a sync setLoading.
@@ -171,6 +188,20 @@ function ReassignSheetContent({
     }
   }
 
+  const reasonBox = (
+    <TextInput
+      value={reason}
+      onChangeText={setReason}
+      placeholder="Reason (required)"
+      placeholderTextColor={c.ink3}
+      // Named once it holds words (an empty box reads its placeholder,
+      // and a name as well would say it twice).
+      accessibilityLabel={reason.length > 0 ? 'Reason (required)' : undefined}
+      multiline
+      style={[styles.reason, { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink }]}
+    />
+  );
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -204,97 +235,98 @@ function ReassignSheetContent({
             <View style={[styles.grabber, { backgroundColor: c.hair2 }]} />
           </View>
 
-          <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>
-            Reassign this count
-          </Text>
-          <Text style={[styles.body, { color: c.ink3 }]}>
-            The current employee will lose access to it. Counts so far are kept. Your reason is
-            recorded.
-          </Text>
+          {/* N113: at the largest text sizes the heading, the sentence, the members and
+              the reason box are taller than the screen, so they scroll in one list and
+              the buttons stay pinned under it (the recount sheet's shape). */}
+          <ScrollView
+            ref={scrollRef}
+            style={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text accessibilityRole="header" style={[styles.title, { color: c.ink }]}>
+              Reassign this count
+            </Text>
+            <Text style={[styles.body, { color: c.ink3 }]}>
+              The current employee will lose access to it. Counts so far are kept. Your reason is
+              recorded.
+            </Text>
 
-          <Text style={[styles.label, { color: c.ink }]}>Assign to</Text>
-          {loading ? (
-            <ActivityIndicator color={c.ink} style={{ marginVertical: 16 }} />
-          ) : membersFailed ? (
-            <View style={{ paddingVertical: 8, gap: 10 }}>
-              <Text accessibilityRole="alert" style={[styles.failed, { color: c.critText }]}>
-                Could not load team members.
-              </Text>
-              <Pressable
-                onPress={retryMembers}
-                disabled={loading}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: loading }}
-                style={({ pressed }) => [
-                  styles.retry,
-                  {
-                    backgroundColor: retryTone.bg,
-                    borderColor: retryTone.border,
-                    opacity: loading ? 0.5 : pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.retryLabel, { color: retryTone.fg }]}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <ScrollView style={{ maxHeight: 200 }} keyboardShouldPersistTaps="handled">
-              {members
-                .filter((m) => m.userId !== currentAssigneeId)
-                .map((m) => {
-                  const sel = selected === m.userId;
-                  return (
-                    <Pressable
-                      key={m.userId}
-                      onPress={() => setSelected(m.userId)}
-                      // One member of the list: VoiceOver says which is chosen.
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: sel }}
-                      style={({ pressed }) => [
-                        styles.member,
-                        {
-                          borderColor: sel ? c.ink : c.hair2,
-                          backgroundColor: sel ? c.ink : c.card,
-                          opacity: pressed ? 0.7 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.memberName,
+            <Text style={[styles.label, { color: c.ink }]}>Assign to</Text>
+            {loading ? (
+              <ActivityIndicator color={c.ink} style={{ marginVertical: 16 }} />
+            ) : membersFailed ? (
+              <View style={{ paddingVertical: 8, gap: 10 }}>
+                <Text accessibilityRole="alert" style={[styles.failed, { color: c.critText }]}>
+                  Could not load team members.
+                </Text>
+                <Pressable
+                  onPress={retryMembers}
+                  disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: loading }}
+                  style={({ pressed }) => [
+                    styles.retry,
+                    {
+                      backgroundColor: retryTone.bg,
+                      borderColor: retryTone.border,
+                      opacity: loading ? 0.5 : pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.retryLabel, { color: retryTone.fg }]}>Try again</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View>
+                {members
+                  .filter((m) => m.userId !== currentAssigneeId)
+                  .map((m) => {
+                    const sel = selected === m.userId;
+                    return (
+                      <Pressable
+                        key={m.userId}
+                        onPress={() => setSelected(m.userId)}
+                        // One member of the list: VoiceOver says which is chosen.
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: sel }}
+                        style={({ pressed }) => [
+                          styles.member,
                           {
-                            color: sel ? c.paper : c.ink,
-                            fontFamily: sel ? FONT.displaySemi : FONT.display,
+                            borderColor: sel ? c.ink : c.hair2,
+                            backgroundColor: sel ? c.ink : c.card,
+                            opacity: pressed ? 0.7 : 1,
                           },
                         ]}
                       >
-                        {m.name}
-                      </Text>
-                      <Text style={[styles.memberRole, { color: sel ? c.paper : c.ink3 }]}>
-                        {m.role}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              {members.filter((m) => m.userId !== currentAssigneeId).length === 0 ? (
-                <Text style={[styles.none, { color: c.ink3 }]}>
-                  No other team members to assign.
-                </Text>
-              ) : null}
-            </ScrollView>
-          )}
+                        <Text
+                          style={[
+                            styles.memberName,
+                            {
+                              color: sel ? c.paper : c.ink,
+                              fontFamily: sel ? FONT.displaySemi : FONT.display,
+                            },
+                          ]}
+                        >
+                          {m.name}
+                        </Text>
+                        <Text style={[styles.memberRole, { color: sel ? c.paper : c.ink3 }]}>
+                          {m.role}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                {members.filter((m) => m.userId !== currentAssigneeId).length === 0 ? (
+                  <Text style={[styles.none, { color: c.ink3 }]}>
+                    No other team members to assign.
+                  </Text>
+                ) : null}
+              </View>
+            )}
 
-          <TextInput
-            value={reason}
-            onChangeText={setReason}
-            placeholder="Reason (required)"
-            placeholderTextColor={c.ink3}
-            // Named once it holds words (an empty box reads its placeholder,
-            // and a name as well would say it twice).
-            accessibilityLabel={reason.length > 0 ? 'Reason (required)' : undefined}
-            multiline
-            style={[styles.reason, { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink }]}
-          />
+            {stacked ? reasonBox : null}
+          </ScrollView>
+          {stacked ? null : reasonBox}
 
           {error ? (
             <Text accessibilityRole="alert" style={[styles.error, { color: c.critText }]}>
@@ -302,7 +334,7 @@ function ReassignSheetContent({
             </Text>
           ) : null}
 
-          <View style={styles.actions}>
+          <View style={[styles.actions, stacked && styles.actionsStacked]}>
             <Pressable
               onPress={onClose}
               disabled={submitting}
@@ -310,6 +342,7 @@ function ReassignSheetContent({
               accessibilityState={{ disabled: submitting }}
               style={({ pressed }) => [
                 styles.action,
+                stacked && styles.actionStacked,
                 {
                   backgroundColor: cancelTone.bg,
                   borderColor: cancelTone.border,
@@ -328,6 +361,7 @@ function ReassignSheetContent({
               accessibilityState={{ disabled: !canSubmit, busy: submitting }}
               style={({ pressed }) => [
                 styles.action,
+                stacked && styles.actionStacked,
                 {
                   backgroundColor: reassignTone.bg,
                   borderColor: reassignTone.border,
@@ -346,6 +380,8 @@ function ReassignSheetContent({
 }
 
 const styles = StyleSheet.create({
+  // The list takes what the sheet's 88% leaves over the buttons, and scrolls.
+  scroll: { flexShrink: 1 },
   sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
@@ -400,6 +436,8 @@ const styles = StyleSheet.create({
   },
   error: { fontFamily: FONT.displayRegular, fontSize: 13, marginTop: 12 },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: 18 },
+  actionsStacked: { flexDirection: 'column' },
+  actionStacked: { flex: 0, alignSelf: 'stretch' },
   // The shared Button's md recipe (52pt, radius 14), drawn here so a long
   // label wraps inside its half of the row instead of being cut short.
   action: {

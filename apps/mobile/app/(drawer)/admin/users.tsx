@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
@@ -48,6 +49,7 @@ import { useEffectivePermissions } from '@/lib/use-effective-permissions';
 import { useOrg } from '@/lib/use-org';
 import { ADMIN_NOT_AVAILABLE, ADMIN_RESTRICTED_TITLE } from '@/lib/admin-gate-view';
 import { createSequenceGuard } from '@/lib/debounced-list-load';
+import { shouldStackRow } from '@/lib/dynamic-type-layout';
 import { useRole } from '@/lib/use-role';
 import { useAdminGate } from '@/lib/use-screen-access';
 import { supabase } from '@/lib/supabase';
@@ -502,6 +504,9 @@ function UserCard({
 }) {
   const { c } = useTheme();
   const lg = useGlass();
+  // N112: at the AX text sizes the role pills beside the name left it a column about
+  // one letter wide; past the shared switch they sit under the email.
+  const stacked = shouldStackRow(useWindowDimensions().fontScale);
   const pending = !user.accepted_at;
   // Screen-level access gate (see UsersAdmin above) already decides who
   // reaches this card at all — same predicate the row's edit affordance
@@ -525,6 +530,17 @@ function UserCard({
     .join('')
     .toUpperCase();
   const pill = ROLE_PILL[user.role] ?? { label: user.role.toUpperCase(), status: 'default' as const };
+  const pills = (
+    <>
+      {pill.status === 'default' ? (
+        <Pill>{pill.label}</Pill>
+      ) : (
+        <Pill status={pill.status}>{pill.label}</Pill>
+      )}
+      {disabled ? <Pill status="crit">DISABLED</Pill> : null}
+      {pending ? <Pill status="warn">PENDING</Pill> : null}
+    </>
+  );
   // Owner role and self both block role editing — owner needs the
   // transferOwnership flow, self-edit is blocked to avoid lockout.
   const canEdit = canChangeRoles && user.role !== 'owner' && !isSelf;
@@ -561,8 +577,8 @@ function UserCard({
             source={{ uri: avatar }}
             style={
               lg
-                ? { width: 36, height: 36, borderRadius: 18 }
-                : { width: 40, height: 40, borderRadius: 20 }
+                ? { width: 36, height: 36, borderRadius: 18, flexShrink: 0 }
+                : { width: 40, height: 40, borderRadius: 20, flexShrink: 0 }
             }
           />
         ) : lg ? (
@@ -570,6 +586,7 @@ function UserCard({
         ) : (
           <View
             style={{
+              flexShrink: 0,
               width: 40,
               height: 40,
               borderRadius: 20,
@@ -617,16 +634,9 @@ function UserCard({
               </Mono>
             </View>
           ) : null}
+          {stacked ? <View style={{ alignItems: 'flex-start', gap: 6, marginTop: 4 }}>{pills}</View> : null}
         </View>
-          <View style={{ alignItems: 'flex-end', gap: 6 }}>
-            {pill.status === 'default' ? (
-              <Pill>{pill.label}</Pill>
-            ) : (
-              <Pill status={pill.status}>{pill.label}</Pill>
-            )}
-            {disabled ? <Pill status="crit">DISABLED</Pill> : null}
-            {pending ? <Pill status="warn">PENDING</Pill> : null}
-          </View>
+          {!stacked ? <View style={{ alignItems: 'flex-end', gap: 6 }}>{pills}</View> : null}
           {canEdit ? (
             <ChevronRight
               size={lg ? 14 : 16}
