@@ -378,7 +378,7 @@ export const RELEASES: Release[] = [
   // Texts are REVIEW-1084's (R1 for the video, R2 for the map; both "my texts, character for character" in its delta), with the delta's optional N153 sentence added to the map entry.
   // - N140: video-player.tsx:93 holds the message 'This video failed to load — its link may have expired. Refresh the page to try again.'; the Procedures list thumbnail shows the plain colour placeholder when it cannot be shown. Nothing about the phone changed.
   // - N141 and N153: components/orders/delivery-map.tsx on the requester's tracking page (app/r/track, track-form.tsx:244), which is a public page, not a member page; the entry is for the members whose organization has Live tracking, because that is the module the map needs (modules/registry.ts live_tracking). The five minutes is STALE_SEC in delivery-tracking.ts.
-  // - The hover tooltip itself and Safari and Firefox were not run by the reviewer; none of them is claimed here.
+  // - Safari and Firefox were not run by the reviewer; neither is claimed here.
   {
     id: 'procedure-video-and-delivery-map-fixes-2026-12',
     revision: 1,
@@ -396,7 +396,7 @@ export const RELEASES: Release[] = [
         whatChanged:
           'A procedure video that cannot be played now says "This video failed to load — its link may have expired. Refresh the page to try again." instead of showing a black box with controls that do nothing. On the Procedures list, a video thumbnail that cannot be shown is replaced by the plain colour placeholder. Web only.',
         whyItMatters:
-          'Before, a clip that could not play showed a black box with controls that did nothing, and nothing said why.',
+          'Before, a clip that could not play often stayed a black box with controls that did nothing, and nothing said why.',
         howItAffectsYou:
           'The message is shown where the video would play. Videos that play are not changed. The phone is unchanged.',
         whatToDo: 'No action needed. If you see the message, refresh the page.',
@@ -410,9 +410,9 @@ export const RELEASES: Release[] = [
         whatChanged:
           "On a requester's tracking page, the delivery map now shows the driver and the delivery site together, zoomed to fit both, and refits as the driver moves. If the requester pans or zooms the map, the view stays where they put it and the driver pin keeps moving; reloading the page starts following again. If the driver's location stops for more than five minutes and then comes back, the map draws again by itself; before, it stayed empty until the page was reloaded. A delivery site with no map position shows the driver only, as before. Needs Live tracking.",
         whyItMatters:
-          "Before, the map showed the driver but not the delivery site, and after a gap in the driver's location it stayed an empty box until the page was reloaded.",
+          "Before, the map stayed centred on the driver, so the delivery site was off the map until the driver was close to it, and after a gap in the driver's location the map stayed an empty box until the page was reloaded.",
         howItAffectsYou:
-          'Nothing changes in how you share the tracking link or start tracking. The change is on the page the requester opens, on the web.',
+          'Nothing changes for the driver: Share my location on an In transit delivery works as before. The change is on the tracking page the requester opens, on the web.',
         whatToDo: 'No action needed.',
         audience: { modules: ['live_tracking'] },
       },
@@ -467,7 +467,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the whole page was replaced by an error card, and the page title was gone.',
         howItAffectsYou:
-          'Try again reads the page again and keeps your address, search and filters. If StockPilot cannot check your access, the full page error card is still shown, as before.',
+          'Try again reads the page again and keeps the page address, your search and your filters. If StockPilot cannot check your access, the full page error card is still shown, as before.',
         whatToDo: 'No action needed. Press Try again if you see the notice.',
       },
     ],
@@ -475,7 +475,7 @@ export const RELEASES: Release[] = [
   // PUBLISHED 2026-12-11T14:23:00Z: N130 and N131 (#1083, merged 326f59210 at 2026-12-11T14:21:34Z; its production deployment succeeded at 14:22:34Z, so publishedAt is a whole minute after it). Web only.
   // The first sentence of each what-changed is the PR's drafted entry, with REVIEW-1083 R3's correction (photo and video upload boxes) for the second; the reviewer's delta says both can be published as written. The rest is from the PR body:
   // - N130: update-center.tsx sets data-sp-tab-focus while Tab was the last key pressed and clears it on any other key or a pointer press; globals.css carries the scroll padding only then. Known limit: arrow keys inside a control and a screen reader's own cursor do not get it.
-  // - N131: tabIndex -1 on the hidden file input where a Choose files button opens the picker (an item's Photos, New item, a procedure's Videos); csv-import.tsx keeps the input as the Tab stop because it has no button, and the drop zone draws a focus ring.
+  // - N131: tabIndex -1 on the hidden file input where a Choose files button opens the picker (Images on an item's page, Photos on New item, Videos on a procedure); csv-import.tsx keeps the input as the Tab stop because it has no button, and the drop zone draws a focus ring.
   // Who is told: the notice entry has no audience (every member sees the notice); the upload boxes need items:update (item page Photos), items:create (New item), categories:manage (procedure videos) or items:import (CSV import).
   {
     id: 'keyboard-focus-and-upload-boxes-2026-12',
@@ -505,7 +505,7 @@ export const RELEASES: Release[] = [
         area: 'Web app',
         title: 'Tab no longer stops on an invisible control in the photo and video upload boxes',
         whatChanged:
-          "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (an item's Photos, New item, a procedure's Videos). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
+          "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (Images on an item's page, Photos on New item, Videos on a procedure). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
         whyItMatters:
           'Before, Tab stopped on a control that drew nothing, so you could not see where the focus was.',
         howItAffectsYou:

@@ -223,7 +223,7 @@ describe('the reviewed words, pinned', () => {
       "Keyboard users: the What's New notice no longer covers the control you tabbed to; the page scrolls it clear of the notice.",
     );
     expect(entry(KEYS, 'tab-skips-the-invisible-file-input-in-upload-boxes').whatChanged).toBe(
-      "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (an item's Photos, New item, a procedure's Videos). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
+      "Keyboard users: Tab no longer stops on an invisible control in the photo and video upload boxes (Images on an item's page, Photos on New item, Videos on a procedure). Choose files is the stop. The CSV import drop zone now shows a focus ring.",
     );
     const center = web('components/updates/update-center.tsx');
     expect(center).toContain("root.setAttribute('data-sp-tab-focus', '')");
