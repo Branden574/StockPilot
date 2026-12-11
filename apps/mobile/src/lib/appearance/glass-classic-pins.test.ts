@@ -1054,7 +1054,7 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // said yes on 2026-12-03, for this screen and for data-list-screen.tsx). Before this the pin was
   // 5f70475d...97ea.
   // Re-pinned with the owner's yes for B55 (Classic is meant to change: the list says when it shows only the first rows). Before this the pin was d605027a...acf7.
-  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the match chip sits under the lines and the code, arrow and SKU wrap; Classic is meant to change). Before this the pin was d7ff8b28...10f3.
+  // Re-pinned by fix/n112-n119-phone-text-sizes (N112: at the accessibility text sizes the match chip sits under the lines and the code, arrow and SKU wrap at the accessibility text sizes; Classic is meant to change). Before this the pin was d7ff8b28...10f3.
   'app/(drawer)/admin/vendor-mappings.tsx':
     'a40d9fffbb605a823caed0ebc11df401305b560794ca6c5530d9c526bed61977',
   // Re-pinned for B124 (Classic is meant to change: only rows read for the workspace on screen

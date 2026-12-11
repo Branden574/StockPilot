@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -98,6 +99,17 @@ function ReassignSheetContent({
   // N113: at the AX text sizes Cancel and the commit button each get the sheet's whole
   // width (side by side they broke 'Cancel' and 'Release' mid-word).
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  // The reason box is in the scroller only at the AX sizes; there the keyboard takes
+  // the scroller's room, so the box is brought back into view when it shows. At ordinary
+  // sizes the box is pinned above the buttons, outside the scroller, as it always was.
+  const scrollRef = React.useRef<ScrollView>(null);
+  React.useEffect(() => {
+    if (!stacked) return undefined;
+    const sub = Keyboard.addListener('keyboardDidShow', () =>
+      scrollRef.current?.scrollToEnd({ animated: true }),
+    );
+    return () => sub.remove();
+  }, [stacked]);
   const [members, setMembers] = React.useState<Member[]>([]);
   // True exactly when the mount effect below will fetch — the remount above
   // makes the initial value the spinner switch, replacing a sync setLoading.
@@ -176,6 +188,23 @@ function ReassignSheetContent({
     }
   }
 
+  const reasonBox = (
+    <TextInput
+      value={reason}
+      onChangeText={setReason}
+      placeholder="Reason (required)"
+      placeholderTextColor={c.ink3}
+      // Named once it holds words (an empty box reads its placeholder,
+      // and a name as well would say it twice).
+      accessibilityLabel={reason.length > 0 ? 'Reason (required)' : undefined}
+      multiline
+      style={[
+        styles.reason,
+        { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink },
+      ]}
+    />
+  );
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -213,6 +242,7 @@ function ReassignSheetContent({
               the reason box are taller than the screen, so they scroll in one list and
               the buttons stay pinned under it (the recount sheet's shape). */}
           <ScrollView
+            ref={scrollRef}
             style={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -297,21 +327,9 @@ function ReassignSheetContent({
               </View>
             )}
 
-            <TextInput
-              value={reason}
-              onChangeText={setReason}
-              placeholder="Reason (required)"
-              placeholderTextColor={c.ink3}
-              // Named once it holds words (an empty box reads its placeholder,
-              // and a name as well would say it twice).
-              accessibilityLabel={reason.length > 0 ? 'Reason (required)' : undefined}
-              multiline
-              style={[
-                styles.reason,
-                { borderColor: c.hair2, backgroundColor: c.sunk, color: c.ink },
-              ]}
-            />
+            {stacked ? reasonBox : null}
           </ScrollView>
+          {stacked ? null : reasonBox}
 
           {error ? (
             <Text accessibilityRole="alert" style={[styles.error, { color: c.critText }]}>

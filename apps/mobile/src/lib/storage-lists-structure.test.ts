@@ -300,7 +300,7 @@ describe('Locations list', () => {
     const fn = code.slice(code.indexOf('function LocationCard('));
     expect(fn).toContain('backgroundColor: c.sunk');
     expect(fn).toContain('<MapPin size={16} color={c.ink} strokeWidth={1.5} />');
-    // N112: beside the name at ordinary sizes, under it at the accessibility sizes.
+    // Re-pinned by fix/n112-n119-phone-text-sizes (N112): the type chip is beside the name at ordinary sizes and under it at the accessibility sizes; the pin was "{loc.type ? <Pill>...".
     expect(fn).toContain('{loc.type && !stacked ? <Pill>{loc.type.toUpperCase()}</Pill> : null}');
     expect(fn).toContain('accessibilityRole="button" accessibilityHint="Opens the location"');
   });

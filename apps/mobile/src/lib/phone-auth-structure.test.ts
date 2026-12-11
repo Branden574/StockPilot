@@ -413,8 +413,7 @@ describe('Sign in: every control, word and path', () => {
         'New to StockPilot? Your organization admin can invite you.',
       ]),
     ).toBe(true);
-    // N119: the line is signInIntro(fontScale): the full sentence at ordinary sizes, one short
-    // sentence at the accessibility sizes (sign-in-intro.ts, phone-text-sizes-structure.test.ts).
+    // Re-pinned by fix/n112-n119-phone-text-sizes (N119): the line is signInIntro(fontScale), the full sentence at ordinary sizes and its first sentence at the accessibility sizes; the pin was the sentence written out in sign-in.tsx. The full sentence is pinned in phone-text-sizes-structure.test.ts.
     expect(signIn).toContain('{signInIntro(fontScale)}');
     expect(signIn).toContain('{`Sign in with ${bioLabel}`}');
   });

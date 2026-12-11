@@ -107,6 +107,29 @@ describe('N113: the Release and Reassign sheets scroll, the buttons stay pinned'
   }
 });
 
+describe('N113: keyboard-up on the two sheets (review of #1088)', () => {
+  const RELEASE = 'src/components/cycle-count-release-sheet.tsx';
+  const REASSIGN = 'src/components/cycle-count-reassign-sheet.tsx';
+  for (const file of [RELEASE, REASSIGN]) {
+    it(`${file}: scrolls to the end when the keyboard shows, so the typed-in box is in view`, () => {
+      const src = code(file);
+      expect(src).toContain("Keyboard.addListener('keyboardDidShow'");
+      expect(src).toContain('scrollToEnd');
+      expect(src).toContain('ref={scrollRef}');
+    });
+  }
+  it('Reassign: the Reason box is in the scroller only at the AX sizes, pinned above the buttons otherwise', () => {
+    const src = code(REASSIGN);
+    const scrollEnd = src.indexOf('</ScrollView>');
+    expect(scrollEnd).toBeGreaterThan(0);
+    const inside = src.indexOf('{stacked ? reasonBox : null}');
+    const after = src.indexOf('{stacked ? null : reasonBox}');
+    expect(inside).toBeGreaterThan(0);
+    expect(inside).toBeLessThan(scrollEnd);
+    expect(after).toBeGreaterThan(scrollEnd);
+  });
+});
+
 describe('N114: the Bundles header wraps Back and Refresh at the AX sizes', () => {
   it('reads the live text size and lets the Back / Refresh row wrap', () => {
     const src = code('app/bundles/index.tsx');
@@ -139,6 +162,7 @@ describe('N119: sign-in leaves room for the form at the largest text', () => {
     expect(signInIntro(1.643)).toBe(SIGN_IN_INTRO_SHORT);
     expect(signInIntro(3.1)).toBe(SIGN_IN_INTRO_SHORT);
     expect(SIGN_IN_INTRO_SHORT.length).toBeLessThan(SIGN_IN_INTRO_FULL.length / 3);
+    expect(SIGN_IN_INTRO_SHORT).toBe('Pick up where you left off.');
   });
   it('the screen draws the sentence from signInIntro and leaves its auth code alone', () => {
     const src = code('app/(auth)/sign-in.tsx');

@@ -253,7 +253,7 @@ function MappingCard({ mapping }: { mapping: MappingRow }) {
           <Mono size={9.5} tracking={0.18} upper color={c.ink3}>
             — {mapping.vendor?.name ?? 'Unknown vendor'}
           </Mono>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 6 }}>
+          <View style={[{ flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 }, stacked && { flexWrap: 'wrap' }]}>
             <Mono size={14} tracking={0.01} color={c.ink}>
               {mapping.vendor_item_number ?? mapping.vendor_product_number ?? '?'}
             </Mono>

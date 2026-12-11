@@ -125,7 +125,7 @@ describe('the Bundles list', () => {
       '{gate.words ? ( <Body muted style={styles.empty}> {gate.words} </Body> ) : null}',
     );
     expect(list).toContain('{(allowed ? shownRows : []).map((b) => (');
-    // N114: Refresh is one element, drawn in the top row at the AX sizes and last otherwise.
+    // Re-pinned by fix/n112-n119-phone-text-sizes (N114): Refresh is one element, refreshButton, drawn in the top row at the accessibility text sizes and last otherwise; the pin was the same Pressable written inline in the header.
     expect(list).toMatch(
       /const refreshButton = gate\.refresh !== null \? \( <Pressable onPress=\{refresh\}/,
     );

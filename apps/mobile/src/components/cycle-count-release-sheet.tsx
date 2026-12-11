@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -97,6 +98,15 @@ function ReleaseSheetContent({
   // N113: at the AX text sizes Cancel and the commit button each get the sheet's whole
   // width (side by side they broke 'Cancel' and 'Release' mid-word).
   const stacked = shouldStackRow(useWindowDimensions().fontScale);
+  // The keyboard takes the scroller's room; the note box is its last element, so it is
+  // brought back into view when the keyboard shows.
+  const scrollRef = React.useRef<ScrollView>(null);
+  React.useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidShow', () =>
+      scrollRef.current?.scrollToEnd({ animated: true }),
+    );
+    return () => sub.remove();
+  }, []);
   const [category, setCategory] = React.useState<Category | null>(null);
   const [notes, setNotes] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
@@ -173,6 +183,7 @@ function ReleaseSheetContent({
               are taller than the screen, so they scroll in one list and the buttons
               stay pinned under it (the recount sheet's shape). */}
           <ScrollView
+            ref={scrollRef}
             style={styles.scroll}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
