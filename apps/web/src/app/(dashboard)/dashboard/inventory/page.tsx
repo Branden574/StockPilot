@@ -87,6 +87,8 @@ import { ClearWarehouseFilterButton } from '@/components/inventory/clear-warehou
 import { createClient } from '@/lib/supabase/server';
 import { countMatchesInOtherWarehouses } from '@/server/services/lib/other-warehouse-matches';
 import { PageTour } from '@/components/onboarding/page-tour';
+import { ReadFailedPanel } from '@/components/patterns/read-failed-panel';
+import { readInPage } from '@/lib/dashboard/in-page-read';
 import { TourSampleItem } from '@/components/onboarding/tour-sample-item';
 import { ITEMS_PAGE_TOUR } from '@/lib/onboarding/tours';
 
@@ -228,13 +230,26 @@ export default async function InventoryPage({
   const inventoryService = InventoryService.forCurrentUser();
   inventoryService.catch(() => {});
   if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
-  const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
+  //
+  // A FAILED READ IS THE PAGE'S OWN STATE (N152). The racks and the table each
+  // answer through readInPage, so a failure shows the title and header with
+  // "We couldn't load items" and Try again, as Orders does, instead of
+  // reaching the dashboard's crash card. The shell's fail-closed read, a
+  // refusal, an ended session and a redirect are still thrown (readInPage).
+  const [sessionCtx, heading, racksRead, tableRead, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/inventory', 'Inventory'),
-    inventoryService.then((svc) => svc.listDistinctRacks({ scope: rackScope })),
-    inventoryTableSection({ params, lifecycleStatus, itemType }),
+    readInPage(
+      'dashboard.inventory.racks',
+      inventoryService.then((svc) => svc.listDistinctRacks({ scope: rackScope })),
+    ),
+    readInPage(
+      'dashboard.inventory.list',
+      inventoryTableSection({ params, lifecycleStatus, itemType }),
+    ),
     hasNoWarehouseToAddTo(),
   ]);
+  const racks = racksRead.ok ? racksRead.value : [];
 
   // Gate the create / import buttons on `items:create`. Viewers (read-
   // only role) and stock-adjust-only roles should NOT see entry points
@@ -315,7 +330,9 @@ export default async function InventoryPage({
           fallback React holds the page behind for 300 ms (the dataset
           adopter's fallback={null} boundary inside the table is fine: it
           draws nothing). */}
-      <div className="min-w-0">{table}</div>
+      <div className="min-w-0">
+        {racksRead.ok && tableRead.ok ? tableRead.value : <ReadFailedPanel what="items" />}
+      </div>
     </div>
   );
 }

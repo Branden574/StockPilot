@@ -70,6 +70,8 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { hasNoWarehouseToAddTo } from '@/lib/inventory/no-warehouse-to-add-to';
 import { withContext } from '@/server/services/context';
 import { effectiveNavLabel } from '@/lib/nav-labels';
+import { ReadFailedPanel } from '@/components/patterns/read-failed-panel';
+import { readInPage } from '@/lib/dashboard/in-page-read';
 import { getActiveWarehouseFilter } from '@/lib/warehouse-filter';
 import { getWarehousesForRequest } from '@/lib/dashboard/request-cache';
 
@@ -216,19 +218,32 @@ export default async function BooksPage({
   // row read queued behind one more Supabase round trip. Called here, the
   // page (one reveal, see ONE REVEAL) waits for the slower of header and
   // table instead of their sum.
-  const [sessionCtx, heading, racks, table, noWarehouse] = await Promise.all([
+  //
+  // A FAILED READ IS THE PAGE'S OWN STATE (N152), as on the Items page: the
+  // racks and the table each answer through readInPage, so a failure shows the
+  // title and header with "We couldn't load books" and Try again instead of
+  // the dashboard's crash card. The shell's fail-closed read, a refusal, an
+  // ended session and a redirect are still thrown (readInPage).
+  const [sessionCtx, heading, racksRead, tableRead, noWarehouse] = await Promise.all([
     requireOrgContext(),
     effectiveNavLabel('/dashboard/books', 'Books'),
-    InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: 'books' })),
-    booksTableSection({
-      params,
-      lifecycleStatus,
-      sportsEnabled,
-      cycleCountsEnabled,
-      purchaseOrdersEnabled,
-    }),
+    readInPage(
+      'dashboard.books.racks',
+      InventoryService.forCurrentUser().then((svc) => svc.listDistinctRacks({ scope: 'books' })),
+    ),
+    readInPage(
+      'dashboard.books.list',
+      booksTableSection({
+        params,
+        lifecycleStatus,
+        sportsEnabled,
+        cycleCountsEnabled,
+        purchaseOrdersEnabled,
+      }),
+    ),
     hasNoWarehouseToAddTo(),
   ]);
+  const racks = racksRead.ok ? racksRead.value : [];
 
   const canCreate = can(sessionCtx, 'items:create');
   // A staff member with no warehouse cannot add a book either (B96), as on the
@@ -300,7 +315,9 @@ export default async function BooksPage({
           fallback React holds the page behind for 300 ms (the dataset
           adopter's fallback={null} boundary inside the table is fine: it
           draws nothing). */}
-      <div className="min-w-0">{table}</div>
+      <div className="min-w-0">
+        {racksRead.ok && tableRead.ok ? tableRead.value : <ReadFailedPanel what="books" />}
+      </div>
     </div>
   );
 }

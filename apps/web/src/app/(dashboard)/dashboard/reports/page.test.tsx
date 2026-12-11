@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The Reports hub lists Book Order Totals only where both modules it reads
 // (Orders and Books) are on; its page checks both again.
 
-const modules = vi.hoisted(() => ({ on: new Set<string>(['orders', 'books']) }));
+// Re-pinned by fix/n152-inpage-failed-reads (2026-12-11; was: modules = { on } only): the mock gains a failed flag so the hub's in-page failed panel (N152) can be tested.
+const modules = vi.hoisted(() => ({ on: new Set<string>(['orders', 'books']), failed: false }));
 
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
@@ -43,6 +44,7 @@ vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async (id: string) => ({
     enabled: modules.on.has(id),
     canManage: false,
+    checkFailed: modules.failed || undefined,
   })),
 }));
 vi.mock('@/components/onboarding/page-tour', () => ({ PageTour: () => null }));
@@ -53,6 +55,7 @@ import ReportsPage from './page';
 beforeEach(() => {
   vi.clearAllMocks();
   modules.on = new Set(['orders', 'books']);
+  modules.failed = false;
   linkProps.length = 0;
 });
 
@@ -190,5 +193,23 @@ describe('Reports hub: the redesigned page', () => {
       '/dashboard/reports/lot-expiry',
       '/dashboard/reports/lot-trace',
     ]);
+  });
+});
+
+describe('Reports hub: a failed read (N152)', () => {
+  it('shows the failed panel under the page title, with Try again, not the crash card', async () => {
+    modules.failed = true;
+    const { container } = render(await ReportsPage());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Reports');
+    expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
+    expect(screen.getByText("We couldn't load reports")).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // No tile is drawn as if its module were off.
+    expect(screen.queryAllByRole('link', { name: /Inventory valuation/ })).toHaveLength(0);
+  });
+
+  it('a hub that read fine shows no failed panel', async () => {
+    const { container } = render(await ReportsPage());
+    expect(container.querySelector('[data-state-kind="failed"]')).toBeNull();
   });
 });
