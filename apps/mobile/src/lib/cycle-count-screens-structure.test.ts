@@ -817,7 +817,8 @@ describe('count screen: offline capture and the Post rule', () => {
     // Liquid Glass draws it once, in the nav (the board's sync capsule), and
     // Classic's place in the badge row is then empty.
     const glass = elements(COUNT, (el, s) => tagOf(el, s) === 'SyncStatusBadge');
-    expect(glass.els).toHaveLength(2);
+    // Re-pinned by fix/n158-count-header-ax5 (N158: with the header scrolling at the first accessibility size the newer look draws the capsule in the stacked nav; three places in the source, one drawn at a time).
+    expect(glass.els).toHaveLength(3);
     for (const el of glass.els) expect(attrText(el, 'surface', glass.sf)).toBeUndefined();
     expect(flatCode(src)).toContain('{lg ? <View /> : <SyncStatusBadge />}');
   });

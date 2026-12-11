@@ -92,6 +92,22 @@ function build(lg: GlassLook) {
       flex: 1,
       textAlign: 'center',
     },
+    // The nav at the first accessibility size and up, the header scrolling with
+    // the page: the Back circle and the sync capsule on one row, the reference
+    // on its own row under them (N158).
+    navStacked: { minHeight: GLASS_METRICS.nav.height, gap: 4 },
+    navStackedTop: {
+      minHeight: GLASS_METRICS.nav.height,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: GLASS_METRICS.nav.gap,
+    },
+    navTitleStacked: {
+      ...semi(17, lg.c.ink),
+      letterSpacing: -0.4,
+      textAlign: 'left',
+    },
     headerRow: {
       flexDirection: 'column',
       alignItems: 'stretch',
