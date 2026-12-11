@@ -132,6 +132,7 @@ describe('no Classic control is hidden for good', () => {
     expect(hidden.sort()).toEqual(
       [
         `${PAGE} [data-glass='page-header'] div:has(> [data-slot='thumb'])`,
+        `${PAGE} [data-glass='item-more'] summary::-webkit-details-marker`,
         `${PAGE} [data-item-detail-header]:has([data-glass='item-more'] details:not([open])) [data-tour='item-actions'] > div:has(> [data-glass-action]) > :not([data-glass-action])`,
         `${PAGE} [data-item-detail-header]:not(:has([data-tour='item-actions'] [data-glass-action])) [data-glass='item-more']`,
         // Stage 3: the classic middle dot on the meta line (aria-hidden).

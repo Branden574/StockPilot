@@ -18,11 +18,14 @@ import { chooseLook, glassBuild, settleIntroNotice, waitForLook, type Look } fro
 
 const GLASS: Look = { design: 'liquid-glass', theme: 'light' };
 
-async function openFirstItemUrl(page: Page): Promise<string | null> {
+/** The first item's URL. Waits for the list to draw and FAILS when there is no item (seed one): a skip here would read as a pass. */
+async function openFirstItemUrl(page: Page): Promise<string> {
   await page.goto('/dashboard/inventory');
   const link = page.getByRole('table').locator('tbody tr a[href^="/dashboard/inventory/"]').first();
-  if (!(await link.isVisible().catch(() => false))) return null;
-  return link.getAttribute('href');
+  await expect(link, 'the organisation needs at least one item').toBeVisible({ timeout: 30_000 });
+  const href = await link.getAttribute('href');
+  expect(href).toBeTruthy();
+  return href!;
 }
 
 async function glass(page: Page): Promise<void> {
@@ -43,7 +46,6 @@ test.describe('More actions with JavaScript delayed', () => {
     page,
   }) => {
     const url = await openFirstItemUrl(page);
-    if (!url) test.skip(true, 'No items.');
     await glass(page);
 
     let release!: () => void;
@@ -52,8 +54,8 @@ test.describe('More actions with JavaScript delayed', () => {
       await gate;
       await route.continue();
     });
-    void page.goto(url!, { waitUntil: 'commit' }).catch(() => undefined);
-    await page.waitForSelector('[data-glass="item-more"] summary', { timeout: 20_000 });
+    void page.goto(url, { waitUntil: 'commit' }).catch(() => undefined);
+    await page.waitForSelector('[data-glass="item-more"] [aria-expanded]', { timeout: 20_000 });
 
     // Scripts are held: nothing has hydrated. The first press opens it.
     await more(page).click();
@@ -75,9 +77,8 @@ test.describe('More actions with JavaScript delayed', () => {
     page,
   }) => {
     const url = await openFirstItemUrl(page);
-    if (!url) test.skip(true, 'No items.');
     await glass(page);
-    await page.goto(url!);
+    await page.goto(url);
     await expect(more(page)).toHaveAttribute('aria-expanded', 'false');
     await more(page).focus();
     await page.keyboard.press('Enter');
@@ -102,11 +103,12 @@ test.describe('the item head from 320 to 768 px (N107)', () => {
       test(`Liquid Glass at ${width}: title readable, no control over another, ${open ? 'open' : 'closed'}`, async ({
         page,
       }) => {
-        await page.setViewportSize({ width, height: 900 });
+        // The look menu is drawn only from 680 px up (topbar.tsx): choose the look first, then narrow the window.
+        await page.setViewportSize({ width: 1280, height: 900 });
         const url = await openFirstItemUrl(page);
-        if (!url) test.skip(true, 'No items.');
         await glass(page);
-        await page.goto(url!);
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(url);
         await expect(page.locator('[data-glass-page="item-detail"]')).toBeVisible();
         if (open) {
           await more(page).click();
@@ -120,7 +122,7 @@ test.describe('the item head from 320 to 768 px (N107)', () => {
           const row = document.querySelector('[data-tour="item-actions"]')!;
           const ctrls = [
             ...row.querySelectorAll('a,button'),
-            ...document.querySelectorAll('[data-glass="item-more"] summary'),
+            ...document.querySelectorAll('[data-glass="item-more"] [aria-expanded]'),
           ].filter(visible);
           const rects = ctrls.map((e) => e.getBoundingClientRect());
           let overlaps = 0;
@@ -134,12 +136,20 @@ test.describe('the item head from 320 to 768 px (N107)', () => {
               )
                 overlaps += 1;
             }
-          const h1 = document
-            .querySelector('[data-item-detail-header] h1')!
+          // The title COLUMN, not the h1 (the h1 is as wide as its text).
+          const head = document.querySelector('[data-item-detail-header]')!;
+          const hs = getComputedStyle(head);
+          const headInner =
+            head.getBoundingClientRect().width -
+            parseFloat(hs.paddingLeft) -
+            parseFloat(hs.paddingRight);
+          const column = document
+            .querySelector('[data-item-detail-header] [data-glass="page-header"]')!
             .getBoundingClientRect();
           return {
             overlaps,
-            h1: h1.width,
+            column: column.width,
+            headInner,
             outside: rects.filter((r) => r.right > innerWidth + 1 || r.left < -1).length,
             sideways: document.documentElement.scrollWidth > innerWidth + 1,
           };
@@ -147,8 +157,14 @@ test.describe('the item head from 320 to 768 px (N107)', () => {
         expect(m.overlaps).toBe(0);
         expect(m.outside).toBe(0);
         expect(m.sideways).toBe(false);
-        // At 768 the closed head keeps the title beside the actions (about 210 px).
-        expect(m.h1).toBeGreaterThanOrEqual(width >= 768 && !open ? 190 : 280);
+        if (width > 760 && !open) {
+          // Closed above 760 px the title sits beside the actions (about 210 px).
+          expect(m.column).toBeGreaterThanOrEqual(190);
+        } else {
+          // Stacked: the title column is the head's whole width.
+          // Above 760 px the column keeps its 16 px end margin.
+          expect(m.column).toBeGreaterThanOrEqual(m.headInner - (width > 760 ? 17 : 1));
+        }
       });
     }
   }

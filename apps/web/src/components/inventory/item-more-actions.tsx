@@ -50,7 +50,11 @@ export function ItemMoreActions() {
   if (liquidGlassRollout() === 'off') return null;
   return (
     <span data-glass-only="" data-glass="item-more">
-      <details ref={detailsRef} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <details
+        ref={detailsRef}
+        suppressHydrationWarning
+        onToggle={(event) => setOpen(event.currentTarget.open)}
+      >
         <summary
           role="button"
           aria-label={ITEM_MORE_ACTIONS_NAME}

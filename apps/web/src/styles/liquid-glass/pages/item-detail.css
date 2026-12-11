@@ -250,6 +250,13 @@
       cursor: pointer;
       list-style: none;
     }
+    /* Older Safari draws the disclosure triangle through this pseudo-element. */
+    :root[data-appearance='liquid-glass']
+      [data-glass-page='item-detail']
+      [data-glass='item-more']
+      summary::-webkit-details-marker {
+      display: none;
+    }
     /* Open or closed is the native details[open], so it holds before any
        script has run (a press then is not lost); aria-expanded follows it. */
     :root[data-appearance='liquid-glass']
