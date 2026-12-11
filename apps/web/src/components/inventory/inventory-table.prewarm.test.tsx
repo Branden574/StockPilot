@@ -205,4 +205,36 @@ describe('the preview prewarm after the dataset lands', () => {
     expect(prewarm).toHaveBeenCalledTimes(1);
     expect(prewarm.mock.calls[0]![0]).toEqual(ITEMS.map((i) => i.image_url));
   });
+  it('a pointer arriving after the rows changed does not warm rows that left the screen', async () => {
+    stubPointer(true);
+    const others = ['x', 'y', 'z'].map((id) => ({
+      ...ITEMS[0]!,
+      id,
+      name: `Flask ${id}`,
+      sku: `SKU-${id}`,
+      image_url: null,
+      image_thumb_url: `https://img.test/master-${id}-thumb.jpg`,
+    }));
+    let utils!: ReturnType<typeof render>;
+    const props = {
+      lookups: LOOKUPS,
+      total: ITEMS.length,
+      initialQuery: '',
+      pageSize: 30,
+      basePath: '/dashboard/inventory',
+      rowLinkPrefix: '/dashboard/inventory',
+      initialView: 'table' as const,
+    };
+    await act(async () => {
+      utils = render(<InventoryTable items={ITEMS as never} {...props} />);
+    });
+    await act(async () => {
+      utils.rerender(<InventoryTable items={others as never} {...props} />);
+    });
+    await act(async () => {
+      fireEvent.pointerEnter(list(utils.container));
+    });
+    const asked = prewarm.mock.calls.flatMap((c) => c[0] as Array<string | null>).filter(Boolean);
+    expect(asked).toEqual([]);
+  });
 });

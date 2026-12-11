@@ -1894,34 +1894,47 @@ export function InventoryTable({
   //
   // N150: only for a pointer that can open the preview, and only once it is
   // over the list. It used to run on EVERY load, for every row, in the Table
-  // and the Grid and on a phone: 30 optimizer fetches of 640 px masters (9 MB
-  // on a photo-heavy organization, one billed transformation each) that a touch
+  // and the Grid and on a phone: 30 optimizer fetches of preview masters
+  // (about 0.4 MB at 640 px and 1.1 MB at 1,200 px on the 443-photo lab
+  // organization; each is a billed transformation the first time that photo
+  // and width are asked for in a day, and a cache read after) that a touch
   // browser can never show and a mouse user may never reach. A pointer coming
   // into the list is the intent signal: the rows are warmed then (the idle
-  // spacing above is unchanged), and again for the next page while the pointer
-  // stays, so the first hover is as fast as before. Touch and hover-less
+  // spacing above is unchanged), and again for each later page that carries
+  // its masters, so the first hover is as fast as before. Touch and hover-less
   // browsers, and a page nobody points at, fetch nothing.
   const displayedImageSrcs = displayed.map((i) => i.image_url ?? null);
   const prewarmKey = displayedImageSrcs.filter(Boolean).join('|');
+  // Which records are on screen: the warming follows the rows (below).
+  const shownKey = displayed.map((i) => i.id).join('|');
   const [hoverIntent, setHoverIntent] = React.useState(false);
   const noteHoverIntent = React.useCallback((e: React.PointerEvent) => {
     if (e.pointerType === 'touch') return;
     if (canShowHoverPreview()) setHoverIntent(true);
   }, []);
-  // The masters the rows carried when they last carried any. The first page
+  // The masters of the rows that last carried any, BY RECORD. The first page
   // arrives with its master addresses; once the whole dataset lands (instant
   // mode) its rows are thumb-only and the master is fetched on hover, so a
   // pointer that arrives after that moment must still find the first page's
-  // addresses to warm. Declared before the warming effect: it runs first.
-  const knownMasterSrcs = React.useRef<Array<string | null>>([]);
+  // addresses. Only rows still ON SCREEN are warmed from it: after a page
+  // turn, a search or a filter the first page's photos are not fetched for
+  // rows nobody can hover. One page of addresses at most; replaced, never
+  // added to. Declared before the warming effect: it runs first.
+  const knownMasters = React.useRef<Map<string, string>>(new Map());
   React.useEffect(() => {
-    if (prewarmKey) knownMasterSrcs.current = displayedImageSrcs;
+    if (!prewarmKey) return;
+    const next = new Map<string, string>();
+    for (const i of displayed) if (i.image_url) next.set(i.id, i.image_url);
+    knownMasters.current = next;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prewarmKey]);
   React.useEffect(() => {
     if (!hoverIntent) return;
-    prewarmPreviewImages(knownMasterSrcs.current);
-  }, [prewarmKey, hoverIntent]);
+    prewarmPreviewImages(
+      displayed.map((i) => i.image_url ?? knownMasters.current.get(i.id) ?? null),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prewarmKey, shownKey, hoverIntent]);
 
   // ── Model B: SKU-grouped rows (Items AND Books) ────────────────────
   // Books were gated out of this on the premise that "books never split
