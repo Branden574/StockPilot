@@ -57,7 +57,10 @@ describe('readInPage', () => {
     ['a not-found', () => caught(() => notFound())],
     ['an authenticator step-up (aal2_required)', () => mfaGateError({ mfaEnrolled: true })],
     ['a missing permission', () => permissionRefusal('items:read')],
-    ['the organization row that could not be read (#226)', () => new OrganizationRowUnavailableError()],
+    [
+      'the organization row that could not be read (#226)',
+      () => new OrganizationRowUnavailableError(),
+    ],
     ['permissions that could not be read (S19)', () => new PermissionsUnavailableError()],
     ['a membership that could not be read', () => new MembershipUnavailableError()],
   ])('%s still reaches the page', async (_n, make) => {

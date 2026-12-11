@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The Reports hub lists Book Order Totals only where both modules it reads
 // (Orders and Books) are on; its page checks both again.
 
+// Re-pinned by fix/n152-inpage-failed-reads (2026-12-11; was: modules = { on } only): the mock gains a failed flag so the hub's in-page failed panel (N152) can be tested.
 const modules = vi.hoisted(() => ({ on: new Set<string>(['orders', 'books']), failed: false }));
 
 vi.mock('@/lib/auth/session', () => ({
