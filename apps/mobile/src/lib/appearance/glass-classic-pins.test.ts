@@ -234,7 +234,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // scope when the count on screen changes account or workspace). Before this the pin was
   // b8c2e3a8...de3e.
   // Re-pinned by fix/n154-cycle-count-ax5 (N154: Classic is meant to change: from the first accessibility size the Post label takes the control cap so the pinned bar stays short; every ordinary size draws as before). Before this the pin was eca8c4b0...9cbb.
-  'app/cycle-count/[id].tsx': '5fee218bd28f3219dfe89ca73914bad0367ad9a4d9d121f384d7d533d006733d',
+  // Re-pinned by fix/n158-count-header-ax5 (N158: Classic is meant to change: from the first accessibility size the AI Scan and Scan buttons take their own row under the title; every ordinary size draws as before). Before this the pin was 5fee218b...733d.
+  'app/cycle-count/[id].tsx': '2590283fb04b34d9bf5ba69671d82036ec925f8f3619f70399e8b0ae6a305e20',
   // Re-pinned for B124 (Classic is meant to change: its web link is built by webLink from the
   // configured host; a production build opens the same address). Before B124 the projection was
   // 0e3f35aa...a3fa, the pin it had.

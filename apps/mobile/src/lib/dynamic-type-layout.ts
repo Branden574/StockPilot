@@ -370,6 +370,24 @@ export function postLabelCapped(fontScale: number | null | undefined): boolean {
 }
 
 /**
+ * Do the count header's scan buttons (AI Scan, Scan) leave the title's row for
+ * a row of their own under it?
+ *
+ * WHY (docket N158, iPhone SE, largest size, a workspace with AI Scan on).
+ * Classic drew the title column and both buttons in one row. At AX5 the two
+ * buttons took 178pt of the 343pt row and left the title 166pt, so the count
+ * number wrapped to three lines and the header grew by about 200pt: Release
+ * and Reassign opened below the first screen (SE) or under the Post bar
+ * (17 Pro). From the first accessibility size up (shouldStackRow's rule) the
+ * buttons take their own row, as the newer look already draws them. Every
+ * ordinary size keeps one row, so every frame there is as before. An invalid
+ * scale is the default size.
+ */
+export function countScanRowStacked(fontScale: number | null | undefined): boolean {
+  return shouldStackRow(fontScale);
+}
+
+/**
  * Should a screen's pinned chrome (the side menu's brand and account) scroll
  * with the content instead of standing still around it?
  *

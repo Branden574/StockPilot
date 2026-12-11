@@ -69,6 +69,7 @@ import {
   countFooterNoteScrolls,
   fontScaleKey,
   footerReservation,
+  countScanRowStacked,
   postLabelCapped,
   shouldCountHeaderScroll,
   shouldGlassCountHeaderScroll,
@@ -386,11 +387,14 @@ export default function CycleCountDetail() {
   // AI Scan is drawn unless this workspace's saved module set says AI Shelf
   // Scan is off (ai-scan-answer.ts): never decided from the default set.
   const aiScanOff = aiScanModuleOff(useEnabledModulesState());
+  // The scan buttons leave the title's row from the first accessibility size up (N158).
+  const scanRowStacked = countScanRowStacked(fontScale);
   const [releaseOpen, setReleaseOpen] = React.useState(false);
   const [reassignOpen, setReassignOpen] = React.useState(false);
   const [posting, setPosting] = React.useState(false);
-  // Measured height of the pinned post footer — its label wraps to three lines
-  // at accessibility text sizes, so the list's bottom reservation follows it.
+  // Measured height of the pinned post footer — its label is capped to one
+  // line at accessibility text sizes, but the list's bottom reservation still
+  // follows what is measured.
   const [footerHeight, setFooterHeight] = React.useState<number | null>(null);
   const [pendingForThis, setPendingForThis] = React.useState(0);
   const [emptyState, setEmptyState] = React.useState<'none' | 'offline-uncached' | 'read-failed'>(
@@ -1396,6 +1400,32 @@ export default function CycleCountDetail() {
       shouldGlassCountHeaderScroll(fontScale, windowHeight)
     : (!!header && isFinishedCount(header.status)) ||
       shouldCountHeaderScroll(fontScale, windowHeight);
+  // Liquid Glass, the header scrolling with the page at the first accessibility
+  // size and up (N158): the reference takes a row of its own under the Back
+  // circle and the sync capsule. Beside the capsule (a wide "Sync issue ·
+  // retrying") it had 60pt and wrapped to three lines or more.
+  const glassNavStacked = lg ? headerInScroll && scanRowStacked : false;
+  const glassNavTitle = lg ? (
+    <Text
+      style={glassNavStacked ? glassCountStyles(lg).navTitleStacked : glassCountStyles(lg).navTitle}
+      // Pinned: one line, as always. Scrolling with the page it wraps, so a
+      // long reference is read whole at the largest sizes.
+      numberOfLines={headerInScroll ? undefined : 1}
+      selectable
+      accessibilityLabel={
+        headerView.kind === 'known' && headerView.reference
+          ? `Cycle count ${headerView.reference}`
+          : 'Cycle count'
+      }
+      accessibilityHint={
+        headerView.kind === 'known' && headerView.reference
+          ? 'Long press to copy the reference'
+          : undefined
+      }
+    >
+      {headerView.kind === 'known' && headerView.reference ? headerView.reference : 'Cycle count'}
+    </Text>
+  ) : null;
   const headerBlock = (
     <View
       key={`head-${scaleKey}`}
@@ -1404,31 +1434,21 @@ export default function CycleCountDetail() {
       {/* Liquid Glass: the board's nav (Back circle, the reference as the
             title, the sync capsule); Classic's Back stays its words. */}
       {lg ? (
-        <View style={headerInScroll ? glassCountStyles(lg).navGrowing : glassCountStyles(lg).nav}>
-          <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
-          <Text
-            style={glassCountStyles(lg).navTitle}
-            // Pinned: one line, as always. Scrolling with the page it wraps, so a
-            // long reference is read whole at the largest sizes.
-            numberOfLines={headerInScroll ? undefined : 1}
-            selectable
-            accessibilityLabel={
-              headerView.kind === 'known' && headerView.reference
-                ? `Cycle count ${headerView.reference}`
-                : 'Cycle count'
-            }
-            accessibilityHint={
-              headerView.kind === 'known' && headerView.reference
-                ? 'Long press to copy the reference'
-                : undefined
-            }
-          >
-            {headerView.kind === 'known' && headerView.reference
-              ? headerView.reference
-              : 'Cycle count'}
-          </Text>
-          <SyncStatusBadge />
-        </View>
+        glassNavStacked ? (
+          <View style={glassCountStyles(lg).navStacked}>
+            <View style={glassCountStyles(lg).navStackedTop}>
+              <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
+              <SyncStatusBadge />
+            </View>
+            {glassNavTitle}
+          </View>
+        ) : (
+          <View style={headerInScroll ? glassCountStyles(lg).navGrowing : glassCountStyles(lg).nav}>
+            <IconChip icon={ChevronLeft} onPress={leave} accessibilityLabel="Back" minTap />
+            {glassNavTitle}
+            <SyncStatusBadge />
+          </View>
+        )
       ) : (
         <Pressable
           onPress={leave}
@@ -1439,7 +1459,13 @@ export default function CycleCountDetail() {
           <Text style={[styles.backText, { color: c.ink }]}>← Back</Text>
         </Pressable>
       )}
-      <View style={[styles.headerRow, lg && glassCountStyles(lg).headerRow]}>
+      <View
+        style={[
+          styles.headerRow,
+          lg && glassCountStyles(lg).headerRow,
+          lg ? null : scanRowStacked && styles.headerRowStacked,
+        ]}
+      >
         {/* Liquid Glass: where the count is, at 24/700, over its progress. */}
         {lg ? (
           <GlassCountTitle
@@ -1460,7 +1486,7 @@ export default function CycleCountDetail() {
           />
         ) : null}
         {lg ? null : (
-          <View style={{ flex: 1 }}>
+          <View style={scanRowStacked ? undefined : { flex: 1 }}>
             {headerView.kind === 'known' && headerView.reference ? (
               <>
                 <Text style={[styles.eyebrow, { color: c.ink3 }]}>CYCLE COUNT</Text>
@@ -1498,7 +1524,13 @@ export default function CycleCountDetail() {
         {header && canAdjust && isOpen ? (
           // AI Scan and Scan are the outline buttons: the count's one ink
           // button is the Post at the foot of the screen.
-          <View style={[styles.scanRow, lg && glassCountStyles(lg).scanRow]}>
+          <View
+            style={[
+              styles.scanRow,
+              lg && glassCountStyles(lg).scanRow,
+              lg ? null : scanRowStacked && styles.scanRowStacked,
+            ]}
+          >
             {aiScanOff ? null : (
               <Pressable
                 onPress={() => router.push(`/cycle-count/ai-scan/${header.id}`)}
@@ -1546,7 +1578,12 @@ export default function CycleCountDetail() {
           </View>
         ) : header && isOpen && !isAssignee && !canManage ? (
           <Text
-            style={[styles.lockedNote, { color: c.ink3 }, lg && glassCountStyles(lg).lockedNote]}
+            style={[
+              styles.lockedNote,
+              { color: c.ink3 },
+              lg && glassCountStyles(lg).lockedNote,
+              lg ? null : scanRowStacked && styles.lockedNoteStacked,
+            ]}
           >
             Assigned to another employee
           </Text>
@@ -1738,9 +1775,11 @@ export default function CycleCountDetail() {
         </View>
       ) : (
         // Dynamic Type: MEASURED footer reservation, not a constant. The post
-        // button's label reads "Sync pending edits to post" and wraps to three
-        // lines (~170pt) at accessibility sizes, well past the old 140pt
-        // reservation, and covered the last count input. 140 stays the floor.
+        // button's label reads "Sync pending edits to post"; before its cap
+        // (postLabelCapped) it wrapped to three lines (~170pt) at accessibility
+        // sizes, well past the old 140pt reservation, and covered the last
+        // count input. It is one line there now; the reservation still follows
+        // what is measured, and 140 stays the floor.
         //
         // The keyboard: a count box opens a number pad, which covered the
         // lower lines with no way to scroll the last ones above it. The scroll
@@ -2184,6 +2223,8 @@ const styles = StyleSheet.create({
   },
   backText: { fontFamily: FONT.display, fontWeight: '500', fontSize: 14 },
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: 4 },
+  // The first accessibility size and up (countScanRowStacked): the scan buttons under the title.
+  headerRowStacked: { flexDirection: 'column', alignItems: 'stretch', gap: space.sm },
   title: { fontFamily: FONT.displaySemi, fontWeight: '600', fontSize: 22, letterSpacing: -0.4 },
   eyebrow: { fontFamily: FONT.mono, fontSize: 10.5, letterSpacing: 1.2 },
   // The reference is a code: mono, as the reference prints CC- ids.
@@ -2209,6 +2250,7 @@ const styles = StyleSheet.create({
   },
   releaseBtnLabel: { fontFamily: FONT.display, fontWeight: '500', fontSize: 13 },
   scanRow: { flexDirection: 'row', gap: space.xs },
+  scanRowStacked: { flexWrap: 'wrap' },
   // Print count sheet on its own row, so it never takes width from the title; it wraps with
   // "Preparing the count sheet…" at the larger sizes (its label is not capped).
   printRow: {
@@ -2244,6 +2286,7 @@ const styles = StyleSheet.create({
     maxWidth: 140,
     textAlign: 'right',
   },
+  lockedNoteStacked: { maxWidth: undefined, textAlign: 'left' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   retry: { marginTop: space.lg, minWidth: 160 },
   line: {
