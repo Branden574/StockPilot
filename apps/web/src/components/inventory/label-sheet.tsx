@@ -140,7 +140,7 @@ export function LabelSheet({
                 : {
                     display: 'grid',
                     gridTemplateColumns: `repeat(${tpl.perRow}, ${tpl.widthIn}in)`,
-                    gap: `${tpl.gapIn}in`,
+                    gap: `${tpl.rowGapIn}in ${tpl.columnGapIn}in`,
                   }
             }
           >
@@ -171,7 +171,12 @@ export function LabelSheet({
         @media print {
           @page {
             size: ${tpl.pageSize};
-            margin: ${tpl.kind === 'thermal' ? '0' : '0.5in'};
+            margin: ${tpl.kind === 'thermal' ? '0' : `${tpl.topIn}in 0 0`};
+          }
+          /* A dark theme sets color-scheme: dark on the root, and Chrome then paints the page canvas (the margin around
+             the sheet) in the dark canvas colour although html and body are white (N99). Paper is white. */
+          html {
+            color-scheme: light !important;
           }
           html,
           body {
@@ -197,6 +202,16 @@ export function LabelSheet({
           header {
             display: none !important;
           }
+          /* Nothing but the sheet, what is inside it and what holds it takes part in print layout (N106). The two
+             rules above name the boxes that once made Chrome shrink a roll label; this closes the class for every box
+             inside the body (an absolutely positioned one with no positioned parent, added later) and, with the next
+             rule, for a box that is a direct child of the html element beside head and body. */
+          body :not(.label-print-page):not(.label-print-page *):not(:has(.label-print-page)) {
+            display: none !important;
+          }
+          html > :not(head):not(body) {
+            display: none !important;
+          }
           .label-print-page,
           .label-print-page * {
             visibility: visible !important;
@@ -213,6 +228,10 @@ export function LabelSheet({
           .label-cell {
             break-inside: avoid;
             page-break-inside: avoid;
+          }
+          /* Avery's side margin: the first label starts this far from the left edge of the sheet (N104). */
+          .label-grid {
+            margin-left: ${tpl.kind === 'thermal' ? 0 : tpl.sideIn}in;
           }
           .label-grid--thermal {
             display: block !important;
