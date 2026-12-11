@@ -299,4 +299,52 @@ describe('UpdateCenter', () => {
     await settle();
     expect(fetchMock.mock.calls.length).toBe(before);
   });
+
+  describe('the scroll padding that keeps a Tab stop clear of the card (N130)', () => {
+    const root = document.documentElement;
+    const tabbed = () => root.hasAttribute('data-sp-tab-focus');
+    const key = (k: string) => fireEvent.keyDown(document.body, { key: k });
+
+    it('is on only while Tab is the last key pressed, and a pointer press or any other key takes it off', async () => {
+      server.served = 'bbbbbbbbbbbb';
+      render(<UpdateCenter userId="user-1" organizationId="org-1" />);
+      await settle();
+      expect(root.hasAttribute('data-sp-update-card')).toBe(true);
+      expect(tabbed()).toBe(false);
+      key('Tab');
+      expect(tabbed()).toBe(true);
+      fireEvent.pointerDown(document.body);
+      expect(tabbed()).toBe(false);
+      key('Tab');
+      key('a');
+      expect(tabbed()).toBe(false);
+      key('Tab');
+      key('Escape');
+      expect(tabbed()).toBe(false);
+      key('Tab');
+      expect(tabbed()).toBe(true);
+    });
+
+    it('is cleared, and its listeners removed, when the card goes away', async () => {
+      server.served = 'bbbbbbbbbbbb';
+      const view = render(<UpdateCenter userId="user-1" organizationId="org-1" />);
+      await settle();
+      key('Tab');
+      expect(tabbed()).toBe(true);
+      view.unmount();
+      expect(tabbed()).toBe(false);
+      expect(root.hasAttribute('data-sp-update-card')).toBe(false);
+      key('Tab');
+      expect(tabbed()).toBe(false);
+    });
+
+    it('is never set when there is no card', async () => {
+      server.unread = false;
+      render(<UpdateCenter userId="user-1" organizationId="org-1" />);
+      await settle();
+      expect(root.hasAttribute('data-sp-update-card')).toBe(false);
+      key('Tab');
+      expect(tabbed()).toBe(false);
+    });
+  });
 });

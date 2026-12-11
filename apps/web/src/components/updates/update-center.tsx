@@ -154,6 +154,7 @@ export function UpdateCenter({
     if (!hasCard || !cardRef.current) {
       root.style.removeProperty('--sp-update-card-offset');
       root.removeAttribute('data-sp-update-card');
+      root.removeAttribute('data-sp-tab-focus');
       return;
     }
     const apply = () => {
@@ -164,8 +165,22 @@ export function UpdateCenter({
     apply();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(apply);
     if (ro && cardRef.current) ro.observe(cardRef.current);
+    // The scroll padding that keeps a Tab stop clear of the card applies only
+    // while Tab is the last key pressed (N130). A pointer press or any other key
+    // takes it off, so a click, a menu returning focus or a typed character
+    // never scrolls the page.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') root.setAttribute('data-sp-tab-focus', '');
+      else root.removeAttribute('data-sp-tab-focus');
+    };
+    const onPointerDown = () => root.removeAttribute('data-sp-tab-focus');
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       ro?.disconnect();
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      root.removeAttribute('data-sp-tab-focus');
       root.style.removeProperty('--sp-update-card-offset');
       root.removeAttribute('data-sp-update-card');
     };
