@@ -282,7 +282,9 @@ export const RELEASES: Release[] = [
     // (the What's New notice and label sheet release) at 2026-12-10T21:25:00Z, so the placeholder is that same minute.
     // Moved again by wn/phone-n105-published (2026-12-10; was: '2026-12-10T21:25:00Z'): the phone release for the select bar More button (N105) is
     // published at 2026-12-10T22:37:00Z, directly below this one, above the What's New notice and label sheet release, so the placeholder is that same minute.
-    publishedAt: '2026-12-10T22:37:00Z',
+    // Moved again by wn/whats-new-1211a (2026-12-11; was: '2026-12-10T22:37:00Z'): 4 releases are published directly below this one, the newest
+    // (the single label on an Avery size release) at 2026-12-11T03:36:00Z, so the placeholder is that same minute.
+    publishedAt: '2026-12-11T03:36:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -370,6 +372,183 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // PUBLISHED 2026-12-11T03:36:00Z: N109 (#1078, merged 1edc5ba6c at 2026-12-11T03:34:26Z; its production deployment succeeded at 03:35:38Z, so publishedAt is a whole minute after it). Web only; N110 (the order print page guard) has no entry: that page has no link in the app.
+  // Claims read against main 1edc5ba6c (apps/web/src/components/inventory), REVIEW-1078 and its delta check (stand-in in real Chrome at 600 dpi against Avery's first label outline, within 0.0012 in):
+  // - The button is 'Label' (barcode-display.tsx:303), the dialog 'Print label' (:313), its button 'Print' (:493); never 'Print barcode'. The size choices are the templates' labels 'Small (Avery 5160 ...)', 'Medium (Avery 5163 ...)', 'Large (Avery 5164 ...)' (label-templates.ts:46-50).
+  // - For the three sheet sizes the label box carries margin: topIn in 0 0 sideIn in (barcode-display.tsx:161-177 sets them from the template only when tpl.kind is 'sheet'; label-print-document.ts:56), and the page rule is @page { size: letter; margin: 0 } (:52), so the place does not depend on Chrome's Margins choice;
+  //   before, the box sat at 0, 0, the paper's corner, 0.5 in above and 0.1875 (5160) or 0.156 (5163, 5164) in left of the sheet's first label. Roll sizes, Custom and Fit to printer print the same document as before (18 of 18 cases identical).
+  // - Barcode and QR code: one document for both, only the picture differs (the dialog's switch reads Barcode and QR code).
+  // - The dialog's own advice for these sizes: barcode-display.tsx:437-441, 'set Scale 100% (not "Fit"), Margins: None'. That is the opposite of the advice for the sheet printed from the labels page (Margins Default, the Avery sheet release below in this file), so each sentence names which print it is about.
+  // - Who is told: the Label button is on the item page, which needs items:read (inventory/[id]/page.tsx:38). Chrome only; not real Avery stock; the print dialog itself was not exercised.
+  {
+    id: 'single-label-prints-at-the-avery-first-label-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'A single label printed from an item on an Avery size prints at the sheet\'s first label',
+    summary:
+      'On the web, the single label printed from the Label button on an item, with the size Small, Medium or Large (Avery 5160, 5163 or 5164), now prints where the sheet\'s first label is, on US Letter paper, instead of in the paper\'s top left corner. This is the Label button on the item page, not the labels page. Checked in Chrome only, and not on real Avery stock yet.',
+    publishedAt: '2026-12-11T03:36:00Z',
+    entries: [
+      {
+        id: 'item-label-button-avery-size-prints-at-the-sheets-first-label',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'A single label from an item\'s Label button prints at the sheet\'s first label on an Avery size',
+        whatChanged:
+          'On an item, press Label, choose the size Small, Medium or Large (Avery 5160, 5163 or 5164) in the Print label dialog and press Print: the label now prints where the sheet\'s first label is, on US Letter paper, instead of in the paper\'s top left corner. This holds for barcode and QR code labels. It is the single label from the item\'s Label button, not the sheet printed from the labels page.',
+        whyItMatters:
+          'Before, the single label landed in the corner of the paper, 0.5 in above and about 0.19 in (5160) or 0.16 in (5163 and 5164) left of the sheet\'s first label.',
+        howItAffectsYou:
+          'Roll sizes, Custom and Fit to printer print as before. For this single label, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. That differs from the sheet printed from the labels page, which keeps Margins on Default. Checked in Chrome only, and not on real Avery stock yet.',
+        whatToDo:
+          'For a single label from an item\'s Label button, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. For a sheet printed from the labels page, keep Margins on Default.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T03:13:00Z: N107 and N108 (#1076, merged 365e0d223 at 2026-12-11T03:07:50Z; its production deployment succeeded at 03:09:00Z, so publishedAt is a whole minute after it). Web only, the Liquid Glass design only.
+  // Claims read against main 365e0d223 (apps/web/src):
+  // - The head grid (styles/liquid-glass/pages/item-detail.css) names a 'tabs' row in the phone template (max-width: 760px, :854, closed ~:877-881 and open ~:886-891:
+  //   'back back' / 'title title' / 'acts more' / 'tabs tabs'), and in the open template at any width (:289-294: 'tabs tabs tabs'); before, those templates named no tabs area, so the
+  //   1fr title column shrank. Walk on a production build (docket n107): title 44 / 44 / 74 / 114 px at 320 / 360 / 390 / 430 before, 288 / 328 / 358 / 398 after; More over Edit at 320, 360 and 390;
+  //   a click on More failed at 320. Classic is untouched (the file is glass-scoped; 20 of 20 cells identical); wider than 760 px with More closed the head is as it was (768 closed: 209 px before and after).
+  // - More actions (components/inventory/item-more-actions.tsx:53-71) is a native details/summary, so a press before hydration opens it (the CSS keys on details[open], :260-290); Enter and Space toggle it
+  //   natively (a summary), and no open prop is written (:33, :53-56), so a reload starts closed. aria-expanded reads false until hydration after a press made while loading: not claimed.
+  // - Who is told: the item page redirects away without items:read (app/(dashboard)/dashboard/inventory/[id]/page.tsx:38). Not on the phone: apps/mobile/app/item/[id].tsx is native, no CSS grid, no disclosure.
+  // Left out on purpose: the Liquid Glass word 'again' (the phone template never had the tabs row since Liquid Glass first shipped, REVIEW-1076 section 2).
+  {
+    id: 'item-page-head-fits-narrow-windows-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Item page: the name fits in a narrow window, and More actions opens on the first press',
+    summary:
+      'On the web, in the Liquid Glass design, on the item page in a narrow window or on a phone-width screen, the item name now uses the full width and the More actions button (the three dots) no longer sits on top of Edit. The More actions button now also opens on the first press while the page is still loading.',
+    publishedAt: '2026-12-11T03:13:00Z',
+    entries: [
+      {
+        id: 'item-page-head-name-uses-the-full-width-in-narrow-windows',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Item page: in a narrow window the item name uses the full width and More actions no longer sits on top of Edit',
+        whatChanged:
+          'On the web, in the Liquid Glass design, on the item page in a window 760 pixels wide or narrower, such as a phone-width screen, the item name now has the full width of the head, with the actions and the More actions button (the three dots) on the row under it. Before, the name was squeezed into a narrow strip, and at 390 pixels wide and narrower the More actions button sat on top of Edit.',
+        whyItMatters:
+          'Before, a long item name was hard to read in a narrow window, and at 320 pixels wide a click on More actions did not land on the button.',
+        howItAffectsYou:
+          'Nothing else about the head changes. The Classic design is as it was, and in a window wider than 760 pixels the head is as it was while More actions is closed.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'item-more-actions-opens-on-the-first-press',
+        category: 'fixed',
+        area: 'Items',
+        title: 'Item page: More actions opens on the first press while the page is still loading',
+        whatChanged:
+          'On the web, in the Liquid Glass design, the More actions button (the three dots) on the item page now opens on the first press, also while the page is still loading. Before, a press made before the page had finished loading did nothing and you had to press again.',
+        whyItMatters:
+          'Before, the button was on the screen before it worked, so the first press was lost.',
+        howItAffectsYou:
+          'Enter and Space on the button still open and close it, and the item page starts with More actions closed each time you open it.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T03:12:00Z: N96 (#1071, merged b13a8f245 at 2026-12-11T03:06:24Z; migration 0537 applied to production at 2026-12-11T03:05Z, before the merge; the web deployment succeeded at 03:07:22Z).
+  // Web only: the phone has no notification switches. Claims read against main 365e0d223:
+  // - The switch: components/settings/notification-preferences-form.tsx:41-46 (label 'Low / out of stock', group push, hint "In-app and push alert to owners, admins and managers when an item falls below its reorder
+  //   point or runs out of stock. Turn off to stop these alerts."), under the group 'In-app and push notifications' (:218). It was hidden by N85 (#1064, the release above in history says nothing about it).
+  // - It stops the alert: supabase/migrations/0537_low_stock_notice_follows_preference.sql inserts a notification for a recipient only if their push_low_stock is true or they have no preferences row; the phone
+  //   push is sent by the trigger on every notification row written (0313 _dispatch_push_for_notification), so no row is no push and no in-app notice. The two arms: a crossing below the reorder point, and
+  //   a drop from above zero to zero or below.
+  // - Default on: notification_preferences.push_low_stock boolean not null default true (0002_inventory.sql:283), and a member with no row is told.
+  // - Who gets the alert: _notify_recipients (0422: owners, admins and managers who are accepted and not disabled), so for other members the switch changes nothing.
+  // - The weekly digest has its own Low / out of stock setting on the same page (components/settings/digest-controls.tsx:35-39); 0537 does not touch it.
+  // - Who is told of this release: the page checks only the session (settings/notifications/page.tsx), so every member sees the switch: no audience (OPEN_TO_EVERY_MEMBER in registry.test.ts).
+  // Not claimed, on purpose: that anyone's alerts stopped. A read-only production count before 0537 found 0 rows with push_low_stock = false (the owner's read-only count), so nobody had it off.
+  {
+    id: 'low-stock-alert-switch-works-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Settings, Notifications: the Low / out of stock switch is shown again and stops the alert',
+    summary:
+      'On the web, Settings, Notifications shows the Low / out of stock switch again, and turning it off now stops both the in-app notice and the phone push you get when an item falls below its reorder point or runs out of stock. It is on until you turn it off. Only owners, admins and managers get this alert.',
+    publishedAt: '2026-12-11T03:12:00Z',
+    entries: [
+      {
+        id: 'low-stock-switch-shown-again-and-stops-the-alert',
+        category: 'fixed',
+        area: 'Settings',
+        title: 'The Low / out of stock switch is shown again, and turning it off stops the alert',
+        whatChanged:
+          'On the web, in Settings, Notifications, under In-app and push notifications, the Low / out of stock switch is shown again. Turn it off and you no longer get the in-app notice or the phone push when an item falls below its reorder point or runs out of stock. The switch is on until you turn it off.',
+        whyItMatters:
+          'Before, the switch did nothing: these alerts came whatever it said.',
+        howItAffectsYou:
+          'Only owners, admins and managers get this alert, so for other members the switch changes nothing. The in-app notice and the phone push stop together. The weekly email digest has its own Low / out of stock setting on the same page, which this switch does not change.',
+        whatToDo:
+          'No action needed. Turn the switch off in Settings, Notifications if you do not want these alerts.',
+        link: { href: '/dashboard/settings/notifications', label: 'Open notification settings' },
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-11T03:11:00Z: N99, N104 and N106 (#1077, merged 5abb3cedd at 2026-12-11T02:24:15Z; its production deployment succeeded at 02:25:08Z; publishedAt is the minute of this release PR, in the past).
+  // Web only. Claims read against main 365e0d223 (apps/web/src), measurements from the #1077 review (REVIEW-1077) and the PR body (docket print3/):
+  // - The three sheets: components/inventory/label-templates.ts:43-50 (small Avery 5160 3 x 10 = 30, medium Avery 5163 2 x 5 = 10, large Avery 5164 2 x 3 = 6; top 0.5 in; side 0.1875, 0.156, 0.156 in;
+  //   column gaps 0.125, 0.188, 0.188 in; row gaps 0; pageSize 'letter'), numbers from Avery's own template PDFs; the page margin is '0.5in 0 0' and the grid's margin-left is the side margin
+  //   (components/inventory/label-sheet.tsx:172-175, :233-235); the grid's gap is used on screen too (:141-143), so the preview's rows touch and the Medium and Large column gap is 0.188 in (was 0.125).
+  // - Before: one gap of 0.125 in between columns and rows, no side margin and a 0.5 in margin on all four sides made a full row 8.125 in wide in 7.5 in, so Chrome printed it at 92.3 percent and a 5160 page held 27;
+  //   and before that the labels never sat where the sheet's labels are (0.5 in from the left where the sheet has 0.19 or 0.16, rows 1.125 in apart where the sheet has 1.0). Now every sheet is at 100 percent
+  //   (the widest is 8.31 in for 5160 and 8.34 in for 5163 and 5164, of 8.5 in): measured 30, 10 and 6 labels a page, 4 pages for 96 small labels.
+  // - Dark border: label-sheet.tsx:176-180, html { color-scheme: light !important } in print. Dark pixel share of page 1 with Background graphics on: 20.83 percent before, 1.04 after (both looks, light and dark),
+  //   and 0.1 percent with it off before and after (REVIEW-1077 S2: nothing to fix with it off). Only the labels page carries the rule among the pages the app links to (the order print page has the same rule and no link).
+  // - Margins: the sheet's top margin is the page's own @page margin (:174). Chrome uses a page's own margins only while Margins is Default; with a page margin of 0 (what None gives) 5160 printed 33, 33, 30 labels
+  //   a page and every label 0.5 in too high; 0.17 in all round (Minimum) shrank the sheet to 98 percent (stand-in with this page's print CSS; the print dialog itself was not exercised: REVIEW-1077 S1).
+  // - US Letter: the page is always letter (pageSize), and on A4 paper the right-hand labels run 0.04 to 0.07 in past the edge (REVIEW-1077 A4). Chrome only: nobody printed Safari, Firefox or Edge; not real Avery stock.
+  // - N106 (only the sheet in print layout, label-sheet.tsx:205-214): no visible change, so no sentence; roll labels measured identical before and after, which the sentence 'Roll labels are unchanged' rests on.
+  // - Who is told: items:read, as the published label sheet entry (notice release below) has; the labels page itself reads the rows on the caller's own session (InventoryService.byIds).
+  // - The Margins advice here is for the LABEL SHEET (Margins Default). The single-label print from an item's Label button (N109, a different window) has its own advice and is a separate release.
+  {
+    id: 'avery-sheet-labels-print-in-the-sheet-positions-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Labels print in the size and the positions of the Avery sheet',
+    summary:
+      'On the web, a sheet of Avery 5160, 5163 or 5164 labels now prints in the size and the positions of the sheet it is named after, on US Letter paper: 30, 10 or 6 labels on a page. Printing the labels page in the Dark theme with Background graphics switched on no longer leaves a dark border round the sheet. Checked in Chrome only, and not on real Avery stock yet.',
+    publishedAt: '2026-12-11T03:11:00Z',
+    entries: [
+      {
+        id: 'avery-sheet-labels-print-in-the-sheet-size-and-positions',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'A sheet of Avery labels prints in the size and the positions of the sheet',
+        whatChanged:
+          'When you print a sheet of Avery 5160, 5163 or 5164 labels from the labels page, the labels now come out in the size and the positions of the sheet they are named after, on US Letter paper: 30, 10 or 6 labels on a page, with the sheet\'s margins and the space between labels. Before, the labels were not in the sheet\'s positions, and a full row came out about 8 percent smaller, so a 5160 page held 27. The preview on the screen now shows the labels as the sheet has them: the rows touch, and the space between the two columns of Medium and Large is a little wider.',
+        whyItMatters:
+          'A sheet of die-cut labels only lines up when the labels are where the sheet has them.',
+        howItAffectsYou:
+          'Roll labels are unchanged. For a sheet, keep Margins on Default and Scale on 100 in the print dialog: the sheet\'s top margin is the page\'s own margin, and Chrome does not use it when Margins is set to None, Minimum or Custom, so the labels move. The page is always US Letter, so on A4 paper the right-hand labels run a little past the edge. Checked in Chrome only, and not on real Avery stock yet.',
+        whatToDo:
+          'When you print a sheet from the labels page, keep Margins on Default and Scale on 100 in Chrome\'s print dialog. If a sheet is off, tell us which one.',
+        audience: { anyPermission: ['items:read'] },
+      },
+      {
+        id: 'label-sheet-dark-theme-prints-no-dark-border',
+        category: 'fixed',
+        area: 'Inventory',
+        title: 'Printing the labels page in the Dark theme no longer leaves a dark border',
+        whatChanged:
+          'When you print the labels page in the Dark theme with Background graphics switched on in the print dialog, the margin round a sheet of labels now comes out white. This holds in Liquid Glass and in Classic.',
+        whyItMatters:
+          'Before, the margin round the sheet came out near black in the Dark theme.',
+        howItAffectsYou:
+          'With Background graphics off, which is how Chrome\'s print dialog starts, there was nothing to fix, so nothing changes then.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['items:read'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-10T22:37:00Z: N105 (#1072, merged e9341f1a8 at 2026-12-10T22:00Z; docket walk T9, row N9). It reached phones with the OTA for runtime 1.5.0 built
   // from main 24c9af92a (update group 63a5f0b7-2d16-48ab-8d53-e74f3bb8f518, update id 01a26219-dea7-7d19-a89b-b31ddbbf99fd, created 2026-12-10T22:36:32Z), so publishedAt is the
   // first whole minute after it. Runtime 1.4.0 got no update (refused by the native check), which is what the summary's sentence about older versions says.
@@ -441,6 +620,8 @@ export const RELEASES: Release[] = [
   // Who is told: the notice reaches every member; the label sheet is told to those who can read items (the Print labels link's own gate).
   // Left out on purpose: the order print page's left edge and its pages (the page has had no link in the app since 8c4feb679; same rule
   // as D6 at the web list limits release). Its code fixes stay.
+  // Corrected by wn/whats-new-1211a (2026-12-11): the 92.3 percent above (7.5 in of page for 8.125 in of sheet) was true until #1077 (N104, 5abb3cedd, live 2026-12-11T02:25Z); since then
+  // the three sheets are 8.31 and 8.34 in wide on 8.5 in with no page side margin and print at 100 percent, so the entry's howItAffectsYou no longer says smaller.
   {
     id: 'notice-print-and-label-sheet-pages-2026-12',
     revision: 1,
@@ -472,8 +653,13 @@ export const RELEASES: Release[] = [
           'When you print the labels page, or save it as a PDF, every label now comes out. Before, a sheet with more labels than fit on one page printed only the labels that fit on its first page, and a roll of thermal labels printed only its first label, however many labels you had chosen. This covers every sheet size and every roll size, in both designs and in the Light and Dark themes, and a label is no longer split between two pages.',
         whyItMatters:
           'Before, the rest of the labels you had chosen were missing from the paper, with nothing on the screen to say so.',
+        // Corrected (wording only, revision kept) by wn/whats-new-1211a (2026-12-11) when #1077 (N104, 5abb3cedd) set the sheets to the Avery sizes and positions at 100
+        // percent of the page, so the labels no longer come out smaller (was: "On a sheet with a full row of labels across the page, the labels come out slightly smaller
+        // than before, because the browser now fits the whole width of the sheet on the page. Before, the right edge of the right-hand labels was cut off. A roll label comes out at
+        // the size of the roll. Otherwise only how many come out changes: a long sheet now comes out as several pages, and a roll comes out as one label for each label on the
+        // roll. Nothing changes on the screen."). The last sentence went too: the preview on the screen now shows the sheet's own gaps (N104).
         howItAffectsYou:
-          'On a sheet with a full row of labels across the page, the labels come out slightly smaller than before, because the browser now fits the whole width of the sheet on the page. Before, the right edge of the right-hand labels was cut off. A roll label comes out at the size of the roll. Otherwise only how many come out changes: a long sheet now comes out as several pages, and a roll comes out as one label for each label on the roll. Nothing changes on the screen.',
+          'A sheet of Avery labels now prints at the size of the sheet. A roll label comes out at the size of the roll. Otherwise only how many come out changes: a long sheet now comes out as several pages, and a roll comes out as one label for each label on the roll.',
         whatToDo: 'No action needed. If you printed a long sheet or a roll before this change, check that every label came out.',
         audience: { anyPermission: ['items:read'] },
       },

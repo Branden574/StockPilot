@@ -39,6 +39,11 @@ const PHONE_UPDATE_CREATED = '2026-12-10T17:31:40.726Z';
 // Re-pinned by wn/whats-new-1210f (2026-12-10; was: every pinned RELEASES index and slice, the id, status, draft and read lists, and the Liquid Glass placeholder minute 2026-12-10T17:32:00Z): five releases are published directly below the Liquid Glass placeholder (the What's New notice and label sheet release at 1, the phone Sign out release at 2, the rack counts and warehouses release at 3, the notification switches release at 4 and the portal access release at 5), so the Grid one-column phone release to the filtered counts phone release are at 6 to 9, every release from the old index 8 is two places lower, the lists of newer releases take the five ids, the Liquid Glass placeholder is the only draft and takes 2026-12-10T21:25:00Z. Nothing is loosened.
 const phoneOneColumnRead = { release_id: PHONE_ID, revision: 1, dismissed_at: null, opened_at: '2026-12-10T17:33:00Z', read_at: '2026-12-10T17:33:00Z' };
 // Re-pinned by wn/phone-n105-published (2026-12-10; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T21:25:00Z): the phone select bar More release (N105) is published at 1, directly below the Liquid Glass placeholder, so the What's New notice and label sheet release and every release below it are one place lower, the lists of newer releases take the new id, and the placeholder takes 2026-12-10T22:37:00Z. Nothing is loosened.
+// Re-pinned by wn/whats-new-1211a (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T22:37:00Z): 4 releases are published at 1 to 4, directly below the Liquid Glass placeholder, so the phone select bar More release and every release below it are 4 places lower, the lists of newer releases take the 4 new ids, and the placeholder takes 2026-12-11T03:36:00Z. Nothing is loosened.
+const wn1211Read0 = { release_id: 'single-label-prints-at-the-avery-first-label-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' };
+const wn1211Read1 = { release_id: 'item-page-head-fits-narrow-windows-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' };
+const wn1211Read2 = { release_id: 'low-stock-alert-switch-works-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' };
+const wn1211Read3 = { release_id: 'avery-sheet-labels-print-in-the-sheet-positions-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' };
 const selectBarRead = { release_id: 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T22:38:00Z', read_at: '2026-12-10T22:38:00Z' };
 const noticePrintRead = { release_id: 'notice-print-and-label-sheet-pages-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
 const phoneSignOutRead = { release_id: 'phone-sign-out-ends-this-phone-only-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T21:26:00Z', read_at: '2026-12-10T21:26:00Z' };
@@ -69,9 +74,9 @@ describe('the PO import release: order, status and date', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
-    expect(RELEASES[7]?.id).toBe(PHONE_ID);
-    expect(RELEASES[8]?.id).toBe(WEB_ID);
-    expect(RELEASES[9]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    expect(RELEASES[11]?.id).toBe(PHONE_ID);
+    expect(RELEASES[12]?.id).toBe(WEB_ID);
+    expect(RELEASES[13]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
@@ -79,9 +84,9 @@ describe('the PO import release: order, status and date', () => {
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T11:01:45Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: toBe(WEB_AT) and the newest published release this one): the Grid one-column phone release is published at 2026-12-10T17:32:00Z above this one, so the placeholder takes that minute and that release is the newest published release.
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T22:37:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T03:36:00Z');
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(WEB_AT));
-    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('phone-select-bar-more-at-the-largest-text-sizes-2026-12');
+    expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('single-label-prints-at-the-avery-first-label-2026-12');
     expect(web_().entries.map((e) => e.id)).toEqual([WEB_ENTRY]);
     expect(web_().title).toBe('Purchase order imports: long item descriptions wrap and the Internal item picker stays on screen');
     expect(phone_().title).toBe('Phone: the Items and Books Grid is one card per row at the largest text sizes');
@@ -140,8 +145,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(WEB_ID);
     expect(visibleReleases(RELEASES, noModule).map((r) => r.id)).not.toContain(WEB_ID);
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: nothing read): the Grid one-column phone release is the newest notice, so it is read first and this release is the next notice.
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-select-bar-more-at-the-largest-text-sizes-2026-12');
-    expect(buildReleaseList(RELEASES, everything, [selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead], null).latestUnread?.id).toBe(WEB_ID);
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('single-label-prints-at-the-avery-first-label-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [wn1211Read0, wn1211Read1, wn1211Read2, wn1211Read3, selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead], null).latestUnread?.id).toBe(WEB_ID);
   });
 });
 
@@ -149,8 +154,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
 describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
   it('sits below the five newer releases and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[7]?.id).toBe(PHONE_ID);
-    expect(RELEASES[8]?.id).toBe(WEB_ID);
+    expect(RELEASES[11]?.id).toBe(PHONE_ID);
+    expect(RELEASES[12]?.id).toBe(WEB_ID);
     expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
     expect(phone_().publishedAt).toBe(PHONE_AT);
@@ -159,7 +164,7 @@ describe('the N93 phone release: published, offered to the readers its entry rea
     expect(Date.parse(PHONE_AT) - Date.parse(PHONE_UPDATE_CREATED)).toBeLessThan(60_000);
     expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse(web_().publishedAt));
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T22:37:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T03:36:00Z');
     expect(phone_().entries.map((e) => e.id)).toEqual([PHONE_ENTRY]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
@@ -171,10 +176,10 @@ describe('the N93 phone release: published, offered to the readers its entry rea
     expect(visibleReleases(RELEASES, noPermission).map((r) => r.id)).not.toContain(PHONE_ID);
     const list = buildReleaseList(RELEASES, everything, [], null);
     expect(list.releases.map((r) => r.id)).toContain(PHONE_ID);
-    expect(list.releases[6]?.id).toBe(PHONE_ID);
-    expect(buildReleaseList(RELEASES, everything, [selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead], null).latestUnread?.id).toBe(PHONE_ID);
-    expect(legacyAnnouncementsFor(RELEASES, everything, { 'phone-select-bar-more-at-the-largest-text-sizes-2026-12': true, 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true, 'notification-switches-stop-in-app-and-push-2026-12': true, 'portal-says-when-access-could-not-be-checked-2026-12': true }).map((a) => a.id)).toContain(PHONE_ID);
-    expect(buildReleaseList(RELEASES, everything, [selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead], null).latestUnread?.id).not.toBe(PHONE_ID);
+    expect(list.releases[10]?.id).toBe(PHONE_ID);
+    expect(buildReleaseList(RELEASES, everything, [wn1211Read0, wn1211Read1, wn1211Read2, wn1211Read3, selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead], null).latestUnread?.id).toBe(PHONE_ID);
+    expect(legacyAnnouncementsFor(RELEASES, everything, { 'single-label-prints-at-the-avery-first-label-2026-12': true, 'item-page-head-fits-narrow-windows-2026-12': true, 'low-stock-alert-switch-works-2026-12': true, 'avery-sheet-labels-print-in-the-sheet-positions-2026-12': true, 'phone-select-bar-more-at-the-largest-text-sizes-2026-12': true, 'notice-print-and-label-sheet-pages-2026-12': true, 'phone-sign-out-ends-this-phone-only-2026-12': true, 'rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12': true, 'notification-switches-stop-in-app-and-push-2026-12': true, 'portal-says-when-access-could-not-be-checked-2026-12': true }).map((a) => a.id)).toContain(PHONE_ID);
+    expect(buildReleaseList(RELEASES, everything, [wn1211Read0, wn1211Read1, wn1211Read2, wn1211Read3, selectBarRead, noticePrintRead, phoneSignOutRead, rackCountsRead, notificationSwitchesRead, portalAccessRead, phoneOneColumnRead], null).latestUnread?.id).not.toBe(PHONE_ID);
     expect(legacyAnnouncementsFor(RELEASES, everything, { [PHONE_ID]: true }).map((a) => a.id)).not.toContain(PHONE_ID);
     // A member the entry does not reach (no items:read) is never offered it, in the list, the notice or an old phone's announcements.
     const none = buildReleaseList(RELEASES, noPermission, [], null);
@@ -185,7 +190,7 @@ describe('the N93 phone release: published, offered to the readers its entry rea
 
   it('is in the key /api/version serves, at revision 1, directly after the five newer releases', () => {
     expect(registryFingerprint(RELEASES)).toContain(PHONE_ID);
-    expect(registryFingerprint(RELEASES).startsWith(`phone-select-bar-more-at-the-largest-text-sizes-2026-12@1:published|notice-print-and-label-sheet-pages-2026-12@1:published|phone-sign-out-ends-this-phone-only-2026-12@1:published|rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12@1:published|notification-switches-stop-in-app-and-push-2026-12@1:published|portal-says-when-access-could-not-be-checked-2026-12@1:published|${PHONE_ID}@1:published`)).toBe(true);
+    expect(registryFingerprint(RELEASES).startsWith(`single-label-prints-at-the-avery-first-label-2026-12@1:published|item-page-head-fits-narrow-windows-2026-12@1:published|low-stock-alert-switch-works-2026-12@1:published|avery-sheet-labels-print-in-the-sheet-positions-2026-12@1:published|phone-select-bar-more-at-the-largest-text-sizes-2026-12@1:published|notice-print-and-label-sheet-pages-2026-12@1:published|phone-sign-out-ends-this-phone-only-2026-12@1:published|rack-counts-in-place-and-warehouses-in-transfer-stock-2026-12@1:published|notification-switches-stop-in-app-and-push-2026-12@1:published|portal-says-when-access-could-not-be-checked-2026-12@1:published|${PHONE_ID}@1:published`)).toBe(true);
     expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== PHONE_ID)));
   });
 
