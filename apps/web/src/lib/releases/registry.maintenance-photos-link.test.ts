@@ -44,9 +44,10 @@ describe('the maintenance photos link release', () => {
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[48]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     // Re-pinned by n85-notification-wording (2026-12-10; was: every pinned index of RELEASES from 5 down one number lower): the N85 web draft is added at index 5, directly below the filtered counts phone release, so every release from the old index 5 is one place lower. Nothing is loosened.
     // Re-pinned by n77-n86-phone-signout (2026-12-10; was: every pinned RELEASES index of 6 and above one number lower, and the lists of releases without the N77 phone draft): the N77 phone draft is added at index 6, directly below the N85 web draft, so every release from the old index 6 is one place lower and the lists of releases take it too. Nothing is loosened.
-    expect(RELEASES[65]?.id).toBe('stock-entry-guards-2026-12');
-    expect(RELEASES[66]?.id).toBe(ID);
-    expect(RELEASES[67]?.id).toBe(PO_ID);
+    // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, and the lists of drafts): one phone release is added as a DRAFT at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower and every list of drafts takes its id. A draft is in no visible list, so those are unchanged. Nothing is loosened.
+    expect(RELEASES[66]?.id).toBe('stock-entry-guards-2026-12');
+    expect(RELEASES[67]?.id).toBe(ID);
+    expect(RELEASES[68]?.id).toBe(PO_ID);
     expect(release().status).toBe('published');
     expect(release().revision).toBe(1);
   });

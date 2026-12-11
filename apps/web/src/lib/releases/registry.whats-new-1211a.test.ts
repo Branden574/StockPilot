@@ -52,14 +52,15 @@ describe('the four releases: order, status, minutes and offering', () => {
   it('are published, newest first, below the five releases of wn/whats-new-1211b and above the select bar release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
-    expect(RELEASES.slice(6, 11).map((r) => r.id)).toEqual([
+    // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, and the lists of drafts): one phone release is added as a DRAFT at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower and every list of drafts takes its id. A draft is in no visible list, so those are unchanged. Nothing is loosened.
+    expect(RELEASES.slice(7, 12).map((r) => r.id)).toEqual([
       SINGLE,
       HEAD,
       SWITCH,
       SHEETS,
       SELECT_BAR,
     ]);
-    expect(RELEASES[11]!.id).toBe(NOTICE);
+    expect(RELEASES[12]!.id).toBe(NOTICE);
     for (const id of [SINGLE, HEAD, SWITCH, SHEETS]) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');

@@ -80,9 +80,10 @@ describe('the PO import release: order, status and date', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
-    expect(RELEASES[16]?.id).toBe(PHONE_ID);
-    expect(RELEASES[17]?.id).toBe(WEB_ID);
-    expect(RELEASES[18]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, and the lists of drafts): one phone release is added as a DRAFT at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower and every list of drafts takes its id. A draft is in no visible list, so those are unchanged. Nothing is loosened.
+    expect(RELEASES[17]?.id).toBe(PHONE_ID);
+    expect(RELEASES[18]?.id).toBe(WEB_ID);
+    expect(RELEASES[19]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
@@ -160,8 +161,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
 describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
   it('sits below the five newer releases and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[16]?.id).toBe(PHONE_ID);
-    expect(RELEASES[17]?.id).toBe(WEB_ID);
+    expect(RELEASES[17]?.id).toBe(PHONE_ID);
+    expect(RELEASES[18]?.id).toBe(WEB_ID);
     expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
     expect(phone_().publishedAt).toBe(PHONE_AT);

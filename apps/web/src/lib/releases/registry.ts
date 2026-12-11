@@ -374,6 +374,131 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // DRAFT: the phone update of 2026-12-11 (JS only, runtime 1.5.0; not released when this was written). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
+  // 9723a9a0b), #1088 (N112, N113, N114, N115, N119, b2c9fb5d8), #1091 (N154, dddbbaa79) and #1093 (N158, 066f93d92). It stays a draft because it reaches phones only with the
+  // next phone update: a draft never leaves the server (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
+  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
+  //   1. change `status: 'draft'` to `status: 'published'`;
+  //   2. set `publishedAt` to the whole minute at or after the update went live (it must be later than the procedure video release below, 2026-12-11T16:43:00Z, and may
+  //      not be in the future); today it holds that release's minute only so that dates do not increase going down;
+  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute;
+  //   4. re-pin the release tests as the earlier phone drafts did, and edit the DRAFT TEST lines in registry.whats-new-1211c.test.ts (status, date, and the test that the
+  //      draft is offered to nobody) to say published. It is already in the position it keeps: directly below the Liquid Glass draft, above the procedure video release;
+  //   5. read each sentence against the code at the head the update was built from, and check that every PR above is in that build.
+  // Texts: N111 is REVIEW-1082's C7 sentence; N116 and N118 are REVIEW-1087's R5 sentences and N117 its third (optional, kept as a small entry); the list screens entry is
+  // #1088's drafted entry with "label, count or switch" (REVIEW-1088 delta, note 5); N154 and N158 are the replacement texts in the bodies of #1091 and #1093 after their reviews.
+  // The sentence that Release and Reassign are no longer under the Post button is NOT used (REVIEW-1093: a count started from a filter still opens Release at 674 on an iPhone SE).
+  // Who is told: Maintenance (the page checks a request permission and the Maintenance requests module, as the earlier Maintenance entry), the two cycle count entries (what the
+  // count page and its sheets check, as the filtered counts release), and everybody for the sign-in offer, the error screen, Locations (open to every member) and the list screens.
+  // None of these entries has a link.
+  {
+    id: 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Phone: the Face ID or Touch ID offer, warehouse names on Locations, and easier reading at the largest text sizes',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID, Locations shows each location\'s warehouse, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
+    publishedAt: '2026-12-11T16:43:00Z',
+    entries: [
+      {
+        id: 'phone-offers-face-id-or-touch-id-after-password-sign-in',
+        category: 'new',
+        area: 'Signing in',
+        title: 'After a password sign-in, the phone offers to turn on Face ID or Touch ID',
+        whatChanged:
+          'After you sign in with your password, the phone app now offers to turn on Face ID or Touch ID, so next time you can unlock with a look or a touch. It asks only on a phone that has Face ID or Touch ID set up.',
+        whyItMatters:
+          'Before, the phone did not offer this after a password sign-in, so you had to find the setting yourself.',
+        howItAffectsYou:
+          'The offer appears once after each password sign-in, after your authenticator code if your account uses one. Not now closes it. Enable asks the phone to confirm it is you, and after that the app is locked behind Face ID or Touch ID when you open it. A sign-in with Face ID or Touch ID does not show the offer. The Home tour offer and What\'s New wait until you have answered it.',
+        whatToDo: 'No action needed. When the offer appears, choose Enable or Not now.',
+      },
+      {
+        id: 'phone-locations-show-their-warehouse',
+        category: 'improved',
+        area: 'Locations',
+        title: 'On the phone, a location shows its warehouse under its name',
+        whatChanged:
+          'On the phone, a location now shows its warehouse under its name, so the Staging and Unplaced spots of different warehouses are easy to tell apart. Only warehouses you work in are named.',
+        whyItMatters:
+          'Before, the Staging and Unplaced spots of two warehouses looked the same in the list.',
+        howItAffectsYou:
+          'A location that belongs to no warehouse shows nothing extra, and a warehouse you do not work in is not named.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-maintenance-requests-switch-is-easier-to-tap',
+        category: 'fixed',
+        area: 'Maintenance',
+        title: 'The My requests and All requests switch on Maintenance is easier to tap',
+        whatChanged:
+          'On Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
+        whyItMatters:
+          'Before, the part of the switch that took a tap was a little shorter than the switch itself, so a tap near its top or bottom edge could miss.',
+        howItAffectsYou:
+          'The switch looks the same and shows the same requests as before.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: ['maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'phone-error-screen-clock-and-battery-readable',
+        category: 'fixed',
+        area: 'App',
+        title: 'The clock and battery stay readable on the error screen in light mode',
+        whatChanged:
+          'On the phone, the clock and battery stay readable on the error screen in light mode.',
+        whyItMatters:
+          'Before, the clock and battery were dark on the dark error screen when the phone was in light mode.',
+        howItAffectsYou:
+          'Only the colour of the clock and battery changes. The rest of the error screen is as it was.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-easier-to-read-at-the-largest-text-sizes',
+        category: 'improved',
+        area: 'Text size',
+        title: 'Easier to read at the largest text size',
+        whatChanged:
+          'At the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
+        whyItMatters:
+          'Before, at the largest text sizes the label or switch beside a name left the name only a letter or two wide, the Release and Reassign sheets were taller than the screen, and the sentence under the sign-in heading pushed the email field off the first screen.',
+        howItAffectsYou:
+          'At the largest text sizes the sentence under the sign-in heading is shortened to "Pick up where you left off." At the other text sizes these screens look as before. At every size the Release and Reassign sheets now scroll as one page, with Cancel and the action button pinned below.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-count-post-button-stays-one-line-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The cycle count Post button stays one line at the largest text sizes',
+        whatChanged:
+          'In the mobile app, at the largest text sizes the Post button on a cycle count stays one line tall, so more of the count shows above it.',
+        whyItMatters:
+          'Before, at the largest text sizes the button\'s words wrapped to two, three or four lines, and the button covered from over a quarter to half of a small phone\'s screen.',
+        howItAffectsYou:
+          'At the largest text sizes the button\'s words stop growing at the size of the app\'s other buttons. At the other text sizes nothing changes.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The cycle count title keeps its width at the largest text sizes',
+        whatChanged:
+          'In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count\'s title instead of beside it, so the title has the full width. In Liquid Glass, the count\'s reference has its own row under Back and the sync status.',
+        whyItMatters:
+          'Before, at the largest text sizes, in a workspace with AI Scan on, the two buttons squeezed the title into a narrow column and pushed Release and Reassign about a third of a screen down, off the first screen of a small phone.',
+        howItAffectsYou:
+          'On a small phone, Release and Reassign are now on the first screen for most counts. A count started from a filter is still long enough to need one swipe.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-11T16:43:00Z: N140, N141 and N153 (#1084, merged d5ad23bca at 2026-12-11T16:40:57Z; its production deployment succeeded at 16:42:07Z, so publishedAt is a whole minute after it). Web only.
   // Texts are REVIEW-1084's (R1 for the video, R2 for the map; both "my texts, character for character" in its delta), with the delta's optional N153 sentence added to the map entry.
   // - N140: video-player.tsx:93 holds the message 'This video failed to load — its link may have expired. Refresh the page to try again.'; the Procedures list thumbnail shows the plain colour placeholder when it cannot be shown. Nothing about the phone changed.
