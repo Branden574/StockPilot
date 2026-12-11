@@ -418,9 +418,10 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned for N67 review (Classic is meant to change: "Sign in with Touch ID" draws the
   // fingerprint glyph, as the lock screen does, instead of the face). Before this the pin was
   // 1fdc7ebf...8f10.
+  // Re-pinned by fix/n116-n118-phone (N116: Classic is meant to change: the Face ID / Touch ID offer after a password sign-in is shown from the root, not inside this screen, which the redirect unmounts first; nothing is drawn differently). Before this the pin was f65d5f3a...896d.
   // prettier-ignore
   'app/(auth)/sign-in.tsx':
-    'f65d5f3a70a3693fd3bc70f23b346ae0597a417448b2ed7ada36ec38cc31896d',
+    'c0c241e703a26e353e7d19bccfc9baaf671493d4dfb1f5bd6d54fd86212987d6',
   // prettier-ignore
   'app/(auth)/welcome.tsx':
     '84d2fa5ad3c05268760c3d9f1e111abf5b23053a875f31e2a72b45f1696ab93c',
@@ -864,7 +865,8 @@ export const CLASSIC_PINS: Readonly<Record<string, string>> = {
   // Re-pinned with the owner's yes for B86 (Classic is meant to change: the list is read in full).
   // Before this the pin was 3c31c776...a9d6.
   'src/screens/categories.tsx': '779977b0f8bff7a0a5b3d4cf6d5ca768cb841920ded936c934448c585d905568',
-  'src/screens/locations.tsx': '1555608ee36096b69974e2e8d4267699bdb2736337cd36bc0f294ff8f9d21389',
+  // Re-pinned by fix/n116-n118-phone (N118: Classic is meant to change: each location row names its warehouse under the name, so the Staging and Unplaced rows of two warehouses can be told apart). Before this the pin was 1555608e...9389.
+  'src/screens/locations.tsx': 'c0128f180d84bec9aeabc88f8264cbeff4978b3446f3c0ffa64e112740c76616',
   // Re-pinned for B55 (Classic is meant to change: the list says when it shows only the first rows).
   // Before this the pin was 432d5df0...4a52.
   // Re-pinned for B61 part 2 (Classic is meant to change: at the accessibility text sizes a

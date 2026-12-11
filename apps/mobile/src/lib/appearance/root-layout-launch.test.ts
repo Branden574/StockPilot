@@ -95,6 +95,7 @@ vi.mock('@/components/mfa-challenge-screen', () => ({
   MfaChallengeScreen: 'MfaChallengeScreen',
 }));
 vi.mock('@/components/onboarding/whats-new', () => ({ WhatsNew: 'WhatsNew' }));
+vi.mock('@/components/biometric-offer-host', () => ({ BiometricOfferHost: 'BiometricOfferHost' }));
 vi.mock('@/components/update-prompt-host', () => ({ UpdatePromptHost: 'UpdatePromptHost' }));
 vi.mock('@/lib/account-eviction', () => ({
   clearSessionEnded: () => undefined,
