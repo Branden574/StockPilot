@@ -121,9 +121,10 @@ export default async function ReportsPage() {
   // data path check again.
   const optional = ['lot_serial', 'orders', 'books', 'bundles', 'purchase_orders'] as const;
   // moduleAnswer: a state that could not be read is never a hub that leaves
-  // cards out as if modules were off. It is this page's own failed state: the
-  // title stays, with "We couldn't load reports" and Try again (N152), not the
-  // dashboard's crash card.
+  // cards out as if modules were off. It throws ModulesUnavailableError, which
+  // readInPage throws again (the "We couldn't check your access" card, N156);
+  // any other failed read here is this page's own failed state: the title
+  // stays, with "We couldn't load reports" and Try again (N152).
   const modulesRead = await readInPage(
     'dashboard.reports.modules',
     Promise.all(optional.map(async (m) => moduleAnswer(await checkModuleAccess(m)))),

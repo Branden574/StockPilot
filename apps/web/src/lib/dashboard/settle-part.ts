@@ -1,13 +1,9 @@
 import 'server-only';
 
 import type { OverviewPart } from '@/components/dashboard/widgets/parts';
-import { isControlFlow } from '@/lib/control-flow';
 import { reportError } from '@/lib/error-reporter';
-import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
-import { ForbiddenError } from '@/lib/auth/warehouse';
-import { isSessionEndedError } from '@/lib/auth/session-ended';
-import { ModulesUnavailableError } from '@/lib/modules/module-state';
-import { ServiceError } from '@/server/services/context';
+
+import { mustReachPage } from './must-reach-page';
 
 /**
  * Await one of the Overview's reads so that a failed read marks its part and
@@ -28,14 +24,7 @@ export async function settlePart<T>(
   try {
     return await read;
   } catch (e) {
-    if (
-      isControlFlow(e) ||
-      isSessionEndedError(e) ||
-      e instanceof ForbiddenError ||
-      e instanceof ModulesUnavailableError ||
-      e instanceof OrganizationRowUnavailableError ||
-      (e instanceof ServiceError && e.code !== 'internal_error')
-    ) {
+    if (mustReachPage(e)) {
       throw e;
     }
     failed.add(part);
