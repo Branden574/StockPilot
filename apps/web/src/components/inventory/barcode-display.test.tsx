@@ -113,13 +113,11 @@ describe('BarcodeDisplay: the print window', () => {
       inner: `width:${inch(30)};height:${inch(50)};`,
       transform: 'translate(-50%,-50%) rotate(90deg)',
     },
-    // Re-pinned by print-n109-n110 (2026-12-10; was: @page margin 0 for every size): an Avery size prints at the sheet's first label, so its page has the template's top margin (N109).
     {
       name: 'Medium (Avery 5163) on letter',
       size: 'medium',
       rotate: false,
       page: 'letter',
-      margin: '0.5in 0 0',
       box: 'width:4in;height:2in;',
       inner: 'width:4in;height:2in;',
       transform: 'translate(-50%,-50%)',
@@ -136,7 +134,7 @@ describe('BarcodeDisplay: the print window', () => {
   ])('keeps what prints for $name: the @page size and the label box', async (c) => {
     const { css } = await printWindowDocument(c.size, c.rotate);
     const flat = squash(css);
-    expect(flat).toContain(squash(`@page { size: ${c.page}; margin: ${c.margin ?? '0'}; }`));
+    expect(flat).toContain(squash(`@page { size: ${c.page}; margin: 0; }`));
     expect(flat).toContain(squash('html,body{margin:0;padding:0;background:#fff;}'));
     expect(flat).toContain(
       squash(`.lbl{ box-sizing:border-box;${c.box} position:relative;overflow:hidden;`),
@@ -150,25 +148,26 @@ describe('BarcodeDisplay: the print window', () => {
     expect(css).not.toMatch(/device-width|@viewport|zoom/);
   });
 
-  // N109: on an Avery size the one label prints at the sheet's first label, from the template's numbers (the top margin is
-  // the page's own, the side margin is the label box's); a roll or fit to printer has neither.
+  // N109: on an Avery size the one label prints at the sheet's first label, from the template's numbers, and both offsets are
+  // on the label box with the page margin 0, so the place does not depend on the print dialog's Margins (the dialog's own
+  // advice is None, which replaces a page's margin); a roll or fit to printer has no offset.
   it.each([
-    { size: 'small', top: '0.5in', side: '0.1875in' },
-    { size: 'medium', top: '0.5in', side: '0.156in' },
-    { size: 'large', top: '0.5in', side: '0.156in' },
+    { size: 'small', offset: '0.5in 0 0 0.1875in' },
+    { size: 'medium', offset: '0.5in 0 0 0.156in' },
+    { size: 'large', offset: '0.5in 0 0 0.156in' },
   ])("starts the $size Avery label where the sheet's first label is", async (c) => {
     const { css } = await printWindowDocument(c.size);
     const flat = squash(css);
-    expect(flat).toContain(squash(`@page { size: letter; margin: ${c.top} 0 0; }`));
+    expect(flat).toContain(squash('@page { size: letter; margin: 0; }'));
     expect(flat).toContain(
-      squash(`position:relative;overflow:hidden;background:#fff;margin-left:${c.side};`),
+      squash(`position:relative;overflow:hidden;background:#fff;margin:${c.offset};`),
     );
   });
 
   it.each([undefined, 'thermal-50x30', 'custom'])('keeps no margin at all for %s', async (size) => {
     const { css } = await printWindowDocument(size);
     expect(squash(css)).toMatch(/@page\{size:[^;]+;margin:0;\}/);
-    expect(css).not.toMatch(/margin-left/);
+    expect(css).not.toMatch(/\.lbl\{[^}]*\bmargin:/);
   });
 });
 

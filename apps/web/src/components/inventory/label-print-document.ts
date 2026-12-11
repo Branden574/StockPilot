@@ -7,7 +7,7 @@ export interface LabelPrintOptions {
   /** CSS @page size: 'letter' for an Avery sheet, the label size for a roll, 'auto' for fit to printer. */
   pageSize: string;
   rotate: boolean;
-  /** An Avery sheet: where the first label starts, from the top of the sheet (the page's own margin) and from its left edge. */
+  /** An Avery sheet: where the first label starts, from the top of the sheet and from its left edge (margins of the label box, so the place does not depend on the print dialog's Margins). */
   topIn?: number;
   sideIn?: number;
 }
@@ -49,11 +49,11 @@ export function buildLabelPrintHtml({
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Label</title>
 <style>
-@page { size: ${pageSize}; margin: ${topIn > 0 ? `${topIn}in 0 0` : '0'}; }
+@page { size: ${pageSize}; margin: 0; }
 html,body{margin:0;padding:0;background:#fff;}
 .lbl{
   box-sizing:border-box;${boxCss}
-  position:relative;overflow:hidden;background:#fff;${sideIn > 0 ? `margin-left:${sideIn}in;` : ''}
+  position:relative;overflow:hidden;background:#fff;${topIn > 0 || sideIn > 0 ? `margin:${topIn}in 0 0 ${sideIn}in;` : ''}
   break-after:avoid;page-break-after:avoid;
 }
 .inner{

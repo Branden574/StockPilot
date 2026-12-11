@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { buildLabelPrintHtml } from './label-print-document';
 import { TEMPLATES, type Template } from './label-templates';
@@ -22,6 +22,11 @@ const PDFTOPPM = [
   '/usr/bin/pdftoppm',
 ].find((p) => existsSync(p));
 const DPI = 300;
+const dirs: string[] = [];
+const track = (d: string) => (dirs.push(d), d);
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
 
 /** The black box's left, top, width and height in inches, read from page 1 of the PDF. */
 function blackBox(pdf: string, dir: string): { left: number; top: number; w: number; h: number } {
@@ -57,9 +62,18 @@ function blackBox(pdf: string, dir: string): { left: number; top: number; w: num
   };
 }
 
-async function printToPdf(html: string, dir: string, name: string): Promise<string> {
+async function printToPdf(
+  html: string,
+  dir: string,
+  name: string,
+  margins: 'default' | 'none' = 'default',
+): Promise<string> {
   // Only the label box matters: paint it, drop the content and the script (it asks to print on load).
-  const probe = html
+  // Margins: Default = the page's own @page margin applies. Margins: None (the app's own advice) replaces it with 0, which is
+  // what this does to the page rule (the PDF margin option is ignored when the page's own size is preferred).
+  const printed =
+    margins === 'none' ? html.replace(/(@page\s*\{[^}]*margin:)[^;]*;/, '$1 0;') : html;
+  const probe = printed
     .replace(/<script>[\s\S]*<\/script>/, '')
     .replace('</style>', '.lbl{background:#000 !important}.inner{display:none !important}</style>');
   const { chromium } = await import('@playwright/test');
@@ -69,7 +83,6 @@ async function printToPdf(html: string, dir: string, name: string): Promise<stri
     await p.setContent(probe);
     await p.emulateMedia({ media: 'print' });
     const file = join(dir, `${name}.pdf`);
-    // No margin option: the page's own @page margin applies, as in the print dialog at Margins: Default.
     await p.pdf({ path: file, preferCSSPageSize: true, printBackground: true });
     writeFileSync(join(dir, `${name}.html`), probe);
     return file;
@@ -78,15 +91,21 @@ async function printToPdf(html: string, dir: string, name: string): Promise<stri
   }
 }
 
-const run = existsSync(CHROME) && PDFTOPPM !== undefined;
+const PDFINFO = ['/opt/homebrew/bin/pdfinfo', '/usr/local/bin/pdfinfo', '/usr/bin/pdfinfo'].find(
+  (p) => existsSync(p),
+);
+const run = existsSync(CHROME) && PDFTOPPM !== undefined && PDFINFO !== undefined;
 
 describe('Print barcode on an Avery size lands on the first label of the sheet (real Chrome)', () => {
-  for (const key of ['small', 'medium', 'large'] as const) {
+  for (const [key, margins] of (['small', 'medium', 'large'] as const).flatMap((k) => [
+    [k, 'default'] as const,
+    [k, 'none'] as const,
+  ])) {
     it.skipIf(!run)(
-      `${key}: the label starts at the template's top and side margin on Letter`,
+      `${key}, Margins: ${margins}: the label starts at the template's top and side margin on Letter`,
       async () => {
         const t = TEMPLATES[key as Template];
-        const dir = mkdtempSync(join(tmpdir(), 'n109-'));
+        const dir = track(mkdtempSync(join(tmpdir(), 'n109-')));
         const html = buildLabelPrintHtml({
           widthIn: t.widthIn,
           heightIn: t.heightIn,
@@ -95,8 +114,10 @@ describe('Print barcode on an Avery size lands on the first label of the sheet (
           topIn: t.topIn,
           sideIn: t.sideIn,
         });
-        const pdf = await printToPdf(html, dir, key);
-        expect(execFileSync('pdfinfo', [pdf], { encoding: 'utf8' })).toMatch(/Pages:\s+1\b/);
+        const pdf = await printToPdf(html, dir, `${key}-${margins}`, margins);
+        expect(execFileSync(PDFINFO as string, [pdf], { encoding: 'utf8' })).toMatch(
+          /Pages:\s+1\b/,
+        );
         const b = blackBox(pdf, dir);
         expect(b.left).toBeCloseTo(t.sideIn, 2);
         expect(b.top).toBeCloseTo(t.topIn, 2);
@@ -111,7 +132,7 @@ describe('Print barcode on an Avery size lands on the first label of the sheet (
     'a roll keeps the paper corner: no margin at all',
     async () => {
       const t = TEMPLATES['thermal-50x30'];
-      const dir = mkdtempSync(join(tmpdir(), 'n109-'));
+      const dir = track(mkdtempSync(join(tmpdir(), 'n109-')));
       const html = buildLabelPrintHtml({
         widthIn: t.widthIn,
         heightIn: t.heightIn,

@@ -206,8 +206,8 @@ describe('order print page: the slip keeps its own header on paper (D6)', () => 
           .replace(/\/\*[\s\S]*?\*\//g, '')
           .split(',')
           .map((s) => s.trim())
-          // Re-pinned by print-n109-n110 (2026-12-10; was: every display: none selector): the two N110 rules use :has() and a complex :not(), which happy-dom does not evaluate (it matches every box); page.print-class-chrome.test.ts runs them in real Chrome.
-          .filter((s) => Boolean(s) && !s.includes(':has(') && !s.startsWith('html >')),
+          // Re-pinned by print-n109-n110 (2026-12-10; was: every display: none selector): happy-dom gets a complex selector inside :not() wrong (it reads :not(.print-slip *) as true for what is inside the slip), so the first N110 rule is skipped here; page.print-class-chrome.test.ts runs it in real Chrome.
+          .filter((s) => Boolean(s) && !s.includes(':has(')),
       );
     }
     return out;
@@ -252,6 +252,34 @@ describe('order print page: the slip keeps its own header on paper (D6)', () => 
     expect(hides(shell.querySelector('header')!)).toBe(true);
     expect(hides(shell.querySelector('a')!)).toBe(true);
     shell.remove();
+  });
+
+  // N110: the two rules that take everything but the slip out of print layout. The first is not evaluated above (happy-dom),
+  // so its text is pinned: an edit that drops :not(.print-slip *) would hide the slip's own boxes on paper.
+  it('keeps the two N110 rules as written', async () => {
+    orderGet.mockResolvedValue({
+      request: {
+        id: '11111111-1111-1111-1111-111111111111',
+        warehouse_id: 'wh-1',
+        status: 'approved',
+        created_at: '2026-09-01T00:00:00Z',
+        approved_at: null,
+        notes: null,
+        order_number: 49,
+      },
+      lines: [],
+      warehouseName: 'Warehouse A',
+      requesterDisplay: 'Pat',
+    });
+    stubWith(() => ({ data: [], error: null }));
+    const { container } = render(
+      await OrderPrintPage({ params: Promise.resolve({ id: ORDER_ID }) }),
+    );
+    const css = (container.querySelector('style')?.textContent ?? '').replace(/\s+/g, ' ');
+    expect(css).toContain(
+      'body :not(.print-slip):not(.print-slip *):not(:has(.print-slip)) { display: none !important; }',
+    );
+    expect(css).toContain('html > :not(head):not(body) { display: none !important; }');
   });
 });
 
