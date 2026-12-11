@@ -70,7 +70,8 @@ describe('LabelSheet', () => {
   it('keeps the print rules: the page size per template, paper white, only the labels shown', () => {
     const { container } = render(<LabelSheet items={ITEMS} copies={1} template="medium" />);
     const css = printCss(container);
-    expect(css).toMatch(/@page\s*{\s*size:\s*letter;\s*margin:\s*0\.5in;/);
+    // Re-pinned by print-n99-n104-n106 (2026-12-10): a sheet's @page margin is the Avery top margin only (0.5in 0 0), the side margin is the grid's.
+    expect(css).toMatch(/@page\s*{\s*size:\s*letter;\s*margin:\s*0\.5in 0 0;/);
     expect(css).toMatch(/background:\s*#fff\s*!important/);
     expect(css).toMatch(/body \*\s*{\s*visibility:\s*hidden\s*!important;/);
     expect(css).toMatch(/\.label-print-page \*\s*{\s*visibility:\s*visible\s*!important;/);

@@ -31,10 +31,11 @@ describe('the five releases published by wn/whats-new-1210f: order, status and m
   it('sit directly below the Liquid Glass placeholder, newest first, each published at its own whole minute, with the placeholder at the newest minute', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]?.status).toBe('draft');
-    expect(RELEASES.slice(1, 6).map((r) => r.id)).toEqual(ORDER);
-    expect(RELEASES[6]?.id).toBe(GRID);
-    expect(RELEASES.slice(1, 6).map((r) => r.publishedAt)).toEqual(MINUTES);
-    expect(RELEASES[0]!.publishedAt).toBe(MINUTES[0]);
+    // Re-pinned by wn/phone-n105-published (2026-12-10; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T21:25:00Z): the phone select bar More release (N105) is published at 1, directly below the Liquid Glass placeholder, so the What's New notice and label sheet release and every release below it are one place lower, the lists of newer releases take the new id, and the placeholder takes 2026-12-10T22:37:00Z. Nothing is loosened.
+    expect(RELEASES.slice(2, 7).map((r) => r.id)).toEqual(ORDER);
+    expect(RELEASES[7]?.id).toBe(GRID);
+    expect(RELEASES.slice(2, 7).map((r) => r.publishedAt)).toEqual(MINUTES);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T22:37:00Z');
     for (const id of ORDER) {
       expect(rel(id).status).toBe('published');
       expect(rel(id).revision).toBe(1);
@@ -48,9 +49,9 @@ describe('the five releases published by wn/whats-new-1210f: order, status and m
 
   it('are in the list for a reader they reach and in the key /api/version serves, newest first', () => {
     const list = buildReleaseList(RELEASES, everything, [], null);
-    expect(list.releases.slice(0, 5).map((r) => r.id)).toEqual(ORDER);
-    expect(list.latestUnread?.id).toBe(NOTICE);
-    expect(registryFingerprint(RELEASES).startsWith(ORDER.map((id) => `${id}@1:published`).join('|'))).toBe(true);
+    expect(list.releases.slice(1, 6).map((r) => r.id)).toEqual(ORDER);
+    expect(list.latestUnread?.id).toBe('phone-select-bar-more-at-the-largest-text-sizes-2026-12');
+    expect(registryFingerprint(RELEASES).startsWith(['phone-select-bar-more-at-the-largest-text-sizes-2026-12', ...ORDER].map((id) => `${id}@1:published`).join('|'))).toBe(true);
     // The portal entry names customers:manage and the B2B portal; the Transfer stock entries name stock:transfer.
     expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).toEqual(expect.arrayContaining([NOTICE, SIGNOUT, SWITCHES]));
     expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).not.toContain(PORTAL);

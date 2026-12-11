@@ -36,10 +36,11 @@ describe('the notice and label sheet release: order, status and offering', () =>
   it('is one published release at revision 1, directly below the Liquid Glass placeholder, which takes its minute, and parses under the shared schema', () => {
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
+    // Re-pinned by wn/phone-n105-published (2026-12-10; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T21:25:00Z): the phone select bar More release (N105) is published at 1, directly below the Liquid Glass placeholder, so the What's New notice and label sheet release and every release below it are one place lower, the lists of newer releases take the new id, and the placeholder takes 2026-12-10T22:37:00Z. Nothing is loosened.
+    expect(RELEASES[2]!.id).toBe(ID);
     expect(release().status).toBe('published');
     expect(release().publishedAt).toBe('2026-12-10T21:25:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T21:25:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T22:37:00Z');
     expect(release().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
@@ -51,7 +52,7 @@ describe('the notice and label sheet release: order, status and offering', () =>
   it('is offered to a reader, is in the /api/version key and is the newest notice', () => {
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
     expect(registryFingerprint(RELEASES)).toContain(ID);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, everything, [{ release_id: 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T22:38:00Z', read_at: '2026-12-10T22:38:00Z' }], null).latestUnread?.id).toBe(ID);
   });
 
   it('the label sheet entry is for those who can read items; the notice entry names nobody in particular', () => {
