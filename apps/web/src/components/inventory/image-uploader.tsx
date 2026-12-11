@@ -406,6 +406,7 @@ export function ImageUploader({ itemId, initialImages }: ImageUploaderProps) {
           type="file"
           accept={ACCEPT.join(',')}
           multiple
+          tabIndex={-1}
           className="sr-only"
           onChange={(e) => {
             if (e.target.files) uploadFiles(e.target.files);

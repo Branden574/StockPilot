@@ -2200,6 +2200,7 @@ export function ItemForm({
               type="file"
               accept={IMAGE_ACCEPT.join(',')}
               multiple
+              tabIndex={-1}
               className="sr-only"
               onChange={(e) => {
                 if (e.target.files) addFiles(e.target.files);

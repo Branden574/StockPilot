@@ -667,6 +667,7 @@ function DropZone({ dragOver, setDragOver, inputRef, onFiles, disabled }: DropZo
         accept={ACCEPT_MIME.join(',')}
         multiple
         disabled={disabled}
+        tabIndex={-1}
         className="sr-only"
         onChange={(e) => {
           if (e.target.files) void onFiles(e.target.files);

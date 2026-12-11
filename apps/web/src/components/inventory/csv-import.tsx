@@ -452,7 +452,9 @@ export function CsvImport({
           className={cn(
             // The inset drop zone (the shared upload look): a quiet dashed
             // box on the stronger hairline over the recessed fill.
-            'border-line-strong bg-sunk hover:bg-muted flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center transition-colors',
+            // The file input inside is visually hidden and the only way in from
+            // the keyboard, so the zone draws its focus ring (N131).
+            'border-line-strong bg-sunk hover:bg-muted has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-background flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-offset-2',
           )}
         >
           {parsing ? (

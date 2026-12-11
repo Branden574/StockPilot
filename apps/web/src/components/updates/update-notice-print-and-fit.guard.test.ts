@@ -111,3 +111,46 @@ describe('a printed page is not cut to one page (N103)', () => {
     expect(NAV).toContain('print:!hidden');
   });
 });
+
+describe('a focused control is scrolled clear of the notice (N130, WCAG 2.4.11)', () => {
+  const noComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (css: string, selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at, `${selector} rule`).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const SELECTOR = 'html[data-sp-update-card] #main-content';
+  const css = noComments(GLOBALS);
+
+  it('the scroller keeps the notice height as scroll padding, next to the room the page keeps', () => {
+    const body = rule(css, SELECTOR);
+    expect(body).toContain('padding-bottom: var(--sp-update-card-offset, 0px);');
+    expect(body).toContain(
+      'scroll-padding-bottom: calc(var(--sp-update-card-offset, 0px) + 1.5rem);',
+    );
+  });
+
+  it('only while the notice is up: the padding is never set on the bare scroller', () => {
+    const bare = css.match(/(^|\n)#main-content[^{}]*\{[^}]*\}/g) ?? [];
+    expect(bare.join('')).not.toMatch(/scroll-padding/);
+    expect(SHELL).not.toMatch(/scroll-p[tbxy]?-|scroll-padding|scrollPadding/);
+  });
+
+  it('the attribute and the offset are written together, and cleared together', () => {
+    const sets = CENTER.match(/root\.setAttribute\('data-sp-update-card'/g) ?? [];
+    const clears = CENTER.match(/root\.removeAttribute\('data-sp-update-card'/g) ?? [];
+    expect(sets).toHaveLength(1);
+    expect(clears).toHaveLength(2);
+  });
+
+  it('it costs no :has() on the scroller, and the print block does not carry it', () => {
+    expect(css).not.toMatch(/#main-content[^{}]*:has\(/);
+    expect(printBlock(GLOBALS)).not.toMatch(/scroll-padding/);
+  });
+});
+
+function printBlock(css: string): string {
+  const at = css.indexOf('@media print');
+  expect(at).toBeGreaterThanOrEqual(0);
+  return css.slice(at);
+}

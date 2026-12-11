@@ -641,8 +641,18 @@ html[data-sp-update-card] ol[data-sonner-toaster][data-y-position='bottom'] {
    exception note box, a report's last column). The page's scroll area ends
    the notice's height lower while it is up, so the last row scrolls clear of
    it (L63a, L100, L136). */
+/* The room alone only helps the LAST row. A control already inside the scroll
+   window was never scrolled, so Tab left it under the notice (N130, WCAG 2.2
+   SC 2.4.11 Focus Not Obscured). The same height as scroll padding tells the
+   browser the bottom strip is covered, so a newly focused control is scrolled
+   clear of the notice. The offset is the card's height plus 12 px, but the
+   card floats 16 to 24 px above the window's foot, so 1.5rem more puts the
+   focused control's whole ring above the card's top edge. Keyed on the
+   notice's own attribute, so with no notice the scroller is untouched; no
+   :has() (see the item header rule below). */
 html[data-sp-update-card] #main-content {
   padding-bottom: var(--sp-update-card-offset, 0px);
+  scroll-padding-bottom: calc(var(--sp-update-card-offset, 0px) + 1.5rem);
 }
 
 /* ── Transient layers never print ─────────────────────────────────────────────

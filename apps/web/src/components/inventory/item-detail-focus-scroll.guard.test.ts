@@ -55,7 +55,11 @@ describe('a control reached with Tab below the item header is scrolled clear of 
   });
 
   it('that is the only scroll margin or padding globals.css sets, and the shell scroller has none', () => {
-    expect(GLOBALS.match(/scroll-(?:margin|padding)[\w-]*:[^;]*;/g)).toEqual([MARGIN]);
+    // Re-pinned by fix/n130-n131-focus: the update notice's own scroll-padding-bottom (N130) is the second one, only while the notice is up.
+    expect(GLOBALS.match(/scroll-(?:margin|padding)[\w-]*:[^;]*;/g)).toEqual([
+      'scroll-padding-bottom: calc(var(--sp-update-card-offset, 0px) + 1.5rem);',
+      MARGIN,
+    ]);
     expect(SHELL).not.toMatch(/scroll-p[tbxy]?-|scroll-padding|scrollPadding/);
   });
 
