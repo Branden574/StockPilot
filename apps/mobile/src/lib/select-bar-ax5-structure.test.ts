@@ -65,6 +65,9 @@ describe('the select bar folds into More at the accessibility sizes', () => {
     expect(code).toContain('startOrder,');
     expect(code).toContain('(i) => choices[i]?.run()');
     expect(code).toContain('label: LABELS[id],');
+    expect(code).toContain(' group: GROUP_COPY.bulkAction,');
+    expect(code).toContain(' ungroup: UNGROUP_COPY.bulkAction,');
+    expect(code).toContain('run: actions[id],');
     expect(code).toContain('GROUP_COPY.bulkAction');
     expect(code).toContain('UNGROUP_COPY.bulkAction');
     expect(code).toContain('START_ORDER_COPY');

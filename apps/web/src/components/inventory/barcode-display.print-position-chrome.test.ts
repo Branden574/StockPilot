@@ -96,7 +96,7 @@ const PDFINFO = ['/opt/homebrew/bin/pdfinfo', '/usr/local/bin/pdfinfo', '/usr/bi
 );
 const run = existsSync(CHROME) && PDFTOPPM !== undefined && PDFINFO !== undefined;
 
-describe('Print barcode on an Avery size lands on the first label of the sheet (real Chrome)', () => {
+describe('The Print label dialog (item Label button; barcode and QR labels) on an Avery size lands on the first label of the sheet (real Chrome)', () => {
   for (const [key, margins] of (['small', 'medium', 'large'] as const).flatMap((k) => [
     [k, 'default'] as const,
     [k, 'none'] as const,
