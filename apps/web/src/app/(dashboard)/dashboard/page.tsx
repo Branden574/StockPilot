@@ -16,6 +16,7 @@ import {
 } from '@/components/dashboard/widgets';
 import { percentDelta, worseWhenUpDelta } from '@/components/dashboard/widgets/deltas';
 import { PageHeader } from '@/components/patterns/page-header';
+import { ReadFailedPanel } from '@/components/patterns/read-failed-panel';
 import { Button } from '@/components/ui/button';
 import {
   can,
@@ -47,6 +48,7 @@ import { ORDERS_AWAITING_SIGNATURE_HREF } from '@/lib/orders/export';
 import { OVERDUE_PO_ATTENTION_DETAIL } from '@/lib/purchase-orders/tabs';
 import { orSessionEnded } from '@/lib/auth/session-ended';
 import { settlePart } from '@/lib/dashboard/settle-part';
+import { readInPage } from '@/lib/dashboard/in-page-read';
 import type { OverviewPart } from '@/components/dashboard/widgets/parts';
 import {
   getMfaFactorsForRequest,
@@ -221,6 +223,23 @@ export default async function DashboardHome() {
 }
 
 /**
+ * The streamed body, answering a failed read in place (N152): when the data
+ * fan-out cannot be read (an access check that could not be made, the data
+ * source down) the page keeps its greeting and header and shows "We couldn't
+ * load the overview" with Try again, as Orders does, instead of the dashboard's
+ * crash card. One failed card-read still draws the page with that card marked
+ * (settlePart); a refusal, an ended session, a redirect and the shell's
+ * fail-closed read are thrown again (readInPage).
+ */
+async function DashboardBody(props: {
+  ctx: Awaited<ReturnType<typeof requireOrgContext>>;
+  warehouseFilter: string | null;
+}) {
+  const body = await readInPage('dashboard.overview.body', dashboardBodyReads(props));
+  return body.ok ? body.value : <ReadFailedPanel what="the overview" />;
+}
+
+/**
  * Inner async Server Component holding ALL data-dependent dashboard content
  * (the parallel data fan-out + every derived stat/chart/feed). Streamed
  * behind <Suspense> so the page header paints before this resolves. The
@@ -228,7 +247,7 @@ export default async function DashboardHome() {
  * in so this never re-gates and the request-cached helpers reuse the layout's
  * loads.
  */
-async function DashboardBody({
+async function dashboardBodyReads({
   ctx,
   warehouseFilter,
 }: {
