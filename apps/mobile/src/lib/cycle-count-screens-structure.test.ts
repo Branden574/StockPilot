@@ -740,7 +740,10 @@ describe('count screen: offline capture and the Post rule', () => {
     ).els;
     expect(label).toHaveLength(1);
     expect(attrText(label[0]!, 'numberOfLines', sf)).toBeUndefined();
-    expect(attrText(label[0]!, 'maxFontSizeMultiplier', sf)).toBeUndefined();
+    // Re-pinned by fix/n154-cycle-count-ax5 (N154: the Post label takes the control cap from the first accessibility size up, through postLabelCapped).
+    expect(attrText(label[0]!, 'maxFontSizeMultiplier', sf)).toBe(
+      'postLabelCapped(fontScale) ? POST_LABEL_CAP : undefined',
+    );
     expect((attrText(label[0]!, 'style', sf) ?? '').replace(/\s+/g, ' ')).toMatch(
       /^\[ ?styles\.postBtnText, \{ color: post\.fg \},? ?\]$/,
     );

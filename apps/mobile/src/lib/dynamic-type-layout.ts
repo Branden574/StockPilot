@@ -353,6 +353,23 @@ export function countFooterNoteScrolls(
 }
 
 /**
+ * Does the count screen's Post label take the control cap?
+ *
+ * WHY (docket N154, iPhone SE, largest size). The pinned Post bar's label is
+ * uncapped 16pt text that wraps ("Post (3/5 counted)", "Sync pending edits to
+ * post"), and at AX5 the bar was 193pt tall: 29 % of the screen, over the
+ * Release and Reassign buttons, and a swipe that began on it did not scroll.
+ * From the first accessibility size up (shouldStackRow's rule) the label takes
+ * the control ceiling the shared Button's label takes, so the bar stays a
+ * short strip and the page keeps its scroll area. Every ordinary size keeps
+ * the label uncapped, so every frame there is as before. An invalid scale is
+ * the default size.
+ */
+export function postLabelCapped(fontScale: number | null | undefined): boolean {
+  return shouldStackRow(fontScale);
+}
+
+/**
  * Should a screen's pinned chrome (the side menu's brand and account) scroll
  * with the content instead of standing still around it?
  *
