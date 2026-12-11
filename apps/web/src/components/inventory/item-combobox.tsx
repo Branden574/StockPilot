@@ -82,6 +82,7 @@ export function ItemCombobox({
       <PopoverTrigger
         type="button"
         disabled={disabled}
+        title={selected ? `${selected.sku} · ${selected.name}` : undefined}
         className={cn(
           'bg-card flex w-full items-center gap-1.5 rounded-md border border-[var(--ed-line-strong)] px-2.5 text-left text-[13px] text-[var(--ed-ink-2)] outline-none transition-colors',
           TOUCH_HEIGHT,
@@ -93,7 +94,13 @@ export function ItemCombobox({
           className,
         )}
       >
-        <span className="flex-1 truncate">
+        {/* N120: a one-line clamp, not `truncate`. Text that cannot wrap has a
+            minimum width equal to its whole length, so a table column holding
+            this picker could never be narrower than the longest item name. A
+            clamp sizes like text that can wrap: the column can shrink to the
+            picker's own minimum when the table is short of room, and still
+            asks for the whole label when there is room. */}
+        <span className="line-clamp-1 min-w-0 flex-1 break-all">
           {selected ? (
             <>
               <span className="text-muted-foreground font-mono text-[11.5px]">{selected.sku}</span>

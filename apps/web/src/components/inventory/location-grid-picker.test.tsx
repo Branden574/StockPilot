@@ -438,3 +438,66 @@ describe('LocationGridPicker across warehouses (N102)', () => {
     expect(cells).toContain('Rack 3-A, Warehouse name not available (2)');
   });
 });
+
+// N121: the "Other" row holds rack names that fit no aisle pattern (an area
+// like "Receiving Dock"). It sat in the narrow racks grid with `truncate`, so
+// two areas read "Recei..." and "Recei..." with no way to tell them apart.
+describe('LocationGridPicker Other row (N121)', () => {
+  const OTHER: LocationGridOption[] = [
+    rack('28-A'),
+    rack('Receiving Dock'),
+    rack('Receiving Bay'),
+    rack('Returns Area'),
+  ];
+  const nameOf = (grid: HTMLElement, label: RegExp) =>
+    within(grid).getByRole('gridcell', { name: label }).querySelector('span') as HTMLElement;
+
+  it('lets an Other row name wrap onto two lines instead of cutting it', () => {
+    render(<Harness options={OTHER} />);
+    const grid = screen.getByRole('grid');
+    for (const label of [/Receiving Dock/, /Receiving Bay/, /Returns Area/]) {
+      const span = nameOf(grid, label);
+      expect(span.className).toContain('line-clamp-2');
+      expect(span.className).toContain('break-words');
+      expect(span.className).not.toContain('truncate');
+    }
+  });
+
+  it('gives the Other row the wide tile width, not the 4.25rem rack width', () => {
+    render(<Harness options={OTHER} />);
+    const grid = screen.getByRole('grid');
+    const otherRow = within(grid).getByText('Other').closest('[role=row]') as HTMLElement;
+    expect(otherRow.querySelector('[role=gridcell]')!.parentElement!.className).toContain('8.5rem');
+  });
+
+  it('keeps short rack names on one line in their aisle rows', () => {
+    render(<Harness options={OTHER} />);
+    const grid = screen.getByRole('grid');
+    const span = nameOf(grid, /28-A/);
+    expect(span.className).toContain('truncate');
+    expect(span.className).not.toContain('line-clamp-2');
+    const aisleRow = within(grid).getByText('28').closest('[role=row]') as HTMLElement;
+    expect(aisleRow.querySelector('[role=gridcell]')!.parentElement!.className).toContain(
+      '4.25rem',
+    );
+  });
+
+  // A warehouse whose racks are named "100" or "Rack 5" fits no aisle, so they
+  // all land in the Other row. They are short (a narrow tile at 1280 fits
+  // about seven letters: "Rack 12", "Cage 12", "Freezer", "Returns"), so the
+  // row keeps the narrow tile, five to a row, and one line.
+  it('keeps an Other row of short names on the narrow tile and one line', () => {
+    render(<Harness options={[rack('100'), rack('101'), rack('Rack 5')]} />);
+    const grid = screen.getByRole('grid');
+    const otherRow = within(grid).getByText('Other').closest('[role=row]') as HTMLElement;
+    expect(otherRow.querySelector('[role=gridcell]')!.parentElement!.className).toContain(
+      '4.25rem',
+    );
+    expect(otherRow.querySelector('[role=gridcell]')!.parentElement!.className).not.toContain(
+      '8.5rem',
+    );
+    const span = nameOf(grid, /Rack 5/);
+    expect(span.className).toContain('truncate');
+    expect(span.className).not.toContain('line-clamp-2');
+  });
+});
