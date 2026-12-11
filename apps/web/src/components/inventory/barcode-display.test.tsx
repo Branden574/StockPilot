@@ -147,6 +147,28 @@ describe('BarcodeDisplay: the print window', () => {
     // Nothing in the print rules reads the viewport.
     expect(css).not.toMatch(/device-width|@viewport|zoom/);
   });
+
+  // N109: on an Avery size the one label prints at the sheet's first label, from the template's numbers, and both offsets are
+  // on the label box with the page margin 0, so the place does not depend on the print dialog's Margins (the dialog's own
+  // advice is None, which replaces a page's margin); a roll or fit to printer has no offset.
+  it.each([
+    { size: 'small', offset: '0.5in 0 0 0.1875in' },
+    { size: 'medium', offset: '0.5in 0 0 0.156in' },
+    { size: 'large', offset: '0.5in 0 0 0.156in' },
+  ])("starts the $size Avery label where the sheet's first label is", async (c) => {
+    const { css } = await printWindowDocument(c.size);
+    const flat = squash(css);
+    expect(flat).toContain(squash('@page { size: letter; margin: 0; }'));
+    expect(flat).toContain(
+      squash(`position:relative;overflow:hidden;background:#fff;margin:${c.offset};`),
+    );
+  });
+
+  it.each([undefined, 'thermal-50x30', 'custom'])('keeps no margin at all for %s', async (size) => {
+    const { css } = await printWindowDocument(size);
+    expect(squash(css)).toMatch(/@page\{size:[^;]+;margin:0;\}/);
+    expect(css).not.toMatch(/\.lbl\{[^}]*\bmargin:/);
+  });
 });
 
 // The dialog at phone width (R1). Its content is a grid whose one implicit
