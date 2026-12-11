@@ -49,18 +49,28 @@ describe('a stray absolutely positioned box is out of print layout (real Chrome)
               return [Math.round(r.width), Math.round(r.height)];
             })(),
           }));
+        const addHtmlChild = () =>
+          p.evaluate((h) => {
+            const d = document.createElement('div');
+            d.innerHTML = h;
+            document.documentElement.appendChild(d.firstElementChild as Element);
+          }, stray);
         await p.setContent(page(css));
+        await addHtmlChild();
         await p.emulateMedia({ media: 'print' });
         const withRule = await read();
-        expect(withRule.strays).toEqual(['none', 'none', 'none']);
+        expect(withRule.strays).toEqual(['none', 'none', 'none', 'none']);
         expect(withRule.held).not.toContain('none');
         expect(withRule.label).toEqual([189, 113]); // 50 x 30 mm at 96 dpi
 
-        const without = css.replace(/body :not\(\.label-print-page\)[^{]*\{[^}]*\}/, '');
+        const without = css
+          .replace(/body :not\(\.label-print-page\)[^{]*\{[^}]*\}/, '')
+          .replace(/html > :not\(head\)[^{]*\{[^}]*\}/, '');
         expect(without).not.toBe(css);
         await p.setContent(page(without));
+        await addHtmlChild();
         await p.emulateMedia({ media: 'print' });
-        expect((await read()).strays).toEqual(['block', 'block', 'block']);
+        expect((await read()).strays).toEqual(['block', 'block', 'block', 'block']);
       } finally {
         await browser.close();
       }

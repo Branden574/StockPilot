@@ -203,9 +203,13 @@ export function LabelSheet({
             display: none !important;
           }
           /* Nothing but the sheet, what is inside it and what holds it takes part in print layout (N106). The two
-             rules above name the boxes that once made Chrome shrink a roll label; this closes the class: a box added
-             later (an absolutely positioned one with no positioned parent, or a browser extension's) is gone too. */
+             rules above name the boxes that once made Chrome shrink a roll label; this closes the class for every box
+             inside the body (an absolutely positioned one with no positioned parent, added later) and, with the next
+             rule, for a box that is a direct child of the html element beside head and body. */
           body :not(.label-print-page):not(.label-print-page *):not(:has(.label-print-page)) {
+            display: none !important;
+          }
+          html > :not(head):not(body) {
             display: none !important;
           }
           .label-print-page,

@@ -52,6 +52,13 @@ describe('only the sheet takes part in print layout (N106)', () => {
   const SELECTOR =
     'body :not(.label-print-page):not(.label-print-page *):not(:has(.label-print-page))';
 
+  it('a box that is a child of <html>, beside head and body, is hidden too', () => {
+    const { container } = render(<LabelSheet items={ITEMS} copies={1} template="thermal-50x30" />);
+    expect(rule(css(container), 'html > :not(head):not(body)')).toMatch(
+      /display:\s*none\s*!important/,
+    );
+  });
+
   it('the print rule hides every box that is not the sheet, inside it or around it', () => {
     const { container } = render(<LabelSheet items={ITEMS} copies={1} template="thermal-50x30" />);
     const block = rule(css(container), SELECTOR);
