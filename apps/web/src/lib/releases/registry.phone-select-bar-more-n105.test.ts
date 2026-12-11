@@ -31,12 +31,13 @@ describe('the phone select bar More release (N105): order, status, minute and of
   it('is published at 22:37, directly below the Liquid Glass placeholder (same minute) and above the notice release, with two entries', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]?.status).toBe('draft');
-    expect(RELEASES[1]?.id).toBe(ID);
-    expect(RELEASES[2]?.id).toBe(NOTICE);
+    // Re-pinned by wn/whats-new-1211a (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T22:37:00Z): 4 releases are published at 1 to 4, directly below the Liquid Glass placeholder, so the phone select bar More release and every release below it are 4 places lower, the lists of newer releases take the 4 new ids, and the placeholder takes 2026-12-11T03:36:00Z. Nothing is loosened.
+    expect(RELEASES[5]?.id).toBe(ID);
+    expect(RELEASES[6]?.id).toBe(NOTICE);
     expect(rel().status).toBe('published');
     expect(rel().revision).toBe(1);
     expect(rel().publishedAt).toBe('2026-12-10T22:37:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T03:36:00Z');
     expect(rel().entries.map((e) => e.id)).toEqual([BAR_ENTRY, REVIEWS_ENTRY]);
     expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -61,9 +62,9 @@ describe('the phone select bar More release (N105): order, status, minute and of
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
     expect(visibleReleases(RELEASES, noItems).map((r) => r.id)).not.toContain(ID);
     const list = buildReleaseList(RELEASES, everything, [], null);
-    expect(list.releases[0]?.id).toBe(ID);
-    expect(list.latestUnread?.id).toBe(ID);
-    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${NOTICE}@1:published`)).toBe(true);
+    expect(list.releases[4]?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, everything, [{ release_id: 'single-label-prints-at-the-avery-first-label-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'item-page-head-fits-narrow-windows-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'low-stock-alert-switch-works-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'avery-sheet-labels-print-in-the-sheet-positions-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }], null).latestUnread?.id).toBe(ID);
+    expect(registryFingerprint(RELEASES).startsWith(`single-label-prints-at-the-avery-first-label-2026-12@1:published|item-page-head-fits-narrow-windows-2026-12@1:published|low-stock-alert-switch-works-2026-12@1:published|avery-sheet-labels-print-in-the-sheet-positions-2026-12@1:published|${ID}@1:published|${NOTICE}@1:published`)).toBe(true);
   });
 
   it('says nothing with a markup character, an exclamation mark or the recorded-quantity word, and says it is the phone', () => {

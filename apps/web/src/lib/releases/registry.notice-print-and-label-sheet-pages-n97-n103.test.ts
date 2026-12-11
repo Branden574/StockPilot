@@ -37,10 +37,11 @@ describe('the notice and label sheet release: order, status and offering', () =>
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n105-published (2026-12-10; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T21:25:00Z): the phone select bar More release (N105) is published at 1, directly below the Liquid Glass placeholder, so the What's New notice and label sheet release and every release below it are one place lower, the lists of newer releases take the new id, and the placeholder takes 2026-12-10T22:37:00Z. Nothing is loosened.
-    expect(RELEASES[2]!.id).toBe(ID);
+    // Re-pinned by wn/whats-new-1211a (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, the Liquid Glass placeholder minute 2026-12-10T22:37:00Z, and the label sheet entry's howItAffectsYou pin, was toContain('slightly smaller than before'), which follows the wording correction after #1077): 4 releases are published at 1 to 4, directly below the Liquid Glass placeholder, so the phone select bar More release and every release below it are 4 places lower, the lists of newer releases take the 4 new ids, and the placeholder takes 2026-12-11T03:36:00Z. Nothing is loosened.
+    expect(RELEASES[6]!.id).toBe(ID);
     expect(release().status).toBe('published');
     expect(release().publishedAt).toBe('2026-12-10T21:25:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-10T22:37:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T03:36:00Z');
     expect(release().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
     expect(release().entries.map((e) => [e.id, e.category, e.area])).toEqual([
@@ -52,7 +53,7 @@ describe('the notice and label sheet release: order, status and offering', () =>
   it('is offered to a reader, is in the /api/version key and is the newest notice', () => {
     expect(visibleReleases(RELEASES, everything).map((r) => r.id)).toContain(ID);
     expect(registryFingerprint(RELEASES)).toContain(ID);
-    expect(buildReleaseList(RELEASES, everything, [{ release_id: 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T22:38:00Z', read_at: '2026-12-10T22:38:00Z' }], null).latestUnread?.id).toBe(ID);
+    expect(buildReleaseList(RELEASES, everything, [{ release_id: 'single-label-prints-at-the-avery-first-label-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'item-page-head-fits-narrow-windows-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'low-stock-alert-switch-works-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'avery-sheet-labels-print-in-the-sheet-positions-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-11T03:14:00Z', read_at: '2026-12-11T03:14:00Z' }, { release_id: 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', revision: 1, dismissed_at: null, opened_at: '2026-12-10T22:38:00Z', read_at: '2026-12-10T22:38:00Z' }], null).latestUnread?.id).toBe(ID);
   });
 
   it('the label sheet entry is for those who can read items; the notice entry names nobody in particular', () => {
@@ -113,7 +114,8 @@ describe('every claim in the release is read against the code', () => {
     expect(sheet).toMatch(/aside,\s+header \{\s+display: none !important/);
     expect(sheet).toMatch(/body \.sr-only \{\s+display: none !important/);
     // A sheet is 8.125 in wide on 7.5 in of page, so Chrome fits it: the entry says the labels come out smaller, not "the same".
-    expect(entry(LABEL_ENTRY).howItAffectsYou).toContain('slightly smaller than before');
+    expect(entry(LABEL_ENTRY).howItAffectsYou).not.toContain('smaller');
+    expect(entry(LABEL_ENTRY).howItAffectsYou).toContain('A sheet of Avery labels now prints at the size of the sheet.');
     expect(entry(LABEL_ENTRY).howItAffectsYou).not.toContain('look the same');
     expect(src('components/dashboard/dashboard-shell.tsx')).toContain(
       "body.style.position = 'fixed'",
