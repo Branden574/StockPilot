@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { VideoPlayer } from './video-player';
 
@@ -49,5 +49,44 @@ describe('VideoPlayer', () => {
   it('a clip without a link says "Video unavailable."', () => {
     render(<VideoPlayer videos={[{ ...two[0]!, signed_url: null }]} />);
     expect(screen.getByText('Video unavailable.')).toBeInTheDocument();
+  });
+
+  describe('a clip that failed before hydration (N140)', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const FAILED =
+      'This video failed to load — its link may have expired. Refresh the page to try again.';
+
+    it('shows the failed message when the element already carries an error on mount', () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'error', 'get').mockReturnValue({
+        code: 4,
+        message: '',
+      } as MediaError);
+      render(<VideoPlayer videos={[two[0]!]} />);
+      expect(screen.getByRole('status')).toHaveTextContent(FAILED);
+    });
+
+    it('shows it when the element has no source (networkState 3) on mount', () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'networkState', 'get').mockReturnValue(3);
+      render(<VideoPlayer videos={[two[0]!]} />);
+      expect(screen.getByRole('status')).toHaveTextContent(FAILED);
+    });
+
+    it('a good clip (no error, still loading) keeps its player', () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'networkState', 'get').mockReturnValue(2);
+      const { container } = render(<VideoPlayer videos={[two[0]!]} />);
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(container.querySelector('video')).not.toBeNull();
+    });
+
+    it('a failed first clip does not poison the second clip tab', () => {
+      const spy = vi
+        .spyOn(HTMLMediaElement.prototype, 'error', 'get')
+        .mockReturnValue({ code: 4, message: '' } as MediaError);
+      render(<VideoPlayer videos={two} />);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      spy.mockReturnValue(null);
+      fireEvent.click(screen.getAllByRole('tab')[1]!);
+      expect(screen.queryByRole('status')).toBeNull();
+    });
   });
 });

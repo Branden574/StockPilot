@@ -1,6 +1,7 @@
 'use client';
 import * as React from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { DRIVER_ONLY_ZOOM, FIT_MAX_ZOOM, FIT_PADDING, planCamera } from './delivery-map-camera';
 import type { Map as MlMap, Marker as MlMarker, StyleSpecification } from 'maplibre-gl';
 
 // maplibre-gl v6 runs its tile pipeline in a Worker that must be served from
@@ -67,6 +68,8 @@ export function DeliveryMap({ orderId, token, email }: { orderId: string; token:
 
   // Lazy-init MapLibre + update markers when the payload changes.
   const mapObj = React.useRef<MlMap | null>(null);
+  // Set once the visitor pans or zooms; after that the camera is theirs (N141).
+  const userMoved = React.useRef(false);
   const markers = React.useRef<{ driver?: MlMarker; dest?: MlMarker }>({});
   React.useEffect(() => {
     if (!payload?.available || !payload.driver || !mapRef.current) return;
@@ -83,10 +86,20 @@ export function DeliveryMap({ orderId, token, email }: { orderId: string; token:
             container: mapRef.current,
             style: resolveBasemapStyle(),
             center: [d.lng, d.lat],
-            zoom: 13,
+            zoom: DRIVER_ONLY_ZOOM,
           });
+          // A user gesture carries an originalEvent; our own fit and ease do not.
+          const markMoved = (e: { originalEvent?: unknown }) => {
+            if (e.originalEvent) userMoved.current = true;
+          };
+          const m = mapObj.current;
+          m.on('dragstart', markMoved);
+          m.on('zoomstart', markMoved);
+          m.on('rotatestart', markMoved);
+          m.on('pitchstart', markMoved);
         }
         const map = mapObj.current;
+        const firstFit = !markers.current.driver;
         const setMarker = (key: 'driver' | 'dest', lng: number, lat: number, color: string) => {
           const existing = markers.current[key];
           if (existing) existing.setLngLat([lng, lat]);
@@ -94,7 +107,24 @@ export function DeliveryMap({ orderId, token, email }: { orderId: string; token:
         };
         setMarker('driver', d.lng, d.lat, '#2563eb');
         if (payload.destination) setMarker('dest', payload.destination.lng, payload.destination.lat, '#16a34a');
-        map.easeTo({ center: [d.lng, d.lat] });
+        // N141: fit the driver and the destination together (with room for the
+        // pins and a zoom cap), which also keeps following the driver on every
+        // poll; no destination keeps the old follow-the-driver centring; a
+        // visitor who has moved the map is left alone.
+        const plan = planCamera({
+          driver: d,
+          destination: payload.destination,
+          userMoved: userMoved.current,
+        });
+        if (plan.kind === 'fit') {
+          map.fitBounds(plan.bounds, {
+            padding: FIT_PADDING,
+            maxZoom: FIT_MAX_ZOOM,
+            animate: !firstFit,
+          });
+        } else if (plan.kind === 'follow') {
+          map.easeTo({ center: plan.center });
+        }
       } catch (err) {
         // Don't let a map-init failure become a silent unhandled rejection —
         // the customer just won't see the map, but we want it in the logs.

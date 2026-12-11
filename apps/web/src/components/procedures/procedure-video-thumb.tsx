@@ -34,6 +34,14 @@ export function ProcedureVideoThumb({
     const current = img?.getAttribute('src');
     if (img && current && img.complete && img.naturalWidth === 0) img.src = current;
   }, []);
+  // The same missed-error window for the video thumbnail (N140): a clip that
+  // cannot be decoded can fail before onError is attached, so read the element
+  // once it is mounted.
+  const videoRef = React.useRef<HTMLVideoElement>(null);
+  React.useEffect(() => {
+    const el = videoRef.current;
+    if (el && (el.error || el.networkState === 3)) setFailed(true);
+  }, [kind, src]);
   if (failed) {
     return <ProcedureFallbackBand color={fallbackColor} />;
   }
@@ -54,6 +62,7 @@ export function ProcedureVideoThumb({
   }
   return (
     <video
+      ref={videoRef}
       src={src}
       preload="metadata"
       playsInline
