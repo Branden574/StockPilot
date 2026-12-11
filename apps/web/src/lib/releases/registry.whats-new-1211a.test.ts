@@ -317,13 +317,13 @@ describe('the Avery sheet release (N99, N104, N106) is read against the label te
     expect(sheet()).toContain("margin: ${tpl.kind === 'thermal' ? '0' : `${tpl.topIn}in 0 0`};");
   });
 
-  it('the margin advice is for the sheet: its top margin is the page margin, so Margins Default and Scale 100', () => {
+  it('the margin advice is for the sheet: its top margin is the page margin, so Margins must be Default and Scale 100, and Chrome keeps the last choice', () => {
     expect(E1().howItAffectsYou).toContain(
-      'For a sheet, keep Margins on Default and Scale on 100 in the print dialog',
+      'For a sheet, Margins must be on Default and Scale on 100 in the print dialog',
     );
     expect(E1().howItAffectsYou).toContain("the sheet's top margin is the page's own margin");
     expect(E1().whatToDo).toBe(
-      "When you print a sheet from the labels page, keep Margins on Default and Scale on 100 in Chrome's print dialog. If a sheet is off, tell us which one.",
+      "When you print a sheet from the labels page, set Margins to Default and Scale to 100 in Chrome's print dialog, each time: Chrome keeps the choices you made last. If a sheet is off, tell us which one.",
     );
     expect(sheet()).toMatch(
       /@page \{\s+size: \$\{tpl\.pageSize\};\s+margin: \$\{tpl\.kind === 'thermal' \? '0' : `\$\{tpl\.topIn\}in 0 0`\};/,
@@ -348,6 +348,7 @@ describe('the Avery sheet release (N99, N104, N106) is read against the label te
       'with Background graphics switched on no longer leaves a dark border round the sheet',
     );
     expect(E2().howItAffectsYou).toContain('With Background graphics off');
+    expect(E2().howItAffectsYou).toContain("which is how Chrome's print dialog is until you switch it on");
   });
 
   it('is Chrome only and not tried on real Avery stock, as the summary and the entry say', () => {
@@ -472,7 +473,7 @@ describe('the item page head release (N107, N108) is read against the stylesheet
 
   it('Enter and Space toggle it natively, and no open prop is written, so each visit starts closed', () => {
     expect(entry(HEAD, MORE).howItAffectsYou).toBe(
-      'Enter and Space on the button still open and close it, and the item page starts with More actions closed each time you open it.',
+      'Enter and Space on the button still open and close it, and the item page starts with More actions closed each time you open it. The button is on the page only when you can use Edit, Adjust stock or Transfer on the item.',
     );
     expect(more()).toContain('Enter and Space on the focused summary');
     expect(more()).toContain('A reload or a new visit starts closed (no `open` prop).');
@@ -557,20 +558,23 @@ describe('the single label release (N109) is read against the Label button, the 
       expect(t.kind).toBe('thermal');
   });
 
-  it("the advice is the dialog's own, Scale 100% and Margins: None, for the single label; the sheet from the labels page keeps Margins Default", () => {
+  it("the advice is the dialog's own, Scale 100% and Margins: None, for the single label; the sheet from the labels page needs Margins Default, set back each time", () => {
     expect(bd()).toContain('<strong>Scale 100%</strong> (not &ldquo;Fit&rdquo;)');
     expect(bd()).toContain('<strong>Margins: None</strong>');
     expect(E().howItAffectsYou).toContain(
-      "For this single label, set Scale 100% and Margins: None in Chrome's print dialog, as the Print label dialog says. That differs from the sheet printed from the labels page, which keeps Margins on Default.",
+      "For this single label, set Scale 100% and Margins: None in Chrome's print dialog, as the Print label dialog says. The sheet printed from the labels page needs Margins on Default instead. Chrome keeps the Margins you chose last, so set it back to Default before you print a sheet.",
     );
     expect(E().whatToDo).toBe(
-      "For a single label from an item's Label button, set Scale 100% and Margins: None in Chrome's print dialog, as the Print label dialog says. For a sheet printed from the labels page, keep Margins on Default.",
+      "For a single label from an item's Label button, set Scale 100% and Margins: None in Chrome's print dialog, as the Print label dialog says. Before you print a sheet from the labels page, set Margins back to Default: Chrome keeps the choice you made last.",
+    );
+    expect(E().whatChanged).toContain(
+      'which is where the Print label button beside it takes you.',
     );
     expect(rel(SINGLE).summary).toContain(
       'This is the Label button on the item page, not the labels page.',
     );
     expect(E().whatChanged).toContain(
-      "It is the single label from the item's Label button, not the sheet printed from the labels page.",
+      "It is the single label from the item's Label button, not the sheet printed from the labels page, which is where the Print label button beside it takes you.",
     );
     // The sheet release gives Margins Default for the sheet and never the single label's None.
     expect(texts(SHEETS).join(' ')).not.toContain('Margins: None');

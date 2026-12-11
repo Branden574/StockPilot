@@ -395,13 +395,13 @@ export const RELEASES: Release[] = [
         area: 'Inventory',
         title: 'A single label from an item\'s Label button prints at the sheet\'s first label on an Avery size',
         whatChanged:
-          'On an item, press Label, choose the size Small, Medium or Large (Avery 5160, 5163 or 5164) in the Print label dialog and press Print: the label now prints where the sheet\'s first label is, on US Letter paper, instead of in the paper\'s top left corner. This holds for barcode and QR code labels. It is the single label from the item\'s Label button, not the sheet printed from the labels page.',
+          'On an item, press Label, choose the size Small, Medium or Large (Avery 5160, 5163 or 5164) in the Print label dialog and press Print: the label now prints where the sheet\'s first label is, on US Letter paper, instead of in the paper\'s top left corner. This holds for barcode and QR code labels. It is the single label from the item\'s Label button, not the sheet printed from the labels page, which is where the Print label button beside it takes you.',
         whyItMatters:
           'Before, the single label landed in the corner of the paper, 0.5 in above and about 0.19 in (5160) or 0.16 in (5163 and 5164) left of the sheet\'s first label.',
         howItAffectsYou:
-          'Roll sizes, Custom and Fit to printer print as before. For this single label, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. That differs from the sheet printed from the labels page, which keeps Margins on Default. Checked in Chrome only, and not on real Avery stock yet.',
+          'Roll sizes, Custom and Fit to printer print as before. For this single label, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. The sheet printed from the labels page needs Margins on Default instead. Chrome keeps the Margins you chose last, so set it back to Default before you print a sheet. Checked in Chrome only, and not on real Avery stock yet.',
         whatToDo:
-          'For a single label from an item\'s Label button, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. For a sheet printed from the labels page, keep Margins on Default.',
+          'For a single label from an item\'s Label button, set Scale 100% and Margins: None in Chrome\'s print dialog, as the Print label dialog says. Before you print a sheet from the labels page, set Margins back to Default: Chrome keeps the choice you made last.',
         audience: { anyPermission: ['items:read'] },
       },
     ],
@@ -449,7 +449,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the button was on the screen before it worked, so the first press was lost.',
         howItAffectsYou:
-          'Enter and Space on the button still open and close it, and the item page starts with More actions closed each time you open it.',
+          'Enter and Space on the button still open and close it, and the item page starts with More actions closed each time you open it. The button is on the page only when you can use Edit, Adjust stock or Transfer on the item.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
       },
@@ -528,9 +528,9 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'A sheet of die-cut labels only lines up when the labels are where the sheet has them.',
         howItAffectsYou:
-          'Roll labels are unchanged. For a sheet, keep Margins on Default and Scale on 100 in the print dialog: the sheet\'s top margin is the page\'s own margin, and Chrome does not use it when Margins is set to None, Minimum or Custom, so the labels move. The page is always US Letter, so on A4 paper the right-hand labels run a little past the edge. Checked in Chrome only, and not on real Avery stock yet.',
+          'Roll labels are unchanged. For a sheet, Margins must be on Default and Scale on 100 in the print dialog: the sheet\'s top margin is the page\'s own margin, and Chrome does not use it when Margins is set to None, Minimum or Custom, so the labels move. Chrome keeps the Margins you chose last, so look at it each time. The page is always US Letter, so on A4 paper the right-hand labels run a little past the edge. Checked in Chrome only, and not on real Avery stock yet.',
         whatToDo:
-          'When you print a sheet from the labels page, keep Margins on Default and Scale on 100 in Chrome\'s print dialog. If a sheet is off, tell us which one.',
+          'When you print a sheet from the labels page, set Margins to Default and Scale to 100 in Chrome\'s print dialog, each time: Chrome keeps the choices you made last. If a sheet is off, tell us which one.',
         audience: { anyPermission: ['items:read'] },
       },
       {
@@ -543,7 +543,7 @@ export const RELEASES: Release[] = [
         whyItMatters:
           'Before, the margin round the sheet came out near black in the Dark theme.',
         howItAffectsYou:
-          'With Background graphics off, which is how Chrome\'s print dialog starts, there was nothing to fix, so nothing changes then.',
+          'With Background graphics off, which is how Chrome\'s print dialog is until you switch it on, there was nothing to fix, so nothing changes then.',
         whatToDo: 'No action needed.',
         audience: { anyPermission: ['items:read'] },
       },
