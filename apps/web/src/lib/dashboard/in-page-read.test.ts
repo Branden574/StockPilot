@@ -1,15 +1,28 @@
+import { notFound, redirect } from 'next/navigation';
 import { describe, expect, it, vi } from 'vitest';
 
 const reportError = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/lib/error-reporter', () => ({ reportError }));
 
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
+import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
+import { MembershipUnavailableError } from '@/lib/auth/membership-unavailable';
+import { OrganizationRowUnavailableError } from '@/lib/auth/organization-row-unavailable';
 import { ForbiddenError } from '@/lib/auth/warehouse';
 import { SessionEndedError } from '@/lib/auth/session-ended';
 import { ModulesUnavailableError } from '@/lib/modules/module-state';
-import { ServiceError } from '@/server/services/context';
+import { mfaGateError, permissionRefusal, ServiceError } from '@/server/services/context';
 
 import { readInPage } from './in-page-read';
+
+const caught = (f: () => unknown) => {
+  try {
+    f();
+  } catch (e) {
+    return e;
+  }
+  throw new Error('did not throw');
+};
 
 describe('readInPage', () => {
   it('hands back what the read returned', async () => {
@@ -40,6 +53,13 @@ describe('readInPage', () => {
     ['a refusal', () => new ForbiddenError('No.')],
     ['a service refusal', () => new ServiceError('forbidden', 'No.')],
     ['an ended session', () => new SessionEndedError()],
+    ['a redirect', () => caught(() => redirect('/signin'))],
+    ['a not-found', () => caught(() => notFound())],
+    ['an authenticator step-up (aal2_required)', () => mfaGateError({ mfaEnrolled: true })],
+    ['a missing permission', () => permissionRefusal('items:read')],
+    ['the organization row that could not be read (#226)', () => new OrganizationRowUnavailableError()],
+    ['permissions that could not be read (S19)', () => new PermissionsUnavailableError()],
+    ['a membership that could not be read', () => new MembershipUnavailableError()],
   ])('%s still reaches the page', async (_n, make) => {
     const e = make();
     await expect(readInPage('t.x', Promise.reject(e))).rejects.toBe(e);

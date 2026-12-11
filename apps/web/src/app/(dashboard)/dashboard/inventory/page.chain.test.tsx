@@ -123,7 +123,6 @@ vi.mock('@/components/inventory/inventory-table', () => ({
   },
 }));
 
-// The failed panel's Try again reads the router; the page only builds it.
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -143,7 +142,6 @@ vi.mock('@/lib/warehouse-filter', () => ({
   getActiveWarehouseFilter: vi.fn(async () => h.filter),
 }));
 vi.mock('@/lib/auth/warehouse', async (importOriginal) => ({
-  // The real error classes stay: readInPage tells a refusal from a failed read by them.
   ...(await importOriginal<typeof import('@/lib/auth/warehouse')>()),
   getWarehouseAccess: m.getWarehouseAccess,
 }));
@@ -767,10 +765,11 @@ describe('Items page: the table starts with the header, not after it', () => {
     await flush();
     expect(events).toContain('savedViews:error');
     racks.reject(new Error('racks down'));
-    // The page now waits for both reads (it answers in place, N152), so the
-    // rows finish first and fail on the saved views already observed above.
+    // Re-pinned by fix/n152-inpage-failed-reads (2026-12-11; was: page.catch(() => {}) then rejects.toThrow('racks down') before list.resolve(), and the next test was 'a saved-views failure alone still fails the page, as before' with rejects.toThrow('saved views down')): a failed racks or saved-views read is the page's own failed panel now (N152) and the page waits for both reads, so main's two lines below describe the old order; the next/navigation and @/lib/auth/warehouse mocks keep the real modules because the panel reads the router and readInPage tells a refusal by its class.
+
+    // The section finishes after the page has already failed, and throws on
+    // its saved views: Promise.all observed it from the start.
     list.resolve();
-    // A failed read is the page's own failed panel now, not a throw.
     const { container } = render(await page);
     expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
     await flush();

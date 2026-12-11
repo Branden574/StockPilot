@@ -120,7 +120,6 @@ vi.mock('@/components/books/books-inventory-table', () => ({
   },
 }));
 
-// The failed panel's Try again reads the router; the page only builds it.
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   useRouter: () => ({ refresh: vi.fn() }),
@@ -139,7 +138,6 @@ vi.mock('next/headers', () => ({
   }),
 }));
 vi.mock('@/server/services/context', async (importOriginal) => ({
-  // The real ServiceError stays: readInPage tells a refusal from a failed read by it.
   ...(await importOriginal<typeof import('@/server/services/context')>()),
   withContext: m.withContext,
 }));
@@ -548,9 +546,9 @@ describe('Books page: server chain before rows', () => {
     await flush();
     expect(events).toContain('savedViews:error');
     racks.reject(new Error('racks down'));
-    // The page now waits for both reads (it answers in place, N152).
+    // Re-pinned by fix/n152-inpage-failed-reads (2026-12-11; was: page.catch(() => {}) then rejects.toThrow('racks down') before dataset.resolve()): a failed racks or saved-views read is the page's own failed panel now (N152) and the page waits for both reads; the next/navigation and @/server/services/context mocks keep the real modules because the panel reads the router and readInPage tells a refusal by its class.
+
     dataset.resolve();
-    // A failed read is the page's own failed panel now, not a throw.
     const { container } = render(await page);
     expect(container.querySelector('[data-state-kind="failed"]')).not.toBeNull();
     await flush();
