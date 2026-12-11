@@ -321,7 +321,7 @@
     {
       "id": "item-more-actions",
       "source": "apps/web/src/components/inventory/item-more-actions.tsx",
-      "selector": "[data-glass=\"item-more\"] button",
+      "selector": "[data-glass=\"item-more\"] summary",
       "role": "button",
       "name": "More actions",
       "kind": "disclosure of classic actions (no action)",

@@ -244,14 +244,19 @@
     :root[data-appearance='liquid-glass']
       [data-glass-page='item-detail']
       [data-glass='item-more']
-      > [data-glass='button'] {
+      summary {
       width: 36px;
       height: 36px;
+      cursor: pointer;
+      list-style: none;
     }
+    /* Open or closed is the native details[open], so it holds before any
+       script has run (a press then is not lost); aria-expanded follows it. */
     :root[data-appearance='liquid-glass']
       [data-glass-page='item-detail']
       [data-glass='item-more']
-      > [data-glass='button'][aria-expanded='true'] {
+      details[open]
+      > summary {
       background-color: color-mix(in srgb, var(--lg-ink) 7%, transparent);
       color: var(--lg-ink);
     }
@@ -259,7 +264,7 @@
        is allowed, nothing is held back and More is not drawn. */
     :root[data-appearance='liquid-glass']
       [data-glass-page='item-detail']
-      [data-item-detail-header]:has([data-glass='item-more'] [aria-expanded='false'])
+      [data-item-detail-header]:has([data-glass='item-more'] details:not([open]))
       [data-tour='item-actions']
       > div:has(> [data-glass-action])
       > :not([data-glass-action]) {
@@ -274,11 +279,12 @@
     /* Open: the actions take the row under the title, More at its end. */
     :root[data-appearance='liquid-glass']
       [data-glass-page='item-detail']
-      [data-item-detail-header]:has([data-glass='item-more'] [aria-expanded='true']) {
+      [data-item-detail-header]:has([data-glass='item-more'] details[open]) {
       grid-template-areas:
         'back back back'
         'title title title'
-        'acts acts more';
+        'acts acts more'
+        'tabs tabs tabs';
       row-gap: 12px;
     }
 
@@ -864,16 +870,18 @@
         grid-template-areas:
           'back back'
           'title title'
-          'acts more';
+          'acts more'
+          'tabs tabs';
         row-gap: 12px;
       }
       :root[data-appearance='liquid-glass']
         [data-glass-page='item-detail']
-        [data-item-detail-header]:has([data-glass='item-more'] [aria-expanded='true']) {
+        [data-item-detail-header]:has([data-glass='item-more'] details[open]) {
         grid-template-areas:
           'back back'
           'title title'
-          'acts more';
+          'acts more'
+          'tabs tabs';
       }
       :root[data-appearance='liquid-glass']
         [data-glass-page='item-detail']
