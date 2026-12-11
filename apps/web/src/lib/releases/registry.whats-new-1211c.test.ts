@@ -9,10 +9,10 @@ import { buildReleaseList, registryFingerprint, visibleReleases } from './logic'
 import { RELEASES } from './registry';
 
 /**
- * Added by wn/whats-new-1211c (2026-12-11): one phone release for the next phone update (JS only, runtime 1.5.0), held as a DRAFT directly below
- * the Liquid Glass draft until phones have the update. The texts of the reviewed entries are pinned word for word: N111 (#1082), N116, N117 and
- * N118 (#1087), N112 to N115 and N119 (#1088, "label, count or switch"), N154 (#1091) and N158 (#1093). Tests marked DRAFT TEST are the ones
- * to edit, not loosen, when the release is published (see the comment above the release in registry.ts).
+ * Added by wn/whats-new-1211c (2026-12-11): one phone release for the phone update (JS only, runtime 1.5.0), published directly below
+ * the Liquid Glass draft (wn/whats-new-1211c-pub). The texts of the reviewed entries are pinned word for word: N111 (#1082), N116, N117 and
+ * N118 (#1087), N112 to N115 and N119 (#1088, "label, count or switch"), N154 (#1091) and N158 (#1093). The publish minute is set only in registry.ts (this
+ * release and the Liquid Glass placeholder); the tests below read it from there and check only its bounds.
  */
 const ID = 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12';
 const VIDEO = 'procedure-video-and-delivery-map-fixes-2026-12';
@@ -24,14 +24,9 @@ const texts = () => [
   ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
 ];
 
-const everything: ReleaseViewer = {
-  role: 'owner',
-  permissions: ['items:read', 'stock:adjust', 'cycle_counts:read', 'maintenance_requests:submit'],
-  enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[],
-};
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
-describe('the phone release of wn/whats-new-1211c: a draft in its final place', () => {
+describe('the phone release of wn/whats-new-1211c: published in its final place', () => {
   it('is held once, at revision 1, as the second release, directly below the Liquid Glass draft and above the procedure video release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[1]!.id).toBe(ID);
@@ -41,22 +36,51 @@ describe('the phone release of wn/whats-new-1211c: a draft in its final place', 
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
-  it('DRAFT TEST: is a draft, dated at the minute of the release below it so that dates do not increase going down', () => {
-    expect(rel().status).toBe('draft');
-    expect(rel().publishedAt).toBe(RELEASES.find((r) => r.id === VIDEO)!.publishedAt);
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual([
-      'liquid-glass-2026-11',
-      ID,
-    ]);
+  it('PUBLISHED TEST: is published, on a whole minute after the procedure video release and after the phone update was built, at the same minute as the Liquid Glass placeholder', () => {
+    expect(rel().status).toBe('published');
+    expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
   });
 
-  it('DRAFT TEST: is offered to nobody, is in no unread list, and does not change the key /api/version serves', () => {
-    for (const viewer of [everything, nobody]) {
-      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).not.toContain(ID);
-      expect(buildReleaseList(RELEASES, viewer, [], null).releases.map((r) => r.id)).not.toContain(ID);
+  it('PUBLISHED TEST: is offered to every reader, entry by entry, is the newest unread notice, and is first in the key /api/version serves', () => {
+    const allModules = Object.keys(MODULE_REGISTRY) as ModuleId[];
+    const fullReader: ReleaseViewer = {
+      role: 'owner',
+      permissions: ['items:read', 'stock:adjust', 'cycle_counts:read', 'locations:read', 'maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'],
+      enabledModules: allModules,
+    };
+    const staffCounter: ReleaseViewer = {
+      role: 'staff',
+      permissions: ['cycle_counts:read', 'stock:adjust', 'locations:read', 'maintenance_requests:submit'],
+      enabledModules: allModules,
+    };
+    const offered = (viewer: ReleaseViewer) =>
+      visibleReleases(RELEASES, viewer).find((r) => r.id === ID)?.entries.map((e) => e.id);
+    expect(offered(fullReader)).toEqual(rel().entries.map((e) => e.id));
+    expect(offered(fullReader)).toHaveLength(7);
+    expect(offered(staffCounter)).toEqual([
+      'phone-offers-face-id-or-touch-id-after-password-sign-in',
+      'phone-locations-show-their-warehouse',
+      'phone-error-screen-clock-and-battery-readable',
+      'phone-easier-to-read-at-the-largest-text-sizes',
+      'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
+    ]);
+    expect(offered(nobody)).toEqual([
+      'phone-offers-face-id-or-touch-id-after-password-sign-in',
+      'phone-error-screen-clock-and-battery-readable',
+      'phone-easier-to-read-at-the-largest-text-sizes',
+    ]);
+    for (const viewer of [fullReader, staffCounter, nobody]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases.map((r) => r.id)).toContain(ID);
+      expect(list.latestUnread?.id).toBe(ID);
     }
-    expect(registryFingerprint(RELEASES)).toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
-    expect(registryFingerprint(RELEASES)).not.toContain(ID);
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
   });
 });
 

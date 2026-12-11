@@ -52,7 +52,7 @@ describe('the four releases: order, status, minutes and offering', () => {
   it('are published, newest first, below the five releases of wn/whats-new-1211b and above the select bar release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
-    // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, and the lists of drafts): one phone release is added as a DRAFT at RELEASES[1], directly below the Liquid Glass draft, so every release below it is one place lower and every list of drafts takes its id. A draft is in no visible list, so those are unchanged. Nothing is loosened.
+    // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
     expect(RELEASES.slice(7, 12).map((r) => r.id)).toEqual([
       SINGLE,
       HEAD,
@@ -74,7 +74,7 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(rel(HEAD).publishedAt).toBe('2026-12-11T03:13:00Z');
     expect(rel(SWITCH).publishedAt).toBe('2026-12-11T03:12:00Z');
     expect(rel(SHEETS).publishedAt).toBe('2026-12-11T03:11:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe('2026-12-11T16:43:00Z');
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
     const minutes = [SINGLE, HEAD, SWITCH, SHEETS, SELECT_BAR].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(5);
     expect([...minutes].sort().reverse()).toEqual(minutes);
@@ -90,10 +90,10 @@ describe('the four releases: order, status, minutes and offering', () => {
     }
     expect(
       registryFingerprint(RELEASES).startsWith(
-        `procedure-video-and-delivery-map-fixes-2026-12@1:published|items-and-books-preview-photos-follow-the-mouse-2026-12@1:published|failed-page-reads-show-in-the-page-2026-12@1:published|keyboard-focus-and-upload-boxes-2026-12@1:published|po-import-picker-and-rack-grid-long-names-2026-12@1:published|${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
+        `phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|procedure-video-and-delivery-map-fixes-2026-12@1:published|items-and-books-preview-photos-follow-the-mouse-2026-12@1:published|failed-page-reads-show-in-the-page-2026-12@1:published|keyboard-focus-and-upload-boxes-2026-12@1:published|po-import-picker-and-rack-grid-long-names-2026-12@1:published|${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
       ),
     ).toBe(true);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('procedure-video-and-delivery-map-fixes-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
   });
 
   it('the Low / out of stock release reaches a member with no item permission; the other three do not', () => {
@@ -102,7 +102,7 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(ids).not.toContain(SINGLE);
     expect(ids).not.toContain(HEAD);
     expect(ids).not.toContain(SHEETS);
-    expect(buildReleaseList(RELEASES, noItems, [], null).latestUnread?.id).toBe('procedure-video-and-delivery-map-fixes-2026-12');
+    expect(buildReleaseList(RELEASES, noItems, [], null).latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
   });
 
   it('the entries name items:read, but the switch entry names nobody: the settings page checks only the session', () => {

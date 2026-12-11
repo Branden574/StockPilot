@@ -286,7 +286,10 @@ export const RELEASES: Release[] = [
     // (the single label on an Avery size release) at 2026-12-11T03:36:00Z, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1211b (2026-12-11; was: '2026-12-11T03:36:00Z'): 5 releases are published directly below this one, the newest
     // (the video and delivery map release) at 2026-12-11T16:43:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-11T16:43:00Z',
+    // Moved again by wn/whats-new-1211c-pub (2026-12-11; was: '2026-12-11T16:43:00Z'): the phone release (the Face ID or Touch ID offer, warehouse names on Locations
+    // and easier reading at the largest text sizes) is published at 2026-12-11T23:59:00Z, directly below this one, above the video and delivery map release, so the
+    // placeholder is that same minute.
+    publishedAt: '2026-12-11T23:59:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -374,25 +377,10 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT: the phone update of 2026-12-11 (JS only, runtime 1.5.0; not released when this was written). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
-  // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92). It stays a draft because it reaches phones only with the
-  // next phone update: a draft never leaves the server (logic.ts visibleReleases and registryFingerprint), so nobody is told about it before it is true.
-  // TO PUBLISH, when that update is live (and only then; check the update group with `eas update:list` first):
-  //   1. change `status: 'draft'` to `status: 'published'`;
-  //   2. set `publishedAt` to the first whole minute after the update's creation time (`createdAt` of the iOS update, as `eas update:list --branch production
-  //      --runtime-version 1.5.0 --json` prints it); it must be later than the procedure video release below (2026-12-11T16:43:00Z) and may not be in the
-  //      future; today it holds that release's minute only so that dates do not increase going down;
-  //   3. set the Liquid Glass placeholder's `publishedAt` to that same minute and add its "Moved again by <branch>" line above it;
-  //   4. if another release was published above this one in the meantime, move this one up to directly below the Liquid Glass draft (newest first); otherwise
-  //      it is already in the position it keeps;
-  //   5. rewrite the first lines of this comment as the earlier phone publishes did: "PUBLISHED <minute>:", the commit the update was built from, the update
-  //      group, the update id and its creation time, and "Published by <branch> (was: a draft with publishedAt 2026-12-11T16:43:00Z)";
-  //   6. re-pin the release tests. With steps 1 to 3 alone about 214 tests in 90 files under src/lib/releases fail (REVIEW-1094): the pins of the placeholder's
-  //      minute, the lists of drafts and of statuses, the visible lists, the newest release offered to every reader this release reaches and the /api/version key; and take this id
-  //      out of the three date filters in registry.test.ts that leave it out as a draft. In registry.whats-new-1211c.test.ts edit the two DRAFT TEST tests (status and date; offered to
-  //      nobody) to say published, who is offered it, and that the /api/version key now holds it;
-  //   7. read each sentence against the code at the commit the update was built from, and check that every commit named above is an ancestor of it
-  //      (`git merge-base --is-ancestor <sha> <build commit>`).
+  // PUBLISHED 2026-12-11T23:59:00Z: the phone update of 2026-12-11 (JS only, runtime 1.5.0). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
+  // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92).
+  // It reached phones with the OTA for runtime 1.5.0 built from <BUILD-COMMIT> (the commit the update was built from; all six commits above must be its ancestors): update group
+  // <UPDATE-GROUP-ID>, update id <UPDATE-ID>, created <CREATED-AT> (createdAt of the iOS update), so publishedAt is the first whole minute after it. Published by wn/whats-new-1211c-pub (was: a draft with publishedAt 2026-12-11T16:43:00Z).
   // Texts: N111 is REVIEW-1082's C7 sentence; N116 and N118 are REVIEW-1087's R5 sentences and N117 its third (optional, kept as a small entry); the list screens entry is
   // #1088's drafted entry with "label, count or switch" (REVIEW-1088 delta, note 5); N154 and N158 are the replacement texts in the bodies of #1091 and #1093 after their reviews.
   // The sentence that Release and Reassign are no longer under the Post button is NOT used (REVIEW-1093: a count started from a filter still opens Release at 674 on an iPhone SE).
@@ -404,11 +392,11 @@ export const RELEASES: Release[] = [
   {
     id: 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12',
     revision: 1,
-    status: 'draft',
+    status: 'published',
     title: 'Phone: the Face ID or Touch ID offer, warehouse names on Locations, and easier reading at the largest text sizes',
     summary:
       'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID on a phone that has it set up, Locations shows a location\'s warehouse under its name, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
-    publishedAt: '2026-12-11T16:43:00Z',
+    publishedAt: '2026-12-11T23:59:00Z',
     entries: [
       {
         id: 'phone-offers-face-id-or-touch-id-after-password-sign-in',
