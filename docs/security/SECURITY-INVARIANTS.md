@@ -2201,7 +2201,11 @@ migration; INV-16 fails if that is forgotten.
   policy text. INV-42 (control INV-42b, from 0483) keeps every permissive
   `storage.objects` policy limited to one named bucket, no policy naming
   `held-uploads` and none on `storage.buckets`, so a private bucket with no
-  policy of its own stays out of reach of anon and authenticated.
+  policy of its own stays out of reach of anon and authenticated. The `org-logos`
+  read rule (0551) is "org-logos admin read": an admin of the organization named by
+  the first folder of the object name reads that folder, and nobody else reads the
+  bucket's object list (an object is still served by its public address, as above).
+  Proven against `storage.objects` in `0551_logo_bucket_read_rule.test.sql`.
 
 ---
 
