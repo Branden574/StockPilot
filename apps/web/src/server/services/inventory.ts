@@ -3667,7 +3667,7 @@ export class InventoryService {
     // Only a charter the person works in (assertCanWorkInCharters).
     await assertCanWorkInCharters(this.ctx, [
       { warehouseId: resolvedWarehouseId, charterId: resolvedCharterId },
-    ]);
+    ], { retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true });
 
     // MANUAL-create-only guards, computed here so the new-rack question, the
     // placement block below AND its doc comment can reference them.
@@ -4990,7 +4990,7 @@ export class InventoryService {
     // Only a charter the person works in (assertCanWorkInCharters).
     await assertCanWorkInCharters(this.ctx, [
       { warehouseId: resolvedWarehouseId, charterId: resolvedCharterId },
-    ]);
+    ], { retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true });
 
     // The new-rack question, create()'s rule for the whole run: the stocked
     // sizes are about to be moved onto the typed rack (the auto-place below),
@@ -6157,7 +6157,7 @@ export class InventoryService {
         await assertCanWorkInCharters(this.ctx, [
           { warehouseId: finalWarehouseId, charterId: finalCharterId },
           { warehouseId: currentWarehouseId ?? null, charterId: currentCharterId },
-        ]);
+        ], { retryableWhenUnreadable: true });
       }
     }
 

@@ -51,17 +51,24 @@ export function charterNotYoursError(): ServiceError {
  * as a sentence. Generic placements are the warehouse rules' question, and a
  * manager or above works in every charter, so neither reads anything. When
  * the person's own assignments cannot be read the save is refused, with the
- * existing "couldn't be checked" sentence: nothing is decided on a guess.
+ * existing "couldn't be checked" sentence: nothing is decided on a guess. It
+ * is the retryable try-again answer (accessUnreadable) only for a caller that
+ * says no write came before this call, as forcedWarehouseId does.
  */
 export async function assertCanWorkInCharters(
   ctx: CharterScopeCtx,
   placements: readonly ItemCharterPlacement[],
+  opts: { retryableWhenUnreadable?: boolean } = {},
 ): Promise<void> {
   if (isManagerOrAbove(ctx.role)) return;
   const chartered = placements.filter((p) => p.charterId !== null);
   if (chartered.length === 0) return;
   const assignments = await readOwnCharterAssignments(ctx);
-  if (assignments === null) throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE);
+  if (assignments === null) {
+    throw new ForbiddenError(WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE, {
+      accessUnreadable: opts.retryableWhenUnreadable === true,
+    });
+  }
   for (const p of chartered) {
     if (!canWorkInCharter({ role: ctx.role, assignments, warehouseId: p.warehouseId, charterId: p.charterId })) {
       throw charterNotYoursError();

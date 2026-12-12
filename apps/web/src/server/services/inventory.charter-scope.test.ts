@@ -16,7 +16,13 @@ vi.mock('@/lib/auth/warehouse', () => ({
   getWarehouseAccess: vi.fn(async () => ({ hasAllAccess: false, readableIds: ['wh-1'], writableIds: ['wh-1'] })),
   forcedWarehouseId: vi.fn(async () => null),
   assertWarehouseAccess: vi.fn(async () => undefined),
-  ForbiddenError: class ForbiddenError extends Error {},
+  ForbiddenError: class ForbiddenError extends Error {
+    readonly accessUnreadable: boolean;
+    constructor(message = 'Forbidden', opts: { accessUnreadable?: boolean } = {}) {
+      super(message);
+      this.accessUnreadable = opts.accessUnreadable === true;
+    }
+  },
   WAREHOUSE_ACCESS_NOT_CHECKED_MESSAGE: "Your warehouse access couldn't be checked just now.",
 }));
 vi.mock('./audit', () => ({
@@ -33,6 +39,8 @@ vi.mock('@/lib/supabase/admin', () => ({
     return p;
   },
 }));
+
+import { getWarehouseAccess } from '@/lib/auth/warehouse';
 
 import { ServiceError } from './context';
 import { InventoryService } from './inventory';
@@ -104,7 +112,14 @@ const readAssignments = (stub: SupabaseStub) => stub.chainsAll.has('user_warehou
 const ONLY_Y: Assignment[] = [{ warehouse_id: 'wh-1', charter_id: 'ch-y' }];
 const WHOLE: Assignment[] = [{ warehouse_id: 'wh-1', charter_id: null }];
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getWarehouseAccess).mockResolvedValue({
+    hasAllAccess: false,
+    readableIds: ['wh-1'],
+    writableIds: ['wh-1'],
+  } as never);
+});
 
 describe('InventoryService.create: the charter must be one the person works in', () => {
   it('refuses another charter of their warehouse, in a sentence, before anything is written', async () => {
@@ -157,7 +172,62 @@ describe('InventoryService.create: the charter must be one the person works in',
     const stub = buildStub('unreadable');
     const e = await outcome(svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }));
     expect(e.message).toBe("Your warehouse access couldn't be checked just now.");
+    expect((e as { accessUnreadable?: boolean }).accessUnreadable).toBe(false);
     expect(wrote(stub, 'insert')).toBe(false);
+  });
+
+  it('answers the retryable try-again when the caller says nothing was written before it (the phone route)', async () => {
+    const stub = buildStub('unreadable');
+    const e = await outcome(
+      svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }, { retryableWhenAccessUnreadable: true }),
+    );
+    expect((e as { accessUnreadable?: boolean }).accessUnreadable).toBe(true);
+    expect(wrote(stub, 'insert')).toBe(false);
+  });
+});
+
+describe('members with the all-warehouses flag get the answer the assignment rows give', () => {
+  // Setting the flag writes one no-charter assignment row per warehouse the
+  // member does not already cover (Team page, invite accept) and a trigger
+  // keeps it so; the rule reads assignment rows.
+  const asFlagMember = () =>
+    vi.mocked(getWarehouseAccess).mockResolvedValue({
+      hasAllAccess: true,
+      readableIds: ['wh-1'],
+      writableIds: ['wh-1'],
+    } as never);
+
+  it('flag with a whole-warehouse row: any charter of that warehouse', async () => {
+    asFlagMember();
+    const stub = buildStub(WHOLE);
+    const e = await outcome(svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }));
+    expect(e.internalDetail).toBe(REACHED_WRITE);
+  });
+
+  it('flag with only a charter row at that warehouse: that charter only, as without the flag', async () => {
+    asFlagMember();
+    const stub = buildStub(ONLY_Y);
+    const refused = await outcome(svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }));
+    expect(refused.message).toBe(CHARTER_NOT_YOURS_COPY);
+    const own = buildStub(ONLY_Y);
+    expect((await outcome(svcFor(own, 'staff').create({ ...BASE, charterId: 'ch-y' }))).internalDetail).toBe(
+      REACHED_WRITE,
+    );
+  });
+
+  it('flag and no assignment rows: no charter, the answer the read rule gives (it reads rows only)', async () => {
+    asFlagMember();
+    const stub = buildStub([]);
+    const e = await outcome(svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }));
+    expect(e.message).toBe(CHARTER_NOT_YOURS_COPY);
+    expect(wrote(stub, 'insert')).toBe(false);
+  });
+
+  it('no flag and a whole-warehouse row: any charter of that warehouse', async () => {
+    vi.mocked(getWarehouseAccess).mockResolvedValue({ hasAllAccess: false, readableIds: ['wh-1'], writableIds: ['wh-1'] } as never);
+    const stub = buildStub(WHOLE);
+    const e = await outcome(svcFor(stub, 'staff').create({ ...BASE, charterId: 'ch-x' }));
+    expect(e.internalDetail).toBe(REACHED_WRITE);
   });
 });
 
@@ -282,6 +352,17 @@ describe('InventoryService.update: moving an item between charters', () => {
     await svcFor(stub, 'staff').update('item-1', { name: 'Renamed', warehouseId: 'wh-1', charterId: 'ch-y' });
     expect(readAssignments(stub)).toBe(false);
     expect(wrote(stub, 'update')).toBe(true);
+  });
+
+  it('answers the retryable try-again when their assignments cannot be read, before the item is changed', async () => {
+    const stub = buildStub('unreadable', {
+      'inventory_items.select': { data: RECORD, error: null },
+      'item_stock_levels.select': { data: [], error: null },
+    });
+    const e = await outcome(svcFor(stub, 'staff').update('item-1', { warehouseId: 'wh-1', charterId: 'ch-x' }));
+    expect(e.message).toBe("Your warehouse access couldn't be checked just now.");
+    expect((e as { accessUnreadable?: boolean }).accessUnreadable).toBe(true);
+    expect(wrote(stub, 'update')).toBe(false);
   });
 
   it('asks nothing extra of a manager or an admin', async () => {
