@@ -46,8 +46,7 @@ const REPORT_WITHIN_MS = (SETTLE_MINUTES + 65) * 60_000;
  * row says the change was made as a signed-in account that had passed its
  * second step (made_as authenticated and aal aal2): such a session could make
  * the same change in the app, which reports nothing to the platform either.
- * Every other one is reported: authenticated with any other aal or none, the
- * service role, direct, anon, or a row with no made_as.
+ * Every other unmatched lowering is reported.
  */
 export function reportsToPlatform(madeAs: string | null, aal: string | null): boolean {
   return !(madeAs === 'authenticated' && aal === 'aal2');

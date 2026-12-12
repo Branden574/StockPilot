@@ -166,7 +166,7 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
         (c) => (c as unknown as [unknown, { tag: string }])[1]?.tag === 'cron.audit-anomaly',
       ) as unknown as Array<[Error, { level: string; extra: Record<string, unknown> }]>;
 
-    it('hears of a lowering the app sent no event for, also when the organization has no endpoint', async () => {
+    it('a lowering not recorded as second-step is reported, also when the organization has no endpoint', async () => {
       const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
       (row.metadata as Record<string, unknown>).aal = 'aal1';
       await run({ data: [row], error: null });
@@ -186,7 +186,7 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
       });
     });
 
-    it('an authenticated aal2 row: the alert is sent, nothing goes to the platform', async () => {
+    it('a lowering recorded as second-step is not reported to the platform, its event still goes', async () => {
       const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
       (row.metadata as Record<string, unknown>).aal = 'aal2';
       await run({ data: [row], error: null });
@@ -194,7 +194,7 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
       expect(reports()).toHaveLength(0);
     });
 
-    it('a service_role row with no aal: both', async () => {
+    it('a lowering recorded with no account is reported', async () => {
       const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
       Object.assign(row.metadata, { made_as: 'service_role', aal: null });
       await run({ data: [row], error: null });
@@ -202,7 +202,7 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
       expect(reports()).toHaveLength(1);
     });
 
-    it('a row with no made_as: both', async () => {
+    it('a row with no made_as is reported', async () => {
       const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
       delete (row.metadata as Record<string, unknown>).made_as;
       await run({ data: [row], error: null });
