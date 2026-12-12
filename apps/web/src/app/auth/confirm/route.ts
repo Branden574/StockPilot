@@ -432,6 +432,57 @@ function confirmPage(args: {
   return new NextResponse(html, { status: 200, headers: PAGE_HEADERS });
 }
 
+type FoundRecipient = Extract<ConfirmRecipientAccount, { kind: 'found' }>;
+
+/**
+ * The one check both the page (GET) and the press (POST) make of the account a
+ * link names, so the two cannot drift: an account that is gone gets the
+ * expired answer, a failed read the try-again page (fail closed, nothing
+ * spent), and an email change link whose change the account no longer holds
+ * (done, cancelled, replaced by a newer request, or cleared by a password
+ * change) gets the expired answer and no address.
+ */
+function recipientHolds(
+  account: ConfirmRecipientAccount,
+  type: string | null,
+  issued: number,
+  origin: string,
+): { answer: Response } | { found: FoundRecipient; pending: string | null } {
+  if (account.kind === 'gone') return { answer: expiredAnswer(origin, type) };
+  if (account.kind === 'failed') {
+    // Fail closed: never the form without the address, never the token spent.
+    // Reported with the type only (never the id, the token or r).
+    void reportError(
+      new Error(
+        account.reason === 'timeout'
+          ? 'the confirmation link recipient lookup took too long'
+          : 'the confirmation link recipient lookup failed',
+      ),
+      { tag: 'auth.confirm_recipient_lookup_failed', level: 'warning', extra: { type } },
+    );
+    return { answer: tryAgainPage() };
+  }
+  if (type !== 'email_change') return { found: account, pending: null };
+  // GoTrue keeps one pending change, and every new request replaces the links
+  // of the last one. A link whose change is done, cancelled or replaced, or
+  // whose pending change GoTrue gives no readable request time for, gets the
+  // expired answer and no address: the account's addresses now are not the
+  // ones it was sent for (a link sent to a mistyped address must not show the
+  // corrected one).
+  const pending = pendingEmailChangeFor(account, issued);
+  if (pending === null) {
+    if (emailChangeRequestTimeMissing(account)) {
+      // A password change clears GoTrue's request time and both link tokens
+      // and keeps the pending address. Logged with the type only (never the
+      // id, an address, the token or r); not a report, since the link can be
+      // opened any number of times within its hour.
+      console.info('[auth/confirm] email change pending without a request time', { type });
+    }
+    return { answer: expiredAnswer(origin, type) };
+  }
+  return { found: account, pending };
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const tokenHash = searchParams.get('token_hash');
@@ -463,52 +514,23 @@ export async function GET(request: NextRequest) {
     ConfirmRecipientAccount,
   ] = await Promise.all([signedInAccount(), lookUpConfirmRecipient(verdict.userId)]);
   // Deleted, disabled or without an address: the link cannot be used.
-  if (account.kind === 'gone') return expiredAnswer(origin, type);
-  if (account.kind === 'failed') {
-    // Fail closed: never the form without the address. Reported with the
-    // type only (never the id, the token or r).
-    void reportError(
-      new Error(
-        account.reason === 'timeout'
-          ? 'the confirmation link recipient lookup took too long'
-          : 'the confirmation link recipient lookup failed',
-      ),
-      { tag: 'auth.confirm_recipient_lookup_failed', level: 'warning', extra: { type } },
-    );
-    return tryAgainPage();
-  }
+  const held = recipientHolds(account, type, verdict.issued, origin);
+  if ('answer' in held) return held.answer;
+  const { found, pending } = held;
   let line: string;
   let newEmail: string | null = null;
-  if (type === 'email_change') {
-    // GoTrue keeps one pending change, and every new request replaces the
-    // links of the last one. A link whose change is done, cancelled or
-    // replaced, or whose pending change GoTrue gives no readable request time
-    // for, gets the expired answer and no address: the account's
-    // addresses now are not the ones it was sent for (a link sent to a
-    // mistyped address must not show the corrected one).
-    const pending = pendingEmailChangeFor(account, verdict.issued);
-    if (pending === null) {
-      if (emailChangeRequestTimeMissing(account)) {
-        // A password change clears GoTrue's request time and both link tokens
-        // and keeps the pending address, so the links of that change no longer
-        // verify. Logged with the type only (never the id, an address, the
-        // token or r); not a report, since the link can be opened any number
-        // of times within its hour.
-        console.info('[auth/confirm] email change pending without a request time', { type });
-      }
-      return expiredAnswer(origin, type);
-    }
-    line = emailChangeLine(account.email, pending);
+  if (type === 'email_change' && pending !== null) {
+    line = emailChangeLine(found.email, pending);
     newEmail = pending;
   } else {
-    line = recipientLine(type as 'recovery' | 'invite' | 'magiclink', account.email);
+    line = recipientLine(type as 'recovery' | 'invite' | 'magiclink', found.email);
   }
   const notice =
     !signedIn || signedIn.id === verdict.userId
       ? ''
       : newEmail !== null
         ? emailChangeOtherAccountNotice(signedIn.email, newEmail)
-        : otherAccountNotice(signedIn.email, account.email);
+        : otherAccountNotice(signedIn.email, found.email);
   return confirmPage({
     type,
     tokenHash,
@@ -582,6 +604,19 @@ export async function POST(request: NextRequest) {
   if (verdict.status === 'invalid') return refusedAnswer(origin, type);
   if (verdict.status === 'stale') return expiredAnswer(origin, type);
   const recipient = verdict.userId;
+
+  // A press for an email change is held to what the page held it to: the
+  // account must still hold that pending change, read again here, before the
+  // token is spent.
+  if (type === 'email_change') {
+    const held = recipientHolds(
+      await lookUpConfirmRecipient(recipient),
+      type,
+      verdict.issued,
+      origin,
+    );
+    if ('answer' in held) return held.answer;
+  }
 
   if (tokenHash && type && ALLOWED_TYPES.has(type as EmailOtpType)) {
     const supabase = await createClient({ userAgent: request.headers.get('user-agent') });

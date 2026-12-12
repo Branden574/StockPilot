@@ -345,7 +345,7 @@ describe('lookUpConfirmRecipient', () => {
   });
 
   it('gone: a ban time that is present and cannot be read as a date counts as disabled', async () => {
-    for (const banned_until of ['not a time', 'infinity', '4102444800', 4102444800000, true, {}]) {
+    for (const banned_until of ['not a time', 'infinity', '4102444800', 4102444800000, true, false, 0, [], {}]) {
       getUserById.mockResolvedValueOnce(user({ banned_until }));
       await expect(
         lookUpConfirmRecipient(USER_A, NOW),

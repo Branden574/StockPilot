@@ -61,7 +61,24 @@ vi.mock('@/lib/supabase/server', () => ({
   },
 }));
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ auth: { admin: { getUserById: vi.fn() } } }),
+  createAdminClient: () => ({
+    auth: {
+      admin: {
+        // The account still holds the pending email change a press is for.
+        getUserById: vi.fn(async (id: string) => ({
+          data: {
+            user: {
+              id,
+              email: 'person@example.com',
+              new_email: 'next@example.com',
+              email_change_sent_at: new Date().toISOString(),
+            },
+          },
+          error: null,
+        })),
+      },
+    },
+  }),
 }));
 vi.mock('@/server/services/email-change', () => ({
   completeEmailChange: vi.fn(async () => ({})),

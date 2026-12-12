@@ -813,9 +813,12 @@ describe('GET /auth/confirm with an r that does not check out (S25)', () => {
 
   it('an email change with a changed r: its own expired page, no lookup', async () => {
     const r = signedRef({ type: 'magiclink', tokenHash: HASH_A, userId: USER_A });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const res = await GET(getReq(linkQuery({ type: 'email_change', r })));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('Nothing about your account has changed');
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
     expect(getUserById).not.toHaveBeenCalled();
   });
 
@@ -838,7 +841,10 @@ describe('GET /auth/confirm with an r that does not check out (S25)', () => {
       userId: USER_A,
       issued: nowSeconds() - 7200,
     });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const html = await (await GET(getReq(linkQuery({ type: 'email_change', r })))).text();
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
     expect(html).toContain('This link has expired or was already used');
     expect(getUserById).not.toHaveBeenCalled();
   });
@@ -1454,6 +1460,11 @@ describe('POST /auth/confirm checks r before the token is spent (S25)', () => {
 // ours; none is known) must not leave the browser signed in to an account the
 // page did not name.
 describe('POST /auth/confirm when the session GoTrue made is not the account r names (S25)', () => {
+  // The account still holds the pending email change a press is for.
+  beforeEach(() => {
+    getUserById.mockResolvedValue(pendingChange('old@example.com', 'new@example.com'));
+  });
+
   it('signs this browser out (this session only), reports it with the type only, and answers a page that claims nothing', async () => {
     verifyOtp.mockResolvedValue({ data: { session: { user: { id: USER_B } } }, error: null });
     const r = signedRef({ type: 'magiclink', tokenHash: HASH_A, userId: USER_A });
@@ -1610,6 +1621,11 @@ describe('/auth/confirm lands where the link type says, not where the link says'
 // session and changes nothing; the second returns a session for the account.
 // ─────────────────────────────────────────────────────────────────────────
 describe('/auth/confirm — email_change', () => {
+  // The account still holds the pending email change a press is for.
+  beforeEach(() => {
+    getUserById.mockResolvedValue(pendingChange('old@example.com', 'new@example.com'));
+  });
+
   it('GET renders the click-through form for an email_change token without consuming it', async () => {
     getUserById.mockResolvedValueOnce(pendingChange('old@example.com', 'new@example.com'));
     const res = await GET(getReq(linkQuery({ type: 'email_change' })));
@@ -1703,6 +1719,96 @@ describe('/auth/confirm — email_change', () => {
 // Redesign P5.1: the page keeps its words and draws the app's palette in both
 // schemes with the flat accent button (the blue-to-indigo gradient predated
 // the brand). Its one script is the press gate (S25), inline.
+describe('POST /auth/confirm presses an email change only while the account holds it', () => {
+  const SAME_ORIGIN_POST = { 'sec-fetch-site': 'same-origin', origin: 'null' };
+
+  async function press() {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const res = await POST(postReq(pressFields({ type: 'email_change' }), SAME_ORIGIN_POST));
+      return { res, html: await res.text(), info: info.mock.calls.slice() };
+    } finally {
+      info.mockRestore();
+    }
+  }
+
+  it.each([
+    ['cancelled (nothing pending)', () => account('old@example.com', { new_email: '' })],
+    [
+      'replaced by a newer request',
+      () =>
+        account('old@example.com', {
+          new_email: 'newer@example.com',
+          email_change_sent_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+    ],
+    ['done (nothing pending, address changed)', () => account('new@example.com')],
+  ])(
+    'a press for a change the account no longer holds answers expired: %s',
+    async (_name, held) => {
+      getUserById.mockResolvedValueOnce(held());
+      const { res, html, info } = await press();
+      expect(res.status).toBe(200);
+      expect(html).toContain('This link has expired or was already used');
+      expect(html).not.toContain('form method="post"');
+      expect(html).not.toContain('new@example.com');
+      expect(verifyOtp).not.toHaveBeenCalled();
+      expect(completeEmailChange).not.toHaveBeenCalled();
+      expect(info).toEqual([]);
+      expect(reportError).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a press for a change a password change cleared the request time of answers expired, with the same one info line as the page', async () => {
+    getUserById.mockResolvedValueOnce(account('old@example.com', { new_email: 'new@example.com' }));
+    const { html, info } = await press();
+    expect(html).toContain('This link has expired or was already used');
+    expect(html).not.toContain('new@example.com');
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(info).toEqual([
+      ['[auth/confirm] email change pending without a request time', { type: 'email_change' }],
+    ]);
+  });
+
+  it('a press for a change the account still holds is verified as before', async () => {
+    getUserById.mockResolvedValueOnce(pendingChange('old@example.com', 'new@example.com'));
+    verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: null });
+    const { res } = await press();
+    expect(getUserById).toHaveBeenCalledWith(USER_A);
+    expect(verifyOtp).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(200);
+  });
+
+  it('a press whose account read fails answers the page it answers on the link, and verifies nothing', async () => {
+    getUserById.mockResolvedValueOnce({
+      data: { user: null },
+      error: { status: 500, code: 'unexpected_failure', message: 'down' },
+    });
+    const { res, html } = await press();
+    expect(res.status).toBe(503);
+    expect(html).toContain('This link could not be opened just now');
+    expect(html).not.toContain('<form');
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(completeEmailChange).not.toHaveBeenCalled();
+  });
+
+  it('a press whose account read throws verifies nothing', async () => {
+    getUserById.mockRejectedValueOnce(new Error('network'));
+    const { res } = await press();
+    expect(res.status).toBe(503);
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('a press for an account that is gone answers expired and verifies nothing', async () => {
+    getUserById.mockResolvedValueOnce(
+      account('old@example.com', { banned_until: '2126-01-01T00:00:00Z' }),
+    );
+    const { html } = await press();
+    expect(html).toContain('This link has expired or was already used');
+    expect(verifyOtp).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /auth/confirm page look', () => {
   it('one inline script (the gate), with the brand palette, a dark scheme and a 44 px button, and no gradient', async () => {
     const res = await GET(getReq(linkQuery({ type: 'invite', next: '/dashboard' })));
