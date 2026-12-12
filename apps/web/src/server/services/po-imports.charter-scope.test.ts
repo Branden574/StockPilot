@@ -111,6 +111,12 @@ function approve(stub: ReturnType<typeof makeSupabaseStub>, role: 'staff' | 'man
   } as never);
 }
 
+/** The same-SKU sibling lookups: inventory_items selects filtered on a null bin_location. */
+const siblingReads = (stub: ReturnType<typeof makeSupabaseStub>) =>
+  (stub.chainArgsAll.get('inventory_items.select') ?? []).filter((args) =>
+    args.some((a) => a[0] === 'bin_location'),
+  ).length;
+
 const wrote = (stub: ReturnType<typeof makeSupabaseStub>) => stub.chainsAll.has('inventory_items.update');
 
 describe('PoImportsService.approve: the charters an ownership change writes into and leaves', () => {
@@ -138,5 +144,19 @@ describe('PoImportsService.approve: the charters an ownership change writes into
     await approve(stub, 'manager');
     expect(wrote(stub)).toBe(true);
     expect(stub.chainsAll.has('user_warehouse_assignments.select')).toBe(false);
+  });
+
+  it('asks a manager the sibling question once per mismatched item, as before the check existed', async () => {
+    const stub = makeStub([]);
+    await approve(stub, 'manager');
+    // Two mismatched items, one sibling read each (the writes' own); the
+    // linked-items read is the one other inventory_items select.
+    expect(siblingReads(stub)).toBe(2);
+  });
+
+  it('asks a member the sibling question twice per mismatched item (once to check, once to write)', async () => {
+    const stub = makeStub([{ warehouse_id: WH, charter_id: null }]);
+    await approve(stub, 'staff');
+    expect(siblingReads(stub)).toBe(4);
   });
 });

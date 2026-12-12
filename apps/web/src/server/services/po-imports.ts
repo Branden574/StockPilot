@@ -11,7 +11,7 @@ import {
   reportDegradedRead,
   writeInIdBatches,
 } from './lib/fetch-by-ids';
-import { assertCanWorkInCharters } from './lib/charter-scope';
+import { assertCanWorkInCharters, charterRuleApplies } from './lib/charter-scope';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { fetchAllRows } from './lib/paginate';
 import { VendorItemMappingsService } from './vendor-item-mappings';
@@ -1947,20 +1947,23 @@ export class PoImportsService {
         // works in (the rule of an item edit), asked once for the whole step
         // so a refusal leaves it untouched.
         const placements: Array<{ warehouseId: string | null; charterId: string | null }> = [];
-        for (const [id, it] of byId) {
-          const itemCharter = it.charter_id ?? null;
-          if (itemCharter === ownershipCharterId) continue;
-          if (await findSibling(it)) continue;
-          if (importCreatedItemIds.has(id)) {
-            placements.push(
-              { warehouseId: it.warehouse_id, charterId: ownershipCharterId },
-              { warehouseId: it.warehouse_id, charterId: itemCharter },
-            );
-          } else {
-            placements.push({
-              warehouseId: it.warehouse_id ?? input.warehouseId ?? null,
-              charterId: ownershipCharterId,
-            });
+        // A manager or above works in every charter: nothing to ask, nothing to read.
+        if (charterRuleApplies(this.ctx)) {
+          for (const [id, it] of byId) {
+            const itemCharter = it.charter_id ?? null;
+            if (itemCharter === ownershipCharterId) continue;
+            if (await findSibling(it)) continue;
+            if (importCreatedItemIds.has(id)) {
+              placements.push(
+                { warehouseId: it.warehouse_id, charterId: ownershipCharterId },
+                { warehouseId: it.warehouse_id, charterId: itemCharter },
+              );
+            } else {
+              placements.push({
+                warehouseId: it.warehouse_id ?? input.warehouseId ?? null,
+                charterId: ownershipCharterId,
+              });
+            }
           }
         }
         await assertCanWorkInCharters(this.ctx, placements);

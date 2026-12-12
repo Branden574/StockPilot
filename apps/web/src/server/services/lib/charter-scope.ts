@@ -44,6 +44,11 @@ export function charterNotYoursError(): ServiceError {
   return new ServiceError('forbidden', CHARTER_NOT_YOURS_COPY, { reason: 'charter_not_yours' });
 }
 
+/** Whether the charter rule applies to this caller at all: not to a manager or above. */
+export function charterRuleApplies(ctx: Pick<ServiceContext, 'role'>): boolean {
+  return !isManagerOrAbove(ctx.role);
+}
+
 /**
  * One check for every item create and edit: each placement that names a
  * charter must be one the person works in (@stockpilot/core canWorkInCharter).
@@ -60,7 +65,7 @@ export async function assertCanWorkInCharters(
   placements: readonly ItemCharterPlacement[],
   opts: { retryableWhenUnreadable?: boolean } = {},
 ): Promise<void> {
-  if (isManagerOrAbove(ctx.role)) return;
+  if (!charterRuleApplies(ctx)) return;
   const chartered = placements.filter((p) => p.charterId !== null);
   if (chartered.length === 0) return;
   const assignments = await readOwnCharterAssignments(ctx);
