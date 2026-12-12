@@ -1695,6 +1695,16 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0539_migration_lock_footprint.sh.
   supabase/tests/0539_org_setup_writes_need_the_permission.test.sql
 
+  # The sign-in policy changes only from the second sign-in level (0540,
+  # docket S113): a change of organizations.mfa_policy, in either direction,
+  # by a signed-in user or anon whose session is not at the second level is
+  # refused (42501, aal2_required); service_role, the owner and SECURITY
+  # DEFINER bodies are not held, other columns of the row still update, the
+  # other organization triggers still fire, and the migration's preflight,
+  # lock prelude and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0540_migration_lock_footprint.sh.
+  supabase/tests/0540_sign_in_policy_change_needs_second_step.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

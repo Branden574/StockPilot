@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(75);
+select plan(78);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3676,6 +3676,53 @@ select is(
   'true|search_path=public|false|false|false|false|false',
   'INV-47: open_item_stock is SECURITY DEFINER with search_path pinned and neither anon nor PUBLIC can execute it; _opening_stock_location is executable by no API role'
 );
+
+-- INV-48. The sign-in policy changes only from a session at the second
+-- sign-in level (0540). organizations_mfa_policy_guard is enabled, fires
+-- before an update of the mfa_policy column only (tgtype 19 = row + before +
+-- update; not an insert trigger), for each row, when the value changes, and
+-- calls tg_organizations_mfa_policy_guard: SECURITY INVOKER (a DEFINER
+-- trigger sees the owner and never enforces), search_path pinned, executable by
+-- no API role and not PUBLIC.
+create function pg_temp.org_policy_guard() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || coalesce(array_to_string(p.proconfig, ','), 'none')
+                          || '|' || (pg_get_triggerdef(t.oid) like '%UPDATE OF mfa_policy ON%')::text
+                          || '|' || (pg_get_triggerdef(t.oid) like '%WHEN ((old.mfa_policy IS DISTINCT FROM new.mfa_policy))%')::text
+                          || '|' || (has_function_privilege('anon', p.oid, 'execute')
+                                     or has_function_privilege('authenticated', p.oid, 'execute')
+                                     or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0))::text
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.organizations'::regclass
+                      and t.tgname = 'organizations_mfa_policy_guard'), 'missing')
+$f$;
+select is(
+  pg_temp.org_policy_guard(),
+  'O|19|tg_organizations_mfa_policy_guard|false|search_path=""|true|true|false',
+  'INV-48: the sign-in policy guard is enabled on organizations, before update of mfa_policy for each row when the value changes, calls a SECURITY INVOKER function with a pinned search_path that no API role can execute'
+);
+
+-- INV-48b. VACUITY + MUTATION CONTROL for INV-48: a disabled guard and a guard
+-- whose condition is false are each seen by the same reading. Undone at once.
+alter table public.organizations disable trigger organizations_mfa_policy_guard;
+select is(
+  substr(pg_temp.org_policy_guard(), 1, 1),
+  'D',
+  'INV-48b control: a disabled sign-in policy guard is seen'
+);
+alter table public.organizations enable trigger organizations_mfa_policy_guard;
+create or replace trigger organizations_mfa_policy_guard
+  before update of mfa_policy on public.organizations
+  for each row when (false) execute function public.tg_organizations_mfa_policy_guard();
+select is(
+  split_part(pg_temp.org_policy_guard(), '|', 7),
+  'false',
+  'INV-48b control: a guard whose condition was replaced by false is seen'
+);
+create or replace trigger organizations_mfa_policy_guard
+  before update of mfa_policy on public.organizations
+  for each row when (old.mfa_policy is distinct from new.mfa_policy)
+  execute function public.tg_organizations_mfa_policy_guard();
 
 select * from finish();
 rollback;
