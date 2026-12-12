@@ -366,7 +366,7 @@ select is(
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))',
   'S2: the invite UPDATE rule: an admin holding members:invite, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
--- Re-pinned by 0541: the INSERT and DELETE rules ask members:invite as well.
+-- Re-pinned by 0541: the INSERT and DELETE rules ask members:invite as well (S3), and the state before 0514 restores their earlier text (A3, A4).
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_insert') || E'\n'
@@ -990,7 +990,18 @@ drop policy delivery_locations_update on public.delivery_locations;
 drop policy delivery_locations_delete on public.delivery_locations;
 create policy delivery_locations_write on public.delivery_locations
   for all using (public.has_org_role(organization_id, 'staff'));
-drop function public.rls_orgs_with_module(text)$p$
+drop function public.rls_orgs_with_module(text);
+drop policy organization_invites_insert on public.organization_invites;
+create policy organization_invites_insert on public.organization_invites for insert to authenticated
+  with check (
+    ( select public.has_org_role(organization_invites.organization_id, 'admin') )
+    and ( select public.warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) )
+    and ( select public.charter_in_org(organization_invites.charter_id, organization_invites.organization_id) )
+    and not exists (select 1 from unnest(organization_invites.charter_ids) as c(id)
+                     where not public.charter_in_org(c.id, organization_invites.organization_id)));
+drop policy organization_invites_delete on public.organization_invites;
+create policy organization_invites_delete on public.organization_invites for delete to authenticated
+  using (( select public.has_org_role(organization_invites.organization_id, 'admin') ))$p$
 $$;
 -- The preflight run again after p_prep, ALWAYS undone: 'ok', or
 -- '<sqlstate>:<hint>:' and the checks its message reports, sorted; 'missing'
