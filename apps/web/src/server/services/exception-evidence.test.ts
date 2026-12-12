@@ -12,6 +12,7 @@ import {
   EXCEPTION_EVIDENCE_UPLOAD_LIMIT_COPY,
 } from '@stockpilot/core';
 
+import { latestFunctionHints22023 } from '@/test/latest-function-hints';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 /**
@@ -90,7 +91,7 @@ import { expectOneRefusal, HTML_PAGE, withArchiveAfter } from '@/test/upload-fix
 import { ServerBusyError } from '@/server/lib/server-busy';
 
 import { audit } from './audit';
-import { ExceptionEvidenceService, normalizeCapturedAt } from './exception-evidence';
+import { EVIDENCE_RECORD_REASONS, ExceptionEvidenceService, normalizeCapturedAt } from './exception-evidence';
 
 const ORG = '0a0a0a0a-0000-4000-8000-000000000001';
 const OCC = '11111111-1111-4111-8111-111111111111';
@@ -1160,5 +1161,41 @@ describe('finalize when the picture decoder is busy', () => {
     });
     expect(storage.remove).toHaveBeenCalledWith([PATH]);
     expect(recordArgs(admin)).toBeUndefined();
+  });
+});
+
+describe('refusal reasons come from a named list (S126)', () => {
+  const FREE_TEXT = 'Detail: relation private_table row 42 value rejected';
+
+  it.each([
+    ['a free-text hint', FREE_TEXT],
+    ['a hint with a capital letter', 'Invalid_Path'],
+    ['a hint naming an object property', 'constructor'],
+    ['no hint', undefined],
+  ])('finalize: a 22023 with %s answers the generic reason and carries none of its text', async (_n, hint) => {
+    const { svc } = setup({
+      rpc: { data: null, error: { message: 'refused', code: '22023', hint } },
+    });
+    const err = await svc
+      .finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' })
+      .catch((e) => e);
+    expect(err).toMatchObject({ code: 'validation_error', details: { reason: 'invalid_argument' } });
+    expect(JSON.stringify({ message: err.message, details: err.details })).not.toContain('private_table');
+  });
+
+  it.each(EVIDENCE_RECORD_REASONS)('finalize: the database word %s is kept as the reason', async (hint) => {
+    const { svc } = setup({
+      rpc: { data: null, error: { message: 'refused', code: '22023', hint } },
+    });
+    const err = await svc
+      .finalize(OCC, { path: PATH, declaredMime: 'image/jpeg' })
+      .catch((e) => e);
+    expect(err.details).toEqual({ reason: hint });
+  });
+
+  it('the named list is exactly the hints the latest record function sets with 22023', () => {
+    expect([...EVIDENCE_RECORD_REASONS].sort()).toEqual(
+      latestFunctionHints22023('exception_evidence_record'),
+    );
   });
 });

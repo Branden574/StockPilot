@@ -648,6 +648,26 @@ function alreadyRecordedError(): ServiceError {
   });
 }
 
+/** The 22023 hints exception_evidence_record sets (0375), the only words
+ *  forwarded as a refusal's `reason`. A test reads the migration and fails if
+ *  the function sets a hint that is not listed here. Any other hint (or none)
+ *  answers `invalid_argument`. */
+export const EVIDENCE_RECORD_REASONS = [
+  'bad_argument',
+  'invalid_content_type',
+  'byte_size_out_of_range',
+  'note_too_long',
+  'captured_at_in_future',
+  'invalid_path',
+  'invalid_thumbnail_path',
+] as const;
+
+function recordReason(hint: string | null | undefined): string {
+  return (EVIDENCE_RECORD_REASONS as readonly string[]).includes(hint ?? '')
+    ? (hint as string)
+    : 'invalid_argument';
+}
+
 /** exception_evidence_record's refusals, by SQLSTATE and hint (pattern #28).
  *  Null for anything else: the caller then checks before deleting. */
 function mapRecordError(error: {
@@ -666,7 +686,7 @@ function mapRecordError(error: {
       return null;
     case '22023':
       return new ServiceError('validation_error', EXCEPTION_EVIDENCE_REJECTED_COPY, {
-        reason: error.hint ?? 'invalid_argument',
+        reason: recordReason(error.hint),
       });
     case '55P03':
       // The occurrence was locked past lock_timeout: nothing was written.

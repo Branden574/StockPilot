@@ -2242,6 +2242,15 @@ function systemOrFormer(e: EventRow & { kind: OccurrenceEventKind }): Occurrence
   return SYSTEM_EVENT_KINDS.has(e.kind) ? null : { id: null, label: 'Former member' };
 }
 
+/** The 22023 hints exception_occurrence_act sets, with their sentences. A test
+ *  reads the latest definition and requires these keys to match it. */
+export const ACT_VALIDATION_COPY = {
+  invalid_action: 'Choose acknowledge or note.',
+  note_required: 'Add a note.',
+  note_too_long: 'Notes can be at most 1,000 characters.',
+  client_event_id_too_long: 'The request id is too long.',
+} as const;
+
 /** exception_occurrence_act's refusals, by SQLSTATE and hint (never by
  *  message text alone; pattern #28). */
 function mapActError(error: { code?: string; message: string; hint?: string | null }): ServiceError {
@@ -2266,13 +2275,9 @@ function mapActError(error: { code?: string; message: string; hint?: string | nu
       }
       break;
     case '22023': {
-      const copy: Record<string, string> = {
-        invalid_action: 'Choose acknowledge or note.',
-        note_required: 'Add a note.',
-        note_too_long: 'Notes can be at most 1,000 characters.',
-        client_event_id_too_long: 'The request id is too long.',
-      };
-      const reason = error.hint ?? 'invalid_argument';
+      const copy = ACT_VALIDATION_COPY as Record<string, string>;
+      // Only the words the function sets (the keys of `copy`) are forwarded.
+      const reason = error.hint && Object.hasOwn(copy, error.hint) ? error.hint : 'invalid_argument';
       return new ServiceError('validation_error', copy[reason] ?? 'Invalid request.', { reason });
     }
   }
