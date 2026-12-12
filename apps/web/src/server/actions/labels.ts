@@ -8,7 +8,7 @@ import { uncheckedAccessResult } from '@/server/lib/action-error-result';
 import { mfaGateError, ServiceError, withContext } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 
-import { err, ok, type ActionResult } from '@stockpilot/core';
+import { can, err, ok, permissionRefusedResult, type ActionResult } from '@stockpilot/core';
 
 export interface LabelItem {
   id: string;
@@ -53,6 +53,8 @@ export async function loadLabelItemsAction(input: {
   try {
     const ctx = await withContext();
     if (ctx.mfaRequired && !ctx.mfaSatisfied) throw mfaGateError(ctx);
+    // The permission the labels page asks.
+    if (!can(ctx, 'items:read')) return permissionRefusedResult();
     const rows = await new InventoryService(ctx).byIds(ids);
     const byId = new Map(rows.map((r) => [r.id, r]));
     const items: LabelItem[] = [];

@@ -69,6 +69,9 @@ export default async function EditBookPage({
   notFoundUnlessUuid(id);
   const { return: returnParam } = await searchParams;
   const ctx = await requireOrgContext();
+  // The page asks what the item page asks (items:read) before items:update:
+  // the form loads the item, so a member who may not read items gets neither.
+  if (!can(ctx, 'items:read')) redirect('/dashboard');
   if (!can(ctx, 'items:update')) {
     redirect(`/dashboard/inventory/${id}`);
   }

@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { can } from '@stockpilot/core';
+
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { lookupIsbn, normalizeIsbn } from '@/lib/books/lookup';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -27,6 +29,11 @@ export async function GET(req: NextRequest) {
 
   // Per-user throttle: calls paid/quota external APIs (Google Books, Open
   // Library, etc.). 60/min covers rapid book scanning; caps a runaway loop.
+  // The permission the Books page's scan lookup asks.
+  if (!can(ctx, 'items:read')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+
   const rl = await checkRateLimit(`isbn-lookup:user:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
     const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));

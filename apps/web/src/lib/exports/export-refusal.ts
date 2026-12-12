@@ -21,6 +21,12 @@ import { PERMISSION_META } from '@stockpilot/core';
  */
 export const EXPORT_FORBIDDEN_COPY = `You do not have permission to export. Ask an admin for the ${PERMISSION_META['items:export'].label} permission.`;
 
+/**
+ * A member who may export but may not read items (the Items page asks items:read
+ * and the export is that page's list). Names the permission from the same label.
+ */
+export const EXPORT_READ_FORBIDDEN_COPY = `You do not have permission to see items, so you cannot export them. Ask an admin for the ${PERMISSION_META['items:read'].label} permission.`;
+
 /** A 401: the session ended. The app's own words for it (the component picker's). */
 export const EXPORT_SESSION_ENDED_COPY =
   'Your session has ended. Refresh the page to sign in again.';

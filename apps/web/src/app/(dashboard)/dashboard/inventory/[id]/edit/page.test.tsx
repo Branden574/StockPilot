@@ -1,19 +1,25 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { effectivePermissions, type Permission } from '@stockpilot/core';
+
 // The Edit item page in the redesign (P4.A1, matrix W-IT-03): the shared page
 // header with the way back, one form card titled with the record's name, the
 // items:update gate and the not-found page, and a tab title of its own
 // (CONFLICTS D16: the page had none).
 
 const ctxHolder = vi.hoisted(() => ({
-  current: { role: 'manager' as 'owner' | 'manager' | 'viewer' },
+  current: {
+    role: 'manager' as 'owner' | 'admin' | 'manager' | 'viewer',
+    permissions: undefined as ReadonlySet<Permission> | undefined,
+  },
 }));
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     organizationId: 'org-1',
     userId: 'u-1',
     role: ctxHolder.current.role,
+    ...(ctxHolder.current.permissions ? { permissions: ctxHolder.current.permissions } : {}),
   })),
 }));
 vi.mock('next/navigation', () => ({
@@ -184,7 +190,7 @@ const page = (id = REC, ret?: string) =>
 beforeEach(() => {
   pageWarehouse.current = { blocked: false, forced: null };
   vi.clearAllMocks();
-  ctxHolder.current = { role: 'manager' };
+  ctxHolder.current = { role: 'manager', permissions: undefined };
   pairs.current = [];
   ceiling.value = 10_000;
   charterState.list = [];
@@ -281,7 +287,7 @@ describe('Edit item page', () => {
 
   it('still sends someone without items:update to the record, and a missing one to not found', async () => {
     await expect(page(MISSING)).rejects.toThrow('not-found');
-    ctxHolder.current = { role: 'viewer' };
+    ctxHolder.current = { role: 'viewer', permissions: undefined };
     await expect(page()).rejects.toThrow(`redirect:/dashboard/inventory/${REC}`);
   });
 
@@ -290,7 +296,7 @@ describe('Edit item page', () => {
   it('an id that is not a uuid is the not-found page, ahead of the items:update redirect', async () => {
     const { requireOrgContext } = await import('@/lib/auth/session');
     for (const role of ['manager', 'viewer'] as const) {
-      ctxHolder.current = { role };
+      ctxHolder.current = { role, permissions: undefined };
       vi.mocked(requireOrgContext).mockClear();
       await expect(page('not-a-uuid'), role).rejects.toThrow('not-found');
       await expect(page(REC.slice(0, -1)), role).rejects.toThrow('not-found');
@@ -448,5 +454,28 @@ describe('Edit item page: warehouse access that could not be read', () => {
       `/dashboard/inventory/${UNREADABLE}`,
     );
     expect(screen.queryByTestId('item-form')).not.toBeInTheDocument();
+  });
+});
+
+// The page asks what the item page asks (items:read) as well as items:update:
+// a member who may edit but may not read items gets neither the record nor the
+// form.
+describe('Edit page: only for a member who also holds items:read', () => {
+  it.each(['admin', 'manager'] as const)(
+    'a %s who holds items:update but not items:read is sent to the dashboard, and nothing is read',
+    async (role) => {
+      ctxHolder.current = {
+        role,
+        permissions: effectivePermissions(role, [], [{ permission: 'items:read', granted: false }]),
+      };
+      await expect(page()).rejects.toThrow('redirect:/dashboard');
+      expect(formProps).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['admin', 'manager'] as const)('a %s with the defaults of the role gets the form', async (role) => {
+    ctxHolder.current = { role, permissions: effectivePermissions(role, [], []) };
+    render(await page());
+    expect(formProps).toHaveBeenCalled();
   });
 });

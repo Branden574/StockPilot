@@ -58,6 +58,9 @@ export default async function EditItemPage({
   notFoundUnlessUuid(id);
   const { return: returnParam } = await searchParams;
   const ctx = await requireOrgContext();
+  // The page asks what the item page asks (items:read) before items:update:
+  // the form loads the item, so a member who may not read items gets neither.
+  if (!can(ctx, 'items:read')) redirect('/dashboard');
   // Viewers (or any role without items:update) can't edit existing items.
   // Bounce them back to the detail page instead of letting them see the
   // form. The service layer also throws on submit; this just avoids

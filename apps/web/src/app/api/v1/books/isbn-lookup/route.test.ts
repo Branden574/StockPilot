@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModuleId } from '@stockpilot/core';
+import { effectivePermissions, type ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { lookupIsbn } from '@/lib/books/lookup';
@@ -84,4 +84,51 @@ describe('GET /api/v1/books/isbn-lookup', () => {
       level: 'warning',
     });
   });
+});
+
+// The route asks the permission the Books page's scan lookup asks (items:read).
+describe('GET /api/v1/books/isbn-lookup: only for a member who holds items:read', () => {
+  function ctxOf(role: 'owner' | 'admin' | 'manager' | 'staff' | 'viewer', withoutRead: boolean) {
+    return {
+      organizationId: 'org-1',
+      userId: 'u-1',
+      role,
+      permissions: effectivePermissions(
+        role,
+        [],
+        withoutRead ? [{ permission: 'items:read' as const, granted: false }] : [],
+      ),
+      supabase: makeSupabaseStub({ 'inventory_items.select': { data: null, error: null } })
+        .client as never,
+      mfaRequired: false,
+      mfaSatisfied: true,
+      enabledModules: new Set<ModuleId>(),
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(checkRateLimit).mockResolvedValue({ allowed: true, count: 1, resetAt: Date.now() + 60_000 });
+  });
+
+  it.each(['admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s without it gets 403 forbidden, and nothing is read or looked up',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValue(ctxOf(role, true));
+      const res = await GET(request());
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'forbidden' });
+      expect(lookupIsbn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['owner', 'admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of the role gets the lookup',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValue(ctxOf(role, false));
+      vi.mocked(lookupIsbn).mockResolvedValueOnce({ title: 'A Book' } as never);
+      const res = await GET(request());
+      expect(res.status).toBe(200);
+    },
+  );
 });

@@ -42,6 +42,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // The service's own gate, FIRST: a caller without items:read, or short of
     // the MFA step-up, is refused before the page is judged.
     assertPermission(ctx, 'items:read');
+    // And the Locations page's own permission, as the page and the service ask.
+    assertPermission(ctx, 'locations:read');
     const page = pageParam(new URL(req.url).searchParams.get('page'));
     const result = await new VerificationService(ctx).location(id, { page });
     return NextResponse.json(

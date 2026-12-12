@@ -77,7 +77,7 @@ vi.mock('@/lib/auth/session', () => ({
     organizationId: 'org-1',
     userId: 'u1',
     role: 'staff',
-    permissions: new Set(['items:create']),
+    permissions: new Set(['items:create', 'items:read']),
   })),
 }));
 vi.mock('@/server/services/inventory', () => ({

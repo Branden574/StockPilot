@@ -1,13 +1,17 @@
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { LabelSheet } from '@/components/inventory/label-sheet';
 import { parseTemplate, type LabelFormat } from '@/components/inventory/label-templates';
 import { LabelsFromSelection } from '@/components/inventory/labels-from-selection';
 import { LabelsHeader, labelsSummary } from '@/components/inventory/labels-header';
+import { requireOrgContext } from '@/lib/auth/session';
 import { cleanLabelIds, LABELS_MAX_ITEMS } from '@/lib/inventory/labels-selection';
 import { ServiceError } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
+
+import { can } from '@stockpilot/core';
 
 // A tab title of its own (CONFLICTS D16): the page used to inherit the
 // dashboard's.
@@ -42,6 +46,10 @@ export default async function LabelsPage({
   }>;
 }) {
   const params = await searchParams;
+  // The labels carry item names, SKUs and barcodes, so the page asks what the
+  // Items page asks (items:read) before anything is read, whichever way it was
+  // opened.
+  if (!can(await requireOrgContext(), 'items:read')) redirect('/dashboard');
   const copies = Math.max(1, Math.min(20, Number(params.copies) || 1));
   const template = parseTemplate(params.template);
   const format: LabelFormat = params.format === 'qr' ? 'qr' : 'barcode';

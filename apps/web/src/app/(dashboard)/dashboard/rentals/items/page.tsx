@@ -1,5 +1,6 @@
 import { Boxes } from 'lucide-react';
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import Link from 'next/link';
 
 import { PageHeader } from '@/components/patterns/page-header';
@@ -104,6 +105,10 @@ export default async function RentalItemsPage({
     requireOrgContext(),
     cookies(),
   ]);
+  // The page asks what the Items page asks (items:read), before any of its
+  // lists is read. The services above only build the member's context; none
+  // has read a row yet.
+  if (!can(sessionCtx, 'items:read')) redirect('/dashboard');
   // The viewer's Table / Grid choice for this list (its own cookie, a
   // presentation preference: no database read). The table renders it in the
   // first paint, so a Grid viewer never sees the table first (P3.2

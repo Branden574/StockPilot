@@ -4,7 +4,7 @@ import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { countRowsWithImages } from '@/lib/exports/export-images';
-import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
+import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { inventoryExportPreviewRequestSchema } from '@/lib/exports/export-request';
 import {
   buildInventoryExportSourceRows,
@@ -45,6 +45,13 @@ export async function POST(request: NextRequest) {
       // browser say which permission to ask for, never "forbidden" alone.
       return NextResponse.json(
         { error: 'forbidden', message: EXPORT_FORBIDDEN_COPY },
+        { status: 403 },
+      );
+    }
+    // And the Items page's own permission: the export is that page's list.
+    if (!can(ctx, 'items:read')) {
+      return NextResponse.json(
+        { error: 'forbidden', message: EXPORT_READ_FORBIDDEN_COPY },
         { status: 403 },
       );
     }

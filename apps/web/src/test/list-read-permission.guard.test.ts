@@ -32,8 +32,8 @@ import type { Permission } from '@stockpilot/core';
  *     An action's own `.from(...)` is not counted: the save actions read a
  *     row of these tables before they write it.
  *
- * WHICH FILES: `app/api/**` route files outside `v1`, `cron`, `public` and
- * `webhooks`; and `server/actions/*.ts`.
+ * WHICH FILES: `app/api/**` route files outside `cron`, `public` and
+ * `webhooks` (the phone's `v1` routes are read too); and `server/actions/*.ts`.
  *
  * A new route or action that reads one of the lists fails rule 1 until it is
  * given its rule. This reads source text; what a member then gets is tested
@@ -148,6 +148,43 @@ const RULES: Record<string, Rule> = {
       },
     ],
   },
+  'app/api/v1/books/isbn-lookup/route.ts': { asks: ['items:read'] },
+  'app/api/v1/items/[id]/transfer/route.ts': {
+    because:
+      'A stock transfer: it asks stock:transfer, and reads the destination location it moves the stock to.',
+    evidence: [
+      { file: 'app/api/v1/items/[id]/transfer/route.ts', has: "assertPermission(ctx, 'stock:transfer');" },
+    ],
+  },
+  'app/api/v1/items/lookup/route.ts': {
+    because:
+      "The phone's scan lookup (exact barcode or SKU), shared by the scanners of counting, receiving, picking, transfers and orders; a question for the reviewer whether it asks items:read.",
+    evidence: [
+      { file: 'app/api/v1/items/lookup/route.ts', has: '.or(`barcode.eq.${safe},sku.eq.${safe}`);' },
+    ],
+  },
+  'app/api/v1/items/upc-lookup/route.ts': {
+    because: 'The new-item form\'s product code lookup: it asks items:create.',
+    evidence: [{ file: 'app/api/v1/items/upc-lookup/route.ts', has: "assertPermission(ctx, 'items:create');" }],
+  },
+  'app/api/v1/mobile/snapshot/route.ts': {
+    because:
+      "The phone's whole-device sync: its parts follow the modules the phone shows (counts, kits, purchase orders); the item part is a question for the reviewer.",
+    evidence: [{ file: 'app/api/v1/mobile/snapshot/route.ts', has: 'const itemsP = seesNoWarehouse' }],
+  },
+  'app/api/v1/po/[id]/receive-line/route.ts': {
+    because: 'Scan to receive: it asks the receipt permission (assertCanPostReceipt) and reads the receiving location.',
+    evidence: [
+      { file: 'app/api/v1/po/[id]/receive-line/route.ts', has: 'assertCanPostReceipt(ctx);' },
+    ],
+  },
+  'app/api/v1/public/order-requests/route.ts': {
+    because:
+      "The public request form's submit: an anonymous requester, authenticated by the organization's public request token, never a member.",
+    evidence: [
+      { file: 'app/api/v1/public/order-requests/route.ts', has: 'public_request_token' },
+    ],
+  },
   'server/actions/books-lookup.ts': { asks: ['items:read'] },
   'server/actions/activity.ts': {
     asks: ['items:read'],
@@ -155,14 +192,7 @@ const RULES: Record<string, Rule> = {
       "An item's older activity, asked as the item's page asks. The location list only names the locations that activity mentions.",
     evidence: [{ file: 'server/actions/activity.ts', has: 'referencedLocationIds.has(l.id as string)' }],
   },
-  'server/actions/labels.ts': {
-    because:
-      "The names on a label sheet, for the item ids the label page was given, read on the member's own client.",
-    evidence: [
-      { file: 'components/inventory/labels-from-selection.tsx', has: 'loadLabelItemsAction(' },
-      { file: 'server/actions/labels.ts', has: 'new InventoryService(ctx).byIds(ids)' },
-    ],
-  },
+  'server/actions/labels.ts': { asks: ['items:read'] },
   'server/actions/purchase-orders.ts': {
     because:
       "A save: it finds the warehouse's site as the purchase order's destination and asks the purchase order permissions.",
@@ -180,6 +210,7 @@ const RULES: Record<string, Rule> = {
  */
 const PAGE_READ_ACTIONS: string[] = [
   'server/actions/books-lookup.ts',
+  'server/actions/labels.ts',
   'server/actions/serials.ts',
   'server/actions/activity.ts',
 ];
@@ -297,7 +328,7 @@ function staleRules(files: string[], rules: Record<string, Rule>, read: ReadFile
 
 /* ───────────────────────────── the real files ─────────────────────────── */
 
-const OTHER_RULES = ['v1', 'cron', 'public', 'webhooks'];
+const OTHER_RULES = ['cron', 'public', 'webhooks'];
 
 function walk(dir: string): string[] {
   return fs.readdirSync(path.join(WEB_SRC, dir), { withFileTypes: true }).flatMap((entry) => {
@@ -333,7 +364,9 @@ describe('a route or action that reads a list has its rule', () => {
     expect(FILES.filter((f) => !isRoute(f)).length).toBeGreaterThan(80);
     expect(FILES).toContain('app/api/inventory/by-warehouse/route.ts');
     expect(FILES).toContain('server/actions/books-lookup.ts');
-    expect(FILES.some((f) => f.startsWith('app/api/v1/'))).toBe(false);
+    // The phone's routes are read too.
+    expect(FILES).toContain('app/api/v1/books/isbn-lookup/route.ts');
+    expect(FILES.some((f) => f.startsWith('app/api/v1/'))).toBe(true);
   });
 
   it('1. every route and action that reads a list has a rule, and the rule holds', () => {
@@ -349,8 +382,10 @@ describe('a route or action that reads a list has its rule', () => {
     expect(asking.map(([file]) => file).sort()).toEqual([
       'app/api/inventory/by-warehouse/route.ts',
       'app/api/search/route.ts',
+      'app/api/v1/books/isbn-lookup/route.ts',
       'server/actions/activity.ts',
       'server/actions/books-lookup.ts',
+      'server/actions/labels.ts',
     ]);
   });
 
