@@ -82,7 +82,6 @@ import {
 } from '@stockpilot/core';
 
 import { assertWarehouseAccess, ForbiddenError, getWarehouseAccess, roleSeesEveryWarehouse, type WarehouseAccess } from '@/lib/auth/warehouse';
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sha256Hex } from '@/lib/token-hash';
 import { reportError as reportSrvError } from '@/lib/error-reporter';
@@ -2468,7 +2467,6 @@ export class OrderRequestsService {
         },
         this.ctx,
       );
-      void broadcastOrderChanged(this.ctx.organizationId, id);
     }
     return result;
   }
@@ -3848,7 +3846,6 @@ export class OrderRequestsService {
         },
         this.ctx,
       );
-      void broadcastOrderChanged(orgId, input.id);
     }
     return { ...result, eventStatus, schedule, timeZone };
   }
@@ -4225,7 +4222,6 @@ export class OrderRequestsService {
       },
       this.ctx,
     );
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4272,7 +4268,6 @@ export class OrderRequestsService {
       { event: 'order.fulfillment_resumed', entityType: 'order_request', entityId: id },
       this.ctx,
     );
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4349,7 +4344,6 @@ export class OrderRequestsService {
       },
       this.ctx,
     );
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4413,7 +4407,6 @@ export class OrderRequestsService {
     } catch {
       /* best-effort — the order is closed regardless */
     }
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4605,7 +4598,6 @@ export class OrderRequestsService {
       /* notifications are best-effort — the signature is recorded regardless */
     }
 
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4640,7 +4632,6 @@ export class OrderRequestsService {
       { event: 'order.picking_claimed', entityType: 'order_request', entityId: id },
       this.ctx,
     );
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return data as OrderRequestRow;
   }
 
@@ -4698,7 +4689,6 @@ export class OrderRequestsService {
     if (pickerUserId !== this.ctx.userId) {
       defer(() => this.notifyPickerAssignment(pickerUserId, id, row.requester_name));
     }
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return row;
   }
 
@@ -4728,7 +4718,6 @@ export class OrderRequestsService {
       { event: 'order.picking_released', entityType: 'order_request', entityId: id },
       this.ctx,
     );
-    void broadcastOrderChanged(this.ctx.organizationId, id);
     return data as OrderRequestRow;
   }
 

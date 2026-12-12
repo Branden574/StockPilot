@@ -368,6 +368,12 @@ async function snapshotGET(req: NextRequest) {
   const countScope = countReadScope(access, ctx.userId);
   const skipCounts = countScope.kind === 'none' || !mayReadCycleCounts(ctx);
   const sendsKits = mayReadKits(ctx);
+  // The snapshot's items follow the View items permission. A member who holds
+  // neither items:read nor a kit permission (the kit screen names its
+  // components from the cached items) gets the same answer with an empty items
+  // list, and the item reads are not sent. Never a refusal: one 403 would
+  // also withhold the modules, permissions and cursor in the same answer.
+  const sendsItems = can(ctx, 'items:read') || sendsKits;
   // Taken before any read below is sent, so the next delta's cursor can only
   // overlap this pull, never leave a gap after it.
   const serverTime = new Date().toISOString();
@@ -425,7 +431,7 @@ async function snapshotGET(req: NextRequest) {
     is_bundle: boolean;
     updated_at: string;
   };
-  const itemsP = seesNoWarehouse
+  const itemsP = seesNoWarehouse || !sendsItems
     ? Promise.resolve({ rows: [] as ItemRow[], err: null })
     : fetchAllRows<ItemRow>((from, to) => {
         let q = ctx.supabase
@@ -619,7 +625,7 @@ async function snapshotGET(req: NextRequest) {
   // only. Sending it alongside the items read, instead of after every other
   // read, also narrows the window in which a row edited between the two
   // reads is reported as removed (it heals on the next pull either way).
-  const changedItemsP = since
+  const changedItemsP = since && sendsItems
     ? settle(
         fetchAllRows<{ id: string }>((from, to) =>
           ctx.supabase

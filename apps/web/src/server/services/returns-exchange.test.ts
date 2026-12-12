@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -37,8 +38,6 @@ vi.mock('./returns-workbench', () => ({
 const invalidateMock = vi.hoisted(() => vi.fn());
 vi.mock('./lib/inventory-list-cache', () => ({ invalidateInventoryListAfterWrite: invalidateMock }));
 
-const broadcastMock = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastOrderChanged: broadcastMock }));
 
 // The completion email when an RMA cancel closes a part-handed-over replacement.
 const returnPromptMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => ({ sent: true })));
@@ -671,7 +670,6 @@ describe('releaseEarly (release_return_replacement_early)', () => {
       // The replacement order's own timeline names the release.
       ['order_request.released_early', REPL_ID],
     ]);
-    expect(broadcastMock).toHaveBeenCalledWith('org-test', REPL_ID);
   });
 
   it('a received return answers not needed; a repeat answers replay; neither writes', async () => {
@@ -801,7 +799,6 @@ describe('cancel with a live replacement (X-2)', () => {
     expect(dispatchMock).toHaveBeenCalledWith('org-test', 'order.completed', { id: REPL_ID, orderNumber: 'SO-000104', closedPartial: true });
     const closedAudit = auditMock.mock.calls.map((c) => c[0] as { event: string; entityId: string; extra?: Record<string, unknown> }).find((a) => a.event === 'order.closed_partial');
     expect(closedAudit).toMatchObject({ entityId: REPL_ID, extra: { via: 'return.cancelled', replacementForReturnId: RET_ID } });
-    expect(broadcastMock).toHaveBeenCalledWith('org-test', REPL_ID);
   });
 
   it('a replacement the cancel cancelled, or one already completed, sends no order.completed', async () => {
@@ -849,7 +846,6 @@ describe('closeReplacementRest (close_return_replacement_rest, RX-4)', () => {
     expect(audits[0]).toMatchObject({ extra: { via: 'return.replacement_closed', replacementForReturnId: RET_ID } });
     expect(audits[1]).toMatchObject({ reason: 'Rest no longer needed', extra: { closedOrderId: REPL_ID } });
     expect(dispatchMock).toHaveBeenCalledWith('org-test', 'order.completed', { id: REPL_ID, orderNumber: 'SO-000104', closedPartial: true });
-    expect(broadcastMock).toHaveBeenCalledWith('org-test', REPL_ID);
     expect(returnPromptMock).toHaveBeenCalledTimes(1);
     expect(returnPromptMock.mock.calls[0]![1]).toBe(REPL_ID);
     expect(invalidateMock).toHaveBeenCalled();
@@ -862,7 +858,6 @@ describe('closeReplacementRest (close_return_replacement_rest, RX-4)', () => {
     expect(await svc.closeReplacementRest(RET_ID, { expectedRevision: 1, reason: 'x' })).toMatchObject({ changed: false, replay: true });
     expect(auditMock).not.toHaveBeenCalled();
     expect(dispatchMock).not.toHaveBeenCalled();
-    expect(broadcastMock).not.toHaveBeenCalled();
     expect(returnPromptMock).not.toHaveBeenCalled();
   });
 
