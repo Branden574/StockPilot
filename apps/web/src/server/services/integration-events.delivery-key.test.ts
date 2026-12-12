@@ -13,9 +13,10 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHolder.cl
 
 import { makeSupabaseStub } from '@/test/supabase-mock';
 
-import { deliveryIdFor, dispatchEvent } from './integration-events';
+import { deliveryIdFor, dispatchEvent, isKeyedDeliveryId } from './integration-events';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const V8 = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ENDPOINTS = [
   { id: 'ep-1', organization_id: 'org-1', type: 'webhook', url: 'https://hooks.example.com/a', secret: null },
   { id: 'ep-2', organization_id: 'org-1', type: 'webhook', url: 'https://hooks.example.com/b', secret: null },
@@ -40,7 +41,8 @@ describe('dispatchEvent with a delivery key', () => {
     const b = await dispatchOnce('key-1');
     expect(a.map((r) => r.id)).toEqual(b.map((r) => r.id));
     expect(a[0]!.id).toBe(deliveryIdFor('key-1', 'ep-1'));
-    expect(a[0]!.id).toMatch(UUID);
+    expect(a[0]!.id).toMatch(V8);
+    expect(isKeyedDeliveryId(a[0]!.id)).toBe(true);
     expect(new Set(a.map((r) => r.id)).size).toBe(2);
   });
 
@@ -54,6 +56,7 @@ describe('dispatchEvent with a delivery key', () => {
     const a = await dispatchOnce();
     const b = await dispatchOnce();
     expect(a[0]!.id).not.toBe(b[0]!.id);
-    expect(a[0]!.id).toMatch(UUID);
+    expect(a[0]!.id).toMatch(V4);
+    expect(isKeyedDeliveryId(a[0]!.id)).toBe(false);
   });
 });

@@ -638,16 +638,22 @@ export type DispatchOptions = { deliveryKey?: string };
 
 /**
  * The id of the delivery a keyed dispatch queues for one endpoint: the same
- * key and endpoint always give the same id (a v4-shaped uuid made from a
- * hash), and the insert skips an id that is there already, so a cause that is
+ * key and endpoint always give the same id (a version 8 uuid, the version for
+ * custom ids, made from a hash; randomUUID is always version 4, so
+ * isKeyedDeliveryId tells the two apart by the id alone), and the insert skips an id that is there already, so a cause that is
  * dispatched twice, also by two runs at once, queues one delivery per endpoint.
  */
 export function deliveryIdFor(deliveryKey: string, endpointId: string): string {
   const b = createHash('sha256').update(`${deliveryKey}|${endpointId}`).digest().subarray(0, 16);
-  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[6] = (b[6]! & 0x0f) | 0x80;
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = b.toString('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+/** Whether a delivery id was made by deliveryIdFor (version 8), not drawn at random (version 4). */
+export function isKeyedDeliveryId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 }
 
 /**

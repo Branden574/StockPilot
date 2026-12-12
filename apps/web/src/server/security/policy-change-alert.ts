@@ -4,7 +4,7 @@ import { briefingPolicyDirection } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { deliveryIdFor, dispatchEvent } from '@/server/services/integration-events';
+import { isKeyedDeliveryId, dispatchEvent } from '@/server/services/integration-events';
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -23,13 +23,33 @@ const DELIVERY_LIMIT = 5_000;
 const EVENT = 'organization.mfa_policy.changed';
 const ALERT = 'security.mfa_policy_changed';
 
-type PolicyRow = { id: string; organizationId: string; at: number; from: string; to: string };
+type PolicyRow = {
+  id: string;
+  organizationId: string;
+  at: number;
+  from: string;
+  to: string;
+  madeAs: string | null;
+  aal: string | null;
+};
 type DeliveryRow = { id: string; organizationId: string; endpointId: string; at: number; from: unknown; to: unknown };
+
+/**
+ * A row is reported to the platform feed only on its first sight: younger than
+ * the settle time plus one run's width. A row is seen by about two runs; a late
+ * run can make it two reports, which is accepted.
+ */
+const REPORT_WITHIN_MS = (SETTLE_MINUTES + 65) * 60_000;
 
 const keyOf = (auditRowId: string) => `mfa-policy-change:${auditRowId}`;
 
 function text(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+function metaText(meta: unknown, key: string): string | null {
+  if (meta === null || typeof meta !== 'object') return null;
+  return text((meta as Record<string, unknown>)[key]);
 }
 
 function policyIn(meta: unknown, side: 'before' | 'after'): string | null {
@@ -84,7 +104,15 @@ export async function alertOnPolicyLoweredOutsideTheApp(
       const to = policyIn(r.metadata, 'after');
       if (!id || !organizationId || !Number.isFinite(created) || !from || !to) continue;
       if (briefingPolicyDirection(from, to) !== 'loosened') continue;
-      rows.push({ id, organizationId, at: created, from, to });
+      rows.push({
+        id,
+        organizationId,
+        at: created,
+        from,
+        to,
+        madeAs: metaText(r.metadata, 'made_as'),
+        aal: metaText(r.metadata, 'aal'),
+      });
     }
     if (rows.length === 0) return { scanned: (rowsRes.data ?? []).length, alerted: 0 };
     const scanned = (rowsRes.data ?? []).length;
@@ -112,14 +140,8 @@ export async function alertOnPolicyLoweredOutsideTheApp(
       if (!id || !organizationId || !endpointId || !Number.isFinite(created)) continue;
       all.push({ id, organizationId, endpointId, at: created, from: payload.from, to: payload.to });
     }
-    // Our own earlier alerts (keyed ids) are not the app's.
-    const own = new Set<string>();
-    for (const d of all) {
-      for (const r of rows) {
-        if (r.organizationId === d.organizationId) own.add(deliveryIdFor(keyOf(r.id), d.endpointId));
-      }
-    }
-    const theApps = all.filter((d) => !own.has(d.id));
+    // Our own earlier alerts carry a keyed (version 8) id: not the app's.
+    const theApps = all.filter((d) => !isKeyedDeliveryId(d.id));
     const used = new Set<string>();
 
     let alerted = 0;
@@ -149,6 +171,23 @@ export async function alertOnPolicyLoweredOutsideTheApp(
           }
         }
         continue;
+      }
+      // The platform hears of it also when the organization has no endpoint
+      // for the event (counts and ids only, no name or address).
+      if (now.getTime() - r.at < REPORT_WITHIN_MS) {
+        void reportError(new Error('Security anomaly: sign-in policy lowered with no app event'), {
+          tag: 'cron.audit-anomaly',
+          level: 'warning',
+          extra: {
+            kind: 'mfa_policy_lowered_no_app_event',
+            organizationId: r.organizationId,
+            from: r.from,
+            to: r.to,
+            madeAs: r.madeAs,
+            aal: r.aal,
+            auditRowId: r.id,
+          },
+        });
       }
       await dispatchEvent(
         r.organizationId,

@@ -1,8 +1,7 @@
 /**
- * An organization's sign-in policy lowered outside the app's own action
- * (through the Data API, as the service role, or in SQL) is recorded by the
- * database but the app sent no alert for it. The hourly audit check sends the
- * same security.mfa_policy_changed event for such a lowering, once, and never
+ * Any change of an organization's sign-in policy is recorded by the database
+ * (0467); one made outside the app's own action has no app alert. The hourly
+ * audit check sends the same security.mfa_policy_changed event for such a lowering, once, and never
  * for a change the app already sent the event for.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +21,7 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({}) }));
 
 import { makeSupabaseStub, type QueryResult } from '@/test/supabase-mock';
 
-import { deliveryIdFor } from '@/server/services/integration-events';
+import { deliveryIdFor, isKeyedDeliveryId } from '@/server/services/integration-events';
 
 import { alertOnPolicyLoweredOutsideTheApp } from './policy-change-alert';
 
@@ -149,6 +148,61 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
       'mfa-policy-change:row-1',
       'mfa-policy-change:row-2',
     ]);
+  });
+
+  it('does not take the keyed alert of a row that has aged out of the scan as the app\'s', async () => {
+    const aged = deliveryIdFor('mfa-policy-change:row-0', 'ep-1');
+    expect(isKeyedDeliveryId(aged)).toBe(true);
+    await run(
+      { data: [auditRow('row-2', 'org-1', 30, 'all_required', 'optional')], error: null },
+      { data: [delivery(aged, 'org-1', 'ep-1', 29, 'all_required', 'optional')], error: null },
+    );
+    expect(h.dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the platform feed', () => {
+    const reports = () =>
+      h.reportError.mock.calls.filter(
+        (c) => (c as unknown as [unknown, { tag: string }])[1]?.tag === 'cron.audit-anomaly',
+      ) as unknown as Array<[Error, { level: string; extra: Record<string, unknown> }]>;
+
+    it('hears of a lowering the app sent no event for, also when the organization has no endpoint', async () => {
+      const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
+      (row.metadata as Record<string, unknown>).aal = 'aal1';
+      await run({ data: [row], error: null });
+      expect(reports()).toHaveLength(1);
+      const [err, ctx] = reports()[0]!;
+      expect(err.message).toBe('Security anomaly: sign-in policy lowered with no app event');
+      expect(ctx.level).toBe('warning');
+      expect(ctx.extra).toEqual({
+        kind: 'mfa_policy_lowered_no_app_event',
+        organizationId: 'org-1',
+        from: 'all_required',
+        to: 'optional',
+        madeAs: 'authenticated',
+        aal: 'aal1',
+        auditRowId: 'row-1',
+      });
+    });
+
+    it('does not report a row the app\'s event matches', async () => {
+      await run(
+        { data: [auditRow('row-1', 'org-1', 30, 'all_required', 'optional')], error: null },
+        { data: [delivery('d-1', 'org-1', 'ep-1', 29.9, 'all_required', 'optional')], error: null },
+      );
+      expect(reports()).toHaveLength(0);
+    });
+
+    it('does not report a tightening', async () => {
+      await run({ data: [auditRow('row-1', 'org-1', 30, 'optional', 'all_required')], error: null });
+      expect(reports()).toHaveLength(0);
+    });
+
+    it('does not report again on the second sight of a row (older than 80 minutes) but still sends the keyed alert', async () => {
+      await run({ data: [auditRow('row-1', 'org-1', 100, 'all_required', 'optional')], error: null });
+      expect(reports()).toHaveLength(0);
+      expect(h.dispatch).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reads only database-recorded policy rows between 135 and 15 minutes old', async () => {
