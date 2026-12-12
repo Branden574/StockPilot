@@ -978,6 +978,7 @@ create function pg_temp.mig_count(p_tag text) returns bigint language sql stable
     from supabase_migrations.schema_migrations m, unnest(m.statements) st
    where m.name = 'invite_resend_and_live_location_rules' and position(p_tag in st) > 0
 $$;
+-- Re-pinned by 0542: the helper drop cascades, rules of later files call it.
 -- The state before this file: no helper, no pin, no invite UPDATE rule, and
 -- 0164's FOR ALL rule.
 create function pg_temp.pre_0514() returns text language sql immutable as $$
@@ -990,7 +991,7 @@ drop policy delivery_locations_update on public.delivery_locations;
 drop policy delivery_locations_delete on public.delivery_locations;
 create policy delivery_locations_write on public.delivery_locations
   for all using (public.has_org_role(organization_id, 'staff'));
-drop function public.rls_orgs_with_module(text);
+drop function public.rls_orgs_with_module(text) cascade;
 drop policy organization_invites_insert on public.organization_invites;
 create policy organization_invites_insert on public.organization_invites for insert to authenticated
   with check (
