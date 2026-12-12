@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { effectivePermissions } from '@stockpilot/core';
+
 import { makeSupabaseStub } from '@/test/supabase-mock';
 import { verifiedSessionAuth } from '@/test/verified-session-stub';
 
@@ -24,6 +26,8 @@ vi.mock('@/lib/env', () => ({
 
 const sessionState = {
   role: 'admin' as 'owner' | 'admin' | 'manager' | 'staff' | 'viewer',
+  /** The member's effective permissions; undefined = the role's defaults. */
+  permissions: undefined as Set<string> | undefined,
 };
 
 /**
@@ -311,6 +315,7 @@ vi.mock('@/server/services/context', async () => {
         organizationId: 'org-1',
         userId: 'user-1',
         role: sessionState.role,
+        ...(sessionState.permissions ? { permissions: sessionState.permissions } : {}),
         supabase: stubHolder.stub!.client,
         mfaRequired: mfaState.orgPolicyRequires,
         mfaSatisfied: mfaState.satisfied,
@@ -497,6 +502,7 @@ describe('setOrgLogoUrlAction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionState.role = 'admin';
+    sessionState.permissions = undefined;
     logoStorage.body = pngBytes();
     fetchObjectWindowMock.mockImplementation(async () =>
       logoStorage.body
@@ -522,6 +528,28 @@ describe('setOrgLogoUrlAction', () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe('forbidden');
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  // The logo is part of the organization's details: an owner or admin who
+  // also holds organization:update ("Edit organization details").
+  it.each(['owner', 'admin'] as const)('the default %s role still saves the logo', async (role) => {
+    sessionState.role = role;
+    const result = await setOrgLogoUrlAction({ url: null });
+    expect(result.ok).toBe(true);
+    expect(stubHolder.stub!.chainArgs.get('organizations.update')).toBeDefined();
+  });
+
+  // The permission set the context carries already folds the role-wide and the
+  // per-member overrides together (effectivePermissions), so one set stands for both.
+  it('an admin without organization:update (role-wide or per member) is refused, nothing read or written', async () => {
+    sessionState.permissions = new Set(effectivePermissions('admin'));
+    sessionState.permissions.delete('organization:update');
+    const result = await setOrgLogoUrlAction({ url: null });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('forbidden');
+    expect(stubHolder.stub!.chainArgs.get('organizations.select')).toBeUndefined();
+    expect(stubHolder.stub!.chainArgs.get('organizations.update')).toBeUndefined();
     expect(audit).not.toHaveBeenCalled();
   });
 

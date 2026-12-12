@@ -221,6 +221,17 @@ describe('grouped hub (redesign W-ST-01)', () => {
     }
   });
 
+  it('hides Organization from an admin whose organization:update was taken away, and from a manager granted it', async () => {
+    const adminWithout = [...effectivePermissions('admin')].filter((p) => p !== 'organization:update');
+    setCtx('admin', adminWithout);
+    const first = render(await SettingsPage());
+    expect(linkHrefs()).not.toContain('/dashboard/settings/organization');
+    first.unmount();
+    setCtx('manager', [...effectivePermissions('manager'), 'organization:update']);
+    render(await SettingsPage());
+    expect(linkHrefs()).not.toContain('/dashboard/settings/organization');
+  });
+
   it('hides Public requests while its module is off, and shows it while on', async () => {
     publicRequestsAccess.current = { enabled: false, canManage: true };
     const off = render(await SettingsPage());
