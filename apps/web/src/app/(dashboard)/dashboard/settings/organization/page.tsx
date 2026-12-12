@@ -1,6 +1,8 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 
 import { PageHeader, PageHeaderBackLink } from '@/components/patterns/page-header';
+import { StatePanel } from '@/components/patterns/state-panel';
 import { OrgLogoUploader } from '@/components/settings/org-logo-uploader';
 import { OrgNameEditor } from '@/components/settings/org-name-editor';
 import { OrgTimezoneEditor } from '@/components/settings/org-timezone-editor';
@@ -12,7 +14,11 @@ import { requireOrgContext } from '@/lib/auth/session';
 import { reportError } from '@/lib/error-reporter';
 import { createClient } from '@/lib/supabase/server';
 
-import { DEFAULT_TERMINOLOGY, resolveTerminology } from '@stockpilot/core';
+import {
+  canEditOrganizationSetup,
+  DEFAULT_TERMINOLOGY,
+  resolveTerminology,
+} from '@stockpilot/core';
 
 // The Liquid Glass settings and administration composition (stage 4:
 // pages/admin.css): every rule is scoped to this area's [data-glass-page] root
@@ -23,6 +29,32 @@ export default async function OrganizationSettingsPage() {
   const ctx = await requireOrgContext();
   if (ctx.role !== 'owner' && ctx.role !== 'admin') {
     redirect('/dashboard/settings');
+  }
+  if (!canEditOrganizationSetup(ctx)) {
+    return (
+      <SettingsPage>
+        <StatePanel
+          kind="forbidden"
+          size="page"
+          headingLevel={1}
+          title="Organization"
+          description={
+            <>
+              You need the “Edit organization details” permission to change the organization’s
+              settings. Ask an owner or admin to grant it under Settings → Roles &amp; permissions.
+            </>
+          }
+          action={
+            <Link
+              href="/dashboard/settings"
+              className="text-accent hover:text-foreground text-[13px] transition-colors hover:underline"
+            >
+              ← Back to settings
+            </Link>
+          }
+        />
+      </SettingsPage>
+    );
   }
 
   const supabase = await createClient();

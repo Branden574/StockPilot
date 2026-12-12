@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_TERMINOLOGY } from '@stockpilot/core';
+import { DEFAULT_TERMINOLOGY, effectivePermissions } from '@stockpilot/core';
 
 /**
  * The Organization settings page reads one organizations row and seeds every
@@ -27,11 +27,18 @@ const orgResult = vi.hoisted(() => ({
 }));
 const READ_ERROR = { code: '08006', message: 'connection reset' };
 
+const ctxHolder = vi.hoisted(() => ({
+  role: 'owner' as string,
+  permissions: undefined as Set<string> | undefined,
+}));
+const orgReads = vi.hoisted(() => ({ count: 0 }));
+
 vi.mock('@/lib/auth/session', () => ({
   requireOrgContext: vi.fn(async () => ({
     organizationId: 'org-1',
     userId: 'user-1',
-    role: 'owner',
+    role: ctxHolder.role,
+    ...(ctxHolder.permissions ? { permissions: ctxHolder.permissions } : {}),
   })),
 }));
 
@@ -39,6 +46,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     from: (table: string) => {
       if (table !== 'organizations') throw new Error(`unexpected table ${table}`);
+      orgReads.count += 1;
       return {
         select: () => ({
           eq: () => ({
@@ -113,6 +121,42 @@ const EDITOR_IDS = [
 beforeEach(() => {
   vi.clearAllMocks();
   orgResult.current = { data: null, error: null };
+  ctxHolder.role = 'owner';
+  ctxHolder.permissions = undefined;
+  orgReads.count = 0;
+});
+
+// Edit organization details (organization:update), as the warehouse and
+// charter writers ask, beside the owner or admin role.
+describe('organization settings access', () => {
+  it.each(['owner', 'admin'] as const)('the default %s role gets the editors', async (role) => {
+    ctxHolder.role = role;
+    ctxHolder.permissions = effectivePermissions(role);
+    render(await OrganizationSettingsPage());
+    for (const id of EDITOR_IDS) expect(screen.getByTestId(id)).toBeInTheDocument();
+    expect(orgReads.count).toBe(1);
+  });
+
+  it.each(['manager', 'staff', 'viewer'] as const)(
+    'the default %s role is sent to Settings, nothing read',
+    async (role) => {
+      ctxHolder.role = role;
+      ctxHolder.permissions = effectivePermissions(role);
+      await expect(OrganizationSettingsPage()).rejects.toThrow('redirect:/dashboard/settings');
+      expect(orgReads.count).toBe(0);
+    },
+  );
+
+  it('an admin without organization:update (role-wide or per member) sees the forbidden panel, nothing read', async () => {
+    ctxHolder.role = 'admin';
+    ctxHolder.permissions = effectivePermissions('admin', [
+      { permission: 'organization:update', granted: false },
+    ]);
+    render(await OrganizationSettingsPage());
+    expect(screen.getByText(/Edit organization details/)).toBeInTheDocument();
+    for (const id of EDITOR_IDS) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+    expect(orgReads.count).toBe(0);
+  });
 });
 
 describe('organization settings read', () => {
