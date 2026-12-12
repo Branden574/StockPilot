@@ -286,6 +286,16 @@ describe('GET /api/v1/locations/[id]/verification', () => {
     expect(stub.rpcCalls).toHaveLength(0);
   });
 
+  it('403 without locations:read, before any read, whatever the page parameter says', async () => {
+    for (const url of [URL_, `${URL_}?page=abc`]) {
+      const stub = ctxWith({ role: 'viewer', permissions: ['members:read', 'items:read'] });
+      const res = await GET(bearer(url), params(LOC));
+      expect(res.status).toBe(403);
+      expect(stub.fromCalls).toHaveLength(0);
+      expect(stub.rpcCalls).toHaveLength(0);
+    }
+  });
+
   it("404 for a location not in the reader's organization; 400 for a malformed id", async () => {
     ctxWith({ extra: { 'locations.select.maybeSingle': { data: null, error: null } } });
     expect((await GET(bearer(URL_), params(LOC))).status).toBe(404);

@@ -7,9 +7,10 @@ import type { ModuleId } from '@stockpilot/core';
 
 import { AccountStatusUnavailableError } from '@/lib/auth/account-status';
 import { withApiContext } from '@/lib/auth/api-context';
+import { effectivePermissions } from '@stockpilot/core';
 import { PermissionsUnavailableError } from '@/lib/auth/effective-permissions';
 import { reportError } from '@/lib/error-reporter';
-import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
+import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { buildInventoryExportSourceRows } from '@/lib/inventory-export';
 import {
   attachExportImages,
@@ -220,6 +221,20 @@ describe('POST /api/inventory/export — authorization', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_FORBIDDEN_COPY });
   });
+
+  it.each(['admin', 'manager'] as const)(
+    'a %s who holds items:export but not items:read is refused, and nothing is read',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValue({
+        ...buildCtx(role),
+        permissions: effectivePermissions(role, [], [{ permission: 'items:read', granted: false }]),
+      });
+      const res = await POST(buildRequest({ format: 'csv', scope: 'all' }));
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_READ_FORBIDDEN_COPY });
+      expect(buildInventoryExportSourceRows).not.toHaveBeenCalled();
+    },
+  );
 
   it('400s a selected export with no ids', async () => {
     const res = await POST(buildRequest({ format: 'csv', scope: 'selected', ids: [] }));

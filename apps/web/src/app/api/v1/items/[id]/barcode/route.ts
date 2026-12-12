@@ -4,7 +4,7 @@ import { isUuid } from '@stockpilot/core';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { reportError } from '@/lib/error-reporter';
-import { ServiceError, serviceErrorStatus } from '@/server/services/context';
+import { assertPermission, ServiceError, serviceErrorStatus } from '@/server/services/context';
 import { InventoryService } from '@/server/services/inventory';
 import { signedOutAnswer } from '@/server/lib/api-signed-out';
 
@@ -39,6 +39,8 @@ export async function GET(
     if (!ctx) return signedOutAnswer(req, 'unauthenticated');
     // A malformed id is a 400 before anything is read with it (B63).
     if (!isUuid(id)) return new NextResponse('That item id is not valid.', { status: 400 });
+    // The permission the item's page asks, before the item is read.
+    assertPermission(ctx, 'items:read');
     const svc = new InventoryService(ctx);
     const item = await svc.get(id);
 

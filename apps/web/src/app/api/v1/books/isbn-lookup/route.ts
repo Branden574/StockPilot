@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { can } from '@stockpilot/core';
+
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { lookupIsbn, normalizeIsbn } from '@/lib/books/lookup';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -23,6 +25,12 @@ export async function GET(req: NextRequest) {
   const ctx = read.ctx;
   if (!ctx) {
     return signedOutAnswer(req, { error: 'unauthenticated' });
+  }
+
+  // The permission the Books page's scan lookup asks. Asked here because the
+  // answer says whether the ISBN is already an item of the organization.
+  if (!can(ctx, 'items:read')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
   // Per-user throttle: calls paid/quota external APIs (Google Books, Open

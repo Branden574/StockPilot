@@ -27,8 +27,15 @@ const h = vi.hoisted(() => ({
   purchaseOrdersOn: true,
   /** The member's whole permission set, when a test names one. */
   permissions: null as string[] | null,
+  /** Take items:read away from the member the mock hands out. */
+  withoutRead: false,
 }));
 
+vi.mock('next/navigation', () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
 vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -64,7 +71,10 @@ vi.mock('@/lib/auth/session', () => ({
     organizationId: 'org-1',
     userId: 'u1',
     role: h.canCreate ? 'staff' : 'viewer',
-    permissions: new Set(h.permissions ?? (h.canCreate ? ['items:create'] : [])),
+    permissions: new Set([
+      ...(h.permissions ?? (h.canCreate ? ['items:create'] : [])),
+      ...(h.withoutRead ? [] : ['items:read']),
+    ]),
   })),
 }));
 vi.mock('@/lib/modules/module-gate', () => ({
@@ -122,6 +132,7 @@ beforeEach(() => {
   h.canCreate = true;
   h.purchaseOrdersOn = true;
   h.permissions = null;
+  h.withoutRead = false;
   h.list.mockImplementation(async () => ({
     items: h.total > 0 ? [rentalItem('r1')] : [],
     total: h.total,
@@ -209,7 +220,7 @@ describe('Rentals items: the Table / Grid choice comes from its own cookie', () 
       organizationId: 'org-1',
       userId: 'u1',
       role: 'manager',
-      permissions: new Set(['items:create', 'cycle_counts:assign', 'stock:adjust']),
+      permissions: new Set(['items:read', 'items:create', 'cycle_counts:assign', 'stock:adjust']),
     } as never);
     await renderPage();
     const props = h.tableProps.mock.calls[0]![0] as Record<string, unknown>;
@@ -377,10 +388,31 @@ describe('Rentals items: no Export, for anyone (B68)', () => {
       organizationId: 'org-1',
       userId: 'u1',
       role: 'manager',
-      permissions: new Set(['items:create', 'items:export']),
+      permissions: new Set(['items:read', 'items:create', 'items:export']),
     } as never);
     await renderPage();
     const props = h.tableProps.mock.calls[0]![0] as Record<string, unknown>;
     expect(props.canExport ?? false).toBe(false);
+  });
+});
+
+// The page asks the permission the Items page asks (items:read), before any
+// of its lists is read.
+describe('Rentals items: only for a member who holds items:read', () => {
+  it.each([true, false])(
+    'a member without it (can create: %s) is sent to the dashboard and nothing is read',
+    async (canCreate) => {
+      h.withoutRead = true;
+      h.canCreate = canCreate;
+      await expect(renderPage()).rejects.toThrow('redirect /dashboard');
+      expect(h.list).not.toHaveBeenCalled();
+      expect(h.tableProps).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a member with it still gets the list', async () => {
+    await renderPage();
+    expect(h.list).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('inventory-table')).toBeTruthy();
   });
 });

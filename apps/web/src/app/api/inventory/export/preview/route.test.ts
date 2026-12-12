@@ -6,7 +6,7 @@ import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
 import { buildInventoryExportSourceRows } from '@/lib/inventory-export';
 import { countRowsWithImages } from '@/lib/exports/export-images';
-import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
+import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import {
   inventoryExportPreviewRequestSchema,
   inventoryExportRequestSchema,
@@ -27,6 +27,8 @@ vi.mock('@/lib/exports/export-images', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/exports/export-images')>();
   return { ...actual, countRowsWithImages: vi.fn(async () => 0), attachExportImages: vi.fn() };
 });
+
+import { effectivePermissions } from '@stockpilot/core';
 
 import { POST } from './route';
 
@@ -132,6 +134,19 @@ describe('POST /api/inventory/export/preview', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_FORBIDDEN_COPY });
   });
+
+  it.each(['admin'] as const)(
+    'a %s who holds items:export but not items:read is refused, with the words that name the permission',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValueOnce({
+        ...buildCtx(role),
+        permissions: effectivePermissions(role, [], [{ permission: 'items:read', granted: false }]),
+      });
+      const res = await POST(buildRequest({ scope: 'all' }));
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_READ_FORBIDDEN_COPY });
+    },
+  );
 
   it('returns at most 10 sample rows regardless of the result size', async () => {
     const res = await POST(buildRequest({ scope: 'all', itemType: 'book' }));

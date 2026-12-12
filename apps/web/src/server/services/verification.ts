@@ -420,6 +420,9 @@ export class VerificationService {
     opts: { page?: number } = {},
   ): Promise<LocationVerification> {
     assertPermission(this.ctx, 'items:read');
+    // A location's page is the Locations page's: it asks that page's
+    // permission too (the facts name the location and its warehouse).
+    assertPermission(this.ctx, 'locations:read');
     if (!UUID.test(rawLocationId)) {
       throw new ServiceError('validation_error', 'That location id is not valid.', {
         reason: 'invalid_location_id',

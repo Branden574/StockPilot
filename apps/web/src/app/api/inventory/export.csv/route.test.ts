@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { effectivePermissions } from '@stockpilot/core';
+
 import { withApiContext } from '@/lib/auth/api-context';
-import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
+import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { buildInventoryExportRows, INVENTORY_EXPORT_HEADERS } from '@/lib/inventory-export';
 import { getActiveWarehouseFilterFor } from '@/lib/warehouse-filter';
 import { ServiceError } from '@/server/services/context';
@@ -127,6 +129,32 @@ describe('GET /api/inventory/export.csv — authorization', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_FORBIDDEN_COPY });
   });
+});
+
+describe('GET /api/inventory/export.csv — the Items page permission too', () => {
+  const withoutRead = (role: 'admin' | 'manager') => ({
+    ...buildCtx(role),
+    permissions: effectivePermissions(role, [], [{ permission: 'items:read', granted: false }]),
+  });
+
+  it.each(['admin', 'manager'] as const)(
+    'a %s who holds items:export but not items:read is refused, and nothing is read',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValue(withoutRead(role));
+      const res = await GET(buildRequest());
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'forbidden', message: EXPORT_READ_FORBIDDEN_COPY });
+      expect(buildInventoryExportRows).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['owner', 'admin', 'manager'] as const)(
+    'a %s with the defaults of the role still exports',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValue(buildCtx(role));
+      expect((await GET(buildRequest())).status).toBe(200);
+    },
+  );
 });
 
 describe('GET /api/inventory/export.csv — column and charter fidelity', () => {

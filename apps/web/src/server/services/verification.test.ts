@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { effectivePermissions } from '@stockpilot/core';
+
 import {
   DEFAULT_MODULE_IDS,
   LOCATION_HOLDINGS_TRUNCATED_COPY,
@@ -990,4 +992,35 @@ describe('VerificationService.location', () => {
     ).location(LOC);
     expect(outOfScope.recountItemIds).toEqual([]);
   });
+});
+
+// A location's page is the Locations page's: the reader asks locations:read as
+// well as items:read, and nothing is read for one who lacks either.
+describe('VerificationService.location: the Locations permission too', () => {
+  it.each(['admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s without locations:read is refused before anything is read',
+    async (role) => {
+      const stub = locationStub();
+      await expect(
+        new VerificationService(
+          ctx(stub, {
+            role,
+            permissions: effectivePermissions(role, [], [{ permission: 'locations:read', granted: false }]),
+          }),
+        ).location(LOC),
+      ).rejects.toMatchObject({ code: 'forbidden' });
+      expect(stub.rpcCalls).toHaveLength(0);
+      expect(stub.fromCalls).toHaveLength(0);
+    },
+  );
+
+  it.each(['owner', 'admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of the role gets the location',
+    async (role) => {
+      const r = await new VerificationService(
+        ctx(locationStub(), { role, permissions: effectivePermissions(role, [], []) }),
+      ).location(LOC);
+      expect(r.location.id).toBe(LOC);
+    },
+  );
 });

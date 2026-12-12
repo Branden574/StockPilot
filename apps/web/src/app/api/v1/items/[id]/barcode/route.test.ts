@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ModuleId } from '@stockpilot/core';
+import { effectivePermissions, type ModuleId } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
@@ -222,4 +222,47 @@ describe('GET /api/v1/items/[id]/barcode', () => {
       expect.objectContaining({ tag: 'items.barcode' }),
     );
   });
+});
+
+// The route asks the permission the item's page asks (items:read), first.
+describe('GET /api/v1/items/[id]/barcode: only for a member who holds items:read', () => {
+  const ctxOf = (role: 'admin' | 'manager' | 'staff' | 'viewer', withoutRead: boolean) => ({
+    ...buildCtx(),
+    role,
+    permissions: effectivePermissions(
+      role,
+      [],
+      withoutRead ? [{ permission: 'items:read' as const, granted: false }] : [],
+    ),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NEXT_PUBLIC_APP_URL = 'https://test.local';
+  });
+
+  it.each(['admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s without it gets 403 with the usual missing-permission sentence, and no item is read',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValueOnce(ctxOf(role, true));
+      const res = await GET(buildRequest(), buildParams());
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe('You do not have access to do that.');
+      expect(InventoryService).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['admin', 'manager', 'staff', 'viewer'] as const)(
+    'a %s with the defaults of the role gets the image',
+    async (role) => {
+      vi.mocked(withApiContext).mockResolvedValueOnce(ctxOf(role, false));
+      vi.mocked(InventoryService).mockImplementationOnce(function () {
+        return {
+          get: vi.fn(async () => ({ id: ITEM_ID, barcode: '012345', sku: 'SKU-1' })),
+        } as unknown as InstanceType<typeof InventoryService>;
+      });
+      const res = await GET(buildRequest(), buildParams());
+      expect(res.status).toBe(200);
+    },
+  );
 });
