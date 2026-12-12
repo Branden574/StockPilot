@@ -366,18 +366,21 @@ select is(
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))',
   'S2: the invite UPDATE rule: an admin holding members:invite, an open invite; WITH CHECK adds the INSERT rule''s three guards');
 
+-- Re-pinned by 0541: the INSERT and DELETE rules ask members:invite as well.
 select is(
   pg_temp.policy_text('public.organization_invites', 'organization_invites_select') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_insert') || E'\n'
   || pg_temp.policy_text('public.organization_invites', 'organization_invites_delete'),
   'r|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-' || E'\n'
   || 'a|true|authenticated|-|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission)'
   || ' AND ( SELECT warehouse_in_org(organization_invites.warehouse_id, organization_invites.organization_id) AS warehouse_in_org)'
   || ' AND ( SELECT charter_in_org(organization_invites.charter_id, organization_invites.organization_id) AS charter_in_org)'
   || ' AND (NOT (EXISTS ( SELECT 1' || E'\n' || '   FROM unnest(organization_invites.charter_ids) c(id)' || E'\n'
   || '  WHERE (NOT charter_in_org(c.id, organization_invites.organization_id))))))' || E'\n'
-  || 'd|true|authenticated|( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)|-',
-  'S3: the invite SELECT, INSERT (0500''s charter list term included) and DELETE rules are unchanged');
+  || 'd|true|authenticated|(( SELECT has_org_role(organization_invites.organization_id, ''admin''::text) AS has_org_role)'
+  || ' AND ( SELECT has_permission(organization_invites.organization_id, ''members:invite''::text) AS has_permission))|-',
+  'S3: the invite SELECT rule is unchanged; the INSERT (0500''s charter list term included) and DELETE rules also ask members:invite');
 
 select is(
   (select string_agg(t.tgname || '|' || pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text, E'\n' order by t.tgname)

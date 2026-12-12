@@ -1705,6 +1705,18 @@ PGTAP_TESTS=(
   # lock footprint is scripts/db-concurrency/0540_migration_lock_footprint.sh.
   supabase/tests/0540_sign_in_policy_change_needs_second_step.test.sql
 
+  # Admin writes follow the permission (0541, docket S61 part A): invites,
+  # warehouse access, procedure categories and the export preset delete ask the
+  # permission the app asks (members:invite, organization:update, items:export)
+  # beside the admin role; organization_modules gains a guard trigger for module
+  # switches (organization:update) and the maintenance settings
+  # (maintenance_requests:configure). The owner and an owner-level Act-as seat
+  # hold every permission by role; members below admin write none of these
+  # tables; reads and the privileges are unchanged. The migration's preflight,
+  # lock prelude and post-check are replayed from the recorded statements. The
+  # lock footprint is scripts/db-concurrency/0541_migration_lock_footprint.sh.
+  supabase/tests/0541_admin_writes_follow_permission.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
