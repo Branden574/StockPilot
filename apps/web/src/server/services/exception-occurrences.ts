@@ -2272,7 +2272,8 @@ function mapActError(error: { code?: string; message: string; hint?: string | nu
         note_too_long: 'Notes can be at most 1,000 characters.',
         client_event_id_too_long: 'The request id is too long.',
       };
-      const reason = error.hint ?? 'invalid_argument';
+      // Only the words the function sets (the keys of `copy`) are forwarded.
+      const reason = error.hint && Object.hasOwn(copy, error.hint) ? error.hint : 'invalid_argument';
       return new ServiceError('validation_error', copy[reason] ?? 'Invalid request.', { reason });
     }
   }

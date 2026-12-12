@@ -753,6 +753,8 @@ describe('act', () => {
       [{ message: 'occurrence_not_found', code: 'P0002' }, 'not_found', undefined],
       [{ message: 'note_required', code: '22023', hint: 'note_required' }, 'validation_error', 'note_required'],
       [{ message: 'canceling statement due to statement timeout', code: '57014' }, 'internal_error', undefined],
+      [{ message: 'x', code: '22023', hint: 'Some free text from elsewhere' }, 'validation_error', 'invalid_argument'],
+      [{ message: 'x', code: '22023', hint: 'constructor' }, 'validation_error', 'invalid_argument'],
     ];
     for (const [rpcError, code, reason] of cases) {
       const { svc } = actSvc({ rpcError });
