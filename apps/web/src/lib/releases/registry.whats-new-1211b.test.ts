@@ -52,12 +52,13 @@ const everything: ReleaseViewer = {
 };
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
 describe('the five releases of wn/whats-new-1211b: order, status, minutes and offering', () => {
   it('are published, newest first, directly below the Liquid Glass placeholder and above the single label release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
-    expect(RELEASES.slice(2, 8).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
+    expect(RELEASES.slice(3, 9).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
     for (const id of NEW_IDS) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');
@@ -99,10 +100,10 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
     }
     expect(
       registryFingerprint(RELEASES).startsWith(
-        `phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|` + NEW_IDS.map((id) => `${id}@1:published`).join('|') + `|${SINGLE}@1:published`,
+        `view-permission-and-charter-saves-2026-12@1:published|phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|` + NEW_IDS.map((id) => `${id}@1:published`).join('|') + `|${SINGLE}@1:published`,
       ),
     ).toBe(true);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('view-permission-and-charter-saves-2026-12');
   });
 
   it('read state is keyed by the release id: reading one release leaves the others unread', () => {
@@ -114,7 +115,7 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
       read_at: '2026-12-11T16:44:00Z',
     };
     const list = buildReleaseList(RELEASES, everything, [read], null);
-    expect(list.latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
+    expect(list.latestUnread?.id).toBe('view-permission-and-charter-saves-2026-12');
     const unread = list.releases.filter((r) => !r.state.read).map((r) => r.id);
     expect(unread).toEqual(expect.arrayContaining([VIDEO, PHOTOS, KEYS, PO]));
     expect(unread).not.toContain(FAILED);

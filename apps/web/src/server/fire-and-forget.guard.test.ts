@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: broadcastOrderChanged no longer exists.
 /**
  * RECURRENCE GUARD: work left running with `void` in server code holds the
  * invocation open until it finishes.
@@ -54,7 +55,6 @@ const KEEPS_ITSELF_ALIVE: Record<string, readonly string[]> = {
   'server/services/lib/cache-entry-size': ['tripCacheEntrySize'],
   'lib/realtime/broadcast': [
     'broadcastToChannel',
-    'broadcastOrderChanged',
     'broadcastPermissionsChanged',
   ],
 };

@@ -40,7 +40,7 @@ vi.mock('@/lib/modules/module-gate', () => ({
 // The page reads the organization's zone for the lineage notice
 // (page.lineage-timezone.test.tsx covers it).
 vi.mock('@/lib/auth/session', () => ({
-  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1' })),
+  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1', role: 'manager' })),
 }));
 vi.mock('@/lib/dashboard/request-cache', () => ({
   getOrgRowForRequest: vi.fn(async () => ({ timezone: 'America/Los_Angeles' })),

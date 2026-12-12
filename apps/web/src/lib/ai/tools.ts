@@ -13,7 +13,7 @@ import {
   userGoAheadAllowedThisRound,
 } from './untrusted';
 import { env } from '@/lib/env';
-import { EXPORT_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
+import { EXPORT_FORBIDDEN_COPY, EXPORT_READ_FORBIDDEN_COPY } from '@/lib/exports/export-refusal';
 import { movementActorLabel } from '@/lib/movements/actor-label';
 import { PAGE_ORGANIZATION_PARAM } from '@/lib/page-organization/header';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -62,7 +62,7 @@ import {
   readOpenPurchaseOrderWarning,
 } from '@stockpilot/core';
 
-import type { MovementType, OpenPurchaseOrderForItem } from '@stockpilot/core';
+import type { MovementType, OpenPurchaseOrderForItem, Permission } from '@stockpilot/core';
 
 /**
  * Tool catalog the chatbot can call. Each entry pairs a Gemini-shaped
@@ -1470,14 +1470,22 @@ const exportInventoryTool: ToolExecutor = {
       },
     },
   },
+  // The export is the Items list: offered to members who hold items:read, and
+  // execute asks it again (answered with the export refusal, below).
+  offeredTo: (ctx) => can(ctx, 'items:read'),
   async execute(args, ctx) {
     // B68: the CSV route answers only items:export, so a link for anyone else
     // opens a refusal. Say so here, with the export dialog's words. can(), not
     // assertPermission, which would add an MFA step the CSV route does not
     // ask; returned, not thrown, as both chat loops report a thrown tool error.
-    if (!can(ctx, 'items:export')) {
-      return { error: 'forbidden', message: EXPORT_FORBIDDEN_COPY };
-    }
+    // The export is the Items list, so it also asks items:read, as the export
+    // routes do (offeredTo asks it too).
+    const refusal = !can(ctx, 'items:export')
+      ? EXPORT_FORBIDDEN_COPY
+      : !can(ctx, 'items:read')
+        ? EXPORT_READ_FORBIDDEN_COPY
+        : null;
+    if (refusal) return { error: 'forbidden', message: refusal };
     const itemType =
       args.itemType === 'product' ||
       args.itemType === 'book' ||
@@ -3443,16 +3451,39 @@ const createScheduleEventTool: ToolExecutor = {
   },
 };
 
+/**
+ * A read tool follows the read permission the matching page asks: it is
+ * offered only to a member who holds one of `permissions` (offeredTo), and
+ * its execute asks the same again, so a call that reaches it by any other
+ * path reads nothing. Returned as a new executor; the tool's own
+ * declaration and any offeredTo it already had are kept (both must hold).
+ */
+function readsWith(tool: ToolExecutor, ...permissions: Permission[]): ToolExecutor {
+  const holds = (ctx: ServiceContext) => permissions.some((p) => can(ctx, p));
+  return {
+    ...tool,
+    offeredTo: (ctx) => holds(ctx) && (tool.offeredTo ? tool.offeredTo(ctx) : true),
+    async execute(args, ctx) {
+      if (!holds(ctx)) {
+        throw new ToolRefusal(
+          'You do not have permission to use this tool. Ask an admin to review your permissions.',
+        );
+      }
+      return tool.execute(args, ctx);
+    },
+  };
+}
+
 export const TOOL_CATALOG: Record<string, ToolExecutor> = {
-  searchInventory: searchInventoryTool,
-  listCategories: listCategoriesTool,
-  getItemDetails: getItemDetailsTool,
-  listLowStock: listLowStockTool,
-  getDashboardSummary: getDashboardSummaryTool,
-  inventoryByWarehouse: inventoryByWarehouseTool,
-  inventoryByCategory: inventoryByCategoryTool,
-  recentMovements: recentMovementsTool,
-  listSuppliers: listSuppliersTool,
+  searchInventory: readsWith(searchInventoryTool, 'items:read'),
+  listCategories: readsWith(listCategoriesTool, 'categories:read'),
+  getItemDetails: readsWith(getItemDetailsTool, 'items:read'),
+  listLowStock: readsWith(listLowStockTool, 'items:read'),
+  getDashboardSummary: readsWith(getDashboardSummaryTool, 'items:read'),
+  inventoryByWarehouse: readsWith(inventoryByWarehouseTool, 'items:read'),
+  inventoryByCategory: readsWith(inventoryByCategoryTool, 'items:read'),
+  recentMovements: readsWith(recentMovementsTool, 'items:read'),
+  listSuppliers: readsWith(listSuppliersTool, 'suppliers:read'),
   listWarehouses: listWarehousesTool,
   adjustStock: adjustStockTool,
   lookupIsbn: lookupIsbnTool,
@@ -3460,14 +3491,14 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   executeBulkBookImport: executeBulkBookImportTool,
   exportInventory: exportInventoryTool,
   draftPos: draftPosTool,
-  predictRunout: predictRunoutTool,
-  suggestReorderPoint: suggestReorderPointTool,
+  predictRunout: readsWith(predictRunoutTool, 'items:read'),
+  suggestReorderPoint: readsWith(suggestReorderPointTool, 'items:read'),
   // Agentic reorder loop: suggest (bulk) → apply → draft-all-below-par.
-  suggestReorderPoints: suggestReorderPointsTool,
+  suggestReorderPoints: readsWith(suggestReorderPointsTool, 'items:read'),
   applyReorderPoint: applyReorderPointTool,
   draftPosFromForecast: draftPosFromForecastTool,
   identifyFromPhoto: identifyFromPhotoTool,
-  listBundles: listBundlesTool,
+  listBundles: readsWith(listBundlesTool, 'bundles:read', 'bundles:distribute'),
   previewBundleDistribution: previewBundleDistributionTool,
   listOrderRequests: listOrderRequestsTool,
   getOrderRequestSummary: getOrderRequestSummaryTool,
@@ -3478,17 +3509,17 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   denyOrder: denyOrderTool,
   cancelOrder: cancelOrderTool,
   // Wave 1 — time-window tools
-  getRecentItems: getRecentItemsTool,
-  getMovements: getMovementsTool,
+  getRecentItems: readsWith(getRecentItemsTool, 'items:read'),
+  getMovements: readsWith(getMovementsTool, 'items:read'),
   getRecentOrders: getRecentOrdersTool,
   // Wave 2 — analytics
-  getDailyMovementCounts: getDailyMovementCountsTool,
-  getTopMovers: getTopMoversTool,
-  getStaleItems: getStaleItemsTool,
+  getDailyMovementCounts: readsWith(getDailyMovementCountsTool, 'items:read'),
+  getTopMovers: readsWith(getTopMoversTool, 'items:read'),
+  getStaleItems: readsWith(getStaleItemsTool, 'items:read'),
   // Wave 4 — semantic search
-  searchInventorySemantic: searchInventorySemanticTool,
+  searchInventorySemantic: readsWith(searchInventorySemanticTool, 'items:read'),
   backfillEmbeddings: backfillEmbeddingsTool,
-  listScheduleEvents: listScheduleEventsTool,
+  listScheduleEvents: readsWith(listScheduleEventsTool, 'schedule:read', 'schedule:manage'),
   createScheduleEvent: createScheduleEventTool,
 };
 
