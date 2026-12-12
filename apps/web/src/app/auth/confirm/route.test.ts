@@ -813,9 +813,12 @@ describe('GET /auth/confirm with an r that does not check out (S25)', () => {
 
   it('an email change with a changed r: its own expired page, no lookup', async () => {
     const r = signedRef({ type: 'magiclink', tokenHash: HASH_A, userId: USER_A });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const res = await GET(getReq(linkQuery({ type: 'email_change', r })));
     expect(res.status).toBe(200);
     expect(await res.text()).toContain('Nothing about your account has changed');
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
     expect(getUserById).not.toHaveBeenCalled();
   });
 
@@ -838,7 +841,10 @@ describe('GET /auth/confirm with an r that does not check out (S25)', () => {
       userId: USER_A,
       issued: nowSeconds() - 7200,
     });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const html = await (await GET(getReq(linkQuery({ type: 'email_change', r })))).text();
+    expect(info).not.toHaveBeenCalled();
+    info.mockRestore();
     expect(html).toContain('This link has expired or was already used');
     expect(getUserById).not.toHaveBeenCalled();
   });
