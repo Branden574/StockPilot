@@ -1,7 +1,7 @@
 // NOTE: this PO-imports gate is being superseded by the configurable-permissions
 // feature (P2) so an admin can grant Read-Only Auditors import access. Until then
 // it shows a clear access message (no longer a silent bounce to home).
-import { StatePanel } from '@/components/patterns/state-panel';
+import { PoImportsAccessDenied } from '@/components/po-imports/po-imports-access-denied';
 import { authenticatorSetUpOwedForLayout, requireOrgContextForLayout } from '@/lib/auth/session';
 
 import { can } from '@stockpilot/core';
@@ -29,27 +29,7 @@ export default async function PoImportsLayout({ children }: { children: React.Re
   const ctx = await requireOrgContextForLayout();
   if (!can(ctx, 'purchase_orders:manage')) {
     if (await authenticatorSetUpOwedForLayout()) return <>{children}</>;
-    return (
-      <div className="w-full px-4 py-16 sm:px-8 sm:py-24">
-        <StatePanel
-          kind="forbidden"
-          size="page"
-          headingLevel={1}
-          title="PO imports are manager-only"
-          description={
-            <>
-              Uploading and processing purchase-order imports needs the &ldquo;Manage purchase
-              orders&rdquo; permission. Your role has view-only access.
-            </>
-          }
-          action={
-            <p className="text-muted-foreground text-[13.5px]">
-              Ask an owner, admin, or manager to run the import.
-            </p>
-          }
-        />
-      </div>
-    );
+    return <PoImportsAccessDenied />;
   }
   return <>{children}</>;
 }

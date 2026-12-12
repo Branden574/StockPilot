@@ -33,7 +33,7 @@ vi.mock('@/lib/modules/module-gate', () => ({
   checkModuleAccess: vi.fn(async () => ({ enabled: true, canManage: true })),
 }));
 vi.mock('@/lib/auth/session', () => ({
-  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1' })),
+  requireOrgContext: vi.fn(async () => ({ organizationId: 'org-1', role: 'manager' })),
 }));
 vi.mock('@/lib/dashboard/request-cache', () => ({
   getOrgRowForRequest: vi.fn(async () => ({ timezone: 'America/Los_Angeles' })),

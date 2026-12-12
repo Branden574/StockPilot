@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { can } from '@stockpilot/core';
+
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { serviceErrorResponse } from '@/server/lib/service-error-response';
@@ -33,6 +35,12 @@ export async function GET(req: NextRequest) {
   if ('response' in read) return read.response;
   const ctx = read.ctx;
   if (!ctx) return signedOutAnswer(req, { error: 'unauthenticated' });
+
+  // The permission the Items page asks: the groups name items' variants and
+  // their quantities.
+  if (!can(ctx, 'items:read')) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
 
   // Per-user rate limit — mirrors GET /api/v1/bundles: this list is the
   // mobile picker's typeahead source, hit on every keystroke while debounced.

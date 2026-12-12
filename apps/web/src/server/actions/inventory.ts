@@ -23,6 +23,8 @@ import { mfaGateError, ServiceError, withContext } from '@/server/services/conte
 
 import {
   bulkCreateSizedVariantsSchema,
+  can,
+  permissionRefusedResult,
   createItemSchema,
   err,
   manualAdjustStockSchema,
@@ -362,7 +364,10 @@ export async function findGroupCandidatesAction(
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
   try {
-    const svc = await ProductGroupsService.forCurrentUser();
+    const ctx = await withContext();
+    // The permission the Items page asks.
+    if (!can(ctx, 'items:read')) return permissionRefusedResult();
+    const svc = new ProductGroupsService(ctx);
     const rows = await svc.candidates(parsed.data as GroupKeyParts);
     // Advisory only — the caller decides whether to link via a separate,
     // explicit click (onUseCandidate). Nothing here writes anything.
