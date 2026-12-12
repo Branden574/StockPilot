@@ -246,21 +246,32 @@ select is(
 set local "request.jwt.claim.sub"  to :stf;
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
-select lives_ok(
+-- 0538: S1 step 3 is in. A signed-in user's direct insert is refused by the
+-- ledger-only guard (A4) and an UPDATE by privilege (A5); A6 plants the legacy
+-- direct row the later parts of this file read, as the owner (a
+-- row written before the guard, with via_ledger false).
+select throws_ok(
   format($$insert into public.stock_movements
              (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity,
               reference_type, reference_id, created_at, via_ledger, notes)
            values (%L, %L, 'adjust', 100, 20, 120, 'cycle_count', %L, now() + interval '1 day', true, '0369 forged')$$,
          :org, :itSF, :ccS2),
-  'A4: staff can still insert a movement directly (S1 step 3 closes that)');
-select lives_ok(
+  '42501', 'ledger_only',
+  'A4: a staff direct insert is refused by the ledger-only guard');
+select throws_ok(
   format($$update public.stock_movements set via_ledger = true where item_id = %L$$, :itSF),
-  'A5: a staff UPDATE of the flag is filtered out (no UPDATE policy; the trigger pins it too)');
+  '42501', 'permission denied for table stock_movements',
+  'A5: a staff UPDATE of the flag is refused by privilege (no UPDATE grant)');
 reset role;
+insert into public.stock_movements
+  (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity,
+   reference_type, reference_id, created_at, notes)
+values (:org, :itSF, 'adjust', 100, 20, 120, 'cycle_count', :ccS2, now() + interval '1 day', '0369 forged');
+update public.stock_movements set via_ledger = false where item_id = :itSF and notes = '0369 forged';
 select is(
   (select via_ledger from public.stock_movements where item_id = :itSF and notes = '0369 forged'),
   false,
-  'A6: the direct insert is stamped via_ledger = false although it claimed true');
+  'A6: a legacy direct row (planted as the owner, then marked as written outside the ledger) reads back via_ledger = false');
 
 set local role to 'service_role';
 insert into public.stock_movements

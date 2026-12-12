@@ -177,20 +177,32 @@ select lives_ok(
   '10: inside a ledger call (the flag of this transaction) the body''s own on-hand write passes');
 update public.inventory_items set quantity_on_hand = 6 where id = :itemS;
 set local stockpilot.ledger to '';
-select lives_ok(
+-- 0538: a new item starts with nothing on hand; its stock is recorded
+-- through the ledger (11 is a
+-- refusal, and 12 and 14 run on items made the way the app makes them).
+select throws_ok(
   format($$insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)
            values (%L, %L, %L, 'E0364-N', 'New with stock 0364', 4, 'active', 'product', %L)$$,
          :itemN, :orgA, :whA, :u_stf),
-  '11: an insert may still open with stock (every create does today)');
+  '42501', 'A new item starts with no stock: record its opening stock through the stock ledger.',
+  '11: an insert that opens with stock is refused (0538: opening stock goes through the ledger)');
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)
+  values (:itemN, :orgA, :whA, 'E0364-N', 'New at 0 0364', 0, 'active', 'product', :u_stf);
 select is((select created_by from public.inventory_items where id = :itemN), :u_mgr::uuid,
-  '12: ... and 0359 still records the real creator');
+  '12: an insert at 0 on hand still records the real creator (0359)');
 select throws_ok(
   format($$update public.inventory_items set organization_id = %L where id = %L$$, :orgB, :itemS),
   '42501', 'An item cannot be moved to another organization.',
   '13: the 0359 rules still come first');
+-- 14: a fresh item with stock, made inside a ledger call (the flag of this
+-- transaction), is still zeroed by the failed-create rollback.
+do $$ begin perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true); end $$;
+insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
+  values ('03640000-0000-0000-0000-0000000000d4', :orgA, :whA, 'E0364-N2', 'Fresh with stock 0364', 4, 'active', 'product');
+set local stockpilot.ledger to '';
 select is(
-  (select array_agg(x) from public.compensate_opening_stock(:orgA::uuid, array[:itemN::uuid]) x),
-  array[:itemN::uuid],
+  (select array_agg(x) from public.compensate_opening_stock(:orgA::uuid, array['03640000-0000-0000-0000-0000000000d4'::uuid]) x),
+  array['03640000-0000-0000-0000-0000000000d4'::uuid],
   '14: the failed-create rollback (SECURITY DEFINER) still zeroes a fresh item');
 reset role;
 
