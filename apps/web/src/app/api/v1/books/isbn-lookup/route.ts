@@ -27,13 +27,14 @@ export async function GET(req: NextRequest) {
     return signedOutAnswer(req, { error: 'unauthenticated' });
   }
 
-  // Per-user throttle: calls paid/quota external APIs (Google Books, Open
-  // Library, etc.). 60/min covers rapid book scanning; caps a runaway loop.
-  // The permission the Books page's scan lookup asks.
+  // The permission the Books page's scan lookup asks. Asked here because the
+  // answer says whether the ISBN is already an item of the organization.
   if (!can(ctx, 'items:read')) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
+  // Per-user throttle: calls paid/quota external APIs (Google Books, Open
+  // Library, etc.). 60/min covers rapid book scanning; caps a runaway loop.
   const rl = await checkRateLimit(`isbn-lookup:user:${ctx.userId}`, 60, 60_000);
   if (!rl.allowed) {
     const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
