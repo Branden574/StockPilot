@@ -407,3 +407,37 @@ describe("BooksImportService: a failure's own text stays in the report (S31)", (
     });
   });
 });
+
+describe('BooksImportService.execute: the charter must be one the person works in', () => {
+  function charterStub(assignments: Array<{ warehouse_id: string; charter_id: string | null }>) {
+    return makeSupabaseStub({
+      'inventory_items.select': { data: [], error: null, count: 0 },
+      'organizations.select': { data: { plan: 'pro' }, error: null },
+      'warehouse_charters.select': { data: { charter_id: 'ch-x' }, error: null },
+      'user_warehouse_assignments.select': { data: assignments, error: null },
+      'inventory_items.insert': { data: [{ id: 'item-1', barcode: ISBN_A }], error: null },
+      'rpc:open_item_stock': { data: [], error: null },
+    });
+  }
+
+  it('refuses another charter of their warehouse before anything is written', async () => {
+    const stub = charterStub([{ warehouse_id: WAREHOUSE_ID, charter_id: 'ch-y' }]);
+    const svc = new BooksImportService(makeServiceContext(stub.client, { role: 'staff' }));
+
+    await expect(
+      svc.execute([ISBN_A], { warehouseId: WAREHOUSE_ID, charterId: 'ch-x', defaultQuantity: 0 }),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: 'You can only save items under charters you work in. Pick one of your charters, or mark the item as Generic.',
+    });
+    expect(stub.chainsAll.has('inventory_items.insert')).toBe(false);
+  });
+
+  it('imports under their own charter', async () => {
+    const stub = charterStub([{ warehouse_id: WAREHOUSE_ID, charter_id: 'ch-x' }]);
+    const svc = new BooksImportService(makeServiceContext(stub.client, { role: 'staff' }));
+
+    await svc.execute([ISBN_A], { warehouseId: WAREHOUSE_ID, charterId: 'ch-x', defaultQuantity: 0 });
+    expect(stub.chainsAll.has('inventory_items.insert')).toBe(true);
+  });
+});

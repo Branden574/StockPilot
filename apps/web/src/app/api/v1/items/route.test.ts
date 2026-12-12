@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModuleId } from '@stockpilot/core';
-import { createItemSchema } from '@stockpilot/core';
+import { CHARTER_NOT_YOURS_COPY, createItemSchema } from '@stockpilot/core';
 
 import { withApiContext } from '@/lib/auth/api-context';
 import { reportError } from '@/lib/error-reporter';
@@ -257,6 +257,24 @@ describe('POST /api/v1/items', () => {
     const res = await POST(buildRequest(VALID_BODY));
     expect(res.status).toBe(403);
     expect((await res.json()).error).toBe('forbidden');
+  });
+
+  it('answers a charter the caller does not work in as a 403 with the sentence, for the phone to show', async () => {
+    vi.mocked(withApiContext).mockResolvedValueOnce(buildCtx({ role: 'staff' }));
+    const create = vi.fn(async () => {
+      throw new ServiceError('forbidden', CHARTER_NOT_YOURS_COPY, { reason: 'charter_not_yours' });
+    });
+    vi.mocked(InventoryService).mockImplementationOnce(function () {
+      return { create } as unknown as InstanceType<typeof InventoryService>;
+    });
+
+    const res = await POST(buildRequest(VALID_BODY));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'forbidden',
+      message: CHARTER_NOT_YOURS_COPY,
+      details: { reason: 'charter_not_yours' },
+    });
   });
 
   it('returns 400 when the sports profile rejects a missing required attribute (e.g. shoe size)', async () => {

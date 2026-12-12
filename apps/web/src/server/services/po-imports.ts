@@ -11,6 +11,7 @@ import {
   reportDegradedRead,
   writeInIdBatches,
 } from './lib/fetch-by-ids';
+import { assertCanWorkInCharters } from './lib/charter-scope';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { fetchAllRows } from './lib/paginate';
 import { VendorItemMappingsService } from './vendor-item-mappings';
@@ -1950,6 +1951,12 @@ export class PoImportsService {
             // remap (the line keeps pointing at it). Safe: 0 qty, no movements,
             // and no sibling exists to collide with the (org,sku,charter,bin)
             // uniqueness (0234).
+            // The charter the item lands in, and the one it leaves, must be
+            // ones the person works in (the same rule as an item edit).
+            await assertCanWorkInCharters(this.ctx, [
+              { warehouseId: it.warehouse_id, charterId: ownershipCharterId },
+              { warehouseId: it.warehouse_id, charterId: itemCharter },
+            ]);
             const { error: rcErr } = await this.ctx.supabase
               .from('inventory_items')
               .update({ charter_id: ownershipCharterId })

@@ -18,6 +18,7 @@ import { scanStoredUploadLater } from '@/server/security/upload-scan';
 import { PLANS, bookCoverPath, isbnSearchKeys, isUnlimited, type PlanId } from '@stockpilot/core';
 
 import { assertPermission, ServiceError, type ServiceContext } from './context';
+import { assertCanWorkInCharters } from './lib/charter-scope';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { openItemStockOrThrow } from './opening-stock';
@@ -662,6 +663,10 @@ export class BooksImportService {
         );
       }
     }
+    // Only a charter the person works in (assertCanWorkInCharters).
+    await assertCanWorkInCharters(this.ctx, [
+      { warehouseId: resolvedWarehouseId, charterId: resolvedCharterId },
+    ]);
 
     // Plan-limit gate. The per-row assertPlanLimit() only checks
     // `currentCount >= limit` — fine for single inserts, wrong for a
