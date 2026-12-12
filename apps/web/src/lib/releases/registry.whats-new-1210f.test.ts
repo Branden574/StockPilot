@@ -27,7 +27,7 @@ const everything: ReleaseViewer = { role: 'owner', permissions: [...PERMISSIONS]
 const nothing: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: [] };
 const allText = (id: string) => rel(id).entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]).concat([rel(id).title, rel(id).summary]);
 
-// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
 describe('the five releases published by wn/whats-new-1210f: order, status and minutes', () => {
   it('sit directly below the Liquid Glass placeholder, newest first, each published at its own whole minute, with the placeholder at the newest minute', () => {
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
@@ -39,7 +39,7 @@ describe('the five releases published by wn/whats-new-1210f: order, status and m
     expect(RELEASES.slice(13, 18).map((r) => r.id)).toEqual(ORDER);
     expect(RELEASES[18]?.id).toBe(GRID);
     expect(RELEASES.slice(13, 18).map((r) => r.publishedAt)).toEqual(MINUTES);
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
     for (const id of ORDER) {
       expect(rel(id).status).toBe('published');
       expect(rel(id).revision).toBe(1);
@@ -47,15 +47,15 @@ describe('the five releases published by wn/whats-new-1210f: order, status and m
     }
     expect(new Set(MINUTES).size).toBe(5);
     expect(Date.parse(MINUTES[4]!)).toBeGreaterThan(Date.parse(rel(GRID).publishedAt));
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', 'view-permission-and-charter-saves-2026-12']);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });
 
   it('are in the list for a reader they reach and in the key /api/version serves, newest first', () => {
     const list = buildReleaseList(RELEASES, everything, [], null);
-    expect(list.releases.slice(11, 16).map((r) => r.id)).toEqual(ORDER);
-    expect(list.latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
-    expect(registryFingerprint(RELEASES).startsWith(['phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12', 'procedure-video-and-delivery-map-fixes-2026-12', 'items-and-books-preview-photos-follow-the-mouse-2026-12', 'failed-page-reads-show-in-the-page-2026-12', 'keyboard-focus-and-upload-boxes-2026-12', 'po-import-picker-and-rack-grid-long-names-2026-12', 'single-label-prints-at-the-avery-first-label-2026-12', 'item-page-head-fits-narrow-windows-2026-12', 'low-stock-alert-switch-works-2026-12', 'avery-sheet-labels-print-in-the-sheet-positions-2026-12', 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', ...ORDER].map((id) => `${id}@1:published`).join('|'))).toBe(true);
+    expect(list.releases.slice(12, 17).map((r) => r.id)).toEqual(ORDER);
+    expect(list.latestUnread?.id).toBe('view-permission-and-charter-saves-2026-12');
+    expect(registryFingerprint(RELEASES).startsWith(['view-permission-and-charter-saves-2026-12', 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12', 'procedure-video-and-delivery-map-fixes-2026-12', 'items-and-books-preview-photos-follow-the-mouse-2026-12', 'failed-page-reads-show-in-the-page-2026-12', 'keyboard-focus-and-upload-boxes-2026-12', 'po-import-picker-and-rack-grid-long-names-2026-12', 'single-label-prints-at-the-avery-first-label-2026-12', 'item-page-head-fits-narrow-windows-2026-12', 'low-stock-alert-switch-works-2026-12', 'avery-sheet-labels-print-in-the-sheet-positions-2026-12', 'phone-select-bar-more-at-the-largest-text-sizes-2026-12', ...ORDER].map((id) => `${id}@1:published`).join('|'))).toBe(true);
     // The portal entry names customers:manage and the B2B portal; the Transfer stock entries name stock:transfer.
     expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).toEqual(expect.arrayContaining([NOTICE, SIGNOUT, SWITCHES]));
     expect(visibleReleases(RELEASES, nothing).map((r) => r.id)).not.toContain(PORTAL);

@@ -47,7 +47,7 @@ const everything: ReleaseViewer = {
 };
 const noItems: ReleaseViewer = { ...everything, permissions: [] };
 
-// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, the lists of newer releases, reads, seen marks and drafts without the View items permission and charter saves release, and the Liquid Glass placeholder minute 2026-12-12T00:10:00Z): that release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release from the old index 1 is one place lower, every list of newer releases and every read set takes it, the draft lists do not, and the placeholder takes 2026-12-12T03:15:00Z. Nothing is loosened.
 describe('the four releases: order, status, minutes and offering', () => {
   // Re-pinned by wn/whats-new-1211b (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-11T03:36:00Z): 5 releases are published at 1 to 5, directly below the Liquid Glass placeholder, so the single label release and every release below it are 5 places lower, the lists of newer releases take the 5 new ids, and the placeholder takes 2026-12-11T16:43:00Z. Nothing is loosened.
   it('are published, newest first, below the five releases of wn/whats-new-1211b and above the select bar release', () => {
@@ -75,7 +75,7 @@ describe('the four releases: order, status, minutes and offering', () => {
     expect(rel(HEAD).publishedAt).toBe('2026-12-11T03:13:00Z');
     expect(rel(SWITCH).publishedAt).toBe('2026-12-11T03:12:00Z');
     expect(rel(SHEETS).publishedAt).toBe('2026-12-11T03:11:00Z');
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
     const minutes = [SINGLE, HEAD, SWITCH, SHEETS, SELECT_BAR].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(5);
     expect([...minutes].sort().reverse()).toEqual(minutes);
@@ -91,10 +91,10 @@ describe('the four releases: order, status, minutes and offering', () => {
     }
     expect(
       registryFingerprint(RELEASES).startsWith(
-        `phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|procedure-video-and-delivery-map-fixes-2026-12@1:published|items-and-books-preview-photos-follow-the-mouse-2026-12@1:published|failed-page-reads-show-in-the-page-2026-12@1:published|keyboard-focus-and-upload-boxes-2026-12@1:published|po-import-picker-and-rack-grid-long-names-2026-12@1:published|${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
+        `view-permission-and-charter-saves-2026-12@1:published|phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12@1:published|procedure-video-and-delivery-map-fixes-2026-12@1:published|items-and-books-preview-photos-follow-the-mouse-2026-12@1:published|failed-page-reads-show-in-the-page-2026-12@1:published|keyboard-focus-and-upload-boxes-2026-12@1:published|po-import-picker-and-rack-grid-long-names-2026-12@1:published|${SINGLE}@1:published|${HEAD}@1:published|${SWITCH}@1:published|${SHEETS}@1:published|${SELECT_BAR}@1:published`,
       ),
     ).toBe(true);
-    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
+    expect(buildReleaseList(RELEASES, everything, [], null).latestUnread?.id).toBe('view-permission-and-charter-saves-2026-12');
   });
 
   it('the Low / out of stock release reaches a member with no item permission; the other three do not', () => {

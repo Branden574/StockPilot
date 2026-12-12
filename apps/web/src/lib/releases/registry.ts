@@ -289,7 +289,9 @@ export const RELEASES: Release[] = [
     // Moved again by wn/whats-new-1211c-pub (2026-12-11; was: '2026-12-11T16:43:00Z'): the phone release (the Face ID or Touch ID offer, warehouse names on Locations
     // and easier reading at the largest text sizes) is published at 2026-12-12T00:10:00Z, directly below this one, above the video and delivery map release, so the
     // placeholder is that same minute.
-    publishedAt: '2026-12-12T00:10:00Z',
+    // Moved again by wn/permissions-and-charters-1212 (2026-12-12; was: '2026-12-12T00:10:00Z'): the View items permission and charter saves release is published at
+    // 2026-12-12T03:15:00Z, directly below this one, above the phone release, so the placeholder is that same minute.
+    publishedAt: '2026-12-12T03:15:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -377,18 +379,18 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // DRAFT (2026-12-12): the View items permission and charter saves, from #1097 and #1101 (both live on 2026-12-12). Web and phone routes; no phone release.
-  // publishedAt is a PLACEHOLDER (a draft announces nothing, and the schema wants a time and releases newest first, so it is the minute of the release below): set it at publish to the whole minute after both changes are live, and re-pin then.
+  // PUBLISHED 2026-12-12T03:15:00Z: the View items permission and charter saves (#1097, merged 1eb544f00; #1101, merged 67e19be93 at 2026-12-12T02:54Z). Web only; no phone release.
+  // publishedAt is the whole minute at which this was published, after both squashes were on main; the registry's newest-first rule holds because the Liquid Glass placeholder above moved to the same minute.
   // - Entry 1 (#1097): pages and actions that show items, categories or locations ask the same View permission as their menu link (items:read; locations:read as well for the location page); the export sentence is EXPORT_READ_FORBIDDEN_COPY (lib/exports/export-refusal.ts:28), shown when a member may export but may not see items. Every default role holds these permissions, so no default role is affected.
   // - Entry 2 (#1101): assertCanWorkInCharters (server/services/lib/charter-scope.ts) with canWorkInCharter (packages/core inventory/charter-scope.ts); owner, admin and manager are not asked anything; generic stock (no charter) is unchanged.
   {
     id: 'view-permission-and-charter-saves-2026-12',
     revision: 1,
-    status: 'draft',
+    status: 'published',
     title: 'Item pages and exports follow the View items permission, and item saves follow your charters',
     summary:
       'On the web, pages and actions that show items, categories or locations now follow the same View permission as their menu link, and a member who may export but may not see items is told so. A member below manager can now save an item only under a charter they work in. Default roles are not affected by the first change, and managers, admins and owners are not affected by the second.',
-    publishedAt: '2026-12-12T00:10:00Z',
+    publishedAt: '2026-12-12T03:15:00Z',
     entries: [
       {
         id: 'item-category-and-location-pages-follow-the-view-permission',
@@ -413,7 +415,7 @@ export const RELEASES: Release[] = [
         whatChanged:
           'Saving an item under a charter now checks that the member works in that charter. A member below manager can save an item only under a charter they work in; otherwise they are told: "You can only save items under charters you work in. Pick one of your charters, or mark the item as Generic." Managers, admins and owners are not affected. An item marked Generic, with no charter, saves as before.',
         whyItMatters:
-          'Items under a charter now belong to the members who work in it, as the rest of StockPilot already treats a member\'s charters and warehouses.',
+          'A member who is limited to certain charters can no longer put an item under a charter they do not work in. Before, such a save could fail with an unclear error; now it is refused with a plain sentence before anything is saved.',
         howItAffectsYou:
           'A member who works in the whole warehouse, or in the charter and warehouse chosen, saves as before. The check also applies when a member changes an item\'s charter or warehouse, to the one it moves to and the one it leaves, and when they create items one at a time, in a size run, in bulk, by duplicating, from a purchase order line, or by import.',
         whatToDo:
