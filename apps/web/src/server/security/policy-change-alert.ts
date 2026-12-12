@@ -19,6 +19,7 @@ const APP_ALERT_AFTER_MS = 10 * 60_000;
 const SAME_DISPATCH_MS = 60_000;
 const ROW_LIMIT = 500;
 const DELIVERY_LIMIT = 5_000;
+const DELIVERY_ORG_BATCH = 100;
 
 const EVENT = 'organization.mfa_policy.changed';
 const ALERT = 'security.mfa_policy_changed';
@@ -130,19 +131,28 @@ export async function alertOnPolicyLoweredOutsideTheApp(
 
     const orgs = [...new Set(rows.map((r) => r.organizationId))];
     const since = new Date(Date.parse(oldest) - APP_ALERT_BEFORE_MS).toISOString();
-    const delRes = await admin
-      .from('integration_deliveries')
-      .select('id, organization_id, endpoint_id, created_at, payload')
-      .eq('event_type', ALERT)
-      .in('organization_id', orgs)
-      .gte('created_at', since)
-      .order('created_at', { ascending: true })
-      .limit(DELIVERY_LIMIT);
-    // Without the deliveries nothing can be told from the app's own change.
-    if (delRes.error) throw new Error(`policy-change-alert delivery read: ${delRes.error.message}`);
+    // At most DELIVERY_ORG_BATCH organizations per read; DELIVERY_LIMIT is per read.
+    // A failed read fails the whole scan: without the deliveries nothing can be
+    // told from the app's own change.
+    const delRows: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < orgs.length; i += DELIVERY_ORG_BATCH) {
+      const delRes = await admin
+        .from('integration_deliveries')
+        .select('id, organization_id, endpoint_id, created_at, payload')
+        .eq('event_type', ALERT)
+        // in-list-bound: at most 100 organizations per read
+        .in('organization_id', orgs.slice(i, i + DELIVERY_ORG_BATCH))
+        .gte('created_at', since)
+        .order('created_at', { ascending: true })
+        .limit(DELIVERY_LIMIT);
+      if (delRes.error) throw new Error(`policy-change-alert delivery read: ${delRes.error.message}`);
+      delRows.push(...((delRes.data ?? []) as Array<Record<string, unknown>>));
+    }
+    // One list in time order, as one read would give it (the first match below depends on it).
+    delRows.sort((x, y) => Date.parse(String(x.created_at)) - Date.parse(String(y.created_at)));
 
     const all: DeliveryRow[] = [];
-    for (const d of (delRes.data ?? []) as Array<Record<string, unknown>>) {
+    for (const d of delRows) {
       const id = text(d.id);
       const organizationId = text(d.organization_id);
       const endpointId = text(d.endpoint_id);

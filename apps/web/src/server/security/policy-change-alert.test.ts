@@ -230,6 +230,14 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
     });
   });
 
+  it('reads the deliveries of more than 100 organizations in two batches, each still gets its alert', async () => {
+    const rows = Array.from({ length: 150 }, (_, i) => auditRow(`row-${i}`, `org-${i}`, 30, 'all_required', 'optional'));
+    const { stub } = await run({ data: rows, error: null });
+    const reads = stub.chainArgsAll.get('integration_deliveries.select') ?? [];
+    expect(reads).toHaveLength(2);
+    expect(h.dispatch).toHaveBeenCalledTimes(150);
+  });
+
   it('reads only database-recorded policy rows between 135 and 15 minutes old', async () => {
     const { stub } = await run({ data: [], error: null });
     const args = stub.chainArgsAll.get('audit_logs.select')?.[0] ?? [];
