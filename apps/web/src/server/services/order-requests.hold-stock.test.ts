@@ -1,3 +1,4 @@
+// Re-pinned by fix/snapshot-and-group-lists-follow-view-permissions: no order-change message is sent any more.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,7 +16,6 @@ import {
 
 import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
 import { reportError } from '@/lib/error-reporter';
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { makeServiceContext, makeSupabaseStub, type QueryResult } from '@/test/supabase-mock';
 
 import { audit } from './audit';
@@ -35,7 +35,6 @@ vi.mock('@/lib/auth/warehouse', async (importOriginal) => {
 });
 vi.mock('./audit', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('./notifications', () => ({ createNotification: vi.fn(async () => 'notif-1') }));
-vi.mock('@/lib/realtime/broadcast', () => ({ broadcastOrderChanged: vi.fn(async () => {}) }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => {}) }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => adminHandle.client }));
 const adminHandle: { client: unknown } = { client: null };
@@ -96,7 +95,6 @@ function header(status = 'approved', over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.mocked(audit).mockClear();
-  vi.mocked(broadcastOrderChanged).mockClear();
   vi.mocked(reportError).mockClear();
   vi.mocked(assertWarehouseAccess).mockReset();
   vi.mocked(assertWarehouseAccess).mockImplementation(async () => {});
@@ -126,7 +124,6 @@ describe('OrderRequestsService.holdStock', () => {
     });
     // No costs on the audit entry.
     expect(JSON.stringify(vi.mocked(audit).mock.calls[0]![0])).not.toMatch(/cost/i);
-    expect(broadcastOrderChanged).toHaveBeenCalledWith('org-test', ORDER);
   });
 
   it('a call that held nothing changed nothing: no audit, no broadcast', async () => {
@@ -134,7 +131,6 @@ describe('OrderRequestsService.holdStock', () => {
     const stub = stubWith({ data: nothing, error: null });
     await expect(svc(stub).holdStock(ORDER)).resolves.toEqual(nothing);
     expect(audit).not.toHaveBeenCalled();
-    expect(broadcastOrderChanged).not.toHaveBeenCalled();
   });
 
   it('a call that held only for an item the caller cannot read still changed the order: audited (a count, no numbers) and broadcast', async () => {
@@ -145,7 +141,6 @@ describe('OrderRequestsService.holdStock', () => {
     await expect(svc(stub).holdStock(ORDER)).resolves.toEqual(hidden);
     expect(audit).toHaveBeenCalledTimes(1);
     expect(vi.mocked(audit).mock.calls[0]![0].after).toEqual({ trigger: 'manual', ...hidden });
-    expect(broadcastOrderChanged).toHaveBeenCalledWith('org-test', ORDER);
   });
 
   it('gates: the orders module, orders:approve (with the MFA step-up), write access to the warehouse; none reaches the function', async () => {

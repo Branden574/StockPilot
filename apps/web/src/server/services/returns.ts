@@ -27,7 +27,6 @@ import {
 } from '@stockpilot/core';
 
 import { reportError } from '@/lib/error-reporter';
-import { broadcastOrderChanged } from '@/lib/realtime/broadcast';
 import { exchangeCreateEnabled } from '@/lib/returns/exchange-switch';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { maybeSendReturnPrompt } from '@/server/email/return-prompt';
@@ -1644,7 +1643,6 @@ export class RMAService {
           },
           this.ctx,
         );
-        void broadcastOrderChanged(this.ctx.organizationId, result.orderId);
       }
     }
     return result;
@@ -1823,7 +1821,6 @@ export class RMAService {
       orderNumber: formatOrderNumber(orderNumber) ?? orderId.slice(0, 8).toUpperCase(),
       closedPartial: true,
     });
-    void broadcastOrderChanged(this.ctx.organizationId, orderId);
     try {
       await maybeSendReturnPrompt(createAdminClient(), orderId, {
         appUrl: process.env.NEXT_PUBLIC_APP_URL ?? 'https://stockpilotusa.com',
@@ -1858,7 +1855,6 @@ export class RMAService {
       replacementForReturnId: id,
       returnNumber: facts.returnNumber,
     });
-    void broadcastOrderChanged(this.ctx.organizationId, orderId);
   }
 
   /** The returned item arrived: the live replacement's timeline says so (the gate opened). */
@@ -1876,7 +1872,6 @@ export class RMAService {
         },
         this.ctx,
       );
-      void broadcastOrderChanged(this.ctx.organizationId, live.id);
     } catch {
       // A label on the order's timeline: never fails the receipt.
     }

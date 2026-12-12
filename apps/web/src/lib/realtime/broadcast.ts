@@ -8,10 +8,8 @@ import { keepAlive } from '@/server/services/lib/defer';
  * throws). Plain pub/sub — no RLS/replica-identity/token dependency. Callers
  * carry only non-sensitive routing data in `payload`.
  *
- * KEPT ALIVE PAST THE RESPONSE. The order screens' ping is sent as `void
- * broadcastOrderChanged(...)` (14 call sites on 2026-10-24) as the action
- * returns. The POST starts here and is handed to after() (lib/defer.ts
- * keepAlive), so the platform keeps the invocation running until it answers
+ * KEPT ALIVE PAST THE RESPONSE. The POST starts here and is handed to after()
+ * (lib/defer.ts keepAlive), so the platform keeps the invocation running until it answers
  * (at most its 4 s timeout). Without it, Vercel could suspend the instance
  * with the POST in flight, and the other open screens never heard of the
  * change. The returned promise is the same POST, so the callers that await a
@@ -47,19 +45,6 @@ async function postBroadcast(
   } catch (e) {
     console.error(`[broadcastToChannel ${topic}/${event}] failed (non-fatal):`, e);
   }
-}
-
-/**
- * Order-change ping so other open Orders screens (web + mobile) refetch — e.g.
- * when a picker is claimed/assigned/released so the "Being picked by X" status
- * updates live for everyone, not just the acting user. Best-effort; carries only
- * the order id (no sensitive data). Subscribers listen on `orders:{org}`.
- */
-export async function broadcastOrderChanged(
-  organizationId: string,
-  orderId: string,
-): Promise<void> {
-  await broadcastToChannel(`orders:${organizationId}`, 'changed', { orderId });
 }
 
 /**

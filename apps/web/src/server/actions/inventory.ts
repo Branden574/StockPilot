@@ -23,12 +23,14 @@ import { mfaGateError, ServiceError, withContext } from '@/server/services/conte
 
 import {
   bulkCreateSizedVariantsSchema,
+  can,
   createItemSchema,
   err,
   manualAdjustStockSchema,
   isSiteLocation,
   newLocationFieldsShape,
   ok,
+  permissionRefusedResult,
   planNewLocation,
   refineNewLocation,
   removeStockFromLocationSchema,
@@ -362,6 +364,12 @@ export async function findGroupCandidatesAction(
     return err('validation_error', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
   try {
+    // The permissions the item form's pages ask: View items, Add items or
+    // Edit items.
+    const ctx = await withContext();
+    if (!can(ctx, 'items:read') && !can(ctx, 'items:create') && !can(ctx, 'items:update')) {
+      return permissionRefusedResult();
+    }
     const svc = await ProductGroupsService.forCurrentUser();
     const rows = await svc.candidates(parsed.data as GroupKeyParts);
     // Advisory only — the caller decides whether to link via a separate,
