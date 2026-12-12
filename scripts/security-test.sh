@@ -1812,6 +1812,15 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0548_migration_lock_footprint.sh.
   supabase/tests/0548_recovery_code_check_holds_its_rule.test.sql
 
+  # The default organization must be a membership (0550, docket S74 database
+  # half): a signed-in write that changes it is refused unless the account
+  # holds an accepted membership there, clearing it, the service role, the
+  # owner and definer bodies are not checked, and the completed email-change
+  # audit row is filed under the account's audit organization (default
+  # membership, else oldest, never an Act-as seat). The lock footprint is
+  # scripts/db-concurrency/0550_migration_lock_footprint.sh.
+  supabase/tests/0550_default_organization_must_be_a_membership.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

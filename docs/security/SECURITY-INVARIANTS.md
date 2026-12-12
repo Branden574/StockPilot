@@ -2051,6 +2051,29 @@ actually fire.
   and the preflight, lock prelude and post-check replayed from the recorded
   statements).
 
+### INV-C17 — the default organization is a membership
+
+- **Invariant**: a write by `anon` or a signed-in user that changes
+  `user_profiles.default_organization_id` to a non-null value is refused
+  (42501, hint `default_organization`) unless the account holds an accepted
+  membership there that it can see; clearing it is allowed. A row guard
+  (`trg_zz_user_profile_default_org`, enabled, before update, for each row,
+  only when the column changes) enforces it. The owner, `service_role` and
+  `SECURITY DEFINER` bodies are not API roles and pass. The completed-change
+  row `user.email.changed` is filed under the account's audit organization
+  (`_account_audit_organization`): its default when that is an accepted
+  membership with no end time, else its oldest such membership, else none.
+- **Why it matters**: the default organization is a preference the account
+  writes on its own row, never proof of membership; an audit row about an
+  account must never land in an organization the account is not a member of.
+- **Enforced by**: migration 0550. The helper and both trigger functions are
+  executable by no API role.
+- **Tested at**:
+  [`0550_default_organization_must_be_a_membership.test.sql`](../../supabase/tests/0550_default_organization_must_be_a_membership.test.sql)
+  (refusals, kept-working writes, the helper case by case, the email-change
+  flow end to end, the preflight, lock prelude and post-check replayed from
+  the recorded statements, mutation controls).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
