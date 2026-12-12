@@ -174,6 +174,10 @@ insert into public.user_warehouse_assignments (organization_id, user_id, warehou
   (:orgA, :vwr,    :whA, true),
   (:orgA, :twoStf, :whA, true),
   (:orgB, :two,    :whB, true);
+-- Re-pinned by 0547 (docket S3): an event write asks schedule:manage, so staff and the viewer hold it and the warehouse term is proven for every rank.
+insert into public.user_permission_overrides (organization_id, user_id, permission, granted) values
+  (:orgA, :stf, 'schedule:manage', true),
+  (:orgA, :vwr, 'schedule:manage', true);
 insert into public.categories (id, organization_id, name) values
   (:catA, :orgA, 'I423 Furniture'),
   (:catB, :orgB, 'I423 Lighting');
@@ -806,8 +810,8 @@ select is(
   'E4: the server''s writers (an order''s event, a reminder stamp, service role) still write');
 select is(
   md5(pg_temp.event_rules()),
-  'f534d605adee75dd' || '47f6bb3ceb779ca3',
-  'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the new INSERT rule and the unchanged UPDATE rule');
+  'fdd21118a23b40e8' || 'd96f62209dec2647',
+  'E5: the schedule_events INSERT, UPDATE and ALL rules are exactly the INSERT rule with the warehouse term and the UPDATE rule, each with the schedule:manage, module and kit terms');
 
 -- ══ Z. Nothing left changed ═══════════════════════════════════════════════
 select is(pg_temp.state(), (select v from snap),

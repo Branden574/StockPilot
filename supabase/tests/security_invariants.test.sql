@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(81);
+select plan(84);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3766,6 +3766,68 @@ select is(substr(pg_temp.cu_stamps(), 6, 5), 'false', 'INV-49b control: a custom
 create or replace trigger trg_customer_users_server_stamps
   before insert or update on public.customer_users
   for each row execute function public.tg_customer_users_server_stamps();
+
+-- INV-50. Order photo audience and the legacy tables (S3): anon holds nothing
+-- on order_request_attachments, shipments or shipment_lines; authenticated
+-- holds no SELECT, INSERT, UPDATE or DELETE on the two shipment tables, no
+-- UPDATE on order_request_attachments and no DELETE on order_requests.
+select is(
+  (select coalesce(string_agg(r || ':' || t || ':' || p, ',' order by r, t, p), 'none')
+     from unnest(array['anon', 'authenticated']) r,
+          unnest(array['public.order_request_attachments', 'public.shipments', 'public.shipment_lines', 'public.order_requests']) t,
+          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+    where has_table_privilege(r, t, p)
+      and not (r = 'authenticated' and t = 'public.order_request_attachments' and p in ('SELECT', 'INSERT', 'DELETE'))
+      and not (r = 'authenticated' and t = 'public.order_requests' and p = 'SELECT')),
+  'none',
+  'INV-50: anon holds no data privilege on order_request_attachments, shipments or shipment_lines; authenticated holds none on the shipment tables, no UPDATE on attachments and no DELETE on order_requests'
+);
+
+-- INV-51. A Wet signature photo (kind signature) is read and removed only by
+-- its uploader, people who hold orders:approve and the order's driver, row and
+-- stored file alike; a Schedule event write asks schedule:manage and the
+-- Schedule module. The three helpers are SECURITY DEFINER with a pinned
+-- search_path and executable by neither anon nor PUBLIC.
+select is(
+  (select string_agg(x, ',' order by x) from (
+     select 'att:' || policyname || ':' || (coalesce(qual, '') like '%order_signature_photo_reader(order_request_id)%')::text as x
+       from pg_policies where schemaname = 'public' and tablename = 'order_request_attachments' and cmd in ('SELECT', 'DELETE')
+     union all
+     select 'ev:' || policyname || ':' || ((coalesce(qual, '') || coalesce(with_check, '')) like '%has_permission(schedule_events.organization_id, ''schedule:manage''::text)%'
+                                          and (coalesce(qual, '') || coalesce(with_check, '')) like '%module_enabled(schedule_events.organization_id, ''schedule''::text)%')::text
+       from pg_policies where schemaname = 'public' and tablename = 'schedule_events' and cmd in ('INSERT', 'UPDATE', 'DELETE')
+     union all
+     select 'bucket:' || policyname || ':' || (coalesce(qual, '') like '%order_attachment_object_readable(name,%')::text
+       from pg_policies where schemaname = 'storage' and tablename = 'objects'
+        and policyname in ('order-attachments read', 'order-attachments manager update', 'order-attachments manager delete')
+     union all
+     select 'fn:' || p.proname || ':' || p.prosecdef::text || ':' || coalesce(array_to_string(p.proconfig, ','), '-') || ':'
+            || has_function_privilege('anon', p.oid, 'execute')::text || ':'
+            || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+       from pg_proc p where p.pronamespace = 'public'::regnamespace
+        and p.proname in ('order_signature_photo_reader', 'order_attachment_object_readable', 'bundle_in_org')
+   ) q),
+  'att:order_request_attachments manager delete:true,att:order_request_attachments read:true,'
+  'bucket:order-attachments manager delete:true,bucket:order-attachments manager update:true,bucket:order-attachments read:true,'
+  'ev:schedule_events_delete:true,ev:schedule_events_insert:true,ev:schedule_events_update:true,'
+  'fn:bundle_in_org:true:search_path=public:false:false,'
+  'fn:order_attachment_object_readable:true:search_path=public, pg_temp:false:false,'
+  'fn:order_signature_photo_reader:true:search_path=public, pg_temp:false:false',
+  'INV-51: the attachment read and delete policies, the bucket policies and the three Schedule write policies carry the Wet signature, file and schedule:manage terms; the three helpers are SECURITY DEFINER, search_path pinned, executable by neither anon nor PUBLIC'
+);
+
+-- INV-51b. VACUITY + MUTATION CONTROL for INV-50 and INV-51: a planted grant
+-- to anon and a policy without the Wet signature term are each seen.
+grant select on table public.shipments to anon;
+alter policy "order_request_attachments read" on public.order_request_attachments using (true);
+select is(
+  (select has_table_privilege('anon', 'public.shipments', 'SELECT')::text)
+  || '|' || (select (qual like '%order_signature_photo_reader(order_request_id)%')::text
+               from pg_policies where tablename = 'order_request_attachments' and policyname = 'order_request_attachments read'),
+  'true|false',
+  'INV-51b control: a planted SELECT grant to anon and a read policy without the Wet signature term are each seen'
+);
+revoke select on table public.shipments from anon;
 
 select * from finish();
 rollback;

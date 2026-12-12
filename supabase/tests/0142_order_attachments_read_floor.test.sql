@@ -39,6 +39,10 @@ insert into public.order_requests
   (id, organization_id, warehouse_id, status, source, requester_user_id, fulfillment_type)
 values
   (:ord, :orgA, :wh, 'completed', 'internal', :mgr, 'pickup');
+-- Re-pinned by 0547 (docket S3): a row names a stored file in the bucket that the caller reads, so the manager's upload exists first.
+insert into storage.objects (bucket_id, name, owner, owner_id) values
+  ('order-attachments', 'da000000-0000-0000-0000-0000000000da/d0000000-0000-0000-0000-0000000000d9/proof.jpg',
+   :mgr, 'd0000000-0000-0000-0000-0000000000d1');
 
 -- ── Manager can attach (org + attachable-status + path-prefix binds pass) ───
 set local "request.jwt.claim.sub" to 'd0000000-0000-0000-0000-0000000000d1'; -- mgr
