@@ -2091,6 +2091,32 @@ actually fire.
   flow end to end, the preflight, lock prelude and post-check replayed from
   the recorded statements, mutation controls).
 
+### INV-C20 — retry key rows are removed only by the scheduled purge, and only past their scope's floor
+
+- **Invariant**: `public.idempotency_keys` rows are removed by
+  `public.purge_retry_keys()` and by nothing an API role can run. The function
+  is `SECURITY DEFINER` with an empty search path, executable by
+  `service_role` alone (called as `authenticated` or `anon` it raises 42501,
+  `retry_keys_not_allowed`), and removes a row only when both of its
+  timestamps are older than the floor of its scope (the numbers are written
+  in `public._retry_key_floors()` and nowhere else; a scope not listed is
+  never removed), oldest first, at most 5,000 rows a call, skipping a row
+  another transaction holds. `anon` and `authenticated` hold no `DELETE` on
+  the table. The migration removes nothing when applied.
+- **Why it matters**: a retry key is how a repeated request is recognised and
+  answered with its stored answer. Removing keys too early would turn a
+  repeated request into a new one; never removing them would let the table
+  grow without limit. The floors are wide, the removal is bounded and
+  switched off by default, and no API role can run it.
+- **Enforced by**: migration 0553 (the two functions, their privileges, a
+  preflight and a post-check), and the daily `purge-ai-chat-history` job,
+  which calls the purge only while its flag equals `on`.
+- **Tested at**:
+  [`0553_retry_key_retention.test.sql`](../../supabase/tests/0553_retry_key_retention.test.sql)
+  (posture, gate, floors per scope, batch, replays per kind of request, the
+  preflight and post-check replayed from the recorded statements) and
+  `scripts/db-concurrency/0553_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

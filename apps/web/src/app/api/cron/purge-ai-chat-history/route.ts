@@ -5,9 +5,13 @@ import { NextResponse } from 'next/server';
 import { env } from '@/lib/env';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
+import { runRetryKeyRetention } from '@/server/services/retry-key-retention';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// The retry key retention below runs within 20 s of its own (its call in
+// flight waits at most 2 s more), after the purge above it.
+export const maxDuration = 60;
 
 /**
  * Constant-time string compare. A naive `a !== b` short-circuits at the
@@ -60,7 +64,21 @@ export async function GET(req: Request) {
     const { data, error } = await admin.rpc('purge_ai_chat_history');
     if (error) throw new Error(error.message);
     const deleted = (data as number | null) ?? 0;
-    return NextResponse.json({ ok: true, deleted });
+    // Then the retry key retention (server/services/retry-key-retention.ts,
+    // docket S105): off unless RETRY_KEY_RETENTION_FLAG is "on"; it never
+    // throws and never changes this job's status. Counts only.
+    const retryKeys = await runRetryKeyRetention();
+    return NextResponse.json({
+      ok: true,
+      deleted,
+      retryKeys: {
+        enabled: retryKeys.enabled,
+        ok: retryKeys.ok,
+        deleted: retryKeys.deleted,
+        calls: retryKeys.calls,
+        stop: retryKeys.stop,
+      },
+    });
   } catch (err) {
     return internalErrorResponse(err, 'cron.purge-ai-chat-history');
   }
