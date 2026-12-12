@@ -16,6 +16,16 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
+const { mockAssertWarehouseAccess, MockForbiddenError } = vi.hoisted(() => {
+  class MockForbiddenError extends Error {
+    readonly accessUnreadable = false;
+  }
+  return { mockAssertWarehouseAccess: vi.fn(), MockForbiddenError };
+});
+vi.mock('@/lib/auth/warehouse', () => ({
+  assertWarehouseAccess: mockAssertWarehouseAccess,
+  ForbiddenError: MockForbiddenError,
+}));
 
 /**
  * Security invariant: POST /api/v1/items/[id]/serials registers serial
@@ -40,6 +50,8 @@ function signIn(
   overrides: Parameters<typeof makeServiceContext>[1] = {},
   results: Parameters<typeof makeSupabaseStub>[0] = {},
 ) {
+  mockAssertWarehouseAccess.mockReset();
+  mockAssertWarehouseAccess.mockResolvedValue(undefined);
   stub = makeSupabaseStub({
     'inventory_items.select': { data: { id: ITEM }, error: null },
     'warehouses.select': { data: { id: WAREHOUSE }, error: null },

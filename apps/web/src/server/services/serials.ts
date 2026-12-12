@@ -1,5 +1,9 @@
 import 'server-only';
 
+import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
+
+import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
+
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
 import { fetchAllRowsByIds } from './lib/fetch-by-ids';
@@ -82,6 +86,42 @@ export class SerialsService {
 
   static async forCurrentUser() {
     return new SerialsService(await withContext());
+  }
+
+  /**
+   * The item edit's own rule, applied to a serial save: the item is read in
+   * the caller's organization (row security applies, so an item the member
+   * cannot open is not returned), and when it lives in a warehouse the member
+   * needs write access to that warehouse. An item that is missing, deleted,
+   * unreadable or in a warehouse the member cannot write to all answer the same
+   * not_found with `notFoundMessage`. An item with no warehouse is open to any
+   * member who holds items:update, as in InventoryService.update. When the
+   * member's own access could not be read the answer says to try again.
+   */
+  private async assertItemWritable(itemId: string, notFoundMessage: string): Promise<void> {
+    const { data: item, error } = await this.ctx.supabase
+      .from('inventory_items')
+      .select('id, warehouse_id')
+      .eq('organization_id', this.ctx.organizationId)
+      .eq('id', itemId)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (error) throw new ServiceError('internal_error', error.message);
+    if (!item) throw new ServiceError('not_found', notFoundMessage);
+    const warehouseId = (item as { warehouse_id?: string | null }).warehouse_id ?? null;
+    if (!warehouseId) return;
+    try {
+      await assertWarehouseAccess(warehouseId, 'write', this.ctx);
+    } catch (e) {
+      if (!(e instanceof ForbiddenError)) throw e;
+      if (e.accessUnreadable) {
+        throw new ServiceError('conflict', ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY, {
+          reason: 'failed',
+          retryable: true,
+        });
+      }
+      throw new ServiceError('not_found', notFoundMessage);
+    }
   }
 
   /**
@@ -181,16 +221,9 @@ export class SerialsService {
       );
     }
 
-    // Item must belong to the caller's org and not be deleted.
-    const { data: item, error: itemError } = await this.ctx.supabase
-      .from('inventory_items')
-      .select('id')
-      .eq('organization_id', this.ctx.organizationId)
-      .eq('id', itemId)
-      .is('deleted_at', null)
-      .maybeSingle();
-    if (itemError) throw new ServiceError('internal_error', itemError.message);
-    if (!item) throw new ServiceError('not_found', 'Item not found.');
+    // Item must belong to the caller's org, not be deleted, be readable by the
+    // caller, and sit in a warehouse the caller may write to.
+    await this.assertItemWritable(itemId, 'Item not found.');
 
     // TENANT-ISOLATION GUARD: the warehouse must belong to the caller's org.
     // RLS's with_check (warehouse_in_org, mig 0203) would reject this anyway;
@@ -205,6 +238,9 @@ export class SerialsService {
     if (!warehouse) {
       throw new ServiceError('validation_error', 'Warehouse not found in your organization.');
     }
+    // The warehouse the serials are registered at: the member needs write
+    // access to it, as for an item moved there.
+    await assertWarehouseAccess(warehouseId, 'write', this.ctx);
 
     // Pre-check for already-registered serials so the conflict names them
     // (the raw 23505 message doesn't say WHICH serial collided).
@@ -329,6 +365,7 @@ export class SerialsService {
       current_status: SerialStatus;
       receipt_line_id: string | null;
     };
+    await this.assertItemWritable(before.item_id, 'Serial not found.');
 
     // Fail-open guard (recurring pattern #2): .update().eq() succeeds on 0
     // rows, so require .select().maybeSingle() to prove a row was written.
@@ -404,6 +441,7 @@ export class SerialsService {
       serial_number: string;
       receipt_line_id: string | null;
     };
+    await this.assertItemWritable(row.item_id, 'Serial not found.');
 
     if (row.receipt_line_id !== null) {
       // 'conflict' (409, true state conflict) — the ServiceError/ActionError
