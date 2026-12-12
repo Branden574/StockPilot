@@ -1867,6 +1867,36 @@ actually fire.
   prelude and post-check replayed from the recorded statements) and the lock
   footprint in `scripts/db-concurrency/0541_migration_lock_footprint.sh`.
 
+### INV-C15 — a portal user's invitation and acceptance times are recorded by the server
+
+- **Invariant**: on `public.customer_users`, `accepted_at`, `invited_at`,
+  `user_id` and `customer_id` are set by the server only. A row trigger
+  (`trg_customer_users_server_stamps`, which calls
+  `tg_customer_users_server_stamps`, enabled, before every insert and update,
+  for each row, no WHEN clause, the table's only trigger) holds every writer
+  except `service_role`, `postgres` and `supabase_admin` (`current_user`;
+  the function is `SECURITY INVOKER`): an insert leaves `accepted_at` null
+  and `invited_at` the database's `now()`, whatever the statement named, and
+  an update that changes any of the four columns is refused (42501, hint
+  `customer_users_server_managed`). A statement that names a column with
+  the value it already holds is not a change. `email` and `invited_by` are
+  not held, and who may write a row at all stays the table's own rules
+  (`customer_users_write`: a manager, or a holder of `customers:manage`, of
+  the customer's organization). The function is owned by `postgres`, has a
+  pinned search path and is executable by no API role and not by PUBLIC.
+- **Why it matters**: the portal opens the workspace of the account's
+  accepted mappings, so the acceptance time must be written only by the
+  portal's own server-side stamp.
+- **Enforced by**: the migration that adds the function and the trigger
+  (preflight, lock prelude, post-check; the trigger is never dropped; the
+  prepared revert neutralises it with `WHEN (false)`).
+- **Tested at**: INV-49 and INV-49b (the trigger census, with disabled and
+  WHEN-narrowed controls) and
+  [`0544_customer_users_server_stamps.test.sql`](../../supabase/tests/0544_customer_users_server_stamps.test.sql)
+  (the refusals, every role that keeps working, the service role's stamp, the
+  foreign key actions, the preflight, lock prelude and post-check replayed
+  from the recorded statements).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
