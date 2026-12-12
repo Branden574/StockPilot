@@ -109,7 +109,18 @@ export class SerialsService {
     if (error) throw new ServiceError('internal_error', error.message);
     if (!item) throw new ServiceError('not_found', notFoundMessage);
     const warehouseId = (item as { warehouse_id?: string | null }).warehouse_id ?? null;
-    if (!warehouseId) return;
+    if (warehouseId) await this.assertWarehouseWritable(warehouseId, notFoundMessage);
+  }
+
+  /**
+   * Write access to one warehouse, for a serial save. A refusal answers the
+   * same not_found as a missing record (`notFoundMessage`); a member whose own
+   * access could not be read is told to try again.
+   */
+  private async assertWarehouseWritable(
+    warehouseId: string,
+    notFoundMessage: string,
+  ): Promise<void> {
     try {
       await assertWarehouseAccess(warehouseId, 'write', this.ctx);
     } catch (e) {
@@ -352,7 +363,7 @@ export class SerialsService {
     // the {from} side of the audit metadata.
     const { data: existing, error: fetchError } = await this.ctx.supabase
       .from('serial_registry')
-      .select('id, item_id, serial_number, current_status, receipt_line_id')
+      .select('id, item_id, warehouse_id, serial_number, current_status, receipt_line_id')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .maybeSingle();
@@ -361,11 +372,13 @@ export class SerialsService {
     const before = existing as unknown as {
       id: string;
       item_id: string;
+      warehouse_id: string | null;
       serial_number: string;
       current_status: SerialStatus;
       receipt_line_id: string | null;
     };
     await this.assertItemWritable(before.item_id, 'Serial not found.');
+    if (before.warehouse_id) await this.assertWarehouseWritable(before.warehouse_id, 'Serial not found.');
 
     // Fail-open guard (recurring pattern #2): .update().eq() succeeds on 0
     // rows, so require .select().maybeSingle() to prove a row was written.
@@ -429,7 +442,7 @@ export class SerialsService {
 
     const { data: existing, error: fetchError } = await this.ctx.supabase
       .from('serial_registry')
-      .select('id, item_id, serial_number, receipt_line_id')
+      .select('id, item_id, warehouse_id, serial_number, receipt_line_id')
       .eq('organization_id', this.ctx.organizationId)
       .eq('id', id)
       .maybeSingle();
@@ -438,10 +451,12 @@ export class SerialsService {
     const row = existing as unknown as {
       id: string;
       item_id: string;
+      warehouse_id: string | null;
       serial_number: string;
       receipt_line_id: string | null;
     };
     await this.assertItemWritable(row.item_id, 'Serial not found.');
+    if (row.warehouse_id) await this.assertWarehouseWritable(row.warehouse_id, 'Serial not found.');
 
     if (row.receipt_line_id !== null) {
       // 'conflict' (409, true state conflict) — the ServiceError/ActionError

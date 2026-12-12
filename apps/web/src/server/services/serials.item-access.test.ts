@@ -37,6 +37,7 @@ const SERIAL_ID = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
 const serialRow = {
   id: SERIAL_ID,
   item_id: ITEM_ID,
+  warehouse_id: OTHER_WH,
   serial_number: 'SN-1',
   current_status: 'available',
   receipt_line_id: null,
@@ -169,6 +170,50 @@ describe('serial saves ask the item checks', () => {
     const { svc } = makeService({
       'serial_registry.select': { data: serialRow, error: null },
       'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: ITEM_WH }, error: null },
+    });
+    const err = await caught(svc.updateSerial(SERIAL_ID, { status: 'damaged' }));
+    expect((err as ServiceError).code).toBe('conflict');
+  });
+
+  it('change and remove: an item with no warehouse, serial registered where the member cannot write, answers serial not found, nothing written', async () => {
+    refuseWarehouses(OTHER_WH);
+    const { svc, stub } = makeService({
+      'serial_registry.select': { data: { ...serialRow, receipt_line_id: 'line-1' }, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
+    });
+    for (const run of [
+      () => svc.updateSerial(SERIAL_ID, { status: 'damaged' }),
+      () => svc.remove(SERIAL_ID),
+    ]) {
+      const err = await caught(run());
+      expect((err as ServiceError).code).toBe('not_found');
+      expect((err as ServiceError).message).toBe('Serial not found.');
+    }
+    expect(stub.chains.has('serial_registry.update')).toBe(false);
+    expect(stub.chains.has('serial_registry.delete')).toBe(false);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('change and remove: the same item with write access to the serial warehouse works', async () => {
+    const { svc } = makeService({
+      'serial_registry.select': { data: serialRow, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
+      'serial_registry.update': {
+        data: { id: SERIAL_ID, item_id: ITEM_ID, serial_number: 'SN-1', current_status: 'damaged' },
+        error: null,
+      },
+      'serial_registry.delete': { data: { id: SERIAL_ID }, error: null },
+    });
+    await expect(svc.updateSerial(SERIAL_ID, { status: 'damaged' })).resolves.toMatchObject({ itemId: ITEM_ID });
+    await expect(svc.remove(SERIAL_ID)).resolves.toEqual({ itemId: ITEM_ID });
+    expect(mockAssertWarehouseAccess).toHaveBeenCalledWith(OTHER_WH, 'write', expect.anything());
+  });
+
+  it('change: an unreadable own access on the serial warehouse answers try again', async () => {
+    mockAssertWarehouseAccess.mockRejectedValue(new MockForbiddenError('x', { accessUnreadable: true }));
+    const { svc } = makeService({
+      'serial_registry.select': { data: serialRow, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
     });
     const err = await caught(svc.updateSerial(SERIAL_ID, { status: 'damaged' }));
     expect((err as ServiceError).code).toBe('conflict');
