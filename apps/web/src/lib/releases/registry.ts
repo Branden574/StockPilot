@@ -286,7 +286,10 @@ export const RELEASES: Release[] = [
     // (the single label on an Avery size release) at 2026-12-11T03:36:00Z, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1211b (2026-12-11; was: '2026-12-11T03:36:00Z'): 5 releases are published directly below this one, the newest
     // (the video and delivery map release) at 2026-12-11T16:43:00Z, so the placeholder is that same minute.
-    publishedAt: '2026-12-11T16:43:00Z',
+    // Moved again by wn/whats-new-1211c-pub (2026-12-11; was: '2026-12-11T16:43:00Z'): the phone release (the Face ID or Touch ID offer, warehouse names on Locations
+    // and easier reading at the largest text sizes) is published at 2026-12-12T00:10:00Z, directly below this one, above the video and delivery map release, so the
+    // placeholder is that same minute.
+    publishedAt: '2026-12-12T00:10:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -371,6 +374,127 @@ export const RELEASES: Release[] = [
         howItAffectsYou:
           'Your choices are saved to your account and used on the web too. The line under them says whether they reached your account or are saved on this phone only, with Try again when a save did not go through. Liquid Glass follows Reduce Transparency and Reduce Motion in iOS Settings, Accessibility.',
         whatToDo: 'No action needed.',
+      },
+    ],
+  },
+  // PUBLISHED 2026-12-12T00:10:00Z: the phone update of 2026-12-11 (JS only, runtime 1.5.0). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
+  // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92).
+  // It reached phones with the OTA for runtime 1.5.0 built from 066f93d92 (the commit the update was built from; all six commits above must be its ancestors): update group
+  // 9ff17a77-64d8-44a0-a7eb-9764860a0ed8, update id 01a26795-272f-7a2f-8773-68db63b5d59f, created 2026-12-12T00:09:17.871Z (createdAt of the iOS update), so publishedAt is the first whole minute after it. Published by wn/whats-new-1211c-pub (was: a draft with publishedAt 2026-12-11T16:43:00Z).
+  // Texts: N111 is REVIEW-1082's C7 sentence; N116 and N118 are REVIEW-1087's R5 sentences and N117 its third (optional, kept as a small entry); the list screens entry is
+  // #1088's drafted entry with "label, count or switch" (REVIEW-1088 delta, note 5); N154 and N158 are the replacement texts in the bodies of #1091 and #1093 after their reviews.
+  // The sentence that Release and Reassign are no longer under the Post button is NOT used (REVIEW-1093: a count started from a filter still opens Release at 674 on an iPhone SE).
+  // Who is told: the Maintenance switch reaches who has the All requests half (maintenance_requests:read_all or :manage, Maintenance requests on; a member with
+  // only :submit sees My requests alone); the Post button reaches who is shown it (cycleCountCloseGate: manager or above with stock:adjust, Cycle counts on); the
+  // count title entry names what the count page and its sheets check, as the filtered counts release; Locations reaches who has its menu row (locations:read; the
+  // screen itself has no check); the sign-in offer, the error screen and the list screens entry (it covers the sign-in screen) reach everybody.
+  // None of these entries has a link.
+  {
+    id: 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12',
+    revision: 1,
+    status: 'published',
+    title: 'Phone: the Face ID or Touch ID offer, warehouse names on Locations, and easier reading at the largest text sizes',
+    summary:
+      'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID on a phone that has it set up, Locations shows a location\'s warehouse under its name, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
+    publishedAt: '2026-12-12T00:10:00Z',
+    entries: [
+      {
+        id: 'phone-offers-face-id-or-touch-id-after-password-sign-in',
+        category: 'new',
+        area: 'Signing in',
+        title: 'After a password sign-in, the phone offers to turn on Face ID or Touch ID',
+        whatChanged:
+          'After you sign in with your password, the phone app now offers to turn on Face ID or Touch ID, so next time you can unlock with a look or a touch. It asks only on a phone that has Face ID or Touch ID set up.',
+        whyItMatters:
+          'Before, the phone did not offer this after a password sign-in, so you had to find the setting yourself.',
+        howItAffectsYou:
+          'While Face ID or Touch ID unlock is off, the offer appears once after each password sign-in, after your authenticator code if your account uses one. Not now closes it. Enable asks the phone to confirm it is you, and after that the app is locked behind Face ID or Touch ID when you open it. A sign-in with Face ID or Touch ID does not show the offer. The offer, the Home tour offer and What\'s New appear one at a time, never one over another; which comes first can vary.',
+        whatToDo: 'No action needed. When the offer appears, choose Enable or Not now.',
+      },
+      {
+        id: 'phone-locations-show-their-warehouse',
+        category: 'improved',
+        area: 'Locations',
+        title: 'On the phone, a location shows its warehouse under its name',
+        whatChanged:
+          'On the phone, a location now shows its warehouse under its name, so the Staging and Unplaced spots of different warehouses are easy to tell apart. Only warehouses you work in are named.',
+        whyItMatters:
+          'Before, the Staging and Unplaced spots of two warehouses looked the same in the list.',
+        howItAffectsYou:
+          'A location that belongs to no warehouse shows nothing extra, and a warehouse you do not work in is not named.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['locations:read'] },
+      },
+      {
+        id: 'phone-maintenance-requests-switch-is-easier-to-tap',
+        category: 'fixed',
+        area: 'Maintenance',
+        title: 'The My requests and All requests switch on Maintenance is easier to tap',
+        whatChanged:
+          'In the phone app, on Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
+        whyItMatters:
+          'Before, the part of the switch that took a tap was a little shorter than the switch itself, so a tap near its top or bottom edge could miss.',
+        howItAffectsYou:
+          'The switch looks the same and shows the same requests as before.',
+        whatToDo: 'No action needed.',
+        audience: {
+          anyPermission: ['maintenance_requests:read_all', 'maintenance_requests:manage'],
+          modules: ['maintenance_requests'],
+        },
+      },
+      {
+        id: 'phone-error-screen-clock-and-battery-readable',
+        category: 'fixed',
+        area: 'App',
+        title: 'The clock and battery stay readable on the error screen in light mode',
+        whatChanged:
+          'On the phone, the clock and battery stay readable on the error screen in light mode.',
+        whyItMatters:
+          'Before, the clock and battery were dark on the dark error screen when the phone was in light mode.',
+        howItAffectsYou:
+          'Only the colour of the clock and battery changes. The rest of the error screen is as it was.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-easier-to-read-at-the-largest-text-sizes',
+        category: 'improved',
+        area: 'Text size',
+        title: 'Easier to read at the largest text sizes',
+        whatChanged:
+          'In the phone app, at the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
+        whyItMatters:
+          'Before, at the largest text sizes the label or switch beside a name left the name only a letter or two wide, the Release and Reassign sheets were taller than the screen, and the sentence under the sign-in heading pushed the email field off the first screen.',
+        howItAffectsYou:
+          'At the largest text sizes the sentence under the sign-in heading is shortened to "Pick up where you left off." At the other text sizes these screens look as before. At every size the Release and Reassign sheets now scroll as one page instead of a small list inside the sheet, with Cancel and the action button pinned below; at the other text sizes the Reason box on Reassign stays pinned above them.',
+        whatToDo: 'No action needed.',
+      },
+      {
+        id: 'phone-count-post-button-stays-one-line-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The cycle count Post button stays one line at the largest text sizes',
+        whatChanged:
+          'In the mobile app, at the largest text sizes the Post button on a cycle count stays one line tall, so more of the count shows above it.',
+        whyItMatters:
+          'Before, at the largest text sizes the button\'s words wrapped to two, three or four lines, and the button covered from over a quarter to half of a small phone\'s screen.',
+        howItAffectsYou:
+          'At the largest text sizes the button\'s words stop growing at the size of the app\'s other buttons. At the other text sizes nothing changes.',
+        whatToDo: 'No action needed.',
+        audience: { roles: ['owner', 'admin', 'manager'], anyPermission: ['stock:adjust'], modules: ['cycle_counts'] },
+      },
+      {
+        id: 'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
+        category: 'fixed',
+        area: 'Cycle counts',
+        title: 'The cycle count title keeps its width at the largest text sizes',
+        whatChanged:
+          'In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count\'s title instead of beside it, so the title has the full width. In Liquid Glass, on a phone where the count\'s header scrolls with the page at these sizes, such as an iPhone SE, the count\'s reference has its own row under Back and the sync status.',
+        whyItMatters:
+          'Before, at the largest text sizes, in a workspace with AI Scan on, the two buttons squeezed the title into a narrow column and pushed Release and Reassign about a third of a screen down, off the first screen of a small phone.',
+        howItAffectsYou:
+          'On a small phone, Release and Reassign are now on the first screen for most counts. A count started from a filter is still long enough to need one swipe.',
+        whatToDo: 'No action needed.',
+        audience: { anyPermission: ['cycle_counts:read', 'stock:adjust'], modules: ['cycle_counts'] },
       },
     ],
   },

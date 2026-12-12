@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MODULE_REGISTRY,
+  releaseRegistrySchema,
+  type ModuleId,
+  type ReleaseViewer,
+} from '@stockpilot/core';
+import { buildReleaseList, registryFingerprint, visibleReleases } from './logic';
+import { RELEASES } from './registry';
+
+/**
+ * Added by wn/whats-new-1211c (2026-12-11): one phone release for the phone update (JS only, runtime 1.5.0), published directly below
+ * the Liquid Glass draft (wn/whats-new-1211c-pub). The texts of the reviewed entries are pinned word for word: N111 (#1082), N116, N117 and
+ * N118 (#1087), N112 to N115 and N119 (#1088, "label, count or switch"), N154 (#1091) and N158 (#1093). The publish minute is set only in registry.ts (this
+ * release and the Liquid Glass placeholder); the tests below read it from there and check only its bounds.
+ */
+const ID = 'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12';
+const VIDEO = 'procedure-video-and-delivery-map-fixes-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
+const texts = () => [
+  rel().title,
+  rel().summary,
+  ...rel().entries.flatMap((e) => [e.title, e.whatChanged, e.whyItMatters, e.howItAffectsYou, e.whatToDo]),
+];
+
+const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
+
+describe('the phone release of wn/whats-new-1211c: published in its final place', () => {
+  it('is held once, at revision 1, as the second release, directly below the Liquid Glass draft and above the procedure video release', () => {
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(RELEASES[2]!.id).toBe(VIDEO);
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(rel().revision).toBe(1);
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+  });
+
+  it('PUBLISHED TEST: is published, on a whole minute after the procedure video release and after the phone update was built, at the same minute as the Liquid Glass placeholder', () => {
+    expect(rel().status).toBe('published');
+    expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+    expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
+    expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+  });
+
+  it('PUBLISHED TEST: is offered to every reader, entry by entry, is the newest unread notice, and is first in the key /api/version serves', () => {
+    const allModules = Object.keys(MODULE_REGISTRY) as ModuleId[];
+    const fullReader: ReleaseViewer = {
+      role: 'owner',
+      permissions: ['items:read', 'stock:adjust', 'cycle_counts:read', 'locations:read', 'maintenance_requests:submit', 'maintenance_requests:read_all', 'maintenance_requests:manage'],
+      enabledModules: allModules,
+    };
+    const staffCounter: ReleaseViewer = {
+      role: 'staff',
+      permissions: ['cycle_counts:read', 'stock:adjust', 'locations:read', 'maintenance_requests:submit'],
+      enabledModules: allModules,
+    };
+    const offered = (viewer: ReleaseViewer) =>
+      visibleReleases(RELEASES, viewer).find((r) => r.id === ID)?.entries.map((e) => e.id);
+    expect(offered(fullReader)).toEqual(rel().entries.map((e) => e.id));
+    expect(offered(fullReader)).toHaveLength(7);
+    expect(offered(staffCounter)).toEqual([
+      'phone-offers-face-id-or-touch-id-after-password-sign-in',
+      'phone-locations-show-their-warehouse',
+      'phone-error-screen-clock-and-battery-readable',
+      'phone-easier-to-read-at-the-largest-text-sizes',
+      'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
+    ]);
+    expect(offered(nobody)).toEqual([
+      'phone-offers-face-id-or-touch-id-after-password-sign-in',
+      'phone-error-screen-clock-and-battery-readable',
+      'phone-easier-to-read-at-the-largest-text-sizes',
+    ]);
+    for (const viewer of [fullReader, staffCounter, nobody]) {
+      expect(visibleReleases(RELEASES, viewer).map((r) => r.id)).toContain(ID);
+      const list = buildReleaseList(RELEASES, viewer, [], null);
+      expect(list.releases.map((r) => r.id)).toContain(ID);
+      expect(list.latestUnread?.id).toBe(ID);
+    }
+    expect(registryFingerprint(RELEASES).startsWith(`${ID}@1:published|${VIDEO}@1:published|`)).toBe(true);
+    expect(registryFingerprint(RELEASES)).not.toBe(registryFingerprint(RELEASES.filter((r) => r.id !== ID)));
+  });
+});
+
+describe('the phone release of wn/whats-new-1211c: entries and who is told', () => {
+  it('has the seven entries, in order, none with a link', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([
+      'phone-offers-face-id-or-touch-id-after-password-sign-in',
+      'phone-locations-show-their-warehouse',
+      'phone-maintenance-requests-switch-is-easier-to-tap',
+      'phone-error-screen-clock-and-battery-readable',
+      'phone-easier-to-read-at-the-largest-text-sizes',
+      'phone-count-post-button-stays-one-line-at-the-largest-text-sizes',
+      'phone-count-title-keeps-its-width-at-the-largest-text-sizes',
+    ]);
+    for (const e of rel().entries) expect(e.link).toBeUndefined();
+  });
+
+  it('names the permission and module each screen checks, and tells everybody about the rest', () => {
+    expect(entry('phone-offers-face-id-or-touch-id-after-password-sign-in').audience).toBeUndefined();
+    expect(entry('phone-locations-show-their-warehouse').audience).toEqual({ anyPermission: ['locations:read'] });
+    expect(entry('phone-error-screen-clock-and-battery-readable').audience).toBeUndefined();
+    expect(entry('phone-easier-to-read-at-the-largest-text-sizes').audience).toBeUndefined();
+    expect(entry('phone-maintenance-requests-switch-is-easier-to-tap').audience).toEqual({
+      anyPermission: ['maintenance_requests:read_all', 'maintenance_requests:manage'],
+      modules: ['maintenance_requests'],
+    });
+    expect(entry('phone-count-post-button-stays-one-line-at-the-largest-text-sizes').audience).toEqual({
+      roles: ['owner', 'admin', 'manager'],
+      anyPermission: ['stock:adjust'],
+      modules: ['cycle_counts'],
+    });
+    expect(entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes').audience).toEqual({
+      anyPermission: ['cycle_counts:read', 'stock:adjust'],
+      modules: ['cycle_counts'],
+    });
+  });
+});
+
+describe('the phone release of wn/whats-new-1211c: the reviewed texts, word for word', () => {
+  it('N116, N118, N111 and N117 are the review sentences', () => {
+    expect(entry('phone-offers-face-id-or-touch-id-after-password-sign-in').whatChanged).toBe(
+      'After you sign in with your password, the phone app now offers to turn on Face ID or Touch ID, so next time you can unlock with a look or a touch. It asks only on a phone that has Face ID or Touch ID set up.',
+    );
+    expect(entry('phone-locations-show-their-warehouse').whatChanged).toBe(
+      'On the phone, a location now shows its warehouse under its name, so the Staging and Unplaced spots of different warehouses are easy to tell apart. Only warehouses you work in are named.',
+    );
+    expect(entry('phone-maintenance-requests-switch-is-easier-to-tap').whatChanged).toBe(
+      'In the phone app, on Maintenance, the My requests and All requests switch is easier to tap: its touch area is now the full height of the control. How it looks is unchanged.',
+    );
+    expect(entry('phone-error-screen-clock-and-battery-readable').whatChanged).toBe(
+      'On the phone, the clock and battery stay readable on the error screen in light mode.',
+    );
+  });
+
+  it('the largest text sizes entry has the title and sentence of #1088 with "label, count or switch"', () => {
+    const e = entry('phone-easier-to-read-at-the-largest-text-sizes');
+    expect(e.title).toBe('Easier to read at the largest text sizes');
+    expect(e.whatChanged).toBe(
+      'In the phone app, at the largest text sizes, Locations, Categories, Accounts, Recurring POs, Users and Vendor mappings now show each name in full with its label, count or switch underneath. The Bundles header keeps Back and Refresh on screen, the cycle-count Release and Reassign sheets scroll so you can pick a reason and finish, Integrations explains itself in full, and the sign-in screen shows the email field on the first screen.',
+    );
+    expect(e.whatChanged).not.toContain('label or switch');
+    expect(e.howItAffectsYou).toContain('"Pick up where you left off."');
+    expect(e.howItAffectsYou).toContain('at the other text sizes the Reason box on Reassign stays pinned above them.');
+  });
+
+  it('N154 and N158 are the replacement texts of #1091 and #1093, and say nothing the review withdrew', () => {
+    const post = entry('phone-count-post-button-stays-one-line-at-the-largest-text-sizes');
+    expect(post.title).toBe('The cycle count Post button stays one line at the largest text sizes');
+    expect(post.whatChanged).toBe(
+      'In the mobile app, at the largest text sizes the Post button on a cycle count stays one line tall, so more of the count shows above it.',
+    );
+    expect(post.whyItMatters).toBe(
+      "Before, at the largest text sizes the button's words wrapped to two, three or four lines, and the button covered from over a quarter to half of a small phone's screen.",
+    );
+    expect(post.howItAffectsYou).toContain("At the largest text sizes the button's words stop growing at the size of the app's other buttons.");
+    const title = entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes');
+    expect(title.title).toBe('The cycle count title keeps its width at the largest text sizes');
+    expect(title.whatChanged).toBe(
+      "In the mobile app, at the largest text sizes, AI Scan and Scan sit on their own row under the count's title instead of beside it, so the title has the full width. In Liquid Glass, on a phone where the count's header scrolls with the page at these sizes, such as an iPhone SE, the count's reference has its own row under Back and the sync status.",
+    );
+    expect(title.howItAffectsYou).toContain(
+      'A count started from a filter is still long enough to need one swipe.',
+    );
+    // The #1091 sentence about Release and Reassign no longer being under the button is withdrawn (REVIEW-1093).
+    expect(post.whatChanged + post.whyItMatters + post.howItAffectsYou).not.toContain('no longer under it');
+  });
+
+  it('says "1.5.0 and later" in the summary, names no real person or place, and never says book for a recorded quantity', () => {
+    expect(rel().summary).toContain('version 1.5.0 and later');
+    expect(rel().summary).not.toContain("each location's warehouse");
+    expect(entry('phone-offers-face-id-or-touch-id-after-password-sign-in').howItAffectsYou).toContain('which comes first can vary');
+    expect(entry('phone-count-title-keeps-its-width-at-the-largest-text-sizes').whatChanged).toContain("where the count's header scrolls with the page");
+    expect(texts().join('\n')).not.toMatch(/\bbook\b/i);
+    expect(texts().join('\n')).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+  });
+});
