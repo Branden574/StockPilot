@@ -11,7 +11,20 @@
 --     a member of the row's organization who may read the row's warehouse
 --     (every warehouse for manager rank and above) and may open the row's item
 --     (the item is read under the member's own row security, so its warehouse,
---     charter and category rules apply as on the item itself).
+--     charter and category rules apply as on the item itself). The membership
+--     and the warehouse questions are asked through the set helpers the item
+--     read rule uses (rls_member_org_ids, rls_manager_org_ids,
+--     rls_inv_read_full_warehouse_ids, rls_inv_read_assigned_warehouse_ids),
+--     which the planner answers once per statement, where has_org_role,
+--     is_org_member and user_can_access_warehouse would be called once per row
+--     (many times slower on a list of five thousand serial numbers
+--     for a member below manager). The answer is the same for every kind of
+--     member: a member of the row's organization, and a manager there, or a
+--     member of the warehouse's organization at manager rank or with an
+--     assignment (any charter) to the warehouse; disabled accounts, expired
+--     Act-as seats and unaccepted seats get none. The write rules, which run
+--     on a few rows, keep the per-row gates. Part E of the test compares the
+--     two forms for every kind of member.
 -- serial_registry_insert  FOR INSERT TO authenticated, WITH CHECK
 -- serial_registry_update  FOR UPDATE TO authenticated, USING and WITH CHECK
 -- serial_registry_delete  FOR DELETE TO authenticated, USING
@@ -84,8 +97,9 @@
 -- ── ORDER ─────────────────────────────────────────────────────────────────
 -- After every lower number. Of those, none may change a rule, a trigger or a
 -- privilege of serial_registry, the select rule of inventory_items, or the
--- bodies of has_org_role, is_org_member, user_can_access_warehouse or
--- warehouse_in_org; the preflight refuses if one did.
+-- bodies of has_org_role, user_can_access_warehouse, warehouse_in_org,
+-- rls_member_org_ids, rls_manager_org_ids, rls_inv_read_full_warehouse_ids or
+-- rls_inv_read_assigned_warehouse_ids; the preflight refuses if one did.
 
 set lock_timeout = '900ms';
 
@@ -115,9 +129,12 @@ begin
            pg_get_userbyid(p.proowner) as owner
       from (values
         ('public.has_org_role(uuid,text)', '10422b29a6e15acd003d4f11ed28e90c'),
-        ('public.is_org_member(uuid)', '76492a6556e9f6a7c33d942aa9726f9f'),
         ('public.user_can_access_warehouse(uuid,uuid,text)', '6b0d95acda0562cdf5d87ab8c1afad44'),
-        ('public.warehouse_in_org(uuid,uuid)', 'f2be5534bb6d64be28a9ee2dacc3d46d')
+        ('public.warehouse_in_org(uuid,uuid)', 'f2be5534bb6d64be28a9ee2dacc3d46d'),
+        ('public.rls_member_org_ids()', '68860888450deeef2bbf628712c5b971'),
+        ('public.rls_manager_org_ids()', '7414b7d514144687e01ec6b41cb407dd'),
+        ('public.rls_inv_read_full_warehouse_ids()', '740c1d4753a3a67b8f8cae850c4c6a0e'),
+        ('public.rls_inv_read_assigned_warehouse_ids()', 'b4f82ab8aa1d63be4da042966c205014')
       ) v(sig, want)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop
@@ -232,9 +249,12 @@ declare
 begin
   foreach v_sig in array array[
     'public.has_org_role(uuid,text)',
-    'public.is_org_member(uuid)',
     'public.user_can_access_warehouse(uuid,uuid,text)',
-    'public.warehouse_in_org(uuid,uuid)']
+    'public.warehouse_in_org(uuid,uuid)',
+    'public.rls_member_org_ids()',
+    'public.rls_manager_org_ids()',
+    'public.rls_inv_read_full_warehouse_ids()',
+    'public.rls_inv_read_assigned_warehouse_ids()']
   loop
     if not has_function_privilege('authenticated', v_sig::regprocedure, 'execute') then
       v_bad := v_bad || format(' %s drifted (authenticated may not call it);', v_sig);
@@ -299,9 +319,10 @@ drop policy if exists serial_registry_write on public.serial_registry;
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-    ( select public.is_org_member(serial_registry.organization_id) )
-    and ( ( select public.has_org_role(serial_registry.organization_id, 'manager') )
-          or public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'read') )
+    serial_registry.organization_id in (select public.rls_member_org_ids())
+    and ( serial_registry.organization_id in (select public.rls_manager_org_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
     and exists (
       select 1
       from public.inventory_items i
@@ -378,7 +399,7 @@ create policy serial_registry_delete on public.serial_registry
   );
 
 comment on policy serial_registry_select on public.serial_registry is
-  'Serial numbers follow the item and the warehouse: a member of the organization who may read the row''s warehouse (manager rank and above read every warehouse) and may open the row''s item (read under the member''s own rules). Written for SerialsService.list.';
+  'Serial numbers follow the item and the warehouse: a member of the organization who may read the row''s warehouse (manager rank and above read every warehouse) and may open the row''s item (read under the member''s own rules). The membership and warehouse terms are the per-statement sets the item read rule uses, so they are asked once per statement, not once per row. Written for SerialsService.list.';
 comment on policy serial_registry_insert on public.serial_registry is
   'Serial numbers follow the item and the warehouse: staff rank or above, who may write to the row''s warehouse (manager rank and above write anywhere in the organization), for an item of the row''s own organization that the member may change. The permission items:update is asked by SerialsService, not here (managers post receipts without it).';
 comment on policy serial_registry_update on public.serial_registry is
@@ -401,7 +422,7 @@ declare
 serial_registry_insert|a|true|authenticated|-|(( SELECT has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1
    FROM inventory_items i
   WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))
-serial_registry_select|r|true|authenticated|(( SELECT is_org_member(serial_registry.organization_id) AS is_org_member) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'read'::text)) AND (EXISTS ( SELECT 1
+serial_registry_select|r|true|authenticated|((organization_id IN ( SELECT rls_member_org_ids() AS rls_member_org_ids)) AND ((organization_id IN ( SELECT rls_manager_org_ids() AS rls_manager_org_ids)) OR (warehouse_id IN ( SELECT rls_inv_read_full_warehouse_ids() AS rls_inv_read_full_warehouse_ids)) OR (warehouse_id IN ( SELECT rls_inv_read_assigned_warehouse_ids() AS rls_inv_read_assigned_warehouse_ids))) AND (EXISTS ( SELECT 1
    FROM inventory_items i
   WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id)))))|-
 serial_registry_update|w|true|authenticated|(( SELECT has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1
@@ -458,9 +479,12 @@ begin
            pg_get_userbyid(p.proowner) as owner
       from (values
         ('public.has_org_role(uuid,text)', '10422b29a6e15acd003d4f11ed28e90c'),
-        ('public.is_org_member(uuid)', '76492a6556e9f6a7c33d942aa9726f9f'),
         ('public.user_can_access_warehouse(uuid,uuid,text)', '6b0d95acda0562cdf5d87ab8c1afad44'),
-        ('public.warehouse_in_org(uuid,uuid)', 'f2be5534bb6d64be28a9ee2dacc3d46d')
+        ('public.warehouse_in_org(uuid,uuid)', 'f2be5534bb6d64be28a9ee2dacc3d46d'),
+        ('public.rls_member_org_ids()', '68860888450deeef2bbf628712c5b971'),
+        ('public.rls_manager_org_ids()', '7414b7d514144687e01ec6b41cb407dd'),
+        ('public.rls_inv_read_full_warehouse_ids()', '740c1d4753a3a67b8f8cae850c4c6a0e'),
+        ('public.rls_inv_read_assigned_warehouse_ids()', 'b4f82ab8aa1d63be4da042966c205014')
       ) v(sig, want)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)
   loop

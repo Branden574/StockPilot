@@ -1858,7 +1858,8 @@ PGTAP_TESTS=(
   # the item must be the row's own organization's; one rule per command, none
   # for all commands; the permission items:update is not part of the rule;
   # the statements the phone's older versions send, the receipt functions and
-  # a manager whose items:update is revoked keep working; the migration's
+  # a manager whose items:update is revoked keep working; the read rule's set
+  # helpers answer as the per-row gates did for every kind of member; the migration's
   # preflight, lock prelude and post-check are replayed from the recorded
   # statements. The lock footprint is
   # scripts/db-concurrency/0558_migration_lock_footprint.sh.

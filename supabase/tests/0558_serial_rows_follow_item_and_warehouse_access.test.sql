@@ -18,6 +18,9 @@
 --                    the item's and the warehouse's access; the receipt
 --                    functions post and reverse serial numbers as a manager;
 --                    a manager whose items:update is restricted still writes.
+-- PART E  (E1-E5)    The read rule's membership and warehouse terms (set helpers,
+--                    asked once per statement) against the per-row gates they
+--                    replace: same answer for every kind of member.
 -- PART T  (T1-T9)    The rules as the catalog deparses them, helper bodies,
 --                    trigger, grants, comments.
 -- PART P  (P0-P8)    The migration's own preflight, replayed from the
@@ -33,7 +36,7 @@
 -- Namespace 05580000. Run via `supabase test db` after `supabase db reset`.
 
 begin;
-select plan(61);
+select plan(66);
 
 \set orgA  '\'05580000-0000-4000-8000-00000000000a\''
 \set orgB  '\'05580000-0000-4000-8000-00000000000b\''
@@ -567,6 +570,91 @@ select is(
   pg_temp.receipt_run(:mgr, 'rcA') || ' | ' || pg_temp.receipt_run(:own, 'rcB') || ' | ' || pg_temp.receipt_run(:mg2, 'rcC'),
   '2,0 | 2,0 | 2,0',
   'K9: post_receipt_v2 writes the serial numbers and reverse_receipt removes them, as a manager, as an owner and as a manager whose items:update is revoked (rows read back: 2 after posting, 0 after the reversal)');
+-- ═══ PART E: the read rule's warehouse and membership terms, old form against new form ═══
+-- The read rule asks its membership and warehouse questions through the set
+-- helpers the item read rule uses (answered once per statement, not once per
+-- row). They must give the answer the per-row gates gave. For each kind of
+-- member, over made-up (organization, warehouse) pairs (three organizations,
+-- among them an unknown one; five warehouses, among them none and an unknown
+-- one), both forms are evaluated as that member, in the order mismatches/
+-- pairs true under the old form/pairs. The old form is
+--   is_org_member(org) and (has_org_role(org, 'manager') or user_can_access_warehouse(uid, wh, 'read'))
+-- the new form is the read rule's own two terms. A prepared change (p_prep)
+-- runs as the test superuser first; everything is undone.
+create function pg_temp.eqv(p_sub uuid, p_prep text, p_new text default null) returns text language plpgsql as $$
+declare v_state text; v_msg text; v text;
+  v_std constant text := $e$(o in (select public.rls_member_org_ids()))
+                 and (o in (select public.rls_manager_org_ids())
+                      or w in (select public.rls_inv_read_full_warehouse_ids())
+                      or w in (select public.rls_inv_read_assigned_warehouse_ids()))$e$;
+begin
+  begin
+    if p_prep is not null then
+      execute p_prep;
+    end if;
+    perform set_config('request.jwt.claim.sub', p_sub::text, true);
+    perform set_config('request.jwt.claims',
+      jsonb_build_object('sub', p_sub, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    perform set_config('role', 'authenticated', true);
+    execute replace($q$
+      with probe(o, w) as (
+        select o, w
+          from (values ('05580000-0000-4000-8000-00000000000a'::uuid), ('05580000-0000-4000-8000-00000000000b'::uuid),
+                       ('05580000-0000-4000-8000-0000000000f1'::uuid)) a(o),
+               (values ('05580000-0000-4000-8000-0000000000e1'::uuid), ('05580000-0000-4000-8000-0000000000e2'::uuid),
+                       ('05580000-0000-4000-8000-0000000000e3'::uuid), (null::uuid),
+                       ('05580000-0000-4000-8000-0000000000f2'::uuid)) b(w)),
+      ans as (
+        select coalesce(public.is_org_member(o)
+                 and (public.has_org_role(o, 'manager') or public.user_can_access_warehouse(auth.uid(), w, 'read')), false) as old_ans,
+               coalesce(@NEW@, false) as new_ans
+          from probe)
+      select count(*) filter (where old_ans <> new_ans)::text || '/' || count(*) filter (where old_ans)::text || '/' || count(*)::text
+        from ans$q$, '@NEW@', coalesce(p_new, v_std)) into v;
+    raise exception using errcode = 'XX558', message = 'undo:' || v;
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text;
+  end;
+  if v_state = 'XX558' then return substr(v_msg, 6); end if;
+  return 'ERR:' || v_state || ':' || coalesce(v_msg, '');
+end $$;
+
+select is(
+  pg_temp.eqv(:own, null) || ' ' || pg_temp.eqv(:adm, null) || ' ' || pg_temp.eqv(:mgr, null) || ' ' || pg_temp.eqv(:mg2, null)
+  || ' ' || pg_temp.eqv(:liv, null) || ' ' || pg_temp.eqv(:bo, null),
+  '0/5/15 0/5/15 0/5/15 0/5/15 0/5/15 0/5/15',
+  'E1: owner, admin, managers, a live Act-as seat and another organization''s owner: old form and new form agree on every pair (five pairs each, the member''s own organization at any warehouse, none elsewhere)');
+select is(
+  pg_temp.eqv(:sa, null) || ' ' || pg_temp.eqv(:sb, null) || ' ' || pg_temp.eqv(:sab, null) || ' ' || pg_temp.eqv(:sn, null)
+  || ' ' || pg_temp.eqv(:sc, null) || ' ' || pg_temp.eqv(:va, null) || ' ' || pg_temp.eqv(:vr, null) || ' ' || pg_temp.eqv(:bs, null)
+  || ' ' || pg_temp.eqv(:dm, null),
+  '0/1/15 0/1/15 0/2/15 0/0/15 0/1/15 0/1/15 0/1/15 0/1/15 0/4/15',
+  'E2: staff of one depot, of the other, of both, of none, scoped to a charter, viewers (also one restricted to a category), another organization''s staff and a member of both organizations: old form and new form agree on every pair (the assigned depot only)');
+select is(
+  pg_temp.eqv(:dis, null) || ' ' || pg_temp.eqv(:exp, null) || ' ' || pg_temp.eqv(:non, null),
+  '0/0/15 0/0/15 0/0/15',
+  'E3: a disabled account, an expired Act-as seat and a non-member: old form and new form agree on every pair (none is true)');
+select is(
+  pg_temp.eqv(:sn, $p$update public.organization_members set all_warehouses = true where user_id = '05580000-0000-4000-8000-0000000000a8'$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$update public.organization_members set accepted_at = null where user_id = '05580000-0000-4000-8000-0000000000a5'$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$update public.organization_members set impersonation_expires_at = now() - interval '1 minute' where user_id = '05580000-0000-4000-8000-0000000000a5'$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$update public.user_profiles set disabled_at = now() where id = '05580000-0000-4000-8000-0000000000a5'$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id) values ('05580000-0000-4000-8000-00000000000b', '05580000-0000-4000-8000-0000000000a5', '05580000-0000-4000-8000-0000000000e3')$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$update public.organization_members set role = 'viewer' where user_id = '05580000-0000-4000-8000-0000000000a5'$p$)
+  || ' ' || pg_temp.eqv(:sa, $p$update public.organization_members set role = 'manager' where user_id = '05580000-0000-4000-8000-0000000000a5'$p$),
+  '0/0/15 0/0/15 0/0/15 0/0/15 0/1/15 0/1/15 0/5/15',
+  'E4: a staff member flagged for all warehouses but assigned none, an unaccepted membership, an expired seat, a disabled account, an assignment at another organization''s depot without membership there, the same member made a viewer, made a manager: old form and new form agree on every pair');
+select is(
+  pg_temp.eqv(:sn, $p$update public.organization_members set all_warehouses = true where user_id = '05580000-0000-4000-8000-0000000000a8'$p$,
+              $e$(o in (select public.rls_member_org_ids())) and (o in (select public.rls_manager_org_ids()) or o in (select public.rls_all_warehouses_org_ids()))$e$)
+  || ' ' || pg_temp.eqv(:sc, null,
+              $e$(o in (select public.rls_member_org_ids())) and (o in (select public.rls_manager_org_ids()) or w in (select public.rls_inv_read_full_warehouse_ids()))$e$)
+  || ' ' || pg_temp.eqv(:sa, null,
+              $e$(o in (select public.rls_manager_org_ids()) or w in (select public.rls_inv_read_full_warehouse_ids()) or w in (select public.rls_inv_read_assigned_warehouse_ids()))$e$)
+  || ' ' || pg_temp.eqv(:sa, $p$insert into public.user_warehouse_assignments (organization_id, user_id, warehouse_id) values ('05580000-0000-4000-8000-00000000000b', '05580000-0000-4000-8000-0000000000a5', '05580000-0000-4000-8000-0000000000e3')$p$,
+              $e$(o in (select public.rls_manager_org_ids()) or w in (select public.rls_inv_read_full_warehouse_ids()) or w in (select public.rls_inv_read_assigned_warehouse_ids()))$e$),
+  '5/0/15 1/1/15 2/1/15 2/1/15',
+  'E5: controls for the comparison itself, each form differs from the old one: built on the all-warehouses set (a flagged member with no assignment gains five pairs), without the assigned-warehouse set (a charter-scoped member loses the pair), and without the membership term (a staff member of organization A gains the depot''s pair under an organization where they have no seat, with or without an assignment at another organization''s depot)');
 -- ═══ PART W (continued): statements with no filter ════════════════════════
 -- A change or a removal with no WHERE reads no column, so only the rule of
 -- that command decides which rows it reaches (the filtered statements above
@@ -601,7 +689,7 @@ select is(
 serial_registry_insert|a|true|authenticated|-|(( SELECT has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND ( SELECT warehouse_in_org(serial_registry.warehouse_id, serial_registry.organization_id) AS warehouse_in_org) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1
    FROM inventory_items i
   WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id) AND (( SELECT has_org_role(i.organization_id, 'manager'::text) AS has_org_role) OR (i.warehouse_id IS NULL) OR user_can_access_warehouse(auth.uid(), i.warehouse_id, 'write'::text))))))
-serial_registry_select|r|true|authenticated|(( SELECT is_org_member(serial_registry.organization_id) AS is_org_member) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'read'::text)) AND (EXISTS ( SELECT 1
+serial_registry_select|r|true|authenticated|((organization_id IN ( SELECT rls_member_org_ids() AS rls_member_org_ids)) AND ((organization_id IN ( SELECT rls_manager_org_ids() AS rls_manager_org_ids)) OR (warehouse_id IN ( SELECT rls_inv_read_full_warehouse_ids() AS rls_inv_read_full_warehouse_ids)) OR (warehouse_id IN ( SELECT rls_inv_read_assigned_warehouse_ids() AS rls_inv_read_assigned_warehouse_ids))) AND (EXISTS ( SELECT 1
    FROM inventory_items i
   WHERE ((i.id = serial_registry.item_id) AND (i.organization_id = serial_registry.organization_id)))))|-
 serial_registry_update|w|true|authenticated|(( SELECT has_org_role(serial_registry.organization_id, 'staff'::text) AS has_org_role) AND (( SELECT has_org_role(serial_registry.organization_id, 'manager'::text) AS has_org_role) OR user_can_access_warehouse(auth.uid(), warehouse_id, 'write'::text)) AND (EXISTS ( SELECT 1
@@ -617,13 +705,17 @@ select is(
   'T2: one rule per command, each for authenticated only; the rule for all commands is gone');
 select is(
   (select string_agg(p.oid::regprocedure::text || '=' || md5(p.prosrc) || ':' || p.prosecdef::text || ':' || pg_get_userbyid(p.proowner) || ':' || coalesce(p.proconfig::text, '-'), ', ' order by p.oid::regprocedure::text)
-     from pg_proc p where p.oid in ('public.has_org_role(uuid,text)'::regprocedure, 'public.is_org_member(uuid)'::regprocedure,
-            'public.user_can_access_warehouse(uuid,uuid,text)'::regprocedure, 'public.warehouse_in_org(uuid,uuid)'::regprocedure)),
+     from pg_proc p where p.oid in ('public.has_org_role(uuid,text)'::regprocedure, 'public.user_can_access_warehouse(uuid,uuid,text)'::regprocedure,
+            'public.warehouse_in_org(uuid,uuid)'::regprocedure, 'public.rls_member_org_ids()'::regprocedure, 'public.rls_manager_org_ids()'::regprocedure,
+            'public.rls_inv_read_full_warehouse_ids()'::regprocedure, 'public.rls_inv_read_assigned_warehouse_ids()'::regprocedure)),
   'has_org_role(uuid,text)=10422b29a6e15acd003d4f11ed28e90c:true:postgres:{search_path=public}, '
-  'is_org_member(uuid)=76492a6556e9f6a7c33d942aa9726f9f:true:postgres:{search_path=public}, '
+  'rls_inv_read_assigned_warehouse_ids()=b4f82ab8aa1d63be4da042966c205014:true:postgres:{search_path=public}, '
+  'rls_inv_read_full_warehouse_ids()=740c1d4753a3a67b8f8cae850c4c6a0e:true:postgres:{search_path=public}, '
+  'rls_manager_org_ids()=7414b7d514144687e01ec6b41cb407dd:true:postgres:{search_path=public}, '
+  'rls_member_org_ids()=68860888450deeef2bbf628712c5b971:true:postgres:{search_path=public}, '
   'user_can_access_warehouse(uuid,uuid,text)=6b0d95acda0562cdf5d87ab8c1afad44:true:postgres:{search_path=public}, '
   'warehouse_in_org(uuid,uuid)=f2be5534bb6d64be28a9ee2dacc3d46d:true:postgres:{search_path=public}',
-  'T3: the four helpers the rules call are the pinned bodies, definer, owned by postgres, search_path public');
+  'T3: the seven helpers the rules call (the three function gates and the four set helpers the read rule asks once per statement) are the pinned bodies, definer, owned by postgres, search_path public');
 select is(
   (select string_agg(p.oid::regprocedure::text || ':' || p.prosecdef::text, ', ' order by p.oid::regprocedure::text)
      from pg_proc p where p.oid in ('ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text)'::regprocedure, 'ledger.reverse_receipt(uuid,text)'::regprocedure)),
@@ -683,11 +775,16 @@ select is(
   pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;
 create or replace function public.has_org_role(org_id uuid, min_role text) returns boolean language sql stable security definer set search_path = public as $f$ select true $f$$x$)
   || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function public.user_can_access_warehouse(uuid, uuid, text) security invoker$x$)
-  || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function public.warehouse_in_org(uuid, uuid) set search_path = public, pg_temp$x$),
+  || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function public.warehouse_in_org(uuid, uuid) set search_path = public, pg_temp$x$)
+  || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;
+create or replace function public.rls_manager_org_ids() returns setof uuid language sql stable security definer set search_path = public as $f$ select null::uuid $f$$x$)
+  || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function public.rls_inv_read_assigned_warehouse_ids() security invoker$x$),
   '55000:s123db_preflight:public.has_org_role(uuid,text) drifted / '
   '55000:s123db_preflight:public.user_can_access_warehouse(uuid,uuid,text) drifted / '
-  '55000:s123db_preflight:public.warehouse_in_org(uuid,uuid) drifted',
-  'P4: a changed body, security mode or search_path on a helper the rules call stops the preflight');
+  '55000:s123db_preflight:public.warehouse_in_org(uuid,uuid) drifted / '
+  '55000:s123db_preflight:public.rls_manager_org_ids() drifted / '
+  '55000:s123db_preflight:public.rls_inv_read_assigned_warehouse_ids() drifted',
+  'P4: a changed body, security mode or search_path on a helper the rules call (the function gates and the set helpers of the read rule) stops the preflight');
 select is(
   pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function ledger.post_receipt_v2(uuid, uuid, jsonb, text, text, text) security definer$x$)
   || ' / ' || pg_temp.try_block('$pre558$', pg_temp.old_state() || $x$;alter function ledger.reverse_receipt(uuid, text) security definer$x$),
@@ -799,8 +896,9 @@ select is(
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-    ( select public.is_org_member(serial_registry.organization_id) )
-    and public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'read')
+    serial_registry.organization_id in (select public.rls_member_org_ids())
+    and ( serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
     and exists (
       select 1
       from public.inventory_items i
@@ -857,9 +955,10 @@ select is(
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-    ( select public.is_org_member(serial_registry.organization_id) )
-    and ( ( select public.has_org_role(serial_registry.organization_id, 'manager') )
-          or public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'read') )
+    serial_registry.organization_id in (select public.rls_member_org_ids())
+    and ( serial_registry.organization_id in (select public.rls_manager_org_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
   )$x$, 'authenticated', :sa),
   'rAA,rBA,rHA,rNA,rXA',
   'X7: without the item term in the read rule, staff of depot A also read rBA and rNA (rows at depot A of items they cannot open)');
@@ -868,7 +967,7 @@ select is(
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-    ( select public.is_org_member(serial_registry.organization_id) )
+    serial_registry.organization_id in (select public.rls_member_org_ids())
     and exists (
       select 1
       from public.inventory_items i
@@ -931,8 +1030,9 @@ select is(
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-( ( select public.has_org_role(serial_registry.organization_id, 'manager') )
-          or public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'read') )
+    ( serial_registry.organization_id in (select public.rls_manager_org_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
     and exists (
       select 1
       from public.inventory_items i
@@ -943,8 +1043,9 @@ create policy serial_registry_select on public.serial_registry
 create policy serial_registry_select on public.serial_registry
   for select to authenticated
   using (
-( ( select public.has_org_role(serial_registry.organization_id, 'manager') )
-          or public.user_can_access_warehouse(auth.uid(), serial_registry.warehouse_id, 'read') )
+    ( serial_registry.organization_id in (select public.rls_manager_org_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_full_warehouse_ids())
+          or serial_registry.warehouse_id in (select public.rls_inv_read_assigned_warehouse_ids()) )
     and exists (
       select 1
       from public.inventory_items i

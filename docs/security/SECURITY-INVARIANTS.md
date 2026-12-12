@@ -2123,7 +2123,12 @@ actually fire.
   authenticated`, and no rule for all commands. `serial_registry_select`
   returns a row to a member of its organization who may read the row's
   warehouse (manager rank and above read every warehouse) and may open its
-  item (the item is read under the member's own rules). `serial_registry_insert`,
+  item (the item is read under the member's own rules); its membership and
+  warehouse questions are the per-statement sets of the item read rule
+  (`rls_member_org_ids`, `rls_manager_org_ids`, `rls_inv_read_full_warehouse_ids`,
+  `rls_inv_read_assigned_warehouse_ids`), not a per-row function call, and give
+  the answer of `has_org_role` / `user_can_access_warehouse` for every kind of
+  member. `serial_registry_insert`,
   `_update` and `_delete` ask staff rank, then manager rank or write access to
   the row's warehouse, then an item of the row's own organization that the
   member may change (manager rank, or an item with no warehouse, or write
@@ -2138,7 +2143,9 @@ actually fire.
   post-check.
 - **Tested at**:
   [`0558_serial_rows_follow_item_and_warehouse_access.test.sql`](../../supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql)
-  (reads and writes for each kind of member, the statements the phone's older
+  (reads and writes for each kind of member, the read rule's set form against
+  the per-row gates it replaces for every kind of member, the statements the
+  phone's older
   versions send under the old and the new rules, the receipt functions, the
   rule text, the mutation controls, the preflight, lock prelude and
   post-check replayed from the recorded statements) and the lock footprint in
