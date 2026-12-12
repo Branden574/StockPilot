@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { audit } from '@/server/services/audit';
-import { ServiceError, withContext, type ServiceContext } from '@/server/services/context';
+import { assertPermission, ServiceError, withContext, type ServiceContext } from '@/server/services/context';
 import { postgrestErrorText } from '@/server/services/lib/postgrest-error';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 import {
@@ -115,6 +115,8 @@ export async function setModuleEnabledAction(
     }
     if (ctx.role !== 'owner' && ctx.role !== 'admin')
       return err('forbidden', 'Only owners and admins can change modules.');
+    // The database rules on the module rows ask organization:update as well.
+    assertPermission(ctx, 'organization:update');
 
     const supabase = ctx.supabase;
     const { data: rows, error: selectError } = await supabase
