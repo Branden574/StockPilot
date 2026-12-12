@@ -52,6 +52,7 @@ describe('the menus and messages follow access release', () => {
   it('is dated a whole minute in the past, between the releases around it, and the placeholder takes the minute of the release above it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(Date.parse(PLACEHOLDER_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[20]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[39]!.publishedAt));

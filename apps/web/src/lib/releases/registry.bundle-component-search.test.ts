@@ -64,6 +64,7 @@ describe('the bundle component search release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the PO import number release.
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(Date.parse(PLACEHOLDER_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHOTOS_ID)!.publishedAt),

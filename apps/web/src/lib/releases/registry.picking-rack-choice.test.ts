@@ -55,6 +55,7 @@ describe('the choosing the rack when picking release', () => {
   it('is dated the whole minute the Liquid Glass placeholder takes, in the past, after the release below it', () => {
     expect(release().publishedAt).toBe(AT);
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(Date.parse(PLACEHOLDER_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === PHONE_WS_ID)!.publishedAt),

@@ -737,6 +737,7 @@ describe('the export, receipt and access release: order, status and date', () =>
     // Re-pinned by docs/whats-new-po-import-number (2026-12-01; was: toBe(BUNDLE_AT)): the Liquid Glass placeholder takes the minute of the PO import number release.
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: without it): the maintenance photos link release is published at the top, below the Liquid Glass draft, so the list, the read state or the notice takes it too.
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(Date.parse(MAINT_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThanOrEqual(at);
     // Re-pinned by docs/whats-new-2026-11-19-errors (2026-11-19; was: RELEASES.slice(17)): the count start access check release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.
     // Re-pinned by docs/whats-new-2026-11-21-phone (2026-11-21; was: RELEASES.slice(18)): the phone authenticator set-up release is published at the top, below the Liquid Glass draft, so every position below it moves down by one.

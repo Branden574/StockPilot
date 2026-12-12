@@ -837,7 +837,6 @@ describe('the phone update releases of 2026-11-13: order, status and date', () =
       // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the phone release as the newest published release): the PO import review release is published above it.
       // Re-pinned by wn/phone-n93-published (2026-12-10; was: the PO import review release as the newest): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is the newest here.
       'view-permission-and-charter-saves-2026-12',
-      'phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12',
     );
   });
 

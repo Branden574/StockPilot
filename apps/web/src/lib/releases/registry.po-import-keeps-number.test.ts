@@ -58,6 +58,7 @@ describe('the PO import number release', () => {
     expect(release().publishedAt).toBe(AT);
     // Re-pinned by docs/whats-new-maintenance-photos-link (2026-12-01; was: toBe(AT)): the Liquid Glass placeholder takes the minute of the maintenance photos link release.
     expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(Date.parse(PLACEHOLDER_AT)).toBeLessThanOrEqual(Date.parse(RELEASES[0]!.publishedAt));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(AT)).toBeGreaterThan(
       Date.parse(RELEASES.find((r) => r.id === BUNDLE_ID)!.publishedAt),
