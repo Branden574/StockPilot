@@ -125,6 +125,19 @@ async function authServer(input: RequestInfo | URL, init?: RequestInit): Promise
   const base = `${FIXTURE_SUPABASE_URL}/auth/v1`;
   if (!url.href.startsWith(base)) throw new Error(`unexpected request: ${url.pathname}`);
   const path = url.pathname.slice(new URL(base).pathname.length);
+  // The account the press re-reads (not listed in `requests`, which are the
+  // session libraries' own calls): it still holds the pending email change
+  // the link was made for (its request time is now, so a link signed now is
+  // that request's own).
+  if ((init?.method ?? 'GET') === 'GET' && path.startsWith('/admin/users/')) {
+    return json(200, {
+      id: path.split('/').pop(),
+      aud: 'authenticated',
+      email: 'person@example.com',
+      new_email: 'next@example.com',
+      email_change_sent_at: new Date().toISOString(),
+    });
+  }
   requests.push(`${init?.method ?? 'GET'} ${path}${url.search}`);
   if (path === '/verify') {
     if (firstOfTwo) {
