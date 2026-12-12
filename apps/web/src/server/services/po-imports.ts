@@ -11,6 +11,7 @@ import {
   reportDegradedRead,
   writeInIdBatches,
 } from './lib/fetch-by-ids';
+import { assertCanWorkInCharters, charterRuleApplies } from './lib/charter-scope';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { fetchAllRows } from './lib/paginate';
 import { VendorItemMappingsService } from './vendor-item-mappings';
@@ -1920,12 +1921,11 @@ export class PoImportsService {
         const remap = new Map<string, string>();
         const orphanIds: string[] = [];
         const inventorySvc = new InventoryService(this.ctx);
-        for (const [id, it] of byId) {
-          const itemCharter = it.charter_id ?? null;
-          if (itemCharter === ownershipCharterId) continue;
-          const createdHere = importCreatedItemIds.has(id);
-
-          // Is there already a sibling under the selected charter?
+        // Is there already a sibling under the selected charter? One question,
+        // asked by the check below and again by each write, in the order the
+        // writes happen (an earlier re-charter can become a later item's
+        // sibling).
+        const findSibling = async (it: LinkedItem): Promise<{ id: unknown } | null> => {
           let sibQuery = this.ctx.supabase
             .from('inventory_items')
             .select('id')
@@ -1939,6 +1939,39 @@ export class PoImportsService {
               : sibQuery.eq('charter_id', ownershipCharterId);
           const { data: sibling, error: sibErr } = await sibQuery.maybeSingle();
           if (sibErr) throw new ServiceError('internal_error', sibErr.message);
+          return sibling ?? null;
+        };
+        // CHECK FIRST (reads only): a re-charter writes into the PO's charter
+        // and leaves the item's own; a new sibling writes into the PO's
+        // charter; a link writes no item. Each must be a charter the person
+        // works in (the rule of an item edit), asked once for the whole step
+        // so a refusal leaves it untouched.
+        const placements: Array<{ warehouseId: string | null; charterId: string | null }> = [];
+        // A manager or above works in every charter: nothing to ask, nothing to read.
+        if (charterRuleApplies(this.ctx)) {
+          for (const [id, it] of byId) {
+            const itemCharter = it.charter_id ?? null;
+            if (itemCharter === ownershipCharterId) continue;
+            if (await findSibling(it)) continue;
+            if (importCreatedItemIds.has(id)) {
+              placements.push(
+                { warehouseId: it.warehouse_id, charterId: ownershipCharterId },
+                { warehouseId: it.warehouse_id, charterId: itemCharter },
+              );
+            } else {
+              placements.push({
+                warehouseId: it.warehouse_id ?? input.warehouseId ?? null,
+                charterId: ownershipCharterId,
+              });
+            }
+          }
+        }
+        await assertCanWorkInCharters(this.ctx, placements);
+        for (const [id, it] of byId) {
+          const itemCharter = it.charter_id ?? null;
+          if (itemCharter === ownershipCharterId) continue;
+          const createdHere = importCreatedItemIds.has(id);
+          const sibling = await findSibling(it);
 
           if (sibling) {
             // Link to the existing sibling. If the mismatched item was a fresh

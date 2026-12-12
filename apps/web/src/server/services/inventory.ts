@@ -148,6 +148,7 @@ import { LocationsService } from './locations';
 import { TagsService } from './tags';
 import { UserCategoriesService } from './user-categories';
 import { embedInBackground } from './lib/embed-in-background';
+import { assertCanWorkInCharters } from './lib/charter-scope';
 
 /**
  * Whole days between an ISO timestamp and `nowMs` (floor). Null if no timestamp.
@@ -3663,6 +3664,12 @@ export class InventoryService {
         'This charter is not serviced by the chosen warehouse. Pick a different one or mark the item as Generic.',
       );
     }
+    // Only a charter the person works in (assertCanWorkInCharters).
+    await assertCanWorkInCharters(
+      this.ctx,
+      [{ warehouseId: resolvedWarehouseId, charterId: resolvedCharterId }],
+      { retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true },
+    );
 
     // MANUAL-create-only guards, computed here so the new-rack question, the
     // placement block below AND its doc comment can reference them.
@@ -4982,6 +4989,12 @@ export class InventoryService {
         'This charter is not serviced by the chosen warehouse. Pick a different one or mark the variants as Generic.',
       );
     }
+    // Only a charter the person works in (assertCanWorkInCharters).
+    await assertCanWorkInCharters(
+      this.ctx,
+      [{ warehouseId: resolvedWarehouseId, charterId: resolvedCharterId }],
+      { retryableWhenUnreadable: opts.retryableWhenAccessUnreadable === true },
+    );
 
     // The new-rack question, create()'s rule for the whole run: the stocked
     // sizes are about to be moved onto the typed rack (the auto-place below),
@@ -5418,6 +5431,10 @@ export class InventoryService {
         'This charter is not serviced by the chosen warehouse. Pick a different one or mark the items as Generic.',
       );
     }
+    // Only a charter the person works in (assertCanWorkInCharters).
+    await assertCanWorkInCharters(this.ctx, [
+      { warehouseId: resolvedWarehouseId, charterId: resolvedCharterId },
+    ]);
 
     // Plan-limit aware of batch size — was per-row (would only catch the
     // last row crossing the limit and fail the rest after partial inserts).
@@ -6127,6 +6144,29 @@ export class InventoryService {
         );
       }
       updates.charter_id = patch.charterId ?? null;
+    }
+    // A save that changes the item's charter or warehouse must land in a
+    // charter the person works in, and must not take the item out of one
+    // they do not work in. An unchanged placement is not asked again: the
+    // person can open the item, so they already work in it.
+    if (updates.charter_id !== undefined || updates.warehouse_id !== undefined) {
+      const finalCharterId =
+        updates.charter_id !== undefined
+          ? (updates.charter_id as string | null)
+          : ((current as { charter_id?: string | null }).charter_id ?? null);
+      const finalWarehouseId =
+        (updates.warehouse_id as string | undefined) ?? currentWarehouseId ?? null;
+      const currentCharterId = (current as { charter_id?: string | null }).charter_id ?? null;
+      if (finalCharterId !== currentCharterId || finalWarehouseId !== (currentWarehouseId ?? null)) {
+        await assertCanWorkInCharters(
+          this.ctx,
+          [
+            { warehouseId: finalWarehouseId, charterId: finalCharterId },
+            { warehouseId: currentWarehouseId ?? null, charterId: currentCharterId },
+          ],
+          { retryableWhenUnreadable: true },
+        );
+      }
     }
 
     // Model B: the subset of this edit that is a SHARED product field (vs.
