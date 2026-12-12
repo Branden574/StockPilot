@@ -2117,6 +2117,33 @@ actually fire.
   preflight and post-check replayed from the recorded statements) and
   `scripts/db-concurrency/0553_migration_lock_footprint.sh`.
 
+### INV-C18 — serial numbers follow the item and the warehouse
+
+- **Invariant**: `serial_registry` has one rule per command, each `TO
+  authenticated`, and no rule for all commands. `serial_registry_select`
+  returns a row to a member of its organization who may read the row's
+  warehouse (manager rank and above read every warehouse) and may open its
+  item (the item is read under the member's own rules). `serial_registry_insert`,
+  `_update` and `_delete` ask staff rank, then manager rank or write access to
+  the row's warehouse, then an item of the row's own organization that the
+  member may change (manager rank, or an item with no warehouse, or write
+  access to the item's warehouse); inserted and changed rows also name a
+  warehouse of the row's organization. The permission `items:update` is not
+  part of the rule.
+- **Why it matters**: the app asks the same of every serial list and save
+  (`SerialsService`), so the database follows the app's rule and does not
+  depend on which client wrote the row. A rule for all commands also answers
+  reads, so it must not sit beside the read rule.
+- **Enforced by**: migration 0558, behind a preflight, a lock prelude and a
+  post-check.
+- **Tested at**:
+  [`0558_serial_rows_follow_item_and_warehouse_access.test.sql`](../../supabase/tests/0558_serial_rows_follow_item_and_warehouse_access.test.sql)
+  (reads and writes for each kind of member, the statements the phone's older
+  versions send under the old and the new rules, the receipt functions, the
+  rule text, the mutation controls, the preflight, lock prelude and
+  post-check replayed from the recorded statements) and the lock footprint in
+  `scripts/db-concurrency/0558_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
