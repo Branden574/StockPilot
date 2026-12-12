@@ -2,7 +2,12 @@ import 'server-only';
 
 import { ORDER_WAREHOUSE_ACCESS_UNREADABLE_COPY } from '@stockpilot/core';
 
-import { assertWarehouseAccess, ForbiddenError } from '@/lib/auth/warehouse';
+import {
+  assertWarehouseAccess,
+  ForbiddenError,
+  getWarehouseAccess,
+  type WarehouseAccess,
+} from '@/lib/auth/warehouse';
 
 import { audit } from './audit';
 import { assertPermission, ServiceError, withContext, type ServiceContext } from './context';
@@ -89,16 +94,21 @@ export class SerialsService {
   }
 
   /**
-   * The item edit's own rule, applied to a serial save: the item is read in
+   * The item's own rule, applied to a serial list or save: the item is read in
    * the caller's organization (row security applies, so an item the member
    * cannot open is not returned), and when it lives in a warehouse the member
-   * needs write access to that warehouse. An item that is missing, deleted,
+   * needs read (list) or write (save) access to that warehouse. An item that is missing, deleted,
    * unreadable or in a warehouse the member cannot write to all answer the same
    * not_found with `notFoundMessage`. An item with no warehouse is open to any
    * member who holds items:update, as in InventoryService.update. When the
    * member's own access could not be read the answer says to try again.
    */
-  private async assertItemWritable(itemId: string, notFoundMessage: string): Promise<void> {
+  private async assertItemAccess(
+    itemId: string,
+    op: 'read' | 'write',
+    notFoundMessage: string,
+    started?: Promise<WarehouseAccess>,
+  ): Promise<void> {
     const { data: item, error } = await this.ctx.supabase
       .from('inventory_items')
       .select('id, warehouse_id')
@@ -109,20 +119,22 @@ export class SerialsService {
     if (error) throw new ServiceError('internal_error', error.message);
     if (!item) throw new ServiceError('not_found', notFoundMessage);
     const warehouseId = (item as { warehouse_id?: string | null }).warehouse_id ?? null;
-    if (warehouseId) await this.assertWarehouseWritable(warehouseId, notFoundMessage);
+    if (warehouseId) await this.assertWarehouseAllowed(warehouseId, op, notFoundMessage, started);
   }
 
   /**
-   * Write access to one warehouse, for a serial save. A refusal answers the
+   * Read or write access to one warehouse, for a serial list or save. A refusal answers the
    * same not_found as a missing record (`notFoundMessage`); a member whose own
    * access could not be read is told to try again.
    */
-  private async assertWarehouseWritable(
+  private async assertWarehouseAllowed(
     warehouseId: string,
+    op: 'read' | 'write',
     notFoundMessage: string,
+    started?: Promise<WarehouseAccess>,
   ): Promise<void> {
     try {
-      await assertWarehouseAccess(warehouseId, 'write', this.ctx);
+      await assertWarehouseAccess(warehouseId, op, this.ctx, started);
     } catch (e) {
       if (!(e instanceof ForbiddenError)) throw e;
       if (e.accessUnreadable) {
@@ -138,22 +150,36 @@ export class SerialsService {
   /**
    * Org+item-scoped page of serials, newest first, 50/page with total count.
    *
-   * Fail-closed READ (repo pattern): on any error, log + return an empty page
-   * instead of throwing — a transient registry read must degrade the panel,
-   * not crash the whole item-detail page.
+   * Held to the item being readable by the member (assertItemAccess, 'read');
+   * only serials registered at warehouses the member may read are listed.
+   *
+   * The registry read is fail-closed (repo pattern): on an error, log + return
+   * an empty page instead of throwing — a transient registry read must degrade
+   * the panel, not crash the whole item-detail page.
    */
   async list(itemId: string, opts: { page?: number } = {}): Promise<SerialsPage> {
     const page = Math.max(1, Math.floor(opts.page ?? 1));
     const from = (page - 1) * SERIALS_PAGE_SIZE;
     const to = from + SERIALS_PAGE_SIZE - 1;
 
-    const { data, error, count } = await this.ctx.supabase
+    const access = getWarehouseAccess(this.ctx);
+    access.catch(() => {});
+    await this.assertItemAccess(itemId, 'read', 'Item not found.', access);
+    const { hasAllAccess, readableIds } = await access;
+    if (!hasAllAccess && readableIds.length === 0) {
+      return { rows: [], total: 0, page, pageSize: SERIALS_PAGE_SIZE };
+    }
+
+    let listQuery = this.ctx.supabase
       .from('serial_registry')
       .select('id, serial_number, current_status, warehouse_id, receipt_line_id, created_at', {
         count: 'exact',
       })
       .eq('organization_id', this.ctx.organizationId)
-      .eq('item_id', itemId)
+      .eq('item_id', itemId);
+    // in-list-bound: the member's assigned warehouses
+    if (!hasAllAccess) listQuery = listQuery.in('warehouse_id', readableIds);
+    const { data, error, count } = await listQuery
       .order('created_at', { ascending: false })
       // Tie-break on id so pagination is stable when a batch-add lands many
       // rows with the same created_at timestamp.
@@ -234,7 +260,7 @@ export class SerialsService {
 
     // Item must belong to the caller's org, not be deleted, be readable by the
     // caller, and sit in a warehouse the caller may write to.
-    await this.assertItemWritable(itemId, 'Item not found.');
+    await this.assertItemAccess(itemId, 'write', 'Item not found.');
 
     // TENANT-ISOLATION GUARD: the warehouse must belong to the caller's org.
     // RLS's with_check (warehouse_in_org, mig 0203) would reject this anyway;
@@ -377,8 +403,8 @@ export class SerialsService {
       current_status: SerialStatus;
       receipt_line_id: string | null;
     };
-    await this.assertItemWritable(before.item_id, 'Serial not found.');
-    if (before.warehouse_id) await this.assertWarehouseWritable(before.warehouse_id, 'Serial not found.');
+    await this.assertItemAccess(before.item_id, 'write', 'Serial not found.');
+    if (before.warehouse_id) await this.assertWarehouseAllowed(before.warehouse_id, 'write', 'Serial not found.');
 
     // Fail-open guard (recurring pattern #2): .update().eq() succeeds on 0
     // rows, so require .select().maybeSingle() to prove a row was written.
@@ -455,8 +481,8 @@ export class SerialsService {
       serial_number: string;
       receipt_line_id: string | null;
     };
-    await this.assertItemWritable(row.item_id, 'Serial not found.');
-    if (row.warehouse_id) await this.assertWarehouseWritable(row.warehouse_id, 'Serial not found.');
+    await this.assertItemAccess(row.item_id, 'write', 'Serial not found.');
+    if (row.warehouse_id) await this.assertWarehouseAllowed(row.warehouse_id, 'write', 'Serial not found.');
 
     if (row.receipt_line_id !== null) {
       // 'conflict' (409, true state conflict) — the ServiceError/ActionError

@@ -162,7 +162,7 @@ describe('serial saves ask the item checks', () => {
     });
     await expect(svc.updateSerial(SERIAL_ID, { status: 'damaged' })).resolves.toMatchObject({ itemId: ITEM_ID });
     await expect(svc.remove(SERIAL_ID)).resolves.toEqual({ itemId: ITEM_ID });
-    expect(mockAssertWarehouseAccess).toHaveBeenCalledWith(ITEM_WH, 'write', expect.anything());
+    expect(mockAssertWarehouseAccess).toHaveBeenCalledWith(ITEM_WH, 'write', expect.anything(), undefined);
   });
 
   it('an unreadable access check is reported as try-again, not as not found', async () => {
@@ -206,7 +206,7 @@ describe('serial saves ask the item checks', () => {
     });
     await expect(svc.updateSerial(SERIAL_ID, { status: 'damaged' })).resolves.toMatchObject({ itemId: ITEM_ID });
     await expect(svc.remove(SERIAL_ID)).resolves.toEqual({ itemId: ITEM_ID });
-    expect(mockAssertWarehouseAccess).toHaveBeenCalledWith(OTHER_WH, 'write', expect.anything());
+    expect(mockAssertWarehouseAccess).toHaveBeenCalledWith(OTHER_WH, 'write', expect.anything(), undefined);
   });
 
   it('change: an unreadable own access on the serial warehouse answers try again', async () => {

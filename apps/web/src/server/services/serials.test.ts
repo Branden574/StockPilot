@@ -4,7 +4,13 @@ import { makeServiceContext, makeSupabaseStub, type SupabaseStub } from '@/test/
 
 vi.mock('./audit', () => ({ audit: vi.fn() }));
 vi.mock('@/lib/auth/warehouse', () => ({
-  assertWarehouseAccess: vi.fn().mockResolvedValue(undefined),
+  assertWarehouseAccess: async () => undefined,
+  getWarehouseAccess: async () => ({
+    readableIds: [],
+    writableIds: [],
+    hasAllAccess: true,
+    primaryWarehouseId: null,
+  }),
   ForbiddenError: class ForbiddenError extends Error {},
 }));
 
@@ -323,6 +329,7 @@ describe('SerialsService.remove', () => {
 describe('SerialsService.list', () => {
   it('fails CLOSED on a read error — empty page, no throw', async () => {
     const { svc } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
       'serial_registry.select': { data: null, error: { message: 'boom' } },
     });
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -338,6 +345,7 @@ describe('SerialsService.list', () => {
 
   it('returns mapped rows with resolved warehouse names + total count', async () => {
     const { svc } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
       'serial_registry.select': {
         data: [
           {
