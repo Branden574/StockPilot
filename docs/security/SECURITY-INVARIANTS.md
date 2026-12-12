@@ -1754,6 +1754,35 @@ actually fire.
   (tests 8-10). App side: `src/test/outbox-publish-sites.guard.test.ts` and
   `src/server/lib/outbox-events.test.ts`.
 
+### INV-C11 — the stock movement ledger is written only by the ledger functions
+
+- **Invariant**: `anon` holds no `INSERT`, `UPDATE` or `DELETE` on
+  `public.stock_movements`; `authenticated` holds `SELECT` and `INSERT` and
+  no `UPDATE` or `DELETE`. A row guard (`trg_zz_stock_movements_guard`, which
+  calls `tg_ledger_only_guard`, enabled, before every insert, update and
+  delete, for each row, ahead of the `via_ledger` stamp) refuses, with 42501
+  `ledger_only`, a write by `anon` or a signed-in user outside a ledger
+  function. The owner, `service_role` and foreign key actions are not API
+  roles and pass. A new item inserted by an API role outside a ledger
+  function carries no quantity (42501, hint `opening_stock`); its stock is
+  recorded by `open_item_stock`, which is `SECURITY DEFINER` with a pinned
+  search path and executable by neither `anon` nor PUBLIC.
+- **Why it matters**: the movement ledger is the record that every on-hand
+  quantity is reconciled against. Its rows must exist only because a ledger
+  function moved stock, so the table cannot be written, edited or emptied by
+  a plain table write, and an item cannot appear with stock that has no
+  movement behind it.
+- **Enforced by**: migration 0538 (the guard, the four revokes, the item
+  guard's opening-stock rule), with `authenticated` keeping `INSERT` because
+  five `SECURITY INVOKER` ledger functions insert as the caller, behind the
+  guard. Never roll the web back past the build that opens stock through
+  `open_item_stock` (S8a).
+- **Tested at**: INV-45 to INV-47 (privileges, guard, opening function, with
+  a planted-grant and disabled-guard control) and
+  [`0538_ledger_lockdown_step3_enforce.test.sql`](../../supabase/tests/0538_ledger_lockdown_step3_enforce.test.sql)
+  (privileges, refusals, the functions that keep working, the preflight, lock
+  prelude and post-check replayed from the recorded statements).
+
 ---
 
 ## 4. Storage — path shape and bucket exposure

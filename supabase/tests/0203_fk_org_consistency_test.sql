@@ -207,6 +207,13 @@ set local "request.jwt.claim.sub" to 'fc030300-0000-0000-0000-000000000003';
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
 
+-- 0538: a signed-in user writes stock_movements only inside a ledger function
+-- (a row guard refuses it otherwise, before the policy is read). The four
+-- tests below run inside a simulated ledger transaction (the recipe at 0364's
+-- test: the flag holds this transaction's id) so they still test the
+-- policy's location terms, and assert the policy's own message.
+do $$ begin perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true); end $$;
+
 -- Test 3a: INSERT stock_movement with cross-org from_location_id → 42501
 select throws_ok(
   $$ insert into public.stock_movements
@@ -219,7 +226,7 @@ select throws_ok(
        'fc030300-0000-0000-0000-000000000007'::uuid,  -- locB1 (FOREIGN ORG from_loc!)
        'fc030300-0000-0000-0000-000000000006'::uuid   -- locA1 (same-org to_loc)
      ) $$,
-  '42501', NULL,
+  '42501', 'new row violates row-level security policy for table "stock_movements"',
   'stock_movements: INSERT with cross-org from_location_id raises 42501');
 
 set local "request.jwt.claim.sub" to 'fc030300-0000-0000-0000-000000000003';
@@ -274,8 +281,9 @@ select throws_ok(
        'fc030300-0000-0000-0000-000000000006'::uuid,  -- locA1 (same-org from_loc)
        'fc030300-0000-0000-0000-000000000007'::uuid   -- locB1 (FOREIGN ORG to_loc!)
      ) $$,
-  '42501', NULL,
+  '42501', 'new row violates row-level security policy for table "stock_movements"',
   'stock_movements: INSERT with cross-org to_location_id raises 42501');
+set local stockpilot.ledger to '';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Shape 4: inventory_items.primary_location_id (nullable, complex existing WITH CHECK)

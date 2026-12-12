@@ -216,6 +216,13 @@ begin
     perform set_config('request.jwt.claim.sub', coalesce(p_sub::text, ''), true);
     perform set_config('request.jwt.claim.role', p_as, true);
     perform set_config('role', p_as, true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    if p_sql ~* 'insert\s+into\s+public\.inventory_items' then
+      perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+    end if;
     execute p_sql;
     get diagnostics v_n = row_count;
     perform set_config('role', 'none', true);
@@ -273,9 +280,15 @@ begin
     perform set_config('request.jwt.claim.sub', (select p.id::text from persona p where p.who = p_who), true);
     perform set_config('request.jwt.claim.role', 'authenticated', true);
     perform set_config('role', 'authenticated', true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
     execute format($q$insert into public.inventory_items (organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type)
                       values (%L, %L, %L, 'Banquet table', 5, 'active', 'asset')$q$,
                    '04230000-0000-0000-0000-00000000000a', p_wh, p_sku);
+    perform set_config('stockpilot.ledger', '', true);
     perform set_config('role', 'none', true);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_hint = pg_exception_hint;
@@ -294,7 +307,15 @@ begin
     perform set_config('request.jwt.claim.sub', coalesce((select p.id::text from persona p where p.who = p_who), ''), true);
     perform set_config('request.jwt.claim.role', case when p_who is null then 'anon' else 'authenticated' end, true);
     perform set_config('role', case when p_who is null then 'anon' else 'authenticated' end, true);
+    -- 0538: an item insert that carries stock is refused to an API role
+    -- outside a ledger function. This file tests the warehouse rules, so
+    -- its stocked item inserts run inside a simulated ledger transaction
+    -- (the flag holds this transaction's id: the recipe at 0364's test).
+    if p_sql ~* 'insert\s+into\s+public\.inventory_items' then
+      perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true);
+    end if;
     execute p_sql;
+    perform set_config('stockpilot.ledger', '', true);
     perform set_config('role', 'none', true);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_hint = pg_exception_hint;
@@ -327,6 +348,22 @@ create function pg_temp.guard_block() returns text language sql immutable as $$
       raise exception 'That warehouse is not part of this organization.'
         using errcode = '42501';
     end if;$b$
+$$;
+
+-- The guard's opening-stock rule (0538), as the migration writes it.
+create function pg_temp.opening_block() returns text language sql immutable as $$
+  select $b$    -- 0538: a new item starts with nothing on hand. Its stock is recorded
+    -- by the stock ledger's opening function (open_item_stock, 0518), which
+    -- writes the quantity, the holding and the opening movement together;
+    -- an insert that already carries a quantity has no movement behind it.
+    -- Inside a ledger function (a kit's own item, the opening function) the
+    -- flag is up and the rule does not apply; service_role and the owner
+    -- never get this far (the return above).
+    if not ledger.active() and coalesce(new.quantity_on_hand, 0) <> 0 then
+      raise exception 'A new item starts with no stock: record its opening stock through the stock ledger.'
+        using errcode = '42501', hint = 'opening_stock';
+    end if;
+$b$
 $$;
 
 -- The table's INSERT, UPDATE and ALL rules, deparsed with search_path
@@ -627,10 +664,10 @@ select is(
 
 -- ══ P. Posture ════════════════════════════════════════════════════════════
 select is(
-  (select md5(p.prosrc) || '|' || md5(replace(p.prosrc, pg_temp.guard_block(), ''))
+  (select md5(p.prosrc) || '|' || md5(replace(replace(p.prosrc, pg_temp.opening_block(), ''), pg_temp.guard_block(), ''))
      from pg_proc p where p.oid = to_regprocedure('public.tg_inventory_items_guard()')),
-  '4737d3598864d9a7' || 'aad542ad19a9632e' || '|' || '0b41f8f3e41197d7' || '9b0af640e4dacf04',
-  'P1: the guard''s body is the new one, and without its new block it is the previous body exactly');
+  '0d9fb0f64e8e1c44' || 'dfd60eefbf8bdae3' || '|' || '0b41f8f3e41197d7' || '9b0af640e4dacf04',
+  'P1: the guard''s body is the one 0538 restated (0423''s text and the opening-stock rule), and without the two blocks (0423''s warehouse check, 0538''s opening-stock rule) it is 0364''s body exactly');
 select is(
   (select p.prosecdef::text || '|' || coalesce(array_to_string(p.proconfig, ','), '-') || '|' || pg_get_userbyid(p.proowner)
           || '|' || has_function_privilege('authenticated', p.oid, 'execute')::text

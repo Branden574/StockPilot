@@ -1671,6 +1671,19 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0527_migration_lock_footprint.sh.
   supabase/tests/0527_new_order_request_notice_names_requester.test.sql
 
+  # The stock movement ledger is written only by the ledger functions (0538,
+  # docket S8 step b): a write by anon or a signed-in user outside a ledger
+  # function is refused by a row guard, anon holds no write privilege on
+  # stock_movements and a signed-in user keeps SELECT and INSERT only (five
+  # invoker ledger functions insert as the caller), and a new item is
+  # created with nothing on hand (its stock goes through open_item_stock). The
+  # ledger functions, opening stock, the note edit, service_role, the owner and
+  # an account deletion's foreign key action keep working, and the migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0538_migration_lock_footprint.sh.
+  supabase/tests/0538_ledger_lockdown_step3_enforce.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )

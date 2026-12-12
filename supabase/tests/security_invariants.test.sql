@@ -79,7 +79,7 @@
 
 begin;
 
-select plan(71);
+select plan(75);
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -3605,6 +3605,76 @@ drop policy zz_inv44_pol on public.zz_inv44_t;
 drop table public.zz_inv44_t;
 drop view public.zz_inv44_v;
 drop function public.zz_inv44_fn(uuid), public.zz_inv44_ok_text();
+
+-- INV-45. The stock movement ledger is written only by the ledger functions
+-- (S8b, INV-C11). anon holds no INSERT, UPDATE or DELETE on
+-- public.stock_movements; authenticated holds SELECT and INSERT and no UPDATE
+-- or DELETE (five SECURITY INVOKER ledger functions insert as the caller,
+-- behind the row guard of INV-46); service_role is the server's own client and
+-- keeps what it had. Read from the catalog, the same census for the control.
+create function pg_temp.sm_privs() returns text language sql stable as $f$
+  select string_agg(r || ':' || p, ',' order by r, p)
+    from unnest(array['anon', 'authenticated']) r,
+         unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
+   where has_table_privilege(r, 'public.stock_movements', p)
+$f$;
+select is(
+  pg_temp.sm_privs(),
+  'anon:SELECT,authenticated:INSERT,authenticated:SELECT',
+  'INV-45: anon holds no INSERT, UPDATE or DELETE on stock_movements, and authenticated holds SELECT and INSERT but not UPDATE or DELETE'
+);
+
+-- INV-46. The row guard is on the table: trg_zz_stock_movements_guard is
+-- enabled, fires before every insert, update and delete for each row (tgtype
+-- 31 = row + before + insert + delete + update; no WHEN clause), calls public.tg_ledger_only_guard, and sorts before the
+-- via_ledger stamp, so the refusal comes first. The guard's function is
+-- SECURITY INVOKER (a DEFINER trigger always sees the owner and never
+-- enforces), and the item guard that refuses a new item with stock is
+-- SECURITY INVOKER too.
+create function pg_temp.sm_guard() returns text language sql stable as $f$
+  select coalesce((select t.tgenabled::text || '|' || t.tgtype::text
+                          || '|' || (t.tgqual is null)::text || '|' || p.proname || '|' || p.prosecdef::text
+                          || '|' || (select min(o.tgname collate "C") from pg_trigger o where o.tgrelid = t.tgrelid and not o.tgisinternal)
+                     from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                    where t.tgrelid = 'public.stock_movements'::regclass
+                      and t.tgname = 'trg_zz_stock_movements_guard'), 'missing')
+$f$;
+select is(
+  pg_temp.sm_guard() || '|' || (select prosecdef::text from pg_proc where oid = 'public.tg_inventory_items_guard()'::regprocedure),
+  'O|31|true|tg_ledger_only_guard|false|trg_zz_stock_movements_guard|false',
+  'INV-46: the ledger-only guard is enabled on stock_movements, before insert, update and delete, for each row, with no WHEN clause, calls tg_ledger_only_guard (SECURITY INVOKER), fires first, and the item guard is SECURITY INVOKER'
+);
+
+-- INV-46b. VACUITY + MUTATION CONTROL for INV-45 and INV-46: a planted grant
+-- to anon and a planted UPDATE grant to authenticated are seen by the same
+-- census, and a disabled guard is seen by the same reading. Undone at once.
+grant update on table public.stock_movements to anon;
+grant delete on table public.stock_movements to authenticated;
+alter table public.stock_movements disable trigger trg_zz_stock_movements_guard;
+select is(
+  pg_temp.sm_privs() || ' / ' || substr(pg_temp.sm_guard(), 1, 1),
+  'anon:SELECT,anon:UPDATE,authenticated:DELETE,authenticated:INSERT,authenticated:SELECT / D',
+  'INV-46b control: a planted UPDATE grant to anon, a planted DELETE grant to authenticated and a disabled guard are each seen'
+);
+revoke update on table public.stock_movements from anon;
+revoke delete on table public.stock_movements from authenticated;
+alter table public.stock_movements enable trigger trg_zz_stock_movements_guard;
+
+-- INV-47. Opening stock is recorded by one definer function (S8a/S8b):
+-- open_item_stock is SECURITY DEFINER with a pinned search_path, neither anon
+-- nor PUBLIC can execute it, and _opening_stock_location is executable by its
+-- owner only.
+select is(
+  (select p.prosecdef::text || '|' || array_to_string(p.proconfig, ',')
+          || '|' || has_function_privilege('anon', p.oid, 'execute')::text
+          || '|' || exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0)::text
+          || '|' || has_function_privilege('authenticated', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+          || '|' || has_function_privilege('anon', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+          || '|' || has_function_privilege('service_role', 'public._opening_stock_location(public.inventory_items)', 'execute')::text
+     from pg_proc p where p.oid = 'public.open_item_stock(uuid,jsonb)'::regprocedure),
+  'true|search_path=public|false|false|false|false|false',
+  'INV-47: open_item_stock is SECURITY DEFINER with search_path pinned and neither anon nor PUBLIC can execute it; _opening_stock_location is executable by no API role'
+);
 
 select * from finish();
 rollback;

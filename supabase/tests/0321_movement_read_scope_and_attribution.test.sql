@@ -296,6 +296,13 @@ set local "request.jwt.claim.sub" to '03210000-0000-0000-0000-0000000000a1';
 set local "request.jwt.claim.role" to 'authenticated';
 set local role to 'authenticated';
 
+-- 0538: a signed-in user writes stock_movements only inside a ledger function
+-- (a row guard refuses it otherwise, before the policy is read). Tests 15 to
+-- 17 run inside a simulated ledger transaction (the recipe at 0364's test:
+-- the flag holds this transaction's id) so they still test this policy's
+-- user_id pin, and test 17 asserts the policy's own message.
+do $$ begin perform set_config('stockpilot.ledger', pg_current_xact_id()::text, true); end $$;
+
 -- 15. LEGITIMATE CASE WORKS — attributing a movement to yourself, which is
 -- what every app writer and every SECURITY INVOKER RPC actually does.
 select lives_ok(
@@ -327,9 +334,10 @@ select throws_ok(
     values ('03210000-0000-0000-0000-000000000001', '03210000-0000-0000-0000-0000000000c1',
             'adjust', 1, 102, 103, '03210000-0000-0000-0000-0000000000a2',
             'wc0321 forged attribution')$$,
-  '42501', null,
+  '42501', 'new row violates row-level security policy for table "stock_movements"',
   'MED-10 BLOCKED: a member cannot attribute a movement to a COLLEAGUE'
 );
+set local stockpilot.ledger to '';
 
 -- throws_ok runs its statement in a savepoint; re-assert the session role.
 set local "request.jwt.claim.sub" to '03210000-0000-0000-0000-0000000000a1';
