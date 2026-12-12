@@ -400,7 +400,8 @@ insert into _sec_inv_ledger_secdef_nogate_allow (proname, why) values
 -- row here, and INV-35 would call one stale.
 create temporary table _sec_inv_forall_on_scoped_allow (relname text primary key, why text not null);
 insert into _sec_inv_forall_on_scoped_allow (relname, why) values
-  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads');
+  -- Re-pinned by 0539 (S54): the reason names the permission term.
+  ('warehouses',      'warehouses_admin_write USING is has_org_role(admin) and has_permission(organization:update), narrower than warehouses_select (member AND (manager+ OR user_can_access_warehouse read)), so it cannot widen reads');
 
 -- ── H. Functions that still call the NON-recording public.apply_level_delta
 --       (0373) ──────────────────────────────────────────────────────────────
