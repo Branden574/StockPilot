@@ -90,16 +90,32 @@ const READ_RULES: Record<string, Permission[]> = {
   listCategories: ['categories:read'],
   listSuppliers: ['suppliers:read'],
   listBundles: ['bundles:read', 'bundles:distribute'],
+  listScheduleEvents: ['schedule:read', 'schedule:manage'],
 };
 
 const ASSISTANT_ROLES = ['owner', 'admin', 'manager', 'staff'] as const;
+/** Schedule reading is manager and above by design. */
+const NOT_FOR_STAFF = new Set(['listScheduleEvents']);
 
 describe('a read tool is offered to every default role that may chat, and runs for them', () => {
-  it.each(Object.keys(READ_RULES))('%s is offered to owner, admin, manager and staff', (tool) => {
+  it.each(Object.keys(READ_RULES))('%s is offered to the default roles that hold its permission', (tool) => {
     for (const role of ASSISTANT_ROLES) {
+      if (role === 'staff' && NOT_FOR_STAFF.has(tool)) continue;
       expect(names(ctxFor(role)), `${role} ${tool}`).toContain(tool);
       expect(offeredTool(tool, ctxFor(role)), `${role} ${tool}`).toBeDefined();
     }
+  });
+});
+
+describe('the schedule tool follows the Schedule page', () => {
+  it('a default staff member is not offered it and execute refuses', async () => {
+    const ctx = ctxFor('staff');
+    expect(names(ctx)).not.toContain('listScheduleEvents');
+    expect(offeredTool('listScheduleEvents', ctx)).toBeUndefined();
+    await expect(TOOL_CATALOG.listScheduleEvents!.execute({}, ctx)).rejects.toBeInstanceOf(ToolRefusal);
+  });
+  it('a default manager keeps it', () => {
+    expect(offeredTool('listScheduleEvents', ctxFor('manager'))).toBeDefined();
   });
 });
 
@@ -158,7 +174,6 @@ const NO_READ_PERMISSION: Record<string, string> = {
   listOrderRequests: 'the Orders page asks only the module',
   getOrderRequestSummary: 'the Orders page asks only the module',
   getRecentOrders: 'the Orders page asks only the module',
-  listScheduleEvents: 'schedule:read is not a default staff permission; left as it was',
   // Writes: each asks its own permission when it runs.
   adjustStock: 'write: stock:adjust',
   executeBulkBookImport: 'write: items:create',

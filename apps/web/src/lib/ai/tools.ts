@@ -3519,7 +3519,7 @@ export const TOOL_CATALOG: Record<string, ToolExecutor> = {
   // Wave 4 — semantic search
   searchInventorySemantic: readsWith(searchInventorySemanticTool, 'items:read'),
   backfillEmbeddings: backfillEmbeddingsTool,
-  listScheduleEvents: listScheduleEventsTool,
+  listScheduleEvents: readsWith(listScheduleEventsTool, 'schedule:read', 'schedule:manage'),
   createScheduleEvent: createScheduleEventTool,
 };
 

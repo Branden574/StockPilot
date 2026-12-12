@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { can, isUuid, variantLabel } from '@stockpilot/core';
+import { isUuid, variantLabel } from '@stockpilot/core';
 
 import { apiReadContext } from '@/server/lib/api-read-context';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -53,12 +53,6 @@ export async function GET(
   const { id } = await params;
   if (!isUuid(id)) {
     return NextResponse.json({ error: 'invalid_id' }, { status: 400 });
-  }
-
-  // The permission the Items page asks (after the malformed-id answer, as the
-  // other v1 routes order them): the variants are items with quantities.
-  if (!can(ctx, 'items:read')) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
   try {
