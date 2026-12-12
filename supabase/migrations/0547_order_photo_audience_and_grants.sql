@@ -310,16 +310,20 @@ security definer
 set search_path = public, pg_temp
 as $$
   select coalesce(
-    -- A row names the file: the row's rule decides.
-    (select a.kind <> 'signature'
-            or coalesce(a.uploaded_by = (select auth.uid()), false)
-            or public.order_signature_photo_reader(a.order_request_id)
+    -- A row names the file: the row's rule decides, and only for a member of
+    -- the row's organization (another organization's row answers false).
+    (select coalesce(public.is_org_member(a.organization_id), false)
+            and (   a.kind <> 'signature'
+                 or coalesce(a.uploaded_by = (select auth.uid()), false)
+                 or public.order_signature_photo_reader(a.order_request_id))
        from public.order_request_attachments a
       where a.storage_path = p_name),
-    -- No row names it yet: its uploader, or an approver of its organization.
-    coalesce(p_owner = ((select auth.uid())::text), false)
-    or coalesce((
-      select public.is_org_member(f.org) and public.has_permission(f.org, 'orders:approve')
+    -- No row names it yet: a member of the organization of its first folder
+    -- who uploaded it, or who holds orders:approve there.
+    coalesce((
+      select coalesce(public.is_org_member(f.org), false)
+             and (   coalesce(p_owner = ((select auth.uid())::text), false)
+                  or public.has_permission(f.org, 'orders:approve'))
         from (select case when (storage.foldername(p_name))[1]
                                  ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                           then ((storage.foldername(p_name))[1])::uuid
@@ -329,10 +333,12 @@ $$;
 revoke all on function public.order_attachment_object_readable(text, text) from public, anon;
 grant execute on function public.order_attachment_object_readable(text, text) to authenticated, service_role;
 comment on function public.order_attachment_object_readable(text, text) is
-  'S3: the rule for a stored file in the order-attachments bucket. When an attachment row names the '
+  'S3: the rule for a stored file in the order-attachments bucket, answered only for a member of the '
+  'organization concerned (any other caller gets false, whatever the path). When an attachment row names the '
   'file, the row''s rule (a Wet signature file for its uploader or order_signature_photo_reader); when none does, '
-  'the member who uploaded it (p_owner: the object''s owner_id, else owner) or a member holding orders:approve in '
-  'the organization of its first folder. Read-only boolean used by the attachments insert check and the bucket''s read, update and delete policies.';
+  'the member of the first folder''s organization who uploaded it (p_owner, the object''s owner_id else owner, '
+  'is what the caller says it is: the bucket policies and the insert check pass the real owner) or a member '
+  'holding orders:approve in that organization. Read-only boolean used by the attachments insert check and the bucket''s read, update and delete policies.';
 
 -- The insert check: its manager, order, status and first-folder terms kept
 -- word for word, then the path, file and uploader terms. The file-name
@@ -550,7 +556,7 @@ begin
            p.proconfig, p.proacl, pg_get_userbyid(p.proowner) as owner
       from (values
         ('public.order_signature_photo_reader(uuid)',           '134e42576bea6b46504d84b32366e11f', 'search_path=public, pg_temp'),
-        ('public.order_attachment_object_readable(text,text)',  '2462209ff8abaf0583b57e871a20a78a', 'search_path=public, pg_temp'),
+        ('public.order_attachment_object_readable(text,text)',  'd20e411aa633bf7c3de23af9b6743fe1', 'search_path=public, pg_temp'),
         ('public.bundle_in_org(uuid,uuid)',                     '3c0ac30cf008e2a82e853cc30399d531', 'search_path=public')
       ) v(sig, want_md5, want_sp)
       left join pg_proc p on p.oid = to_regprocedure(v.sig)

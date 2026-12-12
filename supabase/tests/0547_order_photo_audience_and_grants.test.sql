@@ -38,7 +38,7 @@
 -- and the service role. Made-up data only.
 
 begin;
-select plan(92);
+select plan(95);
 
 \set orgA   '\'e5547000-0000-4000-8000-00000000000a\''
 \set orgB   '\'e5547000-0000-4000-8000-00000000000b\''
@@ -815,6 +815,24 @@ select is(
   || ' ' || pg_temp.undo('authenticated', :stf, format('delete from public.schedule_events where id = %L', :evStf)),
   'rows=1 rows=1 rows=0 rows=0',
   'U7: a member holding schedule:manage removes their own event, a manager removes another member''s, a viewer and a member without schedule:manage remove nothing');
+-- The file rule asked directly (a helper any signed-in caller may call): it answers for a member of the
+-- organization concerned only, and the same call by a member answers by the row's or the folder's rule.
+select is(
+  pg_temp.run('authenticated', :mgrB, format('select public.order_attachment_object_readable(%L, null)::text', :P1))
+  || ' ' || pg_temp.run('authenticated', :mgrY, format('select public.order_attachment_object_readable(%L, null)::text', :P1)),
+  'false true',
+  'V1: another organization''s non-signature row path is answered false to a non-member and true to a member');
+select is(
+  pg_temp.run('authenticated', :mgrB, format('select public.order_attachment_object_readable(%L, null)::text', :P2))
+  || ' ' || pg_temp.run('authenticated', :mgrY, format('select public.order_attachment_object_readable(%L, null)::text', :P2)),
+  'false true',
+  'V2: another organization''s Wet signature row path is answered false to a non-member and by the row''s rule to a member');
+select is(
+  pg_temp.run('authenticated', :mgrB, format('select public.order_attachment_object_readable(%L, %L)::text', 'e5547000-0000-4000-8000-00000000000a/e5547000-0000-4000-8000-000000000201/v3v3v3v3v3v3.jpg', :mgrB))
+  || ' ' || pg_temp.run('authenticated', :mgrY, format('select public.order_attachment_object_readable(%L, %L)::text', 'e5547000-0000-4000-8000-00000000000a/e5547000-0000-4000-8000-000000000201/v3v3v3v3v3v3.jpg', :mgrY))
+  || ' ' || pg_temp.run('authenticated', :mgrB, format('select public.order_attachment_object_readable(%L, %L)::text', 'e5547000-0000-4000-8000-00000000000b/e5547000-0000-4000-8000-000000000201/v3v3v3v3v3v3.jpg', :mgrB)),
+  'false true true',
+  'V3: a path with no row and the caller''s own id as owner is false for a non-member of the path''s organization, true for a member of it, and true for a member of the organization the path names');
 -- Past the rules: the service role and a definer function owned by postgres write any kit.
 select is(
   pg_temp.run('service_role', null, format($q$with i as (insert into public.schedule_events (organization_id, title, starts_at, status, bundle_id, bundle_quantity, bundle_warehouse_id, created_by)
