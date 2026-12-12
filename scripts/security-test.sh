@@ -1829,6 +1829,18 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0551_migration_lock_footprint.sh.
   supabase/tests/0551_logo_bucket_read_rule.test.sql
 
+  # A return link expires 90 days after it was issued (0552, docket S24),
+  # unless a return on the order is open, and a link issued before 2026-09-21
+  # no longer opens: the lookup opens nothing for a code that is not live, the
+  # mint stamps what it issues and replaces a code that is not live, the
+  # reader for links handed out never mints, and a new-link request replaces a
+  # code that is not live once. The five functions are service_role only, the
+  # rule's helper is run by nobody, no stored row is rewritten, and the
+  # migration's preflight, lock prelude and post-check are replayed from the
+  # recorded statements. The lock footprint is
+  # scripts/db-concurrency/0552_migration_lock_footprint.sh.
+  supabase/tests/0552_return_links_expire_after_90_days.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
@@ -2995,6 +3007,16 @@ WEB_TESTS=(
   src/server/services/returns-requester.test.ts
   src/server/services/returns-requester.guard.test.ts
   src/app/api/v1/public/returns/options/route.test.ts
+  # "Email me a new link" (0552, docket S24): the public request, its service
+  # (one answer for every code, the order's own address only, three
+  # fail-closed limits keyed by hashes), the two lookups, the email, the page's
+  # button and its form.
+  src/app/api/v1/public/returns/new-link/route.test.ts
+  src/server/services/return-link-renewal.test.ts
+  src/server/lib/order-secrets.new-link.test.ts
+  src/lib/email/es/families/fulfillment.return-link.test.ts
+  'src/app/returns/request/[token]/new-link-form.test.tsx'
+  'src/app/returns/request/[token]/page.new-link.test.tsx'
   'src/app/api/v1/orders/[id]/return-request/route.test.ts'
   src/server/actions/portal.test.ts
   # RX-3 fix round 1 (completeness critic L3): the redaction the requester
