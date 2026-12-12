@@ -287,9 +287,9 @@ export const RELEASES: Release[] = [
     // Moved again by wn/whats-new-1211b (2026-12-11; was: '2026-12-11T03:36:00Z'): 5 releases are published directly below this one, the newest
     // (the video and delivery map release) at 2026-12-11T16:43:00Z, so the placeholder is that same minute.
     // Moved again by wn/whats-new-1211c-pub (2026-12-11; was: '2026-12-11T16:43:00Z'): the phone release (the Face ID or Touch ID offer, warehouse names on Locations
-    // and easier reading at the largest text sizes) is published at 2026-12-11T23:59:00Z, directly below this one, above the video and delivery map release, so the
+    // and easier reading at the largest text sizes) is published at 2026-12-12T00:10:00Z, directly below this one, above the video and delivery map release, so the
     // placeholder is that same minute.
-    publishedAt: '2026-12-11T23:59:00Z',
+    publishedAt: '2026-12-12T00:10:00Z',
     entries: [
       {
         id: 'liquid-glass-web',
@@ -377,10 +377,10 @@ export const RELEASES: Release[] = [
       },
     ],
   },
-  // PUBLISHED 2026-12-11T23:59:00Z: the phone update of 2026-12-11 (JS only, runtime 1.5.0). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
+  // PUBLISHED 2026-12-12T00:10:00Z: the phone update of 2026-12-11 (JS only, runtime 1.5.0). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
   // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92).
-  // It reached phones with the OTA for runtime 1.5.0 built from <BUILD-COMMIT> (the commit the update was built from; all six commits above must be its ancestors): update group
-  // <UPDATE-GROUP-ID>, update id <UPDATE-ID>, created <CREATED-AT> (createdAt of the iOS update), so publishedAt is the first whole minute after it. Published by wn/whats-new-1211c-pub (was: a draft with publishedAt 2026-12-11T16:43:00Z).
+  // It reached phones with the OTA for runtime 1.5.0 built from 066f93d92 (the commit the update was built from; all six commits above must be its ancestors): update group
+  // 9ff17a77-64d8-44a0-a7eb-9764860a0ed8, update id 01a26795-272f-7a2f-8773-68db63b5d59f, created 2026-12-12T00:09:17.871Z (createdAt of the iOS update), so publishedAt is the first whole minute after it. Published by wn/whats-new-1211c-pub (was: a draft with publishedAt 2026-12-11T16:43:00Z).
   // Texts: N111 is REVIEW-1082's C7 sentence; N116 and N118 are REVIEW-1087's R5 sentences and N117 its third (optional, kept as a small entry); the list screens entry is
   // #1088's drafted entry with "label, count or switch" (REVIEW-1088 delta, note 5); N154 and N158 are the replacement texts in the bodies of #1091 and #1093 after their reviews.
   // The sentence that Release and Reassign are no longer under the Post button is NOT used (REVIEW-1093: a count started from a filter still opens Release at 674 on an iPhone SE).
@@ -396,7 +396,7 @@ export const RELEASES: Release[] = [
     title: 'Phone: the Face ID or Touch ID offer, warehouse names on Locations, and easier reading at the largest text sizes',
     summary:
       'In the iPhone app, version 1.5.0 and later (people on an older version get it after updating from the App Store), signing in with your password now offers to turn on Face ID or Touch ID on a phone that has it set up, Locations shows a location\'s warehouse under its name, the My requests and All requests switch on Maintenance is easier to tap, the clock and battery stay readable on the error screen in light mode, and several screens are easier to read at the largest text sizes.',
-    publishedAt: '2026-12-11T23:59:00Z',
+    publishedAt: '2026-12-12T00:10:00Z',
     entries: [
       {
         id: 'phone-offers-face-id-or-touch-id-after-password-sign-in',
