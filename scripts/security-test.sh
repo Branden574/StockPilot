@@ -1684,6 +1684,17 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0538_migration_lock_footprint.sh.
   supabase/tests/0538_ledger_lockdown_step3_enforce.test.sql
 
+  # Organization setup writes need the permission (0539, docket S54): an admin
+  # writes warehouses, charters and their links only while holding
+  # organization:update, in USING and in WITH CHECK; the owner and an
+  # owner-level Act-as seat hold it by role; a member below admin writes none of
+  # them; reads, the organizations rule and the privileges are unchanged; the
+  # link rule keeps its warehouse and stamp conjuncts. The migration's
+  # preflight, lock prelude and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0539_migration_lock_footprint.sh.
+  supabase/tests/0539_org_setup_writes_need_the_permission.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
 )
