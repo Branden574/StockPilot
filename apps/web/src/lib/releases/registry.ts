@@ -377,6 +377,51 @@ export const RELEASES: Release[] = [
       },
     ],
   },
+  // DRAFT (2026-12-12): the View items permission and charter saves, from #1097 and #1101 (both live on 2026-12-12). Web and phone routes; no phone release.
+  // publishedAt is a PLACEHOLDER (a draft announces nothing, and the schema wants a time and releases newest first, so it is the minute of the release below): set it at publish to the whole minute after both changes are live, and re-pin then.
+  // - Entry 1 (#1097): pages and actions that show items, categories or locations ask the same View permission as their menu link (items:read; locations:read as well for the location page); the export sentence is EXPORT_READ_FORBIDDEN_COPY (lib/exports/export-refusal.ts:28), shown when a member may export but may not see items. Every default role holds these permissions, so no default role is affected.
+  // - Entry 2 (#1101): assertCanWorkInCharters (server/services/lib/charter-scope.ts) with canWorkInCharter (packages/core inventory/charter-scope.ts); owner, admin and manager are not asked anything; generic stock (no charter) is unchanged.
+  {
+    id: 'view-permission-and-charter-saves-2026-12',
+    revision: 1,
+    status: 'draft',
+    title: 'Item pages and exports follow the View items permission, and item saves follow your charters',
+    summary:
+      'On the web, pages and actions that show items, categories or locations now follow the same View permission as their menu link, and a member who may export but may not see items is told so. A member below manager can now save an item only under a charter they work in. Default roles are not affected by the first change, and managers, admins and owners are not affected by the second.',
+    publishedAt: '2026-12-12T00:10:00Z',
+    entries: [
+      {
+        id: 'item-category-and-location-pages-follow-the-view-permission',
+        category: 'improved',
+        area: 'Permissions',
+        title: 'Pages and exports that show items, categories or locations follow the same View permission as their menu link',
+        whatChanged:
+          'Pages and actions that show items, categories or locations now follow the same View permission as their menu link. This covers label printing, the item and book edit pages, the rental items list, the location page, the phone book scan lookup, barcode images and Items exports. A member who may export but may not see items is told: "You do not have permission to see items, so you cannot export them. Ask an admin for the View items permission."',
+        whyItMatters:
+          'A page or action now gives the same answer as the menu link that leads to it, so who can open an item, category or location view is set in one place: the View permission.',
+        howItAffectsYou:
+          'No default role is affected: every default role already holds these permissions. Only a member whose View items or View locations permission was taken away is affected, and a member who is not allowed to see a page is sent to the dashboard.',
+        whatToDo:
+          'No action needed. If a member reports the export message, give them the View items permission, or leave it off if they should not see items.',
+        audience: { anyPermission: ['items:read', 'items:export'] },
+      },
+      {
+        id: 'item-saves-need-a-charter-the-member-works-in',
+        category: 'improved',
+        area: 'Items',
+        title: 'A member below manager saves an item only under a charter they work in',
+        whatChanged:
+          'Saving an item under a charter now checks that the member works in that charter. A member below manager can save an item only under a charter they work in; otherwise they are told: "You can only save items under charters you work in. Pick one of your charters, or mark the item as Generic." Managers, admins and owners are not affected. An item marked Generic, with no charter, saves as before.',
+        whyItMatters:
+          'Items under a charter now belong to the members who work in it, as the rest of StockPilot already treats a member\'s charters and warehouses.',
+        howItAffectsYou:
+          'A member who works in the whole warehouse, or in the charter and warehouse chosen, saves as before. The check also applies when a member changes an item\'s charter or warehouse, to the one it moves to and the one it leaves, and when they create items one at a time, in a size run, in bulk, by duplicating, from a purchase order line, or by import.',
+        whatToDo:
+          'No action needed. If a member reports the message, check which charters and warehouses they are assigned to, or ask them to pick one of their charters or mark the item as Generic.',
+        audience: { anyPermission: ['items:create', 'items:update'] },
+      },
+    ],
+  },
   // PUBLISHED 2026-12-12T00:10:00Z: the phone update of 2026-12-11 (JS only, runtime 1.5.0). Merged for it: #1082 (N111, ac7b50241), #1087 (N116, N117, N118,
   // 9723a9a0b), #1090 (N155, e45a68dd2: a failed read of the offer closes it quietly; nothing to announce, but it is part of the offer the first entry describes), #1088 (N112, N113, N114, N115, N119, 640756836), #1091 (N154, e2ba2dae0) and #1093 (N158, 066f93d92).
   // It reached phones with the OTA for runtime 1.5.0 built from 066f93d92 (the commit the update was built from; all six commits above must be its ancestors): update group

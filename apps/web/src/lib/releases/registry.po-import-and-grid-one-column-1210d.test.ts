@@ -76,15 +76,16 @@ const noModule: ReleaseViewer = { ...everything, enabledModules: [] };
 const noPermission: ReleaseViewer = { role: 'staff', permissions: [], enabledModules: Object.keys(MODULE_REGISTRY) as ModuleId[] };
 
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the PO import release: order, status and date', () => {
   // Re-pinned by wn/phone-n93-published (2026-12-10; was: "is published directly below the Liquid Glass placeholder, above the phone release, ... and the placeholder takes the same minute"): the Grid one-column phone release is published above it, so this release is directly below that one and the placeholder takes the phone release's minute.
   it('is published directly below the Grid one-column phone release, above the phone release, on a whole minute in the past after the deployment, and the notice and label sheet release (not this one) sets the placeholder minute', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
     expect(RELEASES[0]?.id).toBe('liquid-glass-2026-11');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[1] and RELEASES[2]): the Grid one-column phone release is RELEASES[1], this release is RELEASES[2] and the phone release RELEASES[3].
-    expect(RELEASES[17]?.id).toBe(PHONE_ID);
-    expect(RELEASES[18]?.id).toBe(WEB_ID);
-    expect(RELEASES[19]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
+    expect(RELEASES[18]?.id).toBe(PHONE_ID);
+    expect(RELEASES[19]?.id).toBe(WEB_ID);
+    expect(RELEASES[20]?.id).toBe('phone-touch-id-lock-tour-unsent-work-and-rack-rows-2026-12');
     expect(web_().status).toBe('published');
     expect(web_().revision).toBe(1);
     expect(web_().publishedAt).toBe(WEB_AT);
@@ -92,7 +93,7 @@ describe('the PO import release: order, status and date', () => {
     expect(Date.parse(WEB_AT)).toBeGreaterThan(Date.parse('2026-12-10T11:01:45Z'));
     expect(Date.parse(WEB_AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: toBe(WEB_AT) and the newest published release this one): the Grid one-column phone release is published at 2026-12-10T17:32:00Z above this one, so the placeholder takes that minute and that release is the newest published release.
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     expect(Date.parse(RELEASES[0]!.publishedAt)).toBeGreaterThan(Date.parse(WEB_AT));
     expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
     expect(web_().entries.map((e) => e.id)).toEqual([WEB_ENTRY]);
@@ -162,8 +163,8 @@ describe('the PO import entry: the words are pinned to the code on main', () => 
 describe('the N93 phone release: published, offered to the readers its entry reaches', () => {
   it('sits below the five newer releases and above the PO import release, is published at the first whole minute after its update was created, and validates', () => {
     expect(RELEASES.filter((r) => r.id === PHONE_ID)).toHaveLength(1);
-    expect(RELEASES[17]?.id).toBe(PHONE_ID);
-    expect(RELEASES[18]?.id).toBe(WEB_ID);
+    expect(RELEASES[18]?.id).toBe(PHONE_ID);
+    expect(RELEASES[19]?.id).toBe(WEB_ID);
     expect(phone_().status).toBe('published');
     expect(phone_().revision).toBe(1);
     expect(phone_().publishedAt).toBe(PHONE_AT);
@@ -172,7 +173,7 @@ describe('the N93 phone release: published, offered to the readers its entry rea
     expect(Date.parse(PHONE_AT) - Date.parse(PHONE_UPDATE_CREATED)).toBeLessThan(60_000);
     expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
     expect(Date.parse(PHONE_AT)).toBeGreaterThan(Date.parse(web_().publishedAt));
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
     expect(phone_().entries.map((e) => e.id)).toEqual([PHONE_ENTRY]);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
   });

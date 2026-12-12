@@ -26,11 +26,12 @@ const texts = () => [
 
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the phone release of wn/whats-new-1211c: published in its final place', () => {
   it('is held once, at revision 1, as the second release, directly below the Liquid Glass draft and above the procedure video release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
-    expect(RELEASES[1]!.id).toBe(ID);
-    expect(RELEASES[2]!.id).toBe(VIDEO);
+    expect(RELEASES[2]!.id).toBe(ID);
+    expect(RELEASES[3]!.id).toBe(VIDEO);
     expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
     expect(rel().revision).toBe(1);
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -42,7 +43,7 @@ describe('the phone release of wn/whats-new-1211c: published in its final place'
     expect(rel().publishedAt).toBe(RELEASES[0]!.publishedAt);
     expect(Date.parse(rel().publishedAt)).toBeGreaterThan(Date.parse(RELEASES.find((r) => r.id === VIDEO)!.publishedAt));
     expect(Date.parse(rel().publishedAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-11T22:13:00Z'));
-    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11']);
+    expect(RELEASES.filter((r) => r.status === 'draft').map((r) => r.id)).toEqual(['liquid-glass-2026-11', 'view-permission-and-charter-saves-2026-12']);
   });
 
   it('PUBLISHED TEST: is offered to every reader, entry by entry, is the newest unread notice, and is first in the key /api/version serves', () => {

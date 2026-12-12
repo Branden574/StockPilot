@@ -55,6 +55,7 @@ const staffNoPermission: ReleaseViewer = { role: 'staff', permissions: [], enabl
 
 // Re-pinned by release-notes/tonight-1210c (2026-12-10; was: every pinned position one place higher, the lists of newer releases, reads and drafts without the cost history, portal order and count alerts release, and, where pinned, the Liquid Glass placeholder minute 2026-12-10T06:28:00Z): that release is published at the top, below the Liquid Glass draft, so every position below it moves down by one and every list of newer releases takes it too.
 // Re-pinned by n97-n98-print-and-notice (2026-12-10): the draft release notice-print-and-label-sheet-pages-2026-12 is now RELEASES[1], so every literal RELEASES index and slice from 1 up is one higher, and the draft lists take its id.
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the web release and the phone release: order, status and date', () => {
   it('sit below the Liquid Glass draft: the phone release first, then the two newer web releases and this web release, above the filtered counts draft, and the registry validates', () => {
     expect(RELEASES.filter((r) => r.id === WEB_ID)).toHaveLength(1);
@@ -71,12 +72,12 @@ describe('the web release and the phone release: order, status and date', () => 
     // Re-pinned by wn/whats-new-1211a (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-10T22:37:00Z): 4 releases are published at 1 to 4, directly below the Liquid Glass placeholder, so the phone select bar More release and every release below it are 4 places lower, the lists of newer releases take the 4 new ids, and the placeholder takes 2026-12-11T03:36:00Z. Nothing is loosened.
     // Re-pinned by wn/whats-new-1211b (2026-12-11; was: every pinned RELEASES index of 1 and up, slice and list of the newest releases, the status, id and read lists, and the Liquid Glass placeholder minute 2026-12-11T03:36:00Z): 5 releases are published at 1 to 5, directly below the Liquid Glass placeholder, so the single label release and every release below it are 5 places lower, the lists of newer releases take the 5 new ids, and the placeholder takes 2026-12-11T16:43:00Z. Nothing is loosened.
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
-    expect(RELEASES[19]?.id).toBe(PHONE_ID);
-    expect(RELEASES[21]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
-    expect(RELEASES[22]?.id).toBe(NEWEST_ID);
-    expect(RELEASES[23]?.id).toBe(WEB_ID);
-    expect(RELEASES[20]?.id).toBe('phone-filtered-counts-2026-12');
-    expect(RELEASES[24]?.id).toBe('filtered-cycle-counts-2026-12');
+    expect(RELEASES[20]?.id).toBe(PHONE_ID);
+    expect(RELEASES[22]?.id).toBe('cost-history-days-portal-orders-and-count-alerts-2026-12');
+    expect(RELEASES[23]?.id).toBe(NEWEST_ID);
+    expect(RELEASES[24]?.id).toBe(WEB_ID);
+    expect(RELEASES[21]?.id).toBe('phone-filtered-counts-2026-12');
+    expect(RELEASES[25]?.id).toBe('filtered-cycle-counts-2026-12');
     expect(web_().revision).toBe(1);
     expect(phone_().revision).toBe(1);
     expect(web_().audience).toBeUndefined();
@@ -111,12 +112,12 @@ describe('the web release and the phone release: order, status and date', () => 
     expect(Date.parse(AT)).toBeGreaterThan(Date.parse('2026-12-10T01:47:27Z'));
     expect(Date.parse(AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[6]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[24]!.publishedAt));
+    expect(Date.parse(AT)).toBeGreaterThan(Date.parse(RELEASES[25]!.publishedAt));
     // Re-pinned by release-notes/tonight-1210b (2026-12-10; was: RELEASES[0]!.publishedAt toBe AT, '2026-12-10T05:03:00Z'): the newer web release is dated 2026-12-10T06:28:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/phone-1210-n83-n89 (2026-12-10; was: toBe('2026-12-10T08:24:00Z')): the phone release is published at 2026-12-10T10:05:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: toBe(PHONE_AT), '2026-12-10T10:05:00Z'): the PO import review release (N91) is published at 2026-12-10T11:02:00Z, so the placeholder takes that minute.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: 2026-12-10T11:02:00Z): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so the placeholder takes that minute.
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
   });
 
   it('the phone release is PUBLISHED at the first whole minute after its update was created, in the past, and sits directly below the PO import review release', () => {
@@ -128,12 +129,12 @@ describe('the web release and the phone release: order, status and date', () => 
     expect(Date.parse(PHONE_AT) - Date.parse('2026-12-10T10:04:20.967Z')).toBeLessThan(60_000);
     expect(Date.parse(PHONE_AT)).toBeLessThanOrEqual(Date.now());
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: RELEASES[2]): the PO import review release (N91) is published at index 1, the filtered counts phone release at 3 and the N93 phone draft at 4, so the phone release is at 2, the releases that were at 2 to 4 are at 5 to 7 and every release from the old index 6 is two places lower.
-    expect(Date.parse(phone_().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[21]!.publishedAt));
+    expect(Date.parse(phone_().publishedAt)).toBeGreaterThan(Date.parse(RELEASES[22]!.publishedAt));
     // Re-pinned by wn/whats-new-1210d (2026-12-10; was: the newest published release is the phone release): the PO import review release is the newest published release, and the phone release is the next one.
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: the PO import review release as the newest published): the Grid one-column phone release is published at 2026-12-10T17:32:00Z, directly below the Liquid Glass placeholder, so it is the newest published release.
     expect(RELEASES.find((r) => r.status === 'published')?.id).toBe('phone-face-id-offer-warehouse-names-and-largest-text-sizes-2026-12');
     // Re-pinned by wn/phone-n93-published (2026-12-10; was: RELEASES[2]): the Grid one-column phone release is published at index 1, directly below the Liquid Glass placeholder, so the PO import review release is at 2, the phone release at 3, the filtered counts phone release at 4 and the releases from index 5 are where they were.
-    expect(RELEASES[19]?.id).toBe(PHONE_ID);
+    expect(RELEASES[20]?.id).toBe(PHONE_ID);
   });
 
   it('the registry says, above the phone release, which update it went out with and which pull requests it holds', () => {

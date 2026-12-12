@@ -52,12 +52,13 @@ const everything: ReleaseViewer = {
 };
 const nobody: ReleaseViewer = { role: 'viewer', permissions: [], enabledModules: [] };
 
+// Re-pinned by wn/permissions-and-charters-1212 (2026-12-12; was: every pinned RELEASES index and slice from 1 up one number lower, and the draft lists without the new draft): the draft release view-permission-and-charter-saves-2026-12 is added at RELEASES[1], directly below the Liquid Glass draft, so every release from the old index 1 is one place lower and the draft lists take its id. Nothing is loosened.
 describe('the five releases of wn/whats-new-1211b: order, status, minutes and offering', () => {
   it('are published, newest first, directly below the Liquid Glass placeholder and above the single label release', () => {
     expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
     expect(RELEASES[0]!.status).toBe('draft');
     // Re-pinned by wn/whats-new-1211c (2026-12-11; was: every pinned RELEASES index of 1 and up, the slices and reads of the newest releases, the id, status, draft, read and seen lists, and the Liquid Glass placeholder minute): one phone release is published at RELEASES[1], directly below the Liquid Glass placeholder, so every release below it is one place lower, the placeholder takes its minute from it, and every list of the newest releases, reads and drafts takes it. Nothing is loosened.
-    expect(RELEASES.slice(2, 8).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
+    expect(RELEASES.slice(3, 9).map((r) => r.id)).toEqual([...NEW_IDS, SINGLE]);
     for (const id of NEW_IDS) {
       expect(RELEASES.filter((r) => r.id === id)).toHaveLength(1);
       expect(rel(id).status).toBe('published');
@@ -90,7 +91,7 @@ describe('the five releases of wn/whats-new-1211b: order, status, minutes and of
     const minutes = [...NEW_IDS, SINGLE].map((id) => rel(id).publishedAt);
     expect(new Set(minutes).size).toBe(6);
     expect([...minutes].sort().reverse()).toEqual(minutes);
-    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[1]!.publishedAt);
+    expect(RELEASES[0]!.publishedAt).toBe(RELEASES[2]!.publishedAt);
   });
 
   it('are offered, are in the key /api/version serves, and the newest one is unread first', () => {
