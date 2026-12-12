@@ -1717,6 +1717,18 @@ PGTAP_TESTS=(
   # lock footprint is scripts/db-concurrency/0541_migration_lock_footprint.sh.
   supabase/tests/0541_admin_writes_follow_permission.test.sql
 
+  # The module plan check names every module with a minimum plan (docket S65):
+  # org_can_enable_module is true for an organization's plan exactly when it
+  # reaches the module's rank, for every plan shape and every module and
+  # through the policies on organization_modules (insert, update and the
+  # upsert the web switch sends), answers only a member of the organization
+  # asked about (or a context with no end user), and org_effective_tier is run
+  # only by the owner and service_role. A row already on below its plan stays;
+  # the migration's preflight and post-check are replayed from the recorded
+  # statements. The lock footprint is
+  # scripts/db-concurrency/0543_migration_lock_footprint.sh.
+  supabase/tests/0543_module_plan_check_names_every_module.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
