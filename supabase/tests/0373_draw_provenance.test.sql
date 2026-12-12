@@ -191,7 +191,7 @@
 
 begin;
 
-select plan(159);
+select plan(160);
 
 \set orgS    '\'03730000-0000-0000-0000-000000000001\''
 \set orgF    '\'03730000-0000-0000-0000-000000000002\''
@@ -780,10 +780,13 @@ select is(
   -- Re-pinned by 0393 (was the 0369 stamp alone): 0393 adds the
   -- zzz_deleted_users_ins/_upd pair (WHEN clauses: an ordinary write never
   -- calls tg_mark_deleted_users; neither touches via_ledger or draw).
-  'CREATE TRIGGER trg_zz_stock_movements_via_ledger BEFORE INSERT OR UPDATE OF via_ledger, draw ON public.stock_movements FOR EACH ROW EXECUTE FUNCTION tg_stock_movements_via_ledger()|O'
+  -- Re-pinned by 0538: the ledger-only guard fires first (name order), for
+  -- every insert, update and delete, before the stamp.
+  'CREATE TRIGGER trg_zz_stock_movements_guard BEFORE INSERT OR DELETE OR UPDATE ON public.stock_movements FOR EACH ROW EXECUTE FUNCTION tg_ledger_only_guard()|O'
+  ' ; CREATE TRIGGER trg_zz_stock_movements_via_ledger BEFORE INSERT OR UPDATE OF via_ledger, draw ON public.stock_movements FOR EACH ROW EXECUTE FUNCTION tg_stock_movements_via_ledger()|O'
   ' ; CREATE TRIGGER zzz_deleted_users_ins BEFORE INSERT ON public.stock_movements FOR EACH ROW WHEN ((new.deleted_users IS NOT NULL)) EXECUTE FUNCTION tg_mark_deleted_users(''user_id'')|O'
   ' ; CREATE TRIGGER zzz_deleted_users_upd BEFORE UPDATE ON public.stock_movements FOR EACH ROW WHEN (((old.deleted_users IS NOT NULL) OR (new.deleted_users IS NOT NULL) OR ((old.user_id IS NOT NULL) AND (new.user_id IS NULL)))) EXECUTE FUNCTION tg_mark_deleted_users(''user_id'')|O',
-  'A10: the 0369 stamp is still the first trigger on stock_movements, enabled, on UPDATE OF via_ledger, draw; the only others are 0393''s marker pair');
+  'A10: the ledger-only guard (0538) is the first trigger on stock_movements, then the 0369 stamp, enabled, on UPDATE OF via_ledger, draw; the only others are 0393''s marker pair');
 select is(
   (select count(*)::int || '|' || bool_and(p.prosecdef)::text || '|' || min(p.proconfig::text) || '|'
           || min(p.pronargdefaults) || '|' || min(p.prorettype::regtype::text) || '|'
@@ -1447,12 +1450,36 @@ select row('placed', :whB::uuid, 'manager',
            array[row(:locB1::uuid, -1, 'placed', 'rack', :whB::uuid, 'in_scope')::public.stock_draw_holding])::public.stock_draw as d;
 grant select on forged to authenticated, service_role, anon;
 
+-- 0538: a signed-in user's direct insert is now refused by the ledger-only
+-- guard before the 0373 draw rule is read. F1 keeps testing the 0373 draw
+-- rule itself, with the guard disabled for these two statements in this
+-- transaction (the pattern of the 0234 and 0339 tests); F1b is the same insert
+-- with the guard on, refused by the guard (its detail names the ledger RPCs).
+alter table public.stock_movements disable trigger trg_zz_stock_movements_guard;
 set local "request.jwt.claim.sub" to :u_mgr;
 set local role to 'authenticated';
 select throws_ok(
   format($$insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, notes, draw)
            values (%L, %L, 'adjust', 0, 2, 2, 'F1 forged', (select d from forged))$$, :orgS, :itW),
-  '42501', 'ledger_only', 'F1: a manager''s direct insert (the stock_movements insert policy passes) cannot carry a draw: 42501 ledger_only');
+  '42501', 'ledger_only', 'F1: a manager''s direct insert (the stock_movements insert policy passes) cannot carry a draw: 42501 ledger_only (the 0373 rule, with the 0538 guard disabled)');
+reset role;
+alter table public.stock_movements enable trigger trg_zz_stock_movements_guard;
+create function pg_temp.f1b_err(p_sql text) returns text language plpgsql as $f$
+declare v_state text; v_msg text; v_detail text;
+begin
+  execute p_sql;
+  return 'no error';
+exception when others then
+  get stacked diagnostics v_state = returned_sqlstate, v_msg = message_text, v_detail = pg_exception_detail;
+  return v_state || ':' || v_msg || ':' || coalesce(v_detail, '');
+end $f$;
+set local "request.jwt.claim.sub" to :u_mgr;
+set local role to 'authenticated';
+select is(
+  pg_temp.f1b_err(format($$insert into public.stock_movements (organization_id, item_id, movement_type, quantity_change, previous_quantity, new_quantity, notes, draw)
+           values (%L, %L, 'adjust', 0, 2, 2, 'F1b forged', (select d from forged))$$, :orgS, :itW)),
+  '42501:ledger_only:stock_movements rows change only through the stock ledger RPCs.',
+  'F1b: with the guard on, the same insert is refused by the ledger-only guard (its detail names the ledger RPCs, not the draw rule)');
 reset role;
 set local "request.jwt.claim.sub" to '';
 set local role to 'service_role';
@@ -1506,10 +1533,10 @@ create temp table f10 as select pg_temp.mv(:itW, 'D31 wb') as id;
 grant select on f10 to authenticated;
 set local "request.jwt.claim.sub" to :u_mgr;
 set local role to 'authenticated';
-select is(
-  pg_temp.touch((select id from f10)),
-  '0|0',
-  'F10: a manager''s UPDATE or DELETE through the API touches no movement (no UPDATE or DELETE policy)');
+select throws_ok(
+  format($$select pg_temp.touch(%L)$$, (select id from f10)),
+  '42501', 'permission denied for table stock_movements',
+  'F10: a manager''s UPDATE or DELETE through the API is refused by privilege (0538 takes both grants from authenticated; it touched 0 rows before)');
 reset role;
 select is(pg_temp.rows(pg_temp.mv(:itW, 'D31 wb')) || '|' || (select notes from public.stock_movements where id = pg_temp.mv(:itW, 'D31 wb')),
   '1:B1:-1:placed:manager|F9 note',

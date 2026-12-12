@@ -463,13 +463,15 @@ select is(
 
 -- Positive control first: org B CAN group its own item. Without this the
 -- refusal below would pass even if org B simply could not insert at all.
+-- 0538: an item a member inserts starts with nothing on hand (opening stock
+-- goes through the ledger), so these three inserts are at 0.
 select lives_ok(
   $$ insert into public.inventory_items
        (organization_id, warehouse_id, sku, name, quantity_on_hand, status,
         tracking_type, group_id)
      values ('9e298000-0000-0000-0000-000000000012',
              '9e298000-0000-0000-0000-000000000014',
-             'ORGB-OK', 'Org B own group', 1, 'active', 'none',
+             'ORGB-OK', 'Org B own group', 0, 'active', 'none',
              '9e298000-0000-0000-0000-000000000015') $$,
   'org B can attach its own item to its OWN group');
 
@@ -479,7 +481,7 @@ select throws_ok(
         tracking_type, group_id)
      values ('9e298000-0000-0000-0000-000000000012',
              '9e298000-0000-0000-0000-000000000014',
-             'ORGB-STEAL', 'Org B steals a group', 1, 'active', 'none',
+             'ORGB-STEAL', 'Org B steals a group', 0, 'active', 'none',
              '9e298000-0000-0000-0000-000000000004') $$,
   '42501',
   null,
