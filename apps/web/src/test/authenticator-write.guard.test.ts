@@ -1343,6 +1343,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1383,6 +1384,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1405,6 +1407,7 @@ const REVIEWED: Record<string, Reviewed> = {
     writes: [
       'rpc:cleanup_expired_unconfirmed_order_requests',
       'rpc:insert_order_request_with_lines',
+      'rpc:order_return_token_fresh',
     ],
   },
   'app/api/v1/public/returns/route.ts#POST': {
@@ -1418,8 +1421,22 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
+  },
+  // Re-pinned by 0552 (S24): the new-link request, public, the return code decides.
+  'app/api/v1/public/returns/new-link/route.ts#POST': {
+    kind: 'public',
+    reason:
+      'The page that says a return link is not active: no member session; the return code decides, and the new link goes only to the address the order holds.',
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:order_return_link_renew'],
+  },
+  'server/services/return-link-renewal.ts#processNewLinkRequest': {
+    kind: 'public',
+    reason:
+      'The new-link request after its answer: no member session; the return code decides, and the new link goes only to the address the order holds.',
+    writes: ['audit_logs.insert', 'audit_logs.upsert', 'rpc:order_return_link_renew'],
   },
   'server/services/returns.ts#createRequesterReturn': {
     kind: 'public',
@@ -1432,6 +1449,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
@@ -1467,6 +1485,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'order_requests.update',
       'rpc:confirm_order_signature',
       'rpc:order_return_token_ensure',
+      'rpc:order_return_token_fresh',
       'schedule_events.update',
     ],
   },
@@ -1600,7 +1619,7 @@ const REVIEWED: Record<string, Reviewed> = {
   'server/services/returns-notify.ts#notifyRequesterReturnEvent': {
     kind: 'internal',
     reason: NOTIFY_HELPER,
-    writes: ['notifications.insert'],
+    writes: ['notifications.insert', 'rpc:order_return_token_fresh'],
   },
   'server/services/returns-notify.ts#notifyStaffNewReturnRequest': {
     kind: 'internal',
@@ -1653,6 +1672,7 @@ const REVIEWED: Record<string, Reviewed> = {
       'integration_endpoints.update',
       'notifications.insert',
       'rpc:create_requester_return_request',
+      'rpc:order_return_token_fresh',
       'rpc:publish_outbox',
     ],
   },
