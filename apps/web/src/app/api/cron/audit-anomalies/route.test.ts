@@ -14,6 +14,9 @@ const { ROUTE_TEST_VALUE, reportError, query } = vi.hoisted(() => ({
   query: { events: [] as string[], rows: [] as unknown[] },
 }));
 
+vi.mock('@/server/security/policy-change-alert', () => ({
+  alertOnPolicyLoweredOutsideTheApp: async () => ({ scanned: 0, alerted: 0 }),
+}));
 vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: ROUTE_TEST_VALUE } }));
 vi.mock('@/lib/error-reporter', () => ({
   reportError: (...args: unknown[]) => reportError(...args),

@@ -24,6 +24,9 @@ const h = vi.hoisted(() => ({
   schedule: 'ok' as 'ok' | 'throw' | 'hang',
 }));
 
+vi.mock('@/server/security/policy-change-alert', () => ({
+  alertOnPolicyLoweredOutsideTheApp: async () => ({ scanned: 0, alerted: 0 }),
+}));
 vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: h.SECRET } }));
 vi.mock('@/lib/error-reporter', () => ({
   reportError: async (e: Error, ctx: unknown) => {
