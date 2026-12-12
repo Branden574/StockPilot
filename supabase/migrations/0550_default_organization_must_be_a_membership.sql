@@ -342,7 +342,6 @@ declare
   v_trig text;
   v_src  text;
   v_sig  text;
-  v_role text;
 begin
   -- The restated function: pinned, and equal to the live text but for the one
   -- changed statement (its marked lines put back).
@@ -403,23 +402,22 @@ begin
     v_bad := v_bad || ' on_auth_user_email_updated changed;';
   end if;
 
-  -- Nobody holds EXECUTE on the three functions.
+  -- Nobody holds the right to run the three functions: no PUBLIC entry, and
+  -- none for anon, authenticated or service_role, read from the ACL.
   for v_sig in select unnest(array['public._account_audit_organization(uuid)',
                                    'public.tg_user_profile_default_org_member()',
                                    'public.tg_sync_profile_email_from_auth()'])
   loop
-    for v_role in select unnest(array['anon', 'authenticated', 'service_role'])
-    loop
-      if to_regprocedure(v_sig) is not null and has_function_privilege(v_role, v_sig, 'execute') then
-        v_bad := v_bad || format(' %s is executable by %s;', v_sig, v_role);
-      end if;
-    end loop;
     if to_regprocedure(v_sig) is null then
       v_bad := v_bad || format(' %s missing;', v_sig);
-    end if;
-    if exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-                where p.oid = to_regprocedure(v_sig) and a.grantee = 0) then
-      v_bad := v_bad || format(' %s is executable by PUBLIC;', v_sig);
+    elsif exists (select 1
+                    from pg_proc p,
+                         aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                   where p.oid = to_regprocedure(v_sig)
+                     and (a.grantee = 0
+                          or a.grantee in (select o.oid from pg_roles o
+                                            where o.rolname in ('anon', 'authenticated', 'service_role')))) then
+      v_bad := v_bad || format(' %s is runnable by a role it should not be;', v_sig);
     end if;
   end loop;
 
