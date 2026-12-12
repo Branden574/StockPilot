@@ -8,6 +8,7 @@
 -- Re-pinned by 0499 (S88): the md5(prosrc) pins of approve_partial 897c5329->155e9e79, cancel_order_request dfbd31ed->bf4aefee, close_partial 44852737->f0097da4, complete_picking 9d9eb27f->5fa9ac1d, confirm_physical_signature c0d1c11d->2954db8b, reopen_picking b62fbb68->83afabed, resume_fulfillment ce593a92->2358dd33 moved.
 -- Each of those bodies gained one block, before its row lock, that looks the order
 -- up in the caller's organizations first (0499's test R1 proves it is the only change).
+-- Re-pinned by 0546 (S7): the header and lines triggers' definitions and the md5(prosrc) pin of cancel_return 11e8be3e->d3c2d934 moved; the fixture's backordered replacement line is written under the RMA flag.
 -- pgTAP proof for migration 0396 (returns and exchanges, slice RX-2):
 -- exchanges for staff and the counter. A returned line may ask for a
 -- replacement; approval creates ONE linked replacement order (its own SO
@@ -822,11 +823,11 @@ select is(
       and not t.tgisinternal),
   'trg_order_requests_notify=CREATE TRIGGER trg_order_requests_notify AFTER INSERT OR UPDATE ON public.order_requests FOR EACH ROW WHEN ((new.replacement_for_return_id IS NULL)) EXECUTE FUNCTION _notify_order_request_changes()' || E'\n'
   || 'trg_order_requests_notify_replacement=CREATE TRIGGER trg_order_requests_notify_replacement AFTER INSERT OR UPDATE ON public.order_requests FOR EACH ROW WHEN ((new.replacement_for_return_id IS NOT NULL)) EXECUTE FUNCTION _notify_replacement_order_changes()' || E'\n'
-  || 'trg_order_requests_zz_replacement_header=CREATE TRIGGER trg_order_requests_zz_replacement_header BEFORE UPDATE ON public.order_requests FOR EACH ROW WHEN (((new.replacement_for_return_id IS NOT NULL) AND ((old.warehouse_id IS DISTINCT FROM new.warehouse_id) OR (old.delivery_charter_id IS DISTINCT FROM new.delivery_charter_id) OR (old.created_at IS DISTINCT FROM new.created_at) OR ((old.status = ''backordered''::text) AND (new.status = ''completed''::text))))) EXECUTE FUNCTION tg_order_requests_replacement_header()' || E'\n'
+  || 'trg_order_requests_zz_replacement_header=CREATE TRIGGER trg_order_requests_zz_replacement_header BEFORE UPDATE ON public.order_requests FOR EACH ROW WHEN (((new.replacement_for_return_id IS NOT NULL) AND ((old.warehouse_id IS DISTINCT FROM new.warehouse_id) OR (old.delivery_charter_id IS DISTINCT FROM new.delivery_charter_id) OR (old.created_at IS DISTINCT FROM new.created_at) OR ((old.status = ''backordered''::text) AND (new.status = ''completed''::text)) OR ((old.status IS DISTINCT FROM new.status) AND (new.status = ANY (ARRAY[''cancelled''::text, ''denied''::text])))))) EXECUTE FUNCTION tg_order_requests_replacement_header()' || E'\n'
   || 'trg_order_requests_zz_replacement_status=CREATE TRIGGER trg_order_requests_zz_replacement_status BEFORE UPDATE OF status ON public.order_requests FOR EACH ROW WHEN (((new.replacement_for_return_id IS NOT NULL) AND (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION tg_order_requests_replacement_status()' || E'\n'
   || 'trg_return_decisions_exchange_requested=CREATE TRIGGER trg_return_decisions_exchange_requested AFTER INSERT ON public.return_decisions FOR EACH ROW WHEN ((new.kind = ''created''::text)) EXECUTE FUNCTION tg_return_decisions_exchange_requested()' || E'\n'
   || 'trg_return_exchange_lines_validate=CREATE TRIGGER trg_return_exchange_lines_validate BEFORE INSERT OR UPDATE ON public.return_exchange_lines FOR EACH ROW EXECUTE FUNCTION tg_return_exchange_lines_validate()' || E'\n'
-  || 'trg_zz_order_request_lines_replacement_guard=CREATE TRIGGER trg_zz_order_request_lines_replacement_guard BEFORE INSERT ON public.order_request_lines FOR EACH ROW EXECUTE FUNCTION tg_order_request_lines_replacement_guard()' || E'\n'
+  || 'trg_zz_order_request_lines_replacement_guard=CREATE TRIGGER trg_zz_order_request_lines_replacement_guard BEFORE INSERT OR UPDATE ON public.order_request_lines FOR EACH ROW EXECUTE FUNCTION tg_order_request_lines_replacement_guard()' || E'\n'
   || 'trg_zz_order_requests_replacement_link_ins=CREATE TRIGGER trg_zz_order_requests_replacement_link_ins BEFORE INSERT ON public.order_requests FOR EACH ROW WHEN ((new.replacement_for_return_id IS NOT NULL)) EXECUTE FUNCTION tg_order_requests_replacement_link()' || E'\n'
   || 'trg_zz_order_requests_replacement_link_upd=CREATE TRIGGER trg_zz_order_requests_replacement_link_upd BEFORE UPDATE ON public.order_requests FOR EACH ROW WHEN ((old.replacement_for_return_id IS DISTINCT FROM new.replacement_for_return_id)) EXECUTE FUNCTION tg_order_requests_replacement_link()',
   'A8: the notify split (ordinary orders keep _notify_order_request_changes behind a WHEN; replacements get their own), the gate on status changes of replacements only, the header guard on a replacement''s warehouse, site, created_at and close-partial only (security review F-1), the link guards, the lines guard, the exchange-line validation and the exchange requests logged after the creation (desk check F9), each exactly as pinned');
@@ -1122,8 +1123,10 @@ select is(
   pg_temp.attempt('authenticated', :mgr, format('select public.resume_fulfillment(%L)', '03970000-0000-0000-0000-000000000901'),
     format($q$insert into public.order_requests (id, organization_id, warehouse_id, status, source, requester_user_id, fulfillment_type, replacement_for_return_id)
               values ('03970000-0000-0000-0000-000000000901', %L, %L, 'backordered', 'internal', %L, 'pickup', %L);
+              select set_config('stockpilot.return_exchange', pg_current_xact_id()::text, true);
               insert into public.order_request_lines (order_request_id, item_id, quantity_requested, quantity_fulfilled)
-              values ('03970000-0000-0000-0000-000000000901', %L, 2, 1)$q$, :orgA, :whA, :req, :'rBq', :gS)),
+              values ('03970000-0000-0000-0000-000000000901', %L, 2, 1);
+              select set_config('stockpilot.return_exchange', '', true)$q$, :orgA, :whA, :req, :'rBq', :gS)),
   'P0001:replacement_waiting_for_return:replacement_waiting_for_return',
   'E4: resuming a backordered replacement re-enters picking through the same gate (resume_fulfillment is the second way into picking)');
 select pg_temp.call_as('authenticated', :mgr, format('select (public.receive_return(%L))->>''status''', :'rE')) as "eRecv" \gset
@@ -2338,7 +2341,7 @@ select is(
        ('public.approve_return(uuid,integer,jsonb,boolean)',      'edf25c49264c74d8597fa87d6260112b'),
        ('public.deny_return(uuid,text)',                          'f94e717d62b1e24df5e46fb83f305e1c'),
        ('public.receive_return(uuid)',                            'c44f3942d4ae1028ed86e6ad305866d0'),
-       ('public.cancel_return(uuid,integer,text)',                '11e8be3e7f3fe7899c6c919311fbf9c1'),
+       ('public.cancel_return(uuid,integer,text)',                'd3c2d9348a85d9be74aa55b8a8c5f783'),
        ('public.plan_return_dispositions(uuid,jsonb)',            'ba1399f851f4882a3e66b8f4c8763743'),
        ('public.close_return(uuid,jsonb,bigint)',                 'dfdb2be52dfb3be08b42b0cdb6ca2d6e'),
        ('public.return_restock_options(uuid)',                    '22f0eef799df683558507a42ea45a8d8'),

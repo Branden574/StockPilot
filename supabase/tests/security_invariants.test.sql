@@ -3533,7 +3533,10 @@ insert into _sec_inv_subject_twin_allow (fn, why) values
   ('public._notify_po_readable_by(uuid,uuid)',
    'purchase order notice reader; no API role may execute it'),
   ('public._cycle_count_assignee_block(uuid,uuid,uuid[],boolean)',
-   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it. Two functions authenticated may execute reach it, cycle_count_assignee_block and cycle_count_assignee_options, at the manager floor (has_org_role manager of their caller first); assign_cycle_count and force_reassign_cycle_count reach it through _assert_cycle_count_assignee after their own manager check');
+   'the cycle count assignee rule (0524): asks whether the person to be assigned can write the count''s warehouses; no API role may execute it. Two functions authenticated may execute reach it, cycle_count_assignee_block and cycle_count_assignee_options, at the manager floor (has_org_role manager of their caller first); assign_cycle_count and force_reassign_cycle_count reach it through _assert_cycle_count_assignee after their own manager check'),
+  -- Re-pinned by 0546 (S7): the fifth name, the replacement's warehouse gate.
+  ('public._return_replacement_warehouse_gate(uuid,uuid)',
+   'the replacement warehouse gate (S7): asks whether the caller an RMA function passes it may write the live replacement''s warehouse; no API role may execute it, and its five callers are SECURITY DEFINER functions that pass auth.uid()');
 create temporary view _sec_inv_subject_twin_names as
   with src as (
     select n.nspname || '.' || p.proname || '('
@@ -3574,7 +3577,7 @@ select is(
         where not exists (select 1 from _sec_inv_subject_twin_names t where t.fn = a.fn)
      ) v),
   '',
-  'INV-44: only assign_picking, _notify_order_request_changes, _notify_po_readable_by and _cycle_count_assignee_block name the definer-only twins; no other function, view or policy does'
+  'INV-44: only assign_picking, _notify_order_request_changes, _notify_po_readable_by, _cycle_count_assignee_block and _return_replacement_warehouse_gate name the definer-only twins; no other function, view or policy does'
 );
 
 -- INV-44b. VACUITY + MUTATION CONTROL for INV-44: the four allowlisted
@@ -3597,8 +3600,8 @@ select is(
     where t.fn in (select a.fn from _sec_inv_subject_twin_allow a))::text || ' ' ||
   (select coalesce(string_agg(t.fn, ', ' order by t.fn collate "C"), '')
      from _sec_inv_subject_twin_names t where t.fn like '%zz_inv44%'),
-  '4 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
-  'INV-44b control: the four allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
+  '5 policy public.zz_inv44_t.zz_inv44_pol, public.zz_inv44_fn(uuid), view public.zz_inv44_v',
+  'INV-44b control: the five allowlisted functions are found, and a planted function, view and policy naming a twin are named; a mention in a comment or a string is not'
 );
 
 drop policy zz_inv44_pol on public.zz_inv44_t;
