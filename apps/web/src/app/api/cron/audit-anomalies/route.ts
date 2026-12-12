@@ -8,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { internalErrorResponse } from '@/server/lib/api-error-response';
 import { scheduleAutoResponseDecision } from '@/server/security/auto-response/decide';
 import { runPasskeyDetector } from '@/server/security/passkey-detector';
+import { alertOnPolicyLoweredOutsideTheApp } from '@/server/security/policy-change-alert';
 import {
   detectExportAbuse,
   detectFailedLoginBursts,
@@ -166,6 +167,10 @@ function secretsEqual(a: string, b: string): boolean {
  * alongside, started after the secret check. It never throws and never
  * changes this answer.
  *
+ * The same run sends the sign-in policy alert for a policy lowered outside
+ * the app's own action (server/security/policy-change-alert.ts), once per
+ * change, to the organization's own endpoints only.
+ *
  * Each mass delete or archive also asks automatic response (record only) what
  * it would do for that organization, after everything above and after the
  * response (askAutoResponseAboutMassMutations); it changes nothing here.
@@ -302,6 +307,10 @@ export async function GET(req: Request) {
 
     // Last: automatic response, record only (after the response).
     askAutoResponseAboutMassMutations(massMutations, rows, windowStart);
+
+    // A sign-in policy lowered outside the app's own action: the same alert the
+    // app sends for its own change (never throws; the answer is as it was).
+    await alertOnPolicyLoweredOutsideTheApp(admin);
 
     await passkeyCheck;
     return NextResponse.json(summary);
