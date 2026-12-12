@@ -1841,6 +1841,16 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0552_migration_lock_footprint.sh.
   supabase/tests/0552_return_links_expire_after_90_days.test.sql
 
+  # Member writes recorded by the database (docket S122, S114): every change
+  # a signed-in member makes to a schedule event, a serial number, a
+  # customer or an item picture writes an audit row in its own transaction,
+  # whichever client made it; writes by the service role, by stored
+  # functions and by deletions that cascade are not recorded here. The lock
+  # footprint is scripts/db-concurrency/0556_migration_lock_footprint.sh and
+  # the cost of a recorded write is measured by
+  # scripts/db-concurrency/0556_recorded_write_timing.sh.
+  supabase/tests/0556_member_writes_recorded_by_the_database.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice
