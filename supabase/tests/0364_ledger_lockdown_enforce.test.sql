@@ -178,7 +178,7 @@ select lives_ok(
 update public.inventory_items set quantity_on_hand = 6 where id = :itemS;
 set local stockpilot.ledger to '';
 -- 0538: a new item starts with nothing on hand; its stock is recorded
--- through the ledger (0364 allowed an insert to open with stock: 11 is now a
+-- through the ledger (11 is a
 -- refusal, and 12 and 14 run on items made the way the app makes them).
 select throws_ok(
   format($$insert into public.inventory_items (id, organization_id, warehouse_id, sku, name, quantity_on_hand, status, item_type, created_by)

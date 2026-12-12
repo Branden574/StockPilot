@@ -1,10 +1,8 @@
 -- 0538_ledger_lockdown_step3_enforce.sql
 --
 -- The stock movement ledger is written only by the ledger functions (docket
--- S8, step b). Until now a signed-in user could write public.stock_movements
--- with a plain table write, and anon held every write privilege on it; and a
--- new inventory item could be inserted already carrying a quantity, with no
--- movement behind it. This file makes the rule hold in the database:
+-- S8, step b), and a new inventory item starts with nothing on hand. This file
+-- makes both rules hold in the database:
 --
 --   * a row guard (tg_ledger_only_guard, the 0359 guard other ledger tables
 --     already use) on stock_movements: a write by anon or a signed-in user
