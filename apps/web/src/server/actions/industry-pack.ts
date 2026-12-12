@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { audit } from '@/server/services/audit';
-import { ServiceError, withContext } from '@/server/services/context';
+import { assertPermission, ServiceError, withContext } from '@/server/services/context';
 import { actionErrorResult } from '@/server/lib/action-error-result';
 
 import {
@@ -312,6 +312,8 @@ export async function applyIndustryPackAction(input: {
     if (ctx.role !== 'owner' && ctx.role !== 'admin') {
       return err('forbidden', 'Only owners and admins can apply an industry template.');
     }
+    // The database rules on the module rows ask organization:update as well.
+    assertPermission(ctx, 'organization:update');
 
     // Core modules are always-on via the registry; we deliberately do NOT write
     // rows for them (avoids noise + matches module-settings, which forbids
