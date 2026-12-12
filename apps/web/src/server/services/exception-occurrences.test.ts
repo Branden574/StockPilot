@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { latestFunctionHints22023 } from '@/test/latest-function-hints';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 import { RECOUNT_FACTS_NOT_YET } from '@/test/recount-facts';
 
@@ -64,6 +65,7 @@ vi.mock('@/lib/auth/warehouse', () => {
 });
 
 import {
+  ACT_VALIDATION_COPY,
   EXCEPTION_SYNC_THROTTLE_MS,
   ExceptionOccurrencesService,
 } from './exception-occurrences';
@@ -828,5 +830,13 @@ describe('requestCheck ("Check now")', () => {
     const { svc } = userSvc({ 'exception_sync_state.select.maybeSingle': { data: null, error: null } }, 'staff');
     await expect(svc.requestCheck()).rejects.toMatchObject({ code: 'forbidden' });
     expect(scheduled).not.toHaveBeenCalled();
+  });
+});
+
+describe('act refusal words (S126)', () => {
+  it('the keys of the act copy equal the 22023 hints of the latest exception_occurrence_act', () => {
+    expect(Object.keys(ACT_VALIDATION_COPY).sort()).toEqual(
+      latestFunctionHints22023('exception_occurrence_act'),
+    );
   });
 });

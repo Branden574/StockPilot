@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import sharp from 'sharp';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +12,7 @@ import {
   EXCEPTION_EVIDENCE_UPLOAD_LIMIT_COPY,
 } from '@stockpilot/core';
 
+import { latestFunctionHints22023 } from '@/test/latest-function-hints';
 import { makeServiceContext, makeSupabaseStub } from '@/test/supabase-mock';
 
 /**
@@ -1195,16 +1193,9 @@ describe('refusal reasons come from a named list (S126)', () => {
     expect(err.details).toEqual({ reason: hint });
   });
 
-  it('the named list is exactly the hints the record function sets with 22023', () => {
-    const sql = readFileSync(
-      join(__dirname, '../../../../../supabase/migrations/0375_exception_evidence.sql'),
-      'utf8',
+  it('the named list is exactly the hints the latest record function sets with 22023', () => {
+    expect([...EVIDENCE_RECORD_REASONS].sort()).toEqual(
+      latestFunctionHints22023('exception_evidence_record'),
     );
-    const start = sql.indexOf('create or replace function public.exception_evidence_record(');
-    const end = sql.indexOf('create or replace function public.exception_evidence_remove(');
-    const hints = new Set(
-      [...sql.slice(start, end).matchAll(/errcode = '22023', hint = '([a-z_]+)'/g)].map((m) => m[1]),
-    );
-    expect([...hints].sort()).toEqual([...EVIDENCE_RECORD_REASONS].sort());
   });
 });
