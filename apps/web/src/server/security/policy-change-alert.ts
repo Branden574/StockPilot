@@ -41,6 +41,18 @@ type DeliveryRow = { id: string; organizationId: string; endpointId: string; at:
  */
 const REPORT_WITHIN_MS = (SETTLE_MINUTES + 65) * 60_000;
 
+/**
+ * Whether an unmatched lowering is told to the platform feed. Not when the
+ * row says the change was made as a signed-in account that had passed its
+ * second step (made_as authenticated and aal aal2): such a session could make
+ * the same change in the app, which reports nothing to the platform either.
+ * Every other one is reported: authenticated with any other aal or none, the
+ * service role, direct, anon, or a row with no made_as.
+ */
+export function reportsToPlatform(madeAs: string | null, aal: string | null): boolean {
+  return !(madeAs === 'authenticated' && aal === 'aal2');
+}
+
 const keyOf = (auditRowId: string) => `mfa-policy-change:${auditRowId}`;
 
 function text(v: unknown): string | null {
@@ -174,7 +186,7 @@ export async function alertOnPolicyLoweredOutsideTheApp(
       }
       // The platform hears of it also when the organization has no endpoint
       // for the event (counts and ids only, no name or address).
-      if (now.getTime() - r.at < REPORT_WITHIN_MS) {
+      if (now.getTime() - r.at < REPORT_WITHIN_MS && reportsToPlatform(r.madeAs, r.aal)) {
         void reportError(new Error('Security anomaly: sign-in policy lowered with no app event'), {
           tag: 'cron.audit-anomaly',
           level: 'warning',

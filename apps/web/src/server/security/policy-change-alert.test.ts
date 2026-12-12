@@ -170,6 +170,7 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
       const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
       (row.metadata as Record<string, unknown>).aal = 'aal1';
       await run({ data: [row], error: null });
+      expect(h.dispatch).toHaveBeenCalledTimes(1);
       expect(reports()).toHaveLength(1);
       const [err, ctx] = reports()[0]!;
       expect(err.message).toBe('Security anomaly: sign-in policy lowered with no app event');
@@ -183,6 +184,30 @@ describe('alertOnPolicyLoweredOutsideTheApp', () => {
         aal: 'aal1',
         auditRowId: 'row-1',
       });
+    });
+
+    it('an authenticated aal2 row: the alert is sent, nothing goes to the platform', async () => {
+      const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
+      (row.metadata as Record<string, unknown>).aal = 'aal2';
+      await run({ data: [row], error: null });
+      expect(h.dispatch).toHaveBeenCalledTimes(1);
+      expect(reports()).toHaveLength(0);
+    });
+
+    it('a service_role row with no aal: both', async () => {
+      const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
+      Object.assign(row.metadata, { made_as: 'service_role', aal: null });
+      await run({ data: [row], error: null });
+      expect(h.dispatch).toHaveBeenCalledTimes(1);
+      expect(reports()).toHaveLength(1);
+    });
+
+    it('a row with no made_as: both', async () => {
+      const row = auditRow('row-1', 'org-1', 30, 'all_required', 'optional');
+      delete (row.metadata as Record<string, unknown>).made_as;
+      await run({ data: [row], error: null });
+      expect(h.dispatch).toHaveBeenCalledTimes(1);
+      expect(reports()).toHaveLength(1);
     });
 
     it('does not report a row the app\'s event matches', async () => {
