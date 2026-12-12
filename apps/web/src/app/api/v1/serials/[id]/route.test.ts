@@ -16,6 +16,16 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/auth/api-context', () => ({ withApiContext: vi.fn() }));
 vi.mock('@/lib/error-reporter', () => ({ reportError: vi.fn(async () => undefined) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
+const { mockAssertWarehouseAccess, MockForbiddenError } = vi.hoisted(() => {
+  class MockForbiddenError extends Error {
+    readonly accessUnreadable = false;
+  }
+  return { mockAssertWarehouseAccess: vi.fn(), MockForbiddenError };
+});
+vi.mock('@/lib/auth/warehouse', () => ({
+  assertWarehouseAccess: mockAssertWarehouseAccess,
+  ForbiddenError: MockForbiddenError,
+}));
 
 /**
  * Security invariant: PATCH and DELETE /api/v1/serials/[id] change or remove
@@ -35,6 +45,7 @@ vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn() }));
 
 const SERIAL = '5e5e5e5e-0000-4000-8000-000000000021';
 const ITEM = '1a2b3c4d-0000-4000-8000-000000000022';
+const WAREHOUSE = '3c1d2e4f-0000-4000-8000-000000000023';
 
 let stub: SupabaseStub;
 
@@ -50,8 +61,11 @@ function signIn(
   overrides: Parameters<typeof makeServiceContext>[1] = {},
   results: Parameters<typeof makeSupabaseStub>[0] = {},
 ) {
+  mockAssertWarehouseAccess.mockReset();
+  mockAssertWarehouseAccess.mockResolvedValue(undefined);
   stub = makeSupabaseStub({
     'serial_registry.select': { data: existing, error: null },
+    'inventory_items.select': { data: { id: ITEM, warehouse_id: WAREHOUSE }, error: null },
     'serial_registry.update': {
       data: { id: SERIAL, item_id: ITEM, serial_number: 'SN-100', current_status: 'damaged' },
       error: null,
@@ -182,6 +196,16 @@ describe('PATCH /api/v1/serials/[id]', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  it('a serial whose item is in a warehouse the caller cannot write to is 404, with no update and no audit row', async () => {
+    signIn();
+    mockAssertWarehouseAccess.mockRejectedValue(new MockForbiddenError('refused'));
+    const { req, params } = request('PATCH');
+    const res = await PATCH(req, params);
+    expect(res.status).toBe(404);
+    expect(stub.chainArgs.get('serial_registry.update')).toBeUndefined();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it('an update that matched no row is 404, with no audit row', async () => {
     signIn({}, { 'serial_registry.update': { data: null, error: null } });
     const { req, params } = request('PATCH');
@@ -249,6 +273,16 @@ describe('DELETE /api/v1/serials/[id]', () => {
     const { req, params } = request('DELETE');
     const res = await DELETE(req, params);
     expect(res.status).toBe(409);
+    expect(stub.chains.get('serial_registry.delete')).toBeUndefined();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('a serial whose item is in a warehouse the caller cannot write to is 404, with nothing removed and no audit row', async () => {
+    signIn();
+    mockAssertWarehouseAccess.mockRejectedValue(new MockForbiddenError('refused'));
+    const { req, params } = request('DELETE');
+    const res = await DELETE(req, params);
+    expect(res.status).toBe(404);
     expect(stub.chains.get('serial_registry.delete')).toBeUndefined();
     expect(audit).not.toHaveBeenCalled();
   });

@@ -3,6 +3,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { makeServiceContext, makeSupabaseStub, type SupabaseStub } from '@/test/supabase-mock';
 
 vi.mock('./audit', () => ({ audit: vi.fn() }));
+vi.mock('@/lib/auth/warehouse', () => ({
+  assertWarehouseAccess: async () => undefined,
+  getWarehouseAccess: async () => ({
+    readableIds: [],
+    writableIds: [],
+    hasAllAccess: true,
+    primaryWarehouseId: null,
+  }),
+  ForbiddenError: class ForbiddenError extends Error {},
+}));
 
 import { audit } from './audit';
 import { ServiceError, type ServiceContext } from './context';
@@ -157,6 +167,7 @@ describe('SerialsService.updateSerial', () => {
   it('fail-open guard: a 0-row update (row vanished mid-flight) throws', async () => {
     const { svc } = makeService({
       'serial_registry.select': { data: EXISTING, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       // .update().eq().eq().select().maybeSingle() resolves to no row.
       'serial_registry.update': { data: null, error: null },
     });
@@ -170,6 +181,7 @@ describe('SerialsService.updateSerial', () => {
   it('maps a 23505 on update to the friendly conflict message', async () => {
     const { svc } = makeService({
       'serial_registry.select': { data: EXISTING, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       'serial_registry.update': {
         data: null,
         error: { message: 'duplicate key value violates unique constraint', code: '23505' },
@@ -187,6 +199,7 @@ describe('SerialsService.updateSerial', () => {
     const receiptCaptured = { ...EXISTING, receipt_line_id: 'rl-1' };
     const { svc, stub } = makeService({
       'serial_registry.select': { data: receiptCaptured, error: null },
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       'serial_registry.update': {
         data: {
           id: SERIAL_ID,
@@ -248,6 +261,7 @@ describe('SerialsService.updateSerial', () => {
 describe('SerialsService.remove', () => {
   it("refuses to delete a receipt-captured serial (receipt_line_id set)", async () => {
     const { svc, stub } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       'serial_registry.select': {
         data: {
           id: SERIAL_ID,
@@ -267,6 +281,7 @@ describe('SerialsService.remove', () => {
 
   it('deletes a manually-added serial (receipt_line_id null) and audits', async () => {
     const { svc, stub } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       'serial_registry.select': {
         data: { id: SERIAL_ID, item_id: ITEM_ID, serial_number: 'SN-1', receipt_line_id: null },
         error: null,
@@ -293,6 +308,7 @@ describe('SerialsService.remove', () => {
     // gate) returns success with data:null — the service must not report
     // success or write a phantom audit row (recurring fail-open pattern #2).
     const { svc } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: WAREHOUSE_ID }, error: null },
       'serial_registry.select': {
         data: { id: SERIAL_ID, item_id: ITEM_ID, serial_number: 'SN-1', receipt_line_id: null },
         error: null,
@@ -313,6 +329,7 @@ describe('SerialsService.remove', () => {
 describe('SerialsService.list', () => {
   it('fails CLOSED on a read error — empty page, no throw', async () => {
     const { svc } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
       'serial_registry.select': { data: null, error: { message: 'boom' } },
     });
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -328,6 +345,7 @@ describe('SerialsService.list', () => {
 
   it('returns mapped rows with resolved warehouse names + total count', async () => {
     const { svc } = makeService({
+      'inventory_items.select': { data: { id: ITEM_ID, warehouse_id: null }, error: null },
       'serial_registry.select': {
         data: [
           {
