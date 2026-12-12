@@ -127,6 +127,8 @@ function clientFor(w: World): SupabaseStub {
       data: w.handedOut ? [{ schedule_event_id: EVENT }] : [],
       error: null,
     }),
+    // The kit a save names is read in the organization before it is saved.
+    'bundles.select': { data: { id: KIT }, error: null },
     'user_profiles.select': { data: [], error: null },
     'rpc:distribute_bundle': () => {
       if (w.rpcError) return { data: null, error: w.rpcError };

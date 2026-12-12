@@ -16,6 +16,7 @@ import {
 } from './context';
 import { dbGuardRefusal } from './lib/db-guard-refusal';
 import { fetchAllRowsByIds, reportDegradedRead } from './lib/fetch-by-ids';
+import { readInActiveOrg } from './lib/in-active-org';
 import { invalidateInventoryListAfterWrite } from './lib/inventory-list-cache';
 import { listRows } from './lib/list-rows';
 import { postgrestErrorText } from './lib/postgrest-error';
@@ -508,6 +509,16 @@ export class ScheduleService {
     }
   }
 
+  /**
+   * The kit is read under the member's own client inside the active
+   * organization: a kit of another organization (or none) is not found, with
+   * the kit pages' own sentence, which names no id. A failed read is the
+   * internal error, so a save never goes on without the check.
+   */
+  private async assertKitInOrganization(kitId: string): Promise<void> {
+    await readInActiveOrg(this.ctx, 'bundles', kitId, 'Bundle not found');
+  }
+
   async create(input: CreateScheduleEventInput): Promise<ScheduleEventRow> {
     assertModuleEnabled(this.ctx, 'schedule');
     assertPermission(this.ctx, 'schedule:manage');
@@ -525,6 +536,8 @@ export class ScheduleService {
     if (input.bundleWarehouseId) {
       await this.assertWarehouseWrite(input.bundleWarehouseId, SCHEDULE_KIT_WAREHOUSE_REFUSED);
     }
+    // The kit must be the organization's own: it is read here, before the save.
+    if (input.bundleId) await this.assertKitInOrganization(input.bundleId);
 
     const { data, error } = await this.ctx.supabase
       .from('schedule_events')
@@ -615,6 +628,12 @@ export class ScheduleService {
     }
     if (patch.bundleWarehouseId) {
       await this.assertWarehouseWrite(patch.bundleWarehouseId, SCHEDULE_KIT_WAREHOUSE_REFUSED);
+    }
+    // A kit the patch changes must be the organization's own. A kit left as
+    // stored (the form resends it on every save) is not read, so an unrelated
+    // edit is never refused for it, and clearing a kit is always allowed.
+    if (patch.bundleId && patch.bundleId !== (beforeRow.bundle_id as string | null)) {
+      await this.assertKitInOrganization(patch.bundleId);
     }
 
     // Lock down bundle fields after distribution has fired — once kits
