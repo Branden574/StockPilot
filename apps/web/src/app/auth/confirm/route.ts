@@ -110,8 +110,7 @@ const ALLOWED_TYPES: ReadonlySet<EmailOtpType> = new Set([
 function failureRedirect(origin: string, type: string | null): NextResponse {
   // Expired/used/invalid link. Recovery users get sent back to the reset
   // form so they can request a fresh link in one click.
-  const dest =
-    type === 'recovery' ? '/reset?error=link_expired' : '/signin?error=auth_callback_failed';
+  const dest = type === 'recovery' ? '/reset?error=link_expired' : '/signin?error=auth_callback_failed';
   return NextResponse.redirect(`${origin}${dest}`, 303);
 }
 
@@ -148,10 +147,7 @@ function loggedType(type: string | null): string {
 }
 
 function escapeHtml(s: string): string {
-  return s.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  );
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
 /**

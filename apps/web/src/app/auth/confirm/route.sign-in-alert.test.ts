@@ -51,12 +51,12 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: async (options?: unknown) => {
     clientOptions.push(options);
     return {
-      auth: {
-        verifyOtp: h.verifyOtp,
-        getClaims: h.getClaims,
-        getUser: vi.fn(async () => ({ data: { user: null }, error: null })),
-        signOut: vi.fn(async () => ({ error: null })),
-      },
+    auth: {
+      verifyOtp: h.verifyOtp,
+      getClaims: h.getClaims,
+      getUser: vi.fn(async () => ({ data: { user: null }, error: null })),
+      signOut: vi.fn(async () => ({ error: null })),
+    },
     };
   },
 }));
@@ -141,10 +141,7 @@ beforeEach(() => {
   h.deferThrows = false;
   vi.stubEnv('VERCEL', '1');
   signedIn();
-  h.getClaims.mockResolvedValue({
-    data: { claims: { sub: USER, session_id: SESSION } },
-    error: null,
-  });
+  h.getClaims.mockResolvedValue({ data: { claims: { sub: USER, session_id: SESSION } }, error: null });
 });
 
 describe('POST /auth/confirm: the browser agent reaches Auth', () => {
@@ -197,10 +194,7 @@ describe('POST /auth/confirm notes a sign-in by a password-reset link (part 3)',
   });
 
   it('a link that fails notes nothing', async () => {
-    h.verifyOtp.mockResolvedValue({
-      data: { session: null, user: null },
-      error: { message: 'expired' },
-    });
+    h.verifyOtp.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'expired' } });
     const res = await POST(press('recovery'));
     expect(res.headers.get('location')).toBe(`${BASE}/reset?error=link_expired`);
     expect(h.deferred).toEqual([]);
@@ -213,10 +207,7 @@ describe('POST /auth/confirm notes a sign-in by a password-reset link (part 3)',
   });
 
   it('a token whose claims name another account gives no session id', async () => {
-    h.getClaims.mockResolvedValue({
-      data: { claims: { sub: 'someone-else', session_id: SESSION } },
-      error: null,
-    });
+    h.getClaims.mockResolvedValue({ data: { claims: { sub: 'someone-else', session_id: SESSION } }, error: null });
     await POST(press('recovery'));
     await h.deferred[0]!();
     expect(h.noteLoginDevice).toHaveBeenCalledWith(expect.objectContaining({ sessionId: null }));

@@ -472,9 +472,7 @@ describe('GET /auth/confirm names the account the link is for (S25)', () => {
    * without a request time belongs to that one answer: every other expired
    * answer writes no info line at all.
    */
-  async function expiredPageWithoutInfoLine(
-    query: string,
-  ): Promise<{ status: number; html: string }> {
+  async function expiredPageWithoutInfoLine(query: string): Promise<{ status: number; html: string }> {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     try {
       const res = await GET(getReq(query));
