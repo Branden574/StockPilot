@@ -23,7 +23,7 @@
 -- PART O  (O1-O3)   Other buckets are untouched.
 -- PART T  (T1-T5)   The rules as the catalog deparses them, the one-bucket
 --                   form (INV-42), the helper, the bucket.
--- PART P  (P0-P8)   The migration's own preflight, replayed from the
+-- PART P  (P0-P10)  The migration's own preflight, replayed from the
 --                   statements the CLI recorded.
 -- PART A  (A1-A4)   The lock prelude and the post-check, replayed the same way.
 -- PART X  (X1-X5)   Mutation controls: each term of the rule is the one that
@@ -35,7 +35,7 @@
 -- 76000000. Made-up data only. Run via `supabase test db` after a reset.
 
 begin;
-select plan(44);
+select plan(46);
 
 \set orgA  '\'76000000-0000-4000-8000-00000000000a\''
 \set orgB  '\'76000000-0000-4000-8000-00000000000b\''
@@ -164,7 +164,7 @@ begin
   begin
     perform set_config('search_path', 'public, extensions', true);
     select string_agg(pol.polname || '|' || pol.polcmd::text || '|' || pol.polpermissive::text || '|'
-                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by 1)
+                      || (select string_agg(case x when 0 then 'public' else x::regrole::text end, ',' order by case x when 0 then 'public' else x::regrole::text end)
                             from unnest(pol.polroles) x)
                       || '|' || coalesce(pg_get_expr(pol.polqual, pol.polrelid), '-')
                       || '|' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), '-'), E'\n' order by pol.polname collate "C")
@@ -398,6 +398,16 @@ select is(pg_temp.try_block('$pre_s76$', pg_temp.pre_state() || $x$;
   revoke execute on function public.has_org_role(uuid, text) from authenticated, public$x$),
   '55000:s76_preflight:public.has_org_role(uuid,text) drifted',
   'P8: a has_org_role that authenticated may not call stops the preflight (its second block)');
+
+-- The public read rule stored with its roles in the other order, and with a
+-- third role: the catalog stores the order the rule was created with, so the
+-- preflight reads the role list sorted.
+select is(pg_temp.try_block('$pre_s76$', replace(pg_temp.pre_state(), 'to anon, authenticated', 'to authenticated, anon')),
+  'ok',
+  'P9: the public read rule stored with its roles as authenticated, anon still passes the preflight (the role list is read sorted)');
+select is(pg_temp.try_block('$pre_s76$', replace(pg_temp.pre_state(), 'to anon, authenticated', 'to authenticated, anon, service_role')),
+  '55000:s76_preflight:org-logos(policies) drifted',
+  'P10: the same rule with a third role still stops the preflight');
 
 -- ═══ PART A: the prelude and the post-check, replayed ═══════════════════════
 select is(pg_temp.try_block('$lock_s76$', null), 'ok',
