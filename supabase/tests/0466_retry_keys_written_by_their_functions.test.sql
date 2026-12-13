@@ -390,6 +390,8 @@ select is(
   'ledger.kit_hand_out_key_begin(uuid,text,text):definer\n'
   'ledger.kit_hand_out_key_done(uuid,text,uuid):definer\n'
   'ledger.post_receipt_v2(uuid,uuid,jsonb,text,text,text):flag\n'
+  -- Re-pinned by 0553: + purge_retry_keys(), the scheduled removal of old key rows (definer, service_role only).
+  'purge_retry_keys():definer\n'
   -- Added by 0536: the filtered count start (SECURITY INVOKER, manager
   -- floors) raises the flag around its own key insert and update (0536 I1).
   'start_filtered_cycle_count(uuid,uuid,text,numeric,text,text):flag\n'

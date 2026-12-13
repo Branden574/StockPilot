@@ -1056,6 +1056,10 @@ const REGISTRY: Record<string, Entry> = {
   ],
   'server/services/verification.ts::item_verification_summaries': RO(),
   'server/services/verification.ts::location_holdings_visible': RO(),
+  'server/services/retry-key-retention.ts::purge_retry_keys': [
+    'not_org_data',
+    'Scheduled purge of retry key rows older than their scope floor, in every organization (0553, service role only, run by the daily cron behind the cron secret); no active organization.',
+  ],
 };
 
 /**

@@ -1850,6 +1850,15 @@ PGTAP_TESTS=(
   # on). The lock footprint is
   # scripts/db-concurrency/0542_migration_lock_footprint.sh.
   supabase/tests/0542_purchasing_write_rules.test.sql
+
+
+  # Retry key retention (0553, docket S105): rows of public.idempotency_keys
+  # older than their scope's floor are removed by a service-role-only function
+  # in batches of 5,000 and nothing else is; the migration deletes nothing; the
+  # replay of a key inside its floor answers as before, and what a replay does
+  # once its row is gone is pinned per kind of request. The lock footprint is
+  # scripts/db-concurrency/0553_migration_lock_footprint.sh.
+  supabase/tests/0553_retry_key_retention.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

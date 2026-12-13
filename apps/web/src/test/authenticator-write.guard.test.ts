@@ -1503,6 +1503,12 @@ const REVIEWED: Record<string, Reviewed> = {
       "The held files' retention step of the security events retention job, behind the cron secret: claims the held files due, confirms those whose copies storage confirmed gone (part 6, stage 6b).",
     writes: ['rpc:held_upload_purge_claim', 'rpc:held_upload_purge_confirm'],
   },
+  'server/services/retry-key-retention.ts#runRetryKeyRetention': {
+    kind: 'system',
+    reason:
+      "The retry key retention step of the daily purge-ai-chat-history job, behind the cron secret and off unless its flag is on: removes the retry key rows older than their scope's floor, in batches, through a service-role-only database function (0553).",
+    writes: ['rpc:purge_retry_keys'],
+  },
   'server/services/auto-archive.ts#archiveExpiredZeroStockItems': {
     kind: 'system',
     reason: "The scheduled auto-archive of out-of-stock items, by each organization's own setting.",
