@@ -53,6 +53,32 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   'user.category_access.changed': 'Category access changed',
   'supplier.updated': 'Supplier details changed',
   'location.updated': 'Location details changed',
+  // Rows the database writes itself (membership, sign-in and member-write
+  // recorders). Plain words, never the stored name.
+  'organization_member.row.deleted': 'Member removed',
+  'organization_member.all_warehouses.changed': 'All-warehouses access changed',
+  'user.driver.marked': 'Delivery driver marked',
+  'user.driver.unmarked': 'Delivery driver unmarked',
+  'user_warehouse_assignment.row.created': 'Warehouse access added',
+  'user_warehouse_assignment.row.changed': 'Warehouse access changed',
+  'user_warehouse_assignment.row.deleted': 'Warehouse access removed',
+  'user_permission_override.row.created': 'Permission exception added',
+  'user_permission_override.row.changed': 'Permission exception changed',
+  'user_permission_override.row.deleted': 'Permission exception removed',
+  'auth_user.password.changed': 'Password changed',
+  'auth_factor.enrolled': 'Authenticator added',
+  'auth_factor.unenrolled': 'Authenticator removed',
+  'schedule_event.row.created': 'Schedule event added',
+  'schedule_event.row.changed': 'Schedule event changed',
+  'schedule_event.row.deleted': 'Schedule event removed',
+  'serial.row.created': 'Serial number added',
+  'serial.row.changed': 'Serial number changed',
+  'serial.row.deleted': 'Serial number removed',
+  'customer.status.changed': 'Customer status changed',
+  'customer.row.changed': 'Customer details changed',
+  'item_image.row.created': 'Item picture added',
+  'item_image.row.changed': 'Item picture changed',
+  'item_image.row.deleted': 'Item picture removed',
 };
 
 function titleCase(s: string): string {

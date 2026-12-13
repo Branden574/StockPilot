@@ -48,6 +48,53 @@ describe('audit labels', () => {
   });
 });
 
+describe('rows the database writes itself', () => {
+  const LABELS: Array<[string, string]> = [
+    ['organization_member.row.deleted', 'Member removed'],
+    ['organization_member.all_warehouses.changed', 'All-warehouses access changed'],
+    ['user.driver.marked', 'Delivery driver marked'],
+    ['user.driver.unmarked', 'Delivery driver unmarked'],
+    ['user_warehouse_assignment.row.created', 'Warehouse access added'],
+    ['user_warehouse_assignment.row.changed', 'Warehouse access changed'],
+    ['user_warehouse_assignment.row.deleted', 'Warehouse access removed'],
+    ['user_permission_override.row.created', 'Permission exception added'],
+    ['user_permission_override.row.changed', 'Permission exception changed'],
+    ['user_permission_override.row.deleted', 'Permission exception removed'],
+    ['auth_user.password.changed', 'Password changed'],
+    ['auth_factor.enrolled', 'Authenticator added'],
+    ['auth_factor.unenrolled', 'Authenticator removed'],
+    ['schedule_event.row.created', 'Schedule event added'],
+    ['schedule_event.row.changed', 'Schedule event changed'],
+    ['schedule_event.row.deleted', 'Schedule event removed'],
+    ['serial.row.created', 'Serial number added'],
+    ['serial.row.changed', 'Serial number changed'],
+    ['serial.row.deleted', 'Serial number removed'],
+    ['customer.status.changed', 'Customer status changed'],
+    ['customer.row.changed', 'Customer details changed'],
+    ['item_image.row.created', 'Item picture added'],
+    ['item_image.row.changed', 'Item picture changed'],
+    ['item_image.row.deleted', 'Item picture removed'],
+  ];
+
+  it.each(LABELS)('words %s as "%s"', (event, label) => {
+    expect(formatAuditEvent(event)).toBe(label);
+  });
+
+  it('shows none of them as a stored name', () => {
+    for (const [event] of LABELS) {
+      expect(formatAuditEvent(event)).not.toMatch(/[._]/);
+    }
+  });
+
+  it('keeps the web rows for the same changes as they read', () => {
+    expect(formatAuditEvent('user.deactivated')).toBe('User · Deactivated');
+    expect(formatAuditEvent('user.warehouse.changed')).toBe('User Warehouse · Changed');
+    expect(formatAuditEvent('permissions.user_override')).toBe('Permissions · User Override');
+    expect(formatAuditEvent('user.password.changed')).toBe('User Password · Changed');
+    expect(formatAuditEvent('mfa.enrolled')).toBe('Mfa · Enrolled');
+  });
+});
+
 describe('API key rows', () => {
   it('read API key, as the product names them', () => {
     expect(formatAuditEvent('api_key.created')).toBe('API key · Created');
