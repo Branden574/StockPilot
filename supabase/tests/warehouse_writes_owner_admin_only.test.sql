@@ -5,6 +5,7 @@
 -- error) and INSERT is refused with 42501. The grant does not widen which warehouses staff
 -- can read. An admin's same writes land, RETURNING included, whatever the permission
 -- overrides say: the policies ask the role.
+-- Re-pinned by 0539 (S54): an admin whose organization:update is revoked is refused by the policies too (the last assertion of the override block now expects 0 rows).
 begin;
 select plan(32);
 
@@ -173,8 +174,8 @@ select ok(not public.has_permission('b9900000-0000-4000-8000-0000000000aa'::uuid
 with attempt as (
   update public.warehouses set notes = 'changed by the admin with the override' where id = :wh returning id
 )
-select is((select count(*) from attempt), 1::bigint,
-  'admin with an organization:update override: the warehouse UPDATE lands (the policy asks the role)');
+select is((select count(*) from attempt), 0::bigint,
+  'admin with an organization:update override: the warehouse UPDATE changes 0 rows (the policy asks the permission too)');
 reset role;
 
 select is((select count(*) from public.warehouse_charters where warehouse_id = :wh and charter_id = :c2), 1::bigint,

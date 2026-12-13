@@ -1013,8 +1013,9 @@ select is(
   -- deparsed shape 0395 predicts); verify on the stack.
   'order_request_lines=5e7d2cb7801930574bdde61feeb39fd8|4\n'
   'order_requests=36246435ba27eadd5c30276ed6ce7bb2|4\n'
-  'warehouse_charters=ca05c428fb9052aedb108faa0e8a6048|2\n'
-  'warehouses=5b111ddeaec532e9725f0e3968b819bc|2',
+  -- Re-pinned by 0539 (S54; was ca05c428fb9052aedb108faa0e8a6048 and 5b111ddeaec532e9725f0e3968b819bc): the setup write rules ask organization:update beside the admin role.
+  'warehouse_charters=bfaa2b9b7cef2a43b161ca3859effbaa|2\n'
+  'warehouses=4193302e001174ff1c63be80960f8ede|2',
   'Z3: the policies of order_requests, order_request_lines, idempotency_keys, warehouses and warehouse_charters (the 0385 Z2 form with role names, so the value is the same locally and in production) equal production''s at build start, after 0390');
 select is(
   (select string_agg(c.relname || ':' || t.tgname, ',' order by c.relname, t.tgname)

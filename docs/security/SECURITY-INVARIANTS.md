@@ -1783,6 +1783,32 @@ actually fire.
   (privileges, refusals, the functions that keep working, the preflight, lock
   prelude and post-check replayed from the recorded statements).
 
+### INV-C12 — an admin writes warehouses, charters and their links only while holding organization:update
+
+- **Invariant**: `warehouses_admin_write`, `charters_admin_write` and
+  `wc_admin_write` (on `warehouse_charters`) are `FOR ALL TO authenticated`
+  and ask, in `USING` and in `WITH CHECK`, `has_org_role(organization_id,
+  'admin')` and `has_permission(organization_id, 'organization:update')`
+  (for the link rule, on the organization of the link's charter). The owner
+  and an owner-level Act-as seat hold the permission by role; a member below
+  admin writes none of these tables, with or without the permission. The
+  link rule's `WITH CHECK` also keeps the warehouse-in-organization and the
+  organization-stamp conjuncts, and its `USING` carries no stamp term.
+  Reads, `organizations_update` and every privilege are unchanged.
+- **Why it matters**: the app asks the same two things before every setup
+  write (`assertCanEditOrganizationSetup`), so the database follows the
+  app's rule and does not depend on which client wrote the row.
+- **Enforced by**: migration 0539, three rules restated whole by drop and
+  create, behind a preflight, a lock prelude and a post-check.
+- **Tested at**:
+  [`0539_org_setup_writes_need_the_permission.test.sql`](../../supabase/tests/0539_org_setup_writes_need_the_permission.test.sql)
+  (every write shape for each kind of member, reads, the rule text, the
+  mutation controls, the preflight, lock prelude and post-check replayed from
+  the recorded statements), with
+  [`warehouse_writes_owner_admin_only.test.sql`](../../supabase/tests/warehouse_writes_owner_admin_only.test.sql)
+  and the lock footprint in
+  `scripts/db-concurrency/0539_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
