@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { releaseRegistrySchema } from '@stockpilot/core';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { connectNotice } from '@/lib/integrations/connect-notices';
+import { LOT_REPORT_WAREHOUSE_SCOPE_COPY } from '@/lib/reports/lot-scope-copy';
+import { RELEASES } from './registry';
+
+/**
+ * Added by wn/whats-new-security-1213 (2026-12-13): the web release of 2026-12-12 and 2026-12-13, published directly below the Liquid
+ * Glass placeholder. The sentences the entries quote are read from the code that shows them, so a change to a sentence fails here
+ * until the entry is read again. The rules the entries state are in the migrations named in the comment above the release in registry.ts.
+ */
+const ID = 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12';
+const rel = () => RELEASES.find((r) => r.id === ID)!;
+const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
+const root = join(__dirname, '..', '..');
+const source = (p: string) => readFileSync(join(root, p), 'utf8');
+
+describe('the web release of 2026-12-12 and 2026-12-13', () => {
+  it('is published once, at revision 1, as the second release, directly below the Liquid Glass placeholder, at the same minute', () => {
+    expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
+    expect(RELEASES.filter((r) => r.id === ID)).toHaveLength(1);
+    expect(RELEASES[0]!.id).toBe('liquid-glass-2026-11');
+    expect(RELEASES[1]!.id).toBe(ID);
+    expect(rel().status).toBe('published');
+    expect(rel().revision).toBe(1);
+    expect(RELEASES[0]!.publishedAt).toBe(rel().publishedAt);
+    expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+  });
+
+  it('holds the nine entries, each with the audience its page or rule asks', () => {
+    expect(rel().entries.map((e) => e.id)).toEqual([
+      'return-links-open-for-90-days',
+      'wet-signature-photo-audience',
+      'quickbooks-connect-same-person',
+      'integrations-connect-result',
+      'assistant-schedule-lookup-follows-the-schedule-page',
+      'receipts-and-po-lines-follow-your-warehouses',
+      'lot-reports-cover-your-warehouses',
+      'order-date-moves-only-schedule-entries-you-may-write',
+      'portal-invite-opens-the-workspace-that-sent-it',
+    ]);
+    expect(entry('return-links-open-for-90-days').audience).toEqual({ anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] });
+    expect(entry('quickbooks-connect-same-person').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
+    expect(entry('integrations-connect-result').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
+    expect(entry('lot-reports-cover-your-warehouses').audience).toEqual({ anyPermission: ['reports:read'], modules: ['lot_serial'] });
+    expect(entry('order-date-moves-only-schedule-entries-you-may-write').audience).toEqual({ anyPermission: ['orders:approve'], modules: ['orders'] });
+    expect(entry('portal-invite-opens-the-workspace-that-sent-it').audience).toEqual({ anyPermission: ['customers:manage'], modules: ['b2b_portal'] });
+  });
+
+  it('quotes the return link page, the lot report sentence, the Integrations sentences and the date confirmation as the code shows them', () => {
+    const page = source('app/returns/request/[token]/page.tsx');
+    const form = source('app/returns/request/[token]/new-link-form.tsx');
+    expect(page).toContain("This return link isn't active");
+    expect(page).toContain('A return link opens');
+    expect(page).toContain('for 90 days after it is sent');
+    expect(form).toContain('Email me a new link');
+    expect(entry('return-links-open-for-90-days').whatChanged).toContain('Email me a new link');
+
+    expect(entry('lot-reports-cover-your-warehouses').whatChanged).toContain(`"${LOT_REPORT_WAREHOUSE_SCOPE_COPY}"`);
+
+    const expired = connectNotice({ error: 'expired_state', provider: 'quickbooks' })!;
+    expect(expired.text).toContain('more than 30 minutes passed');
+    expect(connectNotice({ connected: 'quickbooks' })!.text).toBe('QuickBooks is connected.');
+    expect(connectNotice({ error: 'access_denied', provider: 'quickbooks' })!.text).toContain('cancelled');
+    const panel = source('components/settings/integrations-panel.tsx');
+    expect(panel).toContain('Connect QuickBooks');
+    expect(panel).toContain('Reconnect');
+    expect(panel).toContain('Connecting…');
+    expect(entry('quickbooks-connect-same-person').whatToDo).toContain('Connecting…');
+    expect(source('server/connectors/oauth-state.ts')).toContain('OAUTH_STATE_MAX_AGE_MS = 30 * 60 * 1000');
+
+    const revision = readFileSync(join(root, '..', '..', '..', 'packages/core/src/orders/needed-by-revision.ts'), 'utf8');
+    expect(revision).toContain('The Schedule entry may not match the order; check it on the Schedule.');
+    expect(entry('order-date-moves-only-schedule-entries-you-may-write').whatChanged).toContain(
+      '"The Schedule entry may not match the order; check it on the Schedule."',
+    );
+  });
+
+  it('quotes the portal page sentences and the order of the invite record as the code has them', () => {
+    const page = source('app/portal/page.tsx');
+    expect(page).toContain('The invite you pressed was not opened.');
+    expect(page).toContain('Open your invite to continue');
+    const e = entry('portal-invite-opens-the-workspace-that-sent-it');
+    expect(e.whatChanged).toContain('"The invite you pressed was not opened."');
+    const customers = source('server/services/customers.ts');
+    expect(customers.indexOf("The invite email could not be sent.")).toBeGreaterThan(-1);
+    expect(customers.indexOf("The invite email could not be sent.")).toBeLessThan(customers.indexOf("await admin.from('customer_users').upsert("));
+    expect(entry('return-links-open-for-90-days').howItAffectsYou).not.toContain('found for the code');
+  });
+
+  it('names the permissions by the labels the app shows', () => {
+    const perms = readFileSync(join(root, '..', '..', '..', 'packages/core/src/constants/permissions.ts'), 'utf8');
+    for (const label of ['Approve / fulfill orders', 'View schedule', 'Manage schedule']) expect(perms).toContain(`label: '${label}'`);
+    expect(entry('wet-signature-photo-audience').whatChanged).toContain('Approve / fulfill orders');
+    expect(entry('assistant-schedule-lookup-follows-the-schedule-page').whatChanged).toContain('View schedule or Manage schedule');
+  });
+
+  it('has no emoji and no exclamation mark', () => {
+    const all = JSON.stringify(rel());
+    expect(all).not.toContain('!');
+    expect(all).not.toMatch(/\p{Extended_Pictographic}/u);
+  });
+});
