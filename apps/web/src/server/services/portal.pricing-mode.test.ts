@@ -182,7 +182,9 @@ function makeAdmin(
     const builder: Record<string, unknown> = {
       select: () => builder,
       eq: (col: string, val: unknown) => {
-        preds.push((r) => r[col] === val);
+        // Re-pinned by fix/portal-opens-the-first-accepted-customer: a filter on the joined customer ("customer.status") reads that embedded row.
+        const [head, tail] = col.split('.');
+        preds.push((r) => (tail ? (r[head!] as Row | undefined)?.[tail] === val : r[col] === val));
         return builder;
       },
       in: (col: string, vals: unknown[]) => {
