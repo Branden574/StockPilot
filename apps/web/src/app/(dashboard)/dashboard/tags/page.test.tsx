@@ -61,6 +61,35 @@ describe('Tags page', () => {
     expect(metadata).toEqual({ title: 'Tags' });
   });
 
+  it('without categories:manage the page lists the tags and offers no New tag, Edit or Delete', async () => {
+    h.ctx = {
+      organizationId: 'org-1',
+      userId: 'u-1',
+      role: 'staff',
+      permissions: new Set(['items:update']),
+    };
+    render(await TagsPage());
+    expect(screen.getByText('Fragile')).toBeInTheDocument();
+    expect(screen.getByText('3 items')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New tag/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fragile' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Fragile' })).not.toBeInTheDocument();
+  });
+
+  it('with categories:manage the page offers New tag, Edit and Delete', async () => {
+    h.ctx = {
+      organizationId: 'org-1',
+      userId: 'u-1',
+      role: 'staff',
+      permissions: new Set(['items:update', 'categories:manage']),
+    };
+    render(await TagsPage());
+    expect(screen.getByRole('button', { name: /New tag/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Fragile' })).toBeInTheDocument();
+  });
+
   it('draws the h1, New tag and every row with its usage count', async () => {
     render(await TagsPage());
     expect(screen.getByRole('heading', { level: 1, name: 'Tags' })).toBeInTheDocument();

@@ -154,6 +154,12 @@ export class UserCategoriesService {
     categoryIds: string[],
   ): Promise<void> {
     assertPermission(this.ctx, 'members:assign_categories');
+    // set_user_category_access asks the manager role as well (0462), so a
+    // member below manager who holds the permission is refused here, before
+    // any read, with the sentence the database's refusal maps to.
+    if (!isAtLeast(this.ctx.role, 'manager')) {
+      throw new ServiceError('forbidden', 'Manager role required to assign categories.');
+    }
 
     // Verify target user is in OUR org (defense in depth — the RPC
     // checks again, but a friendlier error message is nice).
