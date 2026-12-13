@@ -9,7 +9,8 @@ import { RELEASES } from './registry';
 /**
  * Added by wn/whats-new-security-1213 (2026-12-13): the web release of 2026-12-12 and 2026-12-13, published directly below the Liquid
  * Glass placeholder. The sentences the entries quote are read from the code that shows them, so a change to a sentence fails here
- * until the entry is read again. The rules the entries state are in the migrations named in the comment above the release in registry.ts.
+ * until the entry is read again.
+ * The rules the entries state are in the migrations named in the comment above the release in registry.ts.
  */
 const ID = 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12';
 const rel = () => RELEASES.find((r) => r.id === ID)!;
@@ -17,6 +18,7 @@ const entry = (eid: string) => rel().entries.find((e) => e.id === eid)!;
 const root = join(__dirname, '..', '..');
 const source = (p: string) => readFileSync(join(root, p), 'utf8');
 
+// Re-pinned by docs/whats-new-audit-wording (2026-12-13; was: nine entries): the Audit log wording entry (#1140) is the tenth, added to this release. Nothing is loosened.
 describe('the web release of 2026-12-12 and 2026-12-13', () => {
   it('is published once, at revision 1, as the second release, directly below the Liquid Glass placeholder, at the same minute', () => {
     expect(releaseRegistrySchema.safeParse(RELEASES).success).toBe(true);
@@ -29,7 +31,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(rel().publishedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
   });
 
-  it('holds the nine entries, each with the audience its page or rule asks', () => {
+  it('holds the ten entries, each with the audience its page or rule asks', () => {
     expect(rel().entries.map((e) => e.id)).toEqual([
       'return-links-open-for-90-days',
       'wet-signature-photo-audience',
@@ -40,6 +42,7 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
       'lot-reports-cover-your-warehouses',
       'order-date-moves-only-schedule-entries-you-may-write',
       'portal-invite-opens-the-workspace-that-sent-it',
+      'audit-log-plain-words-for-recorded-events',
     ]);
     expect(entry('return-links-open-for-90-days').audience).toEqual({ anyPermission: ['returns:read', 'returns:manage'], modules: ['returns'] });
     expect(entry('quickbooks-connect-same-person').audience).toEqual({ anyPermission: ['integrations:manage'], modules: ['integrations'] });
@@ -88,6 +91,21 @@ describe('the web release of 2026-12-12 and 2026-12-13', () => {
     expect(customers.indexOf("The invite email could not be sent.")).toBeGreaterThan(-1);
     expect(customers.indexOf("The invite email could not be sent.")).toBeLessThan(customers.indexOf("await admin.from('customer_users').upsert("));
     expect(entry('return-links-open-for-90-days').howItAffectsYou).not.toContain('found for the code');
+  });
+
+  it('words the Audit log entry from the labels in lib/audit/format.ts', () => {
+    const format = source('lib/audit/format.ts');
+    const e = entry('audit-log-plain-words-for-recorded-events');
+    expect(e.audience).toEqual({ anyPermission: ['activity_logs:read'] });
+    expect(e.link).toEqual({ href: '/dashboard/audit', label: 'Open the Audit log' });
+    for (const label of ['Member removed', 'Password changed', 'Authenticator added', 'Schedule event changed', 'Serial number removed', 'Item picture added']) {
+      expect(format).toContain(`: '${label}',`);
+      expect(e.whatChanged).toContain(`"${label}"`);
+    }
+    const added = format.slice(format.indexOf('// Rows the database writes itself'));
+    expect(added.slice(0, added.indexOf('};')).match(/^ {2}'[a-z_.]+': '/gm)).toHaveLength(24);
+    expect(e.whatChanged).toContain('24 events');
+    expect(JSON.stringify(e)).not.toMatch(/\bbook/i);
   });
 
   it('names the permissions by the labels the app shows', () => {
