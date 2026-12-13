@@ -18,9 +18,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     email protects.
  *   - POST /api/v1/auth/signed-out goes from Sign out, which the phone also
  *     offers to a session that has not entered the code. It revokes the
- *     account's other sessions, which the Auth server's own logout and
- *     revoke_my_other_sessions already allow at aal1, and writes the row.
- *     Refused, the other devices would stay signed in for up to an hour.
+ *     account's other sessions (revoke_my_other_sessions answers a session
+ *     that owes the code with 42501, which the route records and answers ok),
+ *     and writes the row.
  *
  * Runs the REAL withApiContext, the real bearer-claims check, the real session
  * list and broadcast, and a sibling route that is not on the list, against a
