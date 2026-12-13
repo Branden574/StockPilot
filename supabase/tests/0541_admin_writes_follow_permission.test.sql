@@ -323,6 +323,20 @@ create function pg_temp.mig_count(p_tag text) returns bigint language sql stable
 $$;
 
 -- Re-pinned by 0562: the replay starts without the five recording triggers 0562 added to organization_members and user_warehouse_assignments (the census below is as this migration saw it).
+-- Re-pinned by 0566: the replays below pin the membership rules and triggers as 0541 saw them, so the two rules, the function and the trigger 0566 adds are put back first (rolled back with the file).
+create function pg_temp.m66_undo() returns text language sql as $f$
+  select $p$
+drop trigger if exists trg_zz_organization_members_permission_guard on public.organization_members;
+drop function if exists public._guard_organization_member_permissions();
+drop policy if exists organization_members_update on public.organization_members;
+create policy organization_members_update on public.organization_members for update to authenticated
+  using (( select public.has_org_role(organization_members.organization_id, 'admin') ))
+  with check (( select public.has_org_role(organization_members.organization_id, 'admin') ));
+drop policy if exists organization_members_delete on public.organization_members;
+create policy organization_members_delete on public.organization_members for delete to authenticated
+  using (organization_members.user_id = auth.uid() or ( select public.has_org_role(organization_members.organization_id, 'admin') ))
+$p$
+$f$;
 -- A block of recorded statements run again after p_prep, ALWAYS undone:
 -- 'ok', or '<sqlstate>:<hint>:<names>'.
 create function pg_temp.try_block(p_tag text, p_prep text) returns text language plpgsql as $$
@@ -330,6 +344,7 @@ declare v_state text; v_msg text; v_hint text;
 begin
   begin
     execute 'drop trigger if exists trg_zz_record_member_removed on public.organization_members; drop trigger if exists trg_zz_record_member_flags_changed on public.organization_members; drop trigger if exists trg_zz_record_assignments_added on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_changed on public.user_warehouse_assignments; drop trigger if exists trg_zz_record_assignments_removed on public.user_warehouse_assignments';
+    execute pg_temp.m66_undo();
     if p_prep is not null then
       execute p_prep;
     end if;
@@ -593,10 +608,10 @@ charters_select|r|true|authenticated|( SELECT is_org_member(charters.organizatio
   WHERE (c.id = warehouse_charters.charter_id))))
 wc_select|r|true|public|(EXISTS ( SELECT 1
    FROM organization_members m
-  WHERE ((m.user_id = auth.uid()) AND (m.organization_id = warehouse_charters.organization_id) AND (m.accepted_at IS NOT NULL))))|-$t$ || E'\n#\n' || $t$organization_members_delete|d|true|authenticated|((user_id = auth.uid()) OR ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role))|-
+  WHERE ((m.user_id = auth.uid()) AND (m.organization_id = warehouse_charters.organization_id) AND (m.accepted_at IS NOT NULL))))|-$t$ || E'\n#\n' || $t$organization_members_delete|d|true|authenticated|((user_id = auth.uid()) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission)))|-
 organization_members_insert|a|true|authenticated|-|( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)
 organization_members_select|r|true|authenticated|( SELECT is_org_member(organization_members.organization_id) AS is_org_member)|-
-organization_members_update|w|true|authenticated|( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)|( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)$t$,
+organization_members_update|w|true|authenticated|(( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))|(( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))$t$,
   'T6: the rules of the file before this one (warehouses, charters, their links) and the membership rules are as they were');
 select is(
   (select md5(p.prosrc) || ' ' || p.prosecdef::text || ' ' || coalesce(p.proconfig::text, '-') || ' ' || pg_get_userbyid(p.proowner) || ' '

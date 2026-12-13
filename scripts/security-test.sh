@@ -1902,6 +1902,17 @@ PGTAP_TESTS=(
   # scripts/db-concurrency/0562_recorded_write_timing.sh.
   supabase/tests/0562_membership_changes_recorded_by_the_database.test.sql
 
+  # Membership writes follow the permission (0566, docket S61 part B): a
+  # change of a member's role or delivery-driver flag asks members:update_role,
+  # a change of warehouse access asks members:invite, and removing a member
+  # asks members:remove (a member still removes their own row), each beside
+  # the admin role. The owner and an owner-level Act-as seat hold every
+  # permission by role; members below admin write none of it; reads and the
+  # privileges are unchanged. The migration's preflight, lock prelude and
+  # post-check are replayed from the recorded statements. The lock footprint
+  # is scripts/db-concurrency/0566_migration_lock_footprint.sh.
+  supabase/tests/0566_member_writes_follow_permission.test.sql
+
   # AI read scoping.
   supabase/tests/0320_semantic_search_org_scope.test.sql
   # Write rules follow the app's checks, part B (0542, docket S11, slice

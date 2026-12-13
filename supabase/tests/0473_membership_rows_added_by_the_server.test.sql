@@ -200,6 +200,7 @@ select is(
   'true|true|true|true',
   '0473/4: service_role keeps SELECT, INSERT, UPDATE and DELETE');
 
+-- Re-pinned by 0566: the update and delete rules ask the permission the app asks.
 select is(
   (select string_agg(p.polname || ' ' || p.polcmd::text || ' ' || p.polpermissive::text || ' '
                      || (select string_agg(pg_get_userbyid(x), ',' order by 1) from unnest(p.polroles) x)
@@ -207,10 +208,10 @@ select is(
                      || ' CHECK ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-'),
                      E'\n' order by p.polname)
      from pg_policy p where p.polrelid = 'public.organization_members'::regclass),
-  $pol$organization_members_delete d true authenticated USING ((user_id = auth.uid()) OR ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)) CHECK -
+  $pol$organization_members_delete d true authenticated USING ((user_id = auth.uid()) OR (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND ( SELECT has_permission(organization_members.organization_id, 'members:remove'::text) AS has_permission))) CHECK -
 organization_members_insert a true authenticated USING - CHECK ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)
 organization_members_select r true authenticated USING ( SELECT is_org_member(organization_members.organization_id) AS is_org_member) CHECK -
-organization_members_update w true authenticated USING ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) CHECK ( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role)$pol$,
+organization_members_update w true authenticated USING (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission))) CHECK (( SELECT has_org_role(organization_members.organization_id, 'admin'::text) AS has_org_role) AND (( SELECT has_permission(organization_members.organization_id, 'members:update_role'::text) AS has_permission) OR ( SELECT has_permission(organization_members.organization_id, 'members:invite'::text) AS has_permission)))$pol$,
   '0473/5: the table''s four policies are 0140''s and 0217''s text, for authenticated only; the insert one is still there, left on purpose and unused');
 
 select ok(

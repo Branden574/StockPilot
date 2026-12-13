@@ -205,6 +205,7 @@ begin
   if v_state = 'XXS07' then return 'ok'; end if;
   return v_state || ':' || coalesce(nullif(v_hint, ''), '-') || ':' || v_msg;
 end $$;
+-- Re-pinned by 0566: the permission guard trigger 0566 added to organization_members is dropped too, and the census below lists it.
 -- The state before the migration, rebuilt in an undone subtransaction: the
 -- recording triggers and the three functions gone and the fold trigger with
 -- its first two events (a test may drop; the migration never does).
@@ -219,6 +220,7 @@ begin
               and not t.tgisinternal loop
     v := v || format('drop trigger %I on public.%I;', r.tgname, r.relname);
   end loop;
+  v := v || 'drop trigger if exists trg_zz_organization_members_permission_guard on public.organization_members;';
   return v || 'drop function public.tg_record_member_change(); drop function public.tg_record_assignment_change();'
            || 'drop function public.tg_record_override_change();'
            || 'create or replace trigger zz_fold_app_copy before insert on public.audit_logs for each row '
@@ -665,7 +667,7 @@ select is(
 
 select is(
   pg_temp.others(),
-  'audit_logs:zz_fold_app_copy:7:O audit_logs:zzz_deleted_users_ins:7:O audit_logs:zzz_deleted_users_upd:19:O organization_members:organization_members_role_guard:31:O organization_members:trg_organization_members_release_open_work:9:O organization_members:trg_zz_forget_draw_scope:60:O organization_members:trg_zz_organization_members_added_by_server:7:O organization_members:trg_zz_record_member_role_change:17:O user_permission_overrides:trg_zz_platform_managed_permission_guard:31:O user_warehouse_assignments:trg_zz_forget_draw_scope:60:O',
+  'audit_logs:zz_fold_app_copy:7:O audit_logs:zzz_deleted_users_ins:7:O audit_logs:zzz_deleted_users_upd:19:O organization_members:organization_members_role_guard:31:O organization_members:trg_organization_members_release_open_work:9:O organization_members:trg_zz_forget_draw_scope:60:O organization_members:trg_zz_organization_members_added_by_server:7:O organization_members:trg_zz_organization_members_permission_guard:19:O organization_members:trg_zz_record_member_role_change:17:O user_permission_overrides:trg_zz_platform_managed_permission_guard:31:O user_warehouse_assignments:trg_zz_forget_draw_scope:60:O',
   'P2: the other triggers of the four tables are as before (the census; RE-PIN here with the migration''s census)');
 
 select is(
