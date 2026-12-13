@@ -393,6 +393,7 @@ export const RELEASES: Release[] = [
   // - order-date-moves-only-schedule-entries-you-may-write (#1128, migration 0561): the sentence is neededByRevisedCopy, case not_moved (packages/core orders/needed-by-revision.ts), shown as a warning by components/orders/revise-needed-by-dialog.tsx.
   // - audit-log-plain-words-for-recorded-events (#1140, e795e422e; added to this release the same day, revision left at 1 because it went live minutes before and the line is a wording change): the 24 labels are the EVENT_LABELS entries after the comment "Rows the database writes itself" in lib/audit/format.ts; the quoted examples are read from there by registry.web-1213.test.ts. The Audit log's link and permission are the page's own (activity_logs:read). Phone What's New is not changed.
   // - settings-and-team-controls-for-owners-and-admins (#1143, d65b3bb7b, live 2026-12-13 20:00Z; added to this release with revision left at 1: the release went live one hour earlier, the same-day Audit log entry above was added the same way, and raising it would show the ten earlier entries again to everyone who read them; the change is what members below admin see, so a reader who already read this release is not told again): the Settings tiles are SETTINGS_NAV_GROUPS entries with adminRole (components/settings/settings-nav.tsx); the Tags controls follow canManage (components/tags/tags-manager.tsx, tags/page.tsx); the quoted sentence is ADMIN_ONLY_SETTING_COPY (packages/core constants/permissions.ts); the Team sentences are in server/services/team.ts. Read by registry.web-1213.test.ts. Phone What's New is not changed (web only).
+  // - order-proof-files-and-schedule-events-need-permissions (#1148, e1db4f208, migration 0576; added to this release with revision left at 1, as the two entries above were: a database rule the app already followed): the controls are approverWritesHere in app/(dashboard)/dashboard/orders/[id]/page.tsx and the checks in server/services/order-attachments.ts (orders:approve, the Orders module, write access to the order's warehouse); the Schedule sentence is SCHEDULE_EVENT_UPDATE_REFUSED in server/services/schedule.ts. Read by registry.web-1213.test.ts. Phone What's New is not changed: the phone wording ships with the next phone update.
   // Not announced on purpose: serial numbers following the item and warehouse (#1126, 0558) and item saves under a charter (#1127, 0559) are the database now making checks the app already made; the second is already described by item-saves-need-a-charter-the-member-works-in (#1101).
   {
     id: 'return-links-signature-photos-schedule-and-warehouse-limits-2026-12',
@@ -571,6 +572,20 @@ export const RELEASES: Release[] = [
           roles: ['manager', 'staff', 'viewer'],
           anyPermission: ['items:update', 'items:delete', 'organization:update'],
         },
+      },
+      {
+        id: 'order-proof-files-and-schedule-events-need-permissions',
+        category: 'improved',
+        area: 'Orders and Schedule',
+        title: 'Order proof files follow Approve / fulfill orders, and Schedule events follow warehouse access',
+        whatChanged:
+          'On the web, adding or removing an order\'s proof of delivery file now needs Approve / fulfill orders, the Orders module and permission to make changes in the order\'s warehouse, not the manager role. A Schedule event that belongs to a warehouse can be changed or removed only by someone who may make changes there, including its creator. Anyone with Manage schedule can change or remove an event, not only its creator or a manager. An event with no warehouse needs only Manage schedule.',
+        whyItMatters: 'Proof of delivery and Schedule events are changed by the people who work in that warehouse and hold the permission for it.',
+        howItAffectsYou:
+          'Without Approve / fulfill orders, or without permission to make changes in the order\'s warehouse, an order shows its proof files but no Add or remove controls. A manager or admin without that permission loses them; staff who have it gain them. If you may not make changes in an event\'s warehouse, a change is refused with "You can\'t change this event. Ask a manager." and a removal with "Event not found".',
+        whatToDo:
+          'To get a control back, ask a workspace admin to give you Approve / fulfill orders or Manage schedule, or access to the warehouse.',
+        audience: { roles: ['admin', 'manager'] },
       },
     ],
   },
