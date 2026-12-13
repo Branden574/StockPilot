@@ -1122,8 +1122,9 @@ describe('the settings release: the code the words rest on', () => {
 
   it('Settings, Inventory cleanup: items:update or items:delete, the failed state in place of both panels', () => {
     const page = source('app/(dashboard)/dashboard/settings/inventory-cleanup/page.tsx');
-    expect(page).toContain("const canDelete = can(ctx, 'items:delete');");
-    expect(page).toContain("const canUpdate = can(ctx, 'items:update');");
+    // Re-pinned by S11-H: each panel asks the owner or admin role beside its permission.
+    expect(page).toContain("const canDelete = canEditAdminOnlySetting(ctx, 'items:delete');");
+    expect(page).toContain("const canUpdate = canEditAdminOnlySetting(ctx, 'items:update');");
     expect(page).toContain("if (!canDelete && !canUpdate) redirect('/dashboard/settings');");
     expect(page).toContain('title="Inventory cleanup"');
     expect(page).toContain('<SettingsReadFailed />');
