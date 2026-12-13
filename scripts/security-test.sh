@@ -1996,6 +1996,13 @@ PGTAP_TESTS=(
   # and a recorder that never fails the auth server's own write. The lock
   # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
   supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
+
+  # Write rules complete, slice G (0575, docket S11): five tables no app
+  # writes and the size-count-training bucket lose their member write rules
+  # and the API roles' write privileges; the server's own role and every
+  # reader are unchanged. The lock footprint is
+  # scripts/db-concurrency/0575_migration_lock_footprint.sh.
+  supabase/tests/0575_unused_table_and_bucket_writes.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

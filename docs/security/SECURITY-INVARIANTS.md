@@ -2355,6 +2355,30 @@ actually fire.
   controls); lock footprint in
   `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
 
+### INV-C27 — tables and a bucket that no app writes carry no member write rule
+
+- **Invariant**: `import_jobs`, `inventory_stock`, `putaway_moves`,
+  `size_count_adjustments` and `tolerance_profiles` keep row level security
+  with their SELECT policy as the only policy, and give neither `anon` nor
+  `authenticated` INSERT, UPDATE or DELETE (SELECT stays for both; the
+  server's own role keeps all four privileges). `shipments`,
+  `shipment_lines` and `outbox_events` give those two roles no write
+  privilege either. `storage.objects` carries no INSERT, UPDATE or DELETE
+  rule for the `size-count-training` or `cycle-count-scans` bucket (both are
+  written only with the service-role client; their read rules stay).
+- **Why it matters**: a rule or privilege no app uses is a write path only a
+  hand-made request could take. The tables and buckets are written by the
+  server's own role (or by nothing), so a signed-in member keeps every read
+  and loses a write nothing in the web app or on the phone makes.
+- **Enforced by**: migration 0575 (five policy drops, a REVOKE per table, two
+  storage policy drops), behind a preflight with a lock-out guard, a lock
+  prelude and a post-check.
+- **Tested at**:
+  [`0575_unused_table_and_bucket_writes.test.sql`](../../supabase/tests/0575_unused_table_and_bucket_writes.test.sql)
+  and `security_invariants.test.sql` INV-56 and INV-56b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0575_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
