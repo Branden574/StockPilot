@@ -46,6 +46,10 @@
 
 begin;
 select plan(49);
+-- Re-pinned by S6p: every session rule is taken out of this transaction first (each depends on the helper this file drops).
+do $s6p$ declare r record; begin
+for r in select schemaname, tablename, policyname from pg_policies where policyname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') loop execute format('drop policy %I on %I.%I', r.policyname, r.schemaname, r.tablename); end loop;
+end $s6p$;
 
 \set enr1 '\'5e570000-0000-4000-8000-0000000000a1\''
 \set enr2 '\'5e570000-0000-4000-8000-0000000000a2\''

@@ -49,6 +49,17 @@
 
 begin;
 select plan(85);
+-- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
+do $s6p$ declare t text; n name; begin
+foreach t in array array[
+  'public.organization_members',
+  'public.organization_modules',
+  'public.organizations',
+  'public.role_permission_overrides',
+  'public.user_permission_overrides',
+  'public.user_profiles'
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
+end $s6p$;
 
 -- ── The reference: 0471's body, verbatim ───────────────────────────────────
 create function pg_temp.ref0471()

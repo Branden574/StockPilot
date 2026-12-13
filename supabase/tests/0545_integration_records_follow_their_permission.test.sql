@@ -42,7 +42,7 @@ begin;
 
 select plan(46);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
-create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.carrier_shipments',
   'public.connection_mappings',
@@ -50,7 +50,7 @@ foreach t in array array[
   'public.integration_deliveries',
   'public.integration_endpoints',
   'public.org_connections'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 \set orgA '\'527b0000-0000-0000-0000-00000000000a\''
@@ -342,7 +342,7 @@ as $$
    where pol.polrelid in ('public.org_connections'::regclass, 'public.connection_sync_log'::regclass,
                           'public.integration_endpoints'::regclass, 'public.integration_deliveries'::regclass,
                           'public.connection_mappings'::regclass, 'public.carrier_shipments'::regclass)
-     and pol.polname <> 'aal2_gate'
+     and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')
    order by c.relname, pol.polname
 $$;
 

@@ -91,7 +91,7 @@ begin;
 
 select plan(19);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
-do $s6p$ declare t text; begin
+do $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.carrier_shipments',
   'public.connection_mappings',
@@ -100,7 +100,7 @@ foreach t in array array[
   'public.integration_endpoints',
   'public.org_connections',
   'public.outbox_events'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 -- == The tables, the allowlist, the detectors ===============================

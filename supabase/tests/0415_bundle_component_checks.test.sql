@@ -97,10 +97,10 @@ begin;
 
 select plan(74);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
-create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.warehouses'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 \set orgA    '\'04150000-0000-0000-0000-00000000000a\''
@@ -1121,7 +1121,7 @@ select is(
   'H2: bundles_insert and bundles_update (WITH CHECK) and bundles_delete (USING) are 0140''s text with bundles:manage added; bundles_update''s USING is unchanged');
 select is(
   (select string_agg(tablename || '.' || policyname || '|' || cmd || '|' || roles::text || '|' || permissive, E'\n' order by tablename, policyname)
-     from pg_policies where schemaname = 'public' and tablename in ('bundles', 'bundle_components', 'bundle_distributions') and policyname <> 'aal2_gate'),
+     from pg_policies where schemaname = 'public' and tablename in ('bundles', 'bundle_components', 'bundle_distributions') and policyname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   E'bundle_components.bundle_components_select|SELECT|{authenticated}|PERMISSIVE\n'
   'bundle_components.bundle_components_write|ALL|{authenticated}|PERMISSIVE\n'
   'bundle_distributions.bundle_distributions_insert|INSERT|{authenticated}|PERMISSIVE\n'

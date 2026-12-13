@@ -47,10 +47,10 @@ begin;
 
 select plan(33);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
-create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.outbox_events'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 \set orgA '\'567b0000-0000-0000-0000-00000000000a\''
@@ -363,7 +363,7 @@ select is(
 select is(
   (select coalesce(string_agg(pol.polname, ','), 'none') from pg_policy pol
     where pol.polrelid = 'public.outbox_events'::regclass and pol.polcmd in ('a', 'w', 'd', '*')
-      and pol.polroles && array[0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid] and pol.polname <> 'aal2_gate'),
+      and pol.polroles && array[0::oid, 'anon'::regrole::oid, 'authenticated'::regrole::oid] and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete')),
   'none',
   'T5: outbox_events has no INSERT, UPDATE, DELETE or ALL rule for anon, authenticated or PUBLIC');
 

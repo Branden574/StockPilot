@@ -47,12 +47,12 @@
 begin;
 select plan(81);
 -- Re-pinned by S6p: the session rule is taken out inside each undone block before the pins.
-create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; begin
+create function pg_temp.s6p_gate_off() returns void language plpgsql as $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.po_import_lines',
   'public.po_imports',
   'public.vendor_item_mappings'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 \set orgA  '\'b11b0000-0000-4000-8000-00000000000a\''
@@ -706,7 +706,7 @@ select is(
   'true/false',
   'T10: an organization created now has the po_imports module on, and the fixture turned it off in organization C');
 select is(
-  (select count(*)::text from pg_policy pol where pol.polrelid in ('public.vendor_item_mappings'::regclass, 'public.po_imports'::regclass, 'public.po_import_lines'::regclass) and pol.polname <> 'aal2_gate')
+  (select count(*)::text from pg_policy pol where pol.polrelid in ('public.vendor_item_mappings'::regclass, 'public.po_imports'::regclass, 'public.po_import_lines'::regclass) and pol.polname not in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete'))
   || '/' || (select count(*)::text from pg_policy pol where pol.polrelid = 'storage.objects'::regclass and pol.polname like 'po-imports%'),
   '9/4',
   'T11: nine rules on the three tables (four on mappings, three on imports, two on lines) and four on the bucket');

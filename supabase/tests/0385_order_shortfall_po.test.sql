@@ -88,7 +88,7 @@ begin;
 
 select plan(54);
 -- Re-pinned by S6p: the session rule is taken out of this transaction before the pins.
-do $s6p$ declare t text; begin
+do $s6p$ declare t text; n name; begin
 foreach t in array array[
   'public.idempotency_keys',
   'public.item_images',
@@ -96,7 +96,7 @@ foreach t in array array[
   'public.purchase_order_items',
   'public.purchase_orders',
   'public.schedule_events'
-] loop if exists (select 1 from pg_policy where polname = 'aal2_gate' and polrelid = t::regclass) then execute 'drop policy aal2_gate on ' || t; end if; end loop;
+] loop for n in select polname from pg_policy where polname in ('aal2_gate', 'aal2_gate_select', 'aal2_gate_insert', 'aal2_gate_update', 'aal2_gate_delete') and polrelid = t::regclass loop execute format('drop policy %I on %s', n, t); end loop; end loop;
 end $s6p$;
 
 \set orgA    '\'03850000-0000-0000-0000-00000000000a\''
