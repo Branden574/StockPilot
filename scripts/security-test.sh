@@ -1996,6 +1996,18 @@ PGTAP_TESTS=(
   # and a recorder that never fails the auth server's own write. The lock
   # footprint is scripts/db-concurrency/0572_migration_lock_footprint.sh.
   supabase/tests/0572_sign_in_changes_recorded_by_the_database.test.sql
+  # Ending the account's sessions (0579): public.revoke_my_other_sessions and
+  # public.revoke_my_session start with the check that the session has met its
+  # account's sign-in factors (gate.session_meets_mfa()), refusing 42501 with
+  # hint aal2_required and the sentence "Enter your authenticator code to
+  # continue."; nothing else in either function changes, and
+  # public.list_my_sessions is untouched. The file covers the refusal for a
+  # verified factor at aal1 (both request shapes and the older setup), what
+  # keeps working (aal2, no factor, an unverified factor, the service role),
+  # the bodies, attributes and ACLs, mutation controls, and the preflight and
+  # post-check replayed from the recorded statements. The lock footprint is
+  # scripts/db-concurrency/0579_migration_lock_footprint.sh.
+  supabase/tests/0579_session_functions_need_the_authenticator_code.test.sql
 )
 
 # ═══════════════════════════════════════════════════════════════════════════

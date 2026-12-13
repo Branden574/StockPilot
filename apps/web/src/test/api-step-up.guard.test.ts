@@ -421,7 +421,7 @@ const AAL1_ROUTES: Record<string, { reason: string }> = {
   },
   'api/v1/auth/signed-out/route.ts': {
     reason:
-      "The phone's sign-out note, sent while the session still exists, which can be aal1 for an account with an authenticator: it revokes the account's other sessions, which the Auth server's own logout and revoke_my_other_sessions already allow before the code, names them on the sessions channel, and writes one row per session. Bearer only, of the account itself.",
+      "The phone's sign-out note, sent while the session still exists, which can be aal1 for an account with an authenticator: it asks the database to end the account's other sessions (refused, and recorded as revoke_error, while the session owes the code), names the ones ended on the sessions channel, and writes one row per session. Bearer only, of the account itself.",
   },
 };
 

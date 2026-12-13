@@ -46,9 +46,10 @@ export const dynamic = 'force-dynamic';
  *   4. one user.signed_out row per session, with a hashed session reference.
  *
  * This session ends with the phone's own logout right after. An AAL1 token is
- * accepted: the Auth server's own global logout, and revoke_my_other_sessions
- * over the Data API, already accept one, so the route adds no power. So
- * withApiContext is asked with allowStepUpPending (S43a; AAL1_ROUTES in
+ * accepted, so the note reaches the route: revoke_my_other_sessions refuses a
+ * session that owes its authenticator code (42501, hint aal2_required), and
+ * the route then records revoke_error, names nobody on the channel and
+ * answers ok. withApiContext is asked with allowStepUpPending (S43a; AAL1_ROUTES in
  * src/test/api-step-up.guard.test.ts): a phone can press Sign out with an
  * aal1 session of an account with an authenticator (one added on another
  * device while the app stayed open; the app asks for the code again only at

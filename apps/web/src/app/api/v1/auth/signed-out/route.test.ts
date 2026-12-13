@@ -186,6 +186,31 @@ describe('POST /api/v1/auth/signed-out — the other devices', () => {
     );
   });
 
+  it('the database refuses the revoke because the session owes the authenticator code (42501, aal2_required): the route still answers ok, names nobody, records revoke_error 42501 and writes the row', async () => {
+    h.revokeError = {
+      code: '42501',
+      hint: 'aal2_required',
+      message: 'Enter your authenticator code to continue.',
+    };
+    const res = await POST(req());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(h.log).toEqual([
+      'list_my_sessions',
+      `revoke_my_other_sessions(${JSON.stringify({ p_keep_session_id: SESSION })})`,
+    ]);
+    expect(h.broadcastToChannel).not.toHaveBeenCalled();
+    expect(h.emitAuthAudit).toHaveBeenCalledTimes(1);
+    expect(h.emitAuthAudit.mock.calls[0]![0]).toMatchObject({
+      event: 'user.signed_out',
+      extra: { scope: 'global', others_revoked: null, revoke_error: '42501', revoke_skipped: false },
+    });
+    expect(h.reportError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ tag: 'auth.signed_out', level: 'warning' }),
+    );
+  });
+
   it('a list that could not be read: the revoke still runs, nothing is broadcast, and it is reported', async () => {
     h.listError = { code: 'PGRST000', message: 'connection refused' };
     expect((await POST(req())).status).toBe(200);

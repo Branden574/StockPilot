@@ -2355,6 +2355,28 @@ actually fire.
   controls); lock footprint in
   `scripts/db-concurrency/0572_migration_lock_footprint.sh`.
 
+### INV-C27 — ending the account's sessions needs the sign-in factors met
+
+- **Invariant**: `public.revoke_my_other_sessions` and
+  `public.revoke_my_session` begin with the check `gate.session_meets_mfa()`.
+  A session that has not met its account's sign-in factors (the account has
+  a verified factor and the token's `aal` is not `aal2`) is refused with
+  SQLSTATE `42501`, hint `aal2_required` and the sentence "Enter your
+  authenticator code to continue."; no session is ended. A session at
+  `aal2`, an account with no verified factor, and a request with no account
+  on it (the service role) are answered by the function's own body.
+  `public.list_my_sessions` is not changed.
+- **Why it matters**: ending sessions is a change to the account, so it
+  follows the same sign-in rule as the other changes that need the code.
+- **Enforced by**: migration 0579 (two `CREATE OR REPLACE FUNCTION`
+  statements, the grants restated), behind a preflight that pins the
+  earlier bodies by md5 and a post-check.
+- **Tested at**:
+  [`0579_session_functions_need_the_authenticator_code.test.sql`](../../supabase/tests/0579_session_functions_need_the_authenticator_code.test.sql)
+  and `security_invariants.test.sql` INV-56 and INV-56b (with planted
+  controls); lock footprint in
+  `scripts/db-concurrency/0579_migration_lock_footprint.sh`.
+
 ---
 
 ## 4. Storage — path shape and bucket exposure
